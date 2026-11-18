@@ -1,0 +1,116 @@
+# SolarHR — Work Packages and Status Board
+
+Version 0.2 — staff-only scope. One row = one sub-chat. The orchestration chat owns this file; sub-chats do not edit it.
+Model: **S** = Sonnet 5.5 high · **O** = Opus 5.5 · **S+R** = Sonnet builds, Opus reviews before merge.
+Status: `todo` · `ready` (dependencies met) · `running` · `review` · `done`.
+Feature IDs refer to [FEATURES.md](FEATURES.md).
+
+## Phase 0 — Foundation
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 00 | Repo scaffold | S | — | Git, pnpm workspaces, TypeScript, lint, Vitest, Playwright, Docker Compose (Postgres, MinIO), CI script, folder layout, pinned versions; keep `data/private/` ignored | `pnpm dev`, `pnpm test`, `pnpm typecheck` work on a clean clone | done |
+| 01 | Core schema, auth, roles, scope, audit | O | 00 | CORE-01..04, 06, 12; scope-check helper; field encryption helper; audit writer | Tests prove a department-scoped user cannot read another department; audit rows on every mutation | ready |
+| 02 | Approval engine and notifications | O | 01 | CORE-05, 07; workflows as data; maker-checker; delegation; escalation job; inbox API | Any module attaches a workflow with one call; sample entity tested | todo |
+| 03 | Design system, motion, app shell, showcase | O | 00 | UI-01..06; everything in DESIGN.md §2–7; ten signature screens as static showcases with sample data | Showcase runs in both themes; quality gates in DESIGN.md §8 pass; visual baselines saved | ready |
+| 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | todo |
+| 05 | Rules engine | O | 00 | RULE-01, 05, 07, 09 as a pure package | Unit tests for date boundaries, scope fallback (country → state → entity → grade), formula safety | ready |
+| 06 | Rules studio UI | S | 02, 03, 05 | RULE-02, 03, 04, 08 | A PT slab table is uploaded, approved and read back by date | todo |
+
+## Phase 1 — Hire to join
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 10 | Organisation, positions, hierarchy import | S | 01, 03, 04 | ORG-01..03, 08, 09; import `data/private/Organizational Hierarchy.xlsx` with a review list (missing entity, shared email, bad phone, inferred reports-to) | 51 positions loaded: 37 filled, 14 vacant; review list shown | todo |
+| 11 | Org chart canvas | S | 10 | ORG-04..07; pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | todo |
+| 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | todo |
+| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | todo |
+| 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | todo |
+| 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | todo |
+| 16 | Offers | S+R | 02, 04, 14, 30 | OFR-01..07 | Proposal within band → approval → letter → candidate accepts with signature | todo |
+| 17 | Candidate portal and verification desk | S | 16 | ONB-01..07, 14 | Candidate completes all steps on a phone; HR verifies item by item; rejects loop back | todo |
+| 18 | Joining, probation, conversion | S | 12, 17 | ONB-08..12 | Checklist done → employee code issued → seat shows filled on the org chart | todo |
+| 19 | Hiring analytics | S | 15, 16 | REC-14 | Funnel, time to fill and source reports on seed data | todo |
+
+## Phase 2 — Time
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 20 | Attendance | S | 05, 12 | ATT-01, 03..05, 08, 12 | Punch on web and phone produces daily records per rules | todo |
+| 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | todo |
+| 22 | Leave and holidays | S | 02, 05, 12 | LVE-01..05, 08 | Accrual by rule; holiday work creates comp-off; loss of pay reaches period close | todo |
+| 23 | Timesheets and productivity | S | 20 | ATT-10, 11 | Time logged to projects, approved, reported | todo |
+| 24 | Home, team and organisation spaces, approvals inbox | S | 20, 22 | ESS-01..05 | Each role lands on a useful home; inbox approves across modules | todo |
+
+## Phase 3 — Pay and comply
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | todo |
+| 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | todo |
+| 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | todo |
+| 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | todo |
+| 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | todo |
+| 35 | Income tax | O | 32 | TAX-01..07 | Golden tax cases for both regimes and both tax-law versions | todo |
+| 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | todo |
+| 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | todo |
+| 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | todo |
+
+## Phase 4 — Requests and rewards
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 40 | Expense claims and reimbursement | S | 02, 04, 12 | EXP-03, 04, 08..11 | Claim → verify → approve → paid; grade limits enforced | todo |
+| 41 | Bill photo → data | S | 40 | EXP-01, 02 (load `claude-api` skill) | Sample bills extracted; duplicates caught; low confidence goes to manual | todo |
+| 42 | Travel | S | 40 | EXP-05, 06 | Advance settled against actuals with entitlement checks | todo |
+| 43 | Petty cash and vouchers | S+R | 40 | EXP-07 | Numbered vouchers; daily close; count variance flagged | todo |
+| 44 | Incentives | S+R | 05, 33 | INC-01..04 | Scheme as rule; cycle changed from bi-weekly to monthly without code; payout reaches payroll | todo |
+| 45 | Benefits and insurance | S | 17, 33 | BEN-01..04 | Portal enrolment flows into policy members; premium deducted | todo |
+
+## Phase 5 — Grow and care
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 50 | Goals, reviews, feedback | S | 02, 12 | PRF-01..04 | A review cycle runs end to end for one department | todo |
+| 51 | Recognition, surveys, announcements | S | 24 | PRF-05; ENG-01..03 | Pulse survey with anonymous results; policy acknowledgement tracked | todo |
+| 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | todo |
+| 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | todo |
+| 54 | Offboarding | S | 37 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | todo |
+| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | todo |
+
+## Phase 6 — Insight and extend
+
+| WP | Title | Model | Depends | Scope | Done when | Status |
+|---|---|---|---|---|---|---|
+| 60 | Reports and dashboards | S | most | RPT-01, 02, 04 | Dashboard per role; standard reports export | todo |
+| 61 | Report builder, automation, custom fields | S | 60 | RPT-03; CORE-13..15; UI-07 | A custom report is saved and scheduled; an automation fires an alert | todo |
+| 62 | Assistant | S | 60 | AI-01..04; REC-15 (load `claude-api` skill) | Answers from policy with sources; respects the asker's permissions (tested) | todo |
+| 63 | Integrations | S | per target | INT-03..08; ATT-02; ONB-13 — one sub-chat per integration | Each integration has a sandbox test | todo |
+| 64 | Data migration and backup | S | 12, 33 | INT-01, 02 | Real data imported in a dry run; restore test passes | todo |
+| 65 | Security and privacy hardening | O | all | Permission audit, encryption review, DPDP items | Findings fixed or listed with owners | todo |
+
+## Dispatch order
+
+1. WP-00 alone.
+2. WP-01, WP-03 and WP-05 in parallel (no shared files). WP-03 is the look of the whole product — it gets a design review before anything is built on it.
+3. WP-02, WP-04; then WP-06.
+4. WP-10 → WP-11 and WP-12 in parallel → WP-30 (needed by offers) → WP-13 → 14 → 15 → 16 → 17 → 18.
+5. WP-31 and WP-32 start as soon as WP-05 is done; they need no screens.
+
+Count (49 packages): 31 Sonnet, 9 Sonnet + Opus review, 9 Opus.
+
+## Brief template (the orchestrator fills this per package)
+
+```
+WP-<id> <title> · model · branch wp/<id>-<slug>
+Goal: <one sentence outcome>
+Features: <IDs with the one-line text copied in — the sub-chat does not open FEATURES.md>
+Read first: CLAUDE.md, docs/handoffs/<deps>.md, <specific files>
+Screens: <page pattern from DESIGN.md §5 per screen; components to use>
+Create/own: <folders and migration file name>
+Do not touch: <other modules, shared contracts, packages/ui internals>
+Contracts: <types/functions to use or expose>
+Rules: <business rules and edge cases; golden cases if any>
+Done when: <checks from the table> + standard definition of done
+Hand off: write docs/handoffs/WP-<id>.md (≤ 20 lines)
+```
