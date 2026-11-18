@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+  - packages/modules/*
+
+# pnpm blocks dependency install scripts by default; allow only these.
+onlyBuiltDependencies:
+  - esbuild
+  - sharp

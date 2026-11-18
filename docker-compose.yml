@@ -1,0 +1,44 @@
+name: solarhr
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-solarhr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-solarhr}
+      POSTGRES_DB: ${POSTGRES_DB:-solarhr}
+    ports:
+      # Host port 5433: a local PostgreSQL often already holds 5432.
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # MinIO (S3-compatible). The official minio/minio images are no longer published,
+  # so this uses the last Bitnami build of MinIO. Development only.
+  minio:
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r3
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-solarhr}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-solarhr-dev-secret}
+      MINIO_DEFAULT_BUCKETS: ${S3_BUCKET:-solarhr-dev}
+    ports:
+      - '${MINIO_API_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:9000/minio/health/live']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  miniodata:
