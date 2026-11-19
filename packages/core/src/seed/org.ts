@@ -364,27 +364,34 @@ export async function seedOrganisation(tx: Executor, orgId: string, seedId: Seed
       .insert(positions)
       .values({ id: positionId, orgId, code: seat.code })
       .onConflictDoNothing();
-    await tx
-      .insert(positionVersions)
-      .values({
-        id: seedId(`position-version:${seat.code}:1`),
-        orgId,
-        positionId,
-        effectiveFrom: EFFECTIVE_FROM,
-        status: seat.status ?? 'active',
-        title: seat.title,
-        designationId: seedId(`designation:${seat.designation}`),
-        departmentId: seedId(`department:${seat.dept}`),
-        gradeId: seedId(`grade:${seat.grade}`),
-        legalEntityId: seedId(`entity:${seat.entity}`),
-        locationId: seedId(`location:${seat.location}`),
-        costCentreId: seedId(`cost-centre:${seat.costCentre}`),
-        reportsToPositionId: seat.reportsTo ? seedId(`position:${seat.reportsTo}`) : null,
-        reportsToInferred: seat.inferred ?? false,
-        isDepartmentHead: seat.head ?? false,
-        changeReason: 'Demo data',
-      })
-      .onConflictDoNothing();
+    // Skip seats that already have any version: later approved changes must not be overlapped.
+    const [hasVersion] = await tx
+      .select({ id: positionVersions.id })
+      .from(positionVersions)
+      .where(eq(positionVersions.positionId, positionId))
+      .limit(1);
+    if (!hasVersion)
+      await tx
+        .insert(positionVersions)
+        .values({
+          id: seedId(`position-version:${seat.code}:1`),
+          orgId,
+          positionId,
+          effectiveFrom: EFFECTIVE_FROM,
+          status: seat.status ?? 'active',
+          title: seat.title,
+          designationId: seedId(`designation:${seat.designation}`),
+          departmentId: seedId(`department:${seat.dept}`),
+          gradeId: seedId(`grade:${seat.grade}`),
+          legalEntityId: seedId(`entity:${seat.entity}`),
+          locationId: seedId(`location:${seat.location}`),
+          costCentreId: seedId(`cost-centre:${seat.costCentre}`),
+          reportsToPositionId: seat.reportsTo ? seedId(`position:${seat.reportsTo}`) : null,
+          reportsToInferred: seat.inferred ?? false,
+          isDepartmentHead: seat.head ?? false,
+          changeReason: 'Demo data',
+        })
+        .onConflictDoNothing();
     if (!seat.holder) continue;
     const personId = seedId(`person:${seat.code}`);
     await tx

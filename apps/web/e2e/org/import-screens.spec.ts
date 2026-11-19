@@ -19,19 +19,25 @@ const sizes = [
 ] as const;
 const themes = ['light', 'dark'] as const;
 
-async function check(page: Page, name: string, mask: ReturnType<Page['locator']>[] = []) {
+async function check(
+  page: Page,
+  name: string,
+  mask: ReturnType<Page['locator']>[] = [],
+  baseline = true,
+) {
   // The pointer rests on the button just clicked; hover colours are not what is being checked.
   await page.mouse.move(0, 0);
   await settle(page);
   const { width } = page.viewportSize()!;
   await expectNoAxeViolations(page, `${name} ${width}`);
-  await expect(page).toHaveScreenshot(
-    `${name}-${width}-${(await page.evaluate(() => document.documentElement.dataset.theme)) ?? 'light'}.png`,
-    {
-      fullPage: true,
-      mask,
-    },
-  );
+  if (baseline)
+    await expect(page).toHaveScreenshot(
+      `${name}-${width}-${(await page.evaluate(() => document.documentElement.dataset.theme)) ?? 'light'}.png`,
+      {
+        fullPage: true,
+        mask,
+      },
+    );
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
@@ -121,6 +127,7 @@ test('import wizard screens', async ({ page }) => {
     await expect(
       page.getByText('You made this change. A second person has to approve it.'),
     ).toBeVisible();
-    await check(page, 'import-approval-waiting', [page.getByRole('list', { name: 'Approval' })]);
+    await // The approvers' names (and so the card's height) depend on who exists in the database: no baseline.
+    await check(page, 'import-approval-waiting', [], false);
   });
 });
