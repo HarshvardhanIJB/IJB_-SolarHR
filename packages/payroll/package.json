@@ -9,5 +9,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@solarhr/rules": "workspace:*",
+    "zod": "4.6.7"
   }
 }
