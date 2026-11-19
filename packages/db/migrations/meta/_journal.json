@@ -36,6 +36,20 @@
       "when": 1795072382108,
       "tag": "0004_auth_org_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795079343257,
+      "tag": "0005_approvals_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795079344745,
+      "tag": "0006_approvals_guards",
+      "breakpoints": true
     }
   ]
 }

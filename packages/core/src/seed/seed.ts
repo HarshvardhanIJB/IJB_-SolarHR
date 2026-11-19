@@ -19,6 +19,7 @@ import type { Geofence } from '../geo';
 import { corePermissions as p } from '../access/permissions';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { sealSensitive } from '../crypto/sensitive';
+import { seedApprovals } from './approvals';
 
 /*
  * Demo data. Every organisation, company, person, number and account here is invented.
@@ -516,6 +517,8 @@ export async function seedDemo(
         })
         .onConflictDoNothing();
     }
+
+    await seedApprovals(tx, ORG_ID, seedId);
 
     return { orgId: ORG_ID, users: seeded };
   });

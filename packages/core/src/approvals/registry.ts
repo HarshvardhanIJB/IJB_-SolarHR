@@ -1,0 +1,127 @@
+import { approvalRequests } from '@solarhr/db';
+import { definePermissions } from '../access/permissions';
+import { defineResource, type ScopedSession } from '../access/scope';
+import { ValidationError } from '../errors';
+import type { ApprovalFacts } from './facts';
+
+export const approvalPermissions = definePermissions({
+  'approvals.request.read': 'View approval requests and their trail in scope',
+  'approvals.request.manage': 'Reassign approvers of requests in scope',
+  'approvals.workflow.manage': 'Define approval workflows',
+  'approvals.delegation.manage': 'Manage approval delegations of other users',
+});
+
+/**
+ * Approval requests as a scoped resource: legal entity, department and subject come from the
+ * request's facts. Holding `approvals.request.read` in a covering scope makes a user an
+ * authorised reader; makers and approvers see their own requests without it.
+ */
+export const approvalRequestsResource = defineResource({
+  type: 'approvals.request',
+  table: approvalRequests,
+  permissions: {
+    read: approvalPermissions['approvals.request.read'],
+    create: approvalPermissions['approvals.request.manage'],
+    update: approvalPermissions['approvals.request.manage'],
+    delete: approvalPermissions['approvals.request.manage'],
+  },
+  scope: {
+    entity: approvalRequests.legalEntityId,
+    department: approvalRequests.departmentId,
+    subject: approvalRequests.subjectId,
+  },
+});
+
+export type ApprovalRequestRow = typeof approvalRequests.$inferSelect;
+
+export interface ApprovalOutcomeContext {
+  /** The acting user's session (same transaction as the decision). */
+  session: ScopedSession;
+  /**
+   * A system session on the same transaction, for the module's own status change on its record
+   * when the approver holds no write permission on it. Its audit rows name the system actor;
+   * the approval trail and audit row of the decision name the person.
+   */
+  trusted: ScopedSession;
+  request: ApprovalRequestRow;
+  facts: ApprovalFacts;
+  comment: string | null;
+}
+
+export type ApprovalOutcomeHandler = (context: ApprovalOutcomeContext) => Promise<void>;
+
+/**
+ * What a module registers once per entity type. The handlers run inside the decision's
+ * transaction: if one throws, the decision rolls back.
+ */
+export interface ApprovalEntityDef {
+  entityType: string;
+  /** Extra permission whose holders (in scope of the request) may read requests of this type. */
+  readPermission?: string;
+  onApproved?: ApprovalOutcomeHandler;
+  onRejected?: ApprovalOutcomeHandler;
+  onSentBack?: ApprovalOutcomeHandler;
+  onWithdrawn?: ApprovalOutcomeHandler;
+}
+
+const entities = new Map<string, ApprovalEntityDef>();
+
+/**
+ * Registers an entity type with the approval engine (once, at module import):
+ *
+ *   defineApprovalEntity({
+ *     entityType: 'leave.request',
+ *     onApproved: async ({ trusted, request }) => { await trusted.update(leaveResource, request.entityId, { status: 'approved' }) },
+ *     onRejected: async ({ trusted, request }) => { ... },
+ *   });
+ */
+export function defineApprovalEntity(def: ApprovalEntityDef): ApprovalEntityDef {
+  if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(def.entityType)) {
+    throw new Error(`Approval entity type "${def.entityType}" must look like module.record`);
+  }
+  entities.set(def.entityType, def);
+  return def;
+}
+
+export function getApprovalEntity(entityType: string): ApprovalEntityDef {
+  const def = entities.get(entityType);
+  if (!def) throw new ValidationError('errors.approvals.unknownEntityType');
+  return def;
+}
+
+export function findApprovalEntity(entityType: string): ApprovalEntityDef | undefined {
+  return entities.get(entityType);
+}
+
+/** Input to an approver resolver. Facts are those of the request at submission/resubmission. */
+export interface ApproverResolverInput {
+  session: ScopedSession;
+  request: ApprovalRequestRow;
+  facts: ApprovalFacts;
+  /** The rule's reference: role key, user id, or whatever the resolver expects (often unused). */
+  ref: string;
+  /** Business date (org time zone) the approvers must hold their position on. */
+  onDate: string;
+}
+
+/** Returns user ids of the approvers. Empty means "nobody": the engine uses the fallback role. */
+export type ApproverResolver = (input: ApproverResolverInput) => Promise<readonly string[]>;
+
+const resolvers = new Map<string, ApproverResolver>();
+
+/**
+ * Registers a resolver key for steps with approver kind `resolver`, e.g. WP-12 registers
+ * `reporting_manager` and `department_head` once positions and employment exist. A key with no
+ * registered resolver resolves to nobody (fallback role), never to an automatic approval.
+ */
+export function registerApproverResolver(key: string, resolver: ApproverResolver): void {
+  resolvers.set(key, resolver);
+}
+
+export function unregisterApproverResolver(key: string): void {
+  resolvers.delete(key);
+}
+
+export function getApproverResolver(key: string): ApproverResolver | undefined {
+  return resolvers.get(key);
+}

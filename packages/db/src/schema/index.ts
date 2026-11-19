@@ -5,3 +5,5 @@ export * from './auth';
 export * from './access';
 export * from './audit';
 export * from './sequences';
+export * from './approvals';
+export * from './notifications';

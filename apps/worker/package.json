@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
     "pg-boss": "12.38.2"
   },
   "devDependencies": {

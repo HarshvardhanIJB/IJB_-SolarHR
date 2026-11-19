@@ -1,0 +1,966 @@
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import {
+  approvalActions,
+  approvalAssignments,
+  approvalRequests,
+  approvalRequestSteps,
+  approvalWorkflows,
+  users,
+} from '@solarhr/db';
+import { systemActor } from '../access/actor';
+import { ScopedSession } from '../access/scope';
+import { getFieldCipher } from '../crypto/sensitive';
+import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
+import { assertNoSensitiveText } from '../notifications/guard';
+import { notify } from '../notifications/service';
+import type { NotificationEvent } from '../notifications/events';
+import { activeDelegationsTo, delegationCovers, orgBusinessDate } from './delegations';
+import { approvalEvents } from './events';
+import { decodeFacts, encodeFacts, stepApplies, type ApprovalFacts } from './facts';
+import {
+  approvalPermissions,
+  approvalRequestsResource,
+  findApprovalEntity,
+  getApprovalEntity,
+  type ApprovalEntityDef,
+  type ApprovalRequestRow,
+} from './registry';
+import { resolveRule, type ApproverRule } from './resolution';
+import { findActiveWorkflow, getWorkflowSteps, type WorkflowRow } from './workflows';
+
+/*
+ * The approval engine (CORE-05). Modules attach with one call:
+ *
+ *   await submitForApproval(s, { entityType: 'leave.request', entityId, makerId, title, facts });
+ *
+ * and react to the outcome through the handlers registered with defineApprovalEntity. Every
+ * action locks the request row, appends to the approval trail and writes an audit row in the
+ * caller's transaction. Maker-checker is enforced here, on the server, for every path: the maker
+ * and the submitter are never assigned, and can never act — directly, through a role, through a
+ * delegation, by reassignment or by escalation.
+ */
+
+export type StepRow = typeof approvalRequestSteps.$inferSelect;
+export type AssignmentRow = typeof approvalAssignments.$inferSelect;
+export type ApprovalActionKind = (typeof approvalActions.$inferInsert)['action'];
+
+export interface ActionOptions {
+  /** Injected clock (tests, jobs). Defaults to now. */
+  now?: Date;
+}
+
+// ── helpers ──────────────────────────────────────────────────────────────────────────────────────
+
+const FALLBACK_STEP_NAME = 'approvals.step.fallback';
+
+function requireUser(s: ScopedSession): string {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  return s.actor.userId;
+}
+
+async function lockRequest(s: ScopedSession, id: string): Promise<ApprovalRequestRow> {
+  const [row] = await s.tx
+    .select()
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.orgId, s.actor.orgId), eq(approvalRequests.id, id)))
+    .for('update');
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+async function loadWorkflow(s: ScopedSession, id: string): Promise<WorkflowRow> {
+  const [row] = await s.tx
+    .select()
+    .from(approvalWorkflows)
+    .where(and(eq(approvalWorkflows.orgId, s.actor.orgId), eq(approvalWorkflows.id, id)));
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+async function userName(s: ScopedSession, id: string | null): Promise<string> {
+  if (!id) return '';
+  const [row] = await s.tx
+    .select({ name: users.name })
+    .from(users)
+    .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, id)));
+  return row?.name ?? '';
+}
+
+interface TrailEntry {
+  action: ApprovalActionKind;
+  at: Date;
+  stepOrder?: number | null;
+  onBehalfOfId?: string | null;
+  comment?: string | null;
+  metadata?: Record<string, unknown>;
+  /** Request status before and after, for status-changing actions. */
+  status?: { before: string; after: string };
+}
+
+/** Appends to the approval trail and writes the audit row (against the module's record). */
+async function record(s: ScopedSession, request: ApprovalRequestRow, entry: TrailEntry) {
+  await s.tx.insert(approvalActions).values({
+    orgId: s.actor.orgId,
+    requestId: request.id,
+    round: request.round,
+    stepOrder: entry.stepOrder ?? null,
+    action: entry.action,
+    actorId: s.actor.userId,
+    onBehalfOfId: entry.onBehalfOfId ?? null,
+    comment: entry.comment ?? null,
+    metadata: entry.metadata ?? null,
+    occurredAt: entry.at,
+  });
+  await s.audit({
+    action: `approval.${entry.action}`,
+    entityType: request.entityType,
+    entityId: request.entityId,
+    ...(entry.status
+      ? { before: { status: entry.status.before }, after: { status: entry.status.after } }
+      : {}),
+    metadata: {
+      requestId: request.id,
+      round: request.round,
+      ...(entry.stepOrder ? { stepOrder: entry.stepOrder } : {}),
+      ...(entry.onBehalfOfId ? { onBehalfOfId: entry.onBehalfOfId } : {}),
+      ...(entry.metadata ?? {}),
+    },
+  });
+}
+
+async function notifyAbout(
+  s: ScopedSession,
+  event: NotificationEvent,
+  request: ApprovalRequestRow,
+  recipients: readonly (string | null)[],
+  vars: { stepName?: string; actorName?: string } = {},
+) {
+  const ids = recipients.filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return;
+  await notify(s, {
+    event,
+    recipients: ids,
+    vars: { title: request.title, stepName: vars.stepName ?? '', actorName: vars.actorName ?? '' },
+    link: { entityType: 'approvals.request', entityId: request.id },
+  });
+}
+
+async function stepsOfRound(s: ScopedSession, request: ApprovalRequestRow): Promise<StepRow[]> {
+  return s.tx
+    .select()
+    .from(approvalRequestSteps)
+    .where(
+      and(
+        eq(approvalRequestSteps.orgId, s.actor.orgId),
+        eq(approvalRequestSteps.requestId, request.id),
+        eq(approvalRequestSteps.round, request.round),
+      ),
+    )
+    .orderBy(asc(approvalRequestSteps.stepOrder));
+}
+
+async function assignmentsOfStep(s: ScopedSession, stepId: string): Promise<AssignmentRow[]> {
+  return s.tx
+    .select()
+    .from(approvalAssignments)
+    .where(
+      and(
+        eq(approvalAssignments.orgId, s.actor.orgId),
+        eq(approvalAssignments.requestStepId, stepId),
+      ),
+    )
+    .orderBy(asc(approvalAssignments.createdAt));
+}
+
+/**
+ * People who may not be assigned to (or act on) the current round: maker and submitter always;
+ * unless the workflow allows repeats, everyone who already approved in this round — both the
+ * approver of record and the delegate who acted for them.
+ */
+async function exclusionsFor(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  workflow: WorkflowRow,
+): Promise<Set<string>> {
+  const excluded = new Set<string>([request.makerId]);
+  if (request.submittedBy) excluded.add(request.submittedBy);
+  if (!workflow.allowRepeatApprover) {
+    const approved = await s.tx
+      .select({ approverId: approvalAssignments.approverId, actedBy: approvalAssignments.actedBy })
+      .from(approvalAssignments)
+      .innerJoin(
+        approvalRequestSteps,
+        eq(approvalRequestSteps.id, approvalAssignments.requestStepId),
+      )
+      .where(
+        and(
+          eq(approvalAssignments.orgId, s.actor.orgId),
+          eq(approvalAssignments.requestId, request.id),
+          eq(approvalRequestSteps.round, request.round),
+          eq(approvalAssignments.status, 'approved'),
+        ),
+      );
+    for (const row of approved) {
+      excluded.add(row.approverId);
+      if (row.actedBy) excluded.add(row.actedBy);
+    }
+  }
+  return excluded;
+}
+
+/**
+ * Resolves `rule`, removes excluded people and, if nobody is left, tries the workflow's fallback
+ * role. Inserts the assignments and returns the assigned user ids (possibly none).
+ */
+async function assignApprovers(
+  s: ScopedSession,
+  input: {
+    request: ApprovalRequestRow;
+    workflow: WorkflowRow;
+    step: StepRow;
+    rule: ApproverRule;
+    source: 'rule' | 'escalation';
+    excluded: Set<string>;
+    at: Date;
+  },
+): Promise<{ ids: string[]; usedFallback: boolean }> {
+  const { request, workflow, step, excluded } = input;
+  const context = {
+    request,
+    facts: decodeFacts(request.facts),
+    onDate: await orgBusinessDate(s, input.at),
+  };
+  let ids = (await resolveRule(s, input.rule, context)).filter((id) => !excluded.has(id));
+  let usedFallback = false;
+  const isFallback = input.rule.kind === 'role' && input.rule.ref === workflow.fallbackRoleKey;
+  if (ids.length === 0 && !isFallback) {
+    usedFallback = true;
+    ids = (await resolveRule(s, { kind: 'role', ref: workflow.fallbackRoleKey }, context)).filter(
+      (id) => !excluded.has(id),
+    );
+  }
+  if (ids.length > 0) {
+    await s.tx.insert(approvalAssignments).values(
+      ids.map((approverId) => ({
+        orgId: s.actor.orgId,
+        requestId: request.id,
+        requestStepId: step.id,
+        approverId,
+        source:
+          input.source === 'escalation'
+            ? ('escalation' as const)
+            : usedFallback
+              ? ('fallback' as const)
+              : ('rule' as const),
+      })),
+    );
+  }
+  return { ids, usedFallback };
+}
+
+async function activateStep(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  workflow: WorkflowRow,
+  step: StepRow,
+  at: Date,
+): Promise<void> {
+  const slaDueAt = step.slaHours ? new Date(at.getTime() + step.slaHours * 3_600_000) : null;
+  await s.tx
+    .update(approvalRequestSteps)
+    .set({ status: 'active', activatedAt: at, slaDueAt, updatedAt: at })
+    .where(eq(approvalRequestSteps.id, step.id));
+  await s.tx
+    .update(approvalRequests)
+    .set({ currentStepOrder: step.stepOrder, updatedAt: at })
+    .where(eq(approvalRequests.id, request.id));
+  const { ids, usedFallback } = await assignApprovers(s, {
+    request,
+    workflow,
+    step,
+    rule: { kind: step.approverKind, ref: step.approverRef },
+    source: 'rule',
+    excluded: await exclusionsFor(s, request, workflow),
+    at,
+  });
+  if (usedFallback) {
+    await s.tx
+      .update(approvalRequestSteps)
+      .set({ usedFallback: true })
+      .where(eq(approvalRequestSteps.id, step.id));
+  }
+  if (ids.length === 0) {
+    // Never auto-approve: the step waits for an admin to reassign (or for escalation).
+    await record(s, request, {
+      action: 'step_unassigned',
+      at,
+      stepOrder: step.stepOrder,
+      metadata: { fallbackRoleKey: workflow.fallbackRoleKey },
+    });
+    return;
+  }
+  await notifyAbout(s, approvalEvents.assigned, request, ids, { stepName: step.name });
+}
+
+/** Copies the workflow's steps for the request's current round, evaluating conditions. */
+async function materializeRound(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  workflow: WorkflowRow,
+  facts: ApprovalFacts,
+  at: Date,
+): Promise<StepRow[]> {
+  const definitions = await getWorkflowSteps(s, workflow.id);
+  const rows: (typeof approvalRequestSteps.$inferInsert)[] = [];
+  for (const definition of definitions) {
+    const applies = await stepApplies(definition.conditions, facts, {
+      orgId: s.actor.orgId,
+      at,
+    });
+    rows.push({
+      orgId: s.actor.orgId,
+      requestId: request.id,
+      round: request.round,
+      stepOrder: definition.stepOrder,
+      name: definition.name,
+      approverKind: definition.approverKind,
+      approverRef: definition.approverRef,
+      mode: definition.mode,
+      status: applies ? 'waiting' : 'skipped',
+      slaHours: definition.slaHours,
+      escalateAfterHours: definition.escalateAfterHours,
+      escalationKind: definition.escalationKind,
+      escalationRef: definition.escalationRef,
+    });
+  }
+  if (!rows.some((row) => row.status === 'waiting')) {
+    // No step applies: one fallback-role step, so nothing is ever approved without a person.
+    rows.push({
+      orgId: s.actor.orgId,
+      requestId: request.id,
+      round: request.round,
+      stepOrder: rows.length + 1,
+      name: FALLBACK_STEP_NAME,
+      approverKind: 'role',
+      approverRef: workflow.fallbackRoleKey,
+      mode: 'any',
+      status: 'waiting',
+    });
+  }
+  const inserted = await s.tx.insert(approvalRequestSteps).values(rows).returning();
+  for (const step of inserted.filter((row) => row.status === 'skipped')) {
+    await record(s, request, { action: 'step_skipped', at, stepOrder: step.stepOrder });
+  }
+  return inserted.sort((a, b) => a.stepOrder - b.stepOrder);
+}
+
+function trustedSession(s: ScopedSession): ScopedSession {
+  return new ScopedSession(s.tx, systemActor(s.actor.orgId, s.actor.request), getFieldCipher());
+}
+
+async function runHandler(
+  s: ScopedSession,
+  handler: ApprovalEntityDef['onApproved'],
+  request: ApprovalRequestRow,
+  comment: string | null,
+) {
+  if (!handler) return;
+  await handler({
+    session: s,
+    trusted: trustedSession(s),
+    request,
+    facts: decodeFacts(request.facts),
+    comment,
+  });
+}
+
+async function setRequestStatus(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  status: ApprovalRequestRow['status'],
+  at: Date,
+): Promise<ApprovalRequestRow> {
+  const final = status === 'approved' || status === 'rejected' || status === 'withdrawn';
+  const [row] = await s.tx
+    .update(approvalRequests)
+    .set({
+      status,
+      currentStepOrder: status === 'pending' ? request.currentStepOrder : null,
+      decidedAt: final ? at : null,
+      updatedBy: s.actor.userId,
+      updatedAt: at,
+    })
+    .where(eq(approvalRequests.id, request.id))
+    .returning();
+  return row!;
+}
+
+/** Ends every open step and pending assignment of the round (reject, send back, withdraw). */
+async function closeRound(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  activeStepStatus: 'rejected' | 'sent_back' | 'cancelled',
+  at: Date,
+) {
+  const steps = await stepsOfRound(s, request);
+  const open = steps.filter((step) => step.status === 'active' || step.status === 'waiting');
+  for (const step of open) {
+    await s.tx
+      .update(approvalRequestSteps)
+      .set({
+        status: step.status === 'active' ? activeStepStatus : 'cancelled',
+        completedAt: at,
+        updatedAt: at,
+      })
+      .where(eq(approvalRequestSteps.id, step.id));
+  }
+  if (open.length > 0) {
+    await s.tx
+      .update(approvalAssignments)
+      .set({ status: 'cancelled', updatedAt: at })
+      .where(
+        and(
+          eq(approvalAssignments.orgId, s.actor.orgId),
+          inArray(
+            approvalAssignments.requestStepId,
+            open.map((step) => step.id),
+          ),
+          eq(approvalAssignments.status, 'pending'),
+        ),
+      );
+  }
+}
+
+// ── visibility ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A user sees a request when they are its maker or submitter, have (had) an assignment on it or
+ * acted on it, currently act for an assignee through a delegation, or hold
+ * `approvals.request.read` (or the entity's read permission) in a scope that covers it.
+ */
+export async function canViewRequest(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  at: Date = new Date(),
+): Promise<boolean> {
+  const me = s.actor.userId;
+  if (s.actor.kind === 'system') return true;
+  if (!me) return false;
+  if (request.makerId === me || request.submittedBy === me) return true;
+  const assignments = await s.tx
+    .select({
+      approverId: approvalAssignments.approverId,
+      actedBy: approvalAssignments.actedBy,
+      status: approvalAssignments.status,
+    })
+    .from(approvalAssignments)
+    .where(
+      and(
+        eq(approvalAssignments.orgId, s.actor.orgId),
+        eq(approvalAssignments.requestId, request.id),
+      ),
+    );
+  if (assignments.some((row) => row.approverId === me || row.actedBy === me)) return true;
+  const pendingFor = new Set(
+    assignments.filter((row) => row.status === 'pending').map((row) => row.approverId),
+  );
+  if (pendingFor.size > 0) {
+    const delegations = await activeDelegationsTo(s, me, await orgBusinessDate(s, at));
+    if (
+      delegations.some(
+        (d) => pendingFor.has(d.delegatorId) && delegationCovers(d, request.entityType),
+      )
+    ) {
+      return true;
+    }
+  }
+  const row = request as unknown as Record<string, unknown>;
+  if (
+    await s.allows(approvalRequestsResource, approvalPermissions['approvals.request.read'], row)
+  ) {
+    return true;
+  }
+  const readPermission = findApprovalEntity(request.entityType)?.readPermission;
+  return readPermission ? s.allows(approvalRequestsResource, readPermission, row) : false;
+}
+
+/** Loads a request the actor may see; NotFoundError otherwise (never reveals existence). */
+export async function getVisibleRequest(
+  s: ScopedSession,
+  id: string,
+  at?: Date,
+): Promise<ApprovalRequestRow> {
+  const [row] = await s.tx
+    .select()
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.orgId, s.actor.orgId), eq(approvalRequests.id, id)));
+  if (!row || !(await canViewRequest(s, row, at))) throw new NotFoundError();
+  return row;
+}
+
+async function lockVisibleRequest(
+  s: ScopedSession,
+  id: string,
+  at: Date,
+): Promise<ApprovalRequestRow> {
+  const request = await lockRequest(s, id);
+  if (!(await canViewRequest(s, request, at))) throw new NotFoundError();
+  return request;
+}
+
+// ── submit / resubmit ────────────────────────────────────────────────────────────────────────────
+
+export interface SubmitInput {
+  entityType: string;
+  entityId: string;
+  /** The record's creator: never an approver of this request. */
+  makerId: string;
+  /** Short label for inboxes and notifications. No amounts or personal identifiers. */
+  title: string;
+  facts?: ApprovalFacts;
+}
+
+/**
+ * Starts approval of a module record under the org's workflow in force now. The module calls it
+ * after its own permission checks, in the same transaction as the record change.
+ */
+export async function submitForApproval(
+  s: ScopedSession,
+  input: SubmitInput,
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  const at = options.now ?? new Date();
+  getApprovalEntity(input.entityType);
+  const title = input.title.trim();
+  if (!title || title.length > 200) throw new ValidationError('errors.approvals.title');
+  assertNoSensitiveText('title', title);
+  const facts = input.facts ?? {};
+
+  const [open] = await s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, input.entityType),
+        eq(approvalRequests.entityId, input.entityId),
+        inArray(approvalRequests.status, ['pending', 'sent_back']),
+      ),
+    );
+  if (open) throw new ConflictError('errors.approvals.alreadyOpen');
+
+  const workflow = await findActiveWorkflow(s, input.entityType, at);
+  if (!workflow) throw new ValidationError('errors.approvals.noWorkflow');
+
+  const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
+  const [request] = await s.tx
+    .insert(approvalRequests)
+    .values({
+      orgId: s.actor.orgId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      workflowId: workflow.id,
+      status: 'pending',
+      makerId: input.makerId,
+      submittedBy: s.actor.userId,
+      title,
+      facts: encodeFacts(facts),
+      legalEntityId: str(facts.legalEntityId),
+      departmentId: str(facts.departmentId),
+      subjectId: str(facts.subjectId),
+      submittedAt: at,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+      createdAt: at,
+      updatedAt: at,
+    })
+    .returning();
+  await record(s, request!, {
+    action: 'submit',
+    at,
+    status: { before: 'draft', after: 'pending' },
+    metadata: { workflowId: workflow.id, workflowVersion: workflow.version },
+  });
+  await materializeRound(s, request!, workflow, facts, at);
+  return advance(s, request!, workflow, at);
+}
+
+/** The maker (or submitter) resubmits a request that was sent back; starts a new round. */
+export async function resubmitRequest(
+  s: ScopedSession,
+  id: string,
+  input: { facts?: ApprovalFacts; title?: string; comment?: string | null } = {},
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  const at = options.now ?? new Date();
+  const me = requireUser(s);
+  const request = await lockVisibleRequest(s, id, at);
+  if (request.makerId !== me && request.submittedBy !== me) throw new AccessDeniedError();
+  if (request.status !== 'sent_back') throw new ConflictError('errors.approvals.notSentBack');
+  const facts = input.facts ?? decodeFacts(request.facts);
+  const title = input.title?.trim() || request.title;
+  assertNoSensitiveText('title', title);
+  const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
+  const [updated] = await s.tx
+    .update(approvalRequests)
+    .set({
+      status: 'pending',
+      round: request.round + 1,
+      title,
+      facts: encodeFacts(facts),
+      legalEntityId: str(facts.legalEntityId),
+      departmentId: str(facts.departmentId),
+      subjectId: str(facts.subjectId),
+      updatedBy: me,
+      updatedAt: at,
+    })
+    .where(eq(approvalRequests.id, request.id))
+    .returning();
+  await record(s, updated!, {
+    action: 'resubmit',
+    at,
+    comment: input.comment ?? null,
+    status: { before: 'sent_back', after: 'pending' },
+  });
+  const workflow = await loadWorkflow(s, request.workflowId);
+  await materializeRound(s, updated!, workflow, facts, at);
+  return advance(s, updated!, workflow, at);
+}
+
+/** Activates the next waiting step, or approves the request when none is left. */
+async function advance(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  workflow: WorkflowRow,
+  at: Date,
+): Promise<ApprovalRequestRow> {
+  const next = (await stepsOfRound(s, request)).find((step) => step.status === 'waiting');
+  if (next) {
+    await activateStep(s, request, workflow, next, at);
+    return lockRequest(s, request.id);
+  }
+  const approved = await setRequestStatus(s, request, 'approved', at);
+  await runHandler(s, getApprovalEntity(request.entityType).onApproved, approved, null);
+  await notifyAbout(s, approvalEvents.approved, approved, [approved.makerId, approved.submittedBy]);
+  return approved;
+}
+
+// ── decisions ────────────────────────────────────────────────────────────────────────────────────
+
+export type Decision = 'approve' | 'reject' | 'send_back';
+
+export interface DecisionInput {
+  comment?: string | null;
+  /** Act for this approver (a delegator); by default the actor's own assignment is used first. */
+  onBehalfOf?: string;
+}
+
+/**
+ * The actor decides on the request's active step. Checks, in order: the request is visible and
+ * pending; the actor is neither maker nor submitter; the actor holds a pending assignment on the
+ * active step, directly or as the delegate (one hop) of its approver; and, unless the workflow
+ * allows it, has not already approved in this round (in person or for someone else).
+ */
+export async function decide(
+  s: ScopedSession,
+  id: string,
+  decision: Decision,
+  input: DecisionInput = {},
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  const at = options.now ?? new Date();
+  const me = requireUser(s);
+  const comment = input.comment?.trim() || null;
+  if (decision === 'send_back' && !comment) {
+    throw new ValidationError('errors.approvals.commentRequired');
+  }
+  const request = await lockVisibleRequest(s, id, at);
+  if (request.status !== 'pending') throw new ConflictError('errors.approvals.notPending');
+  if (request.makerId === me || request.submittedBy === me) {
+    throw new AccessDeniedError('errors.approvals.makerChecker');
+  }
+  const workflow = await loadWorkflow(s, request.workflowId);
+  const steps = await stepsOfRound(s, request);
+  const step = steps.find((row) => row.status === 'active');
+  if (!step) throw new ConflictError('errors.approvals.noActiveStep');
+
+  const assignments = await assignmentsOfStep(s, step.id);
+  const pending = assignments.filter((row) => row.status === 'pending');
+  const delegators = new Set(
+    (await activeDelegationsTo(s, me, await orgBusinessDate(s, at)))
+      .filter((d) => delegationCovers(d, request.entityType))
+      .map((d) => d.delegatorId),
+  );
+  const mine = pending.filter(
+    (row) =>
+      row.approverId !== request.makerId &&
+      row.approverId !== request.submittedBy &&
+      (row.approverId === me || delegators.has(row.approverId)),
+  );
+  const chosen = input.onBehalfOf
+    ? mine.find((row) => row.approverId === input.onBehalfOf)
+    : (mine.find((row) => row.approverId === me) ?? mine[0]);
+  if (!chosen) throw new AccessDeniedError('errors.approvals.notAnApprover');
+
+  if (!workflow.allowRepeatApprover) {
+    const excluded = await exclusionsFor(s, request, workflow);
+    if (excluded.has(me) || excluded.has(chosen.approverId)) {
+      throw new AccessDeniedError('errors.approvals.alreadyApproved');
+    }
+  }
+
+  const assignmentStatus =
+    decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'sent_back';
+  await s.tx
+    .update(approvalAssignments)
+    .set({ status: assignmentStatus, actedBy: me, actedAt: at, updatedAt: at })
+    .where(eq(approvalAssignments.id, chosen.id));
+  const onBehalfOfId = chosen.approverId === me ? null : chosen.approverId;
+  const actorName = await userName(s, me);
+
+  if (decision === 'approve') {
+    const othersPending = pending.filter((row) => row.id !== chosen.id);
+    const stepDone =
+      step.mode === 'any' || chosen.source === 'escalation' || othersPending.length === 0;
+    const hasNext = steps.some((row) => row.status === 'waiting');
+    await record(s, request, {
+      action: 'approve',
+      at,
+      stepOrder: step.stepOrder,
+      onBehalfOfId,
+      comment,
+      ...(stepDone && !hasNext ? { status: { before: 'pending', after: 'approved' } } : {}),
+    });
+    if (!stepDone) return lockRequest(s, request.id);
+    await s.tx
+      .update(approvalRequestSteps)
+      .set({ status: 'approved', completedAt: at, updatedAt: at })
+      .where(eq(approvalRequestSteps.id, step.id));
+    if (othersPending.length > 0) {
+      await s.tx
+        .update(approvalAssignments)
+        .set({ status: 'superseded', updatedAt: at })
+        .where(
+          inArray(
+            approvalAssignments.id,
+            othersPending.map((row) => row.id),
+          ),
+        );
+    }
+    return advance(s, request, workflow, at);
+  }
+
+  const status = decision === 'reject' ? 'rejected' : 'sent_back';
+  await record(s, request, {
+    action: decision,
+    at,
+    stepOrder: step.stepOrder,
+    onBehalfOfId,
+    comment,
+    status: { before: 'pending', after: status },
+  });
+  await closeRound(s, request, status, at);
+  const updated = await setRequestStatus(s, request, status, at);
+  const entity = getApprovalEntity(request.entityType);
+  await runHandler(
+    s,
+    decision === 'reject' ? entity.onRejected : entity.onSentBack,
+    updated,
+    comment,
+  );
+  await notifyAbout(
+    s,
+    decision === 'reject' ? approvalEvents.rejected : approvalEvents.sentBack,
+    updated,
+    [updated.makerId, updated.submittedBy],
+    { stepName: step.name, actorName },
+  );
+  return updated;
+}
+
+export const approveRequest = (
+  s: ScopedSession,
+  id: string,
+  input?: DecisionInput,
+  options?: ActionOptions,
+) => decide(s, id, 'approve', input, options);
+
+export const rejectRequest = (
+  s: ScopedSession,
+  id: string,
+  input?: DecisionInput,
+  options?: ActionOptions,
+) => decide(s, id, 'reject', input, options);
+
+export const sendBackRequest = (
+  s: ScopedSession,
+  id: string,
+  input: DecisionInput & { comment: string },
+  options?: ActionOptions,
+) => decide(s, id, 'send_back', input, options);
+
+/** The maker (or submitter) withdraws a pending or sent-back request. */
+export async function withdrawRequest(
+  s: ScopedSession,
+  id: string,
+  input: { comment?: string | null } = {},
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  const at = options.now ?? new Date();
+  const me = requireUser(s);
+  const request = await lockVisibleRequest(s, id, at);
+  if (request.makerId !== me && request.submittedBy !== me) throw new AccessDeniedError();
+  if (request.status !== 'pending' && request.status !== 'sent_back') {
+    throw new ConflictError('errors.approvals.notOpen');
+  }
+  await record(s, request, {
+    action: 'withdraw',
+    at,
+    comment: input.comment?.trim() || null,
+    status: { before: request.status, after: 'withdrawn' },
+  });
+  await closeRound(s, request, 'cancelled', at);
+  const updated = await setRequestStatus(s, request, 'withdrawn', at);
+  await runHandler(
+    s,
+    getApprovalEntity(request.entityType).onWithdrawn,
+    updated,
+    input.comment ?? null,
+  );
+  return updated;
+}
+
+/**
+ * An admin moves a pending assignment to another person, or (without `assignmentId`) adds an
+ * approver to an active step that nobody could be assigned to. Needs approvals.request.manage in
+ * a scope covering the request; the new approver must pass the same maker-checker rules.
+ */
+export async function reassignApproval(
+  s: ScopedSession,
+  input: { requestId: string; assignmentId?: string; toUserId: string; comment?: string | null },
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  const at = options.now ?? new Date();
+  const me = requireUser(s);
+  const request = await lockVisibleRequest(s, input.requestId, at);
+  const row = request as unknown as Record<string, unknown>;
+  if (
+    !(await s.allows(
+      approvalRequestsResource,
+      approvalPermissions['approvals.request.manage'],
+      row,
+    ))
+  ) {
+    throw new AccessDeniedError();
+  }
+  if (request.status !== 'pending') throw new ConflictError('errors.approvals.notPending');
+  if (request.makerId === me || request.submittedBy === me) {
+    throw new AccessDeniedError('errors.approvals.makerChecker');
+  }
+  const workflow = await loadWorkflow(s, request.workflowId);
+  const excluded = await exclusionsFor(s, request, workflow);
+  if (input.toUserId === request.makerId || input.toUserId === request.submittedBy) {
+    throw new AccessDeniedError('errors.approvals.makerChecker');
+  }
+  if (excluded.has(input.toUserId)) throw new AccessDeniedError('errors.approvals.alreadyApproved');
+  const [target] = await s.tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        eq(users.orgId, s.actor.orgId),
+        eq(users.id, input.toUserId),
+        eq(users.status, 'active'),
+        eq(users.userType, 'staff'),
+      ),
+    );
+  if (!target) throw new ValidationError('errors.approvals.approverNotStaff');
+
+  const step = (await stepsOfRound(s, request)).find((candidate) => candidate.status === 'active');
+  if (!step) throw new ConflictError('errors.approvals.noActiveStep');
+  const assignments = await assignmentsOfStep(s, step.id);
+  if (assignments.some((a) => a.status === 'pending' && a.approverId === input.toUserId)) {
+    throw new ConflictError('errors.approvals.alreadyAssigned');
+  }
+  let fromUserId: string | null = null;
+  if (input.assignmentId) {
+    const from = assignments.find((a) => a.id === input.assignmentId && a.status === 'pending');
+    if (!from) throw new NotFoundError();
+    fromUserId = from.approverId;
+    await s.tx
+      .update(approvalAssignments)
+      .set({ status: 'reassigned', updatedAt: at })
+      .where(eq(approvalAssignments.id, from.id));
+  }
+  await s.tx.insert(approvalAssignments).values({
+    orgId: s.actor.orgId,
+    requestId: request.id,
+    requestStepId: step.id,
+    approverId: input.toUserId,
+    source: 'reassign',
+  });
+  await record(s, request, {
+    action: 'reassign',
+    at,
+    stepOrder: step.stepOrder,
+    comment: input.comment?.trim() || null,
+    metadata: { fromUserId, toUserId: input.toUserId },
+  });
+  await notifyAbout(s, approvalEvents.assigned, request, [input.toUserId], { stepName: step.name });
+  return lockRequest(s, request.id);
+}
+
+// ── escalation support (used by escalation.ts) ───────────────────────────────────────────────────
+
+/** Sends the reminder for a step whose SLA has passed. Called once per step by the sweep. */
+export async function remindStep(s: ScopedSession, step: StepRow, at: Date): Promise<void> {
+  const request = await lockRequest(s, step.requestId);
+  const pending = (await assignmentsOfStep(s, step.id)).filter((a) => a.status === 'pending');
+  await record(s, request, {
+    action: 'remind',
+    at,
+    stepOrder: step.stepOrder,
+    metadata: { approverIds: pending.map((a) => a.approverId) },
+  });
+  await notifyAbout(
+    s,
+    approvalEvents.reminder,
+    request,
+    pending.map((a) => a.approverId),
+    { stepName: step.name },
+  );
+}
+
+/**
+ * Adds the step's escalation target (or, without one, the fallback role) as approvers. Maker,
+ * submitter, earlier approvers and current assignees are excluded.
+ */
+export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): Promise<string[]> {
+  const request = await lockRequest(s, step.requestId);
+  const workflow = await loadWorkflow(s, request.workflowId);
+  const excluded = await exclusionsFor(s, request, workflow);
+  for (const assignment of await assignmentsOfStep(s, step.id)) {
+    if (assignment.status === 'pending') excluded.add(assignment.approverId);
+  }
+  const rule: ApproverRule =
+    step.escalationKind && step.escalationRef
+      ? { kind: step.escalationKind, ref: step.escalationRef }
+      : { kind: 'role', ref: workflow.fallbackRoleKey };
+  const { ids } = await assignApprovers(s, {
+    request,
+    workflow,
+    step,
+    rule,
+    source: 'escalation',
+    excluded,
+    at,
+  });
+  await record(s, request, {
+    action: 'escalate',
+    at,
+    stepOrder: step.stepOrder,
+    metadata: { escalatedTo: ids },
+  });
+  await notifyAbout(s, approvalEvents.escalated, request, ids, { stepName: step.name });
+  return ids;
+}
