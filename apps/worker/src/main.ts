@@ -1,8 +1,9 @@
 import '../../../scripts/assert-node.mjs';
 import { getEnv } from '@solarhr/core';
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createDb } from '@solarhr/db';
 import { PgBoss } from 'pg-boss';
-import { registerJobs } from './jobs';
+import { registerJobs, stopJobTimers } from './jobs';
 
 async function main(): Promise<void> {
   const env = getEnv();
@@ -12,14 +13,18 @@ async function main(): Promise<void> {
   const client = createDb(env.DATABASE_URL, { max: 5 });
 
   await boss.start();
-  await registerJobs(boss, { db: client.db });
+  // The browser starts on the first PDF; every other job needs none.
+  const renderer = createChromiumPdfRenderer();
+  await registerJobs(boss, { db: client.db, renderer, pdfRenderPollMs: 5_000 });
   console.info(
-    '[worker] ready: pg-boss started; health, approvals and notification jobs registered',
+    '[worker] ready: pg-boss started; health, approvals, notification, document, e-sign and PDF jobs registered',
   );
 
   const shutdown = async (signal: string) => {
     console.info(`[worker] ${signal} received, stopping`);
+    stopJobTimers();
     await boss.stop();
+    await renderer.close();
     await client.close();
     process.exit(0);
   };

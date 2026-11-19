@@ -5,6 +5,9 @@ import {
   dispatchQueuedDeliveries,
   runSlaSweep,
 } from '@solarhr/core';
+import { runExpirySweep, runRetentionSweep } from '@solarhr/core/documents';
+import { runEsignExpirySweep } from '@solarhr/core/esign';
+import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
 
 export const HEALTH_QUEUE = 'health';
@@ -14,6 +17,15 @@ export const SLA_SWEEP_QUEUE = 'approvals.sla-sweep';
 export const OUTBOX_QUEUE = 'notifications.outbox';
 /** Sends one email / SMS / WhatsApp delivery; retried by pg-boss. */
 export const DELIVER_QUEUE = 'notifications.deliver';
+
+/** Reminders for documents nearing or past expiry (CORE-08). */
+export const DOC_EXPIRY_QUEUE = 'documents.expiry-sweep';
+/** Marks documents past retention as due for an explicit purge confirmation (CORE-08). */
+export const DOC_RETENTION_QUEUE = 'documents.retention-sweep';
+/** Closes signing requests past their expiry (CORE-10). */
+export const ESIGN_EXPIRY_QUEUE = 'esign.expiry-sweep';
+/** Renders queued template PDFs in headless Chromium (CORE-09). */
+export const PDF_RENDER_QUEUE = 'documents.pdf-render';
 
 export function handleHealthJob(): { ok: true } {
   return { ok: true };
@@ -25,8 +37,30 @@ export interface JobDeps {
   now?: () => Date;
   /** Seconds before the first retry of a failed delivery (doubles each time). */
   deliveryRetryDelaySeconds?: number;
-  /** Cron schedules; set to null in tests to trigger jobs by hand. */
-  schedules?: { slaSweep: string; outbox: string } | null;
+  /** Cron schedules; set to null in tests to trigger jobs by hand. Omitted keys use the defaults. */
+  schedules?: {
+    slaSweep: string;
+    outbox: string;
+    documentExpiry?: string;
+    documentRetention?: string;
+    esignExpiry?: string;
+    pdfRender?: string;
+  } | null;
+  /**
+   * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
+   * (the queue is not registered).
+   */
+  renderer?: PdfRenderer;
+  /** Also poll for queued PDFs this often (ms); cron alone has a one-minute floor. */
+  pdfRenderPollMs?: number;
+}
+
+let pollTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Stops the render poll timer started by registerJobs. */
+export function stopJobTimers(): void {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -83,8 +117,57 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     return { outcome };
   });
 
+  // Document store (CORE-08), e-signature (CORE-10) and PDF generation (CORE-09). Each sweep is
+  // idempotent and takes the time as an argument, so a re-run or a late run is harmless.
+  await boss.createQueue(DOC_EXPIRY_QUEUE, { policy: 'stately', retryLimit: 1 });
+  await boss.work(DOC_EXPIRY_QUEUE, async () => {
+    const result = await runExpirySweep(deps.db, { now: now() });
+    if (result.reminded || result.expired || result.errors) {
+      console.info(
+        `[worker] document expiry reminded=${result.reminded} expired=${result.expired} errors=${result.errors}`,
+      );
+    }
+    return result;
+  });
+  await boss.createQueue(DOC_RETENTION_QUEUE, { policy: 'stately', retryLimit: 1 });
+  await boss.work(DOC_RETENTION_QUEUE, async () => {
+    const result = await runRetentionSweep(deps.db, { now: now() });
+    if (result.marked) console.info(`[worker] retention marked=${result.marked}`);
+    return result;
+  });
+  await boss.createQueue(ESIGN_EXPIRY_QUEUE, { policy: 'stately', retryLimit: 1 });
+  await boss.work(ESIGN_EXPIRY_QUEUE, async () => {
+    const result = await runEsignExpirySweep(deps.db, { now: now() });
+    if (result.expired) console.info(`[worker] signing requests expired=${result.expired}`);
+    return result;
+  });
+  const renderer = deps.renderer;
+  if (renderer) {
+    await boss.createQueue(PDF_RENDER_QUEUE, { policy: 'stately', retryLimit: 1 });
+    await boss.work(PDF_RENDER_QUEUE, async () => {
+      const result = await runRenderSweep(deps.db, { renderer, now });
+      if (result.done || result.failed) {
+        console.info(`[worker] pdf render done=${result.done} failed=${result.failed}`);
+      }
+      return result;
+    });
+    if (deps.pdfRenderPollMs) {
+      stopJobTimers();
+      pollTimer = setInterval(() => {
+        void boss
+          .send(PDF_RENDER_QUEUE, {}, { singletonKey: 'poll', singletonSeconds: 1 })
+          .catch(() => undefined);
+      }, deps.pdfRenderPollMs);
+      pollTimer.unref();
+    }
+  }
+
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);
     await boss.schedule(OUTBOX_QUEUE, schedules.outbox);
+    await boss.schedule(DOC_EXPIRY_QUEUE, schedules.documentExpiry ?? '15 2 * * *');
+    await boss.schedule(DOC_RETENTION_QUEUE, schedules.documentRetention ?? '45 2 * * *');
+    await boss.schedule(ESIGN_EXPIRY_QUEUE, schedules.esignExpiry ?? '*/15 * * * *');
+    if (renderer) await boss.schedule(PDF_RENDER_QUEUE, schedules.pdfRender ?? '* * * * *');
   }
 }
