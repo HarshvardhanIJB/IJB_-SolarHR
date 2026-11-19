@@ -1,5 +1,6 @@
 import '../../scripts/assert-node.mjs';
 import { defineConfig, devices } from '@playwright/test';
+import { OTP_FILE } from './e2e/auth/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -11,6 +12,8 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   timeout: 60_000,
   expect: {
+    // The dev server compiles each route on first visit; sign-in redirects chain several.
+    timeout: 15_000,
     // Visual baselines: small anti-aliasing differences are tolerated, layout changes are not.
     toHaveScreenshot: {
       maxDiffPixelRatio: 0.01,
@@ -34,6 +37,27 @@ export default defineConfig({
         reducedMotion: 'reduce',
       },
     },
+    // Sign-in and account screens (WP-07). Need the database: set DATABASE_URL to an e2e database.
+    {
+      name: 'auth',
+      testMatch: /auth\/(staff|reset|routes|keyboard|a11y|visual)\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+      },
+    },
+    {
+      name: 'auth-phone',
+      testMatch: /auth\/(candidate|a11y|visual)\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+      },
+    },
     {
       name: 'phone',
       testMatch: /showcase\/(visual|a11y)\.spec\.ts/,
@@ -51,5 +75,13 @@ export default defineConfig({
     url: `http://localhost:${port}/showcase`,
     reuseExistingServer: false,
     timeout: 180_000,
+    // The sign-in tests need Better Auth to see the server's own origin, and read the one-time
+    // codes the test-only sender writes to OTP_FILE (impossible in production, see
+    // src/server/test-otp-sender.ts). DATABASE_URL comes from the caller (use a dedicated database).
+    env: {
+      ...(process.env as Record<string, string>),
+      APP_URL: `http://localhost:${port}`,
+      SOLARHR_E2E_OTP_FILE: OTP_FILE,
+    },
   },
 });
