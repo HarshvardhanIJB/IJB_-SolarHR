@@ -10,13 +10,13 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
 | 00 | Repo scaffold | S | — | Git, pnpm workspaces, TypeScript, lint, Vitest, Playwright, Docker Compose (Postgres, MinIO), CI script, folder layout, pinned versions; keep `data/private/` ignored | `pnpm dev`, `pnpm test`, `pnpm typecheck` work on a clean clone | done |
-| 01 | Core schema, auth, roles, scope, audit | O | 00 | CORE-01..04, 06, 12; scope-check helper; field encryption helper; audit writer | Tests prove a department-scoped user cannot read another department; audit rows on every mutation | running |
-| 02 | Approval engine and notifications | O | 01 | CORE-05, 07; workflows as data; maker-checker; delegation; escalation job; inbox API | Any module attaches a workflow with one call; sample entity tested | todo |
+| 01 | Core schema, auth, roles, scope, audit | O | 00 | CORE-01..04, 06, 12; scope-check helper; field encryption helper; audit writer | Tests prove a department-scoped user cannot read another department; audit rows on every mutation | done |
+| 02 | Approval engine and notifications | O | 01 | CORE-05, 07; workflows as data; maker-checker; delegation; escalation job; inbox API | Any module attaches a workflow with one call; sample entity tested | ready |
 | 03 | Design system, motion, app shell, showcase | O | 00 | UI-01..06; everything in DESIGN.md §2–7; ten signature screens as static showcases with sample data | Showcase runs in both themes; quality gates in DESIGN.md §8 pass; visual baselines saved | done |
-| 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | todo |
+| 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | ready |
 | 05 | Rules engine | O | 00 | RULE-01, 05, 07, 09 as a pure package | Unit tests for date boundaries, scope fallback (country → state → entity → grade), formula safety | done |
 | 06 | Rules studio UI | S | 02, 03, 05 | RULE-02, 03, 04, 08 | A PT slab table is uploaded, approved and read back by date | todo |
-| 07 | Sign-in and account screens | S | 01, 03 | CORE-04 screens: staff sign-in, 2FA setup and challenge, candidate phone OTP, password reset, session list — built from the design system on the WP-01 auth API | A staff user and a candidate can sign in end to end in a browser test | todo |
+| 07 | Sign-in and account screens | S | 01, 03 | CORE-04 screens: staff sign-in, 2FA setup and challenge, candidate phone OTP, password reset, session list — built from the design system on the WP-01 auth API | A staff user and a candidate can sign in end to end in a browser test | ready |
 
 ## Phase 1 — Hire to join
 
@@ -48,7 +48,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
 | 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | todo |
-| 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | todo |
+| 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | ready |
 | 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | todo |
 | 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | todo |
 | 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | todo |
