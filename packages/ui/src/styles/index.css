@@ -1,0 +1,226 @@
+/*
+ * @solarhr/ui stylesheet. Import once from the app after `@import 'tailwindcss'`:
+ *   @import 'tailwindcss';
+ *   @import '@solarhr/ui/styles.css';
+ */
+@import '@fontsource-variable/inter/wght.css';
+@import './tokens.css';
+@import './motion.css';
+@import './base.css';
+@import './print.css';
+@import './pdf.css';
+
+/* Scan the design-system sources for class names. */
+@source '../';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+@custom-variant compact (&:where([data-density='compact'], [data-density='compact'] *));
+@custom-variant reduced (@media (prefers-reduced-motion: reduce));
+
+/*
+ * Tailwind theme. Default palettes, type scale, radii, shadows and easings are cleared so only
+ * the semantic tokens exist: `bg-red-500` or `text-sm` simply do not generate.
+ */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --ease-*: initial;
+  --animate-*: initial;
+  --font-*: initial;
+  --blur-*: initial;
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI',
+    'Inter Variable', Inter, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  /* Type scale (size / line-height / weight / tracking) */
+  --text-display: 40px;
+  --text-display--line-height: 44px;
+  --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.02em;
+  --text-title-1: 28px;
+  --text-title-1--line-height: 34px;
+  --text-title-1--font-weight: 600;
+  --text-title-1--letter-spacing: -0.015em;
+  --text-title-2: 22px;
+  --text-title-2--line-height: 28px;
+  --text-title-2--font-weight: 600;
+  --text-title-2--letter-spacing: -0.01em;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-headline--font-weight: 600;
+  --text-headline--letter-spacing: -0.005em;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-callout: 13px;
+  --text-callout--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--font-weight: 500;
+  --text-caption--letter-spacing: 0.01em;
+  /* Hero numbers (net pay, totals). Same family, larger step. */
+  --text-hero: 56px;
+  --text-hero--line-height: 60px;
+  --text-hero--font-weight: 600;
+  --text-hero--letter-spacing: -0.03em;
+
+  /* Radii: 8 controls, 12 cards, 16 sheets, 24 hero panels, full pills */
+  --radius-xs: 4px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 16px;
+  --radius-hero: 24px;
+  --radius-full: 9999px;
+
+  --blur-material: 20px;
+
+  /* Layout widths */
+  --container-content: 1200px;
+  --container-reading: 680px;
+  --container-sidebar: 248px;
+  --container-inspector: 400px;
+
+  /* CSS easings that approximate the Motion spring presets (for CSS-only transitions) */
+  --ease-snappy: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-gentle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+
+  --animate-shimmer: sh-shimmer 1.8s linear infinite;
+  --animate-pulse-ring: sh-pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@theme inline {
+  --color-bg: var(--sh-bg);
+  --color-surface: var(--sh-surface);
+  --color-surface-2: var(--sh-surface-2);
+  --color-surface-3: var(--sh-surface-3);
+  --color-border: var(--sh-border);
+  --color-border-strong: var(--sh-border-strong);
+  --color-text: var(--sh-text);
+  --color-text-2: var(--sh-text-2);
+  --color-text-3: var(--sh-text-3);
+  --color-accent: var(--sh-accent);
+  --color-accent-fill: var(--sh-accent-fill);
+  --color-accent-fill-hover: var(--sh-accent-fill-hover);
+  --color-accent-soft: var(--sh-accent-soft);
+  --color-accent-ink: var(--sh-accent-ink);
+  --color-on-accent: var(--sh-on-accent);
+  --color-positive: var(--sh-positive);
+  --color-positive-soft: var(--sh-positive-soft);
+  --color-positive-ink: var(--sh-positive-ink);
+  --color-warning: var(--sh-warning);
+  --color-warning-soft: var(--sh-warning-soft);
+  --color-warning-ink: var(--sh-warning-ink);
+  --color-negative: var(--sh-negative);
+  --color-negative-soft: var(--sh-negative-soft);
+  --color-negative-fill: var(--sh-negative-fill);
+  --color-negative-ink: var(--sh-negative-ink);
+  --color-solar-from: var(--sh-solar-from);
+  --color-solar-to: var(--sh-solar-to);
+  --color-material: var(--sh-material);
+  --color-hover: var(--sh-hover);
+  --color-pressed: var(--sh-pressed);
+  --color-scrim: var(--sh-scrim);
+  --color-scrim-modal: var(--sh-scrim-modal);
+  --color-skeleton: var(--sh-skeleton);
+  --color-tint-1: var(--sh-tint-1);
+  --color-tint-2: var(--sh-tint-2);
+  --color-tint-3: var(--sh-tint-3);
+  --color-tint-4: var(--sh-tint-4);
+  --color-tint-5: var(--sh-tint-5);
+  --color-tint-6: var(--sh-tint-6);
+  --color-tint-7: var(--sh-tint-7);
+  --color-tint-8: var(--sh-tint-8);
+  --color-tint-1-ink: color-mix(in srgb, var(--sh-tint-1) 52%, var(--sh-text));
+  --color-tint-2-ink: color-mix(in srgb, var(--sh-tint-2) 52%, var(--sh-text));
+  --color-tint-3-ink: color-mix(in srgb, var(--sh-tint-3) 52%, var(--sh-text));
+  --color-tint-4-ink: color-mix(in srgb, var(--sh-tint-4) 52%, var(--sh-text));
+  --color-tint-5-ink: color-mix(in srgb, var(--sh-tint-5) 52%, var(--sh-text));
+  --color-tint-6-ink: color-mix(in srgb, var(--sh-tint-6) 52%, var(--sh-text));
+  --color-tint-7-ink: color-mix(in srgb, var(--sh-tint-7) 52%, var(--sh-text));
+  --color-tint-8-ink: color-mix(in srgb, var(--sh-tint-8) 52%, var(--sh-text));
+  --color-series-1: var(--sh-series-1);
+  --color-series-2: var(--sh-series-2);
+  --color-series-3: var(--sh-series-3);
+  --color-series-4: var(--sh-series-4);
+  --color-series-5: var(--sh-series-5);
+  --color-series-6: var(--sh-series-6);
+  --color-knob: #ffffff;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --shadow-card: var(--sh-shadow-card);
+  --shadow-popover: var(--sh-shadow-popover);
+  --shadow-modal: var(--sh-shadow-modal);
+  --shadow-lift: var(--sh-shadow-lift);
+  --shadow-knob: 0 1px 1px rgba(0, 0, 0, 0.06), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --shadow-none: 0 0 #0000;
+}
+
+/* Tabular numerals for money, dates and counts */
+@utility num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* Translucent material for sidebar, top bar and sheets, with a solid fallback. */
+@utility material {
+  background-color: var(--sh-surface);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: var(--sh-material);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+/* Denser material for small text over moving content (phone tab bar). */
+@utility material-strong {
+  background-color: var(--sh-surface);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: color-mix(in srgb, var(--sh-surface) 92%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+@utility material-bg {
+  background-color: var(--sh-bg);
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: var(--sh-material-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    backdrop-filter: blur(20px) saturate(180%);
+  }
+}
+
+/* Brand gradient: logo, hero moments, celebration only. Never under text or status. */
+@utility bg-solar {
+  background-image: var(--sh-solar);
+}
+
+/* Focus ring in accent, shown for keyboard focus only */
+@utility focus-ring {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  &:focus-visible {
+    outline-color: var(--sh-accent);
+  }
+}
+
+/* Hairline border helpers */
+@utility hairline {
+  border: 1px solid var(--sh-border);
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

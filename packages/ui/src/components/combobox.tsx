@@ -1,0 +1,155 @@
+'use client';
+
+import { Command } from 'cmdk';
+import { Check, ChevronsUpDown, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { cn } from '../lib/cn';
+import { useUiT } from '../i18n/use-ui-t';
+import { controlClass, useField } from './field';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
+
+export interface ComboboxOption {
+  value: string;
+  label: string;
+  /** Secondary line, e.g. department or employee code. */
+  hint?: string;
+  leading?: ReactNode;
+  /** Extra search terms. */
+  keywords?: string[];
+}
+
+interface BaseProps {
+  options: ComboboxOption[];
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyText?: string;
+  disabled?: boolean;
+  className?: string | undefined;
+  'aria-label'?: string;
+}
+
+export interface ComboboxProps extends BaseProps {
+  multiple?: false;
+  value: string | null;
+  onValueChange: (v: string | null) => void;
+}
+
+export interface MultiComboboxProps extends BaseProps {
+  multiple: true;
+  value: string[];
+  onValueChange: (v: string[]) => void;
+}
+
+/** Searchable select for long lists (people, positions, departments). Type to filter; ↑↓ ↵ to pick. */
+export function Combobox(props: ComboboxProps | MultiComboboxProps) {
+  const { options, placeholder, searchPlaceholder, emptyText, disabled, className } = props;
+  const [open, setOpen] = useState(false);
+  const field = useField();
+  const t = useUiT();
+  const selected = props.multiple ? props.value : props.value ? [props.value] : [];
+  const selectedOptions = options.filter((o) => selected.includes(o.value));
+
+  const toggle = (v: string) => {
+    if (props.multiple) {
+      props.onValueChange(
+        selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v],
+      );
+    } else {
+      props.onValueChange(v === props.value ? null : v);
+      setOpen(false);
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild disabled={disabled ?? field?.disabled}>
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-label={props['aria-label']}
+          id={field?.id}
+          aria-describedby={field?.describedBy}
+          data-invalid={field?.invalid ?? false}
+          className={cn(
+            controlClass,
+            'h-auto min-h-9 cursor-default justify-between gap-2 py-1 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft',
+            className,
+          )}
+        >
+          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            {selectedOptions.length === 0 && (
+              <span className="text-text-2">{placeholder ?? t('select')}</span>
+            )}
+            {!props.multiple && selectedOptions[0] && (
+              <span className="flex min-w-0 items-center gap-2 truncate">
+                {selectedOptions[0].leading}
+                {selectedOptions[0].label}
+              </span>
+            )}
+            {props.multiple &&
+              selectedOptions.map((o) => (
+                <span
+                  key={o.value}
+                  className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
+                >
+                  {o.label}
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={t('removeItem', { item: o.label })}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggle(o.value);
+                    }}
+                    className="grid size-4 place-items-center rounded-full text-text-2 hover:bg-hover"
+                  >
+                    <X aria-hidden="true" className="size-3" />
+                  </span>
+                </span>
+              ))}
+          </span>
+          <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-text-2" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+        <Command loop className="flex max-h-80 flex-col">
+          <div className="border-b border-border px-3">
+            <Command.Input
+              autoFocus
+              placeholder={searchPlaceholder ?? t('search')}
+              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-3"
+            />
+          </div>
+          <Command.List className="min-h-0 overflow-y-auto p-1">
+            <Command.Empty className="px-3 py-6 text-center text-callout text-text-2">
+              {emptyText ?? t('noResults')}
+            </Command.Empty>
+            {options.map((o) => (
+              <Command.Item
+                key={o.value}
+                value={o.value}
+                keywords={[o.label, ...(o.hint ? [o.hint] : []), ...(o.keywords ?? [])]}
+                onSelect={() => toggle(o.value)}
+                className="flex min-h-9 cursor-default select-none items-center gap-2 rounded-control px-2 py-1 text-body data-[selected=true]:bg-hover"
+              >
+                {o.leading}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{o.label}</span>
+                  {o.hint && (
+                    <span className="block truncate text-callout text-text-2">{o.hint}</span>
+                  )}
+                </span>
+                {selected.includes(o.value) && (
+                  <Check aria-hidden="true" className="size-4 text-accent" strokeWidth={2} />
+                )}
+              </Command.Item>
+            ))}
+          </Command.List>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}

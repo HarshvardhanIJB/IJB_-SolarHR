@@ -1,0 +1,66 @@
+@layer base {
+  html {
+    background-color: var(--sh-bg);
+    color: var(--sh-text);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 22px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--sh-bg);
+  }
+
+  ::selection {
+    background-color: var(--sh-accent-soft);
+  }
+
+  /* Visible focus ring using accent, keyboard focus only */
+  :focus-visible {
+    outline: 2px solid var(--sh-accent);
+    outline-offset: 2px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--sh-text-3);
+    opacity: 1;
+  }
+
+  /* Native number spinners off; money and counts use our own inputs */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  /* Thin, quiet scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sh-border-strong) transparent;
+  }
+}
+
+/* One-frame transition freeze while switching theme, so all surfaces change together. */
+[data-theme-switching] *,
+[data-theme-switching] *::before,
+[data-theme-switching] *::after {
+  transition: none !important;
+}

@@ -1,0 +1,208 @@
+/*
+ * CSS side of the motion system (docs/DESIGN.md §3). Spring presets for JS live in src/motion/presets.ts.
+ * Only transform and opacity animate. Under prefers-reduced-motion every movement becomes a 150 ms fade.
+ */
+
+:root {
+  --sh-dur-fade: 150ms;
+  --sh-dur-press: 120ms;
+  --sh-dur-page: 250ms;
+  --sh-dur-morph: 380ms;
+  --sh-dur-count: 400ms;
+  --sh-ease-gentle: cubic-bezier(0.22, 1, 0.36, 1);
+  --sh-ease-smooth: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes sh-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes sh-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+}
+
+@keyframes sh-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sh-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sh-rise-in {
+  from {
+    transform: translateY(8px);
+  }
+}
+
+/* Skeleton: shape-matched placeholder with a slow shimmer (transform only) */
+.sh-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--sh-skeleton);
+}
+.sh-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    var(--sh-skeleton-shine) 50%,
+    transparent 80%
+  );
+  animation: sh-shimmer 1.8s linear infinite;
+}
+
+/* Vacant-seat pulse: a ring that breathes outward (transform + opacity) */
+.sh-pulse {
+  position: relative;
+}
+.sh-pulse::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid var(--sh-accent);
+  animation: sh-pulse-ring 2.4s var(--sh-ease-gentle) infinite;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * View Transitions (React <ViewTransition> / Next App Router)
+ * Page change: cross-fade with 8 px rise, ~250 ms. Shell chrome is anchored and does not move.
+ * ------------------------------------------------------------------------------------------- */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(.sh-page) {
+  animation: var(--sh-dur-fade) ease-out both sh-fade-out;
+}
+::view-transition-new(.sh-page) {
+  animation:
+    var(--sh-dur-page) var(--sh-ease-gentle) 40ms both sh-fade-in,
+    var(--sh-dur-page) var(--sh-ease-gentle) 40ms both sh-rise-in;
+}
+
+/* Shared element: list → detail morph */
+::view-transition-group(.sh-morph) {
+  animation-duration: var(--sh-dur-morph);
+  animation-timing-function: var(--sh-ease-gentle);
+}
+
+/* Anchored chrome */
+::view-transition-group(sh-sidebar),
+::view-transition-group(sh-topbar),
+::view-transition-group(sh-tabbar) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(sh-sidebar),
+::view-transition-old(sh-topbar),
+::view-transition-old(sh-tabbar) {
+  display: none;
+}
+::view-transition-new(sh-sidebar),
+::view-transition-new(sh-topbar),
+::view-transition-new(sh-tabbar) {
+  animation: none;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Reduced motion, handled centrally: no movement anywhere, a 150 ms fade instead.
+ * JS animations are covered by <MotionProvider> (src/motion/provider.tsx).
+ * ------------------------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+  }
+  ::view-transition-old(*) {
+    animation: var(--sh-dur-fade) ease-out both sh-fade-out !important;
+  }
+  ::view-transition-new(*) {
+    animation: var(--sh-dur-fade) ease-out both sh-fade-in !important;
+  }
+  .sh-skeleton::after {
+    animation: none;
+    opacity: 0;
+  }
+  .sh-pulse::before {
+    animation: none;
+    opacity: 0.4;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes sh-dot {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Popovers, menus, tooltips: CSS keyframes keyed off Radix data-state, origin-aware. */
+@keyframes sh-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes sh-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes sh-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+.sh-pop[data-state='open'] {
+  animation: sh-pop-in 160ms var(--sh-ease-gentle);
+}
+.sh-pop[data-state='closed'] {
+  animation: sh-pop-out 120ms ease-in forwards;
+}
+.sh-tip[data-state='delayed-open'],
+.sh-tip[data-state='instant-open'] {
+  animation: sh-tip-in 150ms var(--sh-ease-gentle);
+}
+.sh-tip[data-state='closed'] {
+  animation: sh-fade-out 100ms ease-in forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sh-pop[data-state='open'],
+  .sh-tip[data-state='delayed-open'],
+  .sh-tip[data-state='instant-open'] {
+    animation: sh-fade-in 150ms ease-out;
+  }
+  .sh-pop[data-state='closed'] {
+    animation: sh-fade-out 150ms ease-out forwards;
+  }
+}

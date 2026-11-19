@@ -1,0 +1,12 @@
+{
+  "name": "SolarHR",
+  "tagline": "People operations for a solar EPC company",
+  "openShowcase": "Open the design showcase",
+  "health": {
+    "checking": "Checking…",
+    "unavailable": "API unavailable",
+    "ok": "API ok · v{version} · database {db}",
+    "dbOk": "ok ({ms} ms)",
+    "dbDown": "down"
+  }
+}

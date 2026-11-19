@@ -4,6 +4,7 @@ import nextPlugin from '@next/eslint-plugin-next';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import solarhrDesign from './packages/ui/eslint/design-rules.mjs';
 
 // Pure-logic packages must stay free of database, network and app code.
 const pureLogicRestrictions = {
@@ -71,6 +72,31 @@ export default tseslint.config(
       '@next/next/no-html-link-for-pages': 'off', // App Router only: there is no pages directory
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    // Hooks rules for the design-system package (WP-03).
+    files: ['packages/ui/**/*.{ts,tsx}'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    plugins: { 'react-hooks': reactHooks },
+    rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'warn' },
+  },
+  {
+    // Design system guard (WP-03): no raw colours or ad-hoc animation timing outside packages/ui.
+    files: ['apps/**/*.{ts,tsx}', 'packages/modules/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', '**/e2e/**'],
+    plugins: { 'solarhr-design': solarhrDesign },
+    rules: {
+      'solarhr-design/no-raw-design-values': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: ['motion', 'motion/react', 'framer-motion'].map((name) => ({
+            name,
+            message: 'Use m / AnimatePresence and the presets exported by @solarhr/ui.',
+          })),
+        },
+      ],
     },
   },
   {

@@ -1,0 +1,499 @@
+{
+  "org": {
+    "canvasLabel": "Organisation chart",
+    "clusterMeta": "{seats} seats · {vacant} vacant",
+    "directReports": "Direct reports",
+    "filled": "Filled",
+    "vacant": "Vacant",
+    "vacantSeat": "Vacant seat",
+    "grade": "Grade",
+    "hire": "Hire",
+    "none": "—",
+    "reportsTo": "Reports to",
+    "search": "Find a person or position",
+    "searchHint": "Type a name or title…",
+    "startHiring": "Start hiring",
+    "status": "Status"
+  },
+  "home": {
+    "greeting": "Good afternoon, {name}",
+    "openOrg": "Open org chart",
+    "needsYou": "What needs you today",
+    "joiners": "Upcoming joiners",
+    "joinersSub": "Next 30 days",
+    "holidays": "Holidays",
+    "presence": "Team today",
+    "presenceSub": "{in} in · {away} away · {off} off",
+    "legend": {
+      "in": "{count} in office",
+      "away": "{count} away",
+      "off": "{count} on leave"
+    },
+    "punch": {
+      "title": "Time today",
+      "in": "Punched in",
+      "out": "Not punched in",
+      "location": "Pune HQ · inside the office radius",
+      "holdIn": "Hold to punch in",
+      "holdOut": "Hold to punch out",
+      "hint": "A short hold avoids accidental punches."
+    },
+    "tasks": {
+      "verify": "Verify joiner documents",
+      "verifyDetail": "6 documents from 3 December joiners",
+      "offer": "Approve an offer",
+      "offerDetail": "Project Manager · Rahul Venkatesh",
+      "leave": "Leave requests",
+      "leaveDetail": "Manav Gill and Divya Sharma",
+      "payroll": "Payroll exceptions",
+      "payrollDetail": "November run · 3 items to explain",
+      "reviews": "Probation reviews due",
+      "reviewsDetail": "4 people complete probation this month"
+    },
+    "hol": {
+      "h1": "Guru Nanak Jayanti",
+      "h2": "Christmas",
+      "h3": "Republic Day"
+    }
+  },
+  "orgScreen": {
+    "title": "Organisation",
+    "subtitle": "{positions} positions in {departments} departments",
+    "filled": "{count} filled",
+    "vacant": "{count} vacant",
+    "asOf": "As of 19 Nov 2026",
+    "export": "Export",
+    "newPosition": "New position",
+    "hint": "Drag to pan · ⌘-scroll or pinch to zoom · zoom out to see headcounts · search to jump to a seat."
+  },
+  "pipeline": {
+    "title": "Project Manager · Projects & Execution",
+    "subtitle": "Opening PM-2026-07 · Pune · 12 candidates",
+    "add": "Add candidate",
+    "opening": "This opening",
+    "referrals": "Referrals only",
+    "sort": "Sort cards",
+    "byMatch": "Best match",
+    "byRecent": "Recent",
+    "offerHint": "Drop here to start an offer",
+    "offerTitle": "Make an offer to {name}?",
+    "offerBody": "The offer wizard opens with this candidate, the position and its grade band filled in.",
+    "later": "Not now",
+    "startOffer": "Open offer wizard",
+    "quickAdd": "Quick add opens here",
+    "undo": "Undo"
+  },
+  "candidate": {
+    "back": "Pipeline",
+    "appliedFor": "for Project Manager",
+    "email": "Email",
+    "call": "Call",
+    "resume": "Résumé",
+    "resumeFile": "{name} — résumé",
+    "years": "{count} years",
+    "days": "{count} d",
+    "cv": {
+      "summary": "Summary",
+      "summaryText": "Project manager with {years} years delivering utility-scale and rooftop solar from design through commissioning. Comfortable owning budgets, schedules and client relationships.",
+      "experience": "Experience",
+      "present": "present",
+      "b1": "Delivered a 40 MW ground-mount plant two weeks ahead of schedule.",
+      "b2": "Ran a team of 6 engineers and 14 subcontractors across two sites.",
+      "b3": "Cut module breakage on site by a third with a new handling plan.",
+      "prevRole": "Project Engineer, Coastal Grid Services",
+      "b4": "Planned and tracked civil works for 11 rooftop projects.",
+      "b5": "Introduced weekly look-ahead schedules for site teams.",
+      "skills": "Skills",
+      "education": "Education",
+      "degree": "B.E. Electrical Engineering"
+    },
+    "snapshot": "Snapshot",
+    "match": "Match",
+    "notice": "Notice",
+    "currentCtc": "Current CTC",
+    "scorecards": "Scorecards",
+    "scorecardsSub": "3 of 3 submitted",
+    "timeline": "Timeline",
+    "roles": {
+      "hm": "Hiring manager",
+      "peer": "Peer interview",
+      "safety": "Safety round"
+    },
+    "rec": {
+      "yes": "Hire",
+      "mixed": "Mixed"
+    },
+    "comp": {
+      "planning": "Planning",
+      "delivery": "Delivery",
+      "safety": "Safety",
+      "stakeholders": "Stakeholders"
+    },
+    "outOf": "{score} out of 4",
+    "tl": {
+      "e1": "submitted a scorecard",
+      "t1": "Today, 10:05",
+      "b1": "Good instincts on site safety. Wants more exposure to client escalations.",
+      "e2": "recommended moving to offer",
+      "t2": "Yesterday",
+      "e3": "scheduled the panel",
+      "t3": "14 Nov",
+      "e4": "Applied via {source}",
+      "t4": "9 Nov"
+    },
+    "decisionHint": "Panel recommends hiring. Press O to offer or R to reject.",
+    "reject": "Reject",
+    "schedule": "Schedule",
+    "makeOffer": "Make offer",
+    "rejectTitle": "Reject {name}?",
+    "rejectBody": "They will receive a polite decline in two days unless you undo. The reason is kept in the record.",
+    "rejected": "Candidate rejected",
+    "undo": "Undo"
+  },
+  "offer": {
+    "title": "Offer for {name}",
+    "subtitle": "Totals recalculate as you change components.",
+    "back": "Pipeline",
+    "stepsLabel": "Offer steps",
+    "steps": {
+      "role": "Role and grade",
+      "pay": "Compensation",
+      "terms": "Joining and terms",
+      "review": "Review and send"
+    },
+    "q": {
+      "role": "Which position and grade?",
+      "pay": "Set the compensation",
+      "terms": "When does the candidate join?",
+      "review": "Ready to send?"
+    },
+    "grade": "Grade",
+    "position": "Position",
+    "positionPm": "Project Manager · Projects & Execution",
+    "positionPmHint": "Vacant seat reporting to the Head of Projects",
+    "fixed": "Fixed pay",
+    "fixedHint": "Band {min} – {max}",
+    "perYear": "/ year",
+    "basicShare": "Basic share",
+    "variableShare": "Variable target",
+    "bonus": "Joining bonus",
+    "optional": "Optional",
+    "joining": "Joining date",
+    "probation": "Probation",
+    "months": "{count} months",
+    "ctcLine": "Total CTC",
+    "inHandLine": "Monthly in-hand",
+    "joiningLine": "Joining date",
+    "approvals": "Approvals",
+    "approvalsValue": "Finance, then CEO",
+    "role": "Project Manager",
+    "ctc": "Total CTC",
+    "inHand": "In-hand / month",
+    "employerCost": "Employer cost",
+    "band": "{grade} band",
+    "demoNote": "Showcase arithmetic only. Live screens take rates and bands from the rules package.",
+    "letterTitle": "Offer letter preview",
+    "preview": "Letter preview — updates as you type",
+    "letter": {
+      "ref": "SR/HR/OFR/2026/0718 · {date}",
+      "dear": "Dear {name},",
+      "p1": "We are pleased to offer you the position of Project Manager (grade {grade}) at Sunridge Solar Pvt Ltd. Your annual compensation is set out below.",
+      "rows": {
+        "basic": "Basic",
+        "hra": "House rent allowance",
+        "special": "Special allowance",
+        "retirement": "Employer retirement contribution",
+        "gratuity": "Gratuity",
+        "variable": "Variable pay (target)",
+        "total": "Total cost to company"
+      },
+      "bonus": "You will also receive a one-time joining bonus of {amount}.",
+      "p2": "Your joining date is {date}, with a probation period of {months} months.",
+      "sign": "Head of Human Resources"
+    },
+    "backStep": "Back",
+    "continue": "Continue",
+    "send": "Send for approval",
+    "sentToast": "Offer sent for approval",
+    "sentTitle": "Offer on its way",
+    "sentBody": "Finance and the CEO will approve, then {name} gets the letter in the candidate portal.",
+    "openLetter": "Open full size"
+  },
+  "portal": {
+    "help": "Help",
+    "progress": "Your progress",
+    "stepOf": "Step {n} of {total}",
+    "optional": "Optional",
+    "back": "Back",
+    "continue": "Continue",
+    "start": "Let’s begin",
+    "steps": {
+      "welcome": "Welcome",
+      "details": "Your details",
+      "documents": "Documents",
+      "offer": "Your offer",
+      "done": "All set"
+    },
+    "welcome": {
+      "title": "Welcome, {name}",
+      "body": "Three short steps and your offer is ready to accept. It takes about five minutes.",
+      "a": "Confirm your details",
+      "b": "Add four documents",
+      "c": "Accept your offer"
+    },
+    "details": {
+      "title": "Check your details",
+      "name": "Full name",
+      "phone": "Mobile number",
+      "phoneHint": "We’ll only use this for joining updates.",
+      "emergency": "Emergency contact"
+    },
+    "docs": {
+      "title": "Add your documents",
+      "body": "{done} of {total} ready. Photos from your phone are fine.",
+      "pan": "PAN card",
+      "aadhaar": "Aadhaar card",
+      "degree": "Highest degree",
+      "relieving": "Relieving letter",
+      "add": "Add your {doc}",
+      "hint": "Photo or PDF, up to 10 MB",
+      "looksGood": "Looks good",
+      "panOk": "Name matches your application",
+      "simulate": "Fill with sample documents"
+    },
+    "offer": {
+      "title": "Your offer",
+      "ctc": "Total annual compensation",
+      "inHand": "In-hand each month",
+      "joining": "Joining date",
+      "accept": "Hold to accept offer",
+      "holdHint": "Press and hold, or hold Space. You can still talk to us after accepting."
+    },
+    "done": {
+      "title": "Welcome aboard",
+      "body": "Your offer is accepted. Ishita from HR will call you this week about your first day."
+    }
+  },
+  "verify": {
+    "title": "Verification desk",
+    "subtitle": "Compare each document with what was entered. Keyboard first.",
+    "queue": "Queue",
+    "left": "{count} left",
+    "docAlt": "Identity document for {name} (sample)",
+    "entered": "Entered data",
+    "progress": "{done} of {total} fields checked",
+    "progressLabel": "Fields checked",
+    "fields": "Fields to check",
+    "accept": "Accept",
+    "reject": "Reject",
+    "nextDoc": "Next document",
+    "verified": "{name}’s document verified",
+    "sentBack": "Sent back with {count} field(s) to fix",
+    "keys": {
+      "accept": "accept",
+      "reject": "reject",
+      "move": "move",
+      "next": "next document"
+    },
+    "docs": {
+      "idCard": "Identity card",
+      "degree": "Degree certificate",
+      "bank": "Bank proof"
+    },
+    "f": {
+      "name": "Name",
+      "number": "Card number",
+      "dob": "Date of birth",
+      "issuer": "Issuer"
+    },
+    "d": {
+      "accepted": "Accepted",
+      "rejected": "Rejected"
+    }
+  },
+  "payroll": {
+    "title": "November 2026 payroll",
+    "subtitle": "{count} employees · monthly cycle",
+    "register": "Pay register",
+    "payDate": "Pays 30 Nov",
+    "status": {
+      "draft": "In progress",
+      "locked": "Locked"
+    },
+    "stepsLabel": "Payroll stages",
+    "back": "Back",
+    "continue": "Continue",
+    "steps": {
+      "inputs": "Inputs",
+      "review": "Review",
+      "variance": "Variance",
+      "approve": "Approve",
+      "lock": "Lock"
+    },
+    "inputs": {
+      "title": "Inputs are in",
+      "attendance": "Attendance locked",
+      "attendanceHint": "All 37 people, 1–30 November",
+      "joiners": "1 joiner",
+      "joinersHint": "Pooja Nair, from 1 Sep (arrears included)",
+      "exits": "1 exit",
+      "exitsHint": "Sameer Bose, last day 28 Nov",
+      "lop": "2 loss-of-pay entries",
+      "lopHint": "Approved by managers",
+      "claims": "Reimbursements",
+      "claimsHint": "14 approved claims",
+      "tax": "Tax declarations",
+      "taxHint": "35 of 37 submitted",
+      "exceptions": "{count} exceptions need a note",
+      "exceptionsBody": "They will appear in the variance list for you to explain."
+    },
+    "review": {
+      "title": "Totals",
+      "gross": "Gross pay",
+      "deductions": "Deductions",
+      "net": "Net pay",
+      "employerCost": "Employer cost",
+      "change": "Net pay is {amount} {direction} than October.",
+      "up": "higher",
+      "down": "lower",
+      "byFunction": "Net pay by function",
+      "fn": {
+        "projects": "Projects & sites",
+        "engineering": "Engineering",
+        "corporate": "Corporate functions"
+      }
+    },
+    "variance": {
+      "title": "What changed since October",
+      "body": "Ranked by size. Every change has a reason."
+    },
+    "reasons": {
+      "joiner": "New joiner",
+      "increment": "Increment",
+      "arrears": "Arrears",
+      "lop": "Loss of pay",
+      "exit": "Exit",
+      "overtime": "Site overtime",
+      "bonus": "Bonus"
+    },
+    "approve": {
+      "title": "Approvals",
+      "trail": "Approval trail",
+      "r1": "Payroll specialist",
+      "r2": "Finance",
+      "r3": "HR (final)",
+      "prepared": "Prepared",
+      "approved": "Approved",
+      "you": "Your approval",
+      "t1": "18 Nov",
+      "t2": "19 Nov",
+      "c2": "Variance explained. OK to lock.",
+      "rule": "The person who prepared the run cannot approve it.",
+      "action": "Approve"
+    },
+    "lock": {
+      "title": "Lock November payroll",
+      "body": "{amount} to {count} people. Locking freezes the numbers and creates the bank file. It can only be reopened by Finance.",
+      "hold": "Hold to lock",
+      "holding": "Keep holding…",
+      "hint": "Press and hold for a moment, or hold Space."
+    },
+    "locked": {
+      "title": "Payroll locked",
+      "body": "{amount} is ready to pay. Payslips are published to employees.",
+      "bankFile": "Bank file",
+      "payslips": "View payslips"
+    }
+  },
+  "payslip": {
+    "title": "Payslip",
+    "subtitle": "{period} · print-ready",
+    "download": "Download PDF",
+    "print": "Print",
+    "docTitle": "Payslip — {name}, {period}",
+    "address": "Plot 12, Hinjewadi Phase 2, Pune 411057",
+    "payslip": "Payslip",
+    "net": "Net pay",
+    "paidOn": "Paid on {date} to account {bank}",
+    "paidDays": "Paid days",
+    "lop": "Loss of pay",
+    "f": {
+      "name": "Employee",
+      "code": "Employee code",
+      "title": "Designation",
+      "department": "Department",
+      "grade": "Grade",
+      "location": "Location",
+      "pan": "PAN",
+      "uan": "UAN",
+      "joined": "Date of joining"
+    },
+    "earnings": "Earnings",
+    "deductions": "Deductions",
+    "grossTotal": "Gross earnings",
+    "deductionsTotal": "Total deductions",
+    "lines": {
+      "basic": "Basic",
+      "hra": "House rent allowance",
+      "special": "Special allowance",
+      "conveyance": "Conveyance",
+      "siteAllowance": "Site allowance",
+      "pf": "Provident fund",
+      "pt": "Professional tax",
+      "tds": "Income tax (TDS)",
+      "canteen": "Canteen"
+    },
+    "ytd": "Net pay this financial year: {amount}",
+    "generated": "Computer-generated; no signature required."
+  },
+  "expenses": {
+    "title": "New expense",
+    "subtitle": "Snap the receipt; we fill in the rest.",
+    "drop": "Snap or drop a receipt",
+    "dropHint": "Photo or PDF",
+    "sample": "Try with a sample receipt",
+    "reading": "Reading the receipt…",
+    "extracted": "Fields filled from the receipt",
+    "retake": "Retake",
+    "details": "Details",
+    "checkHint": "Check what we read, then submit.",
+    "waitHint": "Fields appear here as the receipt is read.",
+    "f": {
+      "merchant": "Merchant",
+      "amount": "Amount",
+      "date": "Date",
+      "category": "Category",
+      "project": "Project"
+    },
+    "cat": {
+      "meals": "Meals",
+      "travel": "Travel",
+      "lodging": "Lodging",
+      "fuel": "Fuel"
+    },
+    "taxNote": "Includes tax {tax} · GSTIN {gstin}",
+    "submit": "Submit expense",
+    "submitted": "Expense submitted for approval",
+    "doneTitle": "Submitted",
+    "doneBody": "Your manager will see it today.",
+    "another": "Add another",
+    "recent": "Recent expenses",
+    "status": {
+      "approved": "Approved",
+      "pending": "Pending"
+    },
+    "receipt": {
+      "address": "NH 62, near Jodhpur",
+      "date": "Date",
+      "bill": "Bill",
+      "items": {
+        "thali": "Thali",
+        "lassi": "Lassi",
+        "water": "Water"
+      },
+      "tax": "Tax",
+      "total": "Total",
+      "thanks": "Thank you, visit again"
+    }
+  }
+}
