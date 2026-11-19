@@ -29,6 +29,12 @@ export const OPEN_QUESTIONS: readonly string[] = [
   'LWF: confirm Delhi applies to salaried staff at all, Tamil Nadu amounts and due date, Karnataka’s change date from ₹20/₹40 to ₹50/₹100, and which managerial/supervisory staff each state excludes.',
   'PF in September 2026: EPFO requires 1–16 and 17–30 September computed separately. Is the monthly ceiling (₹15,000 / ₹25,000) applied to each part as is, or pro rata by days like the wages? The data gives both segments; the method is WP-32’s and needs your answer.',
   'Rounding: confirm nearest-rupee PF, next-rupee ESI, nearest-rupee gratuity and bonus, paisa rounding of the Code add-back, and rounding down of the deduction cap.',
+  'Salary TDS regime (WP-35): may an employee change the regime intimated for TDS during the year, and up to which month? Seeded `regime_change_until_month` = 0 (no change) for both years; Circular 04/2023 (1961 Act) as read does not say, and no 2025-Act instruction was located.',
+  'Salary TDS under the 2025 Act (WP-35): name the Income-tax Rules 2026 forms replacing Form 12BB (claims, s.392(5)(b)) and Form 12B (previous employer, s.392(4)(a)(i)) — seeded blank; confirm the rule prescribing HRA limits and the 50 % city list (secondary sources: rule 279; Ahmedabad, Bengaluru, Hyderabad and Pune added from 1 Apr 2026) and the children education / hostel amounts (₹3,000 / ₹9,000).',
+  'Salary for HRA and the employer-NPS limit (WP-35): seeded as basic + DA wage categories. Does the company’s DA form part of retirement benefits, and is any turnover-based commission paid (both change “salary”)?',
+  'Motor car perquisite for FY 2025-26 (WP-35): KPMG gives ₹1,800 / ₹2,400 (+ ₹900 driver) as the pre-2026 values; some secondary sources state ₹5,000 / ₹7,000 earlier. Which applied up to 31 Mar 2026?',
+  'TDS rounding per pay period (WP-35): seeded nearest rupee; the 2025 Bill’s rounding section (s.516) speaks of any amount payable rounded to ₹10. Confirm the rule for each TDS deduction under both Acts.',
+  'Deduction sections under the 2025 Act (WP-35): sources disagree whether pension-fund (80CCC) and own NPS (80CCD(1)) contributions sit in s.123 (Schedule XV) or s.124; donations are taken at the qualifying amount declared (fund-wise limits and the 10 % cap not modelled) — acceptable for TDS?',
 ];
 
 export const ENGINE_GAPS: readonly {
@@ -79,6 +85,13 @@ export const ENGINE_GAPS: readonly {
     example: 'Deduction months for half-yearly LWF / PT.',
     workaround:
       'Encoded as a calendar entry `deduction` whose `months` are the deduction months; WP-32 calls dueDate(…, "deduction", month).',
+  },
+  {
+    gap: 'Components cannot iterate over a variable-length list (months, rent stretches, deduction heads)',
+    example:
+      'HRA exemption is tested for each stretch of months with the same rent and city; the number of stretches varies per employee.',
+    workaround:
+      'WP-35: the calculator evaluates income_tax.hra_exemption once per stretch and sums; deduction heads are the claim_<head> variables of income_tax.deductions (a new head is a pack-definition change).',
   },
   {
     gap: 'Mid-month rule change needs wage apportioning',

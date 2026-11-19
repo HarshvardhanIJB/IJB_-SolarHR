@@ -10,7 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const dir = fileURLToPath(new URL('..', import.meta.url));
-const files = readdirSync(dir).filter((f) => f.endsWith('.ts'));
+/** Engine sources: src/*.ts and every sub-folder except the tests (WP-35 added src/tax/). */
+const files = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+  .filter((f) => f.endsWith('.ts') && !f.startsWith('__tests__'))
+  .sort();
 const code = (f: string) =>
   readFileSync(`${dir}/${f}`, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -21,10 +24,15 @@ const FORBIDDEN: [string, RegExp][] = [
   ['random', /Math\.random|crypto\./],
   ['floats', /parseFloat|toFixed|Math\.(round|floor|ceil|trunc)/],
   ['io', /from ['"](node:)?(fs|path|http|https|net|child_process)['"]|\bfetch\(|process\.env/],
+  // WP-35: no rupee amounts in engine code (limits, slabs and rebates come from the packs).
+  ['money literals', /\b\d{4,}n\b|₹\s*\d/],
 ];
 
 describe('payroll engine purity', () => {
-  it('has engine sources to check', () => expect(files.length).toBeGreaterThan(10));
+  it('has engine sources to check, including the tax calculator', () => {
+    expect(files.length).toBeGreaterThan(10);
+    expect(files).toContain('tax/calculator.ts');
+  });
   for (const [what, pattern] of FORBIDDEN) {
     it(`no ${what} in engine code`, () => {
       expect(files.filter((f) => pattern.test(code(f)))).toEqual([]);

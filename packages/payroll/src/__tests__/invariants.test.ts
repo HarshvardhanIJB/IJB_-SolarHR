@@ -109,31 +109,39 @@ describe('invariants over generated employees', () => {
     }
   });
 
-  it('replay with the stored pin reproduces the result after a newer rule version is added', () => {
-    // A later, more specific PF version for state XA (invented ceiling ₹18,000) changes live
-    // resolution for every XA period from 1 Apr 2026, but not a pinned replay.
-    const newer: RuleVersion = {
-      ...(FROZEN_VERSIONS.find((v) => v.id === 't.pf.1') as RuleVersion),
-      id: 't.pf.XA.correction',
-      scope: { country: 'IN', state: 'XA' },
-      effectiveFrom: '2026-04-01',
-      values: {
-        ...(FROZEN_VERSIONS.find((v) => v.id === 't.pf.1') as RuleVersion).values,
-        wage_ceiling: { kind: 'money', paise: p('18000') },
-        edli_wage_ceiling: { kind: 'money', paise: p('18000') },
-      },
-    };
-    delete (newer as { effectiveTo?: string }).effectiveTo;
-    const updated = frozenBook([newer]);
-    let changedLive = 0;
-    for (const [i, input] of inputs.entries()) {
-      const stored = results[i] as EmployeeResult;
-      const replay = replayEmployee(updated, input, stored);
-      expect(replay.identical).toBe(true);
-      expect(replay.differences).toEqual([]);
-      const live = replayEmployee(updated, input, stored, { usePins: false });
-      if (!live.identical) changedLive += 1;
-    }
-    expect(changedLive).toBeGreaterThan(0);
-  });
+  // 330 employees replayed twice (pinned and live) = 660 full computations: ~1.3 s alone, but it
+  // exceeded the 5 s default once in ten full-suite runs under parallel load. The work is CPU-bound
+  // and deterministic, so an explicit 30 s budget removes the flake without dropping any case.
+  const REPLAY_TIMEOUT_MS = 30_000;
+  it(
+    'replay with the stored pin reproduces the result after a newer rule version is added',
+    () => {
+      // A later, more specific PF version for state XA (invented ceiling ₹18,000) changes live
+      // resolution for every XA period from 1 Apr 2026, but not a pinned replay.
+      const newer: RuleVersion = {
+        ...(FROZEN_VERSIONS.find((v) => v.id === 't.pf.1') as RuleVersion),
+        id: 't.pf.XA.correction',
+        scope: { country: 'IN', state: 'XA' },
+        effectiveFrom: '2026-04-01',
+        values: {
+          ...(FROZEN_VERSIONS.find((v) => v.id === 't.pf.1') as RuleVersion).values,
+          wage_ceiling: { kind: 'money', paise: p('18000') },
+          edli_wage_ceiling: { kind: 'money', paise: p('18000') },
+        },
+      };
+      delete (newer as { effectiveTo?: string }).effectiveTo;
+      const updated = frozenBook([newer]);
+      let changedLive = 0;
+      for (const [i, input] of inputs.entries()) {
+        const stored = results[i] as EmployeeResult;
+        const replay = replayEmployee(updated, input, stored);
+        expect(replay.identical).toBe(true);
+        expect(replay.differences).toEqual([]);
+        const live = replayEmployee(updated, input, stored, { usePins: false });
+        if (!live.identical) changedLive += 1;
+      }
+      expect(changedLive).toBeGreaterThan(0);
+    },
+    REPLAY_TIMEOUT_MS,
+  );
 });

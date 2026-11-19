@@ -180,7 +180,10 @@ export const salaryTaxCalculator: TaxCalculator = {
       },
       remaining,
     });
-    if ((d.rent?.length ?? 0) > 0 && all.some((s) => s.source === 'inferred'))
+    // Earlier months without stored records carry no HRA or salary for the HRA test and the
+    // employer-NPS limit: say so when either matters.
+    const usesMonthly = (d.rent?.length ?? 0) > 0 || Object.keys(d.claims ?? {}).length > 0;
+    if (usesMonthly && all.some((s) => s.source === 'inferred'))
       issues.push(
         issue('TAX_HISTORY_INCOMPLETE', 'warning', {
           months: String(all.filter((s) => s.source === 'inferred').length),
