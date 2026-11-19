@@ -72,8 +72,14 @@ const screens: Screen[] = [
     name: 'pack-changes',
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
-      await page.getByRole('tab', { name: 'Change log' }).click();
+      await page.getByRole('tab', { name: 'Log' }).click();
       await expect(page.getByText('First version in this place').first()).toBeVisible();
+      // The entry's date is the day the seed was loaded: pin it so the baseline does not move.
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll('ol[aria-label="Change log"] p')) {
+          el.innerHTML = el.innerHTML.replace(/\d{1,2} \w{3} \d{4}/g, '1 Jan 2026');
+        }
+      });
     },
     mask: (page) => [page.getByRole('region').locator('p .num').first()],
   },
@@ -81,7 +87,7 @@ const screens: Screen[] = [
     name: 'pack-regime',
     path: () => `/staff/settings/rules/wages_definition?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
-      await page.getByRole('tab', { name: 'Regime by state' }).click();
+      await page.getByRole('tab', { name: 'Regime' }).click();
       await expect(page.getByText('New Code').first()).toBeVisible();
     },
   },
@@ -110,6 +116,13 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('before-minimum_rate')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+      // Every earlier run left another approver with the HR role in this database: pin the list.
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll('aside *')) {
+          if (el.children.length === 0 && /Demo-(Reviewer|Admin)/.test(el.textContent ?? ''))
+            el.textContent = 'Kavita Demo-Rao, Ravi Demo-Reviewer';
+        }
+      });
     },
   },
   {

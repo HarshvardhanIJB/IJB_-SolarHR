@@ -77,7 +77,7 @@ export function FormulaView({ source, className }: { source: string; className?:
   return (
     <code
       className={
-        'block whitespace-pre-wrap break-words rounded-control bg-surface-2 px-3 py-2 font-mono text-callout ' +
+        'block whitespace-pre-wrap [overflow-wrap:anywhere] rounded-control bg-surface-2 px-3 py-2 font-mono text-callout ' +
         (className ?? '')
       }
     >
@@ -103,20 +103,22 @@ function Table({
   children: ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto rounded-control border border-border">
-      <table className="w-full min-w-[280px] border-collapse">
-        <caption className="sr-only">{caption}</caption>
-        <thead className="bg-surface-2">
-          <tr>
-            {head.map((h) => (
-              <th key={h} scope="col" className={th}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">{children}</tbody>
-      </table>
+    <div className="grid grid-cols-[minmax(0,1fr)]">
+      <div className="overflow-x-auto rounded-control border border-border">
+        <table className="w-full min-w-[280px] border-collapse">
+          <caption className="sr-only">{caption}</caption>
+          <thead className="bg-surface-2">
+            <tr>
+              {head.map((h) => (
+                <th key={h} scope="col" className={th}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">{children}</tbody>
+        </table>
+      </div>
     </div>
   );
 }

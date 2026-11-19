@@ -191,11 +191,7 @@ export function PackPage({
         }}
         tabs={[
           { value: 'values', label: t('tabs.values') },
-          {
-            value: 'versions',
-            label: t('tabs.versions'),
-            count: versions.filter((v) => v.status !== 'draft').length,
-          },
+          { value: 'versions', label: t('tabs.versions') },
           { value: 'changes', label: t('tabs.changes') },
           ...(pack.regimeAware ? [{ value: 'regime', label: t('tabs.regime') }] : []),
         ]}
@@ -369,51 +365,53 @@ function VersionsTable({
   if (versions.length === 0)
     return <p className="text-callout text-text-2">{t('timelineEmpty')}</p>;
   return (
-    <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-      <table className="w-full min-w-[560px] border-collapse text-callout">
-        <caption className="sr-only">{t('tabs.versions')}</caption>
-        <thead className="bg-surface-2 text-left text-caption text-text-2">
-          <tr>
-            <th scope="col" className="px-4 py-2 font-medium">
-              {t('cols.appliesTo')}
-            </th>
-            <th scope="col" className="px-4 py-2 font-medium">
-              {t('cols.from')}
-            </th>
-            <th scope="col" className="px-4 py-2 font-medium">
-              {t('cols.to')}
-            </th>
-            <th scope="col" className="px-4 py-2 font-medium">
-              {t('cols.status')}
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {versions.map((v) => (
-            <tr key={v.id}>
-              <td className="px-4 py-2">
-                <Link
-                  className="text-accent-ink hover:underline"
-                  href={`/staff/settings/rules/versions/${v.id}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpen(v.id);
-                  }}
-                >
-                  {title(v)}
-                </Link>
-              </td>
-              <td className="num px-4 py-2">{formatDate(v.effectiveFrom)}</td>
-              <td className="num px-4 py-2">
-                {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
-              </td>
-              <td className="px-4 py-2">
-                <VersionStatusBadge version={v} />
-              </td>
+    <div className="grid grid-cols-[minmax(0,1fr)]">
+      <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
+        <table className="w-full min-w-[560px] border-collapse text-callout">
+          <caption className="sr-only">{t('tabs.versions')}</caption>
+          <thead className="bg-surface-2 text-left text-caption text-text-2">
+            <tr>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('cols.appliesTo')}
+              </th>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('cols.from')}
+              </th>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('cols.to')}
+              </th>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('cols.status')}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {versions.map((v) => (
+              <tr key={v.id}>
+                <td className="px-4 py-2">
+                  <Link
+                    className="text-accent-ink hover:underline"
+                    href={`/staff/settings/rules/versions/${v.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onOpen(v.id);
+                    }}
+                  >
+                    {title(v)}
+                  </Link>
+                </td>
+                <td className="num px-4 py-2">{formatDate(v.effectiveFrom)}</td>
+                <td className="num px-4 py-2">
+                  {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
+                </td>
+                <td className="px-4 py-2">
+                  <VersionStatusBadge version={v} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -508,53 +506,55 @@ function RegimeTab({
       </Field>
       <p className="text-callout text-text-2">{t('body')}</p>
       {regimes.isLoading && <Skeleton className="h-40" rounded="card" />}
-      <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-        <table className="w-full border-collapse text-callout">
-          <caption className="sr-only">{t('title')}</caption>
-          <thead className="bg-surface-2 text-left text-caption text-text-2">
-            <tr>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('state')}
-              </th>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('applies')}
-              </th>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('selector')}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {(regimes.data ?? []).map((r) => (
-              <tr key={r.state ?? 'all'}>
-                <td className="px-4 py-2">
-                  {r.state ? `${ts(r.state as never)} (${r.state})` : t('allIndia')}
-                </td>
-                <td className="px-4 py-2">
-                  {r.regime ? (
-                    <Badge tone={r.regime === 'new_code' ? 'accent' : 'neutral'}>
-                      {t(`names.${r.regime}`)}
-                    </Badge>
-                  ) : (
-                    <span className="text-text-2">{t('none')}</span>
-                  )}
-                </td>
-                <td className="px-4 py-2">
-                  {r.versionId ? (
-                    <Link
-                      className="text-accent-ink hover:underline"
-                      href={`/staff/settings/rules/versions/${r.versionId}`}
-                    >
-                      {t('openSelector')}
-                    </Link>
-                  ) : (
-                    '—'
-                  )}
-                </td>
+      <div className="grid grid-cols-[minmax(0,1fr)]">
+        <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
+          <table className="w-full border-collapse text-callout">
+            <caption className="sr-only">{t('title')}</caption>
+            <thead className="bg-surface-2 text-left text-caption text-text-2">
+              <tr>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  {t('state')}
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  {t('applies')}
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  {t('selector')}
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {(regimes.data ?? []).map((r) => (
+                <tr key={r.state ?? 'all'}>
+                  <td className="px-4 py-2">
+                    {r.state ? `${ts(r.state as never)} (${r.state})` : t('allIndia')}
+                  </td>
+                  <td className="px-4 py-2">
+                    {r.regime ? (
+                      <Badge tone={r.regime === 'new_code' ? 'accent' : 'neutral'}>
+                        {t(`names.${r.regime}`)}
+                      </Badge>
+                    ) : (
+                      <span className="text-text-2">{t('none')}</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2">
+                    {r.versionId ? (
+                      <Link
+                        className="text-accent-ink hover:underline"
+                        href={`/staff/settings/rules/versions/${r.versionId}`}
+                      >
+                        {t('openSelector')}
+                      </Link>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

@@ -53,4 +53,3 @@ export function scopeQuery(
   for (const [k, v] of Object.entries(extra)) if (v) params.set(k, v);
   return `?${params.toString()}`;
 }
-

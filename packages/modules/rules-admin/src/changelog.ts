@@ -88,8 +88,15 @@ export async function packChangeLog(
         : [],
     });
   }
+  // Newest first; entries made in the same instant (a seed load) keep a stable order.
   return entries.sort((a, b) =>
-    a.changedAt < b.changedAt ? 1 : a.changedAt > b.changedAt ? -1 : 0,
+    a.changedAt !== b.changedAt
+      ? a.changedAt < b.changedAt
+        ? 1
+        : -1
+      : a.version.versionKey < b.version.versionKey
+        ? -1
+        : 1,
   );
 }
 

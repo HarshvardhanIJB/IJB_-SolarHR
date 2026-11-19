@@ -25,11 +25,13 @@ describe('rules messages', () => {
   for (const file of files) {
     it(`${file} only uses keys that exist`, () => {
       const source = readFileSync(join(dir, file), 'utf8');
-      const bindings = [...source.matchAll(/const (\w+) = useTranslations\('([^']+)'\)/g)].map((m) => ({
-        at: m.index ?? 0,
-        name: m[1]!,
-        ns: m[2]!,
-      }));
+      const bindings = [...source.matchAll(/const (\w+) = useTranslations\('([^']+)'\)/g)].map(
+        (m) => ({
+          at: m.index ?? 0,
+          name: m[1]!,
+          ns: m[2]!,
+        }),
+      );
       const missing: string[] = [];
       for (const call of source.matchAll(/(?<![\w.])(\w+)\(\s*(['`])([^'`]+)\2/g)) {
         const at = call.index ?? 0;
@@ -37,7 +39,12 @@ describe('rules messages', () => {
         if (!binding) continue;
         const key = call[3]!;
         const dynamic = key.includes('${');
-        const path = [...binding.ns.split('.'), ...(dynamic ? key.slice(0, key.indexOf('${')).replace(/\.$/, '').split('.').filter(Boolean) : key.split('.'))];
+        const path = [
+          ...binding.ns.split('.'),
+          ...(dynamic
+            ? key.slice(0, key.indexOf('${')).replace(/\.$/, '').split('.').filter(Boolean)
+            : key.split('.')),
+        ];
         if (lookup(path) === undefined) missing.push(`${binding.ns}: ${key}`);
       }
       expect(missing).toEqual([]);

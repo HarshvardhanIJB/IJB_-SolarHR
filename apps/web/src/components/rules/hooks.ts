@@ -5,7 +5,6 @@ import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
 import type { AppRouter } from '../../server/routers/_app';
-import type { ReadScope } from './scope';
 
 export { STATE_CODES, scopeQuery, todayISO, type ReadScope } from './scope';
 

@@ -170,8 +170,8 @@
     "tabs": {
       "values": "Values",
       "versions": "Versions",
-      "changes": "Change log",
-      "regime": "Regime by state"
+      "changes": "Log",
+      "regime": "Regime"
     },
     "timeline": "Version timeline",
     "timelineBody": "Versions for the same place, newest first.",
