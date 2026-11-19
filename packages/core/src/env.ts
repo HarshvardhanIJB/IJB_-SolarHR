@@ -16,6 +16,26 @@ export const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).transform((value) => value === 'true'),
+  /** Signs and encrypts Better Auth cookies and TOTP secrets. At least 32 characters. */
+  BETTER_AUTH_SECRET: z.string().min(32),
+  /** Org whose users this deployment authenticates (candidates sign up into it). */
+  AUTH_ORG_SLUG: z.string().min(1),
+  /**
+   * Field-encryption keyring: comma-separated `keyId:base64(32 bytes)`. The first key encrypts;
+   * all keys decrypt, so rotation is: prepend a new key, re-encrypt, then drop the old one.
+   */
+  FIELD_ENCRYPTION_KEYS: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]+:[A-Za-z0-9+/=]+(,[A-Za-z0-9_-]+:[A-Za-z0-9+/=]+)*$/, 'keyId:base64,…'),
+  /** HMAC key (base64, 32 bytes) for blind indexes. Changing it requires re-indexing. */
+  BLIND_INDEX_KEY: z.string().min(40),
+  /** Password given to seeded demo users. Development only; seed refuses to run in production. */
+  SEED_PASSWORD: z.string().min(12).optional(),
+  /** `true` makes database-backed tests fail instead of skipping when Postgres is unreachable. */
+  TEST_REQUIRE_DB: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -30,6 +50,12 @@ const developmentDefaults = {
   S3_ACCESS_KEY_ID: 'solarhr',
   S3_SECRET_ACCESS_KEY: 'solarhr-dev-secret',
   S3_FORCE_PATH_STYLE: 'true',
+  // Development-only secrets. Production has no defaults, so these can never be used there.
+  BETTER_AUTH_SECRET: 'dev-only-better-auth-secret-not-for-production',
+  AUTH_ORG_SLUG: 'demo',
+  FIELD_ENCRYPTION_KEYS: 'dev1:tCS9NvKXLackOtyct/Ub87zatJyR6D/tda3YuWIF6U0=',
+  BLIND_INDEX_KEY: 'PEN5ony641ZwOswHoeRTpLo1URARke0X7U/wue/LaFU=',
+  SEED_PASSWORD: 'solarhr-demo-password',
 } as const;
 
 export function parseEnv(source: Record<string, string | undefined>): Env {

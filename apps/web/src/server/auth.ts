@@ -1,0 +1,62 @@
+import {
+  createAuth,
+  createDevOtpSender,
+  findOrgIdBySlug,
+  getEnv,
+  getFieldCipher,
+  type Auth,
+  type OtpSender,
+  type SignInPolicy,
+} from '@solarhr/core';
+import { getDb } from './db';
+
+/*
+ * The deployment's Better Auth instance, served at /api/auth/*. Later packages plug in:
+ *   setOtpSender(smsSender)        — real SMS delivery (required in production)
+ *   setSignInPolicy(policy)        — IP / geo restrictions
+ * Both must be called before the first request.
+ */
+
+let otpSender: OtpSender | undefined;
+let signInPolicy: SignInPolicy | undefined;
+const globalForAuth = globalThis as unknown as { solarhrAuth?: Promise<Auth> | undefined };
+
+export function setOtpSender(sender: OtpSender): void {
+  otpSender = sender;
+}
+
+export function setSignInPolicy(policy: SignInPolicy): void {
+  signInPolicy = policy;
+}
+
+function defaultOtpSender(): OtpSender {
+  const env = getEnv();
+  if (env.NODE_ENV === 'production') {
+    throw new Error('No OTP sender configured: call setOtpSender() with an SMS provider.');
+  }
+  // Codes reach the console only in development, never in test or production.
+  return createDevOtpSender({ log: env.NODE_ENV === 'development' });
+}
+
+async function buildAuth(): Promise<Auth> {
+  const env = getEnv();
+  const { db } = getDb();
+  return createAuth({
+    db,
+    orgId: await findOrgIdBySlug(db, env.AUTH_ORG_SLUG),
+    baseURL: env.APP_URL,
+    secret: env.BETTER_AUTH_SECRET,
+    production: env.NODE_ENV === 'production',
+    otpSender: otpSender ?? defaultOtpSender(),
+    cipher: getFieldCipher(),
+    ...(signInPolicy ? { signInPolicy } : {}),
+  });
+}
+
+export function getAuth(): Promise<Auth> {
+  globalForAuth.solarhrAuth ??= buildAuth().catch((error: unknown) => {
+    globalForAuth.solarhrAuth = undefined;
+    throw error;
+  });
+  return globalForAuth.solarhrAuth;
+}

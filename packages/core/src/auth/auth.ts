@@ -1,0 +1,297 @@
+import { betterAuth, type BetterAuthPlugin } from 'better-auth';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { phoneNumber, twoFactor } from 'better-auth/plugins';
+import { drizzleAdapter } from '@better-auth/drizzle-adapter';
+import { and, eq } from '@solarhr/db/orm';
+import {
+  accounts,
+  orgs,
+  roleAssignments,
+  roles,
+  sessions,
+  twoFactors,
+  users,
+  verifications,
+  type Database,
+} from '@solarhr/db';
+import { businessDate } from '../access/actor';
+import { writeAudit } from '../audit/audit';
+import type { FieldCipher } from '../crypto/field-cipher';
+import { createHashedOtpVerifier, createOtpHasher, hashOtpValue } from './otp-hash';
+import type { OtpSender } from './otp-sender';
+import { consumeRateLimit, type RateLimitRule } from './rate-limit';
+
+/*
+ * Authentication (CORE-04) on Better Auth:
+ * - Candidates: phone OTP (`/phone-number/send-otp`, `/phone-number/verify`; sign-up on first verify).
+ * - Staff: email or phone + password (`/sign-in/email`, `/sign-in/phone-number`) with TOTP 2FA
+ *   (`/two-factor/*`). Staff accounts are provisioned (`provisionStaffUser`), never self-registered.
+ *   Staff cannot sign in by OTP.
+ * Extension points, not built: SSO (`extraPlugins`, e.g. Better Auth's SSO plugin) and IP / geo
+ * restrictions (`signInPolicy`, consulted before every session is created).
+ */
+
+export interface AuthPolicy {
+  otpLength: number;
+  otpExpiresInSeconds: number;
+  otpAllowedAttempts: number;
+  /** OTP sends per phone number, across all IPs. */
+  otpSendsPerPhone: RateLimitRule;
+  /** OTP sends per IP. */
+  otpSendsPerIp: RateLimitRule;
+  /** Sign-in and code-verification attempts per IP. */
+  signInPerIp: RateLimitRule;
+  minPasswordLength: number;
+  totpLockout: { maxFailedAttempts: number; durationSeconds: number };
+}
+
+export const defaultAuthPolicy: AuthPolicy = {
+  otpLength: 6,
+  otpExpiresInSeconds: 300,
+  otpAllowedAttempts: 3,
+  otpSendsPerPhone: { window: 3600, max: 5 },
+  otpSendsPerIp: { window: 60, max: 3 },
+  signInPerIp: { window: 60, max: 10 },
+  minPasswordLength: 12,
+  totpLockout: { maxFailedAttempts: 5, durationSeconds: 900 },
+};
+
+export interface SignInAttempt {
+  userId: string;
+  userType: 'staff' | 'candidate';
+  /** Better Auth endpoint path, e.g. `/sign-in/email`. */
+  path: string | undefined;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+/** Extension point for IP allow-lists, geo restrictions, device checks. Default: allow. */
+export interface SignInPolicy {
+  check(attempt: SignInAttempt): Promise<{ allow: true } | { allow: false; reason: string }>;
+}
+
+export const allowAllSignInPolicy: SignInPolicy = { check: async () => ({ allow: true }) };
+
+export interface CreateAuthOptions {
+  db: Database;
+  /** Org this deployment signs users into (candidates are created in it). */
+  orgId: string;
+  baseURL: string;
+  secret: string;
+  production: boolean;
+  otpSender: OtpSender;
+  /** Used to key per-phone rate limits without storing phone numbers. */
+  cipher: FieldCipher;
+  policy?: Partial<AuthPolicy>;
+  signInPolicy?: SignInPolicy;
+  /** Extra Better Auth plugins, e.g. SSO. */
+  extraPlugins?: BetterAuthPlugin[];
+  trustedOrigins?: string[];
+  /** Header carrying the client IP, set by your proxy. Default x-forwarded-for. */
+  ipAddressHeaders?: string[];
+}
+
+export const PHONE_E164 = /^\+[1-9]\d{7,14}$/;
+
+const OTP_SEND_PATHS = new Set(['/phone-number/send-otp', '/phone-number/request-password-reset']);
+
+export function createAuth(options: CreateAuthOptions) {
+  const policy = { ...defaultAuthPolicy, ...options.policy };
+  const signInPolicy = options.signInPolicy ?? allowAllSignInPolicy;
+  const { db, orgId, otpSender } = options;
+  if (options.production && otpSender.developmentOnly) {
+    throw new Error('A development OTP sender cannot be used in production');
+  }
+
+  const signInRule = policy.signInPerIp;
+  const otpHasher = createOtpHasher(options.cipher, orgId);
+
+  return betterAuth({
+    appName: 'SolarHR',
+    baseURL: options.baseURL,
+    secret: options.secret,
+    trustedOrigins: options.trustedOrigins ?? [],
+    telemetry: { enabled: false },
+    logger: { level: options.production ? 'error' : 'warn' },
+    database: drizzleAdapter(db, {
+      provider: 'pg',
+      schema: {
+        user: users,
+        session: sessions,
+        account: accounts,
+        verification: verifications,
+        twoFactor: twoFactors,
+      },
+    }),
+    advanced: {
+      database: { generateId: 'uuid' },
+      cookiePrefix: 'solarhr',
+      useSecureCookies: options.production,
+      ipAddress: { ipAddressHeaders: options.ipAddressHeaders ?? ['x-forwarded-for'] },
+    },
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      minPasswordLength: policy.minPasswordLength,
+    },
+    user: {
+      additionalFields: {
+        orgId: { type: 'string', required: false, input: false },
+        userType: { type: 'string', required: false, input: false },
+        status: { type: 'string', required: false, input: false },
+      },
+    },
+    verification: {
+      storeIdentifier: 'hashed',
+      additionalFields: { orgId: { type: 'string', required: false, input: false } },
+    },
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 100,
+      customRules: {
+        '/phone-number/send-otp': policy.otpSendsPerIp,
+        '/phone-number/request-password-reset': policy.otpSendsPerIp,
+        '/phone-number/verify': signInRule,
+        '/phone-number/reset-password': signInRule,
+        '/sign-in/*': signInRule,
+        '/two-factor/*': signInRule,
+      },
+      customStorage: {
+        consume: (key, rule) => consumeRateLimit(db, orgId, `ip:${key}`, rule),
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (!OTP_SEND_PATHS.has(ctx.path)) return;
+        const phone = (ctx.body as { phoneNumber?: unknown } | undefined)?.phoneNumber;
+        if (typeof phone !== 'string' || !PHONE_E164.test(phone)) return;
+        const phoneKey = options.cipher.blindIndex(phone, { orgId, kind: 'phone' });
+        const { allowed } = await consumeRateLimit(
+          db,
+          orgId,
+          `otp-phone:${phoneKey}`,
+          policy.otpSendsPerPhone,
+        );
+        if (!allowed) {
+          throw new APIError('TOO_MANY_REQUESTS', { message: 'errors.auth.otpRateLimited' });
+        }
+      }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => ({
+            data: {
+              ...user,
+              orgId,
+              userType: user.userType === 'staff' ? 'staff' : 'candidate',
+              status: 'active',
+            },
+          }),
+          after: async (user) => {
+            if (user.userType !== 'candidate') return;
+            await assignCandidateRole(db, orgId, user.id);
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session, ctx) => {
+            const [user] = await db
+              .select({ orgId: users.orgId, userType: users.userType, status: users.status })
+              .from(users)
+              .where(eq(users.id, session.userId));
+            if (!user || user.orgId !== orgId || user.status !== 'active') return false;
+            // OTP sign-in is for candidates only; staff use password + TOTP.
+            if (user.userType === 'staff' && ctx?.path === '/phone-number/verify') return false;
+            const decision = await signInPolicy.check({
+              userId: session.userId,
+              userType: user.userType,
+              path: ctx?.path,
+              ipAddress: session.ipAddress ?? null,
+              userAgent: session.userAgent ?? null,
+            });
+            return decision.allow;
+          },
+          after: async (session, ctx) => {
+            await writeAudit(
+              db,
+              {
+                kind: 'user',
+                orgId,
+                userId: session.userId,
+                userType: null,
+                active: true,
+                grants: [],
+                request: {
+                  ipAddress: session.ipAddress ?? undefined,
+                  userAgent: session.userAgent ?? undefined,
+                },
+              },
+              {
+                action: 'auth.sign_in',
+                entityType: 'core.user',
+                entityId: session.userId,
+                metadata: { path: ctx?.path ?? null },
+              },
+            );
+          },
+        },
+      },
+      verification: {
+        create: {
+          // Phone OTP codes are stored only as a keyed hash (see otp-hash.ts).
+          before: async (verification) => ({
+            data: {
+              ...verification,
+              value: hashOtpValue(otpHasher, verification.identifier, verification.value),
+              orgId,
+            },
+          }),
+        },
+      },
+    },
+    plugins: [
+      phoneNumber({
+        otpLength: policy.otpLength,
+        expiresIn: policy.otpExpiresInSeconds,
+        allowedAttempts: policy.otpAllowedAttempts,
+        phoneNumberValidator: (phone) => PHONE_E164.test(phone),
+        verifyOTP: createHashedOtpVerifier(otpHasher, policy.otpAllowedAttempts),
+        sendOTP: ({ phoneNumber: phone, code }) =>
+          otpSender.send({ phoneNumber: phone, code, purpose: 'verify' }),
+        sendPasswordResetOTP: ({ phoneNumber: phone, code }) =>
+          otpSender.send({ phoneNumber: phone, code, purpose: 'password_reset' }),
+        signUpOnVerification: {
+          getTempEmail: (phone) => `${phone.replace(/\D/g, '')}@phone.solarhr.invalid`,
+          getTempName: () => 'Candidate',
+        },
+      }),
+      twoFactor({
+        issuer: 'SolarHR',
+        accountLockout: { enabled: true, ...policy.totpLockout },
+      }),
+      ...(options.extraPlugins ?? []),
+    ],
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;
+
+/** Gives a new candidate the `candidate` role at self scope, if the org has that role. */
+async function assignCandidateRole(db: Database, orgId: string, userId: string): Promise<void> {
+  const [role] = await db
+    .select({ id: roles.id, timezone: orgs.timezone })
+    .from(roles)
+    .innerJoin(orgs, eq(orgs.id, roles.orgId))
+    .where(and(eq(roles.orgId, orgId), eq(roles.key, 'candidate')));
+  if (!role) return;
+  await db.insert(roleAssignments).values({
+    orgId,
+    userId,
+    roleId: role.id,
+    scopeType: 'self',
+    effectiveFrom: businessDate(role.timezone),
+  });
+}
