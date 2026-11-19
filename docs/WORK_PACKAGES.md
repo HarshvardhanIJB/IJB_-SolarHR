@@ -22,9 +22,9 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 10 | Organisation, positions, hierarchy import | S | 01, 03, 04 | ORG-01..03, 08, 09; import `data/private/Organizational Hierarchy.xlsx` with a review list (missing entity, shared email, bad phone, inferred reports-to) | 51 positions loaded: 37 filled, 14 vacant; review list shown | ready |
-| 11 | Org chart canvas | S | 10 | ORG-04..07; pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | todo |
-| 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | todo |
+| 10 | Organisation, positions, hierarchy import | S | 01, 03, 04 | ORG-01..03, 09; import `data/private/Organizational Hierarchy.xlsx` with a review list (missing entity, shared email, bad phone, inferred reports-to) | 51 positions loaded: 37 filled, 14 vacant; review list shown | done |
+| 11 | Org chart canvas | S | 10 | ORG-04..07; pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | ready |
+| 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | ready |
 | 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | todo |
 | 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | todo |
 | 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | todo |
@@ -47,12 +47,12 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | todo |
+| 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; ORG-08 grade policy matrix; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | todo |
 | 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | done |
 | 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | done |
 | 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | todo |
 | 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | todo |
-| 35 | Income tax | O | 32 | TAX-01..07 | Golden tax cases for both regimes and both tax-law versions | ready |
+| 35 | Income tax | O | 32 | TAX-01, 03, 04, 07 as a pure calculator; declaration storage and screens, certificates and return data (TAX-02, 05, 06) follow as a later package | Golden tax cases for both regimes and both tax-law versions | done |
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | todo |
 | 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | todo |
 | 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | todo |
