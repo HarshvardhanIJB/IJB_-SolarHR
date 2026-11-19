@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./orm": "./src/orm.ts",
     "./pg-core": "./src/pg-core.ts",
+    "./migrate": "./src/migrate.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {

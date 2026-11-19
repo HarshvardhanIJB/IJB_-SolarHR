@@ -17,6 +17,7 @@ import {
 import { businessDate } from '../access/actor';
 import { writeAudit } from '../audit/audit';
 import type { FieldCipher } from '../crypto/field-cipher';
+import { createHashedOtpVerifier, createOtpHasher, hashOtpValue } from './otp-hash';
 import type { OtpSender } from './otp-sender';
 import { consumeRateLimit, type RateLimitRule } from './rate-limit';
 
@@ -103,6 +104,7 @@ export function createAuth(options: CreateAuthOptions) {
   }
 
   const signInRule = policy.signInPerIp;
+  const otpHasher = createOtpHasher(options.cipher, orgId);
 
   return betterAuth({
     appName: 'SolarHR',
@@ -239,7 +241,14 @@ export function createAuth(options: CreateAuthOptions) {
       },
       verification: {
         create: {
-          before: async (verification) => ({ data: { ...verification, orgId } }),
+          // Phone OTP codes are stored only as a keyed hash (see otp-hash.ts).
+          before: async (verification) => ({
+            data: {
+              ...verification,
+              value: hashOtpValue(otpHasher, verification.identifier, verification.value),
+              orgId,
+            },
+          }),
         },
       },
     },
@@ -249,6 +258,7 @@ export function createAuth(options: CreateAuthOptions) {
         expiresIn: policy.otpExpiresInSeconds,
         allowedAttempts: policy.otpAllowedAttempts,
         phoneNumberValidator: (phone) => PHONE_E164.test(phone),
+        verifyOTP: createHashedOtpVerifier(otpHasher, policy.otpAllowedAttempts),
         sendOTP: ({ phoneNumber: phone, code }) =>
           otpSender.send({ phoneNumber: phone, code, purpose: 'verify' }),
         sendPasswordResetOTP: ({ phoneNumber: phone, code }) =>

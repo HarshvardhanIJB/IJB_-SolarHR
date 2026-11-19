@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { base32 } from '@better-auth/utils/base32';
 import { createOTP } from '@better-auth/utils/otp';
@@ -9,8 +10,10 @@ import {
   TEST_PASSWORD,
   type SeededTestDatabase,
 } from '../testing';
+import { createFieldCipher, keyringFromString } from '../crypto/field-cipher';
 import { getFieldCipher } from '../crypto/sensitive';
 import { createAuth, type Auth, type SignInPolicy } from './auth';
+import { createOtpHasher } from './otp-hash';
 import { createDevOtpSender, type DevOtpSender } from './otp-sender';
 
 const BASE = 'http://localhost:3000';
@@ -135,8 +138,79 @@ describe.skipIf(!gate.available)('auth (database)', () => {
       );
     }
     const locked = await call('/phone-number/verify', { phoneNumber: phone, code });
-    expect(locked.status).toBeGreaterThanOrEqual(400);
+    expect(locked.status).toBe(403);
+    expect(locked.json?.code).toBe('TOO_MANY_ATTEMPTS');
     expect(hasSession(locked.cookie)).toBe(false);
+  });
+
+  it('stores only a keyed hash of the OTP, so the row does not reveal the code', async () => {
+    const phone = '+919000000204';
+    await call('/phone-number/send-otp', { phoneNumber: phone });
+    const code = sender.latestCode(phone)!;
+    const rows = await t.client.db.select().from(verifications);
+    const row = rows.find((candidate) => candidate.value.startsWith('h1.'))!;
+    expect(row).toBeDefined();
+    expect(rows.every((candidate) => !candidate.value.startsWith(`${code}:`))).toBe(true);
+    expect(row.value).toMatch(/^h1\.[A-Za-z0-9_-]{43}:0$/);
+    expect(row.value).not.toContain(code);
+    expect(row.identifier).not.toContain(phone);
+
+    // Without the server key, no guess can be checked against the row: an unkeyed hash of the
+    // right code, or the same HMAC under another key, does not match what is stored.
+    const stored = row.value.slice(3, row.value.lastIndexOf(':'));
+    const unkeyed = createHash('sha256').update(`${row.identifier}|${code}`).digest('base64url');
+    expect(stored).not.toBe(unkeyed);
+    const otherKey = createOtpHasher(
+      createFieldCipher({
+        keys: keyringFromString(`x:${randomBytes(32).toString('base64')}`),
+        blindIndexKey: randomBytes(32),
+      }),
+      t.orgId,
+    );
+    expect(stored).not.toBe(otherKey.hash(row.identifier, code));
+    // With the key, only the right code matches (constant-time compare in the verifier).
+    const serverKey = createOtpHasher(getFieldCipher(), t.orgId);
+    expect(stored).toBe(serverKey.hash(row.identifier, code));
+
+    // Copying the stored value back as a "code" does not work either.
+    const replay = await call('/phone-number/verify', { phoneNumber: phone, code: stored });
+    expect(replay.status).toBe(400);
+    const verified = await call('/phone-number/verify', { phoneNumber: phone, code });
+    expect(verified.status).toBe(200);
+  });
+
+  it('resets a password with a phone OTP (hashed the same way)', async () => {
+    const phone = '+919000000007'; // seeded director
+    expect(
+      (await call('/phone-number/request-password-reset', { phoneNumber: phone })).status,
+    ).toBe(200);
+    const code = sender.latestCode(phone)!;
+    const resetRows = await t.client.db.select().from(verifications);
+    expect(resetRows.some((row) => row.value.startsWith(`${code}:`))).toBe(false);
+    const newPassword = 'a-brand-new-password-123';
+    const wrong = await call('/phone-number/reset-password', {
+      phoneNumber: phone,
+      otp: code === '000000' ? '111111' : '000000',
+      newPassword,
+    });
+    expect(wrong.status).toBe(400);
+    const reset = await call('/phone-number/reset-password', {
+      phoneNumber: phone,
+      otp: code,
+      newPassword,
+    });
+    expect(reset.status).toBe(200);
+    const again = await call('/phone-number/reset-password', {
+      phoneNumber: phone,
+      otp: code,
+      newPassword,
+    });
+    expect(again.status).toBe(400); // single use
+    const signIn = await call('/sign-in/phone-number', {
+      phoneNumber: phone,
+      password: newPassword,
+    });
+    expect(signIn.status).toBe(200);
   });
 
   it('rate-limits OTP sends per IP', async () => {

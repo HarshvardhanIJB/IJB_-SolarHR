@@ -6,6 +6,24 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      # Database-backed tests (permissions, RLS, audit) create their own throwaway databases here.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: solarhr
+          POSTGRES_PASSWORD: solarhr
+          POSTGRES_DB: solarhr
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U solarhr -d solarhr"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://solarhr:solarhr@localhost:5433/solarhr
+      TEST_REQUIRE_DB: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -15,3 +33,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm build
