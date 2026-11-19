@@ -15,6 +15,8 @@ export const envSchema = z.object({
   S3_BUCKET: z.string().min(1),
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
+  /** Address browsers use for signed upload/download URLs when it differs from S3_ENDPOINT. */
+  S3_PUBLIC_ENDPOINT: z.url().optional(),
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).transform((value) => value === 'true'),
   /** Signs and encrypts Better Auth cookies and TOTP secrets. At least 32 characters. */
   BETTER_AUTH_SECRET: z.string().min(32),
@@ -31,6 +33,11 @@ export const envSchema = z.object({
   BLIND_INDEX_KEY: z.string().min(40),
   /** Password given to seeded demo users. Development only; seed refuses to run in production. */
   SEED_PASSWORD: z.string().min(12).optional(),
+  /** `true` makes the S3 storage test fail instead of skipping when MinIO is unreachable. */
+  TEST_REQUIRE_STORAGE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   /** `true` makes database-backed tests fail instead of skipping when Postgres is unreachable. */
   TEST_REQUIRE_DB: z
     .enum(['true', 'false'])

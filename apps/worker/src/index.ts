@@ -1,6 +1,11 @@
 export const packageName = '@solarhr/worker' as const;
 export {
   DELIVER_QUEUE,
+  DOC_EXPIRY_QUEUE,
+  DOC_RETENTION_QUEUE,
+  ESIGN_EXPIRY_QUEUE,
+  PDF_RENDER_QUEUE,
+  stopJobTimers,
   DeliveryRetry,
   handleHealthJob,
   HEALTH_QUEUE,

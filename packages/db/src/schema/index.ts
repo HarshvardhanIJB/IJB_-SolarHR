@@ -7,3 +7,7 @@ export * from './audit';
 export * from './sequences';
 export * from './approvals';
 export * from './notifications';
+export * from './documents';
+export * from './templates';
+export * from './esign';
+export * from './imports';
