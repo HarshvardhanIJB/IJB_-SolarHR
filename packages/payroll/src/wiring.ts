@@ -75,5 +75,7 @@ export const PT = { pack: 'professional_tax', field: 'amount', code: 'pt.employe
 export const MINIMUM_WAGE = { pack: 'minimum_wage', field: 'meets_minimum' } as const;
 export const WAGE_PAYMENT = { pack: 'wage_payment', field: 'max_deductions' } as const;
 export const INCOME_TAX = { pack: 'income_tax', field: 'computation', total: 'total_tax' } as const;
+/** Date field of income_tax giving the tax year's last day (WP-35). */
+export const TAX_YEAR_END = 'tax_year_end';
 /** Calendar entry that marks the months a state levy is deducted. */
 export const DEDUCTION_ENTRY = 'deduction';

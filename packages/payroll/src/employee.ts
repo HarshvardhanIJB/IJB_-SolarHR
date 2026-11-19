@@ -22,7 +22,10 @@ import {
 } from './output';
 import { computePeriod } from './period';
 import { projectionTaxCalculator, taxServices, type TaxCalculator } from './tax';
+import type { RuleContext } from './context';
+import type { TaxSheet } from './tax/sheet';
 import { monthsAfter } from './time';
+import { INCOME_TAX, PT, TAX_YEAR_END } from './wiring';
 
 export interface ComputeOptions {
   readonly taxCalculator?: TaxCalculator;
@@ -162,7 +165,7 @@ function calculate(
     .reduce((s, l) => s + l.amount, 0n);
   const exit = input.employment.exitDate;
   const exiting = exit !== undefined && exit <= input.period.to;
-  const remaining = exiting ? 0 : monthsAfter(input.period.to, input.tax.taxYearEnd);
+  const remaining = exiting ? 0 : monthsAfter(input.period.to, taxYearEnd(ctx, input, issues));
   if (remaining < 0) {
     throw new PayrollAbort(
       issue('INVALID_INPUT', 'blocking', { path: 'tax.taxYearEnd', message: 'before the period' }),
@@ -170,6 +173,7 @@ function calculate(
   }
   const taxLines: DraftLine[] = [];
   let taxFacts: Record<string, string> | undefined;
+  let taxSheet: TaxSheet | undefined;
   try {
     const t = calculator.calculate(
       {
@@ -181,11 +185,22 @@ function calculate(
         recurringTaxable: earnings.recurringTaxable,
         oneOffTaxable: earnings.oneOffTaxable + arrearsTaxable,
         fullMonthRecurringTaxable: earnings.fullMonthRecurringTaxable,
+        employment: input.employment,
+        taxableCategories: earnings.taxableCategories,
+        fullMonthTaxableCategories: earnings.fullMonthTaxableCategories,
+        professionalTax: {
+          ytd: input.ytd.professionalTax,
+          thisPeriod: current.lines
+            .filter((l) => l.code === PT.code)
+            .reduce((s, l) => s + l.amount, 0n),
+        },
+        ...(input.policy.tax ? { policy: input.policy.tax } : {}),
       },
       taxServices(ctx, input.policy, input.period),
     );
     issues.push(...t.issues);
     taxFacts = { ...t.facts };
+    taxSheet = t.sheet;
     if (t.amount !== 0n) {
       taxLines.push({
         code: TDS_CODE,
@@ -279,5 +294,21 @@ function calculate(
     pins,
     pin,
     taxCalculator: calculator.id,
+    ...(taxSheet ? { taxSheet } : {}),
   };
+}
+
+/**
+ * Last day of the tax year: the input override if given, else `income_tax.tax_year_end` at the
+ * pay date. Resolution problems block like any other rule problem.
+ */
+function taxYearEnd(ctx: RuleContext, input: EmployeeInput, issues: Issue[]): string {
+  if (input.tax.taxYearEnd !== undefined) return input.tax.taxYearEnd;
+  try {
+    return ctx.resolve(INCOME_TAX.pack, input.period.payDate).date(TAX_YEAR_END);
+  } catch (error) {
+    const i = ruleIssue(error, { pack: INCOME_TAX.pack, field: TAX_YEAR_END });
+    issues.push(i);
+    throw new PayrollAbort(i);
+  }
 }

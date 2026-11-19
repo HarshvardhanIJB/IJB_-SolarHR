@@ -9,6 +9,7 @@
  */
 import { RuleBook, type FieldValue, type RuleVersion, type Scope } from '@solarhr/rules';
 import { STATUTORY_PACKS } from '@solarhr/rules/packs';
+import { FROZEN_SURCHARGE, frozenSalaryTax } from './frozen-tax';
 
 const IN: Scope = { country: 'IN' };
 const XA: Scope = { country: 'IN', state: 'XA' };
@@ -263,6 +264,8 @@ const taxValues = (o: {
   newStd: string;
   newRebateLimit: string;
   newRebateMax: string;
+  start: string;
+  end: string;
 }): Record<string, FieldValue> => ({
   law: text(o.law),
   tax_year: text(o.year),
@@ -288,6 +291,10 @@ const taxValues = (o: {
   income_rounding_step: money('10'),
   tax_rounding_step: money('10'),
   computation: TAX,
+  // WP-35: invented surcharge bands (all earlier golden incomes are far below them) and the
+  // salary tax fields (fixtures/frozen-tax.ts).
+  ...FROZEN_SURCHARGE,
+  ...frozenSalaryTax({ start: o.start, end: o.end, law: o.law === 'it_act_1961' ? '61' : '25' }),
 });
 
 // ------------------------------------------------------------------ wage payment
@@ -429,6 +436,8 @@ export const FROZEN_VERSIONS: RuleVersion[] = [
       newStd: '60000',
       newRebateLimit: '500000',
       newRebateMax: '20000',
+      start: '2025-04-01',
+      end: '2026-03-31',
     }),
     { effectiveTo: '2026-03-31' },
   ),
@@ -446,6 +455,8 @@ export const FROZEN_VERSIONS: RuleVersion[] = [
       newStd: '70000',
       newRebateLimit: '600000',
       newRebateMax: '30000',
+      start: '2026-04-01',
+      end: '2027-03-31',
     }),
     { effectiveFrom: '2026-04-01', effectiveTo: '2027-03-31' },
   ),
