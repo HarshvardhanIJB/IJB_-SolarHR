@@ -9,6 +9,7 @@ import {
   type SignInPolicy,
 } from '@solarhr/core';
 import { getDb } from './db';
+import { testOtpSenderFromEnv } from './test-otp-sender';
 
 /*
  * The deployment's Better Auth instance, served at /api/auth/*. Later packages plug in:
@@ -31,6 +32,9 @@ export function setSignInPolicy(policy: SignInPolicy): void {
 
 function defaultOtpSender(): OtpSender {
   const env = getEnv();
+  // Browser tests only: writes codes to a file named by SOLARHR_E2E_OTP_FILE; throws in production.
+  const testSender = testOtpSenderFromEnv(env.NODE_ENV);
+  if (testSender) return testSender;
   if (env.NODE_ENV === 'production') {
     throw new Error('No OTP sender configured: call setOtpSender() with an SMS provider.');
   }
