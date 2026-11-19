@@ -120,6 +120,9 @@ importers:
       '@solarhr/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       pg-boss:
         specifier: 12.38.2
         version: 12.38.2(@opentelemetry/api@1.10.0)

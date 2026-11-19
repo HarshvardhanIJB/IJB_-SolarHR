@@ -1,5 +1,6 @@
 import '../../../scripts/assert-node.mjs';
 import { getEnv } from '@solarhr/core';
+import { createDb } from '@solarhr/db';
 import { PgBoss } from 'pg-boss';
 import { registerJobs } from './jobs';
 
@@ -8,13 +9,18 @@ async function main(): Promise<void> {
   const boss = new PgBoss(env.DATABASE_URL);
   boss.on('error', (error) => console.error('[worker] pg-boss error:', error));
 
+  const client = createDb(env.DATABASE_URL, { max: 5 });
+
   await boss.start();
-  await registerJobs(boss);
-  console.info('[worker] ready: pg-boss started, health job registered');
+  await registerJobs(boss, { db: client.db });
+  console.info(
+    '[worker] ready: pg-boss started; health, approvals and notification jobs registered',
+  );
 
   const shutdown = async (signal: string) => {
     console.info(`[worker] ${signal} received, stopping`);
     await boss.stop();
+    await client.close();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));

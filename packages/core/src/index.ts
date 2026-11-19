@@ -56,3 +56,9 @@ export * from './auth/auth';
 export * from './auth/otp-sender';
 export * from './auth/provision';
 export { consumeRateLimit, type RateLimitRule } from './auth/rate-limit';
+
+// Approvals (CORE-05)
+export * from './approvals/index';
+
+// Notifications (CORE-07)
+export * from './notifications/index';
