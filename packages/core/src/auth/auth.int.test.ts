@@ -2,8 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { base32 } from '@better-auth/utils/base32';
 import { createOTP } from '@better-auth/utils/otp';
-import { eq, sql } from '@solarhr/db/orm';
-import { auditLog, roleAssignments, users, verifications } from '@solarhr/db';
+import { and, eq, sql } from '@solarhr/db/orm';
+import { accounts, auditLog, roleAssignments, sessions, users, verifications } from '@solarhr/db';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -18,6 +18,11 @@ import { createDevOtpSender, type DevOtpSender } from './otp-sender';
 
 const BASE = 'http://localhost:3000';
 const gate = await databaseTestGate();
+
+const json = (value: unknown) =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    typeof inner === 'bigint' ? inner.toString() : inner,
+  );
 
 /** True when a response set a non-empty session cookie. */
 const hasSession = (cookie: string) => /solarhr\.session_token=[^;\s]+/.test(cookie);
@@ -211,6 +216,113 @@ describe.skipIf(!gate.available)('auth (database)', () => {
       password: newPassword,
     });
     expect(signIn.status).toBe(200);
+  });
+
+  it('revokes every existing session and audits a password reset', async () => {
+    const email = t.email('payroll');
+    const phone = '+919000000006'; // seeded payroll
+    const sessionValid = async (cookie: string) =>
+      Boolean(await auth.api.getSession({ headers: new Headers({ cookie }) }));
+
+    const first = await call('/sign-in/email', { email, password: TEST_PASSWORD });
+    const second = await call('/sign-in/phone-number', {
+      phoneNumber: phone,
+      password: TEST_PASSWORD,
+    });
+    expect(hasSession(first.cookie) && hasSession(second.cookie)).toBe(true);
+    expect(await sessionValid(first.cookie)).toBe(true);
+    expect(await sessionValid(second.cookie)).toBe(true);
+
+    await call('/phone-number/request-password-reset', { phoneNumber: phone });
+    const code = sender.latestCode(phone)!;
+    const newPassword = 'payroll-new-password-456';
+    const reset = await call('/phone-number/reset-password', {
+      phoneNumber: phone,
+      otp: code,
+      newPassword,
+    });
+    expect(reset.status).toBe(200);
+
+    expect(await sessionValid(first.cookie)).toBe(false);
+    expect(await sessionValid(second.cookie)).toBe(false);
+    const remaining = await t.client.db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.userId, t.userId('payroll')));
+    expect(remaining).toEqual([]);
+
+    expect((await call('/sign-in/email', { email, password: TEST_PASSWORD })).status).toBe(401);
+    expect((await call('/sign-in/email', { email, password: newPassword })).status).toBe(200);
+
+    const [entry] = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(eq(auditLog.action, 'auth.password_reset'), eq(auditLog.entityId, t.userId('payroll'))),
+      );
+    expect(entry).toMatchObject({
+      actorUserId: t.userId('payroll'),
+      entityType: 'core.user',
+      entityId: t.userId('payroll'),
+    });
+    expect(json(entry)).not.toContain(newPassword);
+  });
+
+  it('does not let a candidate (or an unknown number) create a password by reset', async () => {
+    const candidatePhone = '+919000000101'; // seeded candidate, OTP-only
+    const unknownPhone = '+919000000999';
+    const candidateRequest = await call('/phone-number/request-password-reset', {
+      phoneNumber: candidatePhone,
+    });
+    const unknownRequest = await call('/phone-number/request-password-reset', {
+      phoneNumber: unknownPhone,
+    });
+    // Same answer as for a number nobody owns, and no code is sent or stored for either.
+    expect({ status: candidateRequest.status, body: candidateRequest.json }).toEqual({
+      status: unknownRequest.status,
+      body: unknownRequest.json,
+    });
+    expect(candidateRequest.json).toEqual({ status: true });
+    expect(sender.outbox).toEqual([]);
+    expect(await t.client.db.select().from(verifications)).toEqual([]);
+
+    // Even with a valid reset code planted for the candidate (as if it had leaked), the reset
+    // fails exactly like a wrong code and no credential is created.
+    const hasher = createOtpHasher(getFieldCipher(), t.orgId);
+    const ctx = await auth.$context;
+    await ctx.internalAdapter.createVerificationValue({
+      identifier: `phone-number-reset-${candidatePhone}`,
+      value: '123456:0',
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const [planted] = await t.client.db.select().from(verifications);
+    expect(planted!.value).toBe(`h1.${hasher.hash(planted!.identifier, '123456')}:0`);
+    const newPassword = 'candidate-password-789';
+    const attempt = await call('/phone-number/reset-password', {
+      phoneNumber: candidatePhone,
+      otp: '123456',
+      newPassword,
+    });
+    const unknownAttempt = await call('/phone-number/reset-password', {
+      phoneNumber: unknownPhone,
+      otp: '123456',
+      newPassword,
+    });
+    expect(attempt.status).toBe(400);
+    expect(attempt.json?.code).toBe('INVALID_OTP');
+    expect(unknownAttempt.status).toBe(400);
+
+    const credentials = await t.client.db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.userId, t.userId('candidate')));
+    expect(credentials).toEqual([]);
+    const signIn = await call('/sign-in/email', {
+      email: t.email('candidate'),
+      password: newPassword,
+    });
+    expect(signIn.status).toBe(401);
+    expect(hasSession(signIn.cookie)).toBe(false);
   });
 
   it('rate-limits OTP sends per IP', async () => {

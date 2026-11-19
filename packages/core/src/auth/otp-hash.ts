@@ -59,8 +59,18 @@ function identifierFor(path: string | undefined, phoneNumber: string): string {
     : `phone-number-otp-${phoneNumber}`;
 }
 
-/** The phone-number plugin's `verifyOTP` option, checking hashed codes. */
-export function createHashedOtpVerifier(hasher: OtpHasher, allowedAttempts: number) {
+const RESET_PATH = '/phone-number/reset-password';
+
+/**
+ * The phone-number plugin's `verifyOTP` option, checking hashed codes. For password reset,
+ * `canResetPassword` must also accept the number; otherwise the result is the same INVALID_OTP a
+ * wrong code gets, so a leaked code cannot create a credential and nothing reveals the account.
+ */
+export function createHashedOtpVerifier(
+  hasher: OtpHasher,
+  allowedAttempts: number,
+  canResetPassword: (phoneNumber: string) => Promise<boolean> = async () => false,
+) {
   return async (
     { phoneNumber, code }: { phoneNumber: string; code: string },
     ctx?: GenericEndpointContext,
@@ -93,6 +103,9 @@ export function createHashedOtpVerifier(hasher: OtpHasher, allowedAttempts: numb
         value: `${PREFIX}${stored.hash}:${stored.attempts + 1}`,
         expiresAt: consumed.expiresAt,
       });
+      throw fail('BAD_REQUEST', 'INVALID_OTP', 'Invalid OTP');
+    }
+    if (ctx.path === RESET_PATH && !(await canResetPassword(phoneNumber))) {
       throw fail('BAD_REQUEST', 'INVALID_OTP', 'Invalid OTP');
     }
     return true;

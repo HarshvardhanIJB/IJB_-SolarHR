@@ -2,7 +2,7 @@ import { betterAuth, type BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { phoneNumber, twoFactor } from 'better-auth/plugins';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, isNotNull } from '@solarhr/db/orm';
 import {
   accounts,
   orgs,
@@ -93,7 +93,8 @@ export interface CreateAuthOptions {
 
 export const PHONE_E164 = /^\+[1-9]\d{7,14}$/;
 
-const OTP_SEND_PATHS = new Set(['/phone-number/send-otp', '/phone-number/request-password-reset']);
+const RESET_REQUEST_PATH = '/phone-number/request-password-reset';
+const OTP_SEND_PATHS = new Set(['/phone-number/send-otp', RESET_REQUEST_PATH]);
 
 export function createAuth(options: CreateAuthOptions) {
   const policy = { ...defaultAuthPolicy, ...options.policy };
@@ -105,6 +106,7 @@ export function createAuth(options: CreateAuthOptions) {
 
   const signInRule = policy.signInPerIp;
   const otpHasher = createOtpHasher(options.cipher, orgId);
+  const canResetPassword = (phone: string) => isPasswordResetEligible(db, orgId, phone);
 
   return betterAuth({
     appName: 'SolarHR',
@@ -133,6 +135,31 @@ export function createAuth(options: CreateAuthOptions) {
       enabled: true,
       disableSignUp: true,
       minPasswordLength: policy.minPasswordLength,
+      // A reset signs the user out everywhere (sessions are deleted in the reset transaction).
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }, request) => {
+        await writeAudit(
+          db,
+          {
+            kind: 'user',
+            orgId,
+            userId: user.id,
+            userType: null,
+            active: true,
+            grants: [],
+            request: {
+              ipAddress: request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim(),
+              userAgent: request?.headers.get('user-agent') ?? undefined,
+            },
+          },
+          {
+            action: 'auth.password_reset',
+            entityType: 'core.user',
+            entityId: user.id,
+            metadata: { sessionsRevoked: true },
+          },
+        );
+      },
     },
     user: {
       additionalFields: {
@@ -175,6 +202,12 @@ export function createAuth(options: CreateAuthOptions) {
         );
         if (!allowed) {
           throw new APIError('TOO_MANY_REQUESTS', { message: 'errors.auth.otpRateLimited' });
+        }
+        // Password reset by OTP is for staff who already have a password. For every other number
+        // (unknown, candidate, disabled) answer exactly as the plugin answers an unknown number,
+        // after the same single lookup, without storing or sending a code.
+        if (ctx.path === RESET_REQUEST_PATH && !(await canResetPassword(phone))) {
+          return ctx.json({ status: true });
         }
       }),
     },
@@ -258,11 +291,15 @@ export function createAuth(options: CreateAuthOptions) {
         expiresIn: policy.otpExpiresInSeconds,
         allowedAttempts: policy.otpAllowedAttempts,
         phoneNumberValidator: (phone) => PHONE_E164.test(phone),
-        verifyOTP: createHashedOtpVerifier(otpHasher, policy.otpAllowedAttempts),
+        verifyOTP: createHashedOtpVerifier(otpHasher, policy.otpAllowedAttempts, canResetPassword),
         sendOTP: ({ phoneNumber: phone, code }) =>
           otpSender.send({ phoneNumber: phone, code, purpose: 'verify' }),
-        sendPasswordResetOTP: ({ phoneNumber: phone, code }) =>
-          otpSender.send({ phoneNumber: phone, code, purpose: 'password_reset' }),
+        // Only staff who already have a password may reset it by OTP. Anyone else (candidates,
+        // disabled users) is treated like an unknown number: same response, no code sent.
+        sendPasswordResetOTP: async ({ phoneNumber: phone, code }) => {
+          if (!(await canResetPassword(phone))) return;
+          await otpSender.send({ phoneNumber: phone, code, purpose: 'password_reset' });
+        },
         signUpOnVerification: {
           getTempEmail: (phone) => `${phone.replace(/\D/g, '')}@phone.solarhr.invalid`,
           getTempName: () => 'Candidate',
@@ -278,6 +315,29 @@ export function createAuth(options: CreateAuthOptions) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/** Active staff in this org who already have a password credential. */
+export async function isPasswordResetEligible(
+  db: Database,
+  orgId: string,
+  phone: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .innerJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.providerId, 'credential')))
+    .where(
+      and(
+        eq(users.orgId, orgId),
+        eq(users.phoneNumber, phone),
+        eq(users.userType, 'staff'),
+        eq(users.status, 'active'),
+        isNotNull(accounts.password),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
 
 /** Gives a new candidate the `candidate` role at self scope, if the org has that role. */
 async function assignCandidateRole(db: Database, orgId: string, userId: string): Promise<void> {
