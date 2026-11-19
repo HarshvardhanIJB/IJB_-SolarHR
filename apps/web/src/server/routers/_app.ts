@@ -7,6 +7,7 @@ import { imports } from './imports';
 import { me } from './me';
 import { notifications } from './notifications';
 import { org } from './org';
+import { rules } from './rules';
 import { signing } from './signing';
 import { templates } from './templates';
 
@@ -21,6 +22,7 @@ export const appRouter = router({
   templates,
   signing,
   imports,
+  rules,
 });
 
 export type AppRouter = typeof appRouter;

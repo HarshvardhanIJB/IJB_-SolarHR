@@ -26,7 +26,13 @@ export interface VerifyInput {
   /** What the reviewer checked. Required. */
   note: string;
   /** Replaces the source reference when the seeded one was wrong or missing. */
-  source?: { title: string; url?: string; kind?: 'primary' | 'secondary' | 'catalogue' };
+  source?:
+    | {
+        title: string;
+        url?: string | undefined;
+        kind?: 'primary' | 'secondary' | 'catalogue' | undefined;
+      }
+    | undefined;
 }
 
 export interface VerifyResult {

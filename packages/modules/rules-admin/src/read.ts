@@ -377,12 +377,17 @@ export async function regimeByState(
     a === b ? 0 : a === null ? -1 : b === null ? 1 : a.localeCompare(b),
   );
   const book = await ruleRepository(s).loadRuleBook();
+  const rowByKey = new Map(rows.map((r) => [r.versionKey, r.id]));
   const out: RegimeRow[] = [];
   for (const state of states) {
     const scope: Scope = { country: 'IN', ...(state ? { state } : {}) };
     try {
       const r = book.resolve(`${pack.key}:regime`, { date: asOf, scope });
-      out.push({ state, regime: (r.text('regime') as Regime) ?? null, versionId: r.versionId });
+      out.push({
+        state,
+        regime: (r.text('regime') as Regime) ?? null,
+        versionId: rowByKey.get(r.versionId) ?? null,
+      });
     } catch (error) {
       if (!(error instanceof RulesError)) throw error;
       out.push({ state, regime: null, versionId: null });

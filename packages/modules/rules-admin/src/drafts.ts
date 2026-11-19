@@ -29,8 +29,8 @@ import type { FieldProvenance } from '@solarhr/rules/packs';
 import { ENTITY_TYPE } from './constants';
 import { RuleInvalidError, RuleRefusedError, type FieldIssue } from './errors';
 import { rulesPermissions as p } from './permissions';
-import { ruleVersionsResource } from './resources';
-import { basePack, getVersionDetail, type VersionDetail } from './read';
+import { rulePacksResource, ruleVersionsResource } from './resources';
+import { basePack, getVersionDetail, userNames, type VersionDetail } from './read';
 import {
   assertEndDateMoveAllowed,
   bumpRevision,
@@ -213,12 +213,12 @@ export interface CreateDraftInput {
   mode: 'new_effective' | 'correction';
   /** Row id of the version to copy. */
   baseVersionId: string;
-  effectiveFrom?: string;
-  effectiveTo?: string | null;
+  effectiveFrom?: string | undefined;
+  effectiveTo?: string | null | undefined;
   /** Defaults to the base version's scope (a new scope copies the values to it). */
-  scope?: Scope;
-  regime?: Regime | null;
-  changeNote?: string;
+  scope?: Scope | undefined;
+  regime?: Regime | null | undefined;
+  changeNote?: string | undefined;
 }
 
 function newKey(
@@ -335,24 +335,28 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
 // ---------------------------------------------------------------- edit
 
 export interface SourceInput {
-  id?: string;
+  id?: string | undefined;
   title: string;
-  url?: string;
-  kind?: 'primary' | 'secondary' | 'catalogue';
+  url?: string | undefined;
+  kind?: 'primary' | 'secondary' | 'catalogue' | undefined;
 }
 
 export interface DraftPatch {
-  values?: Record<string, FieldValue>;
-  effectiveFrom?: string;
-  effectiveTo?: string | null;
-  scope?: Scope;
-  regime?: Regime | null;
-  changeNote?: string;
+  values?: Record<string, FieldValue> | undefined;
+  effectiveFrom?: string | undefined;
+  effectiveTo?: string | null | undefined;
+  scope?: Scope | undefined;
+  regime?: Regime | null | undefined;
+  changeNote?: string | undefined;
   /** Where each changed value comes from (the reviewer checks it). */
   provenance?: Record<
     string,
-    { sources?: SourceInput[]; confidence?: FieldProvenance['confidence']; note?: string | null }
-  >;
+    {
+      sources?: SourceInput[] | undefined;
+      confidence?: FieldProvenance['confidence'] | undefined;
+      note?: string | null | undefined;
+    }
+  > | undefined;
 }
 
 export type SaveDraftResult =
@@ -808,16 +812,17 @@ export function registerRuleApproval(): void {
 
 registerRuleApproval();
 
-/** Drafts waiting for the actor to work on or decide, for the changes screen. */
+/** Drafts waiting to be worked on or decided, for the changes screen. */
 export async function listDrafts(s: ScopedSession): Promise<
   {
     id: string;
     packKey: string;
+    packLabel: string;
     versionKey: string;
     effectiveFrom: string;
     scope: Scope;
     submission: VersionRow['submission'];
-    createdBy: string | null;
+    createdByName: string | null;
     updatedAt: string;
     requestId: string | null;
   }[]
@@ -848,14 +853,20 @@ export async function listDrafts(s: ScopedSession): Promise<
         .orderBy(asc(approvalRequests.submittedAt))
     : [];
   const latest = new Map(requests.map((r) => [r.entityId, r.id]));
+  const labels = new Map((await s.list(rulePacksResource)).map((r) => [r.key, r.label]));
+  const names = await userNames(
+    s,
+    rows.map((r) => r.createdBy),
+  );
   return rows.map((r) => ({
     id: r.id,
     packKey: r.packKey,
+    packLabel: labels.get(r.packKey.replace(/:regime$/, '')) ?? r.packKey,
     versionKey: r.versionKey,
     effectiveFrom: r.effectiveFrom,
     scope: rowToVersion(r).scope,
     submission: r.submission,
-    createdBy: r.createdBy,
+    createdByName: r.createdBy ? (names.get(r.createdBy) ?? null) : null,
     updatedAt: r.updatedAt.toISOString(),
     requestId: latest.get(r.id) ?? null,
   }));

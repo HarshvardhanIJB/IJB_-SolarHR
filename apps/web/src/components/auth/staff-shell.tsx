@@ -1,7 +1,7 @@
 'use client';
 
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import { Building2, Home, ShieldCheck } from 'lucide-react';
+import { Building2, Home, Scale, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -23,6 +23,7 @@ export function StaffShell({
 }) {
   const t = useTranslations('auth.landing');
   const to = useTranslations('org.nav');
+  const tr = useTranslations('rules.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -35,6 +36,12 @@ export function StaffShell({
           label: to('organisation'),
           href: '/staff/organisation',
           icon: <Building2 />,
+        },
+        {
+          id: 'rules',
+          label: `${tr('settings')}: ${tr('rules')}`,
+          href: '/staff/settings/rules',
+          icon: <Scale />,
         },
         {
           id: 'security',
@@ -62,6 +69,13 @@ export function StaffShell({
     icon: <Building2 />,
     onRun: () => router.push(href),
   }));
+  commands.push({
+    id: 'rules-settings',
+    label: `${tr('settings')}: ${tr('rules')}`,
+    group: tr('settings'),
+    icon: <Scale />,
+    onRun: () => router.push('/staff/settings/rules'),
+  });
   return (
     <AppShell
       nav={nav}

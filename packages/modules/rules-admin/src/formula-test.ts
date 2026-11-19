@@ -30,9 +30,9 @@ export interface FormulaTestInput {
   packKey: string;
   field: string;
   /** The text being edited (formula fields). */
-  source?: string;
+  source?: string | undefined;
   /** The components being edited (components fields). */
-  components?: ComponentDefinition[];
+  components?: ComponentDefinition[] | undefined;
   /** Sample inputs by variable name: money in rupees ("1500.50"), numbers as decimals, booleans, text, dates. */
   inputs: Record<string, string | number | boolean>;
   date: string;

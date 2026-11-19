@@ -662,11 +662,11 @@ export interface UploadTableInput {
   /** Row id of the version to copy the other fields from. */
   baseVersionId: string;
   effectiveFrom: string;
-  effectiveTo?: string | null;
-  scope?: Scope;
-  regime?: Regime | null;
-  mode?: 'new_effective' | 'correction';
-  changeNote?: string;
+  effectiveTo?: string | null | undefined;
+  scope?: Scope | undefined;
+  regime?: Regime | null | undefined;
+  mode?: 'new_effective' | 'correction' | undefined;
+  changeNote?: string | undefined;
   fileName: string;
   bytes: Uint8Array;
 }

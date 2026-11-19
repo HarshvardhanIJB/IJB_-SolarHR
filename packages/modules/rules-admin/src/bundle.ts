@@ -51,7 +51,7 @@ export interface ExportResult {
 /** One file with the packs, all their versions and the provenance of every field. */
 export async function exportPackFile(
   s: ScopedSession,
-  input: { packKeys?: string[]; includeDrafts?: boolean } = {},
+  input: { packKeys?: string[] | undefined; includeDrafts?: boolean | undefined } = {},
 ): Promise<ExportResult> {
   requirePermission(s, p['rules.pack.read']);
   const packRows = await s.list(rulePacksResource, {

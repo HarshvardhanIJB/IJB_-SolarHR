@@ -32,7 +32,7 @@ export interface ChangeLogEntry {
 
 export async function packChangeLog(
   s: ScopedSession,
-  input: { packKey: string; from?: string; to?: string },
+  input: { packKey: string; from?: string | undefined; to?: string | undefined },
 ): Promise<ChangeLogEntry[]> {
   requirePermission(s, p['rules.pack.read']);
   const pack = await basePack(s, input.packKey);
