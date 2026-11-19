@@ -174,9 +174,6 @@ export function VersionPage({ id }: { id: string }) {
         ]}
         aside={
           <>
-            {version.request && version.status === 'draft' ? (
-              <ApprovalPanel requestId={version.request.id} onDecided={refresh} />
-            ) : null}
             <Card>
               <CardHeader title={t('about')} />
               <DescriptionList
@@ -201,6 +198,9 @@ export function VersionPage({ id }: { id: string }) {
       >
         <TabPanel value="changes">
           <div className="flex flex-col gap-4">
+            {version.request && version.status === 'draft' ? (
+              <ApprovalPanel requestId={version.request.id} onDecided={refresh} />
+            ) : null}
             {version.status === 'draft' && issues.length > 0 && (
               <Banner tone="negative" title={t('problemsTitle', { count: issues.length })}>
                 <ul className="mt-1 flex flex-col gap-1">

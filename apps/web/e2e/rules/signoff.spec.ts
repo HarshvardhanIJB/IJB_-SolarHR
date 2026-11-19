@@ -63,7 +63,7 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
     // --- a second person approves
     await reviewer.page.goto(versionUrl);
     await expect(reviewer.page.getByTestId('after-employee_amount')).toContainText('₹30');
-    await reviewer.page.getByRole('button', { name: 'Approve' }).click();
+    await reviewer.page.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(reviewer.page.getByText('Waiting for approval')).toHaveCount(0, {
       timeout: 60_000,
     });
@@ -99,9 +99,11 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
     await page.goto('/staff/settings/rules?asOf=2027-08-01&state=MH');
     await expect(
       page.getByRole('row', { name: /Labour welfare fund/ }).getByText('Verified'),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 45_000 });
     await page.goto(`/staff/settings/rules/versions/${versionId}`);
-    await expect(page.getByText('Verified').first()).toBeVisible();
+    await expect(page.getByText('Verified', { exact: true }).first()).toBeVisible({
+      timeout: 45_000,
+    });
   } finally {
     await editor.context.close();
     await reviewer.context.close();

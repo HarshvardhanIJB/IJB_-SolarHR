@@ -115,10 +115,10 @@ const screens: Screen[] = [
     path: () => `/staff/settings/rules/versions/${fx.pending}`,
     prepare: async (page) => {
       await expect(page.getByTestId('before-minimum_rate')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
       // Every earlier run left another approver with the HR role in this database: pin the list.
       await page.evaluate(() => {
-        for (const el of document.querySelectorAll('aside *')) {
+        for (const el of document.querySelectorAll('[role=tabpanel] *')) {
           if (el.children.length === 0 && /Demo-(Reviewer|Admin)/.test(el.textContent ?? ''))
             el.textContent = 'Kavita Demo-Rao, Ravi Demo-Reviewer';
         }

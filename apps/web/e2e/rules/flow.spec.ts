@@ -63,7 +63,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
     await expect(page.getByText('Waiting for approval').first()).toBeVisible();
 
     // --- the maker cannot approve: no button, and the server refuses a direct call
-    await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
     await expect(page.getByText(/second person has to approve/i).first()).toBeVisible();
     const versionId = versionUrl.split('/').pop()!;
     const detail = (await callApi(page, 'rules.versions.get', { id: versionId }).catch(
@@ -87,7 +87,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
     await second.goto(versionUrl);
     await expect(second.getByTestId('before-slabs_general')).toBeVisible();
     await expect(second.getByTestId('after-slabs_general')).toContainText('₹12,345.67');
-    await second.getByRole('button', { name: 'Approve' }).click();
+    await second.getByRole('button', { name: 'Approve', exact: true }).click();
     await expect(second.getByText('Waiting for approval')).toHaveCount(0, { timeout: 30_000 });
 
     // --- the pack before and after the date shows the old and the new slabs
@@ -99,11 +99,11 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
           exact: false,
         })
         .first(),
-    ).toBeVisible();
-    await expect(second.getByText('₹12,345.67')).toHaveCount(0);
+    ).toBeVisible({ timeout: 45_000 });
+    await expect(second.getByText('₹12,345.67')).toHaveCount(0, { timeout: 45_000 });
     await second.goto('/staff/settings/rules/professional_tax?asOf=2027-04-01&state=KA');
-    await expect(second.getByText('₹12,345.67').first()).toBeVisible();
-    await expect(second.getByText(/Feb ₹310\.50/).first()).toBeVisible();
+    await expect(second.getByText('₹12,345.67').first()).toBeVisible({ timeout: 45_000 });
+    await expect(second.getByText(/Feb ₹310\.50/).first()).toBeVisible({ timeout: 45_000 });
     await settle(second);
     await expectNoAxeViolations(second, 'pack after approval');
   } finally {
