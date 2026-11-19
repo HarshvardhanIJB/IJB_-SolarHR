@@ -126,6 +126,10 @@ export async function bumpRevision(s: ScopedSession): Promise<number> {
   return row!.revision;
 }
 
+/** How many times a book was built from the database (tests count loads per action). */
+let bookLoads = 0;
+export const ruleBookLoads = () => bookLoads;
+
 const bookCache = new Map<string, { revision: number; book: RuleBook }>();
 
 /** Drops cached books (all orgs, or one). Mostly for tests: the revision counter keeps them fresh. */
@@ -376,6 +380,12 @@ export class DbRuleRepository implements RuleRepository {
   async saveVersionRow(
     version: RuleVersion,
     extra: Partial<typeof ruleVersions.$inferInsert> = {},
+    options: {
+      /** The caller already validated the whole change against the book (activation does). */
+      validated?: boolean;
+      /** The caller bumps the revision once for the whole change. */
+      skipRevision?: boolean;
+    } = {},
   ): Promise<{ row: VersionRow; previous: VersionRow | undefined }> {
     const s = this.s;
     requirePermission(s, p['rules.version.manage']);
@@ -388,15 +398,17 @@ export class DbRuleRepository implements RuleRepository {
     if (parsed.status === 'draft' && parsed.verified)
       throw new RulesError('INVALID_VERSION', 'A draft cannot be verified.');
 
-    const book = await this.loadRuleBook();
-    // Validates shape and formulas (a draft too) against the live packs.
-    book.withDrafts(parsed.status === 'retired' ? [] : [parsed]);
-    if (parsed.status === 'approved') {
-      const others = book.versions().filter((v) => v.id !== parsed.id);
-      const pairs = findOverlaps([...others, parsed]);
-      if (pairs.length > 0) {
-        const [a, b] = pairs[0]!;
-        throw new RuleRefusedError('errors.rules.overlap', { a: a.id, b: b.id });
+    if (!options.validated) {
+      const book = await this.loadRuleBook();
+      // Validates shape and formulas (a draft too) against the live packs.
+      book.withDrafts(parsed.status === 'retired' ? [] : [parsed]);
+      if (parsed.status === 'approved') {
+        const others = book.versions().filter((v) => v.id !== parsed.id);
+        const pairs = findOverlaps([...others, parsed]);
+        if (pairs.length > 0) {
+          const [a, b] = pairs[0]!;
+          throw new RuleRefusedError('errors.rules.overlap', { a: a.id, b: b.id });
+        }
       }
     }
     if (
@@ -434,7 +446,11 @@ export class DbRuleRepository implements RuleRepository {
         .returning()) as [VersionRow];
     }
     if (row.status === 'draft') await syncProvenance(s, row);
-    if ((previous?.status ?? 'draft') !== 'draft' || row.status !== 'draft') await bumpRevision(s);
+    if (
+      !options.skipRevision &&
+      ((previous?.status ?? 'draft') !== 'draft' || row.status !== 'draft')
+    )
+      await bumpRevision(s);
     await s.audit({
       action: previous ? 'update' : 'create',
       entityType: 'rules.version',
@@ -458,6 +474,7 @@ export class DbRuleRepository implements RuleRepository {
       this.listPacks(),
       this.listVersions({ statuses: ['approved', 'retired'] }),
     ]);
+    bookLoads += 1;
     const book = RuleBook.create({ packs, versions });
     // Another request may have changed the set while this one loaded: tie the book to the
     // revision seen before reading, so a stale read is simply reloaded next time.

@@ -12,6 +12,7 @@ export {
   listPins,
   loadRuleBook,
   loadRuleBookForOrg,
+  ruleBookLoads,
   recordPin,
   rowToVersion,
   ruleRepository,

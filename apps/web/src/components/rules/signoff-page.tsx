@@ -56,6 +56,8 @@ export function SignoffPage({ versionId }: { versionId: string }) {
       setNote('');
       setSrcTitle('');
       setSrcUrl('');
+      // Leave the note field so the shortcuts (skip, move) work for the next value.
+      document.getElementById('signoff-field')?.focus();
       void utils.rules.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
@@ -183,7 +185,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
               <p className="text-caption text-text-2">
                 {t('position', { index: safeIndex + 1, count: items.length })}
               </p>
-              <h2 id="signoff-field" className="text-title-2">
+              <h2 id="signoff-field" tabIndex={-1} className="text-title-2 outline-none">
                 {current.label ?? current.field}
               </h2>
               <p className="font-mono text-caption text-text-2">{current.field}</p>

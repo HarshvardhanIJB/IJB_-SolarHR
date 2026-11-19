@@ -37,6 +37,7 @@ test('sign-off with the keyboard only', async ({ browser, baseURL }) => {
     await page.keyboard.type('Checked against the notification text');
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect(progress).not.toHaveText(first);
+    await expect(page.getByLabel('What you checked')).toHaveValue('');
 
     // s skips the next one; the skipped value stays open.
     await page.locator('body').press('s');

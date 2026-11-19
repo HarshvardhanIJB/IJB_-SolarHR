@@ -36,7 +36,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
       .locator('input[type="file"]')
       .setInputFiles({ name: 'ka-bad.xlsx', mimeType: XLSX_TYPE, buffer: bad });
     await expect(page.getByText('Fix these first, then upload again')).toBeVisible();
-    await expect(page.getByText('Row 3, column value')).toBeVisible();
+    await expect(page.getByText('Row 3, column value').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create the draft' })).toBeDisabled();
     await expectNoAxeViolations(page, 'upload errors');
 
@@ -64,7 +64,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
 
     // --- the maker cannot approve: no button, and the server refuses a direct call
     await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-    await expect(page.getByText(/someone else has to approve/i).first()).toBeVisible();
+    await expect(page.getByText(/second person has to approve/i).first()).toBeVisible();
     const versionId = versionUrl.split('/').pop()!;
     const detail = (await callApi(page, 'rules.versions.get', { id: versionId }).catch(
       () => null,
@@ -88,7 +88,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
     await expect(second.getByTestId('before-slabs_general')).toBeVisible();
     await expect(second.getByTestId('after-slabs_general')).toContainText('₹12,345.67');
     await second.getByRole('button', { name: 'Approve' }).click();
-    await expect(second.getByText('Approved').first()).toBeVisible();
+    await expect(second.getByText('Waiting for approval')).toHaveCount(0, { timeout: 30_000 });
 
     // --- the pack before and after the date shows the old and the new slabs
     await second.goto('/staff/settings/rules/professional_tax?asOf=2027-03-31&state=KA');

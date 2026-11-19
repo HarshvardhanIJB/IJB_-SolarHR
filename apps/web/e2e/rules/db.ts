@@ -30,6 +30,13 @@ export async function resetRulesData(): Promise<void> {
   const c = await pool.connect();
   try {
     await c.query('begin');
+    // Staff that earlier runs created still hold the HR role: every approval would list all of them
+    // as approvers, and a panel that tall pushes the Approve button out of reach. End their roles.
+    await c.query(
+      `update role_assignments set effective_to = current_date - 1
+        where effective_to is null and user_id in (
+          select id from users where email like 'org-e2e-%' and created_at < now() - interval '30 minutes')`,
+    );
     for (const table of ['rule_versions', 'rule_field_provenance', 'rule_pins', 'approval_actions'])
       await c.query(`alter table ${table} disable trigger user`);
     const requests = `select id from approval_requests where entity_type = 'rules.version'`;

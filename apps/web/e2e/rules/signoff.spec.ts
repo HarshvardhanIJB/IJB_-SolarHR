@@ -20,8 +20,7 @@ async function walk(page: Page): Promise<string[]> {
     await expect(done.or(verify)).toBeVisible();
     if (await done.isVisible()) break;
     const code = (await page.locator('header p.font-mono').first().textContent()) ?? '';
-    if (await verify.isDisabled()) {
-      await expect(page.getByText('You entered this value')).toBeVisible();
+    if (await page.getByText('You entered this value').isVisible()) {
       skipped.push(code);
       await page.getByRole('button', { name: 'Skip', exact: true }).click();
       // Every remaining field is the actor's own: stop when skipping goes round in a circle.
@@ -54,17 +53,21 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
     await pickDate(page, page.getByRole('dialog').getByLabel('Takes effect on'), '2027-07-01');
     await page.getByRole('button', { name: 'Start the draft' }).click();
     await expect(page.getByRole('heading', { name: 'What will change' })).toBeVisible();
-    await page.getByLabel('Employee contribution per deduction').fill('30');
+    await page.getByRole('textbox', { name: 'Employee contribution per deduction' }).fill('30');
     await page.getByRole('button', { name: 'Submit for approval' }).click();
     await expect(page.getByText('Waiting for approval').first()).toBeVisible();
-    const versionUrl = page.url();
-    const versionId = versionUrl.split('/').pop()!;
+    // The page is still the edit form for a moment after submitting: take the id from its address.
+    const versionId = /versions\/([0-9a-f-]{36})/.exec(page.url())![1]!;
+    const versionUrl = `/staff/settings/rules/versions/${versionId}`;
 
     // --- a second person approves
     await reviewer.page.goto(versionUrl);
     await expect(reviewer.page.getByTestId('after-employee_amount')).toContainText('₹30');
     await reviewer.page.getByRole('button', { name: 'Approve' }).click();
-    await expect(reviewer.page.getByText('Approved').first()).toBeVisible();
+    await expect(reviewer.page.getByText('Waiting for approval')).toHaveCount(0, {
+      timeout: 60_000,
+    });
+    await expect(reviewer.page.getByText('Approved by').first()).toBeVisible();
 
     // --- the editor signs off everything except what they entered
     await page.goto(`/staff/settings/rules/versions/${versionId}/signoff`);

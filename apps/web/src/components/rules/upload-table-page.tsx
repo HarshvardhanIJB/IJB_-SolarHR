@@ -138,7 +138,7 @@ export function UploadTablePage({
         where:
           issue.row > 0 ? t('where', { row: issue.row, column: issue.column ?? '—' }) : t('file'),
         status: 'open' as const,
-        requiresDecision: false,
+        requiresDecision: report.errors.includes(issue),
       }))
     : [];
   const label = def?.label ?? packKey;

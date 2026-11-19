@@ -722,7 +722,11 @@ export async function activateVersion(
   if (replaces) {
     const baseRow = await getVersionRowByKey(trusted, replaces);
     if (baseRow && baseRow.status === 'approved') {
-      await repo.saveVersionRow({ ...rowToVersion(baseRow), status: 'retired' });
+      await repo.saveVersionRow(
+        { ...rowToVersion(baseRow), status: 'retired' },
+        {},
+        { validated: true, skipRevision: true },
+      );
       closed.push(`${replaces}:retired`);
     }
   }
@@ -738,10 +742,11 @@ export async function activateVersion(
       continue;
     const otherRow = await getVersionRowByKey(trusted, other.id);
     if (!otherRow) continue;
-    await repo.saveVersionRow({
-      ...rowToVersion(otherRow),
-      effectiveTo: dayBefore(version.effectiveFrom),
-    });
+    await repo.saveVersionRow(
+      { ...rowToVersion(otherRow), effectiveTo: dayBefore(version.effectiveFrom) },
+      {},
+      { validated: true, skipRevision: true },
+    );
     closed.push(`${other.id}:ends ${dayBefore(version.effectiveFrom)}`);
   }
 
@@ -763,7 +768,9 @@ export async function activateVersion(
       approvedAt: new Date(),
       approvalRequestId: input.requestId,
     },
+    { validated: true, skipRevision: true },
   );
+  // One move of the counter for the whole approval; the next read rebuilds the book once.
   await bumpRevision(trusted);
   await trusted.audit({
     action: 'rules.version.approve',
