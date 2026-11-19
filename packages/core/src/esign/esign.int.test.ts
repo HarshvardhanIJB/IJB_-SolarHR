@@ -4,6 +4,7 @@ import { and, asc, eq } from '@solarhr/db/orm';
 import {
   auditLog,
   documentVersions,
+  notifications,
   signatures,
   signingRequests,
   signingRequestSigners,
@@ -125,7 +126,7 @@ describe.skipIf(!gate.available)('e-signature (database)', () => {
         deps,
       ),
     );
-    expect(request.reference).toMatch(/^ESG-[0-9A-F]{16}$/);
+    expect(request.reference).toMatch(/^ESG-[A-Z]{4}-[A-Z]{4}-[A-Z]{4}$/);
     // One open request per document.
     expect(
       await errorOf(
@@ -370,6 +371,64 @@ describe.skipIf(!gate.available)('e-signature (database)', () => {
         .where(eq(signatures.id, evidence!.id)),
     ).rejects.toThrow();
     await expect(db.delete(signatures).where(eq(signatures.id, evidence!.id))).rejects.toThrow();
+  });
+
+  it('does not fail when a title or label looks sensitive: the notification shows neutral wording', async () => {
+    const hostile = await as('hradmin', async (s) =>
+      storeDocument(
+        s,
+        {
+          typeKey: 'offer_letter',
+          ownerEntityType: 'recruitment.offer',
+          ownerEntityId: randomUUID(),
+          subjectUserId: t.userId('employee'),
+          legalEntityId: t.id('entity:DHE'),
+          title: 'Agreement 411111111111111 (Code 123456)',
+          fileName: 'agreement-411111111111111.pdf',
+          mediaType: 'application/pdf',
+          bytes: await samplePdf('hostile title'),
+        },
+        deps,
+      ),
+    );
+    const request = await as('hradmin', async (s) =>
+      createSigningRequest(
+        s,
+        {
+          documentId: hostile.document.id,
+          signers: [{ userId: t.userId('employee'), roleLabel: 'Pin 987654321' }],
+          expiresAt: week(),
+        },
+        deps,
+      ),
+    );
+    const done = await as('employee', async (s) =>
+      signDocument(
+        s,
+        {
+          requestId: request.id,
+          method: 'typed',
+          typedName: 'Sameer Demo-Patil',
+          consentAccepted: true,
+        },
+        deps,
+      ),
+    );
+    expect(done.completed).toBe(true);
+    const rows = await db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, t.userId('employee')));
+    const pending = rows.find(
+      (row) => row.eventKey === 'esign.request.pending' && row.body.includes('a document'),
+    );
+    expect(pending?.body).toBe('"a document" is waiting for your signature as signer.');
+    expect(
+      rows.some(
+        (row) => row.eventKey === 'esign.request.completed' && row.body.includes(request.reference),
+      ),
+    ).toBe(true);
+    for (const row of rows) expect(`${row.title} ${row.body}`).not.toMatch(/\d{9,}/);
   });
 
   it('records a decline with a reason and closes the request', async () => {

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { and, asc, eq, inArray, lte, sql } from '@solarhr/db/orm';
 import {
   documentVersions,
@@ -22,7 +22,7 @@ import {
 } from '../documents/service';
 import { contentMatchesMediaType } from '../documents/media';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
-import { notify } from '../notifications/service';
+import { notifySafely } from '../documents/safe-notify';
 import { getObjectStore, sha256Hex } from '../storage';
 import { DEFAULT_CONSENT_TEXT, esignEvents, esignPermissions as p } from './events';
 import { buildSignedPdf, readManifest, type SignedEntry } from './pdf';
@@ -60,8 +60,20 @@ export interface CreateRequestInput {
   blockPlacement?: 'last_page' | 'own_page' | undefined;
 }
 
+// Consonants only: no digit run, no vowels (so no words), nothing the notification guard looks for.
+const REFERENCE_ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
+
+/** `ESG-KTWB-ZHQD-XNPL`: 20^12 combinations, readable on a printed certificate, never sensitive-looking. */
+export function generateSigningReference(): string {
+  const group = () =>
+    Array.from({ length: 4 }, () => REFERENCE_ALPHABET[randomInt(REFERENCE_ALPHABET.length)]).join(
+      '',
+    );
+  return `ESG-${group()}-${group()}-${group()}`;
+}
+
 function reference(): string {
-  return `ESG-${randomBytes(8).toString('hex').toUpperCase()}`;
+  return generateSigningReference();
 }
 
 /** Creates a signing request for a document version. Needs `esign.request.create` and read access. */
@@ -166,7 +178,7 @@ export async function createSigningRequest(
       signers: input.signers.map((signer, index) => ({ order: index + 1, userId: signer.userId })),
     },
   });
-  await notify(s, {
+  await notifySafely(s, {
     event: esignEvents.pending,
     recipients: [input.signers[0]!.userId],
     vars: { documentTitle: request!.title, roleLabel: input.signers[0]!.roleLabel },
@@ -540,7 +552,7 @@ export async function signDocument(
       .set({ resultVersionId: stored.version.id, updatedBy: userId })
       .where(eq(signingRequests.id, request.id))
       .returning();
-    await notify(s, {
+    await notifySafely(s, {
       event: esignEvents.pending,
       recipients: [next.userId],
       vars: { documentTitle: request.title, roleLabel: next.roleLabel },
@@ -558,7 +570,7 @@ export async function signDocument(
       })
       .where(eq(signingRequests.id, request.id))
       .returning();
-    await notify(s, {
+    await notifySafely(s, {
       event: esignEvents.completed,
       recipients: [
         ...new Set([...signers.map((row) => row.userId), request.createdBy ?? '']),
@@ -641,7 +653,7 @@ export async function declineSigning(
       reason: input.reason.trim(),
     },
   });
-  await notify(s, {
+  await notifySafely(s, {
     event: esignEvents.declined,
     recipients: request.createdBy ? [request.createdBy] : [],
     vars: { documentTitle: request.title, roleLabel: mine.roleLabel },
@@ -731,7 +743,7 @@ export async function runEsignExpirySweep(
           after: { status: 'expired' },
           metadata: { reference: request.reference },
         });
-        await notify(s, {
+        await notifySafely(s, {
           event: esignEvents.expired,
           recipients: request.createdBy ? [request.createdBy] : [],
           vars: { documentTitle: request.title },

@@ -252,6 +252,34 @@ describe.skipIf(!gate.available)('Excel kit (database)', () => {
     ).toBeInstanceOf(AccessDeniedError);
   });
 
+  it('concurrent uploads of one file commit once even when the first commit is slow', async () => {
+    // Regression: the second upload used to fail on the departments' unique code instead of
+    // being recognised as the same import, whenever the first commit was still open.
+    const slow = defineImportSpec<{ created: number; updated: number; unchanged: number }>({
+      ...departmentImportSpec,
+      key: 'test.departments_slow',
+      async commit(ctx, rows) {
+        const summary = await departmentImportSpec.commit(ctx, rows);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return summary;
+      },
+    });
+    const book = await load(await as('hradmin', async (s) => createTemplate(s, slow)));
+    book.getWorksheet('Data')!.getRow(3).values = ['SLOW-1', 'Slow department', undefined, 'Yes'];
+    const bytes = await save(book);
+    const actor = await t.actor('hradmin');
+    const before = await departmentCount();
+    const results = await Promise.all(
+      [1, 2, 3].map(() => runImport(db, actor, slow, { fileName: 'slow.xlsx', bytes })),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([
+      'already_imported',
+      'already_imported',
+      'committed',
+    ]);
+    expect(await departmentCount()).toBe(before + 1);
+  });
+
   it('commits all rows or none', async () => {
     const failing = defineImportSpec<{ created: number }>({
       ...departmentImportSpec,

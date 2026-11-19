@@ -28,7 +28,7 @@ import type { TemplateError } from './fields';
 import { generateDocument, type GenerateInput } from './generate';
 import { hashMergeData } from './merge';
 import { getRenderStatus, processRenderRequest, queueRender, runRenderSweep } from './render-queue';
-import { getPublishedVersion, saveDraft, submitVersionForPublish } from './service';
+import { createTemplate, getPublishedVersion, saveDraft, submitVersionForPublish } from './service';
 import { buildDocumentHtml } from './layout';
 
 const gate = await databaseTestGate();
@@ -158,6 +158,20 @@ describe.skipIf(!gate.available)(
       await expect(
         db.delete(documentTemplateVersions).where(eq(documentTemplateVersions.id, versionId)),
       ).rejects.toThrow();
+    });
+
+    it('submits a template whose name contains a long number without being refused', async () => {
+      const { version } = await as('hrexec', async (s) =>
+        createTemplate(s, {
+          key: 'numbered_notice',
+          kind: 'letter',
+          name: 'Notice 123456789012',
+          bodyHtml: '<p>Hello {{name}}</p>',
+          fields: [{ key: 'name', label: 'Name', type: 'text', required: true, sensitive: false }],
+        }),
+      );
+      const { requestId } = await as('hrexec', async (s) => submitVersionForPublish(s, version.id));
+      expect(requestId).toBeTruthy();
     });
 
     it('renders an A4 PDF with letterhead, logo, letter number and merged fields', async () => {

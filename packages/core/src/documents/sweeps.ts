@@ -12,7 +12,7 @@ import {
 import { businessDate, systemActor } from '../access/actor';
 import { ScopedSession, withScope } from '../access/scope';
 import { getFieldCipher } from '../crypto/sensitive';
-import { notify } from '../notifications/service';
+import { notifySafely } from './safe-notify';
 import { documentEvents } from './events';
 
 /*
@@ -112,7 +112,7 @@ export async function runExpirySweep(
                 .onConflictDoNothing()
                 .returning({ id: documentReminders.id });
               if (!claimed) return;
-              await notify(unit, {
+              await notifySafely(unit, {
                 event: documentEvents.expired,
                 recipients,
                 vars: { typeName: type.name, documentTitle: document.title, expiresOn },
@@ -143,7 +143,7 @@ export async function runExpirySweep(
               if (claimed && days === tightest) notifyNow = true;
             }
             if (!notifyNow) return;
-            await notify(unit, {
+            await notifySafely(unit, {
               event: documentEvents.expiring,
               recipients,
               vars: {
@@ -221,7 +221,7 @@ export async function runRetentionSweep(
       }
       marked += due.length;
       const holders = await orgWideHolders(s, 'documents.expiry.alert', today);
-      await notify(s, {
+      await notifySafely(s, {
         event: documentEvents.retentionDue,
         recipients: holders,
         vars: { count: due.length },

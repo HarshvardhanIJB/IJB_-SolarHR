@@ -4,6 +4,7 @@ import type { ScopedSession } from '../access/scope';
 import { defineApprovalEntity } from '../approvals/registry';
 import { submitForApproval } from '../approvals/engine';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
+import { findSensitiveValue } from '../notifications/guard';
 import type { MergeData, MergeField } from './fields';
 import { buildDocumentHtml } from './layout';
 import { checkMergeData, mergeTemplate, parseFields, validateTemplateDefinition } from './merge';
@@ -293,7 +294,10 @@ export async function submitVersionForPublish(
     entityType: TEMPLATE_APPROVAL_ENTITY,
     entityId: version.id,
     makerId: version.createdBy ?? s.actor.userId!,
-    title: `Publish template: ${template.name} v${version.versionNo}`,
+    // The template name is typed by people; keep a long number in it from blocking the request.
+    title: findSensitiveValue(template.name)
+      ? `Publish template v${version.versionNo}`
+      : `Publish template: ${template.name} v${version.versionNo}`,
     facts: {},
   });
   await s.audit({

@@ -566,6 +566,36 @@ describe.skipIf(!gate.available)('document store (database)', () => {
     clock = new Date('2026-11-19T06:00:00Z');
   });
 
+  it('still sends the expiry reminder when the title looks sensitive', async () => {
+    const employee = t.userId('employee');
+    await as('hradmin', async (s) =>
+      storeDocument(
+        s,
+        {
+          typeKey: 'professional_licence',
+          ...owner(),
+          subjectUserId: employee,
+          legalEntityId: t.id('entity:DHE'),
+          title: 'Licence 123456789012',
+          fileName: 'l.pdf',
+          mediaType: 'application/pdf',
+          bytes: await samplePdf('licence'),
+          expiresOn: '2026-12-01',
+        },
+        deps,
+      ),
+    );
+    const before = (await db.select().from(notifications).where(eq(notifications.userId, employee)))
+      .length;
+    const result = await runExpirySweep(db, { now: new Date('2026-11-19T06:00:00Z') });
+    expect(result.errors).toBe(0);
+    expect(result.reminded).toBeGreaterThanOrEqual(1);
+    const rows = await db.select().from(notifications).where(eq(notifications.userId, employee));
+    expect(rows.length).toBeGreaterThan(before);
+    const sent = rows.find((row) => row.body.includes('a document'));
+    expect(sent?.body).toMatch(/^Professional licence "a document" expires on 2026-12-01/);
+  });
+
   it('marks documents past retention and purges only after an explicit, audited confirmation', async () => {
     clock = new Date('2026-11-19T06:00:00Z');
     await as('admin', async (s) =>

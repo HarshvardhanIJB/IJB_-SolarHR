@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import { importRuns, type Database } from '@solarhr/db';
 import { hasPermission, type Actor } from '../access/actor';
 import { withScope, type ScopedSession } from '../access/scope';
-import { AccessDeniedError, ConflictError } from '../errors';
+import { AccessDeniedError } from '../errors';
 import { readWorkbook, type RawTable } from './read';
 import { buildAnnotatedWorkbook, buildTemplateWorkbook, exportToBuffer } from './workbook';
 import { type ImportContext, type ImportSpec, type ParsedRow, type RowIssue } from './spec';
@@ -149,6 +149,11 @@ export async function runImport<T>(
   try {
     return await withScope(db, actor, async (s): Promise<ImportOutcome<T>> => {
       assertCan(s, spec.permissions.import);
+      // Uploads of the same file (same key) take turns: the second waits for the first to commit,
+      // then finds its run and returns it instead of colliding with its rows.
+      await s.tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${`${s.actor.orgId}:${spec.key}:${key}`}))`,
+      );
       const [previous] = await existingRun(s);
       if (previous)
         return { status: 'already_imported', runId: previous.id, summary: previous.summary };
@@ -197,15 +202,14 @@ export async function runImport<T>(
     let cause: unknown = error;
     let duplicate = false;
     for (let depth = 0; cause && depth < 4; depth++) {
-      const info = cause as { code?: string; constraint?: string; cause?: unknown };
-      if (info.code === '23505' && info.constraint === 'import_runs_idempotency_uq')
-        duplicate = true;
+      const info = cause as { code?: string; cause?: unknown };
+      if (info.code === '23505') duplicate = true;
       cause = info.cause;
     }
     if (duplicate) {
       const run = await withScope(db, actor, async (s) => (await existingRun(s))[0]);
       if (run) return { status: 'already_imported', runId: run.id, summary: run.summary };
-      throw new ConflictError('errors.excel.concurrentImport');
+      // A unique violation that is not a repeat of this import is a real conflict in the data.
     }
     throw error;
   }

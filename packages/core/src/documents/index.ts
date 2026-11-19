@@ -4,3 +4,4 @@ export * from './permissions';
 export * from './scan';
 export * from './service';
 export * from './sweeps';
+export * from './safe-notify';
