@@ -9,7 +9,6 @@ import {
   RulesError,
   serializeBundle,
   stableStringify,
-  type FieldValue,
   type PackDefinition,
   type RuleVersion,
 } from '@solarhr/rules';

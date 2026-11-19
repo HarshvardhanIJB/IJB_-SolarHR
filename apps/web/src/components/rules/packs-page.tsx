@@ -18,13 +18,7 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
-import {
-  downloadText,
-  scopeQuery,
-  useRulesError,
-  type PackItem,
-  type ReadScope,
-} from './hooks';
+import { downloadText, scopeQuery, useRulesError, type PackItem, type ReadScope } from './hooks';
 import { NoAccess } from './no-access';
 import { ScopeBar } from './scope-bar';
 
@@ -46,7 +40,10 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
   const exportAll = trpc.rules.file.export.useMutation({
     onSuccess: (file) => {
       downloadText(file.fileName, file.json);
-      toast({ title: t('exported', { packs: file.packs, versions: file.versions }), tone: 'positive' });
+      toast({
+        title: t('exported', { packs: file.packs, versions: file.versions }),
+        tone: 'positive',
+      });
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
@@ -74,7 +71,9 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
         cell: (c) => {
           const v = c.getValue();
           return (
-            <Badge tone={v === 'verified' ? 'positive' : v === 'unverified' ? 'warning' : 'negative'}>
+            <Badge
+              tone={v === 'verified' ? 'positive' : v === 'unverified' ? 'warning' : 'negative'}
+            >
               {t(`status.${v}`)}
             </Badge>
           );
@@ -112,7 +111,10 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
           <span className="num">
             {c.getValue()}
             {c.row.original.draftCount > 0 && (
-              <span className="text-text-2"> · {t('draftsCount', { count: c.row.original.draftCount })}</span>
+              <span className="text-text-2">
+                {' '}
+                · {t('draftsCount', { count: c.row.original.draftCount })}
+              </span>
             )}
           </span>
         ),
@@ -127,7 +129,8 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
   const totalUnverified = rows.reduce((n, r) => n + r.unverified, 0);
   const blocking = rows.filter((r) => r.status === 'no_rule').length;
   const place = scope.state ? `${ts(scope.state as never)} (${scope.state})` : t('allIndia');
-  const open = (row: PackItem) => router.push(`/staff/settings/rules/${row.key}${scopeQuery(scope)}`);
+  const open = (row: PackItem) =>
+    router.push(`/staff/settings/rules/${row.key}${scopeQuery(scope)}`);
   const pending = (drafts.data ?? []).filter((d) => d.submission !== 'none').length;
 
   return (
@@ -195,12 +198,22 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body font-medium">{r.label}</span>
                   <span className="block truncate text-callout text-text-2">
-                    {r.current ? t('since', { date: formatDate(r.current.effectiveFrom) }) : t('noneInForce')}
+                    {r.current
+                      ? t('since', { date: formatDate(r.current.effectiveFrom) })
+                      : t('noneInForce')}
                     {' · '}
                     {t('unverifiedShort', { count: r.unverified })}
                   </span>
                 </span>
-                <Badge tone={r.status === 'verified' ? 'positive' : r.status === 'unverified' ? 'warning' : 'negative'}>
+                <Badge
+                  tone={
+                    r.status === 'verified'
+                      ? 'positive'
+                      : r.status === 'unverified'
+                        ? 'warning'
+                        : 'negative'
+                  }
+                >
                   {t(`status.${r.status}`)}
                 </Badge>
               </span>

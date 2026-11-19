@@ -6,7 +6,9 @@ import type { FieldIssue } from './hooks';
 /** The headline of an issue by its code, with the engine's detail underneath (never alone). */
 export function IssueText({ issue }: { issue: FieldIssue }) {
   const t = useTranslations('rules.issues');
-  const key = issue.code.startsWith('formula.') ? `formula.${issue.code.slice(8)}` : issue.code.replace('.', '_');
+  const key = issue.code.startsWith('formula.')
+    ? `formula.${issue.code.slice(8)}`
+    : issue.code.replace('.', '_');
   const headline = t.has(key as never)
     ? t(key as never, { ...(issue.params ?? {}) } as never)
     : t(issue.code.startsWith('formula.') ? 'formula.other' : 'other');
@@ -27,7 +29,11 @@ export function FieldIssues({ issues, field }: { issues: FieldIssue[]; field: st
   const mine = issues.filter((i) => i.field === field);
   if (mine.length === 0) return null;
   return (
-    <ul id={`issues-${field}`} role="alert" className="flex flex-col gap-1.5 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink">
+    <ul
+      id={`issues-${field}`}
+      role="alert"
+      className="flex flex-col gap-1.5 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink"
+    >
       {mine.map((issue, i) => (
         <li key={i}>
           <IssueText issue={issue} />

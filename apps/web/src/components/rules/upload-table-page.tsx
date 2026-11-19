@@ -1,6 +1,15 @@
 'use client';
 
-import { Banner, Button, CheckDraw, DatePicker, Field, Select, StatTile, Textarea } from '@solarhr/ui';
+import {
+  Banner,
+  Button,
+  CheckDraw,
+  DatePicker,
+  Field,
+  Select,
+  StatTile,
+  Textarea,
+} from '@solarhr/ui';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -67,7 +76,9 @@ export function UploadTablePage({
 
   if (pack.isError && pack.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const def = pack.data?.pack;
-  const tables = (def?.fields ?? []).filter((f) => f.kind === 'slabs' || f.kind === 'lookup' || f.kind === 'calendar');
+  const tables = (def?.fields ?? []).filter(
+    (f) => f.kind === 'slabs' || f.kind === 'lookup' || f.kind === 'calendar',
+  );
   const chosen = field ?? tables[0]?.name ?? null;
   const baseId = baseVersionId ?? pack.data?.resolved.version?.id;
   const stateChoice = state === SAME ? undefined : state;
@@ -78,7 +89,12 @@ export function UploadTablePage({
     try {
       const base64 = await readFileBase64(picked);
       setFile({ name: picked.name, base64 });
-      const result = await dryRun.mutateAsync({ packKey, field: chosen, fileName: picked.name, contentBase64: base64 });
+      const result = await dryRun.mutateAsync({
+        packKey,
+        field: chosen,
+        fileName: picked.name,
+        contentBase64: base64,
+      });
       setReport(result as Report);
       setStep(2);
     } catch (error) {
@@ -119,7 +135,8 @@ export function UploadTablePage({
         categoryLabel: report.errors.includes(issue) ? t('errorsLabel') : t('warningsLabel'),
         severity: report.errors.includes(issue) ? ('error' as const) : ('warning' as const),
         title: issue.message,
-        where: issue.row > 0 ? t('where', { row: issue.row, column: issue.column ?? '—' }) : t('file'),
+        where:
+          issue.row > 0 ? t('where', { row: issue.row, column: issue.column ?? '—' }) : t('file'),
         status: 'open' as const,
         requiresDecision: false,
       }))
@@ -152,12 +169,19 @@ export function UploadTablePage({
                     <Select
                       value={chosen ?? ''}
                       onValueChange={(v) => setField(v)}
-                      options={tables.map((f) => ({ value: f.name, label: `${f.label ?? f.name} (${t(`kind.${f.kind as 'slabs' | 'lookup' | 'calendar'}`)})` }))}
+                      options={tables.map((f) => ({
+                        value: f.name,
+                        label: `${f.label ?? f.name} (${t(`kind.${f.kind as 'slabs' | 'lookup' | 'calendar'}`)})`,
+                      }))}
                     />
                   </Field>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label={t('effectiveFrom')} required>
-                      <DatePicker value={from} onValueChange={setFrom} placeholder={t('pickDate')} />
+                      <DatePicker
+                        value={from}
+                        onValueChange={setFrom}
+                        placeholder={t('pickDate')}
+                      />
                     </Field>
                     <Field label={t('state')} hint={t('stateHint')}>
                       <Select
@@ -165,7 +189,10 @@ export function UploadTablePage({
                         onValueChange={setState}
                         options={[
                           { value: SAME, label: t('sameScope') },
-                          ...STATE_CODES.map((code) => ({ value: code, label: `${ts(code)} (${code})` })),
+                          ...STATE_CODES.map((code) => ({
+                            value: code,
+                            label: `${ts(code)} (${code})`,
+                          })),
                         ]}
                       />
                     </Field>
@@ -184,13 +211,22 @@ export function UploadTablePage({
           label: t('steps.upload'),
           canContinue: report !== null,
           content: (
-            <ImportFileStep title={t('uploadTitle')} description={t('uploadBody')} onFile={(f) => void check(f)} busy={dryRun.isPending} error={failure}>
+            <ImportFileStep
+              title={t('uploadTitle')}
+              description={t('uploadBody')}
+              onFile={(f) => void check(f)}
+              busy={dryRun.isPending}
+              error={failure}
+            >
               <div className="flex flex-wrap gap-2">
                 <DownloadButton
                   loading={template.isPending}
                   onDownload={() =>
                     chosen &&
-                    template.mutate({ packKey, field: chosen }, { onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64) })
+                    template.mutate(
+                      { packKey, field: chosen },
+                      { onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64) },
+                    )
                   }
                 >
                   {t('template')}
@@ -200,7 +236,10 @@ export function UploadTablePage({
                     loading={exportTable.isPending}
                     onDownload={() =>
                       chosen &&
-                      exportTable.mutate({ versionId: baseId, field: chosen }, { onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64) })
+                      exportTable.mutate(
+                        { versionId: baseId, field: chosen },
+                        { onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64) },
+                      )
                     }
                   >
                     {t('current')}
@@ -215,7 +254,12 @@ export function UploadTablePage({
           label: t('steps.check'),
           canContinue: report?.ok === true,
           footerAction: (
-            <Button variant="primary" loading={upload.isPending} disabled={!report?.ok || !from || !baseId} onClick={() => void create()}>
+            <Button
+              variant="primary"
+              loading={upload.isPending}
+              disabled={!report?.ok || !from || !baseId}
+              onClick={() => void create()}
+            >
               {t('createDraft')}
             </Button>
           ),
@@ -226,28 +270,48 @@ export function UploadTablePage({
                 <StatTile label={t('errors')} value={report.errors.length} />
                 <StatTile label={t('warnings')} value={report.warnings.length} />
               </div>
-              {report.ok ? <Banner tone="positive" title={t('clean')}>{t('cleanBody')}</Banner> : <Banner tone="negative" title={t('fixFirst')} />}
+              {report.ok ? (
+                <Banner tone="positive" title={t('clean')}>
+                  {t('cleanBody')}
+                </Banner>
+              ) : (
+                <Banner tone="negative" title={t('fixFirst')} />
+              )}
               {failure && <Banner tone="negative" title={failure} />}
               {problems.length > 0 && (
-                <ul role="alert" className="flex flex-col gap-2 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink">
+                <ul
+                  role="alert"
+                  className="flex flex-col gap-2 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink"
+                >
                   {problems.map((p, i) => (
-                    <li key={i}><IssueText issue={p} /></li>
+                    <li key={i}>
+                      <IssueText issue={p} />
+                    </li>
                   ))}
                 </ul>
               )}
               <ImportIssueList items={items} emptyText={t('noIssues')} />
               {report.annotatedBase64 && (
                 <div>
-                  <DownloadButton onDownload={() => downloadBase64('review.xlsx', report.annotatedBase64!)}>{t('annotated')}</DownloadButton>
+                  <DownloadButton
+                    onDownload={() => downloadBase64('review.xlsx', report.annotatedBase64!)}
+                  >
+                    {t('annotated')}
+                  </DownloadButton>
                 </div>
               )}
               {report.ok && report.value ? (
                 <div className="flex flex-col gap-2">
                   <h3 className="text-headline">{t('preview')}</h3>
-                  <ValueView value={report.value as Parameters<typeof ValueView>[0]['value']} label={t('preview')} />
+                  <ValueView
+                    value={report.value as Parameters<typeof ValueView>[0]['value']}
+                    label={t('preview')}
+                  />
                 </div>
               ) : null}
-              {upload.isSuccess && upload.data.ok && <CheckDraw size={48} label={t('createDraft')} />}
+              {upload.isSuccess && upload.data.ok && (
+                <CheckDraw size={48} label={t('createDraft')} />
+              )}
             </div>
           ),
         },

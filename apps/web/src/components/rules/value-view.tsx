@@ -9,7 +9,9 @@ type Value = FieldState['value'];
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const monthName = (m: number) =>
-  new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, m - 1, 1)));
+  new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(2000, m - 1, 1)),
+  );
 
 /** Plain digits of a percent string, trimmed ("12.00" stays "12.00": the stored text is shown). */
 const percent = (text: string) => `${text}%`;
@@ -17,7 +19,12 @@ const percent = (text: string) => `${text}%`;
 /** Money in a table cell or a scalar, from integer paise text (never a float). */
 export const rupees = (paise: string) => formatMoney(BigInt(paise));
 
-function scalar(kind: 'money' | 'rate' | 'count' | 'text' | 'boolean', text: string, yes: string, no: string) {
+function scalar(
+  kind: 'money' | 'rate' | 'count' | 'text' | 'boolean',
+  text: string,
+  yes: string,
+  no: string,
+) {
   switch (kind) {
     case 'money':
       return <span className="num">{rupees(text)}</span>;
@@ -45,7 +52,13 @@ export function FormulaView({ source, className }: { source: string; className?:
     if (/^[₹\d"]/.test(text)) kind = 'number';
     else if (/^(and|or|not|in|true|false)$/i.test(text)) kind = 'keyword';
     else if (/^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/i.test(text)) kind = 'rule';
-    else if (/^[a-z_][a-z0-9_]*$/i.test(text) && source.slice(at + text.length).trimStart().startsWith('('))
+    else if (
+      /^[a-z_][a-z0-9_]*$/i.test(text) &&
+      source
+        .slice(at + text.length)
+        .trimStart()
+        .startsWith('(')
+    )
       kind = 'function';
     else if (/^[^a-z_]/i.test(text)) kind = 'operator';
     parts.push({ text, kind });
@@ -80,7 +93,15 @@ export function FormulaView({ source, className }: { source: string; className?:
 const th = 'px-3 py-2 text-left text-caption font-medium text-text-2';
 const td = 'px-3 py-2 align-top text-callout';
 
-function Table({ caption, head, children }: { caption: string; head: string[]; children: ReactNode }) {
+function Table({
+  caption,
+  head,
+  children,
+}: {
+  caption: string;
+  head: string[];
+  children: ReactNode;
+}) {
   return (
     <div className="overflow-x-auto rounded-control border border-border">
       <table className="w-full min-w-[280px] border-collapse">
@@ -115,7 +136,11 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
     case 'text':
       return <span className="text-body">{value.value || '—'}</span>;
     case 'boolean':
-      return <Badge tone={value.value ? 'positive' : 'neutral'}>{value.value ? t('yes') : t('no')}</Badge>;
+      return (
+        <Badge tone={value.value ? 'positive' : 'neutral'}>
+          {value.value ? t('yes') : t('no')}
+        </Badge>
+      );
     case 'slabs': {
       const money = value.result === 'money';
       return (
@@ -129,7 +154,9 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
                 {row.upTo === null ? (
                   <span className="text-text-2">{t('noLimit')}</span>
                 ) : (
-                  <span className="num">{value.basis === 'money' ? rupees(row.upTo) : row.upTo}</span>
+                  <span className="num">
+                    {value.basis === 'money' ? rupees(row.upTo) : row.upTo}
+                  </span>
                 )}
               </td>
               <td className={td}>
@@ -139,7 +166,10 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
                 {row.monthOverrides && row.monthOverrides.length > 0 ? (
                   <span className="num">
                     {row.monthOverrides
-                      .map((o) => `${monthName(o.month)} ${money ? rupees(o.value) : percent(o.value)}`)
+                      .map(
+                        (o) =>
+                          `${monthName(o.month)} ${money ? rupees(o.value) : percent(o.value)}`,
+                      )
                       .join(', ')}
                   </span>
                 ) : (
@@ -190,18 +220,25 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
                 <span className="block text-caption text-text-2">{e.id}</span>
               </td>
               <td className={td}>
-                <span className="num">{t('dueText', { day: String(e.day), offset: e.monthOffset })}</span>
+                <span className="num">
+                  {t('dueText', { day: String(e.day), offset: e.monthOffset })}
+                </span>
                 {e.overrides && e.overrides.length > 0 && (
                   <span className="mt-1 block text-caption text-text-2">
                     {e.overrides
-                      .map((o) => `${monthName(o.month)}: ${t('dueText', { day: String(o.day), offset: o.monthOffset })}`)
+                      .map(
+                        (o) =>
+                          `${monthName(o.month)}: ${t('dueText', { day: String(o.day), offset: o.monthOffset })}`,
+                      )
                       .join('; ')}
                   </span>
                 )}
               </td>
               <td className={td}>
                 <span className="num">
-                  {e.months && e.months.length < 12 ? e.months.map(monthName).join(', ') : t('everyMonth')}
+                  {e.months && e.months.length < 12
+                    ? e.months.map(monthName).join(', ')
+                    : t('everyMonth')}
                 </span>
               </td>
             </tr>
@@ -227,7 +264,9 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
               )}
             </li>
           ))}
-          {value.components.length === 0 && <li className="text-callout text-text-2">{t('noRows')}</li>}
+          {value.components.length === 0 && (
+            <li className="text-callout text-text-2">{t('noRows')}</li>
+          )}
         </ul>
       );
   }

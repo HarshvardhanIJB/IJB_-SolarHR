@@ -1,6 +1,18 @@
 'use client';
 
-import { Badge, Banner, Button, Card, CardHeader, FileUploader, Page, PageHeader, StatTile, formatDate, toast } from '@solarhr/ui';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  FileUploader,
+  Page,
+  PageHeader,
+  StatTile,
+  formatDate,
+  toast,
+} from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -81,11 +93,21 @@ export function ImportFilePage() {
               <StatTile label={t('problems')} value={report.errors.length} />
             </div>
             {report.committed ? (
-              <Banner tone="positive" title={t('landed')} action={<Button asChild size="sm"><Link href="/staff/settings/rules/changes">{t('openChanges')}</Link></Button>}>
+              <Banner
+                tone="positive"
+                title={t('landed')}
+                action={
+                  <Button asChild size="sm">
+                    <Link href="/staff/settings/rules/changes">{t('openChanges')}</Link>
+                  </Button>
+                }
+              >
                 {t('landedBody', { count: drafts.length })}
               </Banner>
             ) : report.ok ? (
-              <Banner tone="info" title={t('cleanTitle')}>{t('cleanBody')}</Banner>
+              <Banner tone="info" title={t('cleanTitle')}>
+                {t('cleanBody')}
+              </Banner>
             ) : (
               <Banner tone="negative" title={t('fixFirst')} />
             )}
@@ -109,7 +131,10 @@ export function ImportFilePage() {
                 <CardHeader title={t('versionList')} />
                 <ul className="flex flex-col divide-y divide-border">
                   {report.versions.map((v) => (
-                    <li key={`${v.versionKey}-${v.newKey}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-callout">
+                    <li
+                      key={`${v.versionKey}-${v.newKey}`}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-callout"
+                    >
                       <span>
                         <span className="font-medium">{v.packKey}</span>{' '}
                         <span className="text-text-2">
@@ -119,9 +144,16 @@ export function ImportFilePage() {
                       </span>
                       <span className="flex items-center gap-2">
                         {v.correction && <Badge tone="accent">{t('correction')}</Badge>}
-                        <Badge tone={v.action === 'draft' ? 'accent' : 'neutral'}>{t(`action.${v.action}`)}</Badge>
+                        <Badge tone={v.action === 'draft' ? 'accent' : 'neutral'}>
+                          {t(`action.${v.action}`)}
+                        </Badge>
                         {v.draftId && (
-                          <Link className="text-accent-ink hover:underline" href={`/staff/settings/rules/versions/${v.draftId}`}>{t('open')}</Link>
+                          <Link
+                            className="text-accent-ink hover:underline"
+                            href={`/staff/settings/rules/versions/${v.draftId}`}
+                          >
+                            {t('open')}
+                          </Link>
                         )}
                       </span>
                     </li>

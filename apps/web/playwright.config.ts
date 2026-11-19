@@ -2,6 +2,7 @@ import '../../scripts/assert-node.mjs';
 import { defineConfig, devices } from '@playwright/test';
 import { OTP_FILE } from './e2e/auth/env';
 import { ADMIN_STATE } from './e2e/org/env';
+import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -131,6 +132,46 @@ export default defineConfig({
         deviceScaleFactor: 2,
         hasTouch: true,
         reducedMotion: 'reduce',
+      },
+    },
+    // Rules studio (WP-06). Need the database: DATABASE_URL points at an e2e database. `rules-setup`
+    // restores the seeded rules and prepares drafts; the screen checks run first (1440 and 360),
+    // then the flows that change the rules, one after another.
+    { name: 'rules-setup', testMatch: /rules\/setup\.spec\.ts/ },
+    {
+      name: 'rules',
+      testMatch: /rules\/screens\.spec\.ts/,
+      dependencies: ['rules-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: RULES_ADMIN_STATE,
+      },
+    },
+    {
+      name: 'rules-phone',
+      testMatch: /rules\/screens\.spec\.ts/,
+      dependencies: ['rules-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: RULES_ADMIN_STATE,
+      },
+    },
+    {
+      name: 'rules-flow',
+      testMatch: /rules\/(flow|signoff|keyboard)\.spec\.ts/,
+      dependencies: ['rules', 'rules-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
       },
     },
   ],

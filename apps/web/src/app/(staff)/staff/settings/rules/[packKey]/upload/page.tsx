@@ -17,5 +17,11 @@ export default async function Page({
 }) {
   const { packKey } = await params;
   const query = await searchParams;
-  return <UploadTablePage packKey={packKey} scope={parseScope(query)} baseVersionId={firstParam(query.v)} />;
+  return (
+    <UploadTablePage
+      packKey={packKey}
+      scope={parseScope(query)}
+      baseVersionId={firstParam(query.v)}
+    />
+  );
 }

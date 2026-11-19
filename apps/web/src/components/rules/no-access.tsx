@@ -9,7 +9,11 @@ export function NoAccess() {
     <Page>
       <PageHeader title={t('title')} />
       <Card>
-        <EmptyState illustration="inbox" title={t('noAccessTitle')} description={t('noAccessBody')} />
+        <EmptyState
+          illustration="inbox"
+          title={t('noAccessTitle')}
+          description={t('noAccessBody')}
+        />
       </Card>
     </Page>
   );

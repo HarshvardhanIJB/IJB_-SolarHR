@@ -29,7 +29,8 @@ import { ConfidenceBadge } from './status';
 import { ValueView } from './value-view';
 
 const typing = (el: EventTarget | null) =>
-  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+  el instanceof HTMLElement &&
+  (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 /**
  * Sign-off: walks a reviewer through the unverified fields of one version, one at a time: the
@@ -82,7 +83,13 @@ export function SignoffPage({ versionId }: { versionId: string }) {
       field: current.field,
       note: note.trim(),
       ...(srcTitle.trim()
-        ? { source: { title: srcTitle.trim(), ...(srcUrl.trim() ? { url: srcUrl.trim() } : {}), kind: 'primary' as const } }
+        ? {
+            source: {
+              title: srcTitle.trim(),
+              ...(srcUrl.trim() ? { url: srcUrl.trim() } : {}),
+              kind: 'primary' as const,
+            },
+          }
         : {}),
     });
   }, [current, note, srcTitle, srcUrl, verify, versionId]);
@@ -113,9 +120,22 @@ export function SignoffPage({ versionId }: { versionId: string }) {
 
   if (queue.isLoading || !ready) return <PageSkeleton kind="record" label={t('loading')} />;
   if (queue.isError || !data) {
-    return queue.error?.data?.code === 'FORBIDDEN' ? <NoAccess /> : (
+    return queue.error?.data?.code === 'FORBIDDEN' ? (
+      <NoAccess />
+    ) : (
       <Page>
-        <Card><EmptyState illustration="search" title={t('notFoundTitle')} description={t('notFoundBody')} action={<Button asChild><Link href="/staff/settings/rules">{t('back')}</Link></Button>} /></Card>
+        <Card>
+          <EmptyState
+            illustration="search"
+            title={t('notFoundTitle')}
+            description={t('notFoundBody')}
+            action={
+              <Button asChild>
+                <Link href="/staff/settings/rules">{t('back')}</Link>
+              </Button>
+            }
+          />
+        </Card>
       </Page>
     );
   }
@@ -133,7 +153,11 @@ export function SignoffPage({ versionId }: { versionId: string }) {
         size="medium"
       />
       <div className="mb-6 flex flex-col gap-2">
-        <ProgressBar value={total === 0 ? 100 : Math.round((done / total) * 100)} label={t('progress', { done, total })} tone="positive" />
+        <ProgressBar
+          value={total === 0 ? 100 : Math.round((done / total) * 100)}
+          label={t('progress', { done, total })}
+          tone="positive"
+        />
         <p className="text-callout text-text-2" aria-live="polite">
           {t('progress', { done, total })}
           {skipped.length > 0 ? ` · ${t('skipped', { count: skipped.length })}` : ''}
@@ -145,45 +169,87 @@ export function SignoffPage({ versionId }: { versionId: string }) {
             illustration="inbox"
             title={t('allDoneTitle')}
             description={t('allDoneBody')}
-            action={<Button asChild variant="primary"><Link href={`/staff/settings/rules/${baseKey}`}>{t('back')}</Link></Button>}
+            action={
+              <Button asChild variant="primary">
+                <Link href={`/staff/settings/rules/${baseKey}`}>{t('back')}</Link>
+              </Button>
+            }
           />
         </Card>
       ) : (
         <Card as="section" aria-labelledby="signoff-field" className="flex flex-col gap-5">
           <header className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="text-caption text-text-2">{t('position', { index: safeIndex + 1, count: items.length })}</p>
-              <h2 id="signoff-field" className="text-title-2">{current.label ?? current.field}</h2>
+              <p className="text-caption text-text-2">
+                {t('position', { index: safeIndex + 1, count: items.length })}
+              </p>
+              <h2 id="signoff-field" className="text-title-2">
+                {current.label ?? current.field}
+              </h2>
               <p className="font-mono text-caption text-text-2">{current.field}</p>
             </div>
             <ConfidenceBadge confidence={current.confidence} />
           </header>
-          <div className="min-w-0"><ValueView value={current.value} label={current.label ?? current.field} /></div>
+          <div className="min-w-0">
+            <ValueView value={current.value} label={current.label ?? current.field} />
+          </div>
           {current.review && (
             <div className="rounded-control bg-accent-soft px-4 py-3 text-body text-accent-ink">
-              <p className="text-caption font-medium uppercase tracking-wide">{t('confirmTitle')}</p>
+              <p className="text-caption font-medium uppercase tracking-wide">
+                {t('confirmTitle')}
+              </p>
               <p>{current.review}</p>
             </div>
           )}
           <ProvenanceBlock field={{ ...current, review: '' }} />
           {!current.canVerify && (
-            <Banner tone="warning" title={t('ownTitle')}>{t('ownBody')}</Banner>
+            <Banner tone="warning" title={t('ownTitle')}>
+              {t('ownBody')}
+            </Banner>
           )}
           <Field label={t('note')} hint={t('noteHint')} required>
-            <Textarea ref={noteRef} rows={3} value={note} disabled={!current.canVerify} onChange={(e) => setNote(e.target.value)} />
+            <Textarea
+              ref={noteRef}
+              rows={3}
+              value={note}
+              disabled={!current.canVerify}
+              onChange={(e) => setNote(e.target.value)}
+            />
           </Field>
           <details className="rounded-control border border-border px-3 py-2">
-            <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">{t('correctSource')}</summary>
+            <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+              {t('correctSource')}
+            </summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <Field label={t('sourceTitle')}><Input value={srcTitle} onChange={(e) => setSrcTitle(e.target.value)} /></Field>
-              <Field label={t('sourceUrl')} optionalLabel={t('optional')}><Input inputMode="url" value={srcUrl} onChange={(e) => setSrcUrl(e.target.value)} /></Field>
+              <Field label={t('sourceTitle')}>
+                <Input value={srcTitle} onChange={(e) => setSrcTitle(e.target.value)} />
+              </Field>
+              <Field label={t('sourceUrl')} optionalLabel={t('optional')}>
+                <Input inputMode="url" value={srcUrl} onChange={(e) => setSrcUrl(e.target.value)} />
+              </Field>
             </div>
           </details>
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div className="flex gap-2">
-              <Button aria-label={t('previous')} leading={<ChevronLeft />} onClick={() => move(-1)} disabled={items.length < 2}>{t('previous')}</Button>
-              <Button aria-label={t('skip')} leading={<SkipForward />} onClick={skip}>{t('skip')}</Button>
-              <Button aria-label={t('next')} trailing={<ChevronRight />} onClick={() => move(1)} disabled={items.length < 2}>{t('next')}</Button>
+              <Button
+                aria-label={t('previous')}
+                leading={<ChevronLeft />}
+                onClick={() => move(-1)}
+                disabled={items.length < 2}
+              >
+                {t('previous')}
+              </Button>
+              <Button aria-label={t('skip')} leading={<SkipForward />} onClick={skip}>
+                {t('skip')}
+              </Button>
+              <Button
+                aria-label={t('next')}
+                trailing={<ChevronRight />}
+                onClick={() => move(1)}
+                disabled={items.length < 2}
+              >
+                {t('next')}
+              </Button>
             </div>
             <Button
               variant="primary"
@@ -195,16 +261,29 @@ export function SignoffPage({ versionId }: { versionId: string }) {
               {t('verify')}
             </Button>
           </footer>
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-2" aria-label={t('shortcuts')}>
-            <span className="inline-flex items-center gap-1.5"><Kbd combo="mod+enter" /> {t('keys.verify')}</span>
-            <span className="inline-flex items-center gap-1.5"><Kbd combo="s" /> {t('keys.skip')}</span>
-            <span className="inline-flex items-center gap-1.5"><Kbd combo="left" /><Kbd combo="right" /> {t('keys.move')}</span>
-            <span className="inline-flex items-center gap-1.5"><Kbd combo="v" /> {t('keys.note')}</span>
+          <p
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-2"
+            aria-label={t('shortcuts')}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd combo="mod+enter" /> {t('keys.verify')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd combo="s" /> {t('keys.skip')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd combo="left" />
+              <Kbd combo="right" /> {t('keys.move')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Kbd combo="v" /> {t('keys.note')}
+            </span>
           </p>
         </Card>
       )}
       <p className="mt-4 flex items-center gap-2 text-callout text-text-2">
-        <Badge tone="neutral">{t('version')}</Badge> <span className="font-mono text-caption">{v.versionKey}</span>
+        <Badge tone="neutral">{t('version')}</Badge>{' '}
+        <span className="font-mono text-caption">{v.versionKey}</span>
       </p>
     </Page>
   );

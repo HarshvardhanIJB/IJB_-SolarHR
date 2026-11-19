@@ -55,7 +55,13 @@ export function CreateDraftDialog({
       baseVersionId: base.id,
       ...(needsDate && from ? { effectiveFrom: from } : {}),
       ...(needsDate && state !== SAME
-        ? { scope: { country: 'IN', ...(base.scope.entity ? { entity: base.scope.entity } : {}), state } }
+        ? {
+            scope: {
+              country: 'IN',
+              ...(base.scope.entity ? { entity: base.scope.entity } : {}),
+              state,
+            },
+          }
         : {}),
       ...(note.trim() ? { changeNote: note.trim() } : {}),
     });

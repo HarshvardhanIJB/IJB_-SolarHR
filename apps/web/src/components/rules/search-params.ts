@@ -1,5 +1,4 @@
-import type { ReadScope } from './hooks';
-import { STATE_CODES, todayISO } from './hooks';
+import { STATE_CODES, todayISO, type ReadScope } from './scope';
 
 type Params = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);

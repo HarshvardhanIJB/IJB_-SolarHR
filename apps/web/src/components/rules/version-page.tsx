@@ -98,20 +98,28 @@ export function VersionPage({ id }: { id: string }) {
   const { version, base, closes, retires, changes, dateChange, issues } = summary.data;
   const packDef = pack.data?.pack;
   const baseKey = version.packKey.replace(/:regime$/, '');
-  const labels = Object.fromEntries((packDef?.fields ?? []).map((f) => [f.name, f.label ?? f.name]));
-  const place = version.scope.state ? `${ts(version.scope.state as never)} (${version.scope.state})` : t('allIndia');
+  const labels = Object.fromEntries(
+    (packDef?.fields ?? []).map((f) => [f.name, f.label ?? f.name]),
+  );
+  const place = version.scope.state
+    ? `${ts(version.scope.state as never)} (${version.scope.state})`
+    : t('allIndia');
   const editable = version.status === 'draft' && version.submission !== 'pending';
   const canManage = can('rules.version.manage');
   const canVerify = can('rules.value.verify');
   const variablesOf = (name: string): VariableDecl[] =>
-    ((packDef?.fields.find((f) => f.name === name) as { variables?: VariableDecl[] } | undefined)?.variables ?? []);
+    (packDef?.fields.find((f) => f.name === name) as { variables?: VariableDecl[] } | undefined)
+      ?.variables ?? [];
   const reviewing = version.status === 'draft' || !!base;
 
   return (
     <>
       <RecordPage
         header={{
-          title: t('title', { pack: packDef?.label ?? baseKey, date: formatDate(version.effectiveFrom) }),
+          title: t('title', {
+            pack: packDef?.label ?? baseKey,
+            date: formatDate(version.effectiveFrom),
+          }),
           subtitle: `${place}${version.regime ? ` · ${t(`regime.${version.regime}`)}` : ''}`,
           back: { href: `/staff/settings/rules/${baseKey}`, label: t('backToPack') },
           meta: (
@@ -137,7 +145,11 @@ export function VersionPage({ id }: { id: string }) {
                   >
                     {t('submit')}
                   </Button>
-                  <Button aria-label={t('discard')} leading={<Trash2 />} onClick={() => setDiscarding(true)}>
+                  <Button
+                    aria-label={t('discard')}
+                    leading={<Trash2 />}
+                    onClick={() => setDiscarding(true)}
+                  >
                     {t('discard')}
                   </Button>
                 </>
@@ -169,7 +181,15 @@ export function VersionPage({ id }: { id: string }) {
               <CardHeader title={t('about')} />
               <DescriptionList
                 items={[
-                  { label: t('effective'), value: <span className="num">{formatDate(version.effectiveFrom)} → {version.effectiveTo ? formatDate(version.effectiveTo) : t('open')}</span> },
+                  {
+                    label: t('effective'),
+                    value: (
+                      <span className="num">
+                        {formatDate(version.effectiveFrom)} →{' '}
+                        {version.effectiveTo ? formatDate(version.effectiveTo) : t('open')}
+                      </span>
+                    ),
+                  },
                   { label: t('madeBy'), value: version.createdByName ?? '—' },
                   { label: t('approvedBy'), value: version.approvedByName ?? '—' },
                   { label: t('origin'), value: t(`origins.${version.origin}` as never) },
@@ -186,7 +206,8 @@ export function VersionPage({ id }: { id: string }) {
                 <ul className="mt-1 flex flex-col gap-1">
                   {issues.map((issue, i) => (
                     <li key={i}>
-                      <span className="font-mono text-caption">{issue.field}</span>: <IssueText issue={issue} />
+                      <span className="font-mono text-caption">{issue.field}</span>:{' '}
+                      <IssueText issue={issue} />
                     </li>
                   ))}
                 </ul>
@@ -211,9 +232,7 @@ export function VersionPage({ id }: { id: string }) {
             <Card>
               <CardHeader title={t('effect')} />
               <ul className="flex flex-col gap-2 text-body">
-                <li>
-                  {t('effectStarts', { date: formatDate(version.effectiveFrom), place })}
-                </li>
+                <li>{t('effectStarts', { date: formatDate(version.effectiveFrom), place })}</li>
                 {closes.map((c) => (
                   <li key={c.id}>
                     {t('effectEnds', {
@@ -268,7 +287,12 @@ export function VersionPage({ id }: { id: string }) {
         <CreateDraftDialog
           open={copying}
           onOpenChange={setCopying}
-          base={{ id: version.id, effectiveFrom: version.effectiveFrom, scope: version.scope, status: version.status }}
+          base={{
+            id: version.id,
+            effectiveFrom: version.effectiveFrom,
+            scope: version.scope,
+            status: version.status,
+          }}
         />
       )}
       <ConfirmDialog

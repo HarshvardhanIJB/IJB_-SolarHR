@@ -44,7 +44,8 @@ export function ChangesPage() {
       helper.accessor((r) => r.scope.state ?? '', {
         id: 'place',
         header: t('cols.place'),
-        cell: (c) => (c.getValue() ? `${ts(c.getValue() as never)} (${c.getValue()})` : t('allIndia')),
+        cell: (c) =>
+          c.getValue() ? `${ts(c.getValue() as never)} (${c.getValue()})` : t('allIndia'),
         meta: { label: t('cols.place') },
       }),
       helper.accessor('effectiveFrom', {
@@ -56,13 +57,26 @@ export function ChangesPage() {
         header: t('cols.status'),
         filterFn: 'inSet',
         cell: (c) => (
-          <Badge tone={c.getValue() === 'pending' ? 'accent' : c.getValue() === 'none' ? 'neutral' : 'warning'}>
+          <Badge
+            tone={
+              c.getValue() === 'pending'
+                ? 'accent'
+                : c.getValue() === 'none'
+                  ? 'neutral'
+                  : 'warning'
+            }
+          >
             {t(`status.${c.getValue()}`)}
           </Badge>
         ),
         meta: {
           label: t('cols.status'),
-          filter: { options: (['none', 'pending', 'sent_back', 'rejected'] as const).map((s) => ({ value: s, label: t(`status.${s}`) })) },
+          filter: {
+            options: (['none', 'pending', 'sent_back', 'rejected'] as const).map((s) => ({
+              value: s,
+              label: t(`status.${s}`),
+            })),
+          },
           exportValue: (r) => t(`status.${(r as Row).submission}`),
         },
       }),
@@ -121,7 +135,15 @@ export function ChangesPage() {
                     {r.scope.state ?? t('allIndia')} · {formatDate(r.effectiveFrom)}
                   </span>
                 </span>
-                <Badge tone={r.submission === 'pending' ? 'accent' : r.submission === 'none' ? 'neutral' : 'warning'}>
+                <Badge
+                  tone={
+                    r.submission === 'pending'
+                      ? 'accent'
+                      : r.submission === 'none'
+                        ? 'neutral'
+                        : 'warning'
+                  }
+                >
                   {t(`status.${r.submission}`)}
                 </Badge>
               </span>

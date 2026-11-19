@@ -79,7 +79,9 @@ export function FormulaTestPanel({
               <Input
                 value={inputs[v.name] ?? ''}
                 inputMode={v.type === 'money' || v.type === 'number' ? 'decimal' : 'text'}
-                leading={v.type === 'money' ? <span className="text-body text-text-2">₹</span> : undefined}
+                leading={
+                  v.type === 'money' ? <span className="text-body text-text-2">₹</span> : undefined
+                }
                 placeholder={v.type === 'date' ? 'YYYY-MM-DD' : undefined}
                 onChange={(e) => setInputs((s) => ({ ...s, [v.name]: e.target.value }))}
               />
@@ -110,7 +112,11 @@ export function FormulaTestPanel({
       </div>
       {run.isError && <Banner tone="negative" title={errorText(run.error)} />}
       {result && !result.ok && (
-        <ul role="alert" aria-label={t('problems')} className="flex flex-col gap-2 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink">
+        <ul
+          role="alert"
+          aria-label={t('problems')}
+          className="flex flex-col gap-2 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink"
+        >
           {result.issues.map((issue, i) => (
             <li key={i}>
               <IssueText issue={issue} />
@@ -121,14 +127,20 @@ export function FormulaTestPanel({
       {result && result.ok && result.kind === 'formula' && (
         <div role="status" className="flex flex-col gap-3">
           <p className="text-callout text-text-2">{t('result')}</p>
-          <p className="num text-title-1" data-testid="formula-result">{result.value}</p>
+          <p className="num text-title-1" data-testid="formula-result">
+            {result.value}
+          </p>
           <Steps steps={result.steps} />
         </div>
       )}
       {result && result.ok && result.kind === 'components' && (
         <div role="status" className="flex flex-col gap-4">
           {result.components.map((c) => (
-            <section key={c.name} aria-label={c.label ?? c.name} className="flex flex-col gap-2 rounded-control border border-border p-3">
+            <section
+              key={c.name}
+              aria-label={c.label ?? c.name}
+              className="flex flex-col gap-2 rounded-control border border-border p-3"
+            >
               <p className="flex flex-wrap items-center gap-2 text-body font-medium">
                 {c.label ?? c.name}
                 <span className="num">{c.value}</span>
@@ -143,7 +155,17 @@ export function FormulaTestPanel({
   );
 }
 
-function Steps({ steps }: { steps: { depth: number; text: string; value: string; note?: string | undefined; rule?: string | undefined }[] }) {
+function Steps({
+  steps,
+}: {
+  steps: {
+    depth: number;
+    text: string;
+    value: string;
+    note?: string | undefined;
+    rule?: string | undefined;
+  }[];
+}) {
   const t = useTranslations('rules.test');
   if (steps.length === 0) return null;
   return (
@@ -154,7 +176,8 @@ function Steps({ steps }: { steps: { depth: number; text: string; value: string;
       <ol className="mt-2 flex flex-col gap-1 font-mono text-caption">
         {steps.map((s, i) => (
           <li key={i} style={{ paddingLeft: `${s.depth * 12}px` }}>
-            <span>{s.text}</span> <span className="text-text-2">=</span> <span className="num font-medium">{s.value}</span>
+            <span>{s.text}</span> <span className="text-text-2">=</span>{' '}
+            <span className="num font-medium">{s.value}</span>
             {s.note ? <span className="text-text-2"> ({s.note})</span> : null}
             {s.rule ? <span className="block text-accent-ink">{s.rule}</span> : null}
           </li>

@@ -349,14 +349,16 @@ export interface DraftPatch {
   regime?: Regime | null | undefined;
   changeNote?: string | undefined;
   /** Where each changed value comes from (the reviewer checks it). */
-  provenance?: Record<
-    string,
-    {
-      sources?: SourceInput[] | undefined;
-      confidence?: FieldProvenance['confidence'] | undefined;
-      note?: string | null | undefined;
-    }
-  > | undefined;
+  provenance?:
+    | Record<
+        string,
+        {
+          sources?: SourceInput[] | undefined;
+          confidence?: FieldProvenance['confidence'] | undefined;
+          note?: string | null | undefined;
+        }
+      >
+    | undefined;
 }
 
 export type SaveDraftResult =

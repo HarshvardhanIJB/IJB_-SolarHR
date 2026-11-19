@@ -81,18 +81,31 @@ export function EditVersionPage({ id }: { id: string }) {
 
   const specs = useMemo(() => {
     const fields = pack.data?.pack.fields ?? [];
-    if (detail.data?.packKey.endsWith(':regime')) return [{ name: 'regime', kind: 'text', options: ['old_act', 'new_code'], label: t('regimeField') }] as FieldSpec[];
+    if (detail.data?.packKey.endsWith(':regime'))
+      return [
+        { name: 'regime', kind: 'text', options: ['old_act', 'new_code'], label: t('regimeField') },
+      ] as FieldSpec[];
     return fields;
   }, [pack.data, detail.data?.packKey, t]);
 
-  if (detail.isLoading || pack.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  if (detail.isLoading || pack.isLoading)
+    return <PageSkeleton kind="record" label={t('loading')} />;
   if (detail.isError || !detail.data) {
     return detail.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
       <Page>
         <Card>
-          <EmptyState illustration="search" title={t('notFoundTitle')} description={t('notFoundBody')} action={<Button asChild><Link href="/staff/settings/rules">{t('back')}</Link></Button>} />
+          <EmptyState
+            illustration="search"
+            title={t('notFoundTitle')}
+            description={t('notFoundBody')}
+            action={
+              <Button asChild>
+                <Link href="/staff/settings/rules">{t('back')}</Link>
+              </Button>
+            }
+          />
         </Card>
       </Page>
     );
@@ -105,7 +118,9 @@ export function EditVersionPage({ id }: { id: string }) {
 
   const patch = () => {
     const changed = Object.fromEntries(
-      d.fields.filter((f) => JSON.stringify(values[f.field]) !== JSON.stringify(f.value)).map((f) => [f.field, values[f.field] as Value]),
+      d.fields
+        .filter((f) => JSON.stringify(values[f.field]) !== JSON.stringify(f.value))
+        .map((f) => [f.field, values[f.field] as Value]),
     );
     return {
       ...(Object.keys(changed).length > 0 ? { values: changed } : {}),
@@ -119,7 +134,15 @@ export function EditVersionPage({ id }: { id: string }) {
                 .filter(([, p]) => p.title.trim())
                 .map(([field, p]) => [
                   field,
-                  { sources: [{ title: p.title.trim(), ...(p.url.trim() ? { url: p.url.trim() } : {}), kind: 'secondary' as const }] },
+                  {
+                    sources: [
+                      {
+                        title: p.title.trim(),
+                        ...(p.url.trim() ? { url: p.url.trim() } : {}),
+                        kind: 'secondary' as const,
+                      },
+                    ],
+                  },
                 ]),
             ),
           }
@@ -130,7 +153,9 @@ export function EditVersionPage({ id }: { id: string }) {
   const focusFirst = (list: FieldIssue[]) => {
     const first = list[0];
     if (!first) return;
-    requestAnimationFrame(() => document.getElementById(`edit-${first.field}`)?.scrollIntoView({ block: 'center' }));
+    requestAnimationFrame(() =>
+      document.getElementById(`edit-${first.field}`)?.scrollIntoView({ block: 'center' }),
+    );
   };
 
   /** Saves; returns true when stored. */
@@ -195,7 +220,12 @@ export function EditVersionPage({ id }: { id: string }) {
               <Button leading={<Save />} loading={save.isPending} onClick={() => void onSave()}>
                 {t('save')}
               </Button>
-              <Button variant="primary" leading={<Send />} loading={submit.isPending} onClick={() => void onSubmit()}>
+              <Button
+                variant="primary"
+                leading={<Send />}
+                loading={submit.isPending}
+                onClick={() => void onSubmit()}
+              >
                 {t('submit')}
               </Button>
             </>
@@ -203,12 +233,24 @@ export function EditVersionPage({ id }: { id: string }) {
         }
       />
       {!editable ? (
-        <Banner tone="warning" title={t('notEditableTitle')} action={<Button asChild size="sm"><Link href={`/staff/settings/rules/versions/${id}`}>{t('openVersion')}</Link></Button>}>
+        <Banner
+          tone="warning"
+          title={t('notEditableTitle')}
+          action={
+            <Button asChild size="sm">
+              <Link href={`/staff/settings/rules/versions/${id}`}>{t('openVersion')}</Link>
+            </Button>
+          }
+        >
           {t('notEditableBody')}
         </Banner>
       ) : (
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <form className="flex min-w-0 flex-col" onSubmit={(e) => e.preventDefault()} aria-label={t('formLabel')}>
+          <form
+            className="flex min-w-0 flex-col"
+            onSubmit={(e) => e.preventDefault()}
+            aria-label={t('formLabel')}
+          >
             {d.submission === 'sent_back' && (
               <Banner tone="warning" title={t('sentBackTitle')} className="mb-6">
                 {t('sentBackBody')}
@@ -217,17 +259,40 @@ export function EditVersionPage({ id }: { id: string }) {
             <FormSection title={t('sections.when')} description={t('sections.whenBody')}>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t('effectiveFrom')} required>
-                  <DatePicker value={from} onValueChange={(v) => { setFrom(v); setDirty(true); }} placeholder={t('pickDate')} />
+                  <DatePicker
+                    value={from}
+                    onValueChange={(v) => {
+                      setFrom(v);
+                      setDirty(true);
+                    }}
+                    placeholder={t('pickDate')}
+                  />
                 </Field>
-                <Field label={t('effectiveTo')} optionalLabel={t('optional')} hint={t('effectiveToHint')}>
-                  <DatePicker value={to} onValueChange={(v) => { setTo(v); setDirty(true); }} placeholder={t('openEnded')} />
+                <Field
+                  label={t('effectiveTo')}
+                  optionalLabel={t('optional')}
+                  hint={t('effectiveToHint')}
+                >
+                  <DatePicker
+                    value={to}
+                    onValueChange={(v) => {
+                      setTo(v);
+                      setDirty(true);
+                    }}
+                    placeholder={t('openEndedPlaceholder')}
+                  />
                 </Field>
               </div>
               <p className="text-callout text-text-2">{t('appliesTo', { place })}</p>
               {versionIssues.length > 0 && (
-                <ul role="alert" className="flex flex-col gap-1.5 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink">
+                <ul
+                  role="alert"
+                  className="flex flex-col gap-1.5 rounded-control bg-negative-soft px-3 py-2 text-callout text-negative-ink"
+                >
                   {versionIssues.map((issue, i) => (
-                    <li key={i}><IssueText issue={issue} /></li>
+                    <li key={i}>
+                      <IssueText issue={issue} />
+                    </li>
                   ))}
                 </ul>
               )}
@@ -239,21 +304,66 @@ export function EditVersionPage({ id }: { id: string }) {
                 if (!state || !value) return null;
                 const changed = JSON.stringify(value) !== JSON.stringify(state.value);
                 return (
-                  <Card key={spec.name} as="section" aria-labelledby={`label-${spec.name}`} className="flex flex-col gap-3" id={`edit-${spec.name}`}>
+                  <Card
+                    key={spec.name}
+                    as="section"
+                    aria-labelledby={`label-${spec.name}`}
+                    className="flex flex-col gap-3"
+                    id={`edit-${spec.name}`}
+                  >
                     <div>
-                      <h3 id={`label-${spec.name}`} className="text-headline">{spec.label ?? spec.name}</h3>
-                      <p className="text-caption text-text-2"><span className="font-mono">{spec.name}</span>{changed ? ` · ${t('changedMark')}` : ''}</p>
+                      <h3 id={`label-${spec.name}`} className="text-headline">
+                        {spec.label ?? spec.name}
+                      </h3>
+                      <p className="text-caption text-text-2">
+                        <span className="font-mono">{spec.name}</span>
+                        {changed ? ` · ${t('changedMark')}` : ''}
+                      </p>
                     </div>
-                    <FieldEditor packKey={d.packKey} spec={spec} value={value} onChange={(v) => edit(spec.name, v)} issues={issues} scope={scope} />
+                    <FieldEditor
+                      packKey={d.packKey}
+                      spec={spec}
+                      value={value}
+                      onChange={(v) => edit(spec.name, v)}
+                      issues={issues}
+                      scope={scope}
+                    />
                     {changed && (
                       <details className="rounded-control border border-border px-3 py-2">
-                        <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">{t('source')}</summary>
+                        <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+                          {t('source')}
+                        </summary>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                           <Field label={t('sourceTitle')} hint={t('sourceHint')}>
-                            <Input value={prov[spec.name]?.title ?? ''} onChange={(e) => { setProv((p) => ({ ...p, [spec.name]: { title: e.target.value, url: p[spec.name]?.url ?? '' } })); setDirty(true); }} />
+                            <Input
+                              value={prov[spec.name]?.title ?? ''}
+                              onChange={(e) => {
+                                setProv((p) => ({
+                                  ...p,
+                                  [spec.name]: {
+                                    title: e.target.value,
+                                    url: p[spec.name]?.url ?? '',
+                                  },
+                                }));
+                                setDirty(true);
+                              }}
+                            />
                           </Field>
                           <Field label={t('sourceUrl')} optionalLabel={t('optional')}>
-                            <Input inputMode="url" value={prov[spec.name]?.url ?? ''} onChange={(e) => { setProv((p) => ({ ...p, [spec.name]: { title: p[spec.name]?.title ?? '', url: e.target.value } })); setDirty(true); }} />
+                            <Input
+                              inputMode="url"
+                              value={prov[spec.name]?.url ?? ''}
+                              onChange={(e) => {
+                                setProv((p) => ({
+                                  ...p,
+                                  [spec.name]: {
+                                    title: p[spec.name]?.title ?? '',
+                                    url: e.target.value,
+                                  },
+                                }));
+                                setDirty(true);
+                              }}
+                            />
                           </Field>
                         </div>
                       </details>
@@ -264,29 +374,54 @@ export function EditVersionPage({ id }: { id: string }) {
             </FormSection>
             <FormSection title={t('sections.why')} description={t('sections.whyBody')}>
               <Field label={t('note')} optionalLabel={t('optional')}>
-                <Textarea rows={3} value={note} onChange={(e) => { setNote(e.target.value); setDirty(true); }} />
+                <Textarea
+                  rows={3}
+                  value={note}
+                  onChange={(e) => {
+                    setNote(e.target.value);
+                    setDirty(true);
+                  }}
+                />
               </Field>
               <div>
-                <Button variant="destructive" leading={<Trash2 />} onClick={() => setDiscarding(true)}>
+                <Button
+                  variant="destructive"
+                  leading={<Trash2 />}
+                  onClick={() => setDiscarding(true)}
+                >
                   {t('discard')}
                 </Button>
               </div>
             </FormSection>
           </form>
-          <aside className="flex flex-col gap-4 lg:sticky lg:top-20 lg:self-start" aria-label={t('summary.title')}>
+          <aside
+            className="flex flex-col gap-4 lg:sticky lg:top-20 lg:self-start"
+            aria-label={t('summary.title')}
+          >
             <Card>
-              <CardHeader title={t('summary.title')} subtitle={dirty ? t('summary.unsaved') : undefined} />
+              <CardHeader
+                title={t('summary.title')}
+                subtitle={dirty ? t('summary.unsaved') : undefined}
+              />
               {s ? (
                 <ul className="flex flex-col gap-2 text-callout">
                   <li>{t('summary.fields', { count: s.changes.length })}</li>
                   {s.changes.map((c) => (
-                    <li key={c.field} className="text-text-2"><span className="font-mono text-caption">{c.field}</span></li>
+                    <li key={c.field} className="text-text-2">
+                      <span className="font-mono text-caption">{c.field}</span>
+                    </li>
                   ))}
                   {s.closes.map((c) => (
-                    <li key={c.id}>{t('summary.ends', { version: c.versionKey, end: formatDate(c.newEnd) })}</li>
+                    <li key={c.id}>
+                      {t('summary.ends', { version: c.versionKey, end: formatDate(c.newEnd) })}
+                    </li>
                   ))}
                   {s.retires && <li>{t('summary.retires', { version: s.retires.versionKey })}</li>}
-                  {s.issues.length > 0 && <li className="text-negative-ink">{t('summary.problems', { count: s.issues.length })}</li>}
+                  {s.issues.length > 0 && (
+                    <li className="text-negative-ink">
+                      {t('summary.problems', { count: s.issues.length })}
+                    </li>
+                  )}
                 </ul>
               ) : (
                 <p className="text-callout text-text-2">{t('summary.loading')}</p>

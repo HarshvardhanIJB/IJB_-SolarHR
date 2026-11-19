@@ -43,8 +43,15 @@ import { FormulaTestButton, type VariableDecl } from './formula-test-panel';
 const stateName = (scope: VersionSummary['scope'], ts: (k: never) => string, all: string) =>
   scope.state ? `${ts(scope.state as never)} (${scope.state})` : all;
 
-function versionTitle(v: VersionSummary, ts: (k: never) => string, all: string, t: (k: string, p?: Record<string, string>) => string) {
-  const place = [stateName(v.scope, ts, all), v.scope.entity, v.scope.grade].filter(Boolean).join(' · ');
+function versionTitle(
+  v: VersionSummary,
+  ts: (k: never) => string,
+  all: string,
+  t: (k: string, p?: Record<string, string>) => string,
+) {
+  const place = [stateName(v.scope, ts, all), v.scope.entity, v.scope.grade]
+    .filter(Boolean)
+    .join(' · ');
   const regime = v.regime ? ` · ${t(`regime.${v.regime}`)}` : '';
   return `${place}${regime}`;
 }
@@ -126,7 +133,9 @@ export function PackPage({
   }
   const { pack, resolved, versions } = view.data;
   const shown = detail.data;
-  const tableFields = pack.fields.filter((f) => f.kind === 'slabs' || f.kind === 'lookup' || f.kind === 'calendar');
+  const tableFields = pack.fields.filter(
+    (f) => f.kind === 'slabs' || f.kind === 'lookup' || f.kind === 'calendar',
+  );
   const place = scope.state ? `${ts(scope.state as never)} (${scope.state})` : t('allIndia');
   const canManage = can('rules.version.manage');
   const canVerify = can('rules.value.verify');
@@ -155,14 +164,18 @@ export function PackPage({
               )}
               {canManage && base && tableFields.length > 0 && (
                 <Button asChild leading={<FileSpreadsheet />}>
-                  <Link href={`/staff/settings/rules/${pack.key}/upload${scopeQuery(scope, { v: base.id })}`}>
+                  <Link
+                    href={`/staff/settings/rules/${pack.key}/upload${scopeQuery(scope, { v: base.id })}`}
+                  >
                     {t('upload')}
                   </Link>
                 </Button>
               )}
               {canVerify && shown && shown.status === 'approved' && shown.unverifiedCount > 0 && (
                 <Button asChild leading={<ShieldCheck />}>
-                  <Link href={`/staff/settings/rules/versions/${shown.id}/signoff`}>{t('signoff')}</Link>
+                  <Link href={`/staff/settings/rules/versions/${shown.id}/signoff`}>
+                    {t('signoff')}
+                  </Link>
                 </Button>
               )}
               <Button
@@ -178,7 +191,11 @@ export function PackPage({
         }}
         tabs={[
           { value: 'values', label: t('tabs.values') },
-          { value: 'versions', label: t('tabs.versions'), count: versions.filter((v) => v.status !== 'draft').length },
+          {
+            value: 'versions',
+            label: t('tabs.versions'),
+            count: versions.filter((v) => v.status !== 'draft').length,
+          },
           { value: 'changes', label: t('tabs.changes') },
           ...(pack.regimeAware ? [{ value: 'regime', label: t('tabs.regime') }] : []),
         ]}
@@ -196,12 +213,15 @@ export function PackPage({
                       aria-current={v.id === versionId ? 'true' : undefined}
                       onClick={() => setChoice(v.id)}
                       className={
-                        'flex w-full flex-col items-start gap-0.5 rounded-control px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent-soft ' +
-                        (v.id === versionId ? 'bg-accent-soft' : 'hover:bg-hover')
+                        'flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent-soft ' +
+                        (v.id === versionId
+                          ? 'border-l-2 border-accent'
+                          : 'border-l-2 border-transparent hover:border-border-strong')
                       }
                     >
                       <span className="num text-body font-medium">
-                        {formatDate(v.effectiveFrom)} → {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
+                        {formatDate(v.effectiveFrom)} →{' '}
+                        {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
                       </span>
                       <span className="flex flex-wrap items-center gap-2 text-callout text-text-2">
                         <VersionStatusBadge version={v} />
@@ -218,7 +238,10 @@ export function PackPage({
           <div className="flex flex-col gap-4">
             <ScopeBar scope={scope} onChange={change} />
             {resolved.version === null && !choice && (
-              <Banner tone="warning" title={t('noRuleTitle', { place, date: formatDate(scope.asOf) })}>
+              <Banner
+                tone="warning"
+                title={t('noRuleTitle', { place, date: formatDate(scope.asOf) })}
+              >
                 {resolved.reason === 'no_regime' ? t('noRegimeBody') : t('noRuleBody')}
               </Banner>
             )}
@@ -227,10 +250,13 @@ export function PackPage({
               <>
                 <Card>
                   <dl className="grid gap-x-6 gap-y-2 text-callout sm:grid-cols-2">
-                    <Meta label={t('appliesTo')}>{versionTitle(shown, ts as never, t('allIndia'), t as never)}</Meta>
+                    <Meta label={t('appliesTo')}>
+                      {versionTitle(shown, ts as never, t('allIndia'), t as never)}
+                    </Meta>
                     <Meta label={t('effective')}>
                       <span className="num">
-                        {formatDate(shown.effectiveFrom)} → {shown.effectiveTo ? formatDate(shown.effectiveTo) : t('open')}
+                        {formatDate(shown.effectiveFrom)} →{' '}
+                        {shown.effectiveTo ? formatDate(shown.effectiveTo) : t('open')}
                       </span>
                     </Meta>
                     <Meta label={t('changeNote')}>{shown.changeNote || '—'}</Meta>
@@ -286,11 +312,18 @@ export function PackPage({
           />
         </TabPanel>
         <TabPanel value="changes">
-          <ChangeLogTab packKey={pack.key} labels={Object.fromEntries(pack.fields.map((f) => [f.name, f.label ?? f.name]))} />
+          <ChangeLogTab
+            packKey={pack.key}
+            labels={Object.fromEntries(pack.fields.map((f) => [f.name, f.label ?? f.name]))}
+          />
         </TabPanel>
         {pack.regimeAware && (
           <TabPanel value="regime">
-            <RegimeTab packKey={pack.key} asOf={scope.asOf} onAsOf={(d) => change({ ...scope, asOf: d })} />
+            <RegimeTab
+              packKey={pack.key}
+              asOf={scope.asOf}
+              onAsOf={(d) => change({ ...scope, asOf: d })}
+            />
           </TabPanel>
         )}
       </RecordPage>
@@ -305,8 +338,12 @@ export function PackPage({
 }
 
 /** Declared variables of a formula or components field. */
-function variablesOf(pack: { fields: { name: string; kind: string }[] }, name: string): VariableDecl[] {
-  const spec = pack.fields.find((x) => x.name === name) as { variables?: VariableDecl[] } | undefined;
+function variablesOf(
+  pack: { fields: { name: string; kind: string }[] },
+  name: string,
+): VariableDecl[] {
+  const spec = pack.fields.find((x) => x.name === name) as
+    { variables?: VariableDecl[] } | undefined;
   return spec?.variables ?? [];
 }
 
@@ -329,30 +366,50 @@ function VersionsTable({
   title: (v: VersionSummary) => string;
 }) {
   const t = useTranslations('rules.pack');
-  if (versions.length === 0) return <p className="text-callout text-text-2">{t('timelineEmpty')}</p>;
+  if (versions.length === 0)
+    return <p className="text-callout text-text-2">{t('timelineEmpty')}</p>;
   return (
     <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
       <table className="w-full min-w-[560px] border-collapse text-callout">
         <caption className="sr-only">{t('tabs.versions')}</caption>
         <thead className="bg-surface-2 text-left text-caption text-text-2">
           <tr>
-            <th scope="col" className="px-4 py-2 font-medium">{t('cols.appliesTo')}</th>
-            <th scope="col" className="px-4 py-2 font-medium">{t('cols.from')}</th>
-            <th scope="col" className="px-4 py-2 font-medium">{t('cols.to')}</th>
-            <th scope="col" className="px-4 py-2 font-medium">{t('cols.status')}</th>
+            <th scope="col" className="px-4 py-2 font-medium">
+              {t('cols.appliesTo')}
+            </th>
+            <th scope="col" className="px-4 py-2 font-medium">
+              {t('cols.from')}
+            </th>
+            <th scope="col" className="px-4 py-2 font-medium">
+              {t('cols.to')}
+            </th>
+            <th scope="col" className="px-4 py-2 font-medium">
+              {t('cols.status')}
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
           {versions.map((v) => (
             <tr key={v.id}>
               <td className="px-4 py-2">
-                <Link className="text-accent-ink hover:underline" href={`/staff/settings/rules/versions/${v.id}`} onClick={(e) => { e.preventDefault(); onOpen(v.id); }}>
+                <Link
+                  className="text-accent-ink hover:underline"
+                  href={`/staff/settings/rules/versions/${v.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpen(v.id);
+                  }}
+                >
                   {title(v)}
                 </Link>
               </td>
               <td className="num px-4 py-2">{formatDate(v.effectiveFrom)}</td>
-              <td className="num px-4 py-2">{v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}</td>
-              <td className="px-4 py-2"><VersionStatusBadge version={v} /></td>
+              <td className="num px-4 py-2">
+                {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
+              </td>
+              <td className="px-4 py-2">
+                <VersionStatusBadge version={v} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -380,29 +437,43 @@ function ChangeLogTab({ packKey, labels }: { packKey: string; labels: Record<str
           <DatePicker value={to} onValueChange={setTo} placeholder={t('anyDate')} />
         </Field>
         {(from || to) && (
-          <Button variant="ghost" onClick={() => { setFrom(null); setTo(null); }}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setFrom(null);
+              setTo(null);
+            }}
+          >
             {t('clear')}
           </Button>
         )}
       </div>
       {log.isLoading && <Skeleton className="h-40" rounded="card" />}
-      {log.data && log.data.length === 0 && <p className="text-callout text-text-2">{t('empty')}</p>}
+      {log.data && log.data.length === 0 && (
+        <p className="text-callout text-text-2">{t('empty')}</p>
+      )}
       <ol className="flex flex-col gap-4" aria-label={t('title')}>
         {(log.data ?? []).map((e) => (
           <li key={e.version.id}>
             <Card as="section" aria-labelledby={`log-${e.version.id}`}>
               <h3 id={`log-${e.version.id}`} className="text-headline">
                 {t('entryTitle', {
-                  place: e.version.scope.state ? `${ts(e.version.scope.state as never)} (${e.version.scope.state})` : t('allIndia'),
+                  place: e.version.scope.state
+                    ? `${ts(e.version.scope.state as never)} (${e.version.scope.state})`
+                    : t('allIndia'),
                   date: formatDate(e.version.effectiveFrom),
                 })}
               </h3>
               <p className="mt-1 text-callout text-text-2">
-                {e.initial ? t('initial') : t('changedBy', { name: e.changedByName ?? t('system') })}
+                {e.initial
+                  ? t('initial')
+                  : t('changedBy', { name: e.changedByName ?? t('system') })}
                 {' · '}
                 <span className="num">{formatDate(e.changedAt)}</span>
                 {e.approvedByName ? ` · ${t('approvedBy', { name: e.approvedByName })}` : ''}
-                {e.approvalRequestId ? ` · ${t('ref', { ref: e.approvalRequestId.slice(0, 8) })}` : ''}
+                {e.approvalRequestId
+                  ? ` · ${t('ref', { ref: e.approvalRequestId.slice(0, 8) })}`
+                  : ''}
               </p>
               {e.version.changeNote && <p className="mt-2 text-callout">{e.version.changeNote}</p>}
               {!e.initial && (
@@ -418,7 +489,15 @@ function ChangeLogTab({ packKey, labels }: { packKey: string; labels: Record<str
   );
 }
 
-function RegimeTab({ packKey, asOf, onAsOf }: { packKey: string; asOf: string; onAsOf: (d: string) => void }) {
+function RegimeTab({
+  packKey,
+  asOf,
+  onAsOf,
+}: {
+  packKey: string;
+  asOf: string;
+  onAsOf: (d: string) => void;
+}) {
   const t = useTranslations('rules.regime');
   const ts = useTranslations('rules.states');
   const regimes = trpc.rules.packs.regimes.useQuery({ key: packKey, asOf }, { retry: false });
@@ -434,24 +513,43 @@ function RegimeTab({ packKey, asOf, onAsOf }: { packKey: string; asOf: string; o
           <caption className="sr-only">{t('title')}</caption>
           <thead className="bg-surface-2 text-left text-caption text-text-2">
             <tr>
-              <th scope="col" className="px-4 py-2 font-medium">{t('state')}</th>
-              <th scope="col" className="px-4 py-2 font-medium">{t('applies')}</th>
-              <th scope="col" className="px-4 py-2 font-medium">{t('selector')}</th>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('state')}
+              </th>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('applies')}
+              </th>
+              <th scope="col" className="px-4 py-2 font-medium">
+                {t('selector')}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {(regimes.data ?? []).map((r) => (
               <tr key={r.state ?? 'all'}>
-                <td className="px-4 py-2">{r.state ? `${ts(r.state as never)} (${r.state})` : t('allIndia')}</td>
                 <td className="px-4 py-2">
-                  {r.regime ? <Badge tone={r.regime === 'new_code' ? 'accent' : 'neutral'}>{t(`names.${r.regime}`)}</Badge> : <span className="text-text-2">{t('none')}</span>}
+                  {r.state ? `${ts(r.state as never)} (${r.state})` : t('allIndia')}
+                </td>
+                <td className="px-4 py-2">
+                  {r.regime ? (
+                    <Badge tone={r.regime === 'new_code' ? 'accent' : 'neutral'}>
+                      {t(`names.${r.regime}`)}
+                    </Badge>
+                  ) : (
+                    <span className="text-text-2">{t('none')}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2">
                   {r.versionId ? (
-                    <Link className="text-accent-ink hover:underline" href={`/staff/settings/rules/versions/${r.versionId}`}>
+                    <Link
+                      className="text-accent-ink hover:underline"
+                      href={`/staff/settings/rules/versions/${r.versionId}`}
+                    >
                       {t('openSelector')}
                     </Link>
-                  ) : '—'}
+                  ) : (
+                    '—'
+                  )}
                 </td>
               </tr>
             ))}

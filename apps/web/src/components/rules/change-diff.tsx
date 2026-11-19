@@ -28,13 +28,18 @@ export function ChangeList({
         return (
           <li key={c.field}>
             <Card as="section" aria-labelledby={`diff-${c.field}`} className="flex flex-col gap-3">
-              <h3 id={`diff-${c.field}`} className="flex flex-wrap items-center gap-2 text-headline">
+              <h3
+                id={`diff-${c.field}`}
+                className="flex flex-wrap items-center gap-2 text-headline"
+              >
                 {label}
                 <Badge tone="accent">{t('changed')}</Badge>
               </h3>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="min-w-0" data-testid={`before-${c.field}`}>
-                  <p className="mb-2 text-caption font-medium uppercase tracking-wide text-text-2">{t('before')}</p>
+                  <p className="mb-2 text-caption font-medium uppercase tracking-wide text-text-2">
+                    {t('before')}
+                  </p>
                   {c.before ? (
                     <ValueView value={c.before} label={`${label} (${t('before')})`} />
                   ) : (
@@ -42,7 +47,9 @@ export function ChangeList({
                   )}
                 </div>
                 <div className="min-w-0" data-testid={`after-${c.field}`}>
-                  <p className="mb-2 text-caption font-medium uppercase tracking-wide text-text-2">{t('after')}</p>
+                  <p className="mb-2 text-caption font-medium uppercase tracking-wide text-text-2">
+                    {t('after')}
+                  </p>
                   {c.after ? (
                     <ValueView value={c.after} label={`${label} (${t('after')})`} />
                   ) : (
