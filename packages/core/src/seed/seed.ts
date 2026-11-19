@@ -21,6 +21,7 @@ import type { FieldCipher } from '../crypto/field-cipher';
 import { sealSensitive } from '../crypto/sensitive';
 import { seedApprovals } from './approvals';
 import { seedDocuments } from './documents';
+import { seedOrganisation } from './org';
 
 /*
  * Demo data. Every organisation, company, person, number and account here is invented.
@@ -521,6 +522,7 @@ export async function seedDemo(
 
     await seedApprovals(tx, ORG_ID, seedId);
     await seedDocuments(tx, ORG_ID, seedId);
+    await seedOrganisation(tx, ORG_ID, seedId);
 
     return { orgId: ORG_ID, users: seeded };
   });

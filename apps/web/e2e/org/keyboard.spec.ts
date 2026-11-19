@@ -1,0 +1,49 @@
+import { expect, hydrated, test } from '../auth/fixtures';
+import { closeOrgDb } from './db';
+
+test.afterAll(async () => {
+  await closeOrgDb();
+});
+
+/** Keyboard only: command palette to Grades, add a grade, see it in the table. No mouse. */
+test('keyboard: jump to grades with the palette and add a grade', async ({ page }) => {
+  await page.goto('/staff/organisation');
+  await hydrated(page);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.type('Grades');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/staff\/settings\/grades$/);
+  await expect(page.getByRole('heading', { name: 'Grades' })).toBeVisible();
+
+  await expect(page.getByRole('button', { name: 'New grade' })).toBeVisible();
+  // Tab to "New grade" (focus moves through the page; the button is reachable).
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i += 1) {
+    await page.keyboard.press('Tab');
+    reached = await page.evaluate(
+      () => document.activeElement?.textContent?.trim() === 'New grade',
+    );
+  }
+  expect(reached).toBe(true);
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  // Focus starts inside the sheet; Tab reaches the first field.
+  for (let i = 0; i < 5; i += 1) {
+    if (await dialog.getByLabel('Code').evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(dialog.getByLabel('Code')).toBeFocused();
+  await page.keyboard.type('L11');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('L11');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('11');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('row', { name: /L11/ })).toBeVisible();
+
+  // The sheet closes when the grade is saved.
+  await expect(dialog).toHaveCount(0);
+});

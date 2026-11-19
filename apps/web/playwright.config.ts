@@ -1,6 +1,7 @@
 import '../../scripts/assert-node.mjs';
 import { defineConfig, devices } from '@playwright/test';
 import { OTP_FILE } from './e2e/auth/env';
+import { ADMIN_STATE } from './e2e/org/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -56,6 +57,69 @@ export default defineConfig({
         deviceScaleFactor: 2,
         hasTouch: true,
         reducedMotion: 'reduce',
+      },
+    },
+    // Organisation (WP-10). Need the database: DATABASE_URL points at an e2e database. `org-setup`
+    // resets what earlier runs added and signs in a shared HR administrator; the screen checks run
+    // first, then the import screens, then the import flow that changes the data.
+    { name: 'org-setup', testMatch: /org\/setup\.spec\.ts/ },
+    {
+      name: 'org',
+      testMatch: /org\/screens\.spec\.ts/,
+      dependencies: ['org-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: ADMIN_STATE,
+      },
+    },
+    {
+      name: 'org-phone',
+      testMatch: /org\/screens\.spec\.ts/,
+      dependencies: ['org-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: ADMIN_STATE,
+      },
+    },
+    {
+      // Adds a grade, so it runs after the screens that list grades.
+      name: 'org-keyboard',
+      testMatch: /org\/keyboard\.spec\.ts/,
+      dependencies: ['org', 'org-phone'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: ADMIN_STATE,
+      },
+    },
+    {
+      name: 'org-import',
+      testMatch: /org\/import-screens\.spec\.ts/,
+      dependencies: ['org-keyboard'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: ADMIN_STATE,
+      },
+    },
+    {
+      name: 'org-flow',
+      testMatch: /org\/(import|structure)\.spec\.ts/,
+      dependencies: ['org-import'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        // A missing element fails in seconds instead of waiting for the whole test timeout.
+        actionTimeout: 20_000,
       },
     },
     {

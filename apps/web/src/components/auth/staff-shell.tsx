@@ -1,7 +1,8 @@
 'use client';
 
-import { AppShell, type NavSection } from '@solarhr/ui';
-import { Home, ShieldCheck } from 'lucide-react';
+import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
+import { Building2, Home, ShieldCheck } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { HydrationMarker } from './hydration-marker';
@@ -21,12 +22,20 @@ export function StaffShell({
   children: ReactNode;
 }) {
   const t = useTranslations('auth.landing');
+  const to = useTranslations('org.nav');
+  const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
     {
       id: 'main',
       items: [
         { id: 'home', label: t('navHome'), href: '/staff', icon: <Home />, matchPrefix: false },
+        {
+          id: 'organisation',
+          label: to('organisation'),
+          href: '/staff/organisation',
+          icon: <Building2 />,
+        },
         {
           id: 'security',
           label: t('navSecurity'),
@@ -36,9 +45,27 @@ export function StaffShell({
       ],
     },
   ];
+  const commands: CommandItem[] = (
+    [
+      ['positions', '/staff/organisation'],
+      ['departments', '/staff/organisation/departments'],
+      ['changes', '/staff/organisation/changes'],
+      ['import', '/staff/organisation/import'],
+      ['grades', '/staff/settings/grades'],
+      ['designations', '/staff/settings/designations'],
+      ['costCentres', '/staff/settings/cost-centres'],
+    ] as const
+  ).map(([id, href]) => ({
+    id: `org-${id}`,
+    label: to(id),
+    group: to('organisation'),
+    icon: <Building2 />,
+    onRun: () => router.push(href),
+  }));
   return (
     <AppShell
       nav={nav}
+      commands={commands}
       user={{ name, role: role ?? t('staffRoleFallback') }}
       onSignOut={() => void signOut()}
     >

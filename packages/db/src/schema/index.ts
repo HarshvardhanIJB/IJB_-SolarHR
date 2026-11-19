@@ -11,3 +11,4 @@ export * from './documents';
 export * from './templates';
 export * from './esign';
 export * from './imports';
+export * from './org-structure';

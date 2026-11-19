@@ -10,10 +10,16 @@ import {
 import { asc } from '@solarhr/db/orm';
 import { departments, legalEntityBankAccounts, legalEntities, locations } from '@solarhr/db';
 import { permissionProcedure, router } from '../trpc';
+import { costCentres, designations, grades, orgImport, positions } from './org-structure';
 
 const id = z.uuid();
 
 export const org = router({
+  grades,
+  designations,
+  costCentres,
+  positions,
+  import: orgImport,
   entities: router({
     list: permissionProcedure(p['core.entity.read']).query(async ({ ctx }) => {
       const rows = await ctx.scope((s) =>
