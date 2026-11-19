@@ -1,0 +1,50 @@
+'use client';
+
+import { Page, PageHeader } from '@solarhr/ui';
+import { generateOrg } from '@solarhr/module-org/chart';
+import { useMemo, useState } from 'react';
+import { ChartCanvas } from './chart-canvas';
+
+const noop = () => {};
+
+/**
+ * A generated organisation of any size (`?seats=500`) on the real chart surface, with no server:
+ * the fixture the performance test pans and zooms.
+ */
+export function StressChart() {
+  const seats = useMemo(() => {
+    if (typeof window === 'undefined') return 51;
+    const n = Number(new URLSearchParams(window.location.search).get('seats') ?? 500);
+    return Number.isFinite(n) ? Math.min(2000, Math.max(2, Math.round(n))) : 500;
+  }, []);
+  const org = useMemo(() => generateOrg({ seats }), [seats]);
+  const [collapsedSeats, setCollapsedSeats] = useState<ReadonlySet<string>>(new Set());
+  const [collapsedDepartments, setCollapsedDepartments] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (set: ReadonlySet<string>, id: string) => {
+    const next = new Set(set);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  };
+  return (
+    <Page width="full" className="pb-6">
+      <PageHeader title="Chart stress test" subtitle={`${seats} generated seats`} />
+      <ChartCanvas
+        nodes={org.nodes}
+        departments={org.departments}
+        collapsedSeats={collapsedSeats}
+        collapsedDepartments={collapsedDepartments}
+        onToggleSeat={(id) => setCollapsedSeats((s) => toggle(s, id))}
+        onToggleDepartment={(id) => setCollapsedDepartments((s) => toggle(s, id))}
+        selectedId={null}
+        highlightId={null}
+        canManage
+        onOpen={noop}
+        onHire={noop}
+        onMove={noop}
+        onConfirmLine={noop}
+        className="h-[calc(100dvh-240px)] min-h-[520px]"
+      />
+    </Page>
+  );
+}

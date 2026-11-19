@@ -7,6 +7,8 @@ import { useTranslations } from 'next-intl';
 
 const items = [
   { id: 'positions', href: '/staff/organisation', exact: false },
+  { id: 'chart', href: '/staff/organisation/chart', exact: false },
+  { id: 'headcount', href: '/staff/organisation/headcount', exact: false },
   { id: 'departments', href: '/staff/organisation/departments', exact: true },
   { id: 'changes', href: '/staff/organisation/changes', exact: true },
   { id: 'import', href: '/staff/organisation/import', exact: false },
