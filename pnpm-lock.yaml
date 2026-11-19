@@ -217,6 +217,28 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  packages/modules/rules-admin:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
   packages/payroll:
     dependencies:
       '@solarhr/rules':

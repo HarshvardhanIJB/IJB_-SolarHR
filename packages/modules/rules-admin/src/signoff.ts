@@ -1,0 +1,280 @@
+import { and, eq } from '@solarhr/db/orm';
+import { ruleFieldProvenance, ruleVersions } from '@solarhr/db';
+import { AccessDeniedError, ValidationError, type ScopedSession } from '@solarhr/core';
+import { RulesError, type Scope } from '@solarhr/rules';
+import { RuleRefusedError } from './errors';
+import { rulesPermissions as p } from './permissions';
+import { getVersionDetail, type FieldState, type VersionDetail } from './read';
+import {
+  bumpRevision,
+  getVersionRow,
+  requirePermission,
+  ruleRepository,
+  type VersionRow,
+} from './repository';
+
+/*
+ * Sign-off: each field of an approved version carries its source, confidence and a verification
+ * state. A person holding `rules.value.verify` verifies a field with a note (and may correct its
+ * source reference). The person who entered or last changed a value cannot verify it, and a
+ * version becomes `verified` only when every one of its fields is.
+ */
+
+export interface VerifyInput {
+  versionId: string;
+  field: string;
+  /** What the reviewer checked. Required. */
+  note: string;
+  /** Replaces the source reference when the seeded one was wrong or missing. */
+  source?: { title: string; url?: string; kind?: 'primary' | 'secondary' | 'catalogue' };
+}
+
+export interface VerifyResult {
+  field: FieldState;
+  /** True when this verification completed the version. */
+  versionVerified: boolean;
+  remaining: number;
+}
+
+async function loadProvenance(s: ScopedSession, versionId: string, field: string) {
+  const [row] = await s.tx
+    .select()
+    .from(ruleFieldProvenance)
+    .where(
+      and(
+        eq(ruleFieldProvenance.orgId, s.actor.orgId),
+        eq(ruleFieldProvenance.versionId, versionId),
+        eq(ruleFieldProvenance.field, field),
+      ),
+    )
+    .for('update');
+  return row;
+}
+
+async function refreshVersionFlag(s: ScopedSession, row: VersionRow): Promise<boolean> {
+  const fields = await s.tx
+    .select({ verification: ruleFieldProvenance.verification })
+    .from(ruleFieldProvenance)
+    .where(
+      and(eq(ruleFieldProvenance.orgId, s.actor.orgId), eq(ruleFieldProvenance.versionId, row.id)),
+    );
+  const all = fields.length > 0 && fields.every((f) => f.verification === 'verified');
+  if (all !== row.verified) {
+    await s.tx
+      .update(ruleVersions)
+      .set({ verified: all, updatedBy: s.actor.userId, updatedAt: new Date() })
+      .where(and(eq(ruleVersions.orgId, s.actor.orgId), eq(ruleVersions.id, row.id)));
+    await bumpRevision(s);
+    await s.audit({
+      action: all ? 'rules.version.verified' : 'rules.version.unverified',
+      entityType: 'rules.version',
+      entityId: row.id,
+      before: { verified: row.verified },
+      after: { verified: all },
+      metadata: { versionKey: row.versionKey, packKey: row.packKey },
+    });
+  }
+  return all;
+}
+
+export async function verifyField(s: ScopedSession, input: VerifyInput): Promise<VerifyResult> {
+  requirePermission(s, p['rules.value.verify']);
+  const note = input.note.trim();
+  if (note.length < 3) throw new ValidationError('errors.rules.noteRequired');
+  const row = await getVersionRow(s, input.versionId);
+  if (row.status !== 'approved') throw new RuleRefusedError('errors.rules.verifyApprovedOnly');
+  const prov = await loadProvenance(s, row.id, input.field);
+  if (!prov) throw new ValidationError('errors.rules.unknownField');
+  if (prov.verification === 'verified') throw new RuleRefusedError('errors.rules.alreadyVerified');
+  // The maker-checker rule for values: whoever entered or last changed it cannot sign it off.
+  if (prov.enteredBy && prov.enteredBy === s.actor.userId)
+    throw new AccessDeniedError('errors.rules.cannotVerifyOwn');
+  const sources = input.source
+    ? [
+        {
+          id: 'reviewer',
+          title: input.source.title.slice(0, 300),
+          ...(input.source.url ? { url: input.source.url.slice(0, 500) } : {}),
+          kind: input.source.kind ?? 'secondary',
+        },
+      ]
+    : undefined;
+  const now = new Date();
+  await s.tx
+    .update(ruleFieldProvenance)
+    .set({
+      verification: 'verified',
+      verifiedBy: s.actor.userId,
+      verifiedAt: now,
+      verificationNote: note.slice(0, 1000),
+      ...(sources ? { sources, confidence: 'primary_confirmed' as const } : {}),
+      updatedAt: now,
+    })
+    .where(eq(ruleFieldProvenance.id, prov.id));
+  await s.audit({
+    action: 'rules.value.verify',
+    entityType: 'rules.field',
+    entityId: prov.id,
+    before: { verification: 'unverified' },
+    after: { verification: 'verified' },
+    metadata: {
+      versionId: row.id,
+      versionKey: row.versionKey,
+      packKey: row.packKey,
+      field: input.field,
+      sourceCorrected: !!sources,
+    },
+  });
+  const versionVerified = await refreshVersionFlag(s, row);
+  const detail = await getVersionDetail(s, row.id);
+  return {
+    field: detail.fields.find((f) => f.field === input.field)!,
+    versionVerified,
+    remaining: detail.unverifiedCount,
+  };
+}
+
+/** Takes a verification back (the reviewer found a mistake). Needs the same permission and a reason. */
+export async function reopenField(
+  s: ScopedSession,
+  input: { versionId: string; field: string; reason: string },
+): Promise<VersionDetail> {
+  requirePermission(s, p['rules.value.verify']);
+  if (input.reason.trim().length < 3) throw new ValidationError('errors.rules.noteRequired');
+  const row = await getVersionRow(s, input.versionId);
+  if (row.status !== 'approved') throw new RuleRefusedError('errors.rules.verifyApprovedOnly');
+  const prov = await loadProvenance(s, row.id, input.field);
+  if (!prov || prov.verification !== 'verified')
+    throw new RuleRefusedError('errors.rules.notVerified');
+  await s.tx
+    .update(ruleFieldProvenance)
+    .set({
+      verification: 'unverified',
+      verifiedBy: null,
+      verifiedAt: null,
+      verificationNote: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(ruleFieldProvenance.id, prov.id));
+  await s.audit({
+    action: 'rules.value.reopen',
+    entityType: 'rules.field',
+    entityId: prov.id,
+    before: { verification: 'verified' },
+    after: { verification: 'unverified' },
+    metadata: {
+      versionKey: row.versionKey,
+      field: input.field,
+      reason: input.reason.trim().slice(0, 500),
+    },
+  });
+  await refreshVersionFlag(s, row);
+  return getVersionDetail(s, row.id);
+}
+
+export interface QueueItem extends FieldState {
+  /** Whether the actor may verify it (not their own entry). */
+  canVerify: boolean;
+}
+
+/** The unverified fields of a version in pack order, for the walk-through screen. */
+export async function signoffQueue(
+  s: ScopedSession,
+  versionId: string,
+): Promise<{ version: VersionDetail; queue: QueueItem[]; total: number; verified: number }> {
+  const version = await getVersionDetail(s, versionId);
+  const queue = version.fields
+    .filter((f) => f.verification !== 'verified')
+    .map((f) => ({ ...f, canVerify: !(f.enteredBy && f.enteredBy === s.actor.userId) }));
+  return {
+    version,
+    queue,
+    total: version.fields.length,
+    verified: version.fields.length - queue.length,
+  };
+}
+
+// ---------------------------------------------------------------- blockers
+
+export type BlockerStatus = 'no_rule' | 'unverified' | 'verified';
+
+export interface Blocker {
+  packKey: string;
+  label: string;
+  status: BlockerStatus;
+  /** Versions that resolved (selector included). */
+  versionKeys: string[];
+  unverifiedFields: number;
+}
+
+/**
+ * Which packs block payroll for a state on a date: `no_rule` (nothing applies, payroll cannot
+ * run) or `unverified` (it runs, but cannot be locked until every value is verified).
+ */
+export async function payrollBlockers(
+  s: ScopedSession,
+  input: { state?: string; asOf: string; scope?: Scope },
+): Promise<Blocker[]> {
+  requirePermission(s, p['rules.pack.read']);
+  const scope: Scope = input.scope ?? {
+    country: 'IN',
+    ...(input.state ? { state: input.state } : {}),
+  };
+  const book = await ruleRepository(s).loadRuleBook();
+  const rows = await s.tx
+    .select({ id: ruleVersions.id, key: ruleVersions.versionKey, verified: ruleVersions.verified })
+    .from(ruleVersions)
+    .where(eq(ruleVersions.orgId, s.actor.orgId));
+  const idByKey = new Map(rows.map((r) => [r.key, r]));
+  const counts = await s.tx
+    .select({
+      versionId: ruleFieldProvenance.versionId,
+      verification: ruleFieldProvenance.verification,
+    })
+    .from(ruleFieldProvenance)
+    .where(eq(ruleFieldProvenance.orgId, s.actor.orgId));
+  const unverifiedBy = new Map<string, number>();
+  for (const c of counts)
+    if (c.verification !== 'verified')
+      unverifiedBy.set(c.versionId, (unverifiedBy.get(c.versionId) ?? 0) + 1);
+
+  const out: Blocker[] = [];
+  for (const pack of book.packs()) {
+    try {
+      const r = book.resolve(pack.key, { date: input.asOf, scope });
+      const used = r.versionIds.map((id) => idByKey.get(id)).filter((v) => !!v);
+      const allVerified = used.length > 0 && used.every((v) => v!.verified);
+      out.push({
+        packKey: pack.key,
+        label: pack.label,
+        status: allVerified ? 'verified' : 'unverified',
+        versionKeys: [...r.versionIds],
+        unverifiedFields: used.reduce((n, v) => n + (unverifiedBy.get(v!.id) ?? 0), 0),
+      });
+    } catch (error) {
+      if (!(
+        error instanceof RulesError &&
+        (error.code === 'NO_RULE' || error.code === 'NO_REGIME')
+      ))
+        throw error;
+      out.push({
+        packKey: pack.key,
+        label: pack.label,
+        status: 'no_rule',
+        versionKeys: [],
+        unverifiedFields: 0,
+      });
+    }
+  }
+  return out;
+}
+
+/** True when payroll can be locked: every pack applies and is fully verified. */
+export async function payrollCanLock(
+  s: ScopedSession,
+  input: { state?: string; asOf: string; scope?: Scope },
+): Promise<{ ok: boolean; blockers: Blocker[] }> {
+  const all = await payrollBlockers(s, input);
+  const blockers = all.filter((b) => b.status !== 'verified');
+  return { ok: blockers.length === 0, blockers };
+}

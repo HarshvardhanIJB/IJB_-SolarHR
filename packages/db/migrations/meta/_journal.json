@@ -78,6 +78,20 @@
       "when": 1795093081823,
       "tag": "0010_org_structure_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795099808030,
+      "tag": "0011_rules_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795099836921,
+      "tag": "0012_rules_guards",
+      "breakpoints": true
     }
   ]
 }
