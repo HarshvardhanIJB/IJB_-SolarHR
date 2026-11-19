@@ -140,20 +140,37 @@
   --color-tint-6: var(--sh-tint-6);
   --color-tint-7: var(--sh-tint-7);
   --color-tint-8: var(--sh-tint-8);
-  --color-tint-1-ink: color-mix(in srgb, var(--sh-tint-1) 52%, var(--sh-text));
-  --color-tint-2-ink: color-mix(in srgb, var(--sh-tint-2) 52%, var(--sh-text));
-  --color-tint-3-ink: color-mix(in srgb, var(--sh-tint-3) 52%, var(--sh-text));
-  --color-tint-4-ink: color-mix(in srgb, var(--sh-tint-4) 52%, var(--sh-text));
-  --color-tint-5-ink: color-mix(in srgb, var(--sh-tint-5) 52%, var(--sh-text));
-  --color-tint-6-ink: color-mix(in srgb, var(--sh-tint-6) 52%, var(--sh-text));
-  --color-tint-7-ink: color-mix(in srgb, var(--sh-tint-7) 52%, var(--sh-text));
-  --color-tint-8-ink: color-mix(in srgb, var(--sh-tint-8) 52%, var(--sh-text));
+  --color-tint-1-ink: color-mix(in srgb, var(--sh-tint-1) 38%, var(--sh-text));
+  --color-tint-2-ink: color-mix(in srgb, var(--sh-tint-2) 38%, var(--sh-text));
+  --color-tint-3-ink: color-mix(in srgb, var(--sh-tint-3) 38%, var(--sh-text));
+  --color-tint-4-ink: color-mix(in srgb, var(--sh-tint-4) 38%, var(--sh-text));
+  --color-tint-5-ink: color-mix(in srgb, var(--sh-tint-5) 38%, var(--sh-text));
+  --color-tint-6-ink: color-mix(in srgb, var(--sh-tint-6) 38%, var(--sh-text));
+  --color-tint-7-ink: color-mix(in srgb, var(--sh-tint-7) 38%, var(--sh-text));
+  --color-tint-8-ink: color-mix(in srgb, var(--sh-tint-8) 38%, var(--sh-text));
   --color-series-1: var(--sh-series-1);
   --color-series-2: var(--sh-series-2);
   --color-series-3: var(--sh-series-3);
   --color-series-4: var(--sh-series-4);
   --color-series-5: var(--sh-series-5);
   --color-series-6: var(--sh-series-6);
+  --color-tint-1-wash: color-mix(in srgb, var(--sh-tint-1) 16%, var(--sh-surface));
+  --color-tint-2-wash: color-mix(in srgb, var(--sh-tint-2) 16%, var(--sh-surface));
+  --color-tint-3-wash: color-mix(in srgb, var(--sh-tint-3) 18%, var(--sh-surface));
+  --color-tint-4-wash: color-mix(in srgb, var(--sh-tint-4) 18%, var(--sh-surface));
+  --color-tint-5-wash: color-mix(in srgb, var(--sh-tint-5) 20%, var(--sh-surface));
+  --color-tint-6-wash: color-mix(in srgb, var(--sh-tint-6) 16%, var(--sh-surface));
+  --color-tint-7-wash: color-mix(in srgb, var(--sh-tint-7) 16%, var(--sh-surface));
+  --color-tint-8-wash: color-mix(in srgb, var(--sh-tint-8) 20%, var(--sh-surface));
+  /* Opaque status washes: same look as *-soft on a surface, but stay put on hovered, selected
+     or tinted backgrounds, so ink text keeps its contrast anywhere. */
+  --color-accent-wash: color-mix(in srgb, var(--sh-accent) 12%, var(--sh-surface));
+  --color-positive-wash: color-mix(in srgb, var(--sh-positive) 13%, var(--sh-surface));
+  --color-warning-wash: color-mix(in srgb, var(--sh-warning) 14%, var(--sh-surface));
+  --color-negative-wash: color-mix(in srgb, var(--sh-negative) 12%, var(--sh-surface));
+  --color-neutral-wash: var(--sh-surface-2);
+  /* Selected rows/items: light enough that secondary text keeps 4.5:1 on it. */
+  --color-selected: color-mix(in srgb, var(--sh-accent) 8%, var(--sh-surface));
   --color-knob: #ffffff;
   --color-transparent: transparent;
   --color-current: currentColor;

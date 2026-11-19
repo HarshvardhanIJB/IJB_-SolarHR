@@ -80,7 +80,7 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
         >
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
             {selectedOptions.length === 0 && (
-              <span className="text-text-2">{placeholder ?? t('select')}</span>
+              <span className="min-w-0 truncate text-text-2">{placeholder ?? t('select')}</span>
             )}
             {!props.multiple && selectedOptions[0] && (
               <span className="flex min-w-0 items-center gap-2 truncate">

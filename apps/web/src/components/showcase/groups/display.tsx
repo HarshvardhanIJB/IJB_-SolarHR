@@ -29,6 +29,7 @@ export function DisplayGroup() {
     site: false,
     probation: false,
   });
+  const [counted, setCounted] = useState<Record<string, boolean>>({ pune: true, site: false });
   const [applied, setApplied] = useState(['L6', 'L7']);
   return (
     <SpecimenGrid>
@@ -81,6 +82,19 @@ export function DisplayGroup() {
               key={k}
               selected={!!chips[k]}
               onSelectedChange={(v) => setChips((c) => ({ ...c, [k]: v }))}
+            >
+              {t(`chip.${k}`)}
+            </Chip>
+          ))}
+        </Row>
+        <Row label={t('chip.counted')}>
+          {(['pune', 'site'] as const).map((k, i) => (
+            <Chip
+              key={k}
+              count={i === 0 ? 18 : 6}
+              selected={!!counted[k]}
+              onSelectedChange={(v) => setCounted((c) => ({ ...c, [k]: v }))}
+              data-testid={`chip-count-${k}`}
             >
               {t(`chip.${k}`)}
             </Chip>
