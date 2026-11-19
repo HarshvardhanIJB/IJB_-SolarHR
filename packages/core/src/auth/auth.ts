@@ -220,6 +220,7 @@ export function createAuth(options: CreateAuthOptions) {
                 orgId,
                 userId: session.userId,
                 userType: null,
+                active: true,
                 grants: [],
                 request: {
                   ipAddress: session.ipAddress ?? undefined,

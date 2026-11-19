@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { createCallerFactory } from '../trpc';
+import { createCallerFactory, type Context } from '../trpc';
 import { appRouter } from './_app';
 
 const createCaller = createCallerFactory(appRouter);
 
+const context = (pingDb: Context['pingDb']): Context => ({
+  pingDb,
+  getDb: () => {
+    throw new Error('not used');
+  },
+  getSessionUser: async () => null,
+  request: {},
+});
+
 describe('health', () => {
   it('reports the version and a healthy database', async () => {
-    const caller = createCaller({ pingDb: async () => ({ latencyMs: 2 }) });
+    const caller = createCaller(context(async () => ({ latencyMs: 2 })));
     const result = await caller.health();
     expect(result.ok).toBe(true);
     expect(result.version).toMatch(/^\d+\.\d+\.\d+/);
@@ -14,11 +23,11 @@ describe('health', () => {
   });
 
   it('reports a database failure without throwing', async () => {
-    const caller = createCaller({
-      pingDb: async () => {
+    const caller = createCaller(
+      context(async () => {
         throw new Error('connection refused');
-      },
-    });
+      }),
+    );
     expect((await caller.health()).db).toEqual({ ok: false, latencyMs: null });
   });
 });

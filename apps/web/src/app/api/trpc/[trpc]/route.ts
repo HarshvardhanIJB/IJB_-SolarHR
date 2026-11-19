@@ -7,7 +7,7 @@ const handler = (request: Request) =>
     endpoint: '/api/trpc',
     req: request,
     router: appRouter,
-    createContext,
+    createContext: ({ req }) => createContext({ req }),
   });
 
 export { handler as GET, handler as POST };

@@ -1,12 +1,118 @@
-import { initTRPC } from '@trpc/server';
+import { initTRPC, TRPCError } from '@trpc/server';
+import {
+  AccessDeniedError,
+  ConflictError,
+  DomainError,
+  getEnv,
+  hasPermission,
+  loadActor,
+  NotFoundError,
+  ValidationError,
+  withScope,
+  type Actor,
+  type RequestMeta,
+  type ScopedSession,
+} from '@solarhr/core';
+import { eq } from '@solarhr/db/orm';
+import { orgs, type Database } from '@solarhr/db';
+
+/** The signed-in user as far as the transport knows (from the Better Auth session). */
+export interface SessionUser {
+  userId: string;
+  orgId: string;
+  userType: 'staff' | 'candidate';
+  twoFactorEnabled: boolean;
+}
 
 export interface Context {
   /** Resolves with the database round-trip time, or rejects when the database is unreachable. */
   pingDb: () => Promise<{ latencyMs: number }>;
+  getDb: () => Database;
+  /** The session user, or null when signed out. */
+  getSessionUser: () => Promise<SessionUser | null>;
+  request: RequestMeta;
 }
 
-const t = initTRPC.context<Context>().create();
+const production = () => getEnv().NODE_ENV === 'production';
+
+const t = initTRPC.context<Context>().create({
+  errorFormatter({ shape, error }) {
+    // Never send database or library error text to clients in production.
+    if (error.code === 'INTERNAL_SERVER_ERROR' && production()) {
+      return { ...shape, message: 'errors.internal', data: { ...shape.data, stack: undefined } };
+    }
+    return shape;
+  },
+});
+
+function toTrpcError(error: DomainError): TRPCError {
+  const code =
+    error instanceof AccessDeniedError
+      ? 'FORBIDDEN'
+      : error instanceof NotFoundError
+        ? 'NOT_FOUND'
+        : error instanceof ValidationError
+          ? 'BAD_REQUEST'
+          : error instanceof ConflictError
+            ? 'CONFLICT'
+            : 'BAD_REQUEST';
+  return new TRPCError({ code, message: error.code, cause: error });
+}
+
+/** Maps core DomainErrors (thrown in services) to tRPC codes with a translation-key message. */
+const domainErrors = t.middleware(async ({ next }) => {
+  const result = await next();
+  if (!result.ok && result.error.cause instanceof DomainError) {
+    throw toTrpcError(result.error.cause);
+  }
+  return result;
+});
 
 export const router = t.router;
-export const publicProcedure = t.procedure;
 export const createCallerFactory = t.createCallerFactory;
+export const publicProcedure = t.procedure.use(domainErrors);
+
+/**
+ * Signed-in users only. Loads the actor (roles, scopes) and enforces TOTP enrolment for staff when
+ * the org requires it. Adds `ctx.actor`, `ctx.db` and `ctx.scope(work)` (a withScope shortcut).
+ */
+export const authedProcedure = publicProcedure.use(async ({ ctx, next }) => {
+  const session = await ctx.getSessionUser();
+  if (!session) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'errors.auth.signedOut' });
+  const db = ctx.getDb();
+  // Unknown, disabled or other-org users are treated as signed out.
+  const actor: Actor = await loadActor(db, {
+    orgId: session.orgId,
+    userId: session.userId,
+    request: ctx.request,
+  });
+  if (!actor.active) {
+    throw new TRPCError({ code: 'UNAUTHORIZED', message: 'errors.auth.signedOut' });
+  }
+  if (actor.userType === 'staff' && !session.twoFactorEnabled) {
+    const [org] = await db
+      .select({ requireStaffMfa: orgs.requireStaffMfa })
+      .from(orgs)
+      .where(eq(orgs.id, actor.orgId));
+    if (org?.requireStaffMfa !== false) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.auth.mfaEnrolmentRequired' });
+    }
+  }
+  return next({
+    ctx: {
+      actor,
+      db,
+      scope: <R>(work: (session: ScopedSession) => Promise<R>) => withScope(db, actor, work),
+    },
+  });
+});
+
+/** Requires `permission` at any scope; row-level scope is still applied by the scope helper. */
+export function permissionProcedure(permission: string) {
+  return authedProcedure.use(({ ctx, next }) => {
+    if (!hasPermission(ctx.actor, permission)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
+    }
+    return next();
+  });
+}

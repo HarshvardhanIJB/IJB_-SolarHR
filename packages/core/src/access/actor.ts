@@ -30,6 +30,8 @@ export interface Actor {
   /** Null for the system actor. */
   userId: string | null;
   userType: 'staff' | 'candidate' | null;
+  /** False for unknown or disabled users; such actors hold no grants. */
+  active: boolean;
   grants: readonly Grant[];
   request?: RequestMeta | undefined;
 }
@@ -50,6 +52,7 @@ export function systemActor(orgId: string, request?: RequestMeta): Actor {
     orgId,
     userId: null,
     userType: null,
+    active: true,
     grants: [
       { permission: '*', scopeType: 'all', scopeRef: null, departmentIds: [], roleKey: 'system' },
     ],
@@ -92,9 +95,10 @@ export async function loadActor(
     orgId: input.orgId,
     userId: input.userId,
     userType: user?.userType ?? null,
+    active: user?.status === 'active',
     request: input.request,
   };
-  if (!user || user.status !== 'active') return { ...base, grants: [] };
+  if (!user || !base.active) return { ...base, grants: [] };
 
   const on = input.on ?? businessDate(user.timezone);
   const rows = await db
