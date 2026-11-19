@@ -1,9 +1,10 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
 import { openChart } from './helpers';
 
 /** The chart on a 360 px phone: the outline first, the chart one switch away, nothing scrolls sideways. */
 
-const noSideScroll = async (page: import('@playwright/test').Page) => {
+const noSideScroll = async (page: Page) => {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

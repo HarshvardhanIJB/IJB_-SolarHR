@@ -30,7 +30,6 @@ import {
   type ChartLayout,
   type ChartNode,
   type DepartmentInfo,
-  type Insets,
   type LaidBlock,
   type LaidEdge,
   type Rect,

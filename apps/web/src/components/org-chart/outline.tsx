@@ -12,12 +12,7 @@ import {
   MenuTrigger,
   cn,
 } from '@solarhr/ui';
-import {
-  buildTree,
-  type ChartNode,
-  type DepartmentInfo,
-  type Tree,
-} from '@solarhr/module-org/chart';
+import { buildTree, type ChartNode, type DepartmentInfo } from '@solarhr/module-org/chart';
 import {
   CalendarClock,
   ChevronDown,

@@ -11,6 +11,9 @@ import { closeChartDb, managerCodeOf, seatId } from './support';
  * These change data: the setup project restores the demo organisation before every run.
  */
 
+// The tests share the organisation's data: one after the other.
+test.describe.configure({ mode: 'serial' });
+
 test.afterAll(async () => {
   await closeChartDb();
 });
@@ -79,7 +82,9 @@ test('drag a seat onto a new manager: pending, approved by a second person, show
   await expect(maker.page.getByText('Sent for approval').first()).toBeVisible();
 
   // The chart shows the seat as "change pending" and the line has not moved yet.
-  await expect(maker.page.locator('[data-pending="true"][data-seat-id]')).toHaveCount(1);
+  await expect(maker.page.locator(`[data-seat-id="${designer}"][data-pending="true"]`)).toHaveCount(
+    1,
+  );
   await expect(
     seatCard(maker.page, /Lakshmi Demo-Menon/).getByTestId('pending-chip'),
   ).toBeVisible();
@@ -114,7 +119,9 @@ test('drag a seat onto a new manager: pending, approved by a second person, show
   await expect(approver.page.getByText('Approved').first()).toBeVisible();
 
   // The chart updates: no longer pending, the line goes through the Senior Design Engineer.
-  await expect(approver.page.locator('[data-pending="true"][data-seat-id]')).toHaveCount(0);
+  await expect(
+    approver.page.locator(`[data-seat-id="${designer}"][data-pending="true"]`),
+  ).toHaveCount(0);
   await expect(approver.page.locator(`[data-edge="${senior}>${designer}"]`)).toHaveCount(1);
   await expect(approver.page.locator(`[data-edge="${head}>${designer}"]`)).toHaveCount(0);
   expect(await managerCodeOf('POS-0007', isoDay(0))).toBe('POS-0005');
@@ -162,7 +169,7 @@ test('change a reporting line with the keyboard alone', async ({ browser, baseUR
   await page.keyboard.press('Enter');
   await expect(page.getByText('Sent for approval').first()).toBeVisible();
   await expect(vacant.or(seatCard(page, /^Vacant Design Engineer/)).first()).toBeVisible();
-  await expect(page.locator('[data-pending="true"][data-seat-id]')).toHaveCount(1);
+  await expect(page.locator(`[data-seat-id="${vacantSeat}"][data-pending="true"]`)).toHaveCount(1);
 
   // Approver decides from the same seat.
   await openChart(approver.page, { view: 'chart' });
@@ -208,7 +215,9 @@ test('a loop is refused: dropping a seat on one of its own reports, and choosing
   await page.keyboard.press('Escape');
   await closeWithEscape(page, sheet);
   // Nothing was proposed.
-  await expect(page.locator('[data-pending="true"][data-seat-id]')).toHaveCount(0);
+  await expect(
+    page.locator(`[data-seat-id="${await seatId('POS-0004')}"][data-pending="true"]`),
+  ).toHaveCount(0);
   await user.context.close();
 });
 

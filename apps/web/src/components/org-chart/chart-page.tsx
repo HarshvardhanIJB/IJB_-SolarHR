@@ -90,7 +90,6 @@ export function ChartPage() {
     // On a phone the outline opens first (the hook still holds its server value here).
     const onPhone = window.matchMedia('(max-width: 767.98px)').matches;
     setMode(wanted === 'chart' || wanted === 'outline' ? wanted : onPhone ? 'outline' : 'chart');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const changeMode = (next: ViewMode) => {
     setMode(next);

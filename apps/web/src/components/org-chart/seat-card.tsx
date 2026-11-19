@@ -124,7 +124,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
     <>
       <div
         role="treeitem"
-        tabIndex={-1}
+        tabIndex={active ? 0 : -1}
         data-seat-id={node.id}
         data-vacant={vacant || undefined}
         data-pending={node.pending ? 'true' : undefined}
