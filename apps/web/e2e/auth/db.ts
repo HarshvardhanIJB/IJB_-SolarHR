@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { findOrgIdBySlug, getEnv, provisionStaffUser, systemActor } from '@solarhr/core';
+import {
+  findOrgIdBySlug,
+  getEnv,
+  getFieldCipher,
+  provisionStaffUser,
+  systemActor,
+} from '@solarhr/core';
 import { createDb } from '@solarhr/db';
-import { sql } from '@solarhr/db/orm';
 
 /*
  * Direct database access for browser tests only: creates throw-away staff users with a known
@@ -70,9 +75,19 @@ export async function disableUser(email: string): Promise<void> {
   await database().pool.query(`update users set status = 'disabled' where email = $1`, [email]);
 }
 
-/** Clears rate-limit counters so repeated local runs do not hit per-phone hourly limits. */
-export async function clearRateLimits(): Promise<void> {
-  await database().db.execute(sql`delete from rate_limits`);
+/**
+ * Clears the server's hourly send counter for one phone number. Only for the fixed numbers the
+ * screen tours use (so re-runs do not hit the per-phone limit). Deliberately never touches other
+ * rows: a table-wide delete races with other workers' counters.
+ */
+export async function clearPhoneRateLimit(phone: string): Promise<void> {
+  const { db, pool } = database();
+  const orgId = await findOrgIdBySlug(db, getEnv().AUTH_ORG_SLUG);
+  const phoneKey = getFieldCipher().blindIndex(phone, { orgId, kind: 'phone' });
+  await pool.query(`delete from rate_limits where org_id = $1 and key = $2`, [
+    orgId,
+    `otp-phone:${phoneKey}`,
+  ]);
 }
 
 export async function closeTestDb(): Promise<void> {

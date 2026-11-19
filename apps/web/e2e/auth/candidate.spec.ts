@@ -1,9 +1,7 @@
-import { clearRateLimits, expireSignInCode, randomPhone } from './db';
+import { expireSignInCode, randomPhone } from './db';
 import { requestCandidateCode, typeCode } from './flows';
 import { expect, test, alertOf } from './fixtures';
 import { latestOtp, otpCount, wrongCodeFor } from './otp';
-
-test.beforeAll(clearRateLimits);
 
 test('candidate: signs in by phone code on a phone and lands in the portal', async ({ page }) => {
   const phone = randomPhone();
@@ -53,9 +51,12 @@ test('candidate: too many wrong codes locks the code until a new one is sent', a
   const code = await requestCandidateCode(page, phone.slice(3));
   const wrong = wrongCodeFor(code);
   for (let attempt = 0; attempt < 3; attempt++) {
-    await typeCode(page, wrong);
+    // Wait for the server's answer so a message left over from the previous try cannot satisfy this one.
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/phone-number/verify')),
+      typeCode(page, wrong),
+    ]);
     await expect(alertOf(page)).toContainText("That code isn't right");
-    await page.getByRole('textbox', { name: 'Digit 1 of 6' }).first().waitFor();
   }
   await typeCode(page, wrong);
   await expect(page.getByRole('heading', { name: 'That code is locked' })).toBeVisible();
@@ -90,6 +91,23 @@ test('candidate: resend counts down, then sends a new code that replaces the old
   await typeCode(page, second);
   await expect(page).toHaveURL(/\/candidate$/);
   expect(first.length).toBe(6);
+});
+
+test('candidate: sending too many codes from one address shows the rate-limit message', async ({
+  page,
+}) => {
+  // The server allows 3 sends per minute per address; each test has its own address.
+  for (let sent = 0; sent < 3; sent++) {
+    await page.goto('/candidate/sign-in');
+    await page.getByLabel('Mobile number').fill(randomPhone().slice(3));
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  }
+  await page.goto('/candidate/sign-in');
+  await page.getByLabel('Mobile number').fill(randomPhone().slice(3));
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await expect(alertOf(page)).toContainText('Too many attempts. Please wait a minute');
+  await expect(page.getByRole('heading', { name: 'Sign in with your phone' })).toBeVisible();
 });
 
 test('candidate: an invalid number is rejected before anything is sent', async ({ page }) => {

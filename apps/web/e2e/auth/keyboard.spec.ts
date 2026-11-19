@@ -1,10 +1,8 @@
-import { clearRateLimits, createStaff, randomPhone } from './db';
+import { createStaff, randomPhone } from './db';
 import { enrolTotpViaApi } from './flows';
 import { expect, hydrated, test } from './fixtures';
 import { latestOtp, otpCount } from './otp';
 import { totpCode } from './totp';
-
-test.beforeAll(clearRateLimits);
 
 /** Every flow below uses the keyboard only: no mouse, no programmatic focus. */
 

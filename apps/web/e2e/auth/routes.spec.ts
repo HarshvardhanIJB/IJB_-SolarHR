@@ -1,9 +1,7 @@
-import { clearRateLimits, createStaff, randomPhone } from './db';
+import { createStaff, randomPhone } from './db';
 import { enrolTotpViaApi, fillStaffSignIn, requestCandidateCode, typeCode } from './flows';
 import { expect, test } from './fixtures';
 import { totpCode } from './totp';
-
-test.beforeAll(clearRateLimits);
 
 test('signed-out visitors to a protected route are sent to sign-in and back afterwards', async ({
   page,

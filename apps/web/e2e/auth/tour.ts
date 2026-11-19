@@ -1,5 +1,5 @@
 import type { APIRequestContext, BrowserContext, Locator, Page } from '@playwright/test';
-import { clearRateLimits, createStaff, expireSignInCode } from './db';
+import { clearPhoneRateLimit, createStaff, expireSignInCode } from './db';
 import { finishEnrolment, IPHONE_UA, typeCode } from './flows';
 import { expect, settle } from './fixtures';
 import { latestOtp, otpCount, wrongCodeFor } from './otp';
@@ -19,11 +19,17 @@ export async function walkScreens(options: {
   request: APIRequestContext;
   baseURL: string;
   candidateNational: string;
+  /**
+   * Fixed client addresses (this browser, and the other "phone" session) so the sessions list has
+   * the same text length in every run. Distinct per tour, because the server limits per address.
+   */
+  addresses?: { browser: string; phone: string };
   onScreen: OnScreen;
 }) {
-  const { page, context, request, baseURL, candidateNational, onScreen } = options;
+  const { page, context, request, baseURL, candidateNational, onScreen, addresses } = options;
+  if (addresses) await context.setExtraHTTPHeaders({ 'x-forwarded-for': addresses.browser });
   const candidatePhone = `+91${candidateNational}`;
-  await clearRateLimits();
+  await clearPhoneRateLimit(candidatePhone);
   const staff = await createStaff({ name: 'Asha Verma' });
 
   const here = async (name: string, mask?: Locator[]) => {
@@ -83,7 +89,11 @@ export async function walkScreens(options: {
   /* ------------------------------------------------- staff: set-up, landing, security */
   // A second session (a phone) so the sessions list has something to show.
   const other = await request.post('/api/auth/sign-in/email', {
-    headers: { origin: baseURL, 'user-agent': IPHONE_UA },
+    headers: {
+      origin: baseURL,
+      'user-agent': IPHONE_UA,
+      ...(addresses ? { 'x-forwarded-for': addresses.phone } : {}),
+    },
     data: { email: staff.email, password: staff.password },
   });
   expect(other.ok()).toBe(true);

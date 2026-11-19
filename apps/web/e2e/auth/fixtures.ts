@@ -20,6 +20,16 @@ export async function hydrated(page: Page) {
 const hydratedAreas = /^\/(staff|candidate)(\/|$)/;
 
 export const test = base.extend({
+  // API calls made with the `request` fixture need their own client address too: without one the
+  // server puts every caller in a single shared bucket per path.
+  request: async ({ playwright, baseURL }, provide) => {
+    const api = await playwright.request.newContext({
+      baseURL: baseURL!,
+      extraHTTPHeaders: { 'x-forwarded-for': randomIp() },
+    });
+    await provide(api);
+    await api.dispose();
+  },
   page: async ({ page }, provide) => {
     // Typing before hydration loses input: every navigation into the sign-in or account areas waits for it.
     const goto = page.goto.bind(page);

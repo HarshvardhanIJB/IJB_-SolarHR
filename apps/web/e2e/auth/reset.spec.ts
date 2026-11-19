@@ -1,9 +1,7 @@
-import { clearRateLimits, createStaff } from './db';
+import { createStaff, randomPhone } from './db';
 import { fillStaffSignIn, typeCode } from './flows';
 import { expect, test, alertOf } from './fixtures';
 import { latestOtp, otpCount } from './otp';
-
-test.beforeAll(clearRateLimits);
 
 test('staff: reset the password with a phone code; the old password stops working', async ({
   page,
@@ -75,7 +73,7 @@ test('staff: a wrong reset code is refused and the password is unchanged', async
 
 test('staff: an unknown number gets the same reply as a known one', async ({ page }) => {
   await page.goto('/staff/reset-password');
-  await page.getByLabel('Mobile number').fill('9000000000');
+  await page.getByLabel('Mobile number').fill(randomPhone().slice(3));
   await page.getByRole('button', { name: 'Send code' }).click();
   await expect(page.getByLabel('New password', { exact: true })).toBeVisible();
 });

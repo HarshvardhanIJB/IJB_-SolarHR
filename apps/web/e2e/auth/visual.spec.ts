@@ -19,12 +19,20 @@ for (const theme of ['light', 'dark'] as Theme[]) {
       'auth-phone-light': '9000077713',
       'auth-phone-dark': '9000077714',
     };
+    // Same-length addresses keep the sessions list laid out identically on every run.
+    const addresses: Record<string, { browser: string; phone: string }> = {
+      'auth-light': { browser: '10.77.1.1', phone: '10.77.1.2' },
+      'auth-dark': { browser: '10.77.2.1', phone: '10.77.2.2' },
+      'auth-phone-light': { browser: '10.77.3.1', phone: '10.77.3.2' },
+      'auth-phone-dark': { browser: '10.77.4.1', phone: '10.77.4.2' },
+    };
     await walkScreens({
       page,
       context,
       request,
       baseURL: baseURL!,
       candidateNational: phones[`${testInfo.project.name}-${theme}`]!,
+      addresses: addresses[`${testInfo.project.name}-${theme}`]!,
       onScreen: async (name, options) => {
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         const overflow = await page.evaluate(
