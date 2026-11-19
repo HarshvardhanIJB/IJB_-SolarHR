@@ -10,12 +10,13 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
 | 00 | Repo scaffold | S | — | Git, pnpm workspaces, TypeScript, lint, Vitest, Playwright, Docker Compose (Postgres, MinIO), CI script, folder layout, pinned versions; keep `data/private/` ignored | `pnpm dev`, `pnpm test`, `pnpm typecheck` work on a clean clone | done |
-| 01 | Core schema, auth, roles, scope, audit | O | 00 | CORE-01..04, 06, 12; scope-check helper; field encryption helper; audit writer | Tests prove a department-scoped user cannot read another department; audit rows on every mutation | ready |
+| 01 | Core schema, auth, roles, scope, audit | O | 00 | CORE-01..04, 06, 12; scope-check helper; field encryption helper; audit writer | Tests prove a department-scoped user cannot read another department; audit rows on every mutation | running |
 | 02 | Approval engine and notifications | O | 01 | CORE-05, 07; workflows as data; maker-checker; delegation; escalation job; inbox API | Any module attaches a workflow with one call; sample entity tested | todo |
-| 03 | Design system, motion, app shell, showcase | O | 00 | UI-01..06; everything in DESIGN.md §2–7; ten signature screens as static showcases with sample data | Showcase runs in both themes; quality gates in DESIGN.md §8 pass; visual baselines saved | ready |
+| 03 | Design system, motion, app shell, showcase | O | 00 | UI-01..06; everything in DESIGN.md §2–7; ten signature screens as static showcases with sample data | Showcase runs in both themes; quality gates in DESIGN.md §8 pass; visual baselines saved | done |
 | 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | todo |
-| 05 | Rules engine | O | 00 | RULE-01, 05, 07, 09 as a pure package | Unit tests for date boundaries, scope fallback (country → state → entity → grade), formula safety | ready |
+| 05 | Rules engine | O | 00 | RULE-01, 05, 07, 09 as a pure package | Unit tests for date boundaries, scope fallback (country → state → entity → grade), formula safety | done |
 | 06 | Rules studio UI | S | 02, 03, 05 | RULE-02, 03, 04, 08 | A PT slab table is uploaded, approved and read back by date | todo |
+| 07 | Sign-in and account screens | S | 01, 03 | CORE-04 screens: staff sign-in, 2FA setup and challenge, candidate phone OTP, password reset, session list — built from the design system on the WP-01 auth API | A staff user and a candidate can sign in end to end in a browser test | todo |
 
 ## Phase 1 — Hire to join
 
@@ -97,7 +98,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 4. WP-10 → WP-11 and WP-12 in parallel → WP-30 (needed by offers) → WP-13 → 14 → 15 → 16 → 17 → 18.
 5. WP-31 and WP-32 start as soon as WP-05 is done; they need no screens.
 
-Count (49 packages): 31 Sonnet, 9 Sonnet + Opus review, 9 Opus.
+Count (50 packages): 32 Sonnet, 9 Sonnet + Opus review, 9 Opus.
 
 ## Brief template (the orchestrator fills this per package)
 
