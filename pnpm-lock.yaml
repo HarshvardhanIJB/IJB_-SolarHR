@@ -53,6 +53,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../../packages/modules/org
       '@solarhr/ui':
         specifier: workspace:*
         version: link:../../packages/ui

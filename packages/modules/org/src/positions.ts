@@ -18,6 +18,7 @@ import {
   type HolderRef,
   type PositionNode,
 } from './structure';
+import { withApprovalIds, type ChangeRequestView } from './changes';
 import { maskPhone } from './people';
 import { orgToday } from './util';
 
@@ -71,14 +72,14 @@ export function personView(holder: HolderRef, canSeeContact: boolean): PersonVie
 }
 
 export interface PositionFilter {
-  departmentIds?: string[];
-  gradeIds?: string[];
-  legalEntityIds?: string[];
-  statuses?: PositionNode['status'][];
+  departmentIds?: string[] | undefined;
+  gradeIds?: string[] | undefined;
+  legalEntityIds?: string[] | undefined;
+  statuses?: PositionNode['status'][] | undefined;
   /** Only active seats nobody holds. */
-  vacantOnly?: boolean;
+  vacantOnly?: boolean | undefined;
   /** Only seats whose reporting line is still an unconfirmed proposal. */
-  unconfirmedLines?: boolean;
+  unconfirmedLines?: boolean | undefined;
 }
 
 function matches(node: PositionNode, filter: PositionFilter): boolean {
@@ -197,14 +198,7 @@ export interface PositionVersionRow {
 export interface PositionHistory {
   versions: PositionVersionRow[];
   holders: (PersonView & { employmentId: string; endDate: string | null })[];
-  changes: {
-    id: string;
-    kind: string;
-    status: string;
-    effectiveFrom: string;
-    reason: string | null;
-    createdAt: Date;
-  }[];
+  changes: ChangeRequestView[];
 }
 
 /** Versions, holders and change requests of a seat, oldest first. */
@@ -272,14 +266,7 @@ export async function positionHistory(
         canSeeContact,
       ),
     })),
-    changes: changes.map((c) => ({
-      id: c.id,
-      kind: c.kind,
-      status: c.status,
-      effectiveFrom: c.effectiveFrom,
-      reason: c.reason,
-      createdAt: c.createdAt,
-    })),
+    changes: await withApprovalIds(s, changes),
   };
 }
 

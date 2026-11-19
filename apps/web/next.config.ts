@@ -12,7 +12,7 @@ loadEnvConfig(repoRoot);
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
-  transpilePackages: ['@solarhr/core', '@solarhr/db', '@solarhr/ui'],
+  transpilePackages: ['@solarhr/core', '@solarhr/db', '@solarhr/ui', '@solarhr/module-org'],
   outputFileTracingRoot: repoRoot,
   turbopack: { root: repoRoot },
   poweredByHeader: false,

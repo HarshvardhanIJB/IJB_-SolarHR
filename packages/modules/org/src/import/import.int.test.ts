@@ -251,13 +251,11 @@ describe.skipIf(!gate.available)('hierarchy import: all or nothing', () => {
     // Somebody creates the department "Board" meanwhile: the import's own create now collides.
     const board = (await as('hradmin', (s) => getBatch(s, id))).mapping.departments.board;
     expect(board).toHaveProperty('create');
-    await t.client.db
-      .insert(departments)
-      .values({
-        orgId: t.orgId,
-        code: (board as { create: { code: string } }).create.code,
-        name: 'Another board',
-      });
+    await t.client.db.insert(departments).values({
+      orgId: t.orgId,
+      code: (board as { create: { code: string } }).create.code,
+      name: 'Another board',
+    });
     const failure = await errorOf(as('admin', (s) => approveRequest(s, approvalRequestId)));
     expect(failure).toBeTruthy();
     const [request] = await t.client.db

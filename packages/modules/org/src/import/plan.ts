@@ -550,18 +550,23 @@ export function buildPlan(
       }
     }
 
-    // Reporting line.
-    if (seat.reportsToRow !== null && seat.reportsToInferred) {
-      const manager = byRow.get(seat.reportsToRow);
+    // Reporting line: every proposed line is listed (flagged until confirmed); a line the preparer
+    // chose stays in the list as "fixed" so it can still be changed.
+    if (seat.reportsToRow !== null || seat.reportsToChanged) {
+      const manager = seat.reportsToRow === null ? undefined : byRow.get(seat.reportsToRow);
       items.push(
         item(
           'inferred_reports_to',
           seat,
           rowKey,
-          { managerRow: seat.reportsToRow, manager: manager?.title ?? '' },
+          {
+            managerRow: seat.reportsToRow ?? 0,
+            manager: manager?.title ?? '',
+            inferred: seat.reportsToInferred,
+          },
           'info',
           false,
-          'info',
+          seat.reportsToInferred ? 'info' : 'fixed',
         ),
       );
     }

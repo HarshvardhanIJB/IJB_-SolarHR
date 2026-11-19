@@ -19,7 +19,7 @@ export interface JobDescriptionVersion {
   requirements: string | null;
   effectiveFrom: string;
   createdBy: string | null;
-  createdAt: Date;
+  createdAt: string;
 }
 
 const toVersion = (row: typeof positionDescriptions.$inferSelect): JobDescriptionVersion => ({
@@ -30,7 +30,7 @@ const toVersion = (row: typeof positionDescriptions.$inferSelect): JobDescriptio
   requirements: row.requirements,
   effectiveFrom: row.effectiveFrom,
   createdBy: row.createdBy,
-  createdAt: row.createdAt,
+  createdAt: row.createdAt.toISOString(),
 });
 
 async function assertVisible(s: ScopedSession, positionId: string, permission: string) {

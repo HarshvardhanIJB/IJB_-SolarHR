@@ -280,6 +280,18 @@ describe.skipIf(!gate.available)('organisation structure (database)', () => {
       'Design Engineer (Solar)',
     ]);
     expect(history.versions[0]!.effectiveTo).toBe('2025-05-31');
+    // A change dated before a version that already exists is refused up front.
+    const backdated = await errorOf(
+      as('hradmin', (s) =>
+        proposeChange(s, {
+          kind: 'update',
+          positionId: ownSeat,
+          effectiveFrom: '2025-01-01',
+          values: { title: 'Too early' },
+        }),
+      ),
+    );
+    expect(backdated).toMatchObject({ code: 'errors.org.laterChangeScheduled' });
   });
 
   it('creates, freezes and closes seats through requests, and refuses loops and held seats', async () => {
@@ -496,14 +508,12 @@ describe.skipIf(!gate.available)('organisation structure (database)', () => {
       .from(positionVersions)
       .where(eq(positionVersions.positionId, five));
     await expect(
-      t.client.db
-        .insert(positionVersions)
-        .values({
-          ...v!,
-          id: undefined as never,
-          effectiveFrom: '2024-12-01',
-          effectiveTo: '2024-12-31',
-        }),
+      t.client.db.insert(positionVersions).values({
+        ...v!,
+        id: undefined as never,
+        effectiveFrom: '2024-12-01',
+        effectiveTo: '2024-12-31',
+      }),
     ).rejects.toThrow();
   });
 });

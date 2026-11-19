@@ -28,7 +28,7 @@ import {
 import { nextPositionCode } from '../changes';
 import { maskPhone } from '../people';
 import { orgPermissions as p } from '../permissions';
-import { gradesResource, importBatchesResource } from '../resources';
+import { gradesResource } from '../resources';
 import { departmentHeadNode, loadNodes } from '../structure';
 import { assertDate, holdsOrgWide, orgToday } from '../util';
 import { buildAnnotatedHierarchy } from './annotated';
@@ -192,9 +192,9 @@ export interface BatchSummary {
   status: BatchRow['status'];
   fileName: string;
   rowCount: number;
-  createdAt: Date;
-  submittedAt: Date | null;
-  committedAt: Date | null;
+  createdAt: string;
+  submittedAt: string | null;
+  committedAt: string | null;
 }
 
 export async function listBatches(s: ScopedSession): Promise<BatchSummary[]> {
@@ -210,9 +210,9 @@ export async function listBatches(s: ScopedSession): Promise<BatchSummary[]> {
     status: row.status,
     fileName: row.fileName,
     rowCount: (row.rows as unknown[]).length,
-    createdAt: row.createdAt,
-    submittedAt: row.submittedAt,
-    committedAt: row.committedAt,
+    createdAt: row.createdAt.toISOString(),
+    submittedAt: row.submittedAt?.toISOString() ?? null,
+    committedAt: row.committedAt?.toISOString() ?? null,
   }));
 }
 

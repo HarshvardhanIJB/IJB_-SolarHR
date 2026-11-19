@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { and, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
 import {
+  approvalRequests,
   costCentres,
   departments,
   designations,
@@ -279,6 +280,17 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
     );
     if (!visible) throw new NotFoundError();
     current = visible;
+    const [latest] = await s.tx
+      .select({ effectiveFrom: positionVersions.effectiveFrom })
+      .from(positionVersions)
+      .where(
+        and(eq(positionVersions.orgId, orgId), eq(positionVersions.positionId, input.positionId)),
+      )
+      .orderBy(desc(positionVersions.effectiveFrom))
+      .limit(1);
+    if (latest && input.effectiveFrom < latest.effectiveFrom) {
+      throw new ValidationError('errors.org.laterChangeScheduled');
+    }
     const [pending] = await s.tx
       .select({ id: positionChangeRequests.id })
       .from(positionChangeRequests)
@@ -347,6 +359,60 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
   return { request: request!, approvalRequestId: approval.id };
 }
 
+export interface ChangeRequestView {
+  id: string;
+  kind: (typeof positionChangeRequests.$inferSelect)['kind'];
+  status: (typeof positionChangeRequests.$inferSelect)['status'];
+  positionId: string | null;
+  label: string;
+  effectiveFrom: string;
+  reason: string | null;
+  departmentId: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  approvalRequestId: string | null;
+}
+
+/** Adds each request's approval request id (the latest one) and renders dates as text. */
+export async function withApprovalIds(
+  s: ScopedSession,
+  rows: (typeof positionChangeRequests.$inferSelect)[],
+): Promise<ChangeRequestView[]> {
+  if (rows.length === 0) return [];
+  const approvals = await s.tx
+    .select({
+      id: approvalRequests.id,
+      entityId: approvalRequests.entityId,
+      createdAt: approvalRequests.createdAt,
+    })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, ENTITY_TYPE),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((row) => row.id),
+        ),
+      ),
+    )
+    .orderBy(asc(approvalRequests.createdAt));
+  const latest = new Map(approvals.map((a) => [a.entityId, a.id]));
+  return rows.map((row) => ({
+    id: row.id,
+    kind: row.kind,
+    status: row.status,
+    positionId: row.positionId,
+    label: row.label,
+    effectiveFrom: row.effectiveFrom,
+    reason: row.reason,
+    departmentId: row.departmentId,
+    createdAt: row.createdAt.toISOString(),
+    createdBy: row.createdBy,
+    approvalRequestId: latest.get(row.id) ?? null,
+  }));
+}
+
 /** Change requests the viewer may see (scoped), newest first, with their approval request id. */
 export async function listChangeRequests(s: ScopedSession, options: { status?: string[] } = {}) {
   const scope = await s.where(changeRequestsResource, p['org.position.read']);
@@ -362,7 +428,7 @@ export async function listChangeRequests(s: ScopedSession, options: { status?: s
       ),
     )
     .orderBy(desc(positionChangeRequests.createdAt));
-  return rows;
+  return withApprovalIds(s, rows);
 }
 
 // ── applying an approved change ──────────────────────────────────────────────────────────────────

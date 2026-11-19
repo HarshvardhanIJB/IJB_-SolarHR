@@ -8,6 +8,12 @@ import { costCentresResource, designationsResource, gradesResource } from './res
  * policy matrix (ORG-08) is not here: its values live in rule packs.
  */
 
+function stripUndefined<T extends Record<string, unknown>>(
+  input: T,
+): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as never;
+}
+
 const CODE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,23}$/;
 
 function assertCode(code: string): string {
@@ -53,9 +59,9 @@ export async function createGrade(
 export async function updateGrade(
   s: ScopedSession,
   id: string,
-  input: { label?: string; rank?: number; active?: boolean },
+  input: { label?: string | undefined; rank?: number | undefined; active?: boolean | undefined },
 ) {
-  return s.update(gradesResource, id, input);
+  return s.update(gradesResource, id, stripUndefined(input));
 }
 
 export async function createDesignation(s: ScopedSession, input: { code: string; name: string }) {
@@ -67,9 +73,9 @@ export async function createDesignation(s: ScopedSession, input: { code: string;
 export async function updateDesignation(
   s: ScopedSession,
   id: string,
-  input: { name?: string; active?: boolean },
+  input: { name?: string | undefined; active?: boolean | undefined },
 ) {
-  return s.update(designationsResource, id, input);
+  return s.update(designationsResource, id, stripUndefined(input));
 }
 
 export async function createCostCentre(s: ScopedSession, input: { code: string; name: string }) {
@@ -81,7 +87,7 @@ export async function createCostCentre(s: ScopedSession, input: { code: string; 
 export async function updateCostCentre(
   s: ScopedSession,
   id: string,
-  input: { name?: string; active?: boolean },
+  input: { name?: string | undefined; active?: boolean | undefined },
 ) {
-  return s.update(costCentresResource, id, input);
+  return s.update(costCentresResource, id, stripUndefined(input));
 }
