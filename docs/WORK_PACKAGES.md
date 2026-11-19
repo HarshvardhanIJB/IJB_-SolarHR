@@ -13,10 +13,10 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 01 | Core schema, auth, roles, scope, audit | O | 00 | CORE-01..04, 06, 12; scope-check helper; field encryption helper; audit writer | Tests prove a department-scoped user cannot read another department; audit rows on every mutation | done |
 | 02 | Approval engine and notifications | O | 01 | CORE-05, 07; workflows as data; maker-checker; delegation; escalation job; inbox API | Any module attaches a workflow with one call; sample entity tested | done |
 | 03 | Design system, motion, app shell, showcase | O | 00 | UI-01..06; everything in DESIGN.md §2–7; ten signature screens as static showcases with sample data | Showcase runs in both themes; quality gates in DESIGN.md §8 pass; visual baselines saved | done |
-| 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | ready |
+| 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | running |
 | 05 | Rules engine | O | 00 | RULE-01, 05, 07, 09 as a pure package | Unit tests for date boundaries, scope fallback (country → state → entity → grade), formula safety | done |
 | 06 | Rules studio UI | S | 02, 03, 05 | RULE-02, 03, 04, 08 | A PT slab table is uploaded, approved and read back by date | ready |
-| 07 | Sign-in and account screens | S | 01, 03 | CORE-04 screens: staff sign-in, 2FA setup and challenge, candidate phone OTP, password reset, session list — built from the design system on the WP-01 auth API | A staff user and a candidate can sign in end to end in a browser test | running |
+| 07 | Sign-in and account screens | S | 01, 03 | CORE-04 screens: staff sign-in, 2FA setup and challenge, candidate phone OTP, password reset, session list — built from the design system on the WP-01 auth API | A staff user and a candidate can sign in end to end in a browser test | done |
 
 ## Phase 1 — Hire to join
 
@@ -49,10 +49,10 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 |---|---|---|---|---|---|---|
 | 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | todo |
 | 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | done |
-| 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | ready |
+| 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | done |
 | 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | todo |
 | 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | todo |
-| 35 | Income tax | O | 32 | TAX-01..07 | Golden tax cases for both regimes and both tax-law versions | todo |
+| 35 | Income tax | O | 32 | TAX-01..07 | Golden tax cases for both regimes and both tax-law versions | ready |
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | todo |
 | 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | todo |
 | 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | todo |
