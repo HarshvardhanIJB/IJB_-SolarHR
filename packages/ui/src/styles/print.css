@@ -1,0 +1,68 @@
+/*
+ * Print styles for letters, payslips and vouchers. Chrome disappears; the document is the page.
+ * Mark printable content with [data-print-root]; hide anything with [data-print-hide] or .no-print.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 14mm 16mm;
+  }
+
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --sh-bg: #ffffff;
+    --sh-surface: #ffffff;
+    --sh-surface-2: #f5f5f7;
+    --sh-border: rgba(0, 0, 0, 0.14);
+    --sh-text: #000000;
+    --sh-text-2: #4a4a4f;
+    --sh-text-3: #6e6e73;
+    --sh-accent: #0058b0;
+    --sh-shadow-card: none;
+    --sh-shadow-popover: none;
+    --sh-shadow-modal: none;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    font-size: 10.5pt;
+  }
+
+  [data-print-hide],
+  .no-print,
+  [data-sh-chrome] {
+    display: none !important;
+  }
+
+  /* When a page has a printable document, print only that document. */
+  body:has([data-print-root]) [data-sh-page-header] {
+    display: none !important;
+  }
+
+  [data-print-root] {
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    transform: none !important;
+  }
+
+  [data-print-avoid-break] {
+    break-inside: avoid;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

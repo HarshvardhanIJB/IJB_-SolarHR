@@ -1,0 +1,164 @@
+/*
+ * SolarHR design tokens (docs/DESIGN.md §2).
+ * Raw values live here and nowhere else. Components and feature code use the semantic
+ * Tailwind utilities generated from these variables (bg-surface, text-text-2, shadow-card …).
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Colour — light */
+  --sh-bg: #fbfbfd;
+  --sh-surface: #ffffff;
+  --sh-surface-2: #f5f5f7;
+  --sh-surface-3: #ebebef;
+  --sh-border: rgba(0, 0, 0, 0.08);
+  --sh-border-strong: rgba(0, 0, 0, 0.16);
+  --sh-text: #1d1d1f;
+  --sh-text-2: #6e6e73;
+  --sh-text-3: #86868b;
+  --sh-accent: #0071e3;
+  --sh-accent-fill: #0071e3;
+  --sh-accent-fill-hover: #0077ed;
+  --sh-on-accent: #ffffff;
+  --sh-positive: #1e8e3e;
+  --sh-warning: #b25e00;
+  --sh-negative: #d70015;
+  --sh-negative-fill: #d70015;
+  --sh-solar-from: #ff9f0a;
+  --sh-solar-to: #ff6a00;
+  --sh-scrim: rgba(0, 0, 0, 0.08);
+  --sh-scrim-modal: rgba(0, 0, 0, 0.24);
+  --sh-skeleton: rgba(0, 0, 0, 0.06);
+  --sh-skeleton-shine: rgba(255, 255, 255, 0.7);
+
+  /* Depth: hairline + soft two-layer shadow, three levels only */
+  --sh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
+  --sh-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.06), 0 16px 40px rgba(0, 0, 0, 0.12);
+  --sh-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.1), 0 32px 80px rgba(0, 0, 0, 0.18);
+  --sh-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+
+  /* Chart series: categorical order, validated for CVD separation (dataviz validator, light on #fff) */
+  --sh-series-1: #0071e3;
+  --sh-series-2: #eb6834;
+  --sh-series-3: #1baf7a;
+  --sh-series-4: #6250d6;
+  --sh-series-5: #e87ba4;
+  --sh-series-6: #eda100;
+
+  /* Department / avatar tints: 8 hues used only for identity, never status */
+  --sh-tint-1: #5e5ce6;
+  --sh-tint-2: #0a84ff;
+  --sh-tint-3: #30b0c7;
+  --sh-tint-4: #34c759;
+  --sh-tint-5: #ff9f0a;
+  --sh-tint-6: #ff375f;
+  --sh-tint-7: #bf5af2;
+  --sh-tint-8: #ac8e68;
+}
+
+/* Dark theme: designed, not inverted. Applied by data-theme, or by the system when no choice is stored. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --sh-bg: #000000;
+  --sh-surface: #1c1c1e;
+  --sh-surface-2: #2c2c2e;
+  --sh-surface-3: #3a3a3c;
+  --sh-border: rgba(255, 255, 255, 0.1);
+  --sh-border-strong: rgba(255, 255, 255, 0.2);
+  --sh-text: #f5f5f7;
+  --sh-text-2: #a1a1a6;
+  --sh-text-3: #6e6e73;
+  --sh-accent: #2997ff;
+  --sh-accent-fill: #0071e3;
+  --sh-accent-fill-hover: #0a7cf0;
+  --sh-on-accent: #ffffff;
+  --sh-positive: #30d158;
+  --sh-warning: #ffd60a;
+  --sh-negative: #ff453a;
+  --sh-negative-fill: #d70015;
+  --sh-scrim: rgba(0, 0, 0, 0.24);
+  --sh-scrim-modal: rgba(0, 0, 0, 0.5);
+  --sh-skeleton: rgba(255, 255, 255, 0.07);
+  --sh-skeleton-shine: rgba(255, 255, 255, 0.08);
+  --sh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 16px rgba(0, 0, 0, 0.3);
+  --sh-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.5);
+  --sh-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.5), 0 32px 80px rgba(0, 0, 0, 0.6);
+  --sh-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --sh-series-1: #2997ff;
+  --sh-series-2: #d95926;
+  --sh-series-3: #199e70;
+  --sh-series-4: #9085e9;
+  --sh-series-5: #d55181;
+  --sh-series-6: #c98500;
+  --sh-tint-1: #7d7aff;
+  --sh-tint-2: #409cff;
+  --sh-tint-3: #5ac8e0;
+  --sh-tint-4: #4cd964;
+  --sh-tint-5: #ffb340;
+  --sh-tint-6: #ff6482;
+  --sh-tint-7: #da8fff;
+  --sh-tint-8: #c4a77d;
+}
+
+/* Derived tokens: computed from the base palette so both themes stay in step. */
+:root {
+  /* Soft fills for selection and status backgrounds */
+  --sh-accent-soft: color-mix(in srgb, var(--sh-accent) 12%, transparent);
+  --sh-positive-soft: color-mix(in srgb, var(--sh-positive) 13%, transparent);
+  --sh-warning-soft: color-mix(in srgb, var(--sh-warning) 14%, transparent);
+  --sh-negative-soft: color-mix(in srgb, var(--sh-negative) 12%, transparent);
+  /* "Ink" variants keep text on soft fills at 4.5:1 or better */
+  --sh-accent-ink: color-mix(in srgb, var(--sh-accent) 82%, var(--sh-text));
+  --sh-positive-ink: color-mix(in srgb, var(--sh-positive) 78%, var(--sh-text));
+  --sh-warning-ink: color-mix(in srgb, var(--sh-warning) 80%, var(--sh-text));
+  --sh-negative-ink: color-mix(in srgb, var(--sh-negative) 84%, var(--sh-text));
+  /* Translucent material: 72% surface + blur(20) saturate(180%) */
+  --sh-material: color-mix(in srgb, var(--sh-surface) 72%, transparent);
+  --sh-material-bg: color-mix(in srgb, var(--sh-bg) 72%, transparent);
+  --sh-hover: color-mix(in srgb, var(--sh-text) 5%, transparent);
+  --sh-pressed: color-mix(in srgb, var(--sh-text) 9%, transparent);
+  --sh-solar: linear-gradient(135deg, var(--sh-solar-from), var(--sh-solar-to));
+}
+
+/* System preference applies until the user picks a theme (and before the theme script runs). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --sh-bg: #000000;
+    --sh-surface: #1c1c1e;
+    --sh-surface-2: #2c2c2e;
+    --sh-surface-3: #3a3a3c;
+    --sh-border: rgba(255, 255, 255, 0.1);
+    --sh-border-strong: rgba(255, 255, 255, 0.2);
+    --sh-text: #f5f5f7;
+    --sh-text-2: #a1a1a6;
+    --sh-text-3: #6e6e73;
+    --sh-accent: #2997ff;
+    --sh-positive: #30d158;
+    --sh-warning: #ffd60a;
+    --sh-negative: #ff453a;
+  }
+}
+
+/* Paper: letters, payslips and PDF previews are always printed-paper light, in either theme. */
+.sh-paper {
+  color-scheme: light;
+  --sh-bg: #ffffff;
+  --sh-surface: #ffffff;
+  --sh-surface-2: #f5f5f7;
+  --sh-surface-3: #ebebef;
+  --sh-border: rgba(0, 0, 0, 0.1);
+  --sh-border-strong: rgba(0, 0, 0, 0.16);
+  --sh-text: #1d1d1f;
+  --sh-text-2: #5e5e63;
+  --sh-text-3: #86868b;
+  --sh-accent: #0071e3;
+  --sh-positive: #1e8e3e;
+  --sh-negative: #d70015;
+  --sh-accent-soft: rgba(0, 113, 227, 0.1);
+  --sh-positive-ink: #1b6f33;
+  --sh-negative-ink: #b0000f;
+  background-color: #ffffff;
+  color: #1d1d1f;
+}

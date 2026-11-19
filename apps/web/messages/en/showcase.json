@@ -1,0 +1,938 @@
+{
+  "nav": {
+    "screens": "Signature screens",
+    "system": "Design system",
+    "patterns": "Page patterns",
+    "foundations": "Foundations"
+  },
+  "screens": {
+    "home": "Home",
+    "org-chart": "Org chart",
+    "pipeline": "Hiring pipeline",
+    "candidate": "Candidate record",
+    "offer": "Offer wizard",
+    "portal": "Candidate portal",
+    "verification": "Verification desk",
+    "payroll": "Payroll run",
+    "payslip": "Payslip",
+    "expenses": "Expense capture"
+  },
+  "user": {
+    "role": "Head of Human Resources"
+  },
+  "commands": {
+    "actions": "Actions",
+    "people": "People",
+    "candidates": "Candidates",
+    "goTo": "Go to",
+    "newRequisition": "New requisition",
+    "approveLeave": "Approve leave",
+    "runPayroll": "Run payroll",
+    "makeOffer": "Make an offer",
+    "candidateHint": "Candidate · {title}"
+  },
+  "notifications": {
+    "n1": {
+      "title": "Offer accepted",
+      "body": "Rahul Venkatesh accepted the Project Manager offer.",
+      "time": "12 min ago"
+    },
+    "n2": {
+      "title": "6 documents to verify",
+      "body": "New joiners for December have uploaded documents.",
+      "time": "1 h ago"
+    },
+    "n3": {
+      "title": "November payroll is ready for review",
+      "time": "Yesterday"
+    }
+  },
+  "foundations": {
+    "title": "Foundations",
+    "subtitle": "Tokens, type, depth and motion that every screen is built from.",
+    "theme": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System",
+    "toggleTheme": "Switch theme",
+    "colour": {
+      "title": "Colour",
+      "description": "Semantic tokens. Components never use raw values.",
+      "solar": "Brand gradient — logo and celebration only"
+    },
+    "type": {
+      "title": "Type",
+      "description": "System font first; Inter self-hosted as the fallback.",
+      "sample": "Hire the right people, faster"
+    },
+    "depth": {
+      "title": "Depth",
+      "description": "Hairline plus a soft two-layer shadow. Three levels only.",
+      "level1": "Card",
+      "level2": "Popover",
+      "level3": "Modal"
+    },
+    "material": {
+      "title": "Material",
+      "description": "Sidebar, top bar and sheets: blur(20) saturate(180%) over 72% surface.",
+      "sample": "Translucent material"
+    },
+    "shape": {
+      "title": "Space and shape",
+      "description": "4-point grid. Radii: 8 controls, 12 cards, 16 sheets, 24 hero panels.",
+      "radii": "Radii",
+      "spacing": "Spacing scale (px)"
+    },
+    "motion": {
+      "title": "Motion presets",
+      "description": "Three springs. Tap a track to feel each one.",
+      "reduced": "With reduced motion on, every movement becomes a 150 ms fade."
+    },
+    "density": {
+      "title": "Density",
+      "description": "Comfortable by default; compact for tables.",
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
+    "rules": {
+      "title": "Rules every screen follows",
+      "r1": "One accent-filled button per view.",
+      "r2": "Status is always colour plus icon or label.",
+      "r3": "Skeletons, not spinners.",
+      "r4": "Never a modal on top of a modal.",
+      "r5": "No hover-only actions; everything works by keyboard.",
+      "r6": "No text on the brand gradient."
+    }
+  },
+  "groups": {
+    "actions": {
+      "title": "Actions",
+      "description": "Buttons, icon buttons, segmented controls and menus."
+    },
+    "inputs": {
+      "title": "Inputs",
+      "description": "Fields, money, toggles, checkboxes, radios and sliders."
+    },
+    "pickers": {
+      "title": "Pickers",
+      "description": "Select, combobox, date and range pickers."
+    },
+    "display": {
+      "title": "Display",
+      "description": "Avatars, badges, chips, tags, cards and stat tiles."
+    },
+    "feedback": {
+      "title": "Feedback",
+      "description": "Toasts, banners, progress, skeletons and empty states."
+    },
+    "overlays": {
+      "title": "Overlays",
+      "description": "Tooltip, popover, dialog, confirmation and sheet."
+    },
+    "navigation": {
+      "title": "Navigation",
+      "description": "Tabs, stepper, command palette and shortcuts."
+    },
+    "data": {
+      "title": "Data table",
+      "description": "Sort, filter, saved views, columns, inline edit, bulk actions and export."
+    },
+    "media": {
+      "title": "Documents",
+      "description": "File uploader with camera, document viewer and PDF frame."
+    },
+    "charts": {
+      "title": "Charts",
+      "description": "Line, bar, donut and funnel, following the same tokens."
+    },
+    "boards": {
+      "title": "Boards and org",
+      "description": "Kanban, org-chart seats, timeline, approval trail and calendar."
+    }
+  },
+  "patterns": {
+    "collection": {
+      "title": "Collection",
+      "description": "People, candidates, requests."
+    },
+    "record": {
+      "title": "Record",
+      "description": "Employee, candidate, position."
+    },
+    "board": {
+      "title": "Board",
+      "description": "Hiring pipeline, tasks, cases."
+    },
+    "canvas": {
+      "title": "Canvas",
+      "description": "Org chart: pan, zoom, minimap, search to focus."
+    },
+    "wizard": {
+      "title": "Wizard",
+      "description": "Offer, payroll run, onboarding."
+    },
+    "calendar": {
+      "title": "Calendar",
+      "description": "Leave, attendance, interviews."
+    },
+    "dashboard": {
+      "title": "Dashboard",
+      "description": "Home and reports."
+    },
+    "form": {
+      "title": "Form",
+      "description": "Settings and requests."
+    },
+    "empty": {
+      "title": "Empty and loading",
+      "description": "First run, no results, and skeletons."
+    }
+  },
+  "g": {
+    "actions": {
+      "variants": "Variants",
+      "sizes": "Sizes",
+      "states": "States",
+      "saveOffer": "Save offer",
+      "preview": "Preview",
+      "cancel": "Cancel",
+      "withdraw": "Withdraw",
+      "viewPolicy": "View policy",
+      "add": "Add",
+      "continue": "Continue",
+      "disabled": "Disabled",
+      "sendOffer": "Send offer",
+      "sentToast": "Offer sent to the candidate",
+      "inline": "In-place activity, no spinner",
+      "edit": "Edit",
+      "duplicate": "Duplicate",
+      "download": "Download",
+      "filter": "Filter",
+      "archive": "Archive",
+      "button": {
+        "title": "Button",
+        "description": "One primary per view. Press scales to 0.97.",
+        "notes": "Loading keeps the width and blocks clicks. Focus ring uses accent. Enter and Space activate."
+      },
+      "icon": {
+        "title": "Icon button",
+        "description": "Always labelled; the label is the tooltip."
+      },
+      "segmented": {
+        "title": "Segmented control",
+        "description": "Exclusive views or modes; the thumb glides.",
+        "view": "View",
+        "list": "List",
+        "board": "Board",
+        "calendar": "Calendar",
+        "period": "Period",
+        "week": "Week",
+        "month": "Month",
+        "quarter": "Quarter"
+      },
+      "menu": {
+        "title": "Menu",
+        "description": "Secondary actions, submenus and toggles.",
+        "notes": "Arrow keys move, Enter selects, Esc closes, typing jumps to an item.",
+        "open": "Actions",
+        "candidate": "Candidate",
+        "moveTo": "Move to",
+        "screening": "Screening",
+        "interview": "Interview",
+        "offer": "Offer",
+        "columns": "Columns",
+        "grade": "Grade",
+        "location": "Location",
+        "hint": "Shortcuts appear in menus, e.g."
+      }
+    },
+    "inputs": {
+      "text": {
+        "title": "Text fields",
+        "description": "Label, hint and inline validation.",
+        "notes": "Errors appear under the field and are announced. Required fields are marked for assistive tech."
+      },
+      "fullName": "Full name",
+      "fullNameHint": "As it appears on PAN",
+      "email": "Work email",
+      "emailError": "Enter a complete email address",
+      "phone": "Phone",
+      "optional": "Optional",
+      "disabledField": "Employee code",
+      "lockedValue": "SR-0142 (assigned)",
+      "notes": "Notes",
+      "notesHint": "Visible to the hiring panel",
+      "notesPlaceholder": "Strengths, concerns, follow-ups…",
+      "search": "Search people",
+      "money": {
+        "title": "Money input",
+        "description": "Integer paise under the hood; Indian grouping on display.",
+        "notes": "Arrow keys step by ₹100 (Shift: ₹1,000). Never converts through floats."
+      },
+      "annualCtc": "Annual CTC",
+      "ctcHint": "About {amount} a year",
+      "perYear": "/ year",
+      "joiningBonus": "Joining bonus",
+      "stored": "Stored value",
+      "paise": "paise",
+      "toggles": {
+        "title": "Toggle",
+        "description": "Immediate on/off settings."
+      },
+      "notify": "Email me when a candidate accepts",
+      "notifyHint": "Sent within a minute of acceptance",
+      "remote": "Allow remote interviews",
+      "locked": "Audit log (always on)",
+      "checks": {
+        "title": "Checkbox",
+        "description": "Multiple choice, with a mixed state for groups."
+      },
+      "allBenefits": "All benefits",
+      "pf": "Provident fund",
+      "gratuity": "Gratuity",
+      "insurance": "Group health insurance",
+      "insuranceHint": "Covers spouse and two children",
+      "disabledCheck": "Statutory bonus (set by policy)",
+      "radio": {
+        "title": "Radio",
+        "description": "One choice from a short list, as a list or as cards.",
+        "list": "List",
+        "cards": "Cards",
+        "shift": "Shift",
+        "general": "General shift",
+        "site": "Site shift",
+        "night": "Night shift (not offered)",
+        "reason": "Reason for hire",
+        "newRole": "New role",
+        "newRoleHint": "Approved in this year’s plan",
+        "replacement": "Replacement",
+        "replacementHint": "Backfill for an exit"
+      },
+      "slider": {
+        "title": "Slider",
+        "description": "Continuous values; arrows nudge, Page keys jump.",
+        "variable": "Variable pay",
+        "min": "Minimum",
+        "max": "Maximum",
+        "disabled": "Disabled slider"
+      }
+    },
+    "pickers": {
+      "select": {
+        "title": "Select",
+        "description": "Short fixed lists."
+      },
+      "combobox": {
+        "title": "Combobox",
+        "description": "Searchable, single or multiple."
+      },
+      "date": {
+        "title": "Date and range picker",
+        "description": "Arrow keys move by day and week; Page keys by month.",
+        "notes": "Range: pick the first day, then the last. Presets on the left."
+      },
+      "grade": "Grade",
+      "department": "Department",
+      "departmentError": "Choose the department that owns this position",
+      "choose": "Choose…",
+      "disabled": "Grade (locked)",
+      "manager": "Reporting manager",
+      "panel": "Interview panel",
+      "panelHint": "At least two people",
+      "searchPeople": "Search people…",
+      "joining": "Joining date",
+      "leave": "Leave dates",
+      "presets": {
+        "thisWeek": "This week",
+        "nextWeek": "Next week",
+        "next14": "Next 14 days"
+      }
+    },
+    "display": {
+      "sizes": "Sizes",
+      "avatar": {
+        "title": "Avatar and stack",
+        "description": "Initials on a tint derived from the name when there is no photo.",
+        "presence": "Presence",
+        "stack": "Stack",
+        "stackLabel": "{count} people"
+      },
+      "badge": {
+        "title": "Badge",
+        "description": "Status is colour plus icon plus label.",
+        "notes": "Never colour alone. Grades use a neutral outline.",
+        "status": "Status",
+        "counts": "Counts",
+        "grades": "Grades",
+        "approved": "Approved",
+        "pending": "Pending",
+        "rejected": "Rejected",
+        "inReview": "In review",
+        "draft": "Draft"
+      },
+      "chip": {
+        "title": "Chip and tag",
+        "description": "Chips filter; tags label.",
+        "toggle": "Toggle filters",
+        "applied": "Applied filters",
+        "pune": "Pune HQ",
+        "site": "On site",
+        "probation": "On probation",
+        "grade": "Grade {grade}",
+        "none": "No filters"
+      },
+      "tag": {
+        "title": "Tags",
+        "engineering": "Engineering",
+        "projects": "Projects",
+        "referral": "Referral",
+        "plain": "Contract"
+      },
+      "card": {
+        "title": "Card",
+        "description": "Surface, hairline, soft shadow.",
+        "location": "Location",
+        "joined": "Joined",
+        "interactive": "Interactive card",
+        "interactiveHint": "Lifts on hover, presses on click."
+      },
+      "stat": {
+        "title": "Stat tile",
+        "description": "One number that matters; counts up when it changes; opens its report.",
+        "headcount": "Headcount",
+        "openRoles": "Open positions",
+        "openHint": "4 with offers out",
+        "payroll": "November payroll",
+        "attrition": "Attrition",
+        "vsLast": "vs last month",
+        "trailing": "trailing 12 months"
+      }
+    },
+    "feedback": {
+      "toast": {
+        "title": "Toast",
+        "description": "Confirms what happened. Undo where it helps.",
+        "notes": "Pauses on hover and focus; swipe or Esc dismisses; F8 jumps to it.",
+        "success": "Success",
+        "withUndo": "With undo",
+        "error": "Error",
+        "saved": "Changes saved",
+        "moved": "Moved to Interview",
+        "movedBody": "Ananya Kulkarni",
+        "undo": "Undo",
+        "undone": "Move undone",
+        "failed": "Couldn’t send the offer",
+        "failedBody": "The letter template is missing a signature."
+      },
+      "banner": {
+        "title": "Banner",
+        "description": "Page-level messages that persist until resolved.",
+        "pfTitle": "2 employees are missing a UAN",
+        "pfBody": "Payroll can run, but their PF challan will be held.",
+        "review": "Review",
+        "restore": "Show banner again",
+        "info": "Diwali holiday moved to 24 November.",
+        "positive": "November attendance is complete.",
+        "negative": "Bank file rejected",
+        "negativeBody": "Three account numbers failed validation."
+      },
+      "progress": {
+        "title": "Progress",
+        "description": "Ring and bar; transform-only animation.",
+        "profile": "Profile completion",
+        "complete": "Complete",
+        "quarter": "Quarter done",
+        "bar": "Bars",
+        "upload": "Upload progress",
+        "budget": "Hiring budget used"
+      },
+      "success": {
+        "title": "Success moment",
+        "description": "The check draws itself.",
+        "label": "Done",
+        "replay": "Replay"
+      },
+      "skeleton": {
+        "title": "Skeleton",
+        "description": "Shape-matched placeholders with a slow shimmer."
+      },
+      "empty": {
+        "title": "Empty state",
+        "description": "Illustration, one sentence, one action.",
+        "heading": "No people yet",
+        "body": "Add your first employee or import from a spreadsheet.",
+        "action": "Add employee"
+      }
+    },
+    "overlays": {
+      "cancel": "Cancel",
+      "tooltip": {
+        "title": "Tooltip",
+        "description": "Supplementary; opens on hover and focus.",
+        "ctc": "Cost to company: everything the employer pays in a year",
+        "trigger": "What is CTC?",
+        "side": "Tooltips avoid the edge of the screen",
+        "right": "Right side"
+      },
+      "popover": {
+        "title": "Popover",
+        "description": "Small, anchored tasks.",
+        "trigger": "Request changes",
+        "heading": "Request changes",
+        "reason": "Reason",
+        "docs": "Documents unclear",
+        "pay": "Pay details wrong",
+        "apply": "Send request",
+        "done": "Request sent"
+      },
+      "dialog": {
+        "title": "Dialog",
+        "description": "Scales from 0.96; the page behind blurs.",
+        "notes": "Focus is trapped; Esc closes and returns focus. Never a modal on a modal.",
+        "open": "Email candidate",
+        "heading": "Email Ananya",
+        "sub": "Sent from your work address.",
+        "to": "To",
+        "message": "Message",
+        "body": "Hi Ananya, thanks for your time today. We’d like to invite you to a final conversation with our COO.",
+        "send": "Send",
+        "sent": "Email sent"
+      },
+      "confirm": {
+        "open": "Withdraw offer",
+        "heading": "Withdraw this offer?",
+        "body": "Ananya will be told the offer is no longer available. This is recorded in the audit log.",
+        "action": "Withdraw offer",
+        "done": "Offer withdrawn"
+      },
+      "sheet": {
+        "title": "Sheet",
+        "description": "Slides from the right; the page dims 8%.",
+        "notes": "Swipe right or press Esc to dismiss. Full-height from the bottom on phones.",
+        "open": "Open leave request",
+        "heading": "Leave request",
+        "sub": "Manav Gill · 2 days",
+        "approve": "Approve",
+        "e1": "raised the request",
+        "t1": "Today, 09:12",
+        "e2": "checked balance",
+        "t2": "Today, 09:40",
+        "e3": "Waiting for your approval",
+        "t3": "Now"
+      }
+    },
+    "navigation": {
+      "back": "Back",
+      "next": "Next",
+      "tabs": {
+        "title": "Tabs",
+        "description": "Sections of a record; the underline glides.",
+        "label": "Employee sections",
+        "overview": "Overview",
+        "documents": "Documents",
+        "pay": "Pay",
+        "history": "History",
+        "panel": "{name} content goes here."
+      },
+      "steps": {
+        "inputs": "Inputs",
+        "inputsHint": "Attendance, joiners, exits",
+        "review": "Review",
+        "reviewHint": "Check totals",
+        "variance": "Variance",
+        "varianceHint": "Explain changes",
+        "approve": "Approve",
+        "approveHint": "Finance sign-off",
+        "lock": "Lock",
+        "lockHint": "Freeze and pay"
+      },
+      "stepper": {
+        "title": "Stepper",
+        "description": "Done, current, upcoming. Completed steps can be revisited.",
+        "label": "Payroll steps"
+      },
+      "stepperV": {
+        "title": "Vertical stepper",
+        "description": "For narrow columns and onboarding checklists."
+      },
+      "palette": {
+        "title": "Command palette",
+        "description": "Go anywhere, find anyone, run actions.",
+        "open": "Open palette",
+        "shortcuts": "Shortcuts",
+        "hint": "Try “Ananya”, “payroll” or “approve leave”."
+      }
+    },
+    "data": {
+      "title": "Data table",
+      "description": "Sort, filter chips, saved views, column chooser, inline edit, bulk actions, CSV export.",
+      "notes": "Keyboard: J/K or arrows move between rows, X selects, Enter opens the inspector, Shift-click selects a range. Click a dashed value to edit it.",
+      "loading": "Loading state",
+      "loadingHint": "Skeleton rows, not a spinner."
+    },
+    "media": {
+      "upload": {
+        "title": "File uploader with camera",
+        "description": "Drop, browse or capture; per-item status.",
+        "notes": "Camera uses a live preview on desktop and the device camera on phones."
+      },
+      "verifiedPan": "PAN matches the name on record",
+      "blurry": "Photo is blurry. Retake in good light.",
+      "received": "Received",
+      "viewer": {
+        "title": "Document viewer",
+        "description": "Zoom, rotate and pan. Keys: + − 0 R.",
+        "notes": "The highlight marks the field being verified.",
+        "alt": "Identity card for Ananya Kulkarni (sample)"
+      },
+      "pdf": {
+        "title": "PDF frame",
+        "description": "Paper that scales to fit, prints cleanly and stays light in dark mode.",
+        "doc": "Interview invitation",
+        "ref": "SR/HR/2026/1142 · 19 November 2026",
+        "heading": "Invitation to interview",
+        "p1": "Dear Ananya, thank you for applying for the Project Manager position. We would like to invite you to meet our Head of Projects at our Pune office.",
+        "p2": "Please bring a government photo ID. The conversation will take about an hour.",
+        "sign": "Head of Human Resources"
+      }
+    },
+    "charts": {
+      "m": {
+        "jun": "Jun",
+        "jul": "Jul",
+        "aug": "Aug",
+        "sep": "Sep",
+        "oct": "Oct",
+        "nov": "Nov"
+      },
+      "line": {
+        "title": "Headcount and vacancies",
+        "description": "Last six months",
+        "headcount": "Headcount",
+        "vacancies": "Vacant positions"
+      },
+      "bar": {
+        "title": "Payroll cost by function",
+        "description": "₹ lakh per month",
+        "projects": "Projects",
+        "engineering": "Engineering",
+        "corporate": "Corporate"
+      },
+      "donut": {
+        "title": "Positions",
+        "description": "All 51 positions by state",
+        "positions": "positions",
+        "filled": "Filled",
+        "vacant": "Vacant",
+        "offer": "Offer out"
+      },
+      "funnel": {
+        "title": "Hiring funnel",
+        "description": "This quarter",
+        "moveOn": "{pct} move on",
+        "applied": "Applied",
+        "screened": "Screened",
+        "interviewed": "Interviewed",
+        "offered": "Offered",
+        "joined": "Joined"
+      }
+    },
+    "boards": {
+      "kanban": {
+        "title": "Kanban",
+        "description": "Spring drag; cards lift with a 2° tilt; columns count.",
+        "notes": "Keyboard: focus a card, Space to pick up, arrows to move, Space to drop, Esc to cancel.",
+        "label": "Candidates by stage",
+        "add": "Quick add opens a short form"
+      },
+      "seat": {
+        "title": "Org-chart seat",
+        "description": "Filled seats, vacant seats with a quiet pulse, and condensed dots.",
+        "dept": "Projects & Execution",
+        "meta": "7 seats · 2 vacant",
+        "vacant": "Vacant",
+        "hire": "Hire",
+        "hiring": "Requisition started",
+        "condensed": "Zoomed out, seats condense to dots."
+      },
+      "timeline": {
+        "title": "Timeline",
+        "description": "Newest first.",
+        "e1": "added a note",
+        "t1": "Today, 11:20",
+        "b1": "Strong on scheduling; check stakeholder examples.",
+        "e2": "moved to Interview",
+        "t2": "Yesterday",
+        "e3": "Applied via referral",
+        "t3": "12 Nov"
+      },
+      "approval": {
+        "title": "Approval trail",
+        "description": "Who approved, who is next, who waits.",
+        "label": "Offer approvals",
+        "r1": "Hiring manager",
+        "r2": "Finance",
+        "r3": "CEO",
+        "r4": "HR (final)",
+        "approved": "Approved",
+        "pending": "Waiting for decision",
+        "waiting": "Not yet",
+        "t1": "18 Nov",
+        "t2": "19 Nov",
+        "c2": "Within band. Fine with the joining bonus."
+      },
+      "calendar": {
+        "title": "Calendar",
+        "description": "Month view; drag across days to create.",
+        "label": "November 2026",
+        "holiday": "Holiday",
+        "leave": "Leave",
+        "interview": "Panel: A. Kulkarni",
+        "created": "New entry {from} → {to}"
+      }
+    }
+  },
+  "people": {
+    "label": "People",
+    "search": "Search name, email, title…",
+    "saved": "Saved",
+    "viewSaved": "View “{name}” saved",
+    "email": "Email",
+    "message": "Message",
+    "phone": "Phone",
+    "offboard": "Offboard",
+    "emailing": "Composing email to {name}",
+    "offboarding": "Offboarding started for {name}",
+    "bulkMessage": "Message",
+    "bulkExport": "Export",
+    "bulkSent": "Message sent to {count} people",
+    "bulkExported": "Exported {count} people",
+    "cols": {
+      "name": "Name",
+      "title": "Title",
+      "department": "Department",
+      "grade": "Grade",
+      "location": "Location",
+      "status": "Status",
+      "joined": "Joined"
+    },
+    "status": {
+      "active": "Active",
+      "probation": "Probation",
+      "notice": "Notice period"
+    },
+    "views": {
+      "all": "Everyone",
+      "probation": "On probation",
+      "projects": "Projects team"
+    },
+    "tl": {
+      "review": "completed the annual review",
+      "t1": "2 weeks ago",
+      "joined": "Joined SolarHR"
+    }
+  },
+  "pipeline": {
+    "emptyColumn": "Drop a candidate here",
+    "moved": "Moved to {stage}",
+    "matchLabel": "Match score {score}",
+    "years": "{count, plural, one {# yr} other {# yrs}}",
+    "stages": {
+      "applied": "Applied",
+      "screening": "Screening",
+      "interview": "Interview",
+      "offer": "Offer",
+      "hired": "Hired"
+    }
+  },
+  "sampleDoc": {
+    "issuer": "Sample issuing authority",
+    "kind": "Identity card (sample)",
+    "name": "Name",
+    "dob": "Date of birth",
+    "number": "Card number"
+  },
+  "pat": {
+    "collection": {
+      "title": "People",
+      "subtitle": "{count} employees across 14 departments",
+      "import": "Import",
+      "add": "Add employee"
+    },
+    "record": {
+      "back": "People",
+      "email": "Email",
+      "edit": "Edit",
+      "more": "More actions",
+      "letters": "Generate letter",
+      "offboard": "Start offboarding",
+      "status": {
+        "active": "Active",
+        "probation": "On probation",
+        "notice": "Notice period"
+      },
+      "tabs": {
+        "overview": "Overview",
+        "job": "Job",
+        "pay": "Pay",
+        "documents": "Documents"
+      },
+      "activity": "Activity",
+      "approvals": "Approvals",
+      "about": "About",
+      "pay": "Pay",
+      "paySub": "Values are masked; reveals are logged.",
+      "f": {
+        "email": "Work email",
+        "phone": "Phone",
+        "manager": "Manager",
+        "joined": "Joined",
+        "location": "Location",
+        "code": "Employee code",
+        "ctc": "Annual CTC",
+        "bank": "Bank account"
+      },
+      "tl": {
+        "e1": "started the annual review",
+        "t1": "Today",
+        "e2": "approved site allowance",
+        "t2": "3 Nov",
+        "e3": "Joined SolarHR"
+      },
+      "ap": {
+        "manager": "Manager",
+        "hr": "HR",
+        "approved": "Approved",
+        "pending": "Waiting",
+        "t": "18 Nov"
+      },
+      "placeholder": "The {tab} section uses the same cards, lists and tables."
+    },
+    "board": {
+      "title": "Project Manager · Pune",
+      "subtitle": "Opening PM-2026-07 · 12 candidates",
+      "add": "Add candidate",
+      "mine": "Assigned to me",
+      "referrals": "Referrals",
+      "quickAdd": "Quick add opens here"
+    },
+    "canvas": {
+      "title": "Organisation",
+      "subtitle": "Drag to pan, pinch or ⌘-scroll to zoom, search to focus."
+    },
+    "wizard": {
+      "title": "Onboard Pooja Nair",
+      "subtitle": "One decision per step; the summary updates as you go.",
+      "summary": "Summary",
+      "tasks": "Day-one tasks",
+      "tasksCount": "{done} of {total} ready",
+      "back": "Back",
+      "continue": "Continue",
+      "finish": "Send to joiner",
+      "sent": "Onboarding plan sent",
+      "joining": "Joining date",
+      "buddy": "Buddy",
+      "restart": "Start again",
+      "steps": {
+        "start": "Start date",
+        "equipment": "Equipment",
+        "buddy": "Buddy",
+        "review": "Review"
+      },
+      "q": {
+        "start": "When does Pooja start?",
+        "equipment": "Which laptop does the role need?",
+        "buddy": "Who will show Pooja around?",
+        "review": "What should be ready on day one?"
+      },
+      "laptop": {
+        "standard": "Standard laptop",
+        "standardHint": "Office suite and finance tools",
+        "engineering": "Engineering workstation",
+        "engineeringHint": "Design software and a larger screen"
+      },
+      "task": {
+        "email": "Email account and calendar",
+        "id": "Access card and photo ID",
+        "safety": "Site safety induction booked"
+      },
+      "doneTitle": "Plan sent",
+      "doneBody": "Pooja will see her day-one checklist in the employee app."
+    },
+    "calendar": {
+      "title": "Leave",
+      "subtitle": "Team calendar. Drag across days to request leave.",
+      "leave": "Leave",
+      "wfh": "Work from home",
+      "panel": "Interview panel",
+      "review": "Payroll review",
+      "holiday": "Holiday",
+      "pending": "{count} pending",
+      "newLeave": "New leave request",
+      "created": "Leave request drafted",
+      "undo": "Undo"
+    },
+    "dashboard": {
+      "title": "Reports",
+      "subtitle": "November 2026 · every tile opens its report.",
+      "export": "Export",
+      "headcount": "Headcount",
+      "vacancies": "Vacant positions",
+      "payroll": "Net payroll",
+      "timeToHire": "Time to hire",
+      "vsOct": "vs October",
+      "vsQ2": "vs last quarter",
+      "days": "{count} days",
+      "anniversaries": "Work anniversaries",
+      "thisWeek": "This week",
+      "years": "{count} years"
+    },
+    "form": {
+      "title": "Organisation settings",
+      "subtitle": "Changes save as you go.",
+      "company": "Company",
+      "companyHint": "Shown on letters and payslips.",
+      "legalName": "Legal name",
+      "nameError": "Enter the full legal name",
+      "address": "Registered address",
+      "addressValue": "Plot 12, Hinjewadi Phase 2, Pune 411057",
+      "optional": "Optional",
+      "time": "Time and attendance",
+      "timeHint": "Applies to everyone unless a policy overrides it.",
+      "weekStart": "Week starts on",
+      "monday": "Monday",
+      "sunday": "Sunday",
+      "autoApprove": "Auto-approve regularisations under 15 minutes",
+      "autoApproveHint": "Managers still see them in the weekly digest.",
+      "expenses": "Expenses",
+      "expensesHint": "Limits by grade live in policy; this is the receipt threshold.",
+      "limit": "Receipt required above",
+      "limitHint": "Claims above this need a photo of the receipt."
+    },
+    "empty": {
+      "title": "Empty and loading",
+      "subtitle": "Every collection has a first run, a no-results state and a skeleton.",
+      "firstTitle": "Build your organisation",
+      "firstBody": "Start from a spreadsheet of positions; people can come later.",
+      "firstAction": "Import positions",
+      "loading": "Loading skeletons",
+      "loadingLabel": "Loading",
+      "kinds": {
+        "collection": "Collection",
+        "record": "Record",
+        "dashboard": "Dashboard",
+        "board": "Board"
+      },
+      "illo": {
+        "people": "No people yet",
+        "inbox": "Nothing waiting",
+        "search": "No matches",
+        "calendar": "No leave planned",
+        "documents": "No documents",
+        "chart": "Not enough data yet",
+        "org": "No positions yet",
+        "done": "All done"
+      }
+    }
+  }
+}

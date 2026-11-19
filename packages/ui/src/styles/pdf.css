@@ -1,0 +1,225 @@
+/* PdfFrame (scale mode): CSS-only first-frame scale via container queries; JS refines it. */
+
+.sh-pdf-wrap {
+  container-type: inline-size;
+}
+
+.sh-pdf-page {
+  transform: scale(var(--sh-pdf-scale, 1));
+}
+
+@container (max-width: 259.98px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.3;
+  }
+}
+
+@container (min-width: 260px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.3275;
+  }
+}
+
+@container (min-width: 276px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.3476;
+  }
+}
+
+@container (min-width: 292px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.3678;
+  }
+}
+
+@container (min-width: 308px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.3879;
+  }
+}
+
+@container (min-width: 324px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.4081;
+  }
+}
+
+@container (min-width: 340px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.4282;
+  }
+}
+
+@container (min-width: 356px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.4484;
+  }
+}
+
+@container (min-width: 372px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.4685;
+  }
+}
+
+@container (min-width: 388px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.4887;
+  }
+}
+
+@container (min-width: 404px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.5088;
+  }
+}
+
+@container (min-width: 420px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.529;
+  }
+}
+
+@container (min-width: 436px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.5491;
+  }
+}
+
+@container (min-width: 452px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.5693;
+  }
+}
+
+@container (min-width: 468px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.5894;
+  }
+}
+
+@container (min-width: 484px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.6096;
+  }
+}
+
+@container (min-width: 500px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.6297;
+  }
+}
+
+@container (min-width: 516px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.6499;
+  }
+}
+
+@container (min-width: 532px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.67;
+  }
+}
+
+@container (min-width: 548px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.6902;
+  }
+}
+
+@container (min-width: 564px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.7103;
+  }
+}
+
+@container (min-width: 580px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.7305;
+  }
+}
+
+@container (min-width: 596px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.7506;
+  }
+}
+
+@container (min-width: 612px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.7708;
+  }
+}
+
+@container (min-width: 628px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.7909;
+  }
+}
+
+@container (min-width: 644px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.8111;
+  }
+}
+
+@container (min-width: 660px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.8312;
+  }
+}
+
+@container (min-width: 676px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.8514;
+  }
+}
+
+@container (min-width: 692px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.8715;
+  }
+}
+
+@container (min-width: 708px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.8917;
+  }
+}
+
+@container (min-width: 724px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.9118;
+  }
+}
+
+@container (min-width: 740px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.932;
+  }
+}
+
+@container (min-width: 756px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.9521;
+  }
+}
+
+@container (min-width: 772px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.9723;
+  }
+}
+
+@container (min-width: 788px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 0.9924;
+  }
+}
+
+@container (min-width: 794px) {
+  .sh-pdf-page {
+    --sh-pdf-scale: 1;
+  }
+}

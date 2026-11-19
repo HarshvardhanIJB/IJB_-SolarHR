@@ -1,0 +1,144 @@
+'use client';
+
+import { Slot } from 'radix-ui';
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { cn } from '../lib/cn';
+import { Tooltip } from './tooltip';
+import { Kbd } from './kbd';
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'link';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+
+const base =
+  'relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-medium ' +
+  'transition-[transform,background-color,color,box-shadow,opacity] duration-150 ease-snappy ' +
+  'active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40 ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent reduced:active:scale-100';
+
+const variants: Record<ButtonVariant, string> = {
+  primary: 'bg-accent-fill text-on-accent shadow-card hover:bg-accent-fill-hover',
+  secondary: 'bg-surface text-text hairline shadow-card hover:bg-surface-2',
+  ghost: 'text-text hover:bg-hover active:bg-pressed',
+  destructive: 'bg-surface text-negative-ink hairline hover:bg-negative-soft',
+  link: 'text-accent-ink underline-offset-4 hover:underline px-0 h-auto active:scale-100',
+};
+
+const sizes: Record<ButtonSize, string> = {
+  sm: 'h-8 px-3 text-callout rounded-control [&_svg]:size-4',
+  md: 'h-9 px-4 text-body rounded-control [&_svg]:size-4',
+  lg: 'h-12 px-6 text-headline rounded-card [&_svg]:size-5',
+};
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Shows a quiet in-place activity indicator and blocks clicks; width does not change. */
+  loading?: boolean;
+  /** Render the child element (e.g. a Link) with button styling. */
+  asChild?: boolean;
+  leading?: ReactNode;
+  trailing?: ReactNode;
+}
+
+/**
+ * Button. One `primary` per view; everything else is secondary or ghost.
+ */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    variant = 'secondary',
+    size = 'md',
+    loading = false,
+    asChild = false,
+    leading,
+    trailing,
+    className,
+    children,
+    disabled,
+    type,
+    ...rest
+  },
+  ref,
+) {
+  const classes = cn(base, sizes[size], variants[variant], className);
+  if (asChild) {
+    return (
+      <Slot.Root ref={ref} className={classes} {...rest}>
+        {children}
+      </Slot.Root>
+    );
+  }
+  return (
+    <button
+      ref={ref}
+      type={type ?? 'button'}
+      className={classes}
+      disabled={disabled}
+      aria-busy={loading || undefined}
+      aria-disabled={loading || undefined}
+      {...rest}
+    >
+      <span className={cn('inline-flex items-center gap-2', loading && 'opacity-0')}>
+        {leading}
+        {children}
+        {trailing}
+      </span>
+      {loading && <ActivityDots className="absolute inset-0 m-auto" />}
+    </button>
+  );
+});
+
+/** Three softly pulsing dots: activity inside a control, where a skeleton cannot fit. */
+export function ActivityDots({ className }: { className?: string | undefined }) {
+  return (
+    <span className={cn('flex items-center justify-center gap-1', className)} aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="size-1.5 rounded-full bg-current opacity-30 motion-safe:animate-[sh-dot_900ms_ease-in-out_infinite]"
+          style={{ animationDelay: `${i * 150}ms` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+export interface IconButtonProps extends Omit<ButtonProps, 'leading' | 'trailing' | 'children'> {
+  /** Accessible name; also shown as tooltip. Required: icon-only controls must be labelled. */
+  label: string;
+  icon: ReactNode;
+  /** Keyboard shortcut shown in the tooltip, e.g. "mod+k". */
+  shortcut?: string;
+  tooltip?: boolean;
+}
+
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { label, icon, shortcut, tooltip = true, size = 'md', variant = 'ghost', className, ...rest },
+  ref,
+) {
+  const sq = size === 'sm' ? 'w-8 px-0' : size === 'lg' ? 'w-12 px-0' : 'w-9 px-0';
+  const btn = (
+    <Button
+      ref={ref}
+      aria-label={label}
+      size={size}
+      variant={variant}
+      className={cn(sq, className)}
+      {...rest}
+    >
+      {icon}
+    </Button>
+  );
+  if (!tooltip) return btn;
+  return (
+    <Tooltip
+      content={
+        <span className="inline-flex items-center gap-2">
+          {label}
+          {shortcut && <Kbd combo={shortcut} />}
+        </span>
+      }
+    >
+      {btn}
+    </Tooltip>
+  );
+});
