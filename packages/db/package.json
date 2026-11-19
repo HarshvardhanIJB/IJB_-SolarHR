@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./orm": "./src/orm.ts",
+    "./pg-core": "./src/pg-core.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -13,7 +16,6 @@
     "migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@solarhr/core": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1"
   },

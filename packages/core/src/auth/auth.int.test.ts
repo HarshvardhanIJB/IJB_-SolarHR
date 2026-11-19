@@ -1,0 +1,245 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { base32 } from '@better-auth/utils/base32';
+import { createOTP } from '@better-auth/utils/otp';
+import { eq, sql } from '@solarhr/db/orm';
+import { auditLog, roleAssignments, users, verifications } from '@solarhr/db';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  TEST_PASSWORD,
+  type SeededTestDatabase,
+} from '../testing';
+import { getFieldCipher } from '../crypto/sensitive';
+import { createAuth, type Auth, type SignInPolicy } from './auth';
+import { createDevOtpSender, type DevOtpSender } from './otp-sender';
+
+const BASE = 'http://localhost:3000';
+const gate = await databaseTestGate();
+
+/** True when a response set a non-empty session cookie. */
+const hasSession = (cookie: string) => /solarhr\.session_token=[^;\s]+/.test(cookie);
+
+let ipCounter = 0;
+/** Each test uses fresh client IPs so per-IP limits do not leak between tests. */
+const nextIp = () => `10.0.${Math.floor(++ipCounter / 250)}.${ipCounter % 250}`;
+
+describe.skipIf(!gate.available)('auth (database)', () => {
+  let t: SeededTestDatabase;
+  let auth: Auth;
+  let sender: DevOtpSender;
+  let policyDecision: Awaited<ReturnType<SignInPolicy['check']>> = { allow: true };
+
+  async function call(path: string, body: unknown, options: { ip?: string; cookie?: string } = {}) {
+    const headers = new Headers({
+      'content-type': 'application/json',
+      origin: BASE,
+      'x-forwarded-for': options.ip ?? nextIp(),
+    });
+    if (options.cookie) headers.set('cookie', options.cookie);
+    const response = await auth.handler(
+      new Request(`${BASE}/api/auth${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      }),
+    );
+    const text = await response.text();
+    return {
+      status: response.status,
+      text,
+      json: (text ? JSON.parse(text) : null) as Record<string, unknown> | null,
+      cookie: response.headers
+        .getSetCookie()
+        .map((value) => value.split(';')[0])
+        .join('; '),
+    };
+  }
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    sender = createDevOtpSender({ log: false });
+    auth = createAuth({
+      db: t.client.db,
+      orgId: t.orgId,
+      baseURL: BASE,
+      secret: 'test-secret-test-secret-test-secret-123',
+      production: false,
+      otpSender: sender,
+      cipher: getFieldCipher(),
+      signInPolicy: { check: async () => policyDecision },
+    });
+  });
+  afterAll(() => t?.drop());
+  beforeEach(() => {
+    sender.clear();
+    policyDecision = { allow: true };
+  });
+
+  it('signs a candidate up by phone OTP without exposing the code', async () => {
+    const phone = '+919000000201';
+    const sent = await call('/phone-number/send-otp', { phoneNumber: phone });
+    expect(sent.status).toBe(200);
+    const code = sender.latestCode(phone)!;
+    expect(code).toMatch(/^\d{6}$/);
+    expect(sent.text).not.toContain(code);
+
+    // Stored hashed: neither the phone number nor the code appear in the identifier.
+    const [stored] = await t.client.db.select().from(verifications);
+    expect(stored!.orgId).toBe(t.orgId);
+    expect(stored!.identifier).not.toContain(phone);
+
+    const verified = await call('/phone-number/verify', { phoneNumber: phone, code });
+    expect(verified.status).toBe(200);
+    expect(hasSession(verified.cookie)).toBe(true);
+
+    const [user] = await t.client.db.select().from(users).where(eq(users.phoneNumber, phone));
+    expect(user).toMatchObject({
+      orgId: t.orgId,
+      userType: 'candidate',
+      phoneNumberVerified: true,
+    });
+    const assignments = await t.client.db
+      .select()
+      .from(roleAssignments)
+      .where(eq(roleAssignments.userId, user!.id));
+    expect(assignments).toMatchObject([{ scopeType: 'self', roleId: t.id('role:candidate') }]);
+    const signIns = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'auth.sign_in'));
+    expect(signIns.some((entry) => entry.actorUserId === user!.id)).toBe(true);
+    // The OTP is single-use.
+    expect((await call('/phone-number/verify', { phoneNumber: phone, code })).status).toBe(400);
+  });
+
+  it('rejects an expired OTP', async () => {
+    const phone = '+919000000202';
+    await call('/phone-number/send-otp', { phoneNumber: phone });
+    const code = sender.latestCode(phone)!;
+    await t.client.db.execute(
+      sql`update verifications set expires_at = now() - interval '1 second'`,
+    );
+    const result = await call('/phone-number/verify', { phoneNumber: phone, code });
+    expect(result.status).toBe(400);
+    expect(result.json?.code).toBe('OTP_EXPIRED');
+  });
+
+  it('locks an OTP after too many wrong attempts', async () => {
+    const phone = '+919000000203';
+    await call('/phone-number/send-otp', { phoneNumber: phone });
+    const code = sender.latestCode(phone)!;
+    const wrong = code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 3; i++) {
+      expect((await call('/phone-number/verify', { phoneNumber: phone, code: wrong })).status).toBe(
+        400,
+      );
+    }
+    const locked = await call('/phone-number/verify', { phoneNumber: phone, code });
+    expect(locked.status).toBeGreaterThanOrEqual(400);
+    expect(hasSession(locked.cookie)).toBe(false);
+  });
+
+  it('rate-limits OTP sends per IP', async () => {
+    const ip = nextIp();
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      statuses.push(
+        (await call('/phone-number/send-otp', { phoneNumber: `+91900000030${i}` }, { ip })).status,
+      );
+    }
+    expect(statuses).toEqual([200, 200, 200, 429]);
+    expect(sender.outbox).toHaveLength(3);
+  });
+
+  it('rate-limits OTP sends per phone number across IPs', async () => {
+    const phone = '+919000000400';
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      statuses.push((await call('/phone-number/send-otp', { phoneNumber: phone })).status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect(sender.outbox).toHaveLength(5);
+    // The counter key is a keyed hash, not the phone number.
+    const keys = await t.client.db.execute<{ key: string }>(sql`select key from rate_limits`);
+    expect(keys.rows.some((row) => row.key.includes(phone))).toBe(false);
+  });
+
+  it('does not let staff sign in with an OTP', async () => {
+    const phone = '+919000000001'; // seeded admin
+    await call('/phone-number/send-otp', { phoneNumber: phone });
+    const code = sender.latestCode(phone)!;
+    const result = await call('/phone-number/verify', { phoneNumber: phone, code });
+    expect(hasSession(result.cookie)).toBe(false);
+    expect(result.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('signs staff in with email + password and then requires TOTP once enrolled', async () => {
+    const email = t.email('hradmin');
+    const first = await call('/sign-in/email', { email, password: TEST_PASSWORD });
+    expect(first.status).toBe(200);
+    expect(hasSession(first.cookie)).toBe(true);
+
+    const wrong = await call('/sign-in/email', { email, password: 'not-the-password' });
+    expect(wrong.status).toBe(401);
+
+    // Enrol TOTP.
+    const enabled = await call(
+      '/two-factor/enable',
+      { password: TEST_PASSWORD },
+      { cookie: first.cookie },
+    );
+    expect(enabled.status).toBe(200);
+    const uri = new URL(String(enabled.json?.totpURI));
+    const secret = uri.searchParams.get('secret')!;
+    const code = await createOTP(base32.decode(secret)).totp();
+    const confirmed = await call('/two-factor/verify-totp', { code }, { cookie: first.cookie });
+    expect(confirmed.status).toBe(200);
+    const [row] = await t.client.db.select().from(users).where(eq(users.email, email));
+    expect(row!.twoFactorEnabled).toBe(true);
+
+    // Next password sign-in stops at the second factor: no session cookie yet.
+    const second = await call('/sign-in/email', { email, password: TEST_PASSWORD });
+    expect(second.status).toBe(200);
+    expect(second.json?.twoFactorRedirect).toBe(true);
+    expect(hasSession(second.cookie)).toBe(false);
+  });
+
+  it('signs staff in with phone + password', async () => {
+    const result = await call('/sign-in/phone-number', {
+      phoneNumber: '+919000000008', // seeded employee
+      password: TEST_PASSWORD,
+    });
+    expect(result.status).toBe(200);
+    expect(hasSession(result.cookie)).toBe(true);
+  });
+
+  it('blocks sign-in when the sign-in policy denies it (IP / geo extension point)', async () => {
+    policyDecision = { allow: false, reason: 'outside allowed network' };
+    const result = await call('/sign-in/email', {
+      email: t.email('payroll'),
+      password: TEST_PASSWORD,
+    });
+    expect(hasSession(result.cookie)).toBe(false);
+    expect(result.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('refuses public sign-up and the development OTP sender in production', async () => {
+    const signUp = await call('/sign-up/email', {
+      email: 'new@demo.solarhr.test',
+      password: TEST_PASSWORD,
+      name: 'New Person',
+    });
+    expect(signUp.status).toBeGreaterThanOrEqual(400);
+    expect(() =>
+      createAuth({
+        db: t.client.db,
+        orgId: t.orgId,
+        baseURL: BASE,
+        secret: 'test-secret-test-secret-test-secret-123',
+        production: true,
+        otpSender: sender,
+        cipher: getFieldCipher(),
+      }),
+    ).toThrow(/development OTP sender/);
+  });
+});

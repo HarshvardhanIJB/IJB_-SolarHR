@@ -8,6 +8,34 @@
       "when": 1794990719374,
       "tag": "0000_pipeline_check",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795071712638,
+      "tag": "0001_app_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795071724198,
+      "tag": "0002_core_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795071734814,
+      "tag": "0003_audit_and_auth_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795072382108,
+      "tag": "0004_auth_org_defaults",
+      "breakpoints": true
     }
   ]
 }

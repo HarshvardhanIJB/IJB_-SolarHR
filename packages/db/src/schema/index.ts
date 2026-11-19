@@ -1,2 +1,7 @@
-// Schema entry point. Tables are added by later work packages; none exist yet.
-export {};
+// Shared schema owned by WP-01. Module packages add their own table files and re-export them here.
+export * from './_shared';
+export * from './org';
+export * from './auth';
+export * from './access';
+export * from './audit';
+export * from './sequences';
