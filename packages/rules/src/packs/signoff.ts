@@ -1,0 +1,357 @@
+/**
+ * Sign-off list for the consultant, rendered from the seeded data (pure; the test
+ * `signoff.test.ts` writes it to docs/compliance/SIGNOFF.md and fails when it drifts).
+ */
+import type { RuleBook } from '../book';
+import { RulesError } from '../errors';
+import type { FieldValue, PackDefinition, Scope } from '../model';
+import { rational } from '../rational';
+import { formatRupees } from '../values';
+import { isRegimeSelectorKey } from '../validate';
+import {
+  CONFIDENCE_LABEL,
+  type Confidence,
+  type FieldProvenance,
+  type SourceRef,
+} from './provenance';
+import { SEEDED_STATES, STATE_NAMES, type Seeded } from './seed';
+
+export const OPEN_QUESTIONS: readonly string[] = [
+  'Which states and local bodies do the company’s offices and sites fall under? Only MH, GJ, RJ, KA, TN and DL are seeded; Tamil Nadu professional tax is seeded with Greater Chennai Corporation rates.',
+  'For office staff, does each state’s Shops and Establishments Act or the OSH Code (with state rules) govern working hours, overtime and leave, and from when? All six states are seeded as old Act (state S&E values are assumed, not checked).',
+  'Code wage definition (from 21 Nov 2025): do employer PF contributions and statutory bonus count among the exclusions in the 50% test? Does ESI (contribution and coverage test) use Code wages?',
+  'PF: for 1 Apr 2025 – 20 Nov 2025, were universally paid allowances PF wages (Vivekananda Vidyamandir, 2019)? Which employees above ₹25,000 contribute on full wages rather than the ceiling? Who became an EPS member on 17 Sep 2026?',
+  'ESI: does the ₹21,000 ceiling, the ₹25,000 disability ceiling and the ₹176/day employee exemption continue under the SS (Central) Rules 2026 after the ESI rules’ saving period ends on 20 Nov 2026? Rule 19 or rule 22 for the rates?',
+  'Bonus under the Code: has the appropriate (state) government for each office notified the ₹21,000 / ₹7,000 ceilings? Which minimum wage applies in the calculation ceiling?',
+  'Gratuity for fixed-term staff under the Code: exact pro-rata service, or the more-than-six-months round-up (r.33)?',
+  'Income tax 2026-27: confirm the Income-tax Act 2025 rates, the rebate section (156 or 202), the standard-deduction provision, Form 130 / Form 138 and the TDS due dates in the Income-tax Rules 2026.',
+  'Minimum wages: provide the current orders (zone × skill, with VDA) for every state with staff; none could be read, so minimum_wage blocks payroll everywhere.',
+  'LWF: confirm Delhi applies to salaried staff at all, Tamil Nadu amounts and due date, Karnataka’s change date from ₹20/₹40 to ₹50/₹100, and which managerial/supervisory staff each state excludes.',
+  'PF in September 2026: EPFO requires 1–16 and 17–30 September computed separately. Is the monthly ceiling (₹15,000 / ₹25,000) applied to each part as is, or pro rata by days like the wages? The data gives both segments; the method is WP-32’s and needs your answer.',
+  'Rounding: confirm nearest-rupee PF, next-rupee ESI, nearest-rupee gratuity and bonus, paisa rounding of the Code add-back, and rounding down of the deduction cap.',
+];
+
+export const ENGINE_GAPS: readonly {
+  readonly gap: string;
+  readonly example: string;
+  readonly workaround: string;
+}[] = [
+  {
+    gap: 'Provenance is per version, not per value',
+    example:
+      'pf.IN.2026-09-17 mixes a primary-confirmed ceiling with assumed rounding rules; RuleVersion has one `source` (≤1000 chars) and one `verified` flag.',
+    workaround:
+      'Per-field provenance kept beside the data (STATUTORY_PROVENANCE); WP-06 must store it and support per-field sign-off before a version is marked verified.',
+  },
+  {
+    gap: 'Formula and components fields cannot read other formula/components fields',
+    example: 'pf.contribution needs wages_definition.bases.pf_wage.',
+    workaround:
+      'WP-32 evaluates wages_definition.bases first and passes pf_wage, esi_wage, bonus_wage, gratuity_wage as variables.',
+  },
+  {
+    gap: 'No “lower bound of the matched slab row” function',
+    example: 'Surcharge marginal relief needs the threshold of the band the income falls in.',
+    workaround:
+      'income_tax.*_surcharge_floor duplicates the bands as a money slab table; a test keeps it aligned with *_surcharge_rates.',
+  },
+  {
+    gap: 'Due dates are not moved for holidays or weekends; no “N working days after an event”',
+    example:
+      'TDS deposit due 7 Jun 2026 (a Sunday); full and final settlement within 2 working days of exit.',
+    workaround:
+      'Calendar gives the statutory date; wage_payment.final_settlement_working_days is a count that WP-32 applies with the holiday calendar.',
+  },
+  {
+    gap: 'Lookups are exact-key only (no ranges, no wildcards)',
+    example:
+      'Minimum-wage zone depends on district or city population; experience bands cannot be expressed.',
+    workaround: 'HR maps each office to a zone key; minimum_wage looks up zone × skill.',
+  },
+  {
+    gap: 'Scope has no locality level below state',
+    example:
+      'Tamil Nadu professional tax is levied per local body (Chennai rates seeded at state scope).',
+    workaround: 'Seed per-office differences with entity scope (one entity per office) if needed.',
+  },
+  {
+    gap: 'No list field kind; no number-to-text conversion in formulas',
+    example: 'Deduction months for half-yearly LWF / PT.',
+    workaround:
+      'Encoded as a calendar entry `deduction` whose `months` are the deduction months; WP-32 calls dueDate(…, "deduction", month).',
+  },
+  {
+    gap: 'Mid-month rule change needs wage apportioning',
+    example:
+      'PF ceiling ₹15,000 → ₹25,000 on 17 Sep 2026; EPFO requires 1–16 and 17–30 September computed separately in one ECR.',
+    workaround:
+      'resolvePeriod gives the two segments; WP-32 apportions wages by days and evaluates pf.contribution per segment (see boundaries.test.ts).',
+  },
+];
+
+export type BlockerStatus = 'no_rule' | 'unverified' | 'verified';
+
+/** Status of each pack for each state on a date: no_rule blocks payroll; unverified blocks locking. */
+export function payrollBlockers(
+  book: RuleBook,
+  packs: readonly PackDefinition[],
+  date: string,
+  states: readonly string[] = SEEDED_STATES,
+): Record<string, Record<string, BlockerStatus>> {
+  const out: Record<string, Record<string, BlockerStatus>> = {};
+  for (const pack of packs) {
+    const row: Record<string, BlockerStatus> = {};
+    for (const state of states) {
+      try {
+        const r = book.resolve(pack.key, { date, scope: { country: 'IN', state } });
+        const all = r.versionIds.map((id) => book.version(id));
+        row[state] = all.every((v) => v.verified) ? 'verified' : 'unverified';
+      } catch (error) {
+        if (error instanceof RulesError && (error.code === 'NO_RULE' || error.code === 'NO_REGIME'))
+          row[state] = 'no_rule';
+        else throw error;
+      }
+    }
+    out[pack.key] = row;
+  }
+  return out;
+}
+
+const cell = (s: string) => s.replaceAll('|', '\\|').replaceAll('\n', ' ');
+const rupees = (paise: string) => formatRupees(rational(BigInt(paise))).replace(/\.00$/, '');
+const MONTHS = [
+  '',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/** Short human-readable form of a seeded value. */
+export function formatSeeded(value: FieldValue): string {
+  switch (value.kind) {
+    case 'money':
+      return rupees(value.paise);
+    case 'rate':
+      return `${value.percent}%`;
+    case 'count':
+    case 'date':
+      return value.value;
+    case 'text':
+      return value.value === '' ? '(empty)' : `“${value.value}”`;
+    case 'boolean':
+      return value.value ? 'yes' : 'no';
+    case 'slabs': {
+      const show = (v: string) => (value.result === 'money' ? rupees(v) : `${v}%`);
+      const bound = (u: string | null) =>
+        u === null ? 'above' : `≤ ${value.basis === 'money' ? rupees(u) : u}`;
+      return value.rows
+        .map((r) => {
+          const overrides = r.monthOverrides
+            ?.map((o) => `${MONTHS[o.month]} ${show(o.value)}`)
+            .join(', ');
+          return `${bound(r.upTo)}: ${show(r.value)}${overrides ? ` (${overrides})` : ''}`;
+        })
+        .join('; ')
+        .concat(value.mode === 'progressive' ? ' [progressive]' : '');
+    }
+    case 'lookup':
+      return value.rows
+        .map(
+          (r) => `${r.keys.join(' / ')}: ${value.result === 'money' ? rupees(r.value) : r.value}`,
+        )
+        .join('; ')
+        .concat(value.default !== undefined ? `; default ${value.default}` : '');
+    case 'calendar':
+      if (value.entries.length === 0) return '(no dates)';
+      return value.entries
+        .map((e) => {
+          const months = e.months ? ` [${e.months.map((m) => MONTHS[m]).join(', ')}]` : '';
+          const over = e.overrides
+            ?.map((o) => `${MONTHS[o.month]}: day ${o.day} +${o.monthOffset}m`)
+            .join(', ');
+          return `${e.id}${months}: day ${e.day} +${e.monthOffset}m${over ? ` (${over})` : ''}`;
+        })
+        .join('; ');
+    case 'formula':
+      return 'formula (see below)';
+    case 'components':
+      return `components: ${value.components.map((c) => c.name).join(', ')} (see below)`;
+  }
+}
+
+const dates = (from: string, to?: string) => `${from} → ${to ?? ''}`.trimEnd();
+const scopeText = (s: Scope) => [s.country, s.state, s.entity, s.grade].filter(Boolean).join('/');
+const sourceLinks = (p: FieldProvenance) =>
+  p.sources.map((s) => (s.url ? `[${s.id}](${s.url})` : s.id)).join(', ');
+
+export interface SignoffInput {
+  readonly packs: readonly PackDefinition[];
+  readonly seeds: readonly Seeded[];
+  readonly book: RuleBook;
+  readonly asOf: string;
+}
+
+/** The whole sign-off document as Markdown. */
+export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): string {
+  const out: string[] = [];
+  const push = (...lines: string[]) => out.push(...lines);
+
+  const fieldRows = seeds.flatMap((s) =>
+    Object.entries(s.provenance).map(([field, p]) => ({ s, field, p })),
+  );
+  const counts: Record<Confidence, number> = {
+    primary_confirmed: 0,
+    secondary_only: 0,
+    assumed: 0,
+  };
+  fieldRows.forEach((r) => counts[r.p.confidence]++);
+
+  push(
+    '# Statutory rule packs — sign-off list',
+    '',
+    `Generated from \`packages/rules/src/packs\` by \`signoff.test.ts\` (do not edit by hand: change the data, then run \`pnpm exec vitest run packages/rules -u\`). Research as of ${asOf}.`,
+    '',
+    '**Nothing below is verified.** Every version is seeded with `verified: false`. Work pack by pack: confirm or correct each value against the source, then mark the version verified in the rules screen (maker-checker). Payroll for a state cannot be locked while any pack it uses is unverified.',
+    '',
+    `Totals: ${packs.length} packs, ${seeds.length} versions (incl. regime selectors), ${fieldRows.length} seeded values — ${counts.primary_confirmed} primary confirmed, ${counts.secondary_only} secondary only, ${counts.assumed} assumed from catalogue / general knowledge.`,
+    '',
+    'Confidence: **primary confirmed** = read in a gazette, Act or government page; **secondary only** = law-firm, news or payroll-vendor summary; **assumed** = catalogue hint, policy proposal or general knowledge with no source read.',
+    '',
+    '## Open questions for the consultant',
+    '',
+    ...OPEN_QUESTIONS.map((q, i) => `${i + 1}. ${q}`),
+    '',
+    `## Payroll blockers by state (as of ${asOf})`,
+    '',
+    '`no data` = no version resolves, payroll cannot run for that state; `unverified` = runs but cannot be locked.',
+    '',
+    `| Pack | ${SEEDED_STATES.map((s) => `${STATE_NAMES[s]} (${s})`).join(' | ')} |`,
+    `|---|${SEEDED_STATES.map(() => '---').join('|')}|`,
+  );
+  const blockers = payrollBlockers(book, packs, asOf);
+  for (const pack of packs) {
+    const row = blockers[pack.key] ?? {};
+    push(
+      `| ${pack.key} | ${SEEDED_STATES.map((s) => (row[s] === 'no_rule' ? '**no data**' : (row[s] ?? ''))).join(' | ')} |`,
+    );
+  }
+  push(
+    '',
+    'Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, working_hours, leave_statutory) has no data and blocks payroll until seeded.',
+  );
+
+  push(
+    '',
+    '## Engine gaps',
+    '',
+    '| Gap | Example | Workaround in the seeded data |',
+    '|---|---|---|',
+  );
+  for (const g of ENGINE_GAPS)
+    push(`| ${cell(g.gap)} | ${cell(g.example)} | ${cell(g.workaround)} |`);
+
+  push(
+    '',
+    '## Adding a state or a new version (data only)',
+    '',
+    '1. State packs: add a `seed({ scope: inState(<code>), … })` entry to `professional-tax.ts`, `lwf.ts`, `minimum-wage.ts` and the `STATE_HOURS` / `STATE_LEAVE` tables in `working-time.ts`, each field with a `prov(…)` record.',
+    '2. Regime selectors: add the state code to `SEEDED_STATES` in `seed.ts` (selectors for every regime-aware pack are generated per state).',
+    '3. New effective-dated value: close the current version with `effectiveTo` = the day before, add a new version from the change date. Never edit an approved version’s values.',
+    '4. Run `pnpm exec vitest run packages/rules -u` to regenerate this list, then `pnpm check`.',
+  );
+
+  const lowRows = fieldRows.filter((r) => r.p.confidence === 'assumed');
+  push('', `## Low-confidence values (assumed) — ${lowRows.length}`, '');
+  const lowGroups = new Map<string, string[]>();
+  for (const r of lowRows) {
+    const key = `${r.s.version.packKey}.${r.field}`;
+    const list = lowGroups.get(key) ?? [];
+    list.push(
+      `${scopeText(r.s.version.scope)}${r.s.version.regime ? ` ${r.s.version.regime}` : ''} ${dates(r.s.version.effectiveFrom, r.s.version.effectiveTo)}`,
+    );
+    lowGroups.set(key, list);
+  }
+  for (const [key, list] of lowGroups) push(`- \`${key}\` — ${list.join('; ')}`);
+
+  push('', '## Values to confirm, by pack');
+  const selectorSeeds = seeds.filter((s) => isRegimeSelectorKey(s.version.packKey));
+  for (const pack of packs) {
+    const packSeeds = seeds.filter((s) => s.version.packKey === pack.key);
+    push(
+      '',
+      `### \`${pack.key}\` — ${pack.label}${pack.regimeAware ? ' (regime-aware)' : ''}`,
+      '',
+      '| Field | Scope | Regime | Effective | Seeded value | Source | Confidence | Reviewer must confirm |',
+      '|---|---|---|---|---|---|---|---|',
+    );
+    const formulas = new Map<string, string[]>();
+    for (const s of packSeeds) {
+      const v = s.version;
+      for (const spec of pack.fields) {
+        const value = v.values[spec.name];
+        const p = s.provenance[spec.name];
+        if (!value || !p) continue;
+        const confirm = p.note ? `${p.review} _Note: ${p.note}_` : p.review;
+        push(
+          `| ${spec.name} | ${scopeText(v.scope)} | ${v.regime ?? ''} | ${dates(v.effectiveFrom, v.effectiveTo)} | ${cell(formatSeeded(value))} | ${sourceLinks(p)} | ${CONFIDENCE_LABEL[p.confidence]} | ${cell(confirm)} |`,
+        );
+        const text =
+          value.kind === 'formula'
+            ? value.source
+            : value.kind === 'components'
+              ? value.components
+                  .map(
+                    (c) =>
+                      `${c.name} = ${c.formula}${c.eligibility ? `   [only when ${c.eligibility}]` : ''}`,
+                  )
+                  .join('\n')
+              : undefined;
+        if (text !== undefined) {
+          const where = `${spec.name}: ${scopeText(v.scope)}${v.regime ? ` ${v.regime}` : ''} ${dates(v.effectiveFrom, v.effectiveTo)}`;
+          const list = formulas.get(text) ?? [];
+          list.push(where);
+          formulas.set(text, list);
+        }
+      }
+    }
+    for (const [text, where] of formulas)
+      push('', `Formula — ${where.join('; ')}:`, '', '```', text, '```');
+    const selectors = selectorSeeds.filter((s) => s.version.packKey === `${pack.key}:regime`);
+    if (selectors.length > 0) {
+      push(
+        '',
+        `Regime selector \`${pack.key}:regime\`:`,
+        '',
+        '| Scope | Effective | Regime | Confidence | Reviewer must confirm |',
+        '|---|---|---|---|---|',
+      );
+      for (const s of selectors) {
+        const p = s.provenance['regime'] as FieldProvenance;
+        const value = s.version.values['regime'];
+        push(
+          `| ${scopeText(s.version.scope)} | ${dates(s.version.effectiveFrom, s.version.effectiveTo)} | ${value?.kind === 'text' ? value.value : ''} | ${CONFIDENCE_LABEL[p.confidence]} | ${cell(p.review)} |`,
+        );
+      }
+    }
+  }
+
+  const sources = new Map<string, SourceRef>();
+  fieldRows.forEach((r) => r.p.sources.forEach((s) => sources.set(s.id, s)));
+  push('', '## Sources', '', '| Id | Document | Kind | Accessed |', '|---|---|---|---|');
+  for (const s of [...sources.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+    push(
+      `| ${s.id} | ${cell(s.url ? `[${s.title}](${s.url})` : s.title)} | ${s.kind} | ${s.accessed ?? ''} |`,
+    );
+  }
+  push('');
+  return out.join('\n');
+}
