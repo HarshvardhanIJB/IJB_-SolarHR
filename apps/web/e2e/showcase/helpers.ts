@@ -14,8 +14,17 @@ export async function open(page: Page, path: string, theme: Theme = 'light') {
   await page.goto(path);
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => document.fonts.ready);
-  // Let reduced-motion fades (150 ms) and count-ups settle.
+  // Let reduced-motion fades (150 ms) and count-ups settle, then wait until no finite animation
+  // is still running (a loaded machine can stretch a 150 ms fade past a fixed wait).
   await page.waitForTimeout(400);
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+    undefined,
+    { timeout: 10_000 },
+  );
 }
 
 /** Collect console errors (hydration, React warnings promoted to errors, failed requests). */

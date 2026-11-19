@@ -15,6 +15,9 @@ for (const theme of ['light', 'dark'] as Theme[]) {
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
         expect(overflow, 'page must not scroll horizontally').toBeLessThanOrEqual(0);
+        // Suite-wide 1 % tolerance. A tighter 0.1 % caught the stale verification baselines but
+        // was not stable across three loaded runs; small but meaningful changes are guarded by
+        // targeted geometry/contrast tests in defects.spec.ts instead.
         await expect(page).toHaveScreenshot(`${p.name}-${theme}.png`, { timeout: 20_000 });
         expect(errors, errors.join('\n')).toEqual([]);
       });
