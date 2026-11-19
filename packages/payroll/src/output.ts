@@ -1,5 +1,6 @@
 import type { ExplainStep, Pin } from '@solarhr/rules';
 import type { CarryForwardReason, PayPeriod } from './input';
+import type { TaxSheet } from './tax/sheet';
 
 export const RESULT_FORMAT = 'solarhr.payroll/1' as const;
 
@@ -73,7 +74,14 @@ export type IssueCode =
   | 'TDS_NEGATIVE_CLAMPED'
   | 'MISSING_HISTORY'
   | 'HISTORY_IGNORED'
-  | 'HISTORY_BLOCKED';
+  | 'HISTORY_BLOCKED'
+  | 'TAX_YEAR_MISMATCH'
+  | 'TAX_REGIME_CHANGED'
+  | 'TAX_REGIME_CHANGE_NOT_ALLOWED'
+  | 'TAX_UNKNOWN_HEAD'
+  | 'TAX_HISTORY_INCOMPLETE'
+  | 'TAX_PROOFS_PENDING'
+  | 'TAX_EXCESS_DEDUCTED';
 
 export interface Issue {
   readonly code: IssueCode;
@@ -149,6 +157,8 @@ export interface EmployeeResult {
   readonly pin: Pin;
   /** Tax calculator that produced the TDS line. */
   readonly taxCalculator: string;
+  /** Tax sheet, when the calculator produces one (salary tax calculator, WP-35). */
+  readonly taxSheet?: TaxSheet;
 }
 
 export interface EstablishmentCharge {

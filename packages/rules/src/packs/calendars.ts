@@ -19,6 +19,12 @@ export const tdsCalendarPack: PackDefinition = {
     { name: 'law', kind: 'text', options: ['it_act_1961', 'it_act_2025'] },
     { name: 'annual_certificate_form', kind: 'text' },
     { name: 'quarterly_statement_form', kind: 'text' },
+    { name: 'declaration_form', kind: 'text', label: 'Employee declaration of claims (WP-35)' },
+    {
+      name: 'previous_employer_form',
+      kind: 'text',
+      label: 'Employee statement of salary from a previous employer (WP-35)',
+    },
     {
       name: 'due',
       kind: 'calendar',
@@ -86,6 +92,22 @@ export const tdsCalendarVersions: Seeded[] = [
         text('Form 24Q'),
         prov('secondary_only', ['itForms2025'], 'Confirm Form 24Q for quarters up to March 2026.'),
       ],
+      declaration_form: [
+        text('Form 12BB'),
+        prov(
+          'assumed',
+          ['modelKnowledge'],
+          'Confirm Form 12BB (rule 26C) for claims declared for tax years up to 2025-26.',
+        ),
+      ],
+      previous_employer_form: [
+        text('Form 12B'),
+        prov(
+          'assumed',
+          ['modelKnowledge'],
+          'Confirm Form 12B (rule 26A) for salary from a previous employer up to 2025-26.',
+        ),
+      ],
       due: [
         TDS_DUE,
         prov(
@@ -119,6 +141,24 @@ export const tdsCalendarVersions: Seeded[] = [
           'secondary_only',
           ['itForms2025', 'catalogue'],
           'Confirm Form 138 (r.219) replaces Form 24Q.',
+        ),
+      ],
+      declaration_form: [
+        text(''),
+        prov(
+          'assumed',
+          ['itBill2025Passed'],
+          'Name the Income-tax Rules 2026 form for claims under s.392(5)(b) (replacing Form 12BB).',
+          'Not located in any source read; left empty rather than guessed.',
+        ),
+      ],
+      previous_employer_form: [
+        text(''),
+        prov(
+          'assumed',
+          ['itBill2025Passed'],
+          'Name the Income-tax Rules 2026 form for particulars under s.392(4)(a)(i) (replacing Form 12B).',
+          'Not located in any source read; left empty rather than guessed.',
         ),
       ],
       due: [

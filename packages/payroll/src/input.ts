@@ -6,6 +6,7 @@
  */
 import { IDENT, isBusinessDate, scopeSchema, type BusinessDate } from '@solarhr/rules';
 import { z } from 'zod';
+import { taxDetailsSchema, taxPolicySchema } from './tax/inputs';
 
 const date = z.string().refine(isBusinessDate, 'Expected a real YYYY-MM-DD date.');
 const money = z.bigint();
@@ -153,13 +154,18 @@ export const taxInputSchema = z.strictObject({
   regime: z.enum(['new', 'old']),
   ageBand: z.enum(['below_60', '60_to_79', '80_plus']),
   resident: z.boolean(),
-  /** Last day of the tax year this pay date falls in (the payroll calendar knows it). */
-  taxYearEnd: date,
+  /**
+   * Override of the last day of the tax year this pay date falls in. Omitted: read from
+   * `income_tax.tax_year_end` at the pay date (WP-35).
+   */
+  taxYearEnd: date.optional(),
   ytdTaxableSalary: money,
   ytdTds: amount,
   /** Annual, already limited to what the regime allows (WP-35 supplies these). */
   otherIncome: money.optional(),
   deductions: amount.optional(),
+  /** Declarations, proofs, previous employers, rent, perquisites (salary tax calculator). */
+  details: taxDetailsSchema.optional(),
 });
 export type TaxInput = z.infer<typeof taxInputSchema>;
 
@@ -203,6 +209,8 @@ export const policySchema = z.strictObject({
     .optional(),
   /** Deduction and recovery types in the order they are recovered. Unlisted types go last. */
   recoveryPriority: z.array(code).max(50),
+  /** Salary tax calculator policy (one-off method, proof cut-off). */
+  tax: taxPolicySchema.optional(),
 });
 export type PayrollPolicy = z.infer<typeof policySchema>;
 

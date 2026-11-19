@@ -10,11 +10,15 @@
  * limited to what the chosen regime allows. Special-rate income (capital gains, 15% surcharge
  * cap) is out of scope for salary TDS.
  *
+ * Salary fields added by WP-35 (HRA, allowances, perquisites, house property, deduction heads,
+ * tax-year dates, regime rules, TDS rounding, section references) are in income-tax-salary.ts.
+ *
  * Marginal relief needs the floor of the matched surcharge band: the engine has no “lower bound
  * of the matched slab row” function, so `*_surcharge_floor` duplicates the bands as a second slab
  * table (a test checks the two stay aligned).
  */
 import type { FieldValue, PackDefinition } from '../model';
+import { SALARY_TAX_FIELDS, salaryFields2025, salaryFields2026 } from './income-tax-salary';
 import { prov, type FieldProvenance } from './provenance';
 import {
   IN,
@@ -88,6 +92,7 @@ export const incomeTaxPack: PackDefinition = {
         { name: 'is_resident', type: 'boolean' },
       ],
     },
+    ...SALARY_TAX_FIELDS,
   ],
 };
 
@@ -342,6 +347,7 @@ export const incomeTaxVersions: Seeded[] = [
           'The e-filing portal page read does not state the standard deduction.',
         ),
       ),
+      ...salaryFields2025(),
     },
   }),
   seed({
@@ -380,6 +386,7 @@ export const incomeTaxVersions: Seeded[] = [
           'Read only as a search excerpt of the official Act PDF (403 on fetch).',
         ),
       ),
+      ...salaryFields2026(),
     },
   }),
 ];

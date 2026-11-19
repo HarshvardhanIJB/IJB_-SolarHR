@@ -4,14 +4,22 @@
  * and the policy instalment formula. WP-35 (declarations, proofs, perquisites, previous employer)
  * plugs in by supplying its own calculator, or by filling `TaxInput.otherIncome/deductions`.
  */
-import type { ComponentExplain, InputValue, Value } from '@solarhr/rules';
-import type { RuleContext } from './context';
+import type {
+  ComponentExplain,
+  InputValue,
+  Resolution,
+  Value,
+  VariableDeclaration,
+} from '@solarhr/rules';
+import type { FormulaOutcome, RuleContext } from './context';
 import { moneyOf } from './context';
 import type { PayPeriod, PayrollPolicy, TaxInput } from './input';
 import { issue } from './issues';
 import { componentBlocks } from './lines';
 import type { ExplainBlock, Issue } from './output';
 import { policyMoney } from './policy';
+import type { TaxPolicy } from './tax/inputs';
+import type { TaxSheet } from './tax/sheet';
 import { INCOME_TAX } from './wiring';
 
 export interface TaxRequest {
@@ -28,6 +36,16 @@ export interface TaxRequest {
   readonly oneOffTaxable: bigint;
   /** Taxable structure pay for a full month at the current salary (for projection). */
   readonly fullMonthRecurringTaxable: bigint;
+  // ---- Added by WP-35 (optional so hand-built requests keep working).
+  readonly employment?: { readonly joiningDate: string; readonly exitDate?: string | undefined };
+  /** Taxable structure pay this period by wage category. */
+  readonly taxableCategories?: Readonly<Record<string, bigint>>;
+  /** Taxable structure pay for a full month at the current salary, by wage category. */
+  readonly fullMonthTaxableCategories?: Readonly<Record<string, bigint>>;
+  /** Professional tax deducted earlier in the year (employee input) and in this period. */
+  readonly professionalTax?: { readonly ytd: bigint; readonly thisPeriod: bigint };
+  /** Company tax policy (one-off method, proof cut-off). */
+  readonly policy?: TaxPolicy;
 }
 
 export interface IncomeTaxOutcome {
@@ -46,6 +64,18 @@ export interface TaxServices {
     remainingTax: bigint,
     remainingPeriods: number,
   ): { readonly amount: bigint; readonly explain: ExplainBlock };
+  // ---- Added by WP-35.
+  /** The income_tax version in force at the pay date (recorded in the pin). */
+  incomeTaxRules(): Resolution;
+  /** Declared variables of an income_tax formula or components field. */
+  incomeTaxVariables(field: string): readonly VariableDeclaration[];
+  /** Evaluate any components field of income_tax at the pay date. */
+  incomeTaxComponents(
+    field: string,
+    variables: Readonly<Record<string, InputValue>>,
+  ): IncomeTaxOutcome;
+  /** Evaluate a formula field of income_tax at the pay date. */
+  incomeTaxFormula(field: string, variables: Readonly<Record<string, InputValue>>): FormulaOutcome;
 }
 
 export interface TaxResult {
@@ -56,6 +86,8 @@ export interface TaxResult {
   readonly facts: Readonly<Record<string, string>>;
   readonly issues: readonly Issue[];
   readonly versionIds: readonly string[];
+  /** Tax sheet (WP-35 calculator); copied to `EmployeeResult.taxSheet`. */
+  readonly sheet?: TaxSheet;
 }
 
 export interface TaxCalculator {
@@ -75,6 +107,19 @@ export function taxServices(
     },
     incomeTaxText(field) {
       return ctx.resolve(INCOME_TAX.pack, period.payDate).text(field);
+    },
+    incomeTaxRules() {
+      return ctx.resolve(INCOME_TAX.pack, period.payDate);
+    },
+    incomeTaxVariables(field) {
+      return ctx.variables(INCOME_TAX.pack, field);
+    },
+    incomeTaxComponents(field, variables) {
+      const out = ctx.components(INCOME_TAX.pack, field, period.payDate, variables);
+      return { values: out.values, explain: out.explain, versionIds: out.versionIds };
+    },
+    incomeTaxFormula(field, variables) {
+      return ctx.formula(INCOME_TAX.pack, field, period.payDate, variables);
     },
     instalment(remainingTax, remainingPeriods) {
       const m = policyMoney(ctx, policy, 'tdsInstalment', period.payDate, {

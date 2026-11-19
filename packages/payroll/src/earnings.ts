@@ -23,6 +23,10 @@ export interface Earnings {
   readonly fullMonthRecurringTaxable: bigint;
   /** All structure pay for a full month under the latest salary version (minimum-wage check). */
   readonly fullMonthGross: bigint;
+  /** Taxable structure pay this period by wage category (tax calculator, WP-35). */
+  readonly taxableCategories: Record<string, bigint>;
+  /** Taxable structure pay for a full month under the latest version, by wage category. */
+  readonly fullMonthTaxableCategories: Record<string, bigint>;
 }
 
 function declared(version: SalaryVersion): Record<string, FormulaType> {
@@ -58,6 +62,7 @@ export function computeEarnings(
   const last = segments[segments.length - 1] as SalarySegment;
   let fullMonthRecurringTaxable = 0n;
   let fullMonthGross = 0n;
+  const fullMonthTaxableCategories: Record<string, bigint> = {};
 
   for (const segment of segments) {
     const { version } = segment;
@@ -109,7 +114,11 @@ export function computeEarnings(
       const full = value.v;
       if (segment === last) {
         fullMonthGross += full;
-        if (component.pay.taxable) fullMonthRecurringTaxable += full;
+        if (component.pay.taxable) {
+          fullMonthRecurringTaxable += full;
+          const cat = component.pay.category;
+          fullMonthTaxableCategories[cat] = (fullMonthTaxableCategories[cat] ?? 0n) + full;
+        }
       }
       const explain: ExplainBlock[] = componentBlocks(
         explainWithDependencies(outcome, component.name),
@@ -156,7 +165,13 @@ export function computeEarnings(
   }
 
   let recurringTaxable = 0n;
-  for (const line of lines.values()) if (line.taxable) recurringTaxable += line.amount;
+  const taxableCategories: Record<string, bigint> = {};
+  for (const line of lines.values()) {
+    if (!line.taxable) continue;
+    recurringTaxable += line.amount;
+    const cat = line.category as string;
+    taxableCategories[cat] = (taxableCategories[cat] ?? 0n) + line.amount;
+  }
 
   let oneOffTaxable = 0n;
   for (const one of input.oneOffEarnings) {
@@ -192,5 +207,7 @@ export function computeEarnings(
     oneOffTaxable,
     fullMonthRecurringTaxable,
     fullMonthGross,
+    taxableCategories,
+    fullMonthTaxableCategories,
   };
 }

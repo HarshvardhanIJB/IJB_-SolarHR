@@ -166,6 +166,31 @@ export const SOURCES = {
     'secondary',
     'https://www.zoho.com/in/payroll/academy/taxes-and-compliance/new-income-tax-act-2025.html',
   ),
+  // ---- Income tax on salary (WP-35)
+  itBill2025Passed: ref(
+    'it_bill_2025_passed',
+    'The Income-tax Bill, 2025 (Bill No. 104-C of 2025) as passed by Lok Sabha, 11 Aug 2025 (PRS copy; the Bill text, not the enacted Act as amended by the Finance Act 2026) — ss.17, 19, 22, 109, 123, 124, 126, 153, 156, 157, 202, 392, Schedule III',
+    'primary',
+    'https://prsindia.org/files/bills_acts/bills_parliament/2025/Bill_as_passed_by_LS_Income_Tax_(No.2)_Bill.pdf',
+  ),
+  itSectionMap: ref(
+    'it_section_map',
+    'TaxGuru: Income-tax Act 2025 vs 1961 section mapping cheat sheet (secondary concordance)',
+    'secondary',
+    'https://taxguru.in/income-tax/income-tax-act-2025-1961-section-mapping-cheat-sheet-sections-day.html',
+  ),
+  itRules2026Kpmg: ref(
+    'it_rules_2026_kpmg',
+    'KPMG GMS Flash Alert 2026-081: Income-tax Rules 2026 notified 20 Mar 2026 — HRA 50% cities, children education / hostel allowance, motor car perquisite (old and new values)',
+    'secondary',
+    'https://kpmg.com/xx/en/our-insights/gms-flash-alert/2026/flash-alert-2026-081.html',
+  ),
+  itCircular2023: ref(
+    'it_circular_04_2023',
+    'Taxmann: CBDT Circular No. 04/2023 (5 Apr 2023) — employer seeks each employee’s intended regime for TDS each year; without intimation, TDS under the default (new) regime',
+    'secondary',
+    'https://taxmann.com/post/blog/employer-to-deduct-tax-as-per-new-tax-regime-if-employee-didnt-intimate-about-opting-of-old-regime-cbdt',
+  ),
 
   // ---- Professional tax
   ptMaharashtra: ref(
