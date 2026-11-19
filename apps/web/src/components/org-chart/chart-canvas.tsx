@@ -82,6 +82,24 @@ export interface ChartCanvasProps {
   search?: ReactNode;
 }
 
+/**
+ * The zoom the chart opens at: 85 %. Seat names are 13 px, titles and grades 12 px, so at 85 % the
+ * smallest text is about 10 px: the lowest size that stays legible on a laptop. Below it people
+ * pan; "Fit to screen" is an explicit action.
+ */
+export const DEFAULT_ZOOM = 0.85;
+const ZOOM_KEY = 'solarhr.orgchart.zoom';
+
+/** Last zoom of this browser session, when it was a readable one. */
+function readZoom(): number | null {
+  try {
+    const value = Number(window.sessionStorage.getItem(ZOOM_KEY));
+    return Number.isFinite(value) && value >= CONDENSE_BELOW + 0.05 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 const MM_W = 200;
 const MM_H = 56;
 
@@ -235,6 +253,11 @@ export const ChartCanvas = forwardRef<ChartCanvasHandle, ChartCanvasProps>(funct
     if (w === 0) return;
     setCondensed(view.scale < CONDENSE_BELOW);
     setZoomPct(Math.round(view.scale * 100));
+    try {
+      window.sessionStorage.setItem(ZOOM_KEY, String(Math.round(view.scale * 100) / 100));
+    } catch {
+      /* storage can be unavailable: the zoom is simply not remembered */
+    }
     const seen = visibleRect(view, { w, h }, 0);
     const current = renderRectRef.current;
     if (!contains(current, seen) || current.w > seen.w * 4) {
@@ -278,11 +301,18 @@ export const ChartCanvas = forwardRef<ChartCanvasHandle, ChartCanvasProps>(funct
     [layout.width, layout.height],
   );
   const openingView = useCallback((): View => {
-    const fit = fitView(layoutSize, sizeRef.current, NO_INSETS);
-    if (fit.scale >= CONDENSE_BELOW + 0.05) return fit;
+    const free = sizeRef.current;
+    const fit = fitView(layoutSize, free, NO_INSETS);
+    const remembered = readZoom();
+    // Card text must be readable on first sight: never open below DEFAULT_ZOOM unless the person
+    // zoomed out themselves earlier in this session. Fit to screen stays an explicit action.
+    if (remembered === null && fit.scale >= DEFAULT_ZOOM) return fit;
+    const zoom = remembered ?? DEFAULT_ZOOM;
+    const own = layout.seats.find((seat) => tree.nodes.get(seat.id)?.own);
+    if (own) return focusView(own, free, NO_INSETS, zoom);
     const first = layout.seats[0];
-    return first ? topView(first, sizeRef.current, NO_INSETS, 0.6) : fit;
-  }, [layoutSize, layout.seats]);
+    return first ? topView(first, free, NO_INSETS, zoom) : fit;
+  }, [layoutSize, layout.seats, tree]);
   useEffect(() => {
     if (opened.current || size.w === 0 || layout.seats.length === 0) return;
     opened.current = true;
@@ -1146,7 +1176,7 @@ const BlockBox = memo(function BlockBox({
   const tint = Math.min(8, Math.max(1, block.tint)) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   const summary = condensed || block.collapsed;
   // A fixed on-screen size for the label (about 13 px), as large as the cluster can hold.
-  const k = condensed ? Math.max(1, Math.min(0.76 / Math.max(zoom, 0.05), (block.h - 24) / 44)) : 1;
+  const k = condensed ? Math.max(1, Math.min(0.62 / Math.max(zoom, 0.05), (block.h - 24) / 62)) : 1;
   return (
     <m.div
       initial={{ x: block.x, y: block.y, width: block.w, height: block.h }}
@@ -1170,13 +1200,15 @@ const BlockBox = memo(function BlockBox({
         <div
           className="pointer-events-none absolute left-4 top-3 origin-top-left"
           style={{
-            width: (block.w - 32) / k,
+            width: (block.w - 24) / k,
             transform: k === 1 ? undefined : `scale(${k})`,
           }}
         >
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-start gap-2">
             <span className="num text-title-2">{block.counts.filled}</span>
-            <span className="min-w-0 truncate text-headline">{block.departmentName}</span>
+            <span className="min-w-0 break-words text-headline [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
+              {block.departmentName}
+            </span>
           </div>
           {condensed ? (
             <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1224,6 +1256,7 @@ function BlockControl({
         type="button"
         data-no-pan
         aria-label={labels.zoomTo}
+        title={block.departmentName}
         onClick={() => onZoomTo(block)}
         className="absolute rounded-hero outline-none focus-visible:ring-3 focus-visible:ring-accent"
         style={{ left: block.x, top: block.y, width: block.w, height: block.h }}

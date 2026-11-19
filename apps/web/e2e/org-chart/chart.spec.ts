@@ -22,14 +22,20 @@ test.describe('org chart', () => {
     await expect(page.getByText('15 positions · 3 vacant')).toBeVisible();
     // Ten departments hold the fifteen seats.
     await expect(page.locator('[data-block]')).toHaveCount(10);
-    // Lines: one per seat that has a manager; the unconfirmed one is dashed.
-    await expect(page.locator('[data-edge]')).toHaveCount(14);
-    await expect(page.locator('[data-edge][data-inferred]')).toHaveCount(1);
     // The opening view shows readable cards, vacant seats dashed with a Hire action.
     await expect(seatCard(page, /Ananya Demo-Sen/)).toBeVisible();
     await expect(page.locator('[role="treeitem"][data-vacant]').first()).toBeVisible();
     await expect(page.getByRole('button', { name: /^Hire/ }).first()).toBeVisible();
     await expectControlsClear(page);
+    // The opening zoom is readable (at least 85 %).
+    expect(
+      Number.parseInt((await page.getByTestId('zoom-level').textContent())!, 10),
+    ).toBeGreaterThanOrEqual(85);
+    // Lines: one per seat that has a manager; the unconfirmed one is dashed (all of them after fit).
+    await page.getByRole('button', { name: 'Fit to screen' }).click();
+    await expect(page.getByTestId('zoom-level')).not.toHaveText('85%');
+    await expect(page.locator('[data-edge]')).toHaveCount(14);
+    await expect(page.locator('[data-edge][data-inferred]')).toHaveCount(1);
   });
 
   test('search pans and zooms to a seat, highlights and focuses it, and keeps it clear of the controls', async ({

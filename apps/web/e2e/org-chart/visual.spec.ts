@@ -1,5 +1,5 @@
-import { expect, setTheme, settle, test } from '../auth/fixtures';
-import { openChart } from './helpers';
+import { expect, setTheme, test } from '../auth/fixtures';
+import { openChart, ready } from './helpers';
 
 /*
  * Visual baselines of the chart, its outline and the headcount page: both themes, at 1440 (project
@@ -22,7 +22,7 @@ for (const theme of ['light', 'dark'] as const) {
     for (let i = 0; i < 4; i++)
       await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await expect(page.getByRole('treeitem')).toHaveCount(0);
-    await settle(page);
+    await ready(page);
     await expect(page).toHaveScreenshot(`chart-zoomed-out-${theme}.png`);
   });
 
@@ -36,7 +36,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.goto(`/staff/organisation/headcount?asOf=${AS_OF}`);
     await page.getByTestId('headcount-plan').waitFor();
-    await settle(page);
+    await ready(page);
     await expect(page).toHaveScreenshot(`headcount-${theme}.png`);
   });
 }

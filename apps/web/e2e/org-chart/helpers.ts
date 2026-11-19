@@ -1,5 +1,4 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { settle } from '../auth/fixtures';
 
 /** Opens the chart (or one of its sibling pages) and waits until it is drawn. */
 export async function openChart(
@@ -15,7 +14,14 @@ export async function openChart(
   else if (options.view === 'outline') await page.getByTestId('org-outline').waitFor();
   else await page.getByTestId('org-chart-canvas').waitFor();
   await page.getByRole('radio', { name: 'Chart' }).waitFor();
-  await settle(page);
+  await ready(page);
+}
+
+/** The page is hydrated, its requests are done and fonts are loaded (no fixed waits). */
+export async function ready(page: Page) {
+  await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => document.fonts.ready);
 }
 
 export const canvasOf = (page: Page) => page.getByTestId('org-chart-canvas');
@@ -75,4 +81,20 @@ export async function closeWithEscape(page: Page, dialog: Locator) {
   await page.keyboard.press('Escape');
   if (await dialog.isVisible()) await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+}
+
+/** The zoom readout once the view has stopped moving (same value on two frames in a row). */
+export async function stableZoom(page: Page): Promise<string> {
+  const readout = page.getByTestId('zoom-level');
+  let value = '';
+  await expect
+    .poll(async () => {
+      value = (await readout.textContent()) ?? '';
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+      return value === (await readout.textContent());
+    })
+    .toBe(true);
+  return value;
 }

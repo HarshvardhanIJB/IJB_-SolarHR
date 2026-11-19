@@ -147,6 +147,7 @@ export async function orgChartAsOf(
       inferred: node.reportsToInferred && node.reportsToPositionId !== null,
       isDepartmentHead: node.isDepartmentHead,
       context: false,
+      own: node.holder?.userId != null && node.holder.userId === s.actor.userId,
       pending: null,
     });
   }

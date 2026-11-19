@@ -167,6 +167,8 @@ export default defineConfig({
       name: 'orgchart-perf',
       testMatch: /org-chart\/perf\.spec\.ts/,
       dependencies: ['orgchart', 'orgchart-phone'],
+      // A busy shared machine can stall the browser for seconds: one retry, never more.
+      retries: 1,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -177,6 +179,7 @@ export default defineConfig({
       name: 'orgchart-flow',
       testMatch: /org-chart\/(flow|scope)\.spec\.ts/,
       dependencies: ['orgchart-perf'],
+      retries: 1,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

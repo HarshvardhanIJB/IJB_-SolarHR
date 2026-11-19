@@ -11,7 +11,8 @@ async function measure(page: Page, seats: number) {
   await page.goto(`/staff/organisation/chart/stress?seats=${seats}`);
   await page.getByTestId('org-chart-viewport').waitFor();
   await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-  await page.waitForTimeout(1500);
+  await expect(page.locator('[role="treeitem"]').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     const w = window as unknown as { __long: number[]; __frames: number[] };
     w.__long = [];
@@ -40,9 +41,18 @@ async function measure(page: Page, seats: number) {
   for (let i = 0; i < 40; i++) await page.mouse.wheel(0, i < 20 ? -40 : 40);
   await page.keyboard.up('Control');
   await page.getByRole('button', { name: 'Fit to screen' }).click();
-  await page.waitForTimeout(800);
   await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
-  await page.waitForTimeout(800);
+  await expect(page.getByTestId('zoom-level')).not.toHaveText('85%');
+  // Let the last animation frames finish: wait until the zoom reads the same twice.
+  await expect
+    .poll(async () => {
+      const first = await page.getByTestId('zoom-level').textContent();
+      await page.evaluate(
+        () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+      );
+      return first === (await page.getByTestId('zoom-level').textContent());
+    })
+    .toBe(true);
   const result = await page.evaluate(() => {
     const w = window as unknown as { __long: number[]; __frames: number[] };
     const frames = [...w.__frames].sort((a, b) => a - b);

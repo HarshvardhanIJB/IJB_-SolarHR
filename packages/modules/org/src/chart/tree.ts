@@ -26,6 +26,8 @@ export interface ChartNode {
   isDepartmentHead: boolean;
   /** Shown for the line upward only: outside the viewer's scope. */
   context: boolean;
+  /** The viewer holds this seat (the chart opens on it). */
+  own?: boolean;
   /** A reporting-line change waits for approval (see `pendingChanges`). */
   pending: PendingLine | null;
 }

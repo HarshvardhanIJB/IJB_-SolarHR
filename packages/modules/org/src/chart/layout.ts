@@ -267,6 +267,10 @@ export function layoutChart(input: LayoutInput): ChartLayout {
     return { w, h: o.cardH + o.gapY + rowH, items };
   };
 
+  /** A cluster is wide enough for its department's name (up to a sensible maximum). */
+  const nameWidth = (departmentId: string) =>
+    Math.min(420, Math.ceil((deptInfo.get(departmentId)?.name.length ?? 0) * 8.5) + 96);
+
   const relative = new Map<string, Relative>();
   const placeBlock = (block: BlockInfo): Relative => {
     const rel: Relative = { seats: [], edges: [], lanes: new Map(), contentW: 0, contentH: 0 };
@@ -348,7 +352,7 @@ export function layoutChart(input: LayoutInput): ChartLayout {
     relative.set(block.id, rel);
     const bw = block.collapsed
       ? o.cardW + 2 * o.pad
-      : Math.max(rel.contentW, o.minContentW) + 2 * o.pad;
+      : Math.max(rel.contentW, o.minContentW, nameWidth(block.departmentId)) + 2 * o.pad;
     const bh = block.collapsed ? o.summaryH : o.head + rel.contentH + o.pad;
     // Child blocks in the order of the lanes they hang from (left to right), then tree order.
     const hanging: { seat: string; x: number }[] = [];

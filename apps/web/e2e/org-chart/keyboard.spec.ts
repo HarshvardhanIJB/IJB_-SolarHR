@@ -1,5 +1,5 @@
 import { expect, test } from '../auth/fixtures';
-import { closeWithEscape, openChart, seatCard } from './helpers';
+import { closeWithEscape, openChart, seatCard, stableZoom } from './helpers';
 
 /** The whole chart without a mouse: pan, zoom, move along the tree, act on seats, open sheets. */
 test('the chart is operable by keyboard alone', async ({ page }) => {
@@ -14,11 +14,13 @@ test('the chart is operable by keyboard alone', async ({ page }) => {
   const before = (await world.boundingBox())!;
   await page.keyboard.press('ArrowLeft');
   await expect.poll(async () => (await world.boundingBox())!.x).toBeGreaterThan(before.x + 40);
+  const before85 = await stableZoom(page);
   await page.keyboard.press('+');
-  await expect(zoom).not.toHaveText('60%');
-  const zoomed = await zoom.textContent();
+  await expect(zoom).not.toHaveText(before85);
+  const zoomed = await stableZoom(page);
   await page.keyboard.press('-');
-  await expect(zoom).not.toHaveText(zoomed!);
+  await expect(zoom).not.toHaveText(zoomed);
+  await stableZoom(page);
   await page.keyboard.press('0');
 
   // Enter moves into the positions: the top seat.

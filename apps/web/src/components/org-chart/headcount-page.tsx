@@ -14,7 +14,7 @@ import {
   Tile,
   TileGrid,
 } from '@solarhr/ui';
-import { BarChart } from '@solarhr/ui/charts';
+import { BarChart, seriesColor } from '@solarhr/ui/charts';
 import type { HeadcountData } from '@solarhr/module-org';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
@@ -129,20 +129,18 @@ function Plan({ data, asOf }: { data: HeadcountData; asOf: string }) {
       </TileGrid>
       <TileGrid>
         <Tile span={2}>
-          <BarChart
-            title={t('chart.byDepartment')}
-            data={deptRows.map((r) => ({
-              name: deptName.get(r.id) ?? '',
-              filled: r.filled,
-              open: r.open,
-            }))}
-            x="name"
-            series={[
-              { key: 'filled', label: t('figures.filled') },
-              { key: 'open', label: t('figures.open') },
-            ]}
-            height={260}
-          />
+          <Card>
+            <CardHeader title={t('chart.byDepartment')} />
+            <DepartmentBars
+              rows={deptRows.map((r) => ({
+                key: r.id,
+                name: deptName.get(r.id) ?? '',
+                filled: r.filled,
+                open: r.open,
+              }))}
+              labels={{ filled: t('figures.filled'), open: t('figures.open') }}
+            />
+          </Card>
         </Tile>
         <Tile span={2}>
           <BarChart
@@ -157,6 +155,8 @@ function Plan({ data, asOf }: { data: HeadcountData; asOf: string }) {
               { key: 'filled', label: t('figures.filled') },
               { key: 'open', label: t('figures.open') },
             ]}
+            // Counts are whole numbers: the axis labels no fractions.
+            format={(n) => (Number.isInteger(n) ? String(n) : '')}
             height={260}
           />
         </Tile>
@@ -274,5 +274,52 @@ function PlanTable({
         </table>
       </div>
     </Card>
+  );
+}
+
+/**
+ * Filled and open seats per department as horizontal bars with every department named. The chart
+ * component in `@solarhr/ui/charts` cannot do this yet: its value axis gives no whole-number
+ * ticks and its category axis drops labels that do not fit (no angle, wrap or horizontal layout).
+ */
+function DepartmentBars({
+  rows,
+  labels,
+}: {
+  rows: { key: string; name: string; filled: number; open: number }[];
+  labels: { filled: string; open: string };
+}) {
+  const max = Math.max(1, ...rows.map((r) => r.filled + r.open));
+  return (
+    <ul className="mt-4 flex flex-col gap-2" data-testid="department-bars">
+      <li className="flex items-center gap-4 text-caption text-text-2" aria-hidden="true">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-full" style={{ background: seriesColor(0) }} />
+          {labels.filled}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2.5 rounded-full" style={{ background: seriesColor(1) }} />
+          {labels.open}
+        </span>
+      </li>
+      {rows.map((r) => (
+        <li key={r.key} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3">
+          <span className="truncate text-callout" title={r.name}>
+            {r.name}
+          </span>
+          <span className="flex h-3 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
+            <span style={{ width: `${(r.filled / max) * 100}%`, background: seriesColor(0) }} />
+            <span style={{ width: `${(r.open / max) * 100}%`, background: seriesColor(1) }} />
+          </span>
+          <span className="num text-callout text-text-2">
+            {r.filled} / {r.open}
+            <span className="sr-only">
+              {' '}
+              {labels.filled} / {labels.open}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

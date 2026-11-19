@@ -1,5 +1,5 @@
-import { expect, expectNoAxeViolations, settle, setTheme, test } from '../auth/fixtures';
-import { openChart } from './helpers';
+import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures';
+import { openChart, ready } from './helpers';
 
 /*
  * WCAG 2.2 AA (axe) on the chart, its outline and the headcount page, both themes, at 1440 and
@@ -34,7 +34,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.goto(`/staff/organisation/headcount?asOf=${AS_OF}`);
     await page.getByTestId('headcount-plan').waitFor();
-    await settle(page);
+    await ready(page);
     await expectNoAxeViolations(page, `headcount ${theme}`);
   });
 
@@ -42,7 +42,7 @@ for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
     await page.goto(`/staff/organisation/headcount/seats?show=open&asOf=${AS_OF}`);
     await page.getByRole('heading', { name: 'Open positions' }).waitFor();
-    await settle(page);
+    await ready(page);
     await expectNoAxeViolations(page, `headcount list ${theme}`);
   });
 
@@ -52,7 +52,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('button', { name: /^Hire/ }).first().click();
     const draft = page.getByRole('dialog', { name: 'Requisition draft' });
     await draft.getByTestId('requisition-draft').waitFor();
-    await settle(page);
+    // The Close button's tooltip opens with focus; move focus into the content so it is gone.
+    await draft.getByRole('region', { name: 'Requisition draft details' }).focus();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await ready(page);
     await expectNoAxeViolations(page, `requisition draft ${theme}`);
     await page.getByRole('button', { name: 'Close', exact: true }).first().click();
     await expect(draft).toBeHidden();
@@ -60,7 +63,9 @@ for (const theme of ['light', 'dark'] as const) {
     await page.getByRole('menuitem', { name: 'Change reporting line' }).click();
     const sheet = page.getByRole('dialog', { name: 'Change reporting line' });
     await expect(sheet).toBeVisible();
-    await settle(page);
+    await sheet.getByRole('combobox', { name: 'New manager' }).focus();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await ready(page);
     await expectNoAxeViolations(page, `reporting line sheet ${theme}`);
   });
 }
