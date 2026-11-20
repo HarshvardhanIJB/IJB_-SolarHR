@@ -56,6 +56,9 @@ importers:
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../../packages/modules/people
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin

@@ -22,7 +22,6 @@ export const completenessItems = [
   { key: 'currentAddress', blocksPayroll: false },
   { key: 'emergencyContact', blocksPayroll: false },
   { key: 'pfNominee', blocksPayroll: false },
-  { key: 'identityProof', blocksPayroll: false },
   { key: 'expiredDocument', blocksPayroll: false },
 ] as const;
 
@@ -49,7 +48,6 @@ interface FactsRow extends Record<string, unknown> {
   has_pf_nominee: boolean;
   kinds: string[] | null;
   has_bank: boolean;
-  has_identity_doc: boolean;
   has_expired_doc: boolean;
 }
 
@@ -84,8 +82,6 @@ export async function computeCompleteness(
            (select array_agg(distinct i.kind::text) from person_identifiers i
              where i.person_id = p.id and i.status in ('active', 'pending')) as kinds,
            exists (select 1 from person_bank_accounts b where b.person_id = p.id and b.status in ('active', 'pending')) as has_bank,
-           exists (select 1 from documents dc join document_types dt on dt.id = dc.document_type_id
-                    where dc.subject_user_id = p.id and dc.status = 'active' and dt.key = 'identity_proof') as has_identity_doc,
            exists (select 1 from documents dc
                     where dc.subject_user_id = p.id and dc.status = 'active'
                       and dc.expires_on is not null and dc.expires_on < ${asOf}::date) as has_expired_doc,
@@ -98,7 +94,10 @@ export async function computeCompleteness(
       left join employment_details ed on ed.employment_id = e.id
       left join person_details pd on pd.person_id = p.id
      where p.org_id = ${orgId}::uuid and p.id in (${ids})`);
-  for (const row of result.rows as (FactsRow & { ended: boolean | null; employment_id: string | null })[]) {
+  for (const row of result.rows as (FactsRow & {
+    ended: boolean | null;
+    employment_id: string | null;
+  })[]) {
     const kinds = new Set(row.kinds ?? []);
     const absent: Record<CompletenessKey, boolean> = {
       employeeCode: !row.has_code,
@@ -112,7 +111,6 @@ export async function computeCompleteness(
       currentAddress: !row.has_address,
       emergencyContact: !row.has_emergency,
       pfNominee: !row.has_pf_nominee,
-      identityProof: !row.has_identity_doc,
       expiredDocument: row.has_expired_doc,
     };
     const exited = row.ended === true || row.employment_id === null;

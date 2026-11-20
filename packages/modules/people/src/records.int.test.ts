@@ -9,7 +9,13 @@ import {
   personIdentifiers,
   positionVersions,
 } from '@solarhr/db';
-import { approveRequest, NotFoundError, ValidationError, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  NotFoundError,
+  ValidationError,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import { storeDocument } from '@solarhr/core/documents';
 import {
   createTemplate,
@@ -89,7 +95,12 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       const [current] = await db
         .select()
         .from(positionVersions)
-        .where(and(eq(positionVersions.positionId, seat!.position_id), sql`${positionVersions.effectiveTo} is null`));
+        .where(
+          and(
+            eq(positionVersions.positionId, seat!.position_id),
+            sql`${positionVersions.effectiveTo} is null`,
+          ),
+        );
       const newGrade = t.id('grade:L3');
       await db
         .update(positionVersions)
@@ -108,7 +119,9 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
         locationId: current!.locationId,
         costCentreId: current!.costCentreId,
         reportsToPositionId: (
-          await t.client.pool.query<{ id: string }>(`select id from positions where code = 'POS-0002'`)
+          await t.client.pool.query<{ id: string }>(
+            `select id from positions where code = 'POS-0002'`,
+          )
         ).rows[0]!.id,
         changeReason: 'Promotion (test)',
       });
@@ -120,7 +133,10 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       expect(timeline.map((e) => e.date)).toEqual([...timeline.map((e) => e.date)].sort());
       const changes = timeline.filter((entry) => entry.date === '2025-07-01');
       expect(changes.map((entry) => entry.kind)).toEqual(['title', 'grade', 'manager']);
-      expect(changes[0]).toMatchObject({ from: 'Senior Design Engineer', to: 'Lead Design Engineer' });
+      expect(changes[0]).toMatchObject({
+        from: 'Senior Design Engineer',
+        to: 'Lead Design Engineer',
+      });
       expect(changes[2]).toMatchObject({ from: 'Farhan Demo-Sheikh', to: 'Kavita Demo-Rao' });
       expect(timeline.every((entry) => entry.source === 'org' && !entry.placeholder)).toBe(true);
     });
@@ -134,14 +150,22 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
         key: 'test.compensation',
         label: 'Compensation (test)',
         load: async () => [
-          { date: '2025-01-01', kind: 'compensation', from: null, to: 'Revision', detail: 'test-only entry' },
+          {
+            date: '2025-01-01',
+            kind: 'compensation',
+            from: null,
+            to: 'Revision',
+            detail: 'test-only entry',
+          },
         ],
       });
       registerTimelineSource({
         key: 'test.restricted',
         label: 'Restricted source (test)',
         canRead: () => false,
-        load: async () => [{ date: '2025-02-01', kind: 'secret', from: null, to: null, detail: null }],
+        load: async () => [
+          { date: '2025-02-01', kind: 'secret', from: null, to: null, detail: null },
+        ],
       });
       const timeline = await as('hradmin', (s) => careerTimeline(s, sameer));
       const added = timeline.find((entry) => entry.source === 'test.compensation');
@@ -171,7 +195,9 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       expect(again).toMatchObject({ employeeCode: 'DHE0008', issued: false });
 
       const bulk = await as('hradmin', (s) => issueMissingEmployeeCodes(s));
-      expect(bulk.issued.map((row) => [row.personId, row.employeeCode])).toEqual([[tarun, 'DHP0002']]);
+      expect(bulk.issued.map((row) => [row.personId, row.employeeCode])).toEqual([
+        [tarun, 'DHP0002'],
+      ]);
       // Nothing left to issue; a second bulk run changes nothing.
       expect((await as('hradmin', (s) => issueMissingEmployeeCodes(s))).issued).toEqual([]);
       const rows = await t.client.db.select().from(employmentDetails);
@@ -180,19 +206,29 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
     });
 
     it('needs the employment permission in scope', async () => {
-      const tarunEmployment = (await as('hradmin', (s) => latestEmploymentId(s, person('POS-0011'))))!;
+      const tarunEmployment = (await as('hradmin', (s) =>
+        latestEmploymentId(s, person('POS-0011')),
+      ))!;
       // An HR executive for DHE cannot reach a DHP person.
-      expect(await errorOf(as('hrexec', (s) => issueEmployeeCode(s, tarunEmployment)))).toBeInstanceOf(NotFoundError);
+      expect(
+        await errorOf(as('hrexec', (s) => issueEmployeeCode(s, tarunEmployment))),
+      ).toBeInstanceOf(NotFoundError);
       // An employee cannot issue codes.
-      expect(await errorOf(as('employee', (s) => issueEmployeeCode(s, tarunEmployment)))).toBeInstanceOf(NotFoundError);
+      expect(
+        await errorOf(as('employee', (s) => issueEmployeeCode(s, tarunEmployment))),
+      ).toBeInstanceOf(NotFoundError);
     });
 
     it('validates job facts', async () => {
       const employment = (await as('hradmin', (s) => latestEmploymentId(s, person('POS-0009'))))!;
       expect(
-        await errorOf(as('hradmin', (s) => updateEmploymentDetails(s, employment, { exitDate: '2020-01-01' }))),
+        await errorOf(
+          as('hradmin', (s) => updateEmploymentDetails(s, employment, { exitDate: '2020-01-01' })),
+        ),
       ).toBeInstanceOf(ValidationError);
-      await as('hradmin', (s) => updateEmploymentDetails(s, employment, { confirmationDate: '2024-11-01' }));
+      await as('hradmin', (s) =>
+        updateEmploymentDetails(s, employment, { confirmationDate: '2024-11-01' }),
+      );
       const profile = await as('hradmin', (s) => readProfile(s, person('POS-0009')));
       expect(profile.summary.confirmationDate).toBe('2024-11-01');
     });
@@ -230,7 +266,9 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       );
       await bad(5000, 5000);
       const profile = await as('hradmin', (s) => readProfile(s, target));
-      expect(profile.level === 'full' && profile.nominations.pf.map((n) => n.shareBp)).toEqual([5000, 5000]);
+      expect(profile.level === 'full' && profile.nominations.pf.map((n) => n.shareBp)).toEqual([
+        5000, 5000,
+      ]);
       // A new nomination closes the old rows: history stays, only the new set is in force.
       await as('hradmin', (s) =>
         saveNomination(s, target, {
@@ -252,8 +290,24 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       await expect(
         t.client.db.transaction(async (tx) => {
           await tx.insert(nominees).values([
-            { orgId: t.orgId, personId: target, nominationType: 'insurance', fullName: 'A', relation: 'Mother', shareBp: 3000, effectiveFrom: '2026-01-01' },
-            { orgId: t.orgId, personId: target, nominationType: 'insurance', fullName: 'B', relation: 'Father', shareBp: 3000, effectiveFrom: '2026-01-01' },
+            {
+              orgId: t.orgId,
+              personId: target,
+              nominationType: 'insurance',
+              fullName: 'A',
+              relation: 'Mother',
+              shareBp: 3000,
+              effectiveFrom: '2026-01-01',
+            },
+            {
+              orgId: t.orgId,
+              personId: target,
+              nominationType: 'insurance',
+              fullName: 'B',
+              relation: 'Father',
+              shareBp: 3000,
+              effectiveFrom: '2026-01-01',
+            },
           ]);
         }),
       ).rejects.toThrow();
@@ -264,7 +318,11 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
     it('lists what is missing, flags what blocks payroll and filters the directory', async () => {
       const tarun = await as('hradmin', (s) => personCompleteness(s, person('POS-0011')));
       expect(tarun.missing).toEqual(
-        expect.arrayContaining(['bankAccount', 'currentAddress', 'emergencyContact', 'identityProof']),
+        expect.arrayContaining([
+          'bankAccount',
+          'currentAddress',
+          'emergencyContact',
+        ]),
       );
       expect(tarun.blocking).toEqual(expect.arrayContaining(['bankAccount']));
       expect(tarun.complete).toBe(false);
@@ -277,7 +335,11 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       expect(incomplete.length).toBeGreaterThan(0);
       expect(incomplete.every((row) => row.missing!.length > 0)).toBe(true);
       const noBank = await as('hradmin', (s) => listDirectory(s, { missing: 'bankAccount' }));
-      expect(noBank.map((row) => row.positionCode).sort()).toEqual(['POS-0007', 'POS-0008', 'POS-0011']);
+      expect(noBank.map((row) => row.positionCode).sort()).toEqual([
+        'POS-0007',
+        'POS-0008',
+        'POS-0011',
+      ]);
       // A pending request counts as entered: Isha's bank account is no longer missing.
       await as('hrexec', async (s) => {
         const { proposeBankAccount } = await import('./sealed');
@@ -289,45 +351,69 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
           effectiveFrom: '2026-04-01',
         });
       });
-      expect((await as('hradmin', (s) => personCompleteness(s, person('POS-0008')))).missing).not.toContain('bankAccount');
+      expect(
+        (await as('hradmin', (s) => personCompleteness(s, person('POS-0008')))).missing,
+      ).not.toContain('bankAccount');
       // A manager gets no completeness for the reduced record.
-      expect(await errorOf(as('manager', (s) => personCompleteness(s, person('POS-0005'))))).toBeInstanceOf(NotFoundError);
+      expect(
+        await errorOf(as('manager', (s) => personCompleteness(s, person('POS-0005')))),
+      ).toBeInstanceOf(NotFoundError);
     });
 
     it('searches by name, code, title and department, and filters by department, grade, entity and status', async () => {
       const find = (filter: Parameters<typeof listDirectory>[1]) =>
-        as('hradmin', (s) => listDirectory(s, filter)).then((rows) => rows.map((row) => row.positionCode).sort());
+        as('hradmin', (s) => listDirectory(s, filter)).then((rows) =>
+          rows.map((row) => row.positionCode).sort(),
+        );
       expect(await find({ q: 'sameer' })).toEqual(['POS-0005']);
       expect(await find({ q: 'DHE0001' })).toEqual(['POS-0001']);
       expect(await find({ q: 'human resources' })).toEqual(['POS-0002', 'POS-0003']);
-      expect(await find({ legalEntityIds: [t.id('entity:DHP')] })).toEqual(['POS-0011', 'POS-0012']);
-      expect(await find({ departmentIds: [t.id('department:FIN')] })).toEqual(['POS-0008', 'POS-0009']);
+      expect(await find({ legalEntityIds: [t.id('entity:DHP')] })).toEqual([
+        'POS-0011',
+        'POS-0012',
+      ]);
+      expect(await find({ departmentIds: [t.id('department:FIN')] })).toEqual([
+        'POS-0008',
+        'POS-0009',
+      ]);
       expect(await find({ statuses: ['exited'] })).toEqual([]);
       const rows = await as('hradmin', (s) => listDirectory(s, { q: 'farhan' }));
-      expect(rows[0]).toMatchObject({ fullName: 'Farhan Demo-Sheikh', managerName: 'Ananya Demo-Sen', status: 'active' });
+      expect(rows[0]).toMatchObject({
+        fullName: 'Farhan Demo-Sheikh',
+        managerName: 'Ananya Demo-Sen',
+        status: 'active',
+      });
       // No identifier ever appears in a directory row.
-      expect(JSON.stringify(await as('hradmin', (s) => listDirectory(s)))).not.toMatch(/ZZZP|valueEnc|accountEnc/);
+      expect(JSON.stringify(await as('hradmin', (s) => listDirectory(s)))).not.toMatch(
+        /ZZZP|valueEnc|accountEnc/,
+      );
     });
 
     it('counts people who left as having nothing missing', async () => {
       const lakshmi = person('POS-0007');
-      await t.client.pool.query(`update employments set end_date = '2025-12-31' where person_id = $1`, [lakshmi]);
+      await t.client.pool.query(
+        `update employments set end_date = '2025-12-31' where person_id = $1`,
+        [lakshmi],
+      );
       const rows = await as('hradmin', (s) => listDirectory(s, { statuses: ['exited'] }));
       expect(rows.map((row) => row.positionCode)).toEqual(['POS-0007']);
       expect(rows[0]!.missing).toEqual([]);
       const result = await as('hradmin', (s) => computeCompleteness(s, [lakshmi]));
       expect(result.get(lakshmi)!.complete).toBe(true);
-      await t.client.pool.query(`update employments set end_date = null where person_id = $1`, [lakshmi]);
+      await t.client.pool.query(`update employments set end_date = null where person_id = $1`, [
+        lakshmi,
+      ]);
     });
   });
 
   describe('documents', () => {
-    it('lists a person\'s documents with their expiry state', async () => {
+    it("lists a person's documents with their expiry state", async () => {
       const target = person('POS-0005');
       const deps = { store: storage.store };
       const bytes = Buffer.from('%PDF-1.4\n% test file\n%%EOF');
       const today = new Date().toISOString().slice(0, 10);
-      const plus = (days: number) => new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10);
+      const plus = (days: number) =>
+        new Date(Date.parse(today) + days * 86_400_000).toISOString().slice(0, 10);
       const store = (title: string, expiresOn: string) =>
         as('hradmin', (s) =>
           storeDocument(
@@ -353,13 +439,24 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       await store('Fitness expired', plus(-5));
       const listed = await as('hradmin', (s) => listPersonDocuments(s, target));
       const byTitle = Object.fromEntries(listed.map((row) => [row.title, row.expiry]));
-      expect(byTitle).toEqual({ 'Fitness valid': 'valid', 'Fitness expiring': 'expiring', 'Fitness expired': 'expired' });
+      expect(byTitle).toEqual({
+        'Fitness valid': 'valid',
+        'Fitness expiring': 'expiring',
+        'Fitness expired': 'expired',
+      });
       // An expired document shows up as an item of the completeness list.
-      expect((await as('hradmin', (s) => personCompleteness(s, target))).missing).toContain('expiredDocument');
+      expect((await as('hradmin', (s) => personCompleteness(s, target))).missing).toContain(
+        'expiredDocument',
+      );
       // The employee sees their own documents; a manager's reduced view has none.
       expect(await as('employee', (s) => listPersonDocuments(s, target))).toHaveLength(3);
-      expect(await errorOf(as('manager', (s) => listPersonDocuments(s, target)))).toBeInstanceOf(NotFoundError);
-      const stored = await t.client.db.select().from(documentsTable).where(eq(documentsTable.ownerEntityId, target));
+      expect(await errorOf(as('manager', (s) => listPersonDocuments(s, target)))).toBeInstanceOf(
+        NotFoundError,
+      );
+      const stored = await t.client.db
+        .select()
+        .from(documentsTable)
+        .where(eq(documentsTable.ownerEntityId, target));
       expect(stored.every((row) => row.subjectUserId === target)).toBe(true);
     });
   });
@@ -379,7 +476,8 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       sheet.getRow(1).eachCell((cell, col) => headers.set(String(cell.value), col));
       rows.forEach((values, index) => {
         const row = sheet.getRow(2 + index);
-        for (const [header, value] of Object.entries(values)) row.getCell(headers.get(header)!).value = value;
+        for (const [header, value] of Object.entries(values))
+          row.getCell(headers.get(header)!).value = value;
         row.commit();
       });
       return Buffer.from(await workbook.xlsx.writeBuffer());
@@ -388,67 +486,151 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
 
     it('updates master data with a row-level error and a corrected re-upload, all or nothing', async () => {
       const wrong = await book('hradmin', employeeImportSpec, [
-        { 'Employee code': 'DHE0005', 'Date of birth': '1991-02-12', Mobile: '98765 43210', 'Emergency contact name': 'Anita Demo-Patil', 'Emergency contact relation': 'Mother', 'Emergency contact mobile': '98765 00001' },
+        {
+          'Employee code': 'DHE0005',
+          'Date of birth': '1991-02-12',
+          Mobile: '98765 43210',
+          'Emergency contact name': 'Anita Demo-Patil',
+          'Emergency contact relation': 'Mother',
+          'Emergency contact mobile': '98765 00001',
+        },
         { 'Employee code': 'DHE9999', Gender: 'female' },
         { 'Work email': 'manager@demo.solarhr.test', Mobile: 'not a number' },
       ]);
-      const dry = await as('hradmin', (s) => dryRunImport(s, employeeImportSpec, { fileName: 'update.xlsx', bytes: wrong }));
+      const dry = await as('hradmin', (s) =>
+        dryRunImport(s, employeeImportSpec, { fileName: 'update.xlsx', bytes: wrong }),
+      );
       expect(dry.ok).toBe(false);
       const rows = dry.errors.map((error) => [error.row, error.column]);
-      expect(rows).toEqual(expect.arrayContaining([[3, 'employeeCode'], [4, 'phone']]));
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          [3, 'employeeCode'],
+          [4, 'phone'],
+        ]),
+      );
       expect(dry.annotated).not.toBeNull();
       // All or nothing: committing the faulty file changes no record.
-      const refused = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, { fileName: 'update.xlsx', bytes: wrong });
+      const refused = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, {
+        fileName: 'update.xlsx',
+        bytes: wrong,
+      });
       expect(refused.status).toBe('rejected');
-      expect((await as('hradmin', (s) => readProfile(s, person('POS-0005')))).level === 'full' && true).toBe(true);
+      expect(
+        (await as('hradmin', (s) => readProfile(s, person('POS-0005')))).level === 'full' && true,
+      ).toBe(true);
       const sameer = await as('hradmin', (s) => readProfile(s, person('POS-0005')));
       expect(sameer.level === 'full' && sameer.emergencyContacts).toEqual([]);
 
       const fixed = await book('hradmin', employeeImportSpec, [
-        { 'Employee code': 'DHE0005', 'Date of birth': '1991-02-12', Mobile: '98765 43210', 'Emergency contact name': 'Anita Demo-Patil', 'Emergency contact relation': 'Mother', 'Emergency contact mobile': '98765 00001' },
-        { 'Employee code': 'DHE0006', Gender: 'female', 'Current address line 1': '5 Sample Lane', City: 'Pune', 'State code': 'MH', Pincode: '411001' },
+        {
+          'Employee code': 'DHE0005',
+          'Date of birth': '1991-02-12',
+          Mobile: '98765 43210',
+          'Emergency contact name': 'Anita Demo-Patil',
+          'Emergency contact relation': 'Mother',
+          'Emergency contact mobile': '98765 00001',
+        },
+        {
+          'Employee code': 'DHE0006',
+          Gender: 'female',
+          'Current address line 1': '5 Sample Lane',
+          City: 'Pune',
+          'State code': 'MH',
+          Pincode: '411001',
+        },
       ]);
-      const ok = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, { fileName: 'update-fixed.xlsx', bytes: fixed });
+      const ok = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, {
+        fileName: 'update-fixed.xlsx',
+        bytes: fixed,
+      });
       expect(ok.status).toBe('committed');
       if (ok.status === 'committed') expect(ok.summary).toMatchObject({ updated: 2, unchanged: 0 });
       const after = await as('hradmin', (s) => readProfile(s, person('POS-0005')));
-      expect(after.level === 'full' && after.emergencyContacts.map((c) => c.fullName)).toEqual(['Anita Demo-Patil']);
+      expect(after.level === 'full' && after.emergencyContacts.map((c) => c.fullName)).toEqual([
+        'Anita Demo-Patil',
+      ]);
       expect(after.level === 'full' && after.summary.phone).toBe('+919876543210');
       // The same file again is a no-op; the same content in another file changes nothing.
-      const again = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, { fileName: 'update-fixed.xlsx', bytes: fixed });
+      const again = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, {
+        fileName: 'update-fixed.xlsx',
+        bytes: fixed,
+      });
       expect(again.status).toBe('already_imported');
       const copy = await book('hradmin', employeeImportSpec, [
-        { 'Employee code': 'DHE0005', 'Date of birth': '1991-02-12', Mobile: '98765 43210', 'Emergency contact name': 'Anita Demo-Patil', 'Emergency contact relation': 'Mother', 'Emergency contact mobile': '98765 00001' },
+        {
+          'Employee code': 'DHE0005',
+          'Date of birth': '1991-02-12',
+          Mobile: '98765 43210',
+          'Emergency contact name': 'Anita Demo-Patil',
+          'Emergency contact relation': 'Mother',
+          'Emergency contact mobile': '98765 00001',
+        },
       ]);
-      const same = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, { fileName: 'copy.xlsx', bytes: copy });
-      expect(same.status === 'committed' && same.summary).toMatchObject({ updated: 0, unchanged: 1 });
+      const same = await runImport(t.client.db, await asActor('hradmin'), employeeImportSpec, {
+        fileName: 'copy.xlsx',
+        bytes: copy,
+      });
+      expect(same.status === 'committed' && same.summary).toMatchObject({
+        updated: 0,
+        unchanged: 1,
+      });
       const afterCopy = await as('hradmin', (s) => readProfile(s, person('POS-0005')));
       expect(afterCopy.level === 'full' && afterCopy.emergencyContacts).toHaveLength(1);
     });
 
     it('keeps the importer to their scope', async () => {
-      const file = await book('hrexec', employeeImportSpec, [{ 'Employee code': 'DHP0001', Gender: 'female' }]);
-      const dry = await as('hrexec', (s) => dryRunImport(s, employeeImportSpec, { fileName: 'scope.xlsx', bytes: file }));
+      const file = await book('hrexec', employeeImportSpec, [
+        { 'Employee code': 'DHP0001', Gender: 'female' },
+      ]);
+      const dry = await as('hrexec', (s) =>
+        dryRunImport(s, employeeImportSpec, { fileName: 'scope.xlsx', bytes: file }),
+      );
       expect(dry.ok).toBe(false);
       expect(dry.errors[0]!.message).toContain('No person with this employee code in your scope');
-      expect(await errorOf(as('employee', (s) => createTemplate(s, employeeImportSpec)))).toBeDefined();
+      expect(
+        await errorOf(as('employee', (s) => createTemplate(s, employeeImportSpec))),
+      ).toBeDefined();
     });
 
     it('turns imported identifiers and bank details into pending requests, never current values', async () => {
       const file = await book('hrexec', statutoryImportSpec, [
-        { 'Employee code': 'DHE0005', PAN: 'JKLMN3456P', UAN: '100200300400', 'Account holder name': 'Sameer Demo-Patil', 'Bank name': 'Demo Bank (invented)', IFSC: 'DEMO0001234', 'Account number': '778899001122', 'Effective from': '2026-07-01' },
+        {
+          'Employee code': 'DHE0005',
+          PAN: 'JKLMN3456P',
+          UAN: '100200300400',
+          'Account holder name': 'Sameer Demo-Patil',
+          'Bank name': 'Demo Bank (invented)',
+          IFSC: 'DEMO0001234',
+          'Account number': '778899001122',
+          'Effective from': '2026-07-01',
+        },
         { 'Employee code': 'DHE0006', PAN: 'JKLMN3456P' },
       ]);
-      const dry = await as('hrexec', (s) => dryRunImport(s, statutoryImportSpec, { fileName: 'ids.xlsx', bytes: file }));
+      const dry = await as('hrexec', (s) =>
+        dryRunImport(s, statutoryImportSpec, { fileName: 'ids.xlsx', bytes: file }),
+      );
       // The same PAN twice in one file is a row error.
       expect(dry.errors.map((e) => [e.row, e.column])).toEqual([[3, 'pan']]);
 
       const good = await book('hrexec', statutoryImportSpec, [
-        { 'Employee code': 'DHE0005', PAN: 'JKLMN3456P', UAN: '100200300400', 'Account holder name': 'Sameer Demo-Patil', 'Bank name': 'Demo Bank (invented)', IFSC: 'DEMO0001234', 'Account number': '778899001122', 'Effective from': '2026-07-01' },
+        {
+          'Employee code': 'DHE0005',
+          PAN: 'JKLMN3456P',
+          UAN: '100200300400',
+          'Account holder name': 'Sameer Demo-Patil',
+          'Bank name': 'Demo Bank (invented)',
+          IFSC: 'DEMO0001234',
+          'Account number': '778899001122',
+          'Effective from': '2026-07-01',
+        },
       ]);
-      const outcome = await runImport(t.client.db, await asActor('hrexec'), statutoryImportSpec, { fileName: 'ids-good.xlsx', bytes: good });
+      const outcome = await runImport(t.client.db, await asActor('hrexec'), statutoryImportSpec, {
+        fileName: 'ids-good.xlsx',
+        bytes: good,
+      });
       expect(outcome.status).toBe('committed');
-      if (outcome.status === 'committed') expect(outcome.summary).toEqual({ requested: 3, unchanged: 0 });
+      if (outcome.status === 'committed')
+        expect(outcome.summary).toEqual({ requested: 3, unchanged: 0 });
 
       const sameer = person('POS-0005');
       const ids = await as('hradmin', (s) => listIdentifiers(s, sameer));
@@ -462,14 +644,35 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       const requestId = ids.kinds.pan.pending!.approvalRequestId!;
       expect(await errorOf(as('hrexec', (s) => approveRequest(s, requestId)))).toBeDefined();
       await as('hradmin', (s) => approveRequest(s, requestId));
-      expect((await as('hradmin', (s) => listIdentifiers(s, sameer))).kinds.pan.current!.masked).toBe('XXXXXX456P');
+      expect(
+        (await as('hradmin', (s) => listIdentifiers(s, sameer))).kinds.pan.current!.masked,
+      ).toBe('XXXXXX456P');
       // Importing the same values again, in another file, requests nothing new.
       const repeat = await book('hrexec', statutoryImportSpec, [
-        { 'Employee code': 'DHE0005', PAN: 'JKLMN3456P', UAN: '100200300400', 'Account holder name': 'Sameer Demo-Patil', 'Bank name': 'Demo Bank (invented)', IFSC: 'DEMO0001234', 'Account number': '778899001122' },
+        {
+          'Employee code': 'DHE0005',
+          PAN: 'JKLMN3456P',
+          UAN: '100200300400',
+          'Account holder name': 'Sameer Demo-Patil',
+          'Bank name': 'Demo Bank (invented)',
+          IFSC: 'DEMO0001234',
+          'Account number': '778899001122',
+        },
       ]);
-      const second = await runImport(t.client.db, await asActor('hrexec'), statutoryImportSpec, { fileName: 'again.xlsx', bytes: repeat });
-      expect(second.status === 'committed' && second.summary).toEqual({ requested: 0, unchanged: 3 });
-      const pendingCount = await t.client.db.select().from(personIdentifiers).where(and(eq(personIdentifiers.personId, sameer), eq(personIdentifiers.status, 'pending')));
+      const second = await runImport(t.client.db, await asActor('hrexec'), statutoryImportSpec, {
+        fileName: 'again.xlsx',
+        bytes: repeat,
+      });
+      expect(second.status === 'committed' && second.summary).toEqual({
+        requested: 0,
+        unchanged: 3,
+      });
+      const pendingCount = await t.client.db
+        .select()
+        .from(personIdentifiers)
+        .where(
+          and(eq(personIdentifiers.personId, sameer), eq(personIdentifiers.status, 'pending')),
+        );
       expect(pendingCount).toHaveLength(1); // the UAN is still waiting
     });
 
@@ -495,7 +698,12 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
       expect(manager.text).not.toContain('JKLMN3456P');
       expect(manager.text).not.toMatch(/ZZZP/);
       expect(manager.text.split('\n').length).toBeLessThanOrEqual(3);
-      const reveals = await t.client.db.select().from(auditLog).where(and(eq(auditLog.action, 'reveal'), sql`${auditLog.metadata}->>'reason' = 'Excel export'`));
+      const reveals = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.action, 'reveal'), sql`${auditLog.metadata}->>'reason' = 'Excel export'`),
+        );
       expect(reveals.length).toBeGreaterThan(0);
     });
   });

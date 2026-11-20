@@ -55,9 +55,9 @@ export async function personCondition(s: ScopedSession, permission: string): Pro
       pending =
         kind === 'self'
           ? self
-          : Promise.all([self, resolver.team({ db: s.tx, actor: s.actor })]).then(
-              ([own, team]) => [...new Set([...own, ...team])],
-            );
+          : Promise.all([self, resolver.team({ db: s.tx, actor: s.actor })]).then(([own, team]) => [
+              ...new Set([...own, ...team]),
+            ]);
       subjects.set(kind, pending);
     }
     return pending;
@@ -232,4 +232,7 @@ export function assertCan(allowed: boolean): void {
   if (!allowed) throw new AccessDeniedError();
 }
 
-export type RevealKind = Extract<SensitiveKind, 'aadhaar' | 'pan' | 'bank_account' | 'uan' | 'esic'>;
+export type RevealKind = Extract<
+  SensitiveKind,
+  'aadhaar' | 'pan' | 'bank_account' | 'uan' | 'esic'
+>;

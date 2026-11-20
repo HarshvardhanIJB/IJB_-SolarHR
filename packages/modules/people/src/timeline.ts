@@ -161,12 +161,19 @@ async function organisationEntries(
       const date = row.from_date;
       const before = previous;
       if (before.title !== row.title) entry(date, 'title', before.title, row.title);
-      if (before.department !== row.department) entry(date, 'department', before.department, row.department);
+      if (before.department !== row.department)
+        entry(date, 'department', before.department, row.department);
       if (before.grade !== row.grade) entry(date, 'grade', before.grade, row.grade);
-      if ((before.entity ?? null) !== (row.entity ?? null)) entry(date, 'entity', before.entity, row.entity);
-      if ((before.location ?? null) !== (row.location ?? null)) entry(date, 'location', before.location, row.location);
-      const beforeManager = before.manager_name ?? (before.manager_title ? `(${before.manager_title})` : null);
-      if (before.reports_to_position_id !== row.reports_to_position_id || beforeManager !== manager) {
+      if ((before.entity ?? null) !== (row.entity ?? null))
+        entry(date, 'entity', before.entity, row.entity);
+      if ((before.location ?? null) !== (row.location ?? null))
+        entry(date, 'location', before.location, row.location);
+      const beforeManager =
+        before.manager_name ?? (before.manager_title ? `(${before.manager_title})` : null);
+      if (
+        before.reports_to_position_id !== row.reports_to_position_id ||
+        beforeManager !== manager
+      ) {
         entry(date, 'manager', beforeManager, manager);
       }
     }
@@ -205,21 +212,37 @@ export async function careerTimeline(s: ScopedSession, personId: string): Promis
     placeholder = false,
   ) => {
     list.forEach((item, index) =>
-      out.push({ ...item, id: `${source}:${out.length + index}`, source, sourceLabel, placeholder }),
+      out.push({
+        ...item,
+        id: `${source}:${out.length + index}`,
+        source,
+        sourceLabel,
+        placeholder,
+      }),
     );
   };
   push('org', 'Organisation', await organisationEntries(s, personId));
   for (const source of sources.values()) {
     const allowed = source.canRead ? await source.canRead(s, personId) : true;
     if (!allowed) {
-      push(source.key, source.label, [{ date: asOf, kind: 'restricted', from: null, to: null, detail: null }], true);
+      push(
+        source.key,
+        source.label,
+        [{ date: asOf, kind: 'restricted', from: null, to: null, detail: null }],
+        true,
+      );
       continue;
     }
     try {
       push(source.key, source.label, await source.load(s, personId));
     } catch (error) {
       if (error instanceof AccessDeniedError) {
-        push(source.key, source.label, [{ date: asOf, kind: 'restricted', from: null, to: null, detail: null }], true);
+        push(
+          source.key,
+          source.label,
+          [{ date: asOf, kind: 'restricted', from: null, to: null, detail: null }],
+          true,
+        );
       } else throw error;
     }
   }

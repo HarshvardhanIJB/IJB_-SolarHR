@@ -17,7 +17,8 @@ export const peoplePermissions = definePermissions({
   'people.bank.read': 'See bank accounts (masked) and their change history',
   'people.bank.manage': 'Propose a change to a salary bank account',
   'people.activity.read': 'See the activity (audit) log of an employee record',
-  'people.import.manage': 'Import and bulk-update employee master data, identifiers and bank details',
+  'people.import.manage':
+    'Import and bulk-update employee master data, identifiers and bank details',
   'people.export.read': 'Export employee master data (sensitive columns stay masked)',
 });
 export type PeoplePermission = keyof typeof peoplePermissions;

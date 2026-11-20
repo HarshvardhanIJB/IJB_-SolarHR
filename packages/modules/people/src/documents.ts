@@ -63,9 +63,7 @@ export interface PersonDocumentView {
 }
 
 function daysBetween(from: string, to: string): number {
-  return Math.round(
-    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000,
-  );
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 function expiryOf(
@@ -168,20 +166,24 @@ export async function requestPersonUpload(
 ) {
   await canUpload(s, personId);
   const scope = await scopeColumns(s, personId);
-  const ticket = await requestUpload(s, {
-    typeKey: input.typeKey,
-    documentId: input.documentId,
-    ownerEntityType: PERSON_OWNER,
-    ownerEntityId: personId,
-    subjectUserId: personId,
-    legalEntityId: scope.legalEntityId,
-    departmentId: scope.departmentId,
-    title: input.title,
-    fileName: input.fileName,
-    mediaType: input.mediaType,
-    sizeBytes: input.sizeBytes,
-    expiresOn: input.expiresOn ?? null,
-  }, deps);
+  const ticket = await requestUpload(
+    s,
+    {
+      typeKey: input.typeKey,
+      documentId: input.documentId,
+      ownerEntityType: PERSON_OWNER,
+      ownerEntityId: personId,
+      subjectUserId: personId,
+      legalEntityId: scope.legalEntityId,
+      departmentId: scope.departmentId,
+      title: input.title,
+      fileName: input.fileName,
+      mediaType: input.mediaType,
+      sizeBytes: input.sizeBytes,
+      expiresOn: input.expiresOn ?? null,
+    },
+    deps,
+  );
   await s.audit({
     action: 'people.document.upload_requested',
     entityType: PERSON_AUDIT,
@@ -200,9 +202,14 @@ export async function completePersonUpload(
 ) {
   await canUpload(s, personId);
   const [intent] = await s.tx
-    .select({ ownerEntityId: documentUploadIntents.ownerEntityId, ownerType: documentUploadIntents.ownerEntityType })
+    .select({
+      ownerEntityId: documentUploadIntents.ownerEntityId,
+      ownerType: documentUploadIntents.ownerEntityType,
+    })
     .from(documentUploadIntents)
-    .where(and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)));
+    .where(
+      and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)),
+    );
   if (!intent || intent.ownerEntityId !== personId || intent.ownerType !== PERSON_OWNER) {
     throw new NotFoundError();
   }

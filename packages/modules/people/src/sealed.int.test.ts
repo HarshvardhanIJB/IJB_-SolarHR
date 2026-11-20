@@ -37,7 +37,8 @@ const errorOf = (promise: Promise<unknown>) =>
 
 /** A well-formed Aadhaar-shaped number (Verhoeff digit found with core's own checker). */
 function aadhaar(base: string): string {
-  for (let d = 0; d <= 9; d += 1) if (isValidSensitive('aadhaar', `${base}${d}`)) return `${base}${d}`;
+  for (let d = 0; d <= 9; d += 1)
+    if (isValidSensitive('aadhaar', `${base}${d}`)) return `${base}${d}`;
   throw new Error('no check digit');
 }
 
@@ -80,8 +81,14 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
       for (const spy of spies) spy.mockRestore();
     }
     const db = t.client.db;
-    const identifiers = await db.select().from(personIdentifiers).where(eq(personIdentifiers.personId, isha()));
-    const banks = await db.select().from(personBankAccounts).where(eq(personBankAccounts.personId, isha()));
+    const identifiers = await db
+      .select()
+      .from(personIdentifiers)
+      .where(eq(personIdentifiers.personId, isha()));
+    const banks = await db
+      .select()
+      .from(personBankAccounts)
+      .where(eq(personBankAccounts.personId, isha()));
     for (const text of [JSON.stringify(identifiers), JSON.stringify(banks)]) {
       expect(text).not.toContain(PAN);
       expect(text).not.toContain(BANK);
@@ -92,8 +99,12 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
 
     // Not in audit rows (before, after or metadata), approvals, notifications or logs.
     const audits = await db.select().from(auditLog);
-    expect(JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(PAN);
-    expect(JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(BANK);
+    expect(
+      JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+    ).not.toContain(PAN);
+    expect(
+      JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+    ).not.toContain(BANK);
     for (const table of ['approval_requests', 'notifications', 'notification_deliveries']) {
       const rows = await db.execute(sql.raw(`select * from ${table}`));
       const text = JSON.stringify(rows.rows);
@@ -114,42 +125,55 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
 
     const id = overview.kinds.pan.current!.id;
     // A reason is required.
-    expect(await errorOf(as('hradmin', (s) => revealIdentifier(s, isha(), id, '   ')))).toBeInstanceOf(
-      ValidationError,
+    expect(
+      await errorOf(as('hradmin', (s) => revealIdentifier(s, isha(), id, '   '))),
+    ).toBeInstanceOf(ValidationError);
+    expect(
+      await errorOf(as('hradmin', (s) => revealIdentifier(s, isha(), id, 'abc'))),
+    ).toBeInstanceOf(ValidationError);
+    const before = (await t.client.db.select().from(auditLog).where(eq(auditLog.action, 'reveal')))
+      .length;
+    const value = await as('hradmin', (s) =>
+      revealIdentifier(s, isha(), id, 'PAN check for Form 16'),
     );
-    expect(await errorOf(as('hradmin', (s) => revealIdentifier(s, isha(), id, 'abc')))).toBeInstanceOf(
-      ValidationError,
-    );
-    const before = (await t.client.db.select().from(auditLog).where(eq(auditLog.action, 'reveal'))).length;
-    const value = await as('hradmin', (s) => revealIdentifier(s, isha(), id, 'PAN check for Form 16'));
     expect(value).toBe(PAN);
     const reveals = await t.client.db.select().from(auditLog).where(eq(auditLog.action, 'reveal'));
     expect(reveals.length).toBe(before + 1);
     const last = reveals.at(-1)!;
     expect(last.entityId).toBe(isha());
     expect(last.metadata).toMatchObject({ kind: 'pan', reason: 'PAN check for Form 16' });
-    expect(JSON.stringify(last, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(PAN);
+    expect(
+      JSON.stringify(last, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+    ).not.toContain(PAN);
   });
 
   it('needs the specific reveal permission, in a scope that covers the person', async () => {
     const id = (await as('hradmin', (s) => listIdentifiers(s, isha()))).kinds.pan.current!.id;
     // The employee role has no reveal permission (and cannot see Isha at all).
-    expect(await errorOf(as('employee', (s) => revealIdentifier(s, isha(), id, 'curious about it')))).toBeInstanceOf(
-      NotFoundError,
-    );
+    expect(
+      await errorOf(as('employee', (s) => revealIdentifier(s, isha(), id, 'curious about it'))),
+    ).toBeInstanceOf(NotFoundError);
     // HR executive for DHE: may reveal PAN and Aadhaar of DHE people, but has no bank-account reveal.
-    expect(await as('hrexec', (s) => revealIdentifier(s, isha(), id, 'verifying a Form 16 query'))).toBe(PAN);
+    expect(
+      await as('hrexec', (s) => revealIdentifier(s, isha(), id, 'verifying a Form 16 query')),
+    ).toBe(PAN);
     const bankId = (await as('hradmin', (s) => listBankAccounts(s, isha()))).pending!.id;
     expect(
-      await errorOf(as('hrexec', (s) => revealBankAccount(s, isha(), bankId, 'verifying a payment query'))),
+      await errorOf(
+        as('hrexec', (s) => revealBankAccount(s, isha(), bankId, 'verifying a payment query')),
+      ),
     ).toBeInstanceOf(AccessDeniedError);
     // Payroll may reveal bank numbers: the account is still pending, and reveal works on any row.
-    expect(await as('payroll', (s) => revealBankAccount(s, isha(), bankId, 'salary payment check'))).toBe(BANK);
+    expect(
+      await as('payroll', (s) => revealBankAccount(s, isha(), bankId, 'salary payment check')),
+    ).toBe(BANK);
     // Entity scope: an HR executive for DHE cannot reach a DHP person's identifiers.
     const taruns = await as('hradmin', (s) => listIdentifiers(s, tarun()));
     expect(
       await errorOf(
-        as('hrexec', (s) => revealIdentifier(s, tarun(), taruns.kinds.pan.current!.id, 'trying another entity')),
+        as('hrexec', (s) =>
+          revealIdentifier(s, tarun(), taruns.kinds.pan.current!.id, 'trying another entity'),
+        ),
       ),
     ).toBeInstanceOf(NotFoundError);
   });
@@ -157,7 +181,9 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
   it('checks formats on the server and refuses duplicates without decrypting', async () => {
     const errorOfPropose = (kind: 'aadhaar' | 'pan' | 'uan' | 'esic', value: string) =>
       errorOf(
-        as('hradmin', (s) => proposeIdentifier(s, tarun(), { kind, value, effectiveFrom: '2026-04-01' })),
+        as('hradmin', (s) =>
+          proposeIdentifier(s, tarun(), { kind, value, effectiveFrom: '2026-04-01' }),
+        ),
       );
     expect(await errorOfPropose('pan', 'ABC123')).toBeInstanceOf(ValidationError);
     expect(await errorOfPropose('pan', 'abcde12345')).toBeInstanceOf(ValidationError);
@@ -201,7 +227,13 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
     const number = aadhaar('23456789012');
     expect(
       await errorOf(
-        as('hradmin', (s) => proposeIdentifier(s, tarun(), { kind: 'aadhaar', value: number, effectiveFrom: '2026-04-01' })),
+        as('hradmin', (s) =>
+          proposeIdentifier(s, tarun(), {
+            kind: 'aadhaar',
+            value: number,
+            effectiveFrom: '2026-04-01',
+          }),
+        ),
       ),
     ).toMatchObject({ code: 'errors.people.aadhaarConsent' });
     const before = await as('hradmin', (s) => listIdentifiers(s, tarun()));
@@ -213,7 +245,11 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
       }),
     );
     const proposed = await as('hradmin', (s) =>
-      proposeIdentifier(s, tarun(), { kind: 'aadhaar', value: number, effectiveFrom: '2026-04-01' }),
+      proposeIdentifier(s, tarun(), {
+        kind: 'aadhaar',
+        value: number,
+        effectiveFrom: '2026-04-01',
+      }),
     );
     expect(proposed.id).toBeTruthy();
     const after = await as('hradmin', (s) => listIdentifiers(s, tarun()));
@@ -222,11 +258,16 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
   });
 
   it('keeps a change pending until a second person approves it; the maker cannot approve', async () => {
-    const previous = (await as('hradmin', (s) => listIdentifiers(s, seatPerson(t, 'POS-0003')))).kinds.pan;
+    const previous = (await as('hradmin', (s) => listIdentifiers(s, seatPerson(t, 'POS-0003'))))
+      .kinds.pan;
     expect(previous.current).not.toBeNull();
     const target = seatPerson(t, 'POS-0003');
     const proposed = await as('hrexec', (s) =>
-      proposeIdentifier(s, target, { kind: 'pan', value: 'LMNOP4321Q', effectiveFrom: '2026-05-01' }),
+      proposeIdentifier(s, target, {
+        kind: 'pan',
+        value: 'LMNOP4321Q',
+        effectiveFrom: '2026-05-01',
+      }),
     );
     // Pending: the value in force is unchanged and the new one is shown as pending.
     const pending = (await as('hradmin', (s) => listIdentifiers(s, target))).kinds.pan;
@@ -235,12 +276,20 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
     expect(pending.pending?.approvalRequestId).toBe(proposed.approvalRequestId);
     // A second open request for the same kind is refused.
     expect(
-      await errorOf(as('hradmin', (s) => proposeIdentifier(s, target, { kind: 'pan', value: 'LMNOP9999Q', effectiveFrom: '2026-05-01' }))),
+      await errorOf(
+        as('hradmin', (s) =>
+          proposeIdentifier(s, target, {
+            kind: 'pan',
+            value: 'LMNOP9999Q',
+            effectiveFrom: '2026-05-01',
+          }),
+        ),
+      ),
     ).toBeInstanceOf(ConflictError);
     // The maker cannot approve their own change, and someone who is not an approver cannot either.
-    expect(await errorOf(as('hrexec', (s) => approveRequest(s, proposed.approvalRequestId)))).toBeInstanceOf(
-      AccessDeniedError,
-    );
+    expect(
+      await errorOf(as('hrexec', (s) => approveRequest(s, proposed.approvalRequestId))),
+    ).toBeInstanceOf(AccessDeniedError);
     // A second person approves: the new value becomes current, the old one is closed the day before.
     await as('hradmin', (s) => approveRequest(s, proposed.approvalRequestId));
     const done = (await as('hradmin', (s) => listIdentifiers(s, target))).kinds.pan;
@@ -271,10 +320,12 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
     const pending = await as('hradmin', (s) => listBankAccounts(s, target));
     expect(pending.current!.id).toBe(current.id);
     expect(pending.pending!.id).toBe(proposed.id);
-    expect(await errorOf(as('hrexec', (s) => approveRequest(s, proposed.approvalRequestId)))).toBeInstanceOf(
-      AccessDeniedError,
+    expect(
+      await errorOf(as('hrexec', (s) => approveRequest(s, proposed.approvalRequestId))),
+    ).toBeInstanceOf(AccessDeniedError);
+    await as('hradmin', (s) =>
+      rejectRequest(s, proposed.approvalRequestId, { comment: 'wrong IFSC' }),
     );
-    await as('hradmin', (s) => rejectRequest(s, proposed.approvalRequestId, { comment: 'wrong IFSC' }));
     const rejected = await as('hradmin', (s) => listBankAccounts(s, target));
     expect(rejected.current!.id).toBe(current.id);
     expect(rejected.pending).toBeNull();
@@ -292,11 +343,15 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
     );
     // The maker is hradmin when they propose themselves: they cannot approve, an administrator can.
     const own = await as('hradmin', (s) =>
-      proposeIdentifier(s, target, { kind: 'esic', value: '1234567890', effectiveFrom: '2026-06-01' }),
+      proposeIdentifier(s, target, {
+        kind: 'esic',
+        value: '1234567890',
+        effectiveFrom: '2026-06-01',
+      }),
     );
-    expect(await errorOf(as('hradmin', (s) => approveRequest(s, own.approvalRequestId)))).toBeInstanceOf(
-      AccessDeniedError,
-    );
+    expect(
+      await errorOf(as('hradmin', (s) => approveRequest(s, own.approvalRequestId))),
+    ).toBeInstanceOf(AccessDeniedError);
     await as('admin', (s) => approveRequest(s, own.approvalRequestId));
     await as('hradmin', (s) => approveRequest(s, again.approvalRequestId));
     const finalState = await as('hradmin', (s) => listBankAccounts(s, target));
@@ -306,8 +361,12 @@ describe.skipIf(!gate.available)('identifiers and bank accounts (database)', () 
 
   it('refuses people who may not see identifiers at all', async () => {
     // A manager sees the reduced record only: no identifier or bank section.
-    expect(await errorOf(as('manager', (s) => listIdentifiers(s, seatPerson(t, 'POS-0005'))))).toBeDefined();
-    expect(await errorOf(as('manager', (s) => listBankAccounts(s, seatPerson(t, 'POS-0005'))))).toBeDefined();
+    expect(
+      await errorOf(as('manager', (s) => listIdentifiers(s, seatPerson(t, 'POS-0005')))),
+    ).toBeDefined();
+    expect(
+      await errorOf(as('manager', (s) => listBankAccounts(s, seatPerson(t, 'POS-0005')))),
+    ).toBeDefined();
     // Nobody can overwrite a stored number in place: the database refuses it.
     const row = (await t.client.db.select().from(personIdentifiers).limit(1))[0]!;
     await expect(

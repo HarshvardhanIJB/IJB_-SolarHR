@@ -37,15 +37,12 @@ export interface DirectoryRow extends Omit<PersonSummary, 'userId'> {
   blockingCount: number | null;
 }
 
-const words = (q: string) =>
-  q
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 6);
+const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
 
 /** Condition over `people` for everybody the actor may see at either level, plus the full-level set. */
-async function visibility(s: ScopedSession): Promise<{ any: SQL; full: SQL | null; contact: SQL | null }> {
+async function visibility(
+  s: ScopedSession,
+): Promise<{ any: SQL; full: SQL | null; contact: SQL | null }> {
   const parts: SQL[] = [];
   let full: SQL | null = null;
   if (grantsFor(s.actor, p['people.profile.read']).length > 0) {
@@ -84,13 +81,23 @@ export async function listDirectory(
 
   const wanted = words(filter.q ?? '');
   const rows = summaries.filter((row) => {
-    if (filter.departmentIds?.length && !filter.departmentIds.includes(row.departmentId ?? '')) return false;
+    if (filter.departmentIds?.length && !filter.departmentIds.includes(row.departmentId ?? ''))
+      return false;
     if (filter.gradeIds?.length && !filter.gradeIds.includes(row.gradeId ?? '')) return false;
-    if (filter.legalEntityIds?.length && !filter.legalEntityIds.includes(row.legalEntityId ?? '')) return false;
-    if (filter.locationIds?.length && !filter.locationIds.includes(row.locationId ?? '')) return false;
+    if (filter.legalEntityIds?.length && !filter.legalEntityIds.includes(row.legalEntityId ?? ''))
+      return false;
+    if (filter.locationIds?.length && !filter.locationIds.includes(row.locationId ?? ''))
+      return false;
     if (filter.statuses?.length && !filter.statuses.includes(row.status)) return false;
     if (wanted.length > 0) {
-      const haystack = [row.fullName, row.workEmail, row.employeeCode, row.title, row.department, row.positionCode]
+      const haystack = [
+        row.fullName,
+        row.workEmail,
+        row.employeeCode,
+        row.title,
+        row.department,
+        row.positionCode,
+      ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -115,7 +122,8 @@ export async function listDirectory(
       blockingCount: c ? c.blocking.length : null,
     };
   });
-  if (filter.incompleteOnly) result = result.filter((row) => row.missing !== null && row.missing.length > 0);
+  if (filter.incompleteOnly)
+    result = result.filter((row) => row.missing !== null && row.missing.length > 0);
   if (filter.missing) result = result.filter((row) => row.missing?.includes(filter.missing!));
   return result.slice(0, filter.limit ?? 2000);
 }
@@ -130,7 +138,10 @@ export async function searchPeople(
   q: string,
   limit = 8,
 ): Promise<
-  Pick<DirectoryRow, 'personId' | 'fullName' | 'employeeCode' | 'title' | 'department' | 'status' | 'level'>[]
+  Pick<
+    DirectoryRow,
+    'personId' | 'fullName' | 'employeeCode' | 'title' | 'department' | 'status' | 'level'
+  >[]
 > {
   if (q.trim().length < 2) return [];
   const rows = await listDirectory(s, { q, limit: 50 });
@@ -147,4 +158,29 @@ export async function searchPeople(
       status: row.status,
       level: row.level,
     }));
+}
+
+/**
+ * Everybody the actor may see, with only what a quick-find list needs (no completeness, no
+ * contact data). For the command palette, which filters the list as the user types.
+ */
+export async function peopleNames(
+  s: ScopedSession,
+  limit = 1000,
+): Promise<
+  Pick<
+    PersonSummary,
+    'personId' | 'fullName' | 'employeeCode' | 'title' | 'department' | 'status'
+  >[]
+> {
+  const { any } = await visibility(s);
+  const rows = await loadSummaries(s, any);
+  return rows.slice(0, limit).map((row) => ({
+    personId: row.personId,
+    fullName: row.fullName,
+    employeeCode: row.employeeCode,
+    title: row.title,
+    department: row.department,
+    status: row.status,
+  }));
 }

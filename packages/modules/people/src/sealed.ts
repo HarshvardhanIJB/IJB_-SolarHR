@@ -21,7 +21,12 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { getDocumentTypeByKey, hasConsent } from '@solarhr/core/documents';
-import { BANK_CHANGE, IDENTIFIER_CHANGE, PERSON_AUDIT, peoplePermissions as p } from './permissions';
+import {
+  BANK_CHANGE,
+  IDENTIFIER_CHANGE,
+  PERSON_AUDIT,
+  peoplePermissions as p,
+} from './permissions';
 import {
   accessTo,
   personCondition,
@@ -138,7 +143,10 @@ async function submitChange(
     return await submit(`${input.verb}: ${name}`);
   } catch (error) {
     // A name that looks like a number is refused by the approval guard: send the verb alone.
-    if (error instanceof ValidationError && error.code === 'errors.notifications.sensitiveContent') {
+    if (
+      error instanceof ValidationError &&
+      error.code === 'errors.notifications.sensitiveContent'
+    ) {
       return submit(input.verb);
     }
     throw error;
@@ -192,7 +200,9 @@ export async function listIdentifiers(
   const rows = await s.tx
     .select()
     .from(personIdentifiers)
-    .where(and(eq(personIdentifiers.orgId, s.actor.orgId), eq(personIdentifiers.personId, personId)))
+    .where(
+      and(eq(personIdentifiers.orgId, s.actor.orgId), eq(personIdentifiers.personId, personId)),
+    )
     .orderBy(desc(personIdentifiers.effectiveFrom), desc(personIdentifiers.createdAt));
   const approvals = await approvalIds(
     s,
@@ -201,7 +211,9 @@ export async function listIdentifiers(
   );
   const kinds = {} as IdentifiersOverview['kinds'];
   for (const kind of identifierKinds) {
-    const mine = rows.filter((row) => row.kind === kind).map((row) => identifierView(row, approvals));
+    const mine = rows
+      .filter((row) => row.kind === kind)
+      .map((row) => identifierView(row, approvals));
     kinds[kind] = {
       current: mine.find((row) => row.status === 'active') ?? null,
       pending: mine.find((row) => row.status === 'pending') ?? null,
@@ -224,7 +236,8 @@ async function aadhaarConsentOnRecord(s: ScopedSession, personId: string): Promi
 /** The consent id an Aadhaar number is collected under; refuses when there is none. */
 async function requireAadhaarConsent(s: ScopedSession, personId: string): Promise<string> {
   const type = await getDocumentTypeByKey(s, AADHAAR_CONSENT_TYPE);
-  if (!(await hasConsent(s, personId, type))) throw new ValidationError('errors.people.aadhaarConsent');
+  if (!(await hasConsent(s, personId, type)))
+    throw new ValidationError('errors.people.aadhaarConsent');
   const [consent] = await s.tx
     .select({ id: documentConsents.id })
     .from(documentConsents)
@@ -289,7 +302,8 @@ export async function proposeIdentifier(
   if (holders.some((row) => row.personId !== personId)) {
     throw new ConflictError('errors.people.duplicateIdentifier');
   }
-  if (holders.some((row) => row.status === 'active')) throw new ValidationError('errors.people.sameValue');
+  if (holders.some((row) => row.status === 'active'))
+    throw new ValidationError('errors.people.sameValue');
   const [open] = await s.tx
     .select({ id: personIdentifiers.id })
     .from(personIdentifiers)
@@ -452,7 +466,11 @@ export async function proposeBankAccount(
   if (sameNumber.some((row) => row.personId !== personId && row.ifsc.startsWith(bankCode))) {
     throw new ConflictError('errors.people.duplicateBankAccount');
   }
-  if (sameNumber.some((row) => row.personId === personId && row.status === 'active' && row.ifsc === data.ifsc)) {
+  if (
+    sameNumber.some(
+      (row) => row.personId === personId && row.status === 'active' && row.ifsc === data.ifsc,
+    )
+  ) {
     throw new ValidationError('errors.people.sameValue');
   }
   const [open] = await s.tx
@@ -505,7 +523,8 @@ export async function proposeBankAccount(
 
 function cleanReason(reason: string | undefined): string {
   const text = (reason ?? '').trim();
-  if (text.length < 5 || text.length > 200) throw new ValidationError('errors.people.reasonRequired');
+  if (text.length < 5 || text.length > 200)
+    throw new ValidationError('errors.people.reasonRequired');
   return text;
 }
 
@@ -528,7 +547,12 @@ async function reveal(
     action: 'reveal',
     entityType: PERSON_AUDIT,
     entityId: personId,
-    metadata: { field: kind === 'bank_account' ? 'accountNumber' : 'value', kind, recordId, reason: text },
+    metadata: {
+      field: kind === 'bank_account' ? 'accountNumber' : 'value',
+      kind,
+      recordId,
+      reason: text,
+    },
   });
   return getFieldCipher().decrypt(envelope, {
     orgId: s.actor.orgId,
@@ -619,7 +643,9 @@ async function onIdentifierApproved({ session, trusted, request }: ApprovalOutco
   const [row] = await tx
     .select()
     .from(personIdentifiers)
-    .where(and(eq(personIdentifiers.orgId, request.orgId), eq(personIdentifiers.id, request.entityId)))
+    .where(
+      and(eq(personIdentifiers.orgId, request.orgId), eq(personIdentifiers.id, request.entityId)),
+    )
     .for('update');
   if (!row || row.status !== 'pending') throw new ConflictError('errors.people.notPending');
   await closeCurrent(
@@ -676,7 +702,9 @@ async function onBankApproved({ session, trusted, request }: ApprovalOutcomeCont
   const [row] = await tx
     .select()
     .from(personBankAccounts)
-    .where(and(eq(personBankAccounts.orgId, request.orgId), eq(personBankAccounts.id, request.entityId)))
+    .where(
+      and(eq(personBankAccounts.orgId, request.orgId), eq(personBankAccounts.id, request.entityId)),
+    )
     .for('update');
   if (!row || row.status !== 'pending') throw new ConflictError('errors.people.notPending');
   await closeCurrent(

@@ -16,7 +16,12 @@ import {
   searchPeople,
   updateDetails,
 } from './index';
-import { addStaffUser, createSeededTestDatabase, seatPerson, type SeededTestDatabase } from './testing';
+import {
+  addStaffUser,
+  createSeededTestDatabase,
+  seatPerson,
+  type SeededTestDatabase,
+} from './testing';
 
 registerPeopleModule();
 const gate = await databaseTestGate();
@@ -66,19 +71,24 @@ describe.skipIf(!gate.available)('who can see which record (database)', () => {
     expect(rows).toHaveLength(8);
     expect(rows.every((row) => row.entity === 'DHE')).toBe(true);
     for (const seat of ['POS-0011', 'POS-0012']) {
-      expect(await errorOf(as('hrexec', (s) => readProfile(s, person(seat))))).toBeInstanceOf(NotFoundError);
-      expect(await errorOf(as('hrexec', (s) => listIdentifiers(s, person(seat))))).toBeInstanceOf(NotFoundError);
-      expect(await errorOf(as('hrexec', (s) => updateDetails(s, person(seat), { gender: 'male' })))).toBeInstanceOf(
+      expect(await errorOf(as('hrexec', (s) => readProfile(s, person(seat))))).toBeInstanceOf(
         NotFoundError,
       );
+      expect(await errorOf(as('hrexec', (s) => listIdentifiers(s, person(seat))))).toBeInstanceOf(
+        NotFoundError,
+      );
+      expect(
+        await errorOf(as('hrexec', (s) => updateDetails(s, person(seat), { gender: 'male' }))),
+      ).toBeInstanceOf(NotFoundError);
     }
     // Within the entity they can change a record.
-    expect((await as('hrexec', (s) => updateDetails(s, person('POS-0005'), { bloodGroup: 'A+' }))).changed).toEqual([
-      'bloodGroup',
-    ]);
+    expect(
+      (await as('hrexec', (s) => updateDetails(s, person('POS-0005'), { bloodGroup: 'A+' })))
+        .changed,
+    ).toEqual(['bloodGroup']);
   });
 
-  it("a manager sees their own line with the reduced field set and nothing else", async () => {
+  it('a manager sees their own line with the reduced field set and nothing else', async () => {
     const rows = await as('manager', (s) => listDirectory(s));
     const own = person('POS-0004');
     const line = rows.filter((row) => row.personId !== own);
@@ -93,20 +103,36 @@ describe.skipIf(!gate.available)('who can see which record (database)', () => {
     expect(reduced.level).toBe('basic');
     // Name, title, department, grade, code, work email, manager: and nothing from the full record.
     expect(Object.keys(reduced).sort()).toEqual(['access', 'level', 'summary']);
-    expect(JSON.stringify(reduced.summary)).not.toMatch(/dateOfBirth|family|nominee|emergency|aadhaar|bank|personalEmail/i);
+    expect(JSON.stringify(reduced.summary)).not.toMatch(
+      /dateOfBirth|family|nominee|emergency|aadhaar|bank|personalEmail/i,
+    );
     expect(reduced.summary.fullName).toBe('Sameer Demo-Patil');
     expect(reduced.summary.phone).toBeNull();
     // Sections beyond the reduced set are not found for the manager.
-    expect(await errorOf(as('manager', (s) => listIdentifiers(s, person('POS-0005'))))).toBeInstanceOf(NotFoundError);
-    expect(await errorOf(as('manager', (s) => listBankAccounts(s, person('POS-0005'))))).toBeInstanceOf(NotFoundError);
-    expect(await errorOf(as('manager', (s) => careerTimeline(s, person('POS-0005'))))).toBeInstanceOf(AccessDeniedError);
-    expect(await errorOf(as('manager', (s) => personActivity(s, person('POS-0005'))))).toBeInstanceOf(NotFoundError);
     expect(
-      await errorOf(as('manager', (s) => saveListRow(s, person('POS-0005'), 'family', { relation: 'Mother', fullName: 'Someone' }))),
+      await errorOf(as('manager', (s) => listIdentifiers(s, person('POS-0005')))),
+    ).toBeInstanceOf(NotFoundError);
+    expect(
+      await errorOf(as('manager', (s) => listBankAccounts(s, person('POS-0005')))),
+    ).toBeInstanceOf(NotFoundError);
+    expect(
+      await errorOf(as('manager', (s) => careerTimeline(s, person('POS-0005')))),
+    ).toBeInstanceOf(AccessDeniedError);
+    expect(
+      await errorOf(as('manager', (s) => personActivity(s, person('POS-0005')))),
+    ).toBeInstanceOf(NotFoundError);
+    expect(
+      await errorOf(
+        as('manager', (s) =>
+          saveListRow(s, person('POS-0005'), 'family', { relation: 'Mother', fullName: 'Someone' }),
+        ),
+      ),
     ).toBeInstanceOf(NotFoundError);
     // Other lines are invisible.
     for (const seat of ['POS-0002', 'POS-0008', 'POS-0009', 'POS-0011']) {
-      expect(await errorOf(as('manager', (s) => readProfile(s, person(seat))))).toBeInstanceOf(NotFoundError);
+      expect(await errorOf(as('manager', (s) => readProfile(s, person(seat))))).toBeInstanceOf(
+        NotFoundError,
+      );
     }
   });
 
@@ -115,12 +141,16 @@ describe.skipIf(!gate.available)('who can see which record (database)', () => {
     // The finance head sees her own record (as an employee) and her one report in the reduced set.
     expect(rows.map((row) => row.positionCode).sort()).toEqual(['POS-0008', 'POS-0009']);
     for (const seat of ENG_LINE) {
-      expect(await errorOf(run(financeManager, (s) => readProfile(s, person(seat))))).toBeInstanceOf(NotFoundError);
+      expect(
+        await errorOf(run(financeManager, (s) => readProfile(s, person(seat)))),
+      ).toBeInstanceOf(NotFoundError);
     }
     expect(await run(financeManager, (s) => searchPeople(s, 'Sameer'))).toEqual([]);
     expect(await run(financeManager, (s) => searchPeople(s, 'Lakshmi'))).toEqual([]);
     // And the engineering head cannot see the finance line either.
-    expect(await errorOf(as('manager', (s) => readProfile(s, person('POS-0009'))))).toBeInstanceOf(NotFoundError);
+    expect(await errorOf(as('manager', (s) => readProfile(s, person('POS-0009'))))).toBeInstanceOf(
+      NotFoundError,
+    );
   });
 
   it('an employee reads only their own record, and cannot change it here', async () => {
@@ -133,16 +163,22 @@ describe.skipIf(!gate.available)('who can see which record (database)', () => {
     const rows = await as('employee', (s) => listDirectory(s));
     expect(rows.map((row) => row.personId)).toEqual([own]);
     // Own identifiers are visible, masked (an employee holds no reveal permission).
-    expect((await as('employee', (s) => listIdentifiers(s, own))).kinds.pan.current?.masked).toMatch(/^XXXXXX/);
+    expect(
+      (await as('employee', (s) => listIdentifiers(s, own))).kinds.pan.current?.masked,
+    ).toMatch(/^XXXXXX/);
     // No other record.
     for (const seat of ['POS-0004', 'POS-0007', 'POS-0002', 'POS-0011']) {
-      expect(await errorOf(as('employee', (s) => readProfile(s, person(seat))))).toBeInstanceOf(NotFoundError);
+      expect(await errorOf(as('employee', (s) => readProfile(s, person(seat))))).toBeInstanceOf(
+        NotFoundError,
+      );
     }
     // Read-only here: edits need the manage permission.
-    expect(await errorOf(as('employee', (s) => updateDetails(s, own, { gender: 'male' })))).toBeInstanceOf(
+    expect(
+      await errorOf(as('employee', (s) => updateDetails(s, own, { gender: 'male' }))),
+    ).toBeInstanceOf(AccessDeniedError);
+    expect(await errorOf(as('employee', (s) => personActivity(s, own)))).toBeInstanceOf(
       AccessDeniedError,
     );
-    expect(await errorOf(as('employee', (s) => personActivity(s, own)))).toBeInstanceOf(AccessDeniedError);
   });
 
   it('a transfer moves the record into the new entity scope at once', async () => {
@@ -163,14 +199,26 @@ describe.skipIf(!gate.available)('who can see which record (database)', () => {
 
   it('audits profile edits by section and fields, never by value', async () => {
     const target = person('POS-0003');
-    await as('hradmin', (s) => updateDetails(s, target, { personalEmail: 'rohan.private@example.test', gender: 'male' }));
+    await as('hradmin', (s) =>
+      updateDetails(s, target, { personalEmail: 'rohan.private@example.test', gender: 'male' }),
+    );
     const family = await as('hradmin', (s) =>
-      saveListRow(s, target, 'family', { relation: 'Sister', fullName: 'Meena Demo-Iyer', dateOfBirth: '1995-05-05' }),
+      saveListRow(s, target, 'family', {
+        relation: 'Sister',
+        fullName: 'Meena Demo-Iyer',
+        dateOfBirth: '1995-05-05',
+      }),
     );
     await as('hradmin', (s) => removeListRow(s, target, 'family', family.id));
     const rows = await t.client.db.select().from(auditLog).where(eq(auditLog.entityId, target));
     const actions = rows.map((row) => row.action);
-    expect(actions).toEqual(expect.arrayContaining(['people.details.update', 'people.family.add', 'people.family.remove']));
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        'people.details.update',
+        'people.family.add',
+        'people.family.remove',
+      ]),
+    );
     const text = JSON.stringify(rows, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
     expect(text).not.toContain('rohan.private@example.test');
     expect(text).not.toContain('Meena');

@@ -187,9 +187,21 @@ const persons: PersonSeed[] = [
       { name: 'Isha Demo-Sen', relation: 'Child', shareBp: 5000 },
     ],
     education: [
-      { level: 'post_graduate', qualification: 'MBA', institution: 'Example Institute of Management', year: 2003 },
+      {
+        level: 'post_graduate',
+        qualification: 'MBA',
+        institution: 'Example Institute of Management',
+        year: 2003,
+      },
     ],
-    experience: [{ employer: 'Sample Energy Ltd (invented)', designation: 'General Manager', from: '2010-06-01', to: '2024-03-15' }],
+    experience: [
+      {
+        employer: 'Sample Energy Ltd (invented)',
+        designation: 'General Manager',
+        from: '2010-06-01',
+        to: '2024-03-15',
+      },
+    ],
   },
   {
     seat: 'POS-0002',
@@ -209,7 +221,14 @@ const persons: PersonSeed[] = [
     emergency: { name: 'Suresh Demo-Rao', relation: 'Spouse', phone: '+919000011002' },
     family: [{ relation: 'Spouse', name: 'Suresh Demo-Rao', dob: '1981-01-09', dependent: true }],
     pfNominees: [{ name: 'Suresh Demo-Rao', relation: 'Spouse', shareBp: 10000 }],
-    education: [{ level: 'post_graduate', qualification: 'MA Personnel Management', institution: 'Example University', year: 2007 }],
+    education: [
+      {
+        level: 'post_graduate',
+        qualification: 'MA Personnel Management',
+        institution: 'Example University',
+        year: 2007,
+      },
+    ],
     experience: [],
   },
   {
@@ -230,7 +249,14 @@ const persons: PersonSeed[] = [
     emergency: { name: 'Latha Demo-Iyer', relation: 'Mother', phone: '+919000011003' },
     family: [{ relation: 'Mother', name: 'Latha Demo-Iyer', dob: '1963-02-17', dependent: true }],
     pfNominees: [],
-    education: [{ level: 'graduate', qualification: 'BCom', institution: 'Sample College of Commerce', year: 2014 }],
+    education: [
+      {
+        level: 'graduate',
+        qualification: 'BCom',
+        institution: 'Sample College of Commerce',
+        year: 2014,
+      },
+    ],
     experience: [],
   },
   {
@@ -251,8 +277,22 @@ const persons: PersonSeed[] = [
     emergency: { name: 'Zoya Demo-Sheikh', relation: 'Spouse', phone: '+919000011004' },
     family: [{ relation: 'Spouse', name: 'Zoya Demo-Sheikh', dob: '1987-09-30', dependent: true }],
     pfNominees: [{ name: 'Zoya Demo-Sheikh', relation: 'Spouse', shareBp: 10000 }],
-    education: [{ level: 'graduate', qualification: 'BE Electrical', institution: 'Example Institute of Technology', year: 2007 }],
-    experience: [{ employer: 'Demo Power Systems (invented)', designation: 'Design Engineer', from: '2008-07-01', to: '2024-03-01' }],
+    education: [
+      {
+        level: 'graduate',
+        qualification: 'BE Electrical',
+        institution: 'Example Institute of Technology',
+        year: 2007,
+      },
+    ],
+    experience: [
+      {
+        employer: 'Demo Power Systems (invented)',
+        designation: 'Design Engineer',
+        from: '2008-07-01',
+        to: '2024-03-01',
+      },
+    ],
   },
   {
     seat: 'POS-0005',
@@ -272,7 +312,14 @@ const persons: PersonSeed[] = [
     emergency: null,
     family: [],
     pfNominees: [],
-    education: [{ level: 'graduate', qualification: 'BE Mechanical', institution: 'Sample Engineering College', year: 2013 }],
+    education: [
+      {
+        level: 'graduate',
+        qualification: 'BE Mechanical',
+        institution: 'Sample Engineering College',
+        year: 2013,
+      },
+    ],
     experience: [],
   },
   {
@@ -314,7 +361,14 @@ const persons: PersonSeed[] = [
     emergency: { name: 'Mala Demo-Banerjee', relation: 'Mother', phone: '+919000011008' },
     family: [],
     pfNominees: [],
-    education: [{ level: 'graduate', qualification: 'BCom', institution: 'Example College of Commerce', year: 2016 }],
+    education: [
+      {
+        level: 'graduate',
+        qualification: 'BCom',
+        institution: 'Example College of Commerce',
+        year: 2016,
+      },
+    ],
     experience: [],
   },
   {
@@ -335,7 +389,14 @@ const persons: PersonSeed[] = [
     emergency: { name: 'Rina Demo-Bose', relation: 'Spouse', phone: '+919000011009' },
     family: [{ relation: 'Spouse', name: 'Rina Demo-Bose', dob: '1989-04-14', dependent: true }],
     pfNominees: [{ name: 'Rina Demo-Bose', relation: 'Spouse', shareBp: 10000 }],
-    education: [{ level: 'post_graduate', qualification: 'MCom', institution: 'Example University', year: 2010 }],
+    education: [
+      {
+        level: 'post_graduate',
+        qualification: 'MCom',
+        institution: 'Example University',
+        year: 2010,
+      },
+    ],
     experience: [],
   },
   {
@@ -373,11 +434,23 @@ const persons: PersonSeed[] = [
     surnameInitial: 'K',
     ids: { aadhaar: true, pan: true, uan: true },
     bank: true,
-    address: { line1: '9 Demo Colony, Example Road', city: 'Ahmedabad', stateCode: 'GJ', pincode: '380015' },
+    address: {
+      line1: '9 Demo Colony, Example Road',
+      city: 'Ahmedabad',
+      stateCode: 'GJ',
+      pincode: '380015',
+    },
     emergency: { name: 'Anil Demo-Kapoor', relation: 'Father', phone: '+919000011012' },
     family: [{ relation: 'Father', name: 'Anil Demo-Kapoor', dob: '1966-05-05', dependent: true }],
     pfNominees: [{ name: 'Anil Demo-Kapoor', relation: 'Father', shareBp: 10000 }],
-    education: [{ level: 'graduate', qualification: 'BE Civil', institution: 'Sample Institute of Technology', year: 2018 }],
+    education: [
+      {
+        level: 'graduate',
+        qualification: 'BE Civil',
+        institution: 'Sample Institute of Technology',
+        year: 2018,
+      },
+    ],
     experience: [],
   },
 ];
@@ -392,7 +465,11 @@ function inventedAadhaar(n: number): string {
   throw new Error('no Verhoeff digit found');
 }
 
-function inventedValue(kind: 'aadhaar' | 'pan' | 'uan' | 'esic', index: number, initial: string): string {
+function inventedValue(
+  kind: 'aadhaar' | 'pan' | 'uan' | 'esic',
+  index: number,
+  initial: string,
+): string {
   const running = String(index + 1).padStart(2, '0');
   switch (kind) {
     case 'aadhaar':
@@ -493,7 +570,8 @@ export async function seedPeople(
         nationality: 'Indian',
       })
       .onConflictDoNothing();
-    if (person.code) issued[person.code.entity] = Math.max(issued[person.code.entity], person.code.n);
+    if (person.code)
+      issued[person.code.entity] = Math.max(issued[person.code.entity], person.code.n);
     await tx
       .insert(employmentDetails)
       .values({
@@ -613,7 +691,11 @@ export async function seedPeople(
     }
     for (const kind of ['aadhaar', 'pan', 'uan', 'esic'] as const) {
       if (!person.ids[kind]) continue;
-      const value = await sealed(kind, 'person_identifiers.value', inventedValue(kind, index, person.surnameInitial));
+      const value = await sealed(
+        kind,
+        'person_identifiers.value',
+        inventedValue(kind, index, person.surnameInitial),
+      );
       await tx
         .insert(personIdentifiers)
         .values({
@@ -631,7 +713,11 @@ export async function seedPeople(
         .onConflictDoNothing();
     }
     if (person.bank) {
-      const account = await sealed('bank_account', 'person_bank_accounts.account', `000555${String(100000 + index * 7919).slice(-6)}`);
+      const account = await sealed(
+        'bank_account',
+        'person_bank_accounts.account',
+        `000555${String(100000 + index * 7919).slice(-6)}`,
+      );
       await tx
         .insert(personBankAccounts)
         .values({

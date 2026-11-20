@@ -10,7 +10,12 @@ import {
   personDetails,
   priorExperiences,
 } from '@solarhr/db';
-import { AccessDeniedError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { maskPhone } from '@solarhr/module-org';
 import { PERSON_AUDIT } from './permissions';
 import { requireFullPerson, requireVisiblePerson, today, type PersonAccess } from './scope';
@@ -349,7 +354,9 @@ export async function saveListRow(
 ): Promise<{ id: string }> {
   await requireManage(s, personId);
   const def = lists[section];
-  const data = parseInput(def.schema as never, input) as (FamilyInput | EmergencyInput | EducationInput | ExperienceInput) & {
+  const data = parseInput(def.schema as never, input) as (
+    FamilyInput | EmergencyInput | EducationInput | ExperienceInput
+  ) & {
     id?: string;
   };
   const { id, ...values } = data;
@@ -358,9 +365,7 @@ export async function saveListRow(
     const updated = await s.tx
       .update(table)
       .set({ ...values, updatedBy: s.actor.userId } as never)
-      .where(
-        and(eq(table.orgId, s.actor.orgId), eq(table.personId, personId), eq(table.id, id)),
-      )
+      .where(and(eq(table.orgId, s.actor.orgId), eq(table.personId, personId), eq(table.id, id)))
       .returning({ id: table.id });
     if (updated.length === 0) throw new NotFoundError();
     await auditSection(s, personId, `people.${def.audit}.update`, {
@@ -395,11 +400,8 @@ export async function removeListRow(
   const updated = await s.tx
     .update(table)
     .set({ active: false, updatedBy: s.actor.userId })
-    .where(
-      and(eq(table.orgId, s.actor.orgId), eq(table.personId, personId), eq(table.id, rowId)),
-    )
+    .where(and(eq(table.orgId, s.actor.orgId), eq(table.personId, personId), eq(table.id, rowId)))
     .returning({ id: table.id });
   if (updated.length === 0) throw new NotFoundError();
   await auditSection(s, personId, `people.${lists[section].audit}.remove`, { rowId });
 }
-

@@ -29,7 +29,12 @@ import { latestEmploymentId, updateEmploymentDetails } from './employment';
 import { peoplePermissions as p, PERSON_AUDIT } from './permissions';
 import { saveListRow, setAddress, updateDetails } from './profile';
 import { accessTo, personCondition, today } from './scope';
-import { identifierKinds, proposeBankAccount, proposeIdentifier, type IdentifierKind } from './sealed';
+import {
+  identifierKinds,
+  proposeBankAccount,
+  proposeIdentifier,
+  type IdentifierKind,
+} from './sealed';
 import { IFSC, PINCODE } from './validation';
 
 /*
@@ -107,7 +112,13 @@ const lookupColumns = (permission: string) =>
 function resolvePeople(rows: ParsedRow[], issues: RowIssue[]): Map<number, string> {
   const resolved = new Map<number, string>();
   const error = (row: ParsedRow, column: string, message: string) =>
-    issues.push({ severity: 'error', row: row.rowNumber, column, code: 'excel.row.custom', message });
+    issues.push({
+      severity: 'error',
+      row: row.rowNumber,
+      column,
+      code: 'excel.row.custom',
+      message,
+    });
   const seen = new Map<string, number>();
   for (const row of rows) {
     const byCode = row.refs.employeeCode;
@@ -171,21 +182,72 @@ export const employeeImportSpec = defineImportSpec<EmployeeImportSummary>({
   },
   columns: [
     ...lookupColumns(p['people.profile.manage']),
-    { key: 'dateOfJoining', header: 'Date of joining', type: 'date', note: 'YYYY-MM-DD.', example: '2024-04-01' },
-    { key: 'employmentType', header: 'Employment type', type: 'choice', allowed: TYPES, example: 'permanent' },
+    {
+      key: 'dateOfJoining',
+      header: 'Date of joining',
+      type: 'date',
+      note: 'YYYY-MM-DD.',
+      example: '2024-04-01',
+    },
+    {
+      key: 'employmentType',
+      header: 'Employment type',
+      type: 'choice',
+      allowed: TYPES,
+      example: 'permanent',
+    },
     { key: 'confirmationDate', header: 'Confirmation date', type: 'date', example: '2024-10-01' },
     { key: 'exitDate', header: 'Exit date', type: 'date', example: '' },
     { key: 'exitReason', header: 'Exit reason', type: 'text', example: '', maxLength: 200 },
     { key: 'dateOfBirth', header: 'Date of birth', type: 'date', example: '1990-01-31' },
     { key: 'gender', header: 'Gender', type: 'choice', allowed: GENDERS, example: 'female' },
-    { key: 'maritalStatus', header: 'Marital status', type: 'choice', allowed: MARITAL, example: 'single' },
+    {
+      key: 'maritalStatus',
+      header: 'Marital status',
+      type: 'choice',
+      allowed: MARITAL,
+      example: 'single',
+    },
     { key: 'bloodGroup', header: 'Blood group', type: 'choice', allowed: BLOOD, example: 'O+' },
-    { key: 'personalEmail', header: 'Personal email', type: 'text', example: 'me@example.test', maxLength: 200 },
-    { key: 'phone', header: 'Mobile', type: 'text', example: '98765 43210', maxLength: 20, allowFormulaChars: true, validate: phoneCheck },
-    { key: 'addressLine1', header: 'Current address line 1', type: 'text', example: '1 Example Road', maxLength: 160 },
-    { key: 'addressLine2', header: 'Current address line 2', type: 'text', example: '', maxLength: 160 },
+    {
+      key: 'personalEmail',
+      header: 'Personal email',
+      type: 'text',
+      example: 'me@example.test',
+      maxLength: 200,
+    },
+    {
+      key: 'phone',
+      header: 'Mobile',
+      type: 'text',
+      example: '98765 43210',
+      maxLength: 20,
+      allowFormulaChars: true,
+      validate: phoneCheck,
+    },
+    {
+      key: 'addressLine1',
+      header: 'Current address line 1',
+      type: 'text',
+      example: '1 Example Road',
+      maxLength: 160,
+    },
+    {
+      key: 'addressLine2',
+      header: 'Current address line 2',
+      type: 'text',
+      example: '',
+      maxLength: 160,
+    },
     { key: 'city', header: 'City', type: 'text', example: 'Pune', maxLength: 80 },
-    { key: 'stateCode', header: 'State code', type: 'text', note: 'Two letters, e.g. MH.', example: 'MH', maxLength: 2 },
+    {
+      key: 'stateCode',
+      header: 'State code',
+      type: 'text',
+      note: 'Two letters, e.g. MH.',
+      example: 'MH',
+      maxLength: 2,
+    },
     {
       key: 'pincode',
       header: 'Pincode',
@@ -195,25 +257,63 @@ export const employeeImportSpec = defineImportSpec<EmployeeImportSummary>({
       validate: (value) =>
         typeof value === 'string' && !PINCODE.test(value) ? 'A pincode has six digits.' : undefined,
     },
-    { key: 'emergencyName', header: 'Emergency contact name', type: 'text', example: 'Example Contact', maxLength: 120 },
-    { key: 'emergencyRelation', header: 'Emergency contact relation', type: 'text', example: 'Spouse', maxLength: 40 },
-    { key: 'emergencyPhone', header: 'Emergency contact mobile', type: 'text', example: '98765 00000', maxLength: 20, allowFormulaChars: true, validate: phoneCheck },
+    {
+      key: 'emergencyName',
+      header: 'Emergency contact name',
+      type: 'text',
+      example: 'Example Contact',
+      maxLength: 120,
+    },
+    {
+      key: 'emergencyRelation',
+      header: 'Emergency contact relation',
+      type: 'text',
+      example: 'Spouse',
+      maxLength: 40,
+    },
+    {
+      key: 'emergencyPhone',
+      header: 'Emergency contact mobile',
+      type: 'text',
+      example: '98765 00000',
+      maxLength: 20,
+      allowFormulaChars: true,
+      validate: phoneCheck,
+    },
   ],
 
   async fileRules(rows) {
     const issues: RowIssue[] = [];
     resolvePeople(rows, issues);
     const error = (row: ParsedRow, column: string, message: string) =>
-      issues.push({ severity: 'error', row: row.rowNumber, column, code: 'excel.row.custom', message });
+      issues.push({
+        severity: 'error',
+        row: row.rowNumber,
+        column,
+        code: 'excel.row.custom',
+        message,
+      });
     for (const row of rows) {
       const v = row.values;
-      const address = ['addressLine1', 'city', 'stateCode', 'pincode'].map((k) => text(v[k]) !== '');
+      const address = ['addressLine1', 'city', 'stateCode', 'pincode'].map(
+        (k) => text(v[k]) !== '',
+      );
       if (address.some(Boolean) && !address.every(Boolean)) {
-        error(row, 'addressLine1', 'An address needs line 1, city, state code and pincode together.');
+        error(
+          row,
+          'addressLine1',
+          'An address needs line 1, city, state code and pincode together.',
+        );
       }
-      const contact = ['emergencyName', 'emergencyRelation', 'emergencyPhone'].map((k) => text(v[k]) !== '');
+      const contact = ['emergencyName', 'emergencyRelation', 'emergencyPhone'].map(
+        (k) => text(v[k]) !== '',
+      );
       if (contact.some(Boolean) && !contact.every(Boolean)) {
-        error(row, 'emergencyName', 'An emergency contact needs name, relation and mobile together.');
+        error(
+          row,
+          'emergencyName',
+          'An emergency contact needs name, relation and mobile together.',
+        );
       }
       if (text(v.exitDate) && text(v.dateOfJoining) && text(v.exitDate) < text(v.dateOfJoining)) {
         error(row, 'exitDate', 'The exit date is before the date of joining.');
@@ -233,7 +333,14 @@ export const employeeImportSpec = defineImportSpec<EmployeeImportSummary>({
       const v = row.values;
       let changed = false;
       const details: Record<string, unknown> = {};
-      for (const key of ['dateOfBirth', 'gender', 'maritalStatus', 'bloodGroup', 'personalEmail', 'phone'] as const) {
+      for (const key of [
+        'dateOfBirth',
+        'gender',
+        'maritalStatus',
+        'bloodGroup',
+        'personalEmail',
+        'phone',
+      ] as const) {
         if (text(v[key])) details[key] = text(v[key]);
       }
       if (Object.keys(details).length > 0) {
@@ -241,7 +348,13 @@ export const employeeImportSpec = defineImportSpec<EmployeeImportSummary>({
         changed ||= result.changed.length > 0;
       }
       const job: Record<string, unknown> = {};
-      for (const key of ['dateOfJoining', 'employmentType', 'confirmationDate', 'exitDate', 'exitReason'] as const) {
+      for (const key of [
+        'dateOfJoining',
+        'employmentType',
+        'confirmationDate',
+        'exitDate',
+        'exitReason',
+      ] as const) {
         if (text(v[key])) job[key] = text(v[key]);
       }
       if (Object.keys(job).length > 0) {
@@ -251,7 +364,11 @@ export const employeeImportSpec = defineImportSpec<EmployeeImportSummary>({
             .select()
             .from(employmentDetails)
             .where(eq(employmentDetails.employmentId, employmentId));
-          const same = before[0] && Object.entries(job).every(([k, value]) => (before[0] as Record<string, unknown>)[k] === value);
+          const same =
+            before[0] &&
+            Object.entries(job).every(
+              ([k, value]) => (before[0] as Record<string, unknown>)[k] === value,
+            );
           if (!same) {
             await updateEmploymentDetails(s, employmentId, job);
             changed = true;
@@ -285,7 +402,11 @@ export const employeeImportSpec = defineImportSpec<EmployeeImportSummary>({
           current.stateCode === wanted.stateCode &&
           current.pincode === wanted.pincode;
         if (!same) {
-          await setAddress(s, personId, { kind: 'current', ...wanted, effectiveFrom: current && current.effectiveFrom > asOf ? current.effectiveFrom : asOf });
+          await setAddress(s, personId, {
+            kind: 'current',
+            ...wanted,
+            effectiveFrom: current && current.effectiveFrom > asOf ? current.effectiveFrom : asOf,
+          });
           changed = true;
         }
       }
@@ -419,11 +540,50 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
   },
   columns: [
     ...lookupColumns(p['people.identifier.manage']),
-    { key: 'aadhaar', header: 'Aadhaar', type: 'text', sensitive: true, example: '', maxLength: 14, note: 'Needs a recorded consent. Masked values are ignored.', validate: sensitiveCheck('aadhaar') },
-    { key: 'pan', header: 'PAN', type: 'text', sensitive: true, example: 'ABCDE1234F', maxLength: 10, validate: sensitiveCheck('pan') },
-    { key: 'uan', header: 'UAN', type: 'text', sensitive: true, example: '', maxLength: 12, validate: sensitiveCheck('uan') },
-    { key: 'esic', header: 'ESIC number', type: 'text', sensitive: true, example: '', maxLength: 10, validate: sensitiveCheck('esic') },
-    { key: 'accountHolder', header: 'Account holder name', type: 'text', example: 'Example Person', maxLength: 120 },
+    {
+      key: 'aadhaar',
+      header: 'Aadhaar',
+      type: 'text',
+      sensitive: true,
+      example: '',
+      maxLength: 14,
+      note: 'Needs a recorded consent. Masked values are ignored.',
+      validate: sensitiveCheck('aadhaar'),
+    },
+    {
+      key: 'pan',
+      header: 'PAN',
+      type: 'text',
+      sensitive: true,
+      example: 'ABCDE1234F',
+      maxLength: 10,
+      validate: sensitiveCheck('pan'),
+    },
+    {
+      key: 'uan',
+      header: 'UAN',
+      type: 'text',
+      sensitive: true,
+      example: '',
+      maxLength: 12,
+      validate: sensitiveCheck('uan'),
+    },
+    {
+      key: 'esic',
+      header: 'ESIC number',
+      type: 'text',
+      sensitive: true,
+      example: '',
+      maxLength: 10,
+      validate: sensitiveCheck('esic'),
+    },
+    {
+      key: 'accountHolder',
+      header: 'Account holder name',
+      type: 'text',
+      example: 'Example Person',
+      maxLength: 120,
+    },
     { key: 'bankName', header: 'Bank name', type: 'text', example: 'Example Bank', maxLength: 120 },
     {
       key: 'ifsc',
@@ -436,26 +596,63 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
           ? 'An IFSC code is four letters, a zero and six letters or digits.'
           : undefined,
     },
-    { key: 'accountNumber', header: 'Account number', type: 'text', sensitive: true, example: '', maxLength: 30, note: 'Masked values are ignored.', validate: (value) => (typeof value === 'string' && !isValidSensitive('bank_account', normalizeSensitive('bank_account', value)) ? 'This is not a valid account number.' : undefined) },
-    { key: 'effectiveFrom', header: 'Effective from', type: 'date', note: 'Defaults to today.', example: '2026-04-01' },
+    {
+      key: 'accountNumber',
+      header: 'Account number',
+      type: 'text',
+      sensitive: true,
+      example: '',
+      maxLength: 30,
+      note: 'Masked values are ignored.',
+      validate: (value) =>
+        typeof value === 'string' &&
+        !isValidSensitive('bank_account', normalizeSensitive('bank_account', value))
+          ? 'This is not a valid account number.'
+          : undefined,
+    },
+    {
+      key: 'effectiveFrom',
+      header: 'Effective from',
+      type: 'date',
+      note: 'Defaults to today.',
+      example: '2026-04-01',
+    },
   ],
 
   async fileRules(rows, { s }) {
     const issues: RowIssue[] = [];
     const resolved = resolvePeople(rows, issues);
     const error = (row: ParsedRow, column: string, message: string) =>
-      issues.push({ severity: 'error', row: row.rowNumber, column, code: 'excel.row.custom', message });
+      issues.push({
+        severity: 'error',
+        row: row.rowNumber,
+        column,
+        code: 'excel.row.custom',
+        message,
+      });
     const cipher = getFieldCipher();
     for (const kind of identifierKinds) {
       const column = kindColumn[kind];
       const prepared = rows
-        .filter((row) => text(row.values[column]) !== '' && isValidSensitive(kind, normalizeSensitive(kind, text(row.values[column]))))
+        .filter(
+          (row) =>
+            text(row.values[column]) !== '' &&
+            isValidSensitive(kind, normalizeSensitive(kind, text(row.values[column]))),
+        )
         .map((row) => ({
           row,
-          bidx: blindIndexOf(cipher, { orgId: s.actor.orgId, kind, value: text(row.values[column]) }),
+          bidx: blindIndexOf(cipher, {
+            orgId: s.actor.orgId,
+            kind,
+            value: text(row.values[column]),
+          }),
         }));
       const inFile = new Map<string, number>();
-      const holders = await holdersOf(s, kind, prepared.map((item) => item.bidx));
+      const holders = await holdersOf(
+        s,
+        kind,
+        prepared.map((item) => item.bidx),
+      );
       for (const { row, bidx } of prepared) {
         const first = inFile.get(bidx);
         if (first !== undefined) {
@@ -470,7 +667,9 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
       }
     }
     // Aadhaar needs a consent on record for the person.
-    const aadhaarRows = rows.filter((row) => text(row.values.aadhaar) !== '' && resolved.has(row.rowNumber));
+    const aadhaarRows = rows.filter(
+      (row) => text(row.values.aadhaar) !== '' && resolved.has(row.rowNumber),
+    );
     if (aadhaarRows.length > 0) {
       const consented = await s.tx.execute<{ person_id: string }>(sql`
         select distinct c.subject_user_id as person_id
@@ -480,13 +679,20 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
            and c.purpose = t.consent_purpose and c.text_version = t.consent_text_version`);
       const have = new Set(consented.rows.map((r) => r.person_id));
       for (const row of aadhaarRows) {
-        if (!have.has(resolved.get(row.rowNumber)!)) error(row, 'aadhaar', 'No consent for collecting Aadhaar is on record for this person.');
+        if (!have.has(resolved.get(row.rowNumber)!))
+          error(row, 'aadhaar', 'No consent for collecting Aadhaar is on record for this person.');
       }
     }
     for (const row of rows) {
-      const bank = ['accountHolder', 'bankName', 'ifsc', 'accountNumber'].map((k) => text(row.values[k]) !== '');
+      const bank = ['accountHolder', 'bankName', 'ifsc', 'accountNumber'].map(
+        (k) => text(row.values[k]) !== '',
+      );
       if (bank.some(Boolean) && !bank.every(Boolean)) {
-        error(row, 'accountNumber', 'Bank details need account holder, bank name, IFSC and account number together.');
+        error(
+          row,
+          'accountNumber',
+          'Bank details need account holder, bank name, IFSC and account number together.',
+        );
       }
     }
     return issues;
@@ -534,7 +740,11 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
               eq(personBankAccounts.personId, personId),
               eq(
                 personBankAccounts.accountBidx,
-                blindIndexOf(cipher, { orgId: s.actor.orgId, kind: 'bank_account', value: text(row.values.accountNumber) }),
+                blindIndexOf(cipher, {
+                  orgId: s.actor.orgId,
+                  kind: 'bank_account',
+                  value: text(row.values.accountNumber),
+                }),
               ),
               inArray(personBankAccounts.status, ['pending', 'active']),
             ),
@@ -576,7 +786,10 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
        where ${condition}
        order by ed.employee_code nulls last, lower(people.full_name)`);
     for (const row of rows.rows) {
-      out.set(row.person_id, { employeeCode: row.code ?? undefined, workEmail: row.email ?? undefined });
+      out.set(row.person_id, {
+        employeeCode: row.code ?? undefined,
+        workEmail: row.email ?? undefined,
+      });
     }
     const cipher = getFieldCipher();
     const ids = [...out.keys()];
@@ -608,7 +821,12 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
             action: 'reveal',
             entityType: PERSON_AUDIT,
             entityId: item.personId,
-            metadata: { field: 'value', kind: item.kind, recordId: item.id, reason: 'Excel export' },
+            metadata: {
+              field: 'value',
+              kind: item.kind,
+              recordId: item.id,
+              reason: 'Excel export',
+            },
           });
         }
         target[kindColumn[item.kind]] = await cipher.decrypt(item.valueEnc, {
@@ -641,7 +859,12 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
           action: 'reveal',
           entityType: PERSON_AUDIT,
           entityId: bank.personId,
-          metadata: { field: 'accountNumber', kind: 'bank_account', recordId: bank.id, reason: 'Excel export' },
+          metadata: {
+            field: 'accountNumber',
+            kind: 'bank_account',
+            recordId: bank.id,
+            reason: 'Excel export',
+          },
         });
         target.accountNumber = await cipher.decrypt(bank.accountEnc, {
           orgId: s.actor.orgId,

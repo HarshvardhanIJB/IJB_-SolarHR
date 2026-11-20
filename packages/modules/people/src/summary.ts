@@ -133,8 +133,7 @@ export async function loadSummaries(
         : exitOn && exitOn < asOf
           ? 'exited'
           : 'active';
-    const manager =
-      status === 'active' && row.position_id ? managers.of(row.position_id) : null;
+    const manager = status === 'active' && row.position_id ? managers.of(row.position_id) : null;
     return {
       personId: row.person_id,
       fullName: row.full_name,

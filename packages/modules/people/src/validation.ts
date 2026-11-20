@@ -57,10 +57,7 @@ export const detailsInput = z.object({
     .enum(['single', 'married', 'divorced', 'widowed', 'undisclosed'])
     .nullable()
     .optional(),
-  bloodGroup: z
-    .enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])
-    .nullable()
-    .optional(),
+  bloodGroup: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']).nullable().optional(),
   nationality: optionalText(60),
   personalEmail: emailAddress.nullable().optional(),
   alternatePhone: optionalMobile,
@@ -134,7 +131,15 @@ export type EmergencyInput = z.infer<typeof emergencyInput>;
 
 export const educationInput = z.object({
   id: z.uuid().optional(),
-  level: z.enum(['secondary', 'higher_secondary', 'diploma', 'graduate', 'post_graduate', 'doctorate', 'other']),
+  level: z.enum([
+    'secondary',
+    'higher_secondary',
+    'diploma',
+    'graduate',
+    'post_graduate',
+    'doctorate',
+    'other',
+  ]),
   qualification: text(120),
   institution: text(160),
   boardOrUniversity: optionalText(160),
@@ -159,11 +164,7 @@ export const bankInput = z.object({
   accountHolderName: text(120),
   bankName: text(120),
   branch: optionalText(120),
-  ifsc: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(IFSC, 'errors.people.badIfsc'),
+  ifsc: z.string().trim().toUpperCase().regex(IFSC, 'errors.people.badIfsc'),
   accountType: z.enum(['savings', 'current']).default('savings'),
   accountNumber: z.string().trim().min(1, 'errors.people.required').max(40),
   effectiveFrom: isoDate,

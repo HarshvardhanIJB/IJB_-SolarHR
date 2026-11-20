@@ -65,15 +65,25 @@ export async function updateEmploymentDetails(
     .select()
     .from(employmentDetails)
     .where(
-      and(eq(employmentDetails.orgId, s.actor.orgId), eq(employmentDetails.employmentId, employmentId)),
+      and(
+        eq(employmentDetails.orgId, s.actor.orgId),
+        eq(employmentDetails.employmentId, employmentId),
+      ),
     );
   const merged = {
-    dateOfJoining: data.dateOfJoining !== undefined ? data.dateOfJoining : (existing?.dateOfJoining ?? null),
+    dateOfJoining:
+      data.dateOfJoining !== undefined ? data.dateOfJoining : (existing?.dateOfJoining ?? null),
     confirmationDate:
-      data.confirmationDate !== undefined ? data.confirmationDate : (existing?.confirmationDate ?? null),
+      data.confirmationDate !== undefined
+        ? data.confirmationDate
+        : (existing?.confirmationDate ?? null),
     exitDate: data.exitDate !== undefined ? data.exitDate : (existing?.exitDate ?? null),
   };
-  if (merged.confirmationDate && merged.dateOfJoining && merged.confirmationDate < merged.dateOfJoining) {
+  if (
+    merged.confirmationDate &&
+    merged.dateOfJoining &&
+    merged.confirmationDate < merged.dateOfJoining
+  ) {
     throw new ValidationError('errors.people.badRange');
   }
   if (merged.exitDate && merged.dateOfJoining && merged.exitDate < merged.dateOfJoining) {
@@ -123,12 +133,17 @@ export async function issueEmployeeCode(
 ): Promise<IssuedCode> {
   const employment = await requireEmploymentManage(s, employmentId);
   // Serialise issuing for this employment so a double click cannot take two numbers.
-  await s.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`employee-code:${employmentId}`}))`);
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`employee-code:${employmentId}`}))`,
+  );
   const [existing] = await s.tx
     .select()
     .from(employmentDetails)
     .where(
-      and(eq(employmentDetails.orgId, s.actor.orgId), eq(employmentDetails.employmentId, employmentId)),
+      and(
+        eq(employmentDetails.orgId, s.actor.orgId),
+        eq(employmentDetails.employmentId, employmentId),
+      ),
     );
   if (existing?.employeeCode) {
     return {
