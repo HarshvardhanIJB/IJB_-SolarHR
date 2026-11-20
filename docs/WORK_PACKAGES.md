@@ -15,7 +15,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 03 | Design system, motion, app shell, showcase | O | 00 | UI-01..06; everything in DESIGN.md §2–7; ten signature screens as static showcases with sample data | Showcase runs in both themes; quality gates in DESIGN.md §8 pass; visual baselines saved | done |
 | 04 | Documents, templates, e-sign, Excel kit | S | 01, 03 | CORE-08..11 | Sample letter PDF with signature; sample import round-trips with error report | done |
 | 05 | Rules engine | O | 00 | RULE-01, 05, 07, 09 as a pure package | Unit tests for date boundaries, scope fallback (country → state → entity → grade), formula safety | done |
-| 06 | Rules studio UI | S | 02, 03, 05 | RULE-02, 03, 04, 08 | A PT slab table is uploaded, approved and read back by date | ready |
+| 06 | Rules studio UI | S | 02, 03, 05 | RULE-02, 03, 04, 08 | A PT slab table is uploaded, approved and read back by date | done |
 | 07 | Sign-in and account screens | S | 01, 03 | CORE-04 screens: staff sign-in, 2FA setup and challenge, candidate phone OTP, password reset, session list — built from the design system on the WP-01 auth API | A staff user and a candidate can sign in end to end in a browser test | done |
 
 ## Phase 1 — Hire to join
@@ -23,9 +23,9 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
 | 10 | Organisation, positions, hierarchy import | S | 01, 03, 04 | ORG-01..03, 09; import `data/private/Organizational Hierarchy.xlsx` with a review list (missing entity, shared email, bad phone, inferred reports-to) | 51 positions loaded: 37 filled, 14 vacant; review list shown | done |
-| 11 | Org chart canvas | S | 10 | ORG-04..07; pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | ready |
+| 11 | Org chart canvas | S | 10 | ORG-04..07 (position budget deferred: needs a new column); pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | done |
 | 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | ready |
-| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | todo |
+| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | ready |
 | 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | todo |
 | 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | todo |
 | 16 | Offers | S+R | 02, 04, 14, 30 | OFR-01..07 | Proposal within band → approval → letter → candidate accepts with signature | todo |
@@ -47,7 +47,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; ORG-08 grade policy matrix; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | todo |
+| 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; ORG-08 grade policy matrix; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | ready |
 | 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | done |
 | 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | done |
 | 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | todo |
