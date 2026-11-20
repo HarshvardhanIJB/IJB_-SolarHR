@@ -2,6 +2,7 @@ import '../../scripts/assert-node.mjs';
 import { defineConfig, devices } from '@playwright/test';
 import { OTP_FILE } from './e2e/auth/env';
 import { ADMIN_STATE } from './e2e/org/env';
+import { CHART_ADMIN_STATE } from './e2e/org-chart/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -131,6 +132,59 @@ export default defineConfig({
         deviceScaleFactor: 2,
         hasTouch: true,
         reducedMotion: 'reduce',
+      },
+    },
+    // ── Org chart (WP-11). Runs after every organisation project: `orgchart-setup` restores the
+    // demo organisation, the read-only checks follow, then the checks that change the data.
+    { name: 'orgchart-setup', testMatch: /org-chart\/setup\.spec\.ts/, dependencies: ['org-flow'] },
+    {
+      name: 'orgchart',
+      testMatch: /org-chart\/(chart|keyboard|a11y|visual)\.spec\.ts/,
+      dependencies: ['orgchart-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: CHART_ADMIN_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'orgchart-phone',
+      testMatch: /org-chart\/(phone|a11y|visual)\.spec\.ts/,
+      dependencies: ['orgchart-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: CHART_ADMIN_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'orgchart-perf',
+      testMatch: /org-chart\/perf\.spec\.ts/,
+      dependencies: ['orgchart', 'orgchart-phone'],
+      // A busy shared machine can stall the browser for seconds: one retry, never more.
+      retries: 1,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: CHART_ADMIN_STATE,
+      },
+    },
+    {
+      name: 'orgchart-flow',
+      testMatch: /org-chart\/(flow|scope)\.spec\.ts/,
+      dependencies: ['orgchart-perf'],
+      retries: 1,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
       },
     },
   ],

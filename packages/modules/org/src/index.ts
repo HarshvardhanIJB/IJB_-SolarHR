@@ -10,6 +10,15 @@ export * from './people';
 export * from './changes';
 export * from './masters';
 export * from './job-description';
+export {
+  headcountAsOf,
+  orgChartAsOf,
+  requisitionDraftFromPosition,
+  type ChartData,
+  type ChartDepartment,
+  type HeadcountData,
+  type RequisitionDraft,
+} from './chart/service';
 export { registerOrgResolvers, resolveDepartmentHead, resolveReportingManager } from './resolvers';
 export * from './import/types';
 export {
