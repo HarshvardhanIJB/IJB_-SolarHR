@@ -64,7 +64,8 @@ export async function ensureCompensationPacks(
     const done = new Set(existing.map((r) => r.key));
     for (const version of demoPolicyVersions(gradeRows.map((g) => g.code))) {
       if (done.has(version.packKey)) continue;
-      await repo.saveVersion(version);
+      // Seed data, so the rules studio's browser-test reset keeps it (it removes only versions made by tests).
+      await repo.saveVersionRow(version, { origin: 'seed' });
       summary.versionsAdded += 1;
     }
   });

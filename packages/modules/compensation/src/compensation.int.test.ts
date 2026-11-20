@@ -722,6 +722,23 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
         createRequisition(s, draft(band.minPaise, band.maxPaise)),
       );
       expect(ok.state).toBe('draft');
+      // A requisition that declares only an upper limit (the minimum is stored as 0) is judged on the maximum.
+      const analyst = (await as('hradmin', (s) => positionIdsByCode(s, ['POS-0010']))).get(
+        'POS-0010',
+      )!;
+      const sales = salaryBand(book, 'L3', '2027-01-15')!; // the seat's grade
+      const maxOnly = (max: bigint) => ({
+        positionId: analyst,
+        budgetMaxPaise: max.toString(),
+        targetJoinDate: '2027-01-15',
+        justification: 'Needed to keep the analysis work on schedule this year.',
+      });
+      expect(
+        await errorOf(as('hradmin', (s) => createRequisition(s, maxOnly(sales.maxPaise + 100n)))),
+      ).toMatchObject({ code: 'errors.compensation.budgetAboveBand' });
+      expect(
+        (await as('hradmin', (s) => createRequisition(s, maxOnly(sales.maxPaise / 2n)))).state,
+      ).toBe('draft');
       // A grade with no band in force is not blocked: there is nothing to check against.
       const early = await as('hradmin', (s) =>
         checkSalaryBand(s, {
@@ -739,6 +756,33 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     } finally {
       resetSalaryBandCheck();
     }
+  });
+
+  it('judges a declared budget against the band: a missing minimum is not judged, the maximum always is', async () => {
+    const book = await as('hradmin', (s) => policyBook(s));
+    const band = salaryBand(book, 'L6', '2027-01-15')!;
+    const check = (min: bigint, max: bigint) =>
+      as('hradmin', (s) =>
+        checkBudgetAgainstBand(s, {
+          gradeCode: 'L6',
+          minPaise: min,
+          maxPaise: max,
+          asOf: '2027-01-15',
+        }),
+      );
+    const mid = (band.minPaise + band.maxPaise) / 2n;
+    expect(await check(0n, mid)).toEqual({ ok: true }); // max only, inside
+    expect(await check(band.minPaise, band.maxPaise)).toEqual({ ok: true }); // inside
+    expect(await check(0n, band.maxPaise + 1n)).toMatchObject({
+      code: 'errors.compensation.budgetAboveBand',
+    }); // max above
+    expect(await check(0n, band.minPaise - 1n)).toMatchObject({
+      code: 'errors.compensation.budgetBelowBand',
+    }); // max below the band
+    expect(await check(band.minPaise - 1n, mid)).toMatchObject({
+      code: 'errors.compensation.budgetBelowBand',
+    }); // min below
+    expect(await check(mid, band.maxPaise)).toEqual({ ok: true });
   });
 
   it('shows pay revisions on the career timeline without amounts, restricted for others', async () => {
