@@ -1,4 +1,4 @@
-CREATE TYPE "public"."employment_type" AS ENUM('full_time', 'part_time', 'contract', 'internship');--> statement-breakpoint
+CREATE TYPE "public"."opening_employment_type" AS ENUM('full_time', 'part_time', 'contract', 'internship');--> statement-breakpoint
 CREATE TYPE "public"."opening_status" AS ENUM('draft', 'published', 'unpublished', 'closed');--> statement-breakpoint
 CREATE TYPE "public"."referral_reward_state" AS ENUM('eligible', 'due', 'paid', 'not_applicable');--> statement-breakpoint
 CREATE TYPE "public"."requisition_reason" AS ENUM('new_seat', 'replacement');--> statement-breakpoint
@@ -131,7 +131,7 @@ CREATE TABLE "job_openings" (
 	"key_requirements" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"location_id" uuid,
 	"location_label" text NOT NULL,
-	"employment_type" "employment_type" DEFAULT 'full_time' NOT NULL,
+	"employment_type" "opening_employment_type" DEFAULT 'full_time' NOT NULL,
 	"experience_min_years" integer,
 	"experience_max_years" integer,
 	"closes_on" date,

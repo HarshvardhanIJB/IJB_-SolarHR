@@ -1,10 +1,11 @@
 'use client';
 
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import { Briefcase, Building2, Home, Scale, ShieldCheck } from 'lucide-react';
+import { Briefcase, Building2, Home, Scale, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { trpc } from '../../trpc/client';
 import { HydrationMarker } from './hydration-marker';
 import { useSignOut } from './sign-out';
 
@@ -24,6 +25,7 @@ export function StaffShell({
   const t = useTranslations('auth.landing');
   const to = useTranslations('org.nav');
   const tr = useTranslations('rules.nav');
+  const tp = useTranslations('people.nav');
   const th = useTranslations('hiring.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
@@ -32,6 +34,7 @@ export function StaffShell({
       id: 'main',
       items: [
         { id: 'home', label: t('navHome'), href: '/staff', icon: <Home />, matchPrefix: false },
+        { id: 'people', label: tp('people'), href: '/staff/people', icon: <Users /> },
         {
           id: 'hiring',
           label: th('hiring'),
@@ -98,6 +101,36 @@ export function StaffShell({
     icon: <Scale />,
     onRun: () => router.push('/staff/settings/rules'),
   });
+  // People are found from the palette too: the names are loaded once and filtered as you type.
+  const people = trpc.people.directory.names.useQuery(undefined, {
+    staleTime: 120_000,
+    retry: false,
+  });
+  commands.push(
+    {
+      id: 'people-directory',
+      label: tp('directory'),
+      group: tp('people'),
+      icon: <Users />,
+      onRun: () => router.push('/staff/people'),
+    },
+    {
+      id: 'people-me',
+      label: tp('me'),
+      group: tp('people'),
+      icon: <UserRound />,
+      onRun: () => router.push('/staff/me'),
+    },
+    ...(people.data ?? []).map((person) => ({
+      id: `person-${person.personId}`,
+      label: person.fullName,
+      group: tp('people'),
+      icon: <UserRound />,
+      hint: [person.employeeCode, person.title, person.department].filter(Boolean).join(' · '),
+      keywords: [person.employeeCode ?? '', person.title ?? '', person.department ?? ''],
+      onRun: () => router.push(`/staff/people/${person.personId}`),
+    })),
+  );
   return (
     <AppShell
       nav={nav}

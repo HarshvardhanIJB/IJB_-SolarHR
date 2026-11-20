@@ -162,7 +162,7 @@ export const openingStatus = pgEnum('opening_status', [
   'closed',
 ]);
 
-export const employmentType = pgEnum('employment_type', [
+export const openingEmploymentType = pgEnum('opening_employment_type', [
   'full_time',
   'part_time',
   'contract',
@@ -200,7 +200,7 @@ export const jobOpenings = pgTable(
     keyRequirements: jsonb('key_requirements').$type<string[]>().notNull().default([]),
     locationId: uuid('location_id').references(() => locations.id),
     locationLabel: text('location_label').notNull(),
-    employmentType: employmentType('employment_type').notNull().default('full_time'),
+    employmentType: openingEmploymentType('employment_type').notNull().default('full_time'),
     experienceMinYears: integer('experience_min_years'),
     experienceMaxYears: integer('experience_max_years'),
     closesOn: date('closes_on'),

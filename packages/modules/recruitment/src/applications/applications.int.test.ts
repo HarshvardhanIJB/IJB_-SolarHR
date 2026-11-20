@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { storeDocument } from '@solarhr/core/documents';
+import {
+  requestDownload,
+  requestOwnedUpload,
+  storeDocument,
+  storeOwnedDocument,
+} from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { AccessDeniedError, withScope, type Actor } from '@solarhr/core';
 import {
@@ -395,6 +400,48 @@ describe.skipIf(!gate.available)('applications, public pages and sources (databa
       await errorOf(withScope(t.client.db, candidateActor, (s) => s.list(applicationsResource))),
     ).toBeInstanceOf(AccessDeniedError);
     expect(await listMyApplications(t.client.db, await t.actor('hradmin'))).toEqual([]);
+  });
+
+  it('another candidate cannot read or add to someone else\u2019s resume, and the generic upload routes refuse the resume owner type', async () => {
+    const owner = await createCandidate(t, 'Olive Demo-Owner');
+    const other = await createCandidate(t, 'Otto Demo-Other');
+    const resumeId = await upload(owner);
+    // The other candidate cannot read it (not in their scope).
+    expect(
+      await errorOf(
+        withScope(t.client.db, await other.actor(), (s) => requestDownload(s, resumeId)),
+      ),
+    ).toBeInstanceOf(Error);
+    // The client-driven paths take scope from a registered owner; this owner type is not one, so
+    // nobody can use them to attach a file to an application (or to anyone's resume).
+    const viaGeneric = withScope(t.client.db, await other.actor(), (s) =>
+      requestOwnedUpload(s, {
+        typeKey: 'resume',
+        ownerEntityType: RESUME_OWNER_TYPE,
+        ownerEntityId: owner.id,
+        title: 'Resume',
+        fileName: 'resume.pdf',
+        mediaType: 'application/pdf',
+        sizeBytes: 100,
+      } as never),
+    );
+    expect(await errorOf(viaGeneric)).toBeInstanceOf(Error);
+    const viaStore = withScope(t.client.db, await other.actor(), (s) =>
+      storeOwnedDocument(s, {
+        typeKey: 'resume',
+        ownerEntityType: RESUME_OWNER_TYPE,
+        ownerEntityId: owner.id,
+        title: 'Resume',
+        fileName: 'resume.pdf',
+        mediaType: 'application/pdf',
+        bytes: pdf(),
+      } as never),
+    );
+    expect(await errorOf(viaStore)).toBeInstanceOf(Error);
+    // And it cannot be attached to an application of theirs.
+    expect(
+      await errorOf(submitApplication(t.client.db, await other.actor(), answers(resumeId))),
+    ).toMatchObject({ code: 'errors.recruitment.application.resumeInvalid' });
   });
 
   // ── sources ────────────────────────────────────────────────────────────────────────────────────

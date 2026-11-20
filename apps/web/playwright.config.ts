@@ -4,6 +4,7 @@ import { OTP_FILE } from './e2e/auth/env';
 import { ADMIN_STATE } from './e2e/org/env';
 import { CHART_ADMIN_STATE } from './e2e/org-chart/env';
 import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
+import { HR_STATE } from './e2e/people/env';
 import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
@@ -229,6 +230,48 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Employee records (WP-12). Need the database: DATABASE_URL points at an e2e database.
+    // `people-setup` restores the demo people data and signs in HR, a manager and an employee; the
+    // screen checks run first (1440 and 360), then the flows that change the data, in order.
+    { name: 'people-setup', testMatch: /people\/setup\.spec\.ts/ },
+    {
+      name: 'people',
+      testMatch: /people\/screens\.spec\.ts/,
+      dependencies: ['people-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'people-phone',
+      testMatch: /people\/screens\.spec\.ts/,
+      dependencies: ['people-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'people-flow',
+      testMatch: /people\/(flow|excel|keyboard|scope)\.spec\.ts/,
+      dependencies: ['people', 'people-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Hiring and career page (WP-13). Need the database: DATABASE_URL points at an e2e database.
     // `hiring-setup` restores the demo requisitions and opening and signs in the HR administrator
     // the screen checks share; the read-only screen checks run first (1440 and 360 px), then the
@@ -238,7 +281,7 @@ export default defineConfig({
     {
       name: 'hiring-setup',
       testMatch: /hiring\/setup\.spec\.ts/,
-      dependencies: process.env.E2E_HIRING_ONLY ? [] : ['orgchart-flow'],
+      dependencies: process.env.E2E_HIRING_ONLY ? [] : ['orgchart-flow', 'people-flow'],
     },
     {
       name: 'hiring',
