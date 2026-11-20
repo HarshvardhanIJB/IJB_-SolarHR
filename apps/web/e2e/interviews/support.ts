@@ -78,6 +78,7 @@ export async function restoreInterviewData(): Promise<void> {
     await c.query(
       `update hiring_check_settings set references_required = 0 where opening_id is null`,
     );
+    await c.query(`delete from rate_limits`);
     await c.query(`update interview_rounds set active = true`);
     await c.query(`delete from scorecard_template_targets`);
     await c.query(`delete from scorecard_templates where created_by is not null`);
@@ -335,7 +336,7 @@ export async function createInterviewOpening(): Promise<string> {
   const seat = (
     await pool.query<{ id: string }>(
       `select p.id from positions p
-        where p.org_id = $1 and p.code = 'POS-0015'
+        where p.org_id = $1 and p.code = 'POS-0010'
           and not exists (select 1 from employments e where e.position_id = p.id and e.end_date is null)`,
       [id],
     )
@@ -344,7 +345,7 @@ export async function createInterviewOpening(): Promise<string> {
   const requisition = await hr((s) =>
     createRequisition(s, {
       positionId: seat.id,
-      reason: 'new_position',
+      reason: 'new_seat',
       budgetMinPaise: '40000000',
       budgetMaxPaise: '60000000',
       targetJoinDate: '2030-06-01',
