@@ -9,6 +9,7 @@ import { runExpirySweep, runRetentionSweep } from '@solarhr/core/documents';
 import { runEsignExpirySweep } from '@solarhr/core/esign';
 import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
+import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -24,6 +25,8 @@ export const DOC_EXPIRY_QUEUE = 'documents.expiry-sweep';
 export const DOC_RETENTION_QUEUE = 'documents.retention-sweep';
 /** Closes signing requests past their expiry (CORE-10). */
 export const ESIGN_EXPIRY_QUEUE = 'esign.expiry-sweep';
+/** Reads queued resumes into suggested profile fields (REC-05). */
+export const RESUME_EXTRACTION_QUEUE = 'recruitment.resume-extraction';
 /** Renders queued template PDFs in headless Chromium (CORE-09). */
 export const PDF_RENDER_QUEUE = 'documents.pdf-render';
 
@@ -45,6 +48,7 @@ export interface JobDeps {
     documentRetention?: string;
     esignExpiry?: string;
     pdfRender?: string;
+    resumeExtraction?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -53,14 +57,24 @@ export interface JobDeps {
   renderer?: PdfRenderer;
   /** Also poll for queued PDFs this often (ms); cron alone has a one-minute floor. */
   pdfRenderPollMs?: number;
+  /**
+   * Reads resumes into suggestions. Null or missing: queued runs are marked skipped (no key on
+   * this machine). It never writes a profile; a person confirms each field.
+   */
+  resumeExtractor?: ResumeExtractor | null;
+  /** Also poll for queued resume extractions this often (ms). */
+  extractionPollMs?: number;
 }
 
 let pollTimer: ReturnType<typeof setInterval> | undefined;
+let extractionTimer: ReturnType<typeof setInterval> | undefined;
 
-/** Stops the render poll timer started by registerJobs. */
+/** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = undefined;
+  if (extractionTimer) clearInterval(extractionTimer);
+  extractionTimer = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -162,6 +176,30 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     }
   }
 
+  // Resume extraction (REC-05): one sweep at a time; logs carry counts, never resume text.
+  await boss.createQueue(RESUME_EXTRACTION_QUEUE, { policy: 'stately', retryLimit: 1 });
+  await boss.work(RESUME_EXTRACTION_QUEUE, async () => {
+    const result = await runExtractionSweep(deps.db, {
+      extractor: deps.resumeExtractor ?? null,
+      now,
+    });
+    if (result.done || result.failed || result.skipped) {
+      console.info(
+        `[worker] resume extraction done=${result.done} failed=${result.failed} skipped=${result.skipped}`,
+      );
+    }
+    return result;
+  });
+  if (deps.extractionPollMs) {
+    if (extractionTimer) clearInterval(extractionTimer);
+    extractionTimer = setInterval(() => {
+      void boss
+        .send(RESUME_EXTRACTION_QUEUE, {}, { singletonKey: 'poll', singletonSeconds: 1 })
+        .catch(() => undefined);
+    }, deps.extractionPollMs);
+    extractionTimer.unref();
+  }
+
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);
     await boss.schedule(OUTBOX_QUEUE, schedules.outbox);
@@ -169,5 +207,6 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     await boss.schedule(DOC_RETENTION_QUEUE, schedules.documentRetention ?? '45 2 * * *');
     await boss.schedule(ESIGN_EXPIRY_QUEUE, schedules.esignExpiry ?? '*/15 * * * *');
     if (renderer) await boss.schedule(PDF_RENDER_QUEUE, schedules.pdfRender ?? '* * * * *');
+    await boss.schedule(RESUME_EXTRACTION_QUEUE, schedules.resumeExtraction ?? '* * * * *');
   }
 }

@@ -74,7 +74,7 @@ const toTemplate = (t: typeof messageTemplates.$inferSelect): MessageTemplateVie
 
 export async function listMessageTemplates(
   s: ScopedSession,
-  opts: { all?: boolean; purpose?: string } = {},
+  opts: { all?: boolean | undefined; purpose?: string | undefined } = {},
 ): Promise<MessageTemplateView[]> {
   if (!hasPermission(s.actor, p['recruitment.application.read'])) throw new NotFoundError();
   const rows = await s.tx

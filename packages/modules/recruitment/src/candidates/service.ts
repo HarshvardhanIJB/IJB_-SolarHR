@@ -35,6 +35,7 @@ import {
   type Executor,
 } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   getFieldCipher,
   hasPermission,
@@ -272,6 +273,7 @@ export async function listCandidates(
 ): Promise<{ items: CandidateListItem[]; total: number }> {
   const filter = candidateFilterSchema.parse(raw);
   const orgId = s.actor.orgId;
+  if (!hasPermission(s.actor, p['recruitment.application.read'])) throw new AccessDeniedError();
   await backfillPlacements(s.tx, orgId);
   const stageCondition = filter.stageKind
     ? exists(
@@ -729,7 +731,7 @@ export async function addNote(s: ScopedSession, raw: z.input<typeof noteSchema>)
 
 // ── tags ─────────────────────────────────────────────────────────────────────────────────────────
 
-export async function listTags(s: ScopedSession, opts: { all?: boolean } = {}) {
+export async function listTags(s: ScopedSession, opts: { all?: boolean | undefined } = {}) {
   if (!hasPermission(s.actor, p['recruitment.application.read'])) throw new NotFoundError();
   const rows = await s.tx
     .select()
@@ -864,11 +866,15 @@ export async function setCandidateTags(s: ScopedSession, candidateId: string, ta
 /** Adds or removes tags on the candidates behind many applications. */
 export async function bulkTag(
   s: ScopedSession,
-  input: { applicationIds: string[]; add?: string[]; remove?: string[] },
+  input: {
+    applicationIds: string[];
+    add?: string[] | undefined;
+    remove?: string[] | undefined;
+  },
 ) {
   const orgId = s.actor.orgId;
-  const add = await activeTagIds(s, input.add ?? []);
   const scope = await s.where(applicationsCandidateResource, p['recruitment.candidate.manage']);
+  const add = await activeTagIds(s, input.add ?? []);
   const rows = await s.tx
     .selectDistinct({ candidateId: applicationPipeline.candidateId })
     .from(applicationPipeline)
