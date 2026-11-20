@@ -348,25 +348,38 @@ export function DataTable<T extends RowData>({
   const toolbarEl = (
     <div className="flex flex-col gap-3">
       {views && views.length > 0 && (
-        <div
-          role="tablist"
-          aria-label={t('table.views')}
-          className="scrollbar-none -mx-1 flex items-center gap-1 overflow-x-auto px-1"
-        >
-          {views.map((v) => (
-            <button
-              key={v.id}
-              role="tab"
-              aria-selected={v.id === viewId}
-              onClick={() => applyView(v)}
-              className={cn(
-                'h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-callout font-medium transition-colors duration-150',
-                v.id === viewId ? 'bg-text text-bg' : 'text-text-2 hover:bg-hover hover:text-text',
-              )}
-            >
-              {v.name}
-            </button>
-          ))}
+        <div className="flex min-w-0 items-center gap-1">
+          <div
+            role="tablist"
+            aria-label={t('table.views')}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+              const tabs = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+              const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+              if (i < 0) return;
+              e.preventDefault();
+              tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]?.focus();
+            }}
+            className="scrollbar-none -mx-1 flex min-w-0 items-center gap-1 overflow-x-auto px-1"
+          >
+            {views.map((v) => (
+              <button
+                key={v.id}
+                role="tab"
+                aria-selected={v.id === viewId}
+                tabIndex={v.id === viewId ? 0 : -1}
+                onClick={() => applyView(v)}
+                className={cn(
+                  'h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-callout font-medium transition-colors duration-150',
+                  v.id === viewId
+                    ? 'bg-text text-bg'
+                    : 'text-text-2 hover:bg-hover hover:text-text',
+                )}
+              >
+                {v.name}
+              </button>
+            ))}
+          </div>
           <AnimatePresence>
             {dirty && onSaveView && (
               <m.span
@@ -615,7 +628,7 @@ export function DataTable<T extends RowData>({
                   className={cn(
                     'group/row outline-none transition-colors duration-100',
                     onRowOpen && 'cursor-pointer',
-                    selected ? 'bg-accent-soft' : active ? 'bg-hover' : 'hover:bg-hover',
+                    selected ? 'bg-selected' : active ? 'bg-hover' : 'hover:bg-hover',
                     'focus-visible:bg-hover focus-visible:[&>td:first-child]:shadow-[inset_2px_0_0_var(--sh-accent)]',
                   )}
                 >

@@ -140,9 +140,11 @@ export function DocumentViewer({
             {highlight && (
               <m.span
                 aria-hidden="true"
+                data-viewer-highlight
                 layout
                 transition={spring}
-                className="absolute rounded-xs ring-2 ring-accent ring-offset-2 ring-offset-transparent"
+                // Ring drawn inside the box so it never spills onto neighbouring text (labels).
+                className="absolute rounded-xs ring-2 ring-inset ring-accent"
                 style={{
                   left: `${highlight.x * 100}%`,
                   top: `${highlight.y * 100}%`,

@@ -38,7 +38,8 @@ export function computeOffer(i: OfferInput) {
   const basic = rupee(bp(i.fixed, i.basicBp));
   const hra = rupee(bp(basic, demo.hraOfBasicBp));
   const monthlyBasic = basic / 12n;
-  const retirementWage = monthlyBasic < demo.retirementWageCapMonthly ? monthlyBasic : demo.retirementWageCapMonthly;
+  const retirementWage =
+    monthlyBasic < demo.retirementWageCapMonthly ? monthlyBasic : demo.retirementWageCapMonthly;
   const employerRetirement = rupee(bp(retirementWage, demo.retirementBp) * 12n);
   const gratuity = rupee(bp(basic, demo.gratuityBp));
   const special = i.fixed - basic - hra - employerRetirement - gratuity;
@@ -49,5 +50,18 @@ export function computeOffer(i: OfferInput) {
   const tax = rupee(bp(monthlyGross, demo.incomeTaxEstimateBp));
   const inHand = monthlyGross - employeeRetirement - demo.monthlyProfessionTax - tax;
   const employerCost = ctc + demo.insuranceAnnual + i.joiningBonus;
-  return { basic, hra, special, employerRetirement, gratuity, variable, ctc, monthlyGross, inHand, employerCost, tax, employeeRetirement };
+  return {
+    basic,
+    hra,
+    special,
+    employerRetirement,
+    gratuity,
+    variable,
+    ctc,
+    monthlyGross,
+    inHand,
+    employerCost,
+    tax,
+    employeeRetirement,
+  };
 }

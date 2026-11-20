@@ -15,14 +15,14 @@ const sizes: Record<AvatarSize, string> = {
 };
 
 const tints = {
-  1: 'bg-tint-1/16 text-tint-1-ink',
-  2: 'bg-tint-2/16 text-tint-2-ink',
-  3: 'bg-tint-3/18 text-tint-3-ink',
-  4: 'bg-tint-4/18 text-tint-4-ink',
-  5: 'bg-tint-5/20 text-tint-5-ink',
-  6: 'bg-tint-6/16 text-tint-6-ink',
-  7: 'bg-tint-7/16 text-tint-7-ink',
-  8: 'bg-tint-8/20 text-tint-8-ink',
+  1: 'bg-tint-1-wash text-tint-1-ink',
+  2: 'bg-tint-2-wash text-tint-2-ink',
+  3: 'bg-tint-3-wash text-tint-3-ink',
+  4: 'bg-tint-4-wash text-tint-4-ink',
+  5: 'bg-tint-5-wash text-tint-5-ink',
+  6: 'bg-tint-6-wash text-tint-6-ink',
+  7: 'bg-tint-7-wash text-tint-7-ink',
+  8: 'bg-tint-8-wash text-tint-8-ink',
 } as const;
 
 export interface AvatarProps {

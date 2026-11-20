@@ -58,12 +58,21 @@ function p(name: string, status: Person['status'] = 'active', joined?: string): 
     email: `${first}.${last}@sunridge.example`,
     phone: `+91 98${String(10_000_000 + n * 7_391).slice(0, 8)}`,
     location: locations[n % locations.length] ?? 'Pune HQ',
-    joined: joined ?? `20${18 + (n % 8)}-${String((n % 12) + 1).padStart(2, '0')}-${String((n % 27) + 1).padStart(2, '0')}`,
+    joined:
+      joined ??
+      `20${18 + (n % 8)}-${String((n % 12) + 1).padStart(2, '0')}-${String((n % 27) + 1).padStart(2, '0')}`,
     status,
   };
 }
 
-type Row = [id: string, dept: string, title: string, grade: Grade, reportsTo: string | null, holder: Person | null];
+type Row = [
+  id: string,
+  dept: string,
+  title: string,
+  grade: Grade,
+  reportsTo: string | null,
+  holder: Person | null,
+];
 
 const rows: Row[] = [
   ['ceo', 'lead', 'Chief Executive Officer', 'C-Suite', null, p('Aarav Mehta')],
@@ -132,14 +141,16 @@ const rows: Row[] = [
   ['ba', 'strat', 'Business Analyst', 'L5', 'strl', p('Omkar Jain')],
 ];
 
-export const positions: Position[] = rows.map(([id, departmentId, title, grade, reportsTo, holder]) => ({
-  id,
-  departmentId,
-  title,
-  grade,
-  reportsTo,
-  holder,
-}));
+export const positions: Position[] = rows.map(
+  ([id, departmentId, title, grade, reportsTo, holder]) => ({
+    id,
+    departmentId,
+    title,
+    grade,
+    reportsTo,
+    holder,
+  }),
+);
 
 export const people = positions.filter((x) => x.holder).map((x) => ({ ...x.holder!, position: x }));
 export type PersonWithPosition = (typeof people)[number];

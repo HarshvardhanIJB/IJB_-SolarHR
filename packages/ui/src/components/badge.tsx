@@ -5,11 +5,11 @@ import { cn } from '../lib/cn';
 export type Tone = 'neutral' | 'accent' | 'positive' | 'warning' | 'negative';
 
 const toneClass: Record<Tone, string> = {
-  neutral: 'bg-surface-2 text-text-2',
-  accent: 'bg-accent-soft text-accent-ink',
-  positive: 'bg-positive-soft text-positive-ink',
-  warning: 'bg-warning-soft text-warning-ink',
-  negative: 'bg-negative-soft text-negative-ink',
+  neutral: 'bg-neutral-wash text-text-2',
+  accent: 'bg-accent-wash text-accent-ink',
+  positive: 'bg-positive-wash text-positive-ink',
+  warning: 'bg-warning-wash text-warning-ink',
+  negative: 'bg-negative-wash text-negative-ink',
 };
 
 const toneIcon: Record<Tone, ReactNode> = {

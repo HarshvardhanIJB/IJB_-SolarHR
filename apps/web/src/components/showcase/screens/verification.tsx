@@ -19,14 +19,15 @@ import {
 } from '@solarhr/ui';
 import { Check, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { SampleId } from '../sample-doc';
 
 type Decision = 'accepted' | 'rejected' | null;
+type Region = { x: number; y: number; w: number; h: number };
+
 interface FieldRow {
   key: 'name' | 'number' | 'dob' | 'issuer';
   entered: string;
-  region: { x: number; y: number; w: number; h: number };
   mismatch?: boolean;
 }
 
@@ -43,15 +44,37 @@ export function VerificationScreen() {
   const [active, setActive] = useState(0);
   const [current, setCurrent] = useState(0);
   const fields: FieldRow[] = [
-    { key: 'name', entered: 'Rahul Venkatesh', region: { x: 0.26, y: 0.34, w: 0.5, h: 0.15 } },
-    { key: 'dob', entered: '14/02/1991', region: { x: 0.26, y: 0.5, w: 0.32, h: 0.15 } },
-    { key: 'number', entered: 'ABCPK 4821 Q', region: { x: 0.03, y: 0.7, w: 0.58, h: 0.2 } },
-    {
-      key: 'issuer',
-      entered: 'Sample issuing authority',
-      region: { x: 0.03, y: 0.08, w: 0.64, h: 0.16 },
-    },
+    { key: 'name', entered: 'Rahul Venkatesh' },
+    { key: 'dob', entered: '14/02/1991' },
+    { key: 'number', entered: 'ABCPK 4821 Q' },
+    { key: 'issuer', entered: 'Sample issuing authority' },
   ];
+  // Highlight exactly the value being checked: measured from the document, never its label.
+  const docRef = useRef<HTMLDivElement>(null);
+  const [regions, setRegions] = useState<Partial<Record<FieldRow['key'], Region>>>({});
+  useLayoutEffect(() => {
+    const doc = docRef.current?.firstElementChild as HTMLElement | null;
+    if (!doc) return;
+    const measure = () => {
+      const next: Partial<Record<FieldRow['key'], Region>> = {};
+      doc.querySelectorAll<HTMLElement>('[data-doc-field]').forEach((el) => {
+        const key = el.dataset.docField as FieldRow['key'];
+        const pad = 4;
+        next[key] = {
+          x: (el.offsetLeft - pad) / doc.offsetWidth,
+          // 1 px inside the value's line box so sub-pixel rounding never reaches the label.
+          y: (el.offsetTop + 1) / doc.offsetHeight,
+          w: (el.offsetWidth + pad * 2) / doc.offsetWidth,
+          h: (el.offsetHeight - 2) / doc.offsetHeight,
+        };
+      });
+      setRegions(next);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(doc);
+    return () => ro.disconnect();
+  }, [active]);
   const [decisions, setDecisions] = useState<Decision[]>(() => fields.map(() => null));
   const decided = decisions.filter(Boolean).length;
   const person = queue[active] ?? queue[0];
@@ -148,9 +171,11 @@ export function VerificationScreen() {
           <DocumentViewer
             alt={t('docAlt', { name: person.name })}
             className="h-[min(70dvh,620px)] min-w-0"
-            highlight={fields[current]?.region ?? null}
+            highlight={regions[fields[current]?.key ?? 'name'] ?? null}
           >
-            <SampleId name={person.name} />
+            <div ref={docRef}>
+              <SampleId name={person.name} />
+            </div>
           </DocumentViewer>
           <Card padding="none" className="flex flex-col">
             <div className="border-b border-border p-4">

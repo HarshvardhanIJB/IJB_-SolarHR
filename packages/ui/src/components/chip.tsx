@@ -43,7 +43,9 @@ export function Chip({
       {selected && !icon && !onRemove && <Check aria-hidden="true" strokeWidth={2.5} />}
       {icon}
       {children}
-      {count !== undefined && <span className="num text-text-2">{count}</span>}
+      {count !== undefined && (
+        <span className={cn('num', selected ? 'text-accent-ink' : 'text-text-2')}>{count}</span>
+      )}
     </button>
   );
   return (

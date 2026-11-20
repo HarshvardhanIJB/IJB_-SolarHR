@@ -21,7 +21,10 @@ export function SampleId({
         aria-hidden="true"
         className="absolute -right-10 -top-10 size-40 rounded-full bg-tint-2/10"
       />
-      <p className="text-caption font-semibold uppercase tracking-wide text-text-2">
+      <p
+        data-doc-field="issuer"
+        className="w-fit text-caption font-semibold uppercase tracking-wide text-text-2"
+      >
         {t('issuer')}
       </p>
       <p className="text-caption text-text-2">{t('kind')}</p>
@@ -30,14 +33,26 @@ export function SampleId({
           {initials(name)}
         </div>
         <div className="min-w-0 text-callout">
-          <p className="text-caption text-text-2">{t('name')}</p>
-          <p className="font-semibold">{name}</p>
-          <p className="mt-1 text-caption text-text-2">{t('dob')}</p>
-          <p className="num">{dob}</p>
+          <p data-doc-label="name" className="text-caption text-text-2">
+            {t('name')}
+          </p>
+          <p data-doc-field="name" className="w-fit font-semibold">
+            {name}
+          </p>
+          <p data-doc-label="dob" className="mt-1 text-caption text-text-2">
+            {t('dob')}
+          </p>
+          <p data-doc-field="dob" className="num w-fit">
+            {dob}
+          </p>
         </div>
       </div>
-      <p className="mt-3 text-caption text-text-2">{t('number')}</p>
-      <p className="num font-mono text-headline tracking-widest">{number}</p>
+      <p data-doc-label="number" className="mt-3 text-caption text-text-2">
+        {t('number')}
+      </p>
+      <p data-doc-field="number" className="num w-fit font-mono text-headline tracking-widest">
+        {number}
+      </p>
     </div>
   );
 }

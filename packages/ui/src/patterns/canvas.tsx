@@ -1,12 +1,13 @@
 'use client';
 
-import { Maximize, Minus, Plus } from 'lucide-react';
-import { animate, m, useMotionValue, useMotionValueEvent } from 'motion/react';
+import { Map as MapIcon, Maximize, Minus, Plus } from 'lucide-react';
+import { animate, useMotionValue, useMotionValueEvent } from 'motion/react';
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -47,7 +48,15 @@ export interface CanvasProps {
   label: string;
   /** Start at this zoom, centred horizontally at the top, instead of fitting everything. */
   initialZoom?: number | undefined;
-  /** Overlaid top-left (e.g. search-to-focus). */
+  /**
+   * Show the minimap when the canvas first renders. Default false: the minimap opens from the
+   * "Overview" button in the control bar and then floats over the viewport's bottom-right corner.
+   */
+  minimapDefaultOpen?: boolean | undefined;
+  /**
+   * Shown at the start of the canvas control bar (e.g. search-to-focus). The bar sits above the
+   * viewport, so controls never cover content.
+   */
   toolbar?: ReactNode;
   className?: string | undefined;
 }
@@ -65,6 +74,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     minZoom = 0.2,
     maxZoom = 1.6,
     initialZoom,
+    minimapDefaultOpen = false,
     label,
     toolbar,
     className,
@@ -78,6 +88,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   const y = useMotionValue(0);
   const s = useMotionValue(1);
   const [zoom, setZoom] = useState(1);
+  const [overview, setOverview] = useState(minimapDefaultOpen);
   const [view, setView] = useState({ x: 0, y: 0, s: 1, w: 0, h: 0 });
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
 
@@ -101,21 +112,41 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   useEffect(
     () => () => {
       if (frameReq.current !== null) cancelAnimationFrame(frameReq.current);
+      frameReq.current = null;
     },
     [],
   );
-  useMotionValueEvent(x, 'change', sync);
-  useMotionValueEvent(y, 'change', sync);
-  useMotionValueEvent(s, 'change', sync);
+  // The content transform is written straight to the element (transform only, no React render
+  // per frame, independent of lazily loaded Motion features).
+  const content = useRef<HTMLDivElement>(null);
+  const paint = useCallback(() => {
+    const el = content.current;
+    if (el) el.style.transform = `translate3d(${x.get()}px, ${y.get()}px, 0) scale(${s.get()})`;
+  }, [x, y, s]);
+  const onMove = useCallback(() => {
+    paint();
+    sync();
+  }, [paint, sync]);
+  useMotionValueEvent(x, 'change', onMove);
+  useMotionValueEvent(y, 'change', onMove);
+  useMotionValueEvent(s, 'change', onMove);
 
   const to = useCallback(
     (nx: number, ny: number, ns: number, instant = false) => {
-      const tr = instant ? { duration: 0 } : reduced ? timings.reducedFade : springs.gentle;
+      if (instant) {
+        x.set(nx);
+        y.set(ny);
+        s.set(ns);
+        paint();
+        sync();
+        return;
+      }
+      const tr = reduced ? timings.reducedFade : springs.gentle;
       animate(x, nx, tr);
       animate(y, ny, tr);
       animate(s, ns, tr);
     },
-    [x, y, s, reduced],
+    [x, y, s, reduced, paint, sync],
   );
 
   const fit = useCallback(
@@ -143,11 +174,11 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
 
   useImperativeHandle(ref, () => ({ focus, fit: () => fit() }), [focus, fit]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = frame.current;
     if (initialZoom && el) {
       const ns = initialZoom;
-      to(Math.max(24, (el.clientWidth - width * ns) / 2), 72, ns, true);
+      to(Math.max(24, (el.clientWidth - width * ns) / 2), 24, ns, true);
     } else fit(true);
     if (!el) return;
     const ro = new ResizeObserver(() => sync());
@@ -214,114 +245,130 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-hero border border-border bg-surface-2/50',
+        'relative flex flex-col overflow-hidden rounded-hero border border-border bg-surface-2/50',
         className,
       )}
     >
       <div
-        ref={frame}
-        role="application"
-        aria-label={label}
-        aria-roledescription={t('canvas.role')}
-        tabIndex={0}
-        onKeyDown={onKey}
-        onWheel={onWheel}
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement).closest('button, a, input, [data-canvas-no-pan]')) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = { px: e.clientX, py: e.clientY, x: x.get(), y: y.get() };
-        }}
-        onPointerMove={(e) => {
-          if (!drag.current) return;
-          x.set(drag.current.x + e.clientX - drag.current.px);
-          y.set(drag.current.y + e.clientY - drag.current.py);
-        }}
-        onPointerUp={() => (drag.current = null)}
-        className="relative h-full min-h-[480px] cursor-grab touch-none outline-none select-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-        style={{
-          backgroundImage: 'radial-gradient(var(--sh-border) 1px, transparent 1px)',
-          backgroundSize: '24px 24px',
-        }}
+        data-canvas-no-pan
+        className="relative z-10 flex flex-wrap items-center gap-2 border-b border-border bg-surface px-3 py-2"
       >
-        <m.div
-          style={{ x, y, scale: s, originX: 0, originY: 0, width, height }}
-          className="absolute left-0 top-0"
-        >
-          {children({ zoom })}
-        </m.div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">{toolbar}</div>
+        <div className="flex items-center gap-0.5">
+          <IconButton
+            size="sm"
+            label={t('canvas.zoomOut')}
+            shortcut="-"
+            icon={<Minus />}
+            onClick={() => zoomAt(0.8)}
+          />
+          <span className="num w-11 text-center text-caption text-text-2" aria-live="polite">
+            {Math.round(zoom * 100)}%
+          </span>
+          <IconButton
+            size="sm"
+            label={t('canvas.zoomIn')}
+            shortcut="+"
+            icon={<Plus />}
+            onClick={() => zoomAt(1.25)}
+          />
+          <IconButton
+            size="sm"
+            label={t('canvas.fit')}
+            shortcut="0"
+            icon={<Maximize />}
+            onClick={() => fit()}
+          />
+          {minimap && (
+            <IconButton
+              size="sm"
+              label={overview ? t('canvas.hideOverview') : t('canvas.showOverview')}
+              aria-pressed={overview}
+              icon={<MapIcon />}
+              className="hidden md:inline-flex"
+              onClick={() => setOverview((o) => !o)}
+            />
+          )}
+        </div>
       </div>
-      {toolbar && (
-        <div className="absolute left-3 top-3 z-10 flex items-center gap-2">{toolbar}</div>
-      )}
-      <div className="material absolute bottom-3 left-3 z-10 flex items-center gap-0.5 rounded-card border border-border p-1 shadow-popover">
-        <IconButton
-          size="sm"
-          label={t('canvas.zoomOut')}
-          shortcut="-"
-          icon={<Minus />}
-          onClick={() => zoomAt(0.8)}
-        />
-        <span className="num w-11 text-center text-caption text-text-2" aria-live="polite">
-          {Math.round(zoom * 100)}%
-        </span>
-        <IconButton
-          size="sm"
-          label={t('canvas.zoomIn')}
-          shortcut="+"
-          icon={<Plus />}
-          onClick={() => zoomAt(1.25)}
-        />
-        <IconButton
-          size="sm"
-          label={t('canvas.fit')}
-          shortcut="0"
-          icon={<Maximize />}
-          onClick={() => fit()}
-        />
-      </div>
-      {minimap && (
+      <div className="relative min-h-0 flex-1">
         <div
-          data-canvas-no-pan
-          aria-hidden="true"
-          className="material absolute bottom-3 right-3 z-10 hidden overflow-hidden rounded-card border border-border shadow-popover md:block"
-          style={{ width: MM_W, height: MM_H }}
+          ref={frame}
+          role="application"
+          aria-label={label}
+          aria-roledescription={t('canvas.role')}
+          tabIndex={0}
+          onKeyDown={onKey}
+          onWheel={onWheel}
           onPointerDown={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const cx = (e.clientX - r.left) / mmScale;
-            const cy = (e.clientY - r.top) / mmScale;
-            focus({ x: cx, y: cy, w: 0, h: 0 }, s.get());
+            if ((e.target as HTMLElement).closest('button, a, input, [data-canvas-no-pan]')) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            drag.current = { px: e.clientX, py: e.clientY, x: x.get(), y: y.get() };
+          }}
+          onPointerMove={(e) => {
+            if (!drag.current) return;
+            x.set(drag.current.x + e.clientX - drag.current.px);
+            y.set(drag.current.y + e.clientY - drag.current.py);
+          }}
+          onPointerUp={() => (drag.current = null)}
+          className="relative h-full min-h-[420px] cursor-grab touch-none outline-none select-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          style={{
+            backgroundImage: 'radial-gradient(var(--sh-border) 1px, transparent 1px)',
+            backgroundSize: '24px 24px',
           }}
         >
-          <svg width={MM_W} height={MM_H}>
-            {minimap.map((m) => (
-              <rect
-                key={m.id}
-                x={m.x * mmScale}
-                y={m.y * mmScale}
-                width={Math.max(1.5, m.w * mmScale)}
-                height={Math.max(1.5, m.h * mmScale)}
-                rx={m.kind === 'cluster' ? 3 : 1}
-                className={cn(
-                  m.kind === 'cluster' && 'fill-surface-3',
-                  m.kind === 'filled' && 'fill-text-3',
-                  m.kind === 'vacant' && 'fill-accent',
-                )}
-              />
-            ))}
-            {vp && (
-              <rect
-                x={vp.x}
-                y={vp.y}
-                width={vp.w}
-                height={vp.h}
-                rx={2}
-                className="fill-accent/10 stroke-accent"
-                strokeWidth={1.5}
-              />
-            )}
-          </svg>
+          <div
+            ref={content}
+            style={{ width, height, transformOrigin: '0 0' }}
+            className="absolute left-0 top-0 will-change-transform"
+          >
+            {children({ zoom })}
+          </div>
         </div>
-      )}
+        {minimap && overview && (
+          <div
+            data-canvas-no-pan
+            aria-hidden="true"
+            className="material absolute bottom-3 right-3 z-10 hidden overflow-hidden rounded-card border border-border shadow-popover md:block"
+            style={{ width: MM_W, height: MM_H }}
+            onPointerDown={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const cx = (e.clientX - r.left) / mmScale;
+              const cy = (e.clientY - r.top) / mmScale;
+              focus({ x: cx, y: cy, w: 0, h: 0 }, s.get());
+            }}
+          >
+            <svg width={MM_W} height={MM_H}>
+              {minimap.map((m) => (
+                <rect
+                  key={m.id}
+                  x={m.x * mmScale}
+                  y={m.y * mmScale}
+                  width={Math.max(1.5, m.w * mmScale)}
+                  height={Math.max(1.5, m.h * mmScale)}
+                  rx={m.kind === 'cluster' ? 3 : 1}
+                  className={cn(
+                    m.kind === 'cluster' && 'fill-surface-3',
+                    m.kind === 'filled' && 'fill-text-3',
+                    m.kind === 'vacant' && 'fill-accent',
+                  )}
+                />
+              ))}
+              {vp && (
+                <rect
+                  x={vp.x}
+                  y={vp.y}
+                  width={vp.w}
+                  height={vp.h}
+                  rx={2}
+                  className="fill-accent/10 stroke-accent"
+                  strokeWidth={1.5}
+                />
+              )}
+            </svg>
+          </div>
+        )}
+      </div>
     </div>
   );
 });

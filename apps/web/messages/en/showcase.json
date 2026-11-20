@@ -379,7 +379,8 @@
         "site": "On site",
         "probation": "On probation",
         "grade": "Grade {grade}",
-        "none": "No filters"
+        "none": "No filters",
+        "counted": "With counts"
       },
       "tag": {
         "title": "Tags",
@@ -773,9 +774,9 @@
       },
       "tabs": {
         "overview": "Overview",
-        "job": "Job",
-        "pay": "Pay",
-        "documents": "Documents"
+        "job": "Job and position history",
+        "pay": "Pay and benefits",
+        "documents": "Documents and verification"
       },
       "activity": "Activity",
       "approvals": "Approvals",

@@ -120,7 +120,12 @@ export function RecordPage({
   return (
     <Page className={cn(decisionBar && 'pb-32')}>
       <PageHeader {...header} />
-      <div className={cn('grid gap-8', aside && 'lg:grid-cols-[minmax(0,1fr)_320px]')}>
+      <div
+        className={cn(
+          'grid grid-cols-[minmax(0,1fr)] gap-8',
+          aside && 'lg:grid-cols-[minmax(0,1fr)_320px]',
+        )}
+      >
         <Tabs items={tabs} defaultValue={defaultTab ?? tabs[0]?.value ?? ''}>
           {children}
         </Tabs>

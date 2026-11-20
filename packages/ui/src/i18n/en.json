@@ -31,7 +31,9 @@
     "role": "canvas",
     "fit": "Fit to screen",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "showOverview": "Show overview map",
+    "hideOverview": "Hide overview map"
   },
   "chart": {
     "legend": "Legend",

@@ -26,16 +26,51 @@ export interface VarianceItem {
 
 export const variance: VarianceItem[] = [
   { id: 'v1', name: 'Pooja Nair', title: 'Accounts Executive', delta: R(48_200), reason: 'joiner' },
-  { id: 'v2', name: 'Priya Subramanian', title: 'Project Manager', delta: R(31_500), reason: 'increment' },
+  {
+    id: 'v2',
+    name: 'Priya Subramanian',
+    title: 'Project Manager',
+    delta: R(31_500),
+    reason: 'increment',
+  },
   { id: 'v3', name: 'Manav Gill', title: 'Site Engineer', delta: R(18_740), reason: 'overtime' },
-  { id: 'v4', name: 'Yash Patil', title: 'Project Coordinator', delta: R(14_300), reason: 'arrears' },
-  { id: 'v5', name: 'Sameer Bose', title: 'Performance Analyst', delta: R(-22_910), reason: 'exit' },
+  {
+    id: 'v4',
+    name: 'Yash Patil',
+    title: 'Project Coordinator',
+    delta: R(14_300),
+    reason: 'arrears',
+  },
+  {
+    id: 'v5',
+    name: 'Sameer Bose',
+    title: 'Performance Analyst',
+    delta: R(-22_910),
+    reason: 'exit',
+  },
   { id: 'v6', name: 'Ritu Saxena', title: 'Safety Officer', delta: R(-6_120), reason: 'lop' },
-  { id: 'v7', name: 'Dev Arora', title: 'Bid & Tender Executive', delta: R(12_000), reason: 'bonus' },
+  {
+    id: 'v7',
+    name: 'Dev Arora',
+    title: 'Bid & Tender Executive',
+    delta: R(12_000),
+    reason: 'bonus',
+  },
 ];
 
 export const payslip = {
-  employee: { name: 'Priya Subramanian', code: 'SR-0142', title: 'Project Manager', department: 'Projects & Execution', grade: 'L7', location: 'Pune HQ', pan: 'XXXXX1234X', bank: 'XXXX XXXX 4417', uan: 'XXXX XXXX 2291', joined: '2021-04-12' },
+  employee: {
+    name: 'Priya Subramanian',
+    code: 'SR-0142',
+    title: 'Project Manager',
+    department: 'Projects & Execution',
+    grade: 'L7',
+    location: 'Pune HQ',
+    pan: 'XXXXX1234X',
+    bank: 'XXXX XXXX 4417',
+    uan: 'XXXX XXXX 2291',
+    joined: '2021-04-12',
+  },
   period: 'November 2026',
   payDate: '2026-11-30',
   days: { paid: 30, lop: 0, inMonth: 30 },

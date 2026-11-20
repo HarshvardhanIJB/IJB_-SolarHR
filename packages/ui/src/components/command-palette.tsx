@@ -132,7 +132,7 @@ export function CommandPalette({
                               )}
                               <span className="min-w-0 flex-1 truncate">{it.label}</span>
                               {it.hint && (
-                                <span className="hidden truncate text-callout text-text-2 group-data-[selected=true]:text-on-accent/80 sm:block">
+                                <span className="hidden truncate text-callout text-text-2 group-data-[selected=true]:text-on-accent sm:block">
                                   {it.hint}
                                 </span>
                               )}

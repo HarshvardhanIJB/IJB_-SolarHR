@@ -200,7 +200,7 @@ export function OrgCanvas({
       label={t('canvasLabel')}
       className={className}
       toolbar={
-        <div className="material w-72 rounded-control shadow-popover" data-canvas-no-pan>
+        <div className="w-full max-w-72" data-canvas-no-pan>
           <Combobox
             aria-label={t('search')}
             placeholder={t('search')}

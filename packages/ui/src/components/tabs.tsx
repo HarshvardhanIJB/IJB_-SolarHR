@@ -38,7 +38,7 @@ export function Tabs({
   const current = value ?? defaultValue;
   return (
     <T.Root
-      className={cn('flex flex-col', className)}
+      className={cn('flex min-w-0 max-w-full flex-col', className)}
       {...(value !== undefined ? { value } : {})}
       {...(defaultValue !== undefined ? { defaultValue } : {})}
       {...(onValueChange ? { onValueChange } : {})}

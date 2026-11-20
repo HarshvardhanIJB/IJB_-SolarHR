@@ -19,7 +19,8 @@
   --sh-text-3: #86868b;
   --sh-accent: #0071e3;
   --sh-accent-fill: #0071e3;
-  --sh-accent-fill-hover: #0077ed;
+  /* Hover goes darker, not lighter: white labels keep ≥ 4.5:1 (#0071e3 is 4.7:1, #0064d2 5.5:1). */
+  --sh-accent-fill-hover: #0064d2;
   --sh-on-accent: #ffffff;
   --sh-positive: #1e8e3e;
   --sh-warning: #b25e00;
@@ -71,7 +72,7 @@
   --sh-text-3: #6e6e73;
   --sh-accent: #2997ff;
   --sh-accent-fill: #0071e3;
-  --sh-accent-fill-hover: #0a7cf0;
+  --sh-accent-fill-hover: #0064d2;
   --sh-on-accent: #ffffff;
   --sh-positive: #30d158;
   --sh-warning: #ffd60a;
