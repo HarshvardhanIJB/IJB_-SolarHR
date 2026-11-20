@@ -310,7 +310,7 @@ export interface MessagePreview {
   };
 }
 
-async function prepare(s: ScopedSession, raw: MessageTargetInput) {
+async function prepare(s: ScopedSession, raw: MessageTargetInput, extra: MergeValues = {}) {
   const input = messageTargetSchema.parse(raw);
   const [template] = await s.tx
     .select()
@@ -324,7 +324,9 @@ async function prepare(s: ScopedSession, raw: MessageTargetInput) {
     );
   if (!template) throw new NotFoundError();
   const recipient = await resolveRecipient(s, input);
-  const { values, openingId } = await mergeValuesFor(s, recipient, input.openingId);
+  const { values: base, openingId } = await mergeValuesFor(s, recipient, input.openingId);
+  // Values the interview and assessment services computed from their own records.
+  const values: MergeValues = { ...base, ...extra };
   const channel = template.channel as MessageChannel;
   const body = renderMerge(template.body, values).trim();
   const subject =
@@ -370,8 +372,12 @@ export interface SentMessage {
 }
 
 /** Queues one message and records it on the candidate's timeline. */
-export async function sendMessage(s: ScopedSession, raw: MessageTargetInput): Promise<SentMessage> {
-  const x = await prepare(s, raw);
+export async function sendMessage(
+  s: ScopedSession,
+  raw: MessageTargetInput,
+  extra: MergeValues = {},
+): Promise<SentMessage> {
+  const x = await prepare(s, raw, extra);
   if (x.recipient.consentWithdrawn)
     throw new ConflictError('errors.pipeline.message.consentWithdrawn');
   if (!x.destination) throw new ValidationError('errors.pipeline.message.noAddress');

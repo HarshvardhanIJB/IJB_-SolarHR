@@ -13,6 +13,16 @@ export const mergeFields = [
   'senderName',
   'companyName',
   'applyLink',
+  // WP-15: filled by the interview and assessment services from their own records.
+  'interviewRound',
+  'interviewDate',
+  'interviewTime',
+  'interviewMode',
+  'interviewPlace',
+  'portalLink',
+  'assessmentTitle',
+  'assessmentLink',
+  'assessmentDeadline',
 ] as const;
 export type MergeField = (typeof mergeFields)[number];
 
@@ -31,6 +41,7 @@ export const messagePurposes = [
   'interview_invite',
   'rejection',
   'invite_to_apply',
+  'assessment',
 ] as const;
 export type MessagePurpose = (typeof messagePurposes)[number];
 

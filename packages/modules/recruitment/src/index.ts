@@ -1,3 +1,6 @@
+import { registerInterviewHooks } from './interviews/hooks';
+import { registerDecisionApproval } from './scorecards/decision';
+import { registerScreeningHook } from './screening/service';
 import { registerPipelineHooks } from './pipeline/register';
 import { registerRequisitionApproval } from './requisitions/service';
 
@@ -31,12 +34,31 @@ export * from './messages/merge-fields';
 export * from './messages/service';
 export * from './pool/service';
 export * from './exports';
+export * from './interviews/time';
+export * from './interviews/state';
+export * from './interviews/conflicts';
+export * from './interviews/ics';
+export * from './interviews/events';
+export * from './interviews/service';
+export { usersWithPermission } from './interviews/shared';
+export * from './scorecards/consolidate';
+export * from './scorecards/visibility';
+export * from './scorecards/templates';
+export * from './scorecards/service';
+export * from './scorecards/decision';
+export * from './screening/knockout';
+export * from './screening/service';
+export * from './screening/assessments';
+export * from './checks/service';
 export { REQUISITION_WORKFLOW_NAME, DEMO_DIRECTOR_GRADE_RANK } from './seed';
 
 /** Registers what the module plugs into core: the approval entity of requisitions. */
 export function registerRecruitmentModule(): void {
   registerRequisitionApproval();
   registerPipelineHooks();
+  registerInterviewHooks();
+  registerDecisionApproval();
+  registerScreeningHook();
 }
 
 registerRecruitmentModule();

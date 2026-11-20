@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   applicationPipeline,
+  applicationScreening,
   applications,
   applicationStageEvents,
   candidateDuplicates,
@@ -86,6 +87,8 @@ export interface CardView {
   tags: { id: string; name: string; tint: number | null }[];
   rejectionReason: string | null;
   possibleDuplicate: boolean;
+  /** Screening knock-out flag (WP-15): the application does not meet these requirements. Only a flag. */
+  knockout: string[];
 }
 
 export interface BoardView {
@@ -100,7 +103,7 @@ export interface BoardView {
 export async function getBoard(
   s: ScopedSession,
   openingId: string,
-  filter: { search?: string | undefined } = {},
+  filter: { search?: string | undefined; knockout?: boolean | undefined } = {},
 ): Promise<BoardView> {
   const orgId = s.actor.orgId;
   const opening = await s.get(openingsResource, openingId);
@@ -126,6 +129,9 @@ export async function getBoard(
         eq(applications.openingId, openingId),
         search
           ? sql`${applications.fullName} ilike ${`%${search.replace(/[%_\\]/g, '\\$&')}%`}`
+          : undefined,
+        filter.knockout
+          ? sql`exists (select 1 from ${applicationScreening} where ${applicationScreening.applicationId} = ${applications.id} and ${applicationScreening.knockedOut})`
           : undefined,
       ),
     )
@@ -172,6 +178,22 @@ export async function getBoard(
     tagsOf.set(t.candidateId, list);
   }
   const duplicated = new Set(dupRows.flatMap((d) => [d.a, d.b]));
+  const flags = visible.length
+    ? await s.tx
+        .select({ id: applicationScreening.applicationId, failures: applicationScreening.failures })
+        .from(applicationScreening)
+        .where(
+          and(
+            eq(applicationScreening.orgId, orgId),
+            eq(applicationScreening.knockedOut, true),
+            inArray(
+              applicationScreening.applicationId,
+              visible.map((r) => r.a.id),
+            ),
+          ),
+        )
+    : [];
+  const knockoutOf = new Map(flags.map((f) => [f.id, f.failures.map((x) => x.question)]));
   const now = new Date();
 
   const cards: CardView[] = visible.map(({ a, pipe, source, reason }) => ({
@@ -193,6 +215,7 @@ export async function getBoard(
     tags: tagsOf.get(pipe.candidateId) ?? [],
     rejectionReason: reason ?? null,
     possibleDuplicate: duplicated.has(pipe.candidateId),
+    knockout: knockoutOf.get(a.id) ?? [],
   }));
   const counts = new Map<string, number>();
   for (const c of cards) counts.set(c.stageId, (counts.get(c.stageId) ?? 0) + 1);

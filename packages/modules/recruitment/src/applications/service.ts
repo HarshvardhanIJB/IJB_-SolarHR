@@ -41,6 +41,7 @@ import { sessionToday } from '../util';
 import { APPLICATION_CONSENT, STAFF_CONSENT_METHODS } from './consent';
 import { recruitmentEvents } from './events';
 import { runApplicationCreatedHooks } from './hooks';
+import { checkApplicantAnswers, screeningAnswersSchema } from '../screening/answers';
 import {
   applicationAnswersSchema,
   maskEmail,
@@ -154,6 +155,8 @@ interface NewApplication {
   referrerPersonId: string | null;
   enteredByUserId: string | null;
   consentMethod: string;
+  /** Stored as `extra_answers`: `{ screening: { key: answer } }`. */
+  extraAnswers?: Record<string, unknown>;
 }
 
 async function insertApplication(s: ScopedSession, input: NewApplication): Promise<Row> {
@@ -180,6 +183,7 @@ async function insertApplication(s: ScopedSession, input: NewApplication): Promi
       phone: input.phone,
       email: input.email,
       ...input.answers,
+      extraAnswers: input.extraAnswers ?? {},
       resumeDocumentId: input.resumeDocumentId,
       sourceTypeId: input.sourceTypeId,
       trackingLinkId: input.trackingLinkId,
@@ -326,6 +330,8 @@ export const submitApplicationSchema = applicationAnswersSchema.and(
     consentAccepted: z.literal(true),
     consentVersion: z.string().max(40),
     trackingRef: z.string().max(40).nullish(),
+    /** Answers to the opening's screening questions (WP-15), by question key. */
+    screeningAnswers: screeningAnswersSchema,
   }),
 );
 export type SubmitApplicationInput = z.input<typeof submitApplicationSchema>;
@@ -380,6 +386,8 @@ export async function submitApplication(
       staff: false,
     });
     await assertNoDuplicate(s, opening.id, candidateUserId, account.phone);
+    // The opening's screening questions (data): required ones answered, options valid.
+    const screening = await checkApplicantAnswers(s, opening.id, input.screeningAnswers);
 
     // The resume must be this candidate's own upload of the right type, used once.
     const [resume] = await s.tx
@@ -458,6 +466,7 @@ export async function submitApplication(
       referrerPersonId,
       enteredByUserId: null,
       consentMethod: 'portal',
+      ...(Object.keys(screening).length > 0 ? { extraAnswers: { screening } } : {}),
     });
     await announce(s, row, opening, requisition, candidateUserId);
     return { id: row.id, number: row.number, openingTitle: opening.publicTitle };

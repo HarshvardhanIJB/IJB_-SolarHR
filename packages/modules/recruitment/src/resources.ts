@@ -3,6 +3,8 @@ import {
   agencies,
   applicationReferrals,
   applications,
+  hiringDecisions,
+  interviews,
   jdTemplates,
   jobOpenings,
   requisitions,
@@ -119,4 +121,20 @@ export const applicationsPoolResource = defineResource({
   table: applications,
   permissions: rw(p['recruitment.pool.read'], p['recruitment.pool.read']),
   scope: { entity: applications.legalEntityId, department: applications.departmentId },
+});
+
+/** Interviews are scoped by the application's department and legal entity (copied onto the interview). */
+export const interviewsResource = defineResource({
+  type: 'recruitment.interview',
+  table: interviews,
+  permissions: rw(p['recruitment.interview.read'], p['recruitment.interview.manage']),
+  scope: { entity: interviews.legalEntityId, department: interviews.departmentId },
+});
+
+/** Hire and no-hire decisions: read with the scorecard permission, proposed with the decision permission. */
+export const hiringDecisionsResource = defineResource({
+  type: 'recruitment.hiring_decision',
+  table: hiringDecisions,
+  permissions: rw(p['recruitment.scorecard.read'], p['recruitment.decision.propose']),
+  scope: { entity: hiringDecisions.legalEntityId, department: hiringDecisions.departmentId },
 });
