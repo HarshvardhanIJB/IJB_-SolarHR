@@ -1,6 +1,6 @@
 # SolarHR
 
-HR platform for the salaried staff of an Indian solar EPC company: position-led hiring, candidate portal, onboarding, attendance, leave, payroll and statutory compliance, expenses, performance. Site labour and contractors are out of scope.
+HR platform for the salaried staff of an Indian solar EPC company: position-led hiring, candidate portal, onboarding, attendance, leave, payroll and statutory compliance, expenses, performance. Fixed-term employees on the company's own payroll are in scope. Site labour, contractors and contractor-supplied workers are out of scope.
 
 ## If you are a sub-chat
 
