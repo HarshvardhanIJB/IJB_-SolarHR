@@ -59,7 +59,11 @@
     "shift": "Shift {start} to {end}",
     "noShift": "No shift is assigned to you",
     "kindLabel": "Where are you working?",
-    "kind": { "office": "Office", "wfh": "Work from home", "on_duty": "On duty" },
+    "kind": {
+      "office": "Office",
+      "wfh": "Work from home",
+      "on_duty": "On duty"
+    },
     "in": "Punch in",
     "out": "Punch out",
     "doneIn": "Punched in at {time}",
@@ -105,8 +109,17 @@
   "day": {
     "in": "Checked in",
     "out": "Checked out",
-    "source": { "web": "Web", "phone": "Phone", "regularisation": "Correction", "system": "Added automatically" },
-    "kind": { "office": "Office", "wfh": "Work from home", "on_duty": "On duty" },
+    "source": {
+      "web": "Web",
+      "phone": "Phone",
+      "regularisation": "Correction",
+      "system": "Added automatically"
+    },
+    "kind": {
+      "office": "Office",
+      "wfh": "Work from home",
+      "on_duty": "On duty"
+    },
     "outside": "Outside location",
     "inside": "At location",
     "viewSelfie": "View selfie",
@@ -171,10 +184,35 @@
       "sent_back": "Sent back"
     },
     "claim": "Holiday work claim",
-    "outcome": { "comp_off": "Compensatory day off", "extra_pay": "Extra pay", "none": "None" },
+    "outcome": {
+      "comp_off": "Compensatory day off",
+      "extra_pay": "Extra pay",
+      "none": "None"
+    },
     "requested": "Correction requested. Your manager will decide.",
-    "dayType": { "working": "Working day", "weekly_off": "Weekly off", "holiday": "Holiday" },
-    "portion": { "full": "full day", "first_half": "first half", "second_half": "second half" }
+    "dayType": {
+      "working": "Working day",
+      "weekly_off": "Weekly off",
+      "holiday": "Holiday"
+    },
+    "portion": {
+      "full": "full day",
+      "first_half": "first half",
+      "second_half": "second half"
+    },
+    "short": {
+      "present": "Present",
+      "half_day": "Half day",
+      "absent": "Absent",
+      "weekly_off": "Weekly off",
+      "holiday": "Holiday",
+      "on_leave": "On leave",
+      "work_from_home": "WFH",
+      "on_duty": "On duty",
+      "not_in_yet": "Not in yet",
+      "in_progress": "In progress"
+    },
+    "regionLabel": "Details of the day"
   },
   "explain": {
     "day_type": "This was a {type}. {label}",
@@ -202,7 +240,11 @@
     "over_daily_hours": "Worked {workedMinutes} minutes, above the statutory daily limit of {limitMinutes} (flag only).",
     "over_spread_over": "First in to last out was {spreadMinutes} minutes, above the statutory spread-over limit of {limitMinutes} (flag only).",
     "status": "Result: {status}.",
-    "outcome": { "full": "a full day", "half": "a half day", "none": "no credit" }
+    "outcome": {
+      "full": "a full day",
+      "half": "a half day",
+      "none": "no credit"
+    }
   },
   "regularise": {
     "title": "Ask for a correction",
@@ -273,7 +315,9 @@
     "rejected": "Rejected",
     "rejectTitle": "Reject this request",
     "cancel": "Cancel",
-    "reason": "Reason for rejecting"
+    "reason": "Reason for rejecting",
+    "notYours": "You cannot decide this one. The reporting manager does; the person who asked cannot.",
+    "needsYou": "Needs your decision"
   },
   "claims": {
     "title": "Work on holidays and weekly offs",
@@ -414,7 +458,9 @@
     "saved": "Boundary saved",
     "latitude": "Latitude",
     "longitude": "Longitude",
-    "radius": "Radius (metres)"
+    "radius": "Radius (metres)",
+    "yes": "Yes",
+    "no": "No"
   },
   "fields": {
     "grace_minutes": "Grace after the shift start (minutes)",
@@ -434,5 +480,15 @@
     "holiday_work_outcome": "Working a holiday or weekly off earns",
     "holiday_work_min_minutes": "Minutes that raise a holiday-work claim",
     "regularisation_window_days": "Days back a correction may be asked"
+  },
+  "values": {
+    "off": "Off",
+    "optional": "Optional",
+    "required": "Required",
+    "flag": "Flag",
+    "refuse": "Refuse",
+    "comp_off": "Day off",
+    "extra_pay": "Extra pay",
+    "none": "None"
   }
 }

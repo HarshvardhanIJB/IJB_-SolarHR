@@ -158,15 +158,15 @@ export async function seedAttendance(
           .where(eq(attendanceWeekPatterns.orgId, orgId))
       ).map((r) => r.code),
     );
-    let sunday: { id: string } | undefined;
+    let weekend: { id: string } | undefined;
     if (!havePatterns.has('SUN')) {
-      sunday = await savePattern(s, {
+      await savePattern(s, {
         code: 'SUN',
         name: 'Sunday off',
         effectiveFrom: DEMO_EFFECTIVE_FROM,
         offDays: [{ weekday: 0, weeks: null }],
       }, quiet);
-      await savePattern(s, {
+      weekend = await savePattern(s, {
         code: 'SAT24',
         name: 'Sunday and 2nd and 4th Saturday off',
         effectiveFrom: DEMO_EFFECTIVE_FROM,
@@ -176,12 +176,12 @@ export async function seedAttendance(
         ],
       }, quiet);
     }
-    if (sunday) {
+    if (weekend) {
       await assignRoster(s, {
         targetType: 'default',
         targetId: null,
         shiftId: day.id,
-        weekPatternId: sunday.id,
+        weekPatternId: weekend.id,
         effectiveFrom: DEMO_EFFECTIVE_FROM,
       }, quiet);
     }

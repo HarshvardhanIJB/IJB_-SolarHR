@@ -117,7 +117,12 @@ export function DaySheet({
           />
         )}
         {d && !asking && (
-          <div className="flex flex-col gap-6">
+          <div
+            role="region"
+            aria-label={t('regionLabel')}
+            tabIndex={0}
+            className="flex flex-col gap-6 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+          >
             <div className="flex flex-wrap items-center gap-2">
               {record ? (
                 <Badge tone={STATUS_TONE[record.status as keyof typeof STATUS_TONE]}>
@@ -142,8 +147,14 @@ export function DaySheet({
                   { label: t('expected'), value: formatMinutes(record.expectedMinutes) },
                   { label: t('late'), value: formatMinutes(record.lateMinutes) },
                   { label: t('early'), value: formatMinutes(record.earlyMinutes) },
-                  { label: t('firstIn'), value: record.firstInAt ? formatClock(record.firstInAt, tz) : '—' },
-                  { label: t('lastOut'), value: record.lastOutAt ? formatClock(record.lastOutAt, tz) : '—' },
+                  {
+                    label: t('firstIn'),
+                    value: record.firstInAt ? formatClock(record.firstInAt, tz) : '—',
+                  },
+                  {
+                    label: t('lastOut'),
+                    value: record.lastOutAt ? formatClock(record.lastOutAt, tz) : '—',
+                  },
                 ]}
               />
             )}
@@ -152,7 +163,11 @@ export function DaySheet({
               <h3 id="day-punches" className="mb-2 text-headline">
                 {t('punches')}
               </h3>
-              {items.length > 0 ? <Timeline items={items} /> : <p className="text-callout text-text-2">{t('noPunches')}</p>}
+              {items.length > 0 ? (
+                <Timeline items={items} />
+              ) : (
+                <p className="text-callout text-text-2">{t('noPunches')}</p>
+              )}
             </section>
 
             {record && (
@@ -182,9 +197,20 @@ export function DaySheet({
                 </h3>
                 <ul className="flex flex-col gap-2">
                   {d.regularisations.map((r) => (
-                    <li key={r.id} className="flex items-center justify-between gap-3 rounded-control bg-surface-2 px-3 py-2 text-callout">
+                    <li
+                      key={r.id}
+                      className="flex items-center justify-between gap-3 rounded-control bg-surface-2 px-3 py-2 text-callout"
+                    >
                       <span>{t(`request.${r.kind as 'wfh'}`)}</span>
-                      <Badge tone={r.status === 'approved' ? 'positive' : r.status === 'rejected' ? 'negative' : 'accent'}>
+                      <Badge
+                        tone={
+                          r.status === 'approved'
+                            ? 'positive'
+                            : r.status === 'rejected'
+                              ? 'negative'
+                              : 'accent'
+                        }
+                      >
                         {t(`requestStatus.${r.status as 'pending'}`)}
                       </Badge>
                     </li>
@@ -200,7 +226,15 @@ export function DaySheet({
                 </h3>
                 <p className="flex items-center justify-between gap-3 rounded-control bg-surface-2 px-3 py-2 text-callout">
                   <span>{t(`outcome.${d.claim.outcome as 'comp_off'}`)}</span>
-                  <Badge tone={d.claim.status === 'approved' ? 'positive' : d.claim.status === 'rejected' ? 'negative' : 'accent'}>
+                  <Badge
+                    tone={
+                      d.claim.status === 'approved'
+                        ? 'positive'
+                        : d.claim.status === 'rejected'
+                          ? 'negative'
+                          : 'accent'
+                    }
+                  >
                     {t(`requestStatus.${d.claim.status as 'pending'}`)}
                   </Badge>
                 </p>
@@ -220,8 +254,10 @@ function Explain({ step }: { step: Step }) {
   for (const [key, value] of Object.entries(step.params)) {
     if (key === 'status') params[key] = ts(`status.${String(value) as 'present'}`);
     else if (key === 'type') params[key] = ts(`dayType.${String(value) as 'working'}`);
-    else if (key === 'kind' && step.code === 'marker') params[key] = ts(`kind.${String(value) as 'wfh'}`);
-    else if (key === 'kind' && step.code === 'worked_on_off_day') params[key] = ts(`dayType.${String(value) as 'holiday'}`);
+    else if (key === 'kind' && step.code === 'marker')
+      params[key] = ts(`kind.${String(value) as 'wfh'}`);
+    else if (key === 'kind' && step.code === 'worked_on_off_day')
+      params[key] = ts(`dayType.${String(value) as 'holiday'}`);
     else if (key === 'outcome') params[key] = t(`outcome.${String(value) as 'full'}`);
     else if (key === 'portion') params[key] = ts(`portion.${String(value) as 'full'}`);
     else params[key] = typeof value === 'boolean' ? String(value) : value;

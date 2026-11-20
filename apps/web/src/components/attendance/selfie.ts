@@ -1,5 +1,9 @@
 /** Reads an image file and returns a JPEG no larger than `maxSide` pixels, as base64 (no data URL prefix). */
-export async function imageToJpegBase64(file: File, maxSide = 960, quality = 0.82): Promise<string> {
+export async function imageToJpegBase64(
+  file: File,
+  maxSide = 960,
+  quality = 0.82,
+): Promise<string> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
@@ -27,7 +31,8 @@ export function currentPosition(
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null);
     navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy }),
+      (p) =>
+        resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy }),
       () => resolve(null),
       { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
     );

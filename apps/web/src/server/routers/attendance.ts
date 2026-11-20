@@ -83,7 +83,10 @@ const me = router({
           })
           .nullish(),
         selfie: z
-          .object({ mediaType: z.enum(['image/jpeg', 'image/png']), base64: z.string().max(3_000_000) })
+          .object({
+            mediaType: z.enum(['image/jpeg', 'image/png']),
+            base64: z.string().max(3_000_000),
+          })
           .nullish(),
       }),
     )
@@ -140,7 +143,9 @@ const regularisations = router({
     .input(
       z
         .object({
-          status: z.array(z.enum(['pending', 'approved', 'rejected', 'withdrawn', 'sent_back'])).optional(),
+          status: z
+            .array(z.enum(['pending', 'approved', 'rejected', 'withdrawn', 'sent_back']))
+            .optional(),
           from: date.optional(),
           to: date.optional(),
         })
@@ -163,12 +168,18 @@ const claims = router({
       z.object({
         from: date,
         to: date,
-        status: z.array(z.enum(['pending', 'approved', 'rejected', 'withdrawn', 'sent_back'])).optional(),
+        status: z
+          .array(z.enum(['pending', 'approved', 'rejected', 'withdrawn', 'sent_back']))
+          .optional(),
       }),
     )
     .query(({ ctx, input }) =>
       ctx.scope((s) =>
-        listHolidayWorkClaims(s, { from: input.from, to: input.to, ...(input.status ? { status: input.status } : {}) }),
+        listHolidayWorkClaims(s, {
+          from: input.from,
+          to: input.to,
+          ...(input.status ? { status: input.status } : {}),
+        }),
       ),
     ),
   export: permissionProcedure('attendance.holiday_work.export')
@@ -240,12 +251,10 @@ const roster = router({
       }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => assignRoster(s, input))),
-  end: rosterManage
-    .input(z.object({ id, effectiveTo: date }))
-    .mutation(async ({ ctx, input }) => {
-      await ctx.scope((s) => endRoster(s, input.id, input.effectiveTo));
-      return { id: input.id };
-    }),
+  end: rosterManage.input(z.object({ id, effectiveTo: date })).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => endRoster(s, input.id, input.effectiveTo));
+    return { id: input.id };
+  }),
 });
 
 const boundaries = router({
@@ -278,7 +287,11 @@ const policy = router({
         .orderBy(grades.rank);
       return {
         asOf,
-        matrix: readPolicyMatrix(await policyBook(s), asOf, gradeRows.map((g) => g.code)),
+        matrix: readPolicyMatrix(
+          await policyBook(s),
+          asOf,
+          gradeRows.map((g) => g.code),
+        ),
       };
     }),
   ),

@@ -28,7 +28,9 @@ describe('attendance messages', () => {
     it(`${file.split('/src/')[1]} only uses keys that exist`, () => {
       const source = readFileSync(file, 'utf8');
       const bindings = [
-        ...source.matchAll(/const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g),
+        ...source.matchAll(
+          /const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g,
+        ),
       ].map((m) => ({ at: m.index ?? 0, name: m[1]!, ns: m[2]! }));
       const missing: string[] = [];
       for (const call of source.matchAll(/(?<![\w.])(\w+)\(\s*(['`])([^'`]+)\2/g)) {
@@ -39,7 +41,9 @@ describe('attendance messages', () => {
         const dynamic = key.includes('${');
         const path = [
           ...binding.ns.split('.'),
-          ...(dynamic ? key.slice(0, key.indexOf('${')).replace(/\.$/, '').split('.').filter(Boolean) : key.split('.')),
+          ...(dynamic
+            ? key.slice(0, key.indexOf('${')).replace(/\.$/, '').split('.').filter(Boolean)
+            : key.split('.')),
         ];
         if (lookup(path) === undefined) missing.push(`${binding.ns}: ${key}`);
       }
@@ -54,8 +58,12 @@ describe('attendance messages', () => {
       join(import.meta.dirname, '../../../../../packages/modules/attendance/src/engine/types.ts'),
       'utf8',
     );
-    const flagBlock = types.slice(types.indexOf('export type Flag'), types.indexOf('export interface ExplanationStep'));
-    for (const flag of flagBlock.matchAll(/'([a-z_]+)'/g)) expect(day.flag[flag[1]!], flag[1]).toBeTruthy();
+    const flagBlock = types.slice(
+      types.indexOf('export type Flag'),
+      types.indexOf('export interface ExplanationStep'),
+    );
+    for (const flag of flagBlock.matchAll(/'([a-z_]+)'/g))
+      expect(day.flag[flag[1]!], flag[1]).toBeTruthy();
   });
 
   it('has an explanation for every code the engine writes', () => {
@@ -74,7 +82,9 @@ describe('attendance messages', () => {
     const errors = en.errors as Record<string, string>;
     const codes = new Set<string>();
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts') && !x.includes('.test.'))) {
-      for (const m of readFileSync(join(dir, f), 'utf8').matchAll(/'errors\.attendance\.([A-Za-z]+)'/g)) {
+      for (const m of readFileSync(join(dir, f), 'utf8').matchAll(
+        /'errors\.attendance\.([A-Za-z]+)'/g,
+      )) {
         codes.add(m[1]!);
       }
     }

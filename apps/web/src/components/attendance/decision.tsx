@@ -18,7 +18,10 @@ import { useErrorText } from './hooks';
 
 /** The approval requests of one entity type that the signed-in user may decide (their inbox). */
 export function useDecidable(entityType: string): Set<string> {
-  const inbox = trpc.approvals.inbox.list.useQuery({ entityType }, { retry: false, staleTime: 5_000 });
+  const inbox = trpc.approvals.inbox.list.useQuery(
+    { entityType },
+    { retry: false, staleTime: 5_000 },
+  );
   return new Set((inbox.data ?? []).map((item) => item.requestId));
 }
 
@@ -43,10 +46,7 @@ export function DecisionButtons({
   const [failure, setFailure] = useState<string | null>(null);
 
   const refresh = async () => {
-    await Promise.all([
-      utils.approvals.inbox.invalidate(),
-      utils.attendance.invalidate(),
-    ]);
+    await Promise.all([utils.approvals.inbox.invalidate(), utils.attendance.invalidate()]);
     onDone();
   };
 

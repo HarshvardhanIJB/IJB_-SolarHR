@@ -91,13 +91,23 @@ export function RegularisationForm({
         </div>
       )}
       <Field label={t('reason')} required hint={t('reasonHint')}>
-        <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
+        <Textarea
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={3}
+          maxLength={500}
+        />
       </Field>
       <div className="flex justify-end gap-2">
         <Button type="button" onClick={onCancel}>
           {t('cancel')}
         </Button>
-        <Button type="submit" variant="primary" loading={request.isPending} data-testid="send-correction">
+        <Button
+          type="submit"
+          variant="primary"
+          loading={request.isPending}
+          data-testid="send-correction"
+        >
           {t('send')}
         </Button>
       </div>

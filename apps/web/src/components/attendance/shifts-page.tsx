@@ -24,7 +24,14 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { formatDay, useAccess, useClock, useErrorText, type PatternView, type ShiftView } from './hooks';
+import {
+  formatDay,
+  useAccess,
+  useClock,
+  useErrorText,
+  type PatternView,
+  type ShiftView,
+} from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -59,7 +66,11 @@ export function ShiftsPage() {
         </div>
         {shifts.isLoading && <Skeleton className="h-28 w-full" />}
         {shifts.data?.length === 0 && (
-          <EmptyState illustration="calendar" title={t('noShifts')} description={t('noShiftsText')} />
+          <EmptyState
+            illustration="calendar"
+            title={t('noShifts')}
+            description={t('noShiftsText')}
+          />
         )}
         <div className="grid gap-4 md:grid-cols-2">
           {shifts.data?.map((shift) => {
@@ -111,7 +122,11 @@ export function ShiftsPage() {
             {t('patternsTitle')}
           </h2>
           {access.rosterManage && (
-            <Button leading={<Plus />} onClick={() => setPatternEdit('new')} data-testid="new-pattern">
+            <Button
+              leading={<Plus />}
+              onClick={() => setPatternEdit('new')}
+              data-testid="new-pattern"
+            >
               {t('newPattern')}
             </Button>
           )}
@@ -124,7 +139,9 @@ export function ShiftsPage() {
               <Card key={pattern.id} as="article" aria-label={pattern.name}>
                 <CardHeader
                   title={`${pattern.name} · ${pattern.code}`}
-                  subtitle={t('since', { date: current ? formatDay(current.effectiveFrom, locale) : '' })}
+                  subtitle={t('since', {
+                    date: current ? formatDay(current.effectiveFrom, locale) : '',
+                  })}
                   action={
                     access.rosterManage ? (
                       <Button size="sm" onClick={() => setPatternEdit(pattern)}>
@@ -149,9 +166,17 @@ export function ShiftsPage() {
         </div>
       </section>
 
-      {shiftEdit && <ShiftSheet value={shiftEdit === 'new' ? null : shiftEdit} onClose={() => setShiftEdit(null)} />}
+      {shiftEdit && (
+        <ShiftSheet
+          value={shiftEdit === 'new' ? null : shiftEdit}
+          onClose={() => setShiftEdit(null)}
+        />
+      )}
       {patternEdit && (
-        <PatternSheet value={patternEdit === 'new' ? null : patternEdit} onClose={() => setPatternEdit(null)} />
+        <PatternSheet
+          value={patternEdit === 'new' ? null : patternEdit}
+          onClose={() => setPatternEdit(null)}
+        />
       )}
     </Page>
   );
@@ -212,13 +237,22 @@ function ShiftSheet({ value, onClose }: { value: ShiftView | null; onClose: () =
         <div className="flex flex-col gap-5">
           {failure && <Banner tone="negative" title={failure} />}
           <Field label={t('code')} required>
-            <Input value={code} onChange={(e) => setCode(e.target.value)} disabled={value !== null} maxLength={32} />
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              disabled={value !== null}
+              maxLength={32}
+            />
           </Field>
           <Field label={t('name')} required>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
           </Field>
           <Field label={t('effectiveFrom')} required hint={t('effectiveHint')}>
-            <DatePicker value={from} onValueChange={setFrom} {...(clock.today ? { today: clock.today } : {})} />
+            <DatePicker
+              value={from}
+              onValueChange={setFrom}
+              {...(clock.today ? { today: clock.today } : {})}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('start')} required>
@@ -233,15 +267,31 @@ function ShiftSheet({ value, onClose }: { value: ShiftView | null; onClose: () =
             {breaks.map((b, i) => (
               <div key={i} className="grid grid-cols-[1fr_1fr_auto_auto] items-end gap-2">
                 <Field label={t('breakStart')}>
-                  <Input type="time" value={b.start} onChange={(e) => setBreaks(breaks.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} />
+                  <Input
+                    type="time"
+                    value={b.start}
+                    onChange={(e) =>
+                      setBreaks(
+                        breaks.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)),
+                      )
+                    }
+                  />
                 </Field>
                 <Field label={t('breakEnd')}>
-                  <Input type="time" value={b.end} onChange={(e) => setBreaks(breaks.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} />
+                  <Input
+                    type="time"
+                    value={b.end}
+                    onChange={(e) =>
+                      setBreaks(breaks.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))
+                    }
+                  />
                 </Field>
                 <Switch
                   label={t('paid')}
                   checked={b.paid}
-                  onCheckedChange={(paid) => setBreaks(breaks.map((x, j) => (j === i ? { ...x, paid } : x)))}
+                  onCheckedChange={(paid) =>
+                    setBreaks(breaks.map((x, j) => (j === i ? { ...x, paid } : x)))
+                  }
                 />
                 <Button
                   variant="ghost"
@@ -253,7 +303,12 @@ function ShiftSheet({ value, onClose }: { value: ShiftView | null; onClose: () =
                 </Button>
               </div>
             ))}
-            <Button type="button" size="sm" leading={<Plus />} onClick={() => setBreaks([...breaks, { start: '13:00', end: '14:00', paid: false }])}>
+            <Button
+              type="button"
+              size="sm"
+              leading={<Plus />}
+              onClick={() => setBreaks([...breaks, { start: '13:00', end: '14:00', paid: false }])}
+            >
               {t('addBreak')}
             </Button>
           </fieldset>
@@ -279,7 +334,9 @@ function PatternSheet({ value, onClose }: { value: PatternView | null; onClose: 
   );
   const [failure, setFailure] = useState<string | null>(null);
   const weekday = (d: number) =>
-    new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + d)));
+    new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(
+      new Date(Date.UTC(2026, 0, 4 + d)),
+    );
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -321,13 +378,22 @@ function PatternSheet({ value, onClose }: { value: PatternView | null; onClose: 
         <div className="flex flex-col gap-5">
           {failure && <Banner tone="negative" title={failure} />}
           <Field label={t('code')} required>
-            <Input value={code} onChange={(e) => setCode(e.target.value)} disabled={value !== null} maxLength={32} />
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              disabled={value !== null}
+              maxLength={32}
+            />
           </Field>
           <Field label={t('name')} required>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
           </Field>
           <Field label={t('effectiveFrom')} required hint={t('effectiveHint')}>
-            <DatePicker value={from} onValueChange={setFrom} {...(clock.today ? { today: clock.today } : {})} />
+            <DatePicker
+              value={from}
+              onValueChange={setFrom}
+              {...(clock.today ? { today: clock.today } : {})}
+            />
           </Field>
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-1 text-headline">{t('offDays')}</legend>
@@ -339,11 +405,16 @@ function PatternSheet({ value, onClose }: { value: PatternView | null; onClose: 
                   <Checkbox
                     label={weekday(d)}
                     checked={on}
-                    onCheckedChange={(checked) => setDays({ ...days, [d]: checked ? null : undefined })}
+                    onCheckedChange={(checked) =>
+                      setDays({ ...days, [d]: checked ? null : undefined })
+                    }
                   />
                   {on && (
                     <span className="flex flex-wrap items-center gap-1">
-                      <Chip selected={weeks === null} onSelectedChange={() => setDays({ ...days, [d]: null })}>
+                      <Chip
+                        selected={weeks === null}
+                        onSelectedChange={() => setDays({ ...days, [d]: null })}
+                      >
                         {t('everyWeek')}
                       </Chip>
                       {[1, 2, 3, 4, 5].map((w) => (

@@ -72,7 +72,10 @@ export function TeamPage() {
       ? { from: weekStart(base), to: addDays(weekStart(base), 6) }
       : { from: `${base.slice(0, 7)}-01`, to: lastDay(base) }
     : null;
-  const departments = trpc.org.departments.list.useQuery(undefined, { staleTime: 60_000, retry: false });
+  const departments = trpc.org.departments.list.useQuery(undefined, {
+    staleTime: 60_000,
+    retry: false,
+  });
   const grid = trpc.attendance.team.grid.useQuery(
     {
       from: range?.from ?? '2000-01-01',
@@ -81,7 +84,11 @@ export function TeamPage() {
       ...(deferredSearch ? { search: deferredSearch } : {}),
       ...(issues ? { onlyIssues: true } : {}),
     },
-    { enabled: range !== null && access.team, retry: false, placeholderData: (previous) => previous },
+    {
+      enabled: range !== null && access.team,
+      retry: false,
+      placeholderData: (previous) => previous,
+    },
   );
   const data: TeamGrid | undefined = grid.data;
   const shift = (dir: 1 | -1) => base && setAnchor(addDays(base, dir * (span === 'week' ? 7 : 31)));
@@ -102,8 +109,13 @@ export function TeamPage() {
           Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 w-full" />)
         )}
       </div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <IconButton size="sm" label={t('previous')} icon={<ChevronLeft />} onClick={() => shift(-1)} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <IconButton
+          size="sm"
+          label={t('previous')}
+          icon={<ChevronLeft />}
+          onClick={() => shift(-1)}
+        />
         <h2 className="text-title-3" aria-live="polite">
           {range ? `${formatDay(range.from, locale)} – ${formatDay(range.to, locale)}` : ''}
         </h2>
@@ -118,44 +130,60 @@ export function TeamPage() {
             { value: 'month', label: t('month') },
           ]}
         />
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <SearchField
-            aria-label={t('search')}
-            placeholder={t('search')}
-            value={search}
-            onValueChange={setSearch}
-          />
-          <Select
-            aria-label={t('department')}
-            value={department}
-            onValueChange={setDepartment}
-            options={[
-              { value: 'all', label: t('allDepartments') },
-              ...(departments.data ?? []).map((d) => ({ value: d.id, label: d.name })),
-            ]}
-          />
-          <Chip selected={issues} onSelectedChange={setIssues}>
-            {t('onlyIssues')}
-          </Chip>
-        </div>
+      </div>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchField
+          boxClassName="w-full sm:w-64"
+          aria-label={t('search')}
+          placeholder={t('search')}
+          value={search}
+          onValueChange={setSearch}
+        />
+        <Select
+          className="w-full sm:w-56"
+          aria-label={t('department')}
+          value={department}
+          onValueChange={setDepartment}
+          options={[
+            { value: 'all', label: t('allDepartments') },
+            ...(departments.data ?? []).map((d) => ({ value: d.id, label: d.name })),
+          ]}
+        />
+        <Chip selected={issues} onSelectedChange={setIssues}>
+          {t('onlyIssues')}
+        </Chip>
       </div>
       {grid.isError && <Banner tone="negative" title={errorText(grid.error)} />}
       {data && data.people.length === 0 && (
         <EmptyState illustration="people" title={t('emptyTitle')} description={t('emptyText')} />
       )}
       {data && data.people.length > 0 && (
-        <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-          <table className="w-max min-w-full border-collapse text-callout" aria-label={t('gridLabel')}>
+        <div
+          role="region"
+          aria-label={t('gridLabel')}
+          tabIndex={0}
+          className="overflow-x-auto rounded-card border border-border bg-surface shadow-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
+        >
+          <table
+            className="w-max min-w-full border-collapse text-callout"
+            aria-label={t('gridLabel')}
+          >
             <thead>
               <tr className="bg-surface-2">
-                <th scope="col" className="sticky left-0 z-10 min-w-40 bg-surface-2 px-3 py-2 text-left text-caption text-text-2">
+                <th
+                  scope="col"
+                  className="sticky left-0 z-10 min-w-40 bg-surface-2 px-3 py-2 text-left text-caption text-text-2"
+                >
                   {t('person')}
                 </th>
                 {data.days.map((day) => (
                   <th
                     key={day}
                     scope="col"
-                    className={cn('px-1 py-2 text-center text-caption', day === data.today ? 'text-accent-ink' : 'text-text-2')}
+                    className={cn(
+                      'px-1 py-2 text-center text-caption',
+                      day === data.today ? 'text-accent-ink' : 'text-text-2',
+                    )}
                   >
                     <span className="block">{formatDay(day, locale, 'weekday')}</span>
                     <span className="num block">{Number(day.slice(8))}</span>
@@ -166,7 +194,10 @@ export function TeamPage() {
             <tbody>
               {data.people.map((person) => (
                 <tr key={person.personId} className="border-t border-border">
-                  <th scope="row" className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-normal">
+                  <th
+                    scope="row"
+                    className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-normal"
+                  >
                     <span className="block font-medium">{person.fullName}</span>
                     <span className="block text-caption text-text-2">{person.title ?? ''}</span>
                   </th>
@@ -181,12 +212,18 @@ export function TeamPage() {
                             aria-label={`${person.fullName}, ${formatDay(day, locale, 'long')}, ${ts(`status.${cell.status as 'present'}`)}${cell.flags.includes('late') ? `, ${ts('flag.late')}` : ''}`}
                             className={cn(
                               'relative inline-flex h-8 min-w-9 items-center justify-center rounded-control px-1 text-caption font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent',
-                              CELL[cell.status] ?? CELL.weekly_off,
+                              cell.flags.includes('not_in_yet')
+                                ? CELL.weekly_off
+                                : (CELL[cell.status] ?? CELL.weekly_off),
                             )}
                           >
                             {cell.flags.includes('not_in_yet') ? '–' : (CODE[cell.status] ?? '?')}
-                            {(cell.flags.includes('late') || cell.flags.includes('missing_out')) && (
-                              <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-warning-ink" />
+                            {(cell.flags.includes('late') ||
+                              cell.flags.includes('missing_out')) && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-warning-ink"
+                              />
                             )}
                           </button>
                         ) : (
@@ -203,7 +240,14 @@ export function TeamPage() {
           </table>
         </div>
       )}
-      {open && <DaySheet personId={open.personId} date={open.date} own={false} onClose={() => setOpen(null)} />}
+      {open && (
+        <DaySheet
+          personId={open.personId}
+          date={open.date}
+          own={false}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </Page>
   );
 }

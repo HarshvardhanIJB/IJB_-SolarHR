@@ -83,7 +83,11 @@ export function PunchCard() {
           time: formatClock(result.at, tz),
         }),
       });
-      await Promise.all([utils.attendance.me.invalidate(), utils.attendance.day.invalidate(), utils.attendance.team.invalidate()]);
+      await Promise.all([
+        utils.attendance.me.invalidate(),
+        utils.attendance.day.invalidate(),
+        utils.attendance.team.invalidate(),
+      ]);
     } catch (error) {
       setFailure(errorText(error));
       // A stale screen: the key belongs to a punch that was not made.
@@ -138,7 +142,9 @@ export function PunchCard() {
           options={[
             { value: 'office', label: t('kind.office') },
             ...(data.capture.wfh ? [{ value: 'wfh' as const, label: t('kind.wfh') }] : []),
-            ...(data.capture.onDuty ? [{ value: 'on_duty' as const, label: t('kind.on_duty') }] : []),
+            ...(data.capture.onDuty
+              ? [{ value: 'on_duty' as const, label: t('kind.on_duty') }]
+              : []),
           ]}
         />
       )}

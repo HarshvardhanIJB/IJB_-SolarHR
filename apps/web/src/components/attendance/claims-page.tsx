@@ -16,8 +16,16 @@ import { Download } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { DecisionButtons, useDecidable } from './decision';
-import { formatDay, formatMinutes, useAccess, useClock, useErrorText, type ClaimRow } from './hooks';
+import { useDecidable } from './decision';
+import { DecisionSheet } from './decision-sheet';
+import {
+  formatDay,
+  formatMinutes,
+  useAccess,
+  useClock,
+  useErrorText,
+  type ClaimRow,
+} from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
 const helper = createDataTableColumns<ClaimRow>();
@@ -48,19 +56,46 @@ export function ClaimsPage() {
   const today = clock.today;
   const range = today ? { from: addDays(today, -120), to: today } : null;
   const list = trpc.attendance.claims.list.useQuery(
-    { from: range?.from ?? '2000-01-01', to: range?.to ?? '2000-01-02', ...(pendingOnly ? { status: ['pending' as const] } : {}) },
+    {
+      from: range?.from ?? '2000-01-01',
+      to: range?.to ?? '2000-01-02',
+      ...(pendingOnly ? { status: ['pending' as const] } : {}),
+    },
     { enabled: range !== null, retry: false },
   );
   const decidable = useDecidable('attendance.holiday_work');
   const rows = useMemo(() => list.data ?? [], [list.data]);
+  const [selected, setSelected] = useState<ClaimRow | null>(null);
+  const tdc = useTranslations('attendance.decision');
 
   const download = async () => {
     if (!range) return;
     const data = await utils.attendance.claims.export.fetch(range);
     const lines: string[][] = [
-      [t('csv.kind'), t('csv.claim'), t('csv.person'), t('csv.date'), t('csv.day'), t('csv.minutes')],
-      ...data.compOffCredits.map((c) => [t('csv.compOff'), c.claimId, c.personId, c.workDate, c.dayKind, '']),
-      ...data.extraPayItems.map((c) => [t('csv.extraPay'), c.claimId, c.personId, c.workDate, c.dayKind, String(c.workedMinutes)]),
+      [
+        t('csv.kind'),
+        t('csv.claim'),
+        t('csv.person'),
+        t('csv.date'),
+        t('csv.day'),
+        t('csv.minutes'),
+      ],
+      ...data.compOffCredits.map((c) => [
+        t('csv.compOff'),
+        c.claimId,
+        c.personId,
+        c.workDate,
+        c.dayKind,
+        '',
+      ]),
+      ...data.extraPayItems.map((c) => [
+        t('csv.extraPay'),
+        c.claimId,
+        c.personId,
+        c.workDate,
+        c.dayKind,
+        String(c.workedMinutes),
+      ]),
     ];
     const url = URL.createObjectURL(new Blob([csv(lines)], { type: 'text/csv' }));
     const link = document.createElement('a');
@@ -82,7 +117,10 @@ export function ClaimsPage() {
       helper.accessor('dayKind', {
         header: t('day'),
         cell: (c) => td(`dayType.${c.getValue() as 'holiday'}`),
-        meta: { label: t('day'), exportValue: (r) => td(`dayType.${(r as ClaimRow).dayKind as 'holiday'}`) },
+        meta: {
+          label: t('day'),
+          exportValue: (r) => td(`dayType.${(r as ClaimRow).dayKind as 'holiday'}`),
+        },
       }),
       helper.accessor('workedMinutes', {
         header: t('worked'),
@@ -92,12 +130,22 @@ export function ClaimsPage() {
       helper.accessor('outcome', {
         header: t('outcome'),
         cell: (c) => td(`outcome.${c.getValue() as 'comp_off'}`),
-        meta: { label: t('outcome'), exportValue: (r) => td(`outcome.${(r as ClaimRow).outcome as 'comp_off'}`) },
+        meta: {
+          label: t('outcome'),
+          exportValue: (r) => td(`outcome.${(r as ClaimRow).outcome as 'comp_off'}`),
+        },
       }),
       helper.accessor('status', {
         header: t('status'),
-        cell: (c) => <Badge tone={TONE[c.getValue() as keyof typeof TONE]}>{td(`requestStatus.${c.getValue() as 'pending'}`)}</Badge>,
-        meta: { label: t('status'), exportValue: (r) => td(`requestStatus.${(r as ClaimRow).status as 'pending'}`) },
+        cell: (c) => (
+          <Badge tone={TONE[c.getValue() as keyof typeof TONE]}>
+            {td(`requestStatus.${c.getValue() as 'pending'}`)}
+          </Badge>
+        ),
+        meta: {
+          label: t('status'),
+          exportValue: (r) => td(`requestStatus.${(r as ClaimRow).status as 'pending'}`),
+        },
       }),
       helper.display({
         id: 'actions',
@@ -105,77 +153,103 @@ export function ClaimsPage() {
         enableSorting: false,
         cell: (c) => {
           const r = c.row.original;
-          return r.status === 'pending' && r.approvalRequestId && decidable.has(r.approvalRequestId) ? (
-            <DecisionButtons
-              requestId={r.approvalRequestId}
-              subject={`${r.personName}, ${formatDay(r.workDate, locale)}`}
-              onDone={() => void list.refetch()}
-            />
+          return r.status === 'pending' &&
+            r.approvalRequestId &&
+            decidable.has(r.approvalRequestId) ? (
+            <Badge tone="warning" icon={false}>
+              {tdc('needsYou')}
+            </Badge>
           ) : null;
         },
         meta: { label: t('actions') },
       }),
     ],
-    [t, td, locale, decidable, list],
+    [t, td, tdc, locale, decidable],
   );
 
   return (
-    <CollectionPage
-      header={{
-        title: t('title'),
-        subtitle: t('subtitle'),
-        actions: access.claimsExport ? (
-          <Button leading={<Download />} onClick={() => void download()} data-testid="export-claims">
-            {t('export')}
-          </Button>
-        ) : undefined,
-      }}
-      above={
-        <>
-          <AttendanceSectionNav />
-          {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
-          <div className="mb-4 flex gap-2">
-            <Chip selected={pendingOnly} onSelectedChange={setPendingOnly}>
-              {t('pendingOnly')}
-            </Chip>
-          </div>
-        </>
-      }
-      table={
-        !list.isLoading && rows.length === 0 ? (
-          <FirstRun illustration="calendar" title={t('emptyTitle')} description={t('emptyText')} />
-        ) : (
-          <DataTable
-            label={t('title')}
-            data={rows}
-            columns={columns}
-            getRowId={(r) => r.id}
-            loading={list.isLoading}
-            selectable={false}
-            searchPlaceholder={t('search')}
-            renderMobileRow={(r) => (
-              <span className="flex flex-col gap-2">
-                <span className="flex items-center gap-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium">{r.personName}</span>
-                    <span className="block truncate text-callout text-text-2">
-                      {formatDay(r.workDate, locale)} · {td(`outcome.${r.outcome as 'comp_off'}`)}
+    <>
+      <CollectionPage
+        header={{
+          title: t('title'),
+          subtitle: t('subtitle'),
+          actions: access.claimsExport ? (
+            <Button
+              leading={<Download />}
+              onClick={() => void download()}
+              data-testid="export-claims"
+            >
+              {t('export')}
+            </Button>
+          ) : undefined,
+        }}
+        above={
+          <>
+            <AttendanceSectionNav />
+            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            <div className="mb-4 flex gap-2">
+              <Chip selected={pendingOnly} onSelectedChange={setPendingOnly}>
+                {t('pendingOnly')}
+              </Chip>
+            </div>
+          </>
+        }
+        table={
+          !list.isLoading && rows.length === 0 ? (
+            <FirstRun
+              illustration="calendar"
+              title={t('emptyTitle')}
+              description={t('emptyText')}
+            />
+          ) : (
+            <DataTable
+              label={t('title')}
+              data={rows}
+              columns={columns}
+              getRowId={(r) => r.id}
+              loading={list.isLoading}
+              selectable={false}
+              searchPlaceholder={t('search')}
+              onRowOpen={setSelected}
+              renderMobileRow={(r) => (
+                <span className="flex flex-col gap-2">
+                  <span className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-body font-medium">{r.personName}</span>
+                      <span className="block truncate text-callout text-text-2">
+                        {formatDay(r.workDate, locale)} · {td(`outcome.${r.outcome as 'comp_off'}`)}
+                      </span>
                     </span>
+                    <Badge tone={TONE[r.status as keyof typeof TONE]}>
+                      {td(`requestStatus.${r.status as 'pending'}`)}
+                    </Badge>
                   </span>
-                  <Badge tone={TONE[r.status as keyof typeof TONE]}>{td(`requestStatus.${r.status as 'pending'}`)}</Badge>
                 </span>
-                {r.status === 'pending' && r.approvalRequestId && decidable.has(r.approvalRequestId) && (
-                  <DecisionButtons
-                    requestId={r.approvalRequestId}
-                    subject={`${r.personName}, ${formatDay(r.workDate, locale)}`}
-                    onDone={() => void list.refetch()}
-                  />
-                )}
-              </span>
-            )}
-          />
-        )
-      }
-    />
+              )}
+            />
+          )
+        }
+      />
+      {selected && (
+        <DecisionSheet
+          title={selected.personName}
+          description={formatDay(selected.workDate, locale)}
+          items={[
+            { label: t('day'), value: td(`dayType.${selected.dayKind as 'holiday'}`) },
+            { label: t('worked'), value: formatMinutes(selected.workedMinutes) },
+            { label: t('outcome'), value: td(`outcome.${selected.outcome as 'comp_off'}`) },
+            { label: t('status'), value: td(`requestStatus.${selected.status as 'pending'}`) },
+          ]}
+          requestId={selected.approvalRequestId}
+          canDecide={
+            selected.status === 'pending' &&
+            selected.approvalRequestId !== null &&
+            decidable.has(selected.approvalRequestId)
+          }
+          onClose={() => setSelected(null)}
+          onDone={() => void list.refetch()}
+        />
+      )}
+    </>
   );
 }

@@ -19,14 +19,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { DaySheet } from './day-sheet';
-import {
-  STATUS_TINT,
-  formatMinutes,
-  monthOf,
-  useAccess,
-  useClock,
-  useErrorText,
-} from './hooks';
+import { STATUS_TINT, monthOf, useAccess, useClock, useErrorText } from './hooks';
 import { PunchCard } from './punch-card';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -59,7 +52,11 @@ export function MyAttendance() {
     () =>
       (data.data?.records ?? []).map((r) => ({
         id: r.workDate,
-        title: `${ts(`status.${r.status as 'present'}`)}${r.workedMinutes > 0 ? ` · ${formatMinutes(r.workedMinutes)}` : ''}`,
+        title: r.flags.includes('not_in_yet')
+          ? ts('short.not_in_yet')
+          : r.flags.includes('in_progress')
+            ? ts('short.in_progress')
+            : ts(`short.${r.status as 'present'}`),
         start: r.workDate,
         end: r.workDate,
         tint: STATUS_TINT[r.status] ?? 1,
@@ -84,7 +81,11 @@ export function MyAttendance() {
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <AttendanceSectionNav />
       {noPerson ? (
-        <EmptyState illustration="people" title={t('noPersonTitle')} description={t('noPersonText')} />
+        <EmptyState
+          illustration="people"
+          title={t('noPersonTitle')}
+          description={t('noPersonText')}
+        />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
           {access.punch && <PunchCard />}
@@ -139,7 +140,9 @@ export function MyAttendance() {
           </div>
         </div>
       )}
-      {open && personId && <DaySheet personId={personId} date={open} own onClose={() => setOpen(null)} />}
+      {open && personId && (
+        <DaySheet personId={personId} date={open} own onClose={() => setOpen(null)} />
+      )}
     </Page>
   );
 }

@@ -30,10 +30,23 @@ export function SettingsPage() {
   const locale = useLocale();
   const access = useAccess();
   const errorText = useErrorText();
-  const policy = trpc.attendance.policy.get.useQuery(undefined, { enabled: access.policy, retry: false });
-  const boundaries = trpc.attendance.boundaries.list.useQuery(undefined, { enabled: access.rosterRead, retry: false });
+  const policy = trpc.attendance.policy.get.useQuery(undefined, {
+    enabled: access.policy,
+    retry: false,
+  });
+  const boundaries = trpc.attendance.boundaries.list.useQuery(undefined, {
+    enabled: access.rosterRead,
+    retry: false,
+  });
   const [editing, setEditing] = useState<BoundaryRow | null>(null);
   const matrix = policy.data?.matrix;
+  const tv = useTranslations('attendance.values');
+  const showValue = (value: string, result: string) =>
+    result === 'boolean'
+      ? t(value === 'true' ? 'yes' : 'no')
+      : result === 'text' && tv.has(value as never)
+        ? tv(value as never)
+        : value;
 
   return (
     <Page>
@@ -66,18 +79,37 @@ export function SettingsPage() {
                 <Badge tone={matrix.verified ? 'positive' : 'warning'}>
                   {matrix.verified ? t('verified') : t('unverified')}
                 </Badge>
-                {matrix.source === 'demo' && <Badge tone="neutral" icon={false}>{t('demo')}</Badge>}
+                {matrix.source === 'demo' && (
+                  <Badge tone="neutral" icon={false}>
+                    {t('demo')}
+                  </Badge>
+                )}
                 <span className="text-caption">{matrix.versionId}</span>
               </p>
-              <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-                <table className="w-max min-w-full border-collapse text-callout" aria-label={t('policyTitle')}>
+              <div
+                role="region"
+                aria-label={t('policyTitle')}
+                tabIndex={0}
+                className="overflow-x-auto rounded-card border border-border bg-surface shadow-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
+              >
+                <table
+                  className="w-max min-w-full border-collapse text-callout"
+                  aria-label={t('policyTitle')}
+                >
                   <thead>
                     <tr className="bg-surface-2">
-                      <th scope="col" className="sticky left-0 z-10 min-w-64 bg-surface-2 px-3 py-2 text-left text-caption text-text-2">
+                      <th
+                        scope="col"
+                        className="sticky left-0 z-10 min-w-64 bg-surface-2 px-3 py-2 text-left text-caption text-text-2"
+                      >
                         {t('field')}
                       </th>
                       {matrix.grades.map((g) => (
-                        <th key={g} scope="col" className="px-3 py-2 text-right text-caption text-text-2">
+                        <th
+                          key={g}
+                          scope="col"
+                          className="px-3 py-2 text-right text-caption text-text-2"
+                        >
                           {g}
                         </th>
                       ))}
@@ -86,12 +118,15 @@ export function SettingsPage() {
                   <tbody>
                     {matrix.fields.map((field) => (
                       <tr key={field.name} className="border-t border-border">
-                        <th scope="row" className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-normal">
+                        <th
+                          scope="row"
+                          className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-normal"
+                        >
                           {tf(field.name as 'grace_minutes')}
                         </th>
                         {matrix.grades.map((g) => (
                           <td key={g} className="num px-3 py-2 text-right">
-                            {field.values[g] ?? ''}
+                            {showValue(field.values[g] ?? '', field.result)}
                           </td>
                         ))}
                       </tr>
@@ -134,7 +169,11 @@ export function SettingsPage() {
                         radius: b.radiusM ?? 0,
                       })}
                 </p>
-                {b.source === 'core' && <Badge tone="neutral" icon={false}>{t('fromRecord')}</Badge>}
+                {b.source === 'core' && (
+                  <Badge tone="neutral" icon={false}>
+                    {t('fromRecord')}
+                  </Badge>
+                )}
               </Card>
             ))}
           </div>

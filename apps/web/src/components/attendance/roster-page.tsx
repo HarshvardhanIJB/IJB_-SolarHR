@@ -46,7 +46,10 @@ export function RosterPage() {
       helper.accessor('targetType', {
         header: t('target'),
         cell: (c) => t(`targets.${c.getValue()}`),
-        meta: { label: t('target'), exportValue: (r) => t(`targets.${(r as RosterRow).targetType}`) },
+        meta: {
+          label: t('target'),
+          exportValue: (r) => t(`targets.${(r as RosterRow).targetType}`),
+        },
       }),
       helper.accessor((r) => r.targetName || '—', {
         id: 'name',
@@ -63,7 +66,9 @@ export function RosterPage() {
       helper.accessor((r) => r.effectiveTo ?? '', {
         id: 'to',
         header: t('to'),
-        cell: (c) => <span className="num">{c.getValue() ? formatDay(c.getValue(), locale) : t('open')}</span>,
+        cell: (c) => (
+          <span className="num">{c.getValue() ? formatDay(c.getValue(), locale) : t('open')}</span>
+        ),
         meta: { label: t('to') },
       }),
       helper.display({
@@ -89,7 +94,12 @@ export function RosterPage() {
           title: t('title'),
           subtitle: t('subtitle'),
           actions: access.rosterManage ? (
-            <Button variant="primary" leading={<Plus />} onClick={() => setAssigning(true)} data-testid="assign-roster">
+            <Button
+              variant="primary"
+              leading={<Plus />}
+              onClick={() => setAssigning(true)}
+              data-testid="assign-roster"
+            >
               {t('assign')}
             </Button>
           ) : undefined,
@@ -105,7 +115,11 @@ export function RosterPage() {
         }
         table={
           !list.isLoading && rows.length === 0 ? (
-            <FirstRun illustration="calendar" title={t('emptyTitle')} description={t('emptyText')} />
+            <FirstRun
+              illustration="calendar"
+              title={t('emptyTitle')}
+              description={t('emptyText')}
+            />
           ) : (
             <DataTable
               label={t('title')}
@@ -135,7 +149,9 @@ export function RosterPage() {
         open={ending !== null}
         onOpenChange={(open) => !open && setEnding(null)}
         title={t('endTitle')}
-        description={t('endText', { who: ending?.targetName || (ending ? t(`targets.${ending.targetType}`) : '') })}
+        description={t('endText', {
+          who: ending?.targetName || (ending ? t(`targets.${ending.targetType}`) : ''),
+        })}
         confirmLabel={t('end')}
         onConfirm={async () => {
           if (!ending || !clock.today) return;
@@ -234,7 +250,13 @@ function AssignSheet({ onClose }: { onClose: () => void }) {
           </Field>
           {type !== 'default' && (
             <Field label={t(`pick.${type}`)} required>
-              <Select aria-label={t(`pick.${type}`)} value={target} onValueChange={setTarget} options={options} placeholder={t('choose')} />
+              <Select
+                aria-label={t(`pick.${type}`)}
+                value={target}
+                onValueChange={setTarget}
+                options={options}
+                placeholder={t('choose')}
+              />
             </Field>
           )}
           <Field label={t('shift')} required>
@@ -243,7 +265,9 @@ function AssignSheet({ onClose }: { onClose: () => void }) {
               value={shiftId}
               onValueChange={setShiftId}
               placeholder={t('choose')}
-              options={(shifts.data ?? []).filter((x) => x.active).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))}
+              options={(shifts.data ?? [])
+                .filter((x) => x.active)
+                .map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))}
             />
           </Field>
           <Field label={t('pattern')} required>
@@ -252,18 +276,33 @@ function AssignSheet({ onClose }: { onClose: () => void }) {
               value={patternId}
               onValueChange={setPatternId}
               placeholder={t('choose')}
-              options={(patterns.data ?? []).filter((x) => x.active).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))}
+              options={(patterns.data ?? [])
+                .filter((x) => x.active)
+                .map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))}
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('from')} required>
-              <DatePicker value={from} onValueChange={setFrom} {...(clock.today ? { today: clock.today } : {})} />
+              <DatePicker
+                value={from}
+                onValueChange={setFrom}
+                {...(clock.today ? { today: clock.today } : {})}
+              />
             </Field>
             <Field label={t('to')} hint={t('toHint')}>
-              <DatePicker value={to} onValueChange={setTo} {...(clock.today ? { today: clock.today } : {})} />
+              <DatePicker
+                value={to}
+                onValueChange={setTo}
+                {...(clock.today ? { today: clock.today } : {})}
+              />
             </Field>
           </div>
-          <Switch label={t('replace')} description={t('replaceText')} checked={replace} onCheckedChange={setReplace} />
+          <Switch
+            label={t('replace')}
+            description={t('replaceText')}
+            checked={replace}
+            onCheckedChange={setReplace}
+          />
         </div>
       </SheetContent>
     </Sheet>
