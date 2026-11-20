@@ -42,3 +42,4 @@ Thumbs.db
 
 # Saved browser sessions of the organisation tests
 apps/web/e2e/org/.auth/
+apps/web/e2e/rules/.auth/
