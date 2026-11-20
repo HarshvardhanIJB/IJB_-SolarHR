@@ -25,6 +25,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "tsx": "4.23.15"
+    "tsx": "4.23.15",
+    "@solarhr/module-recruitment": "workspace:*"
   }
 }
