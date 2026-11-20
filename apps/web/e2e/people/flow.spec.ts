@@ -20,7 +20,10 @@ const PAN = 'QWERT5678Z';
 
 const tab = async (page: Page, name: string) => {
   await page.getByRole('tab', { name, exact: true }).click();
-  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 };
 
 test('HR completes an employee record, a second person approves, and the reveal is logged', async ({
@@ -36,7 +39,9 @@ test('HR completes an employee record, a second person approves, and the reveal 
   const row = page.getByText('Isha Demo-Banerjee', { exact: true }).locator('visible=true').first();
   await row.click();
   await page.getByRole('link', { name: 'Open record' }).click();
-  await expect(page.getByRole('heading', { name: 'Isha Demo-Banerjee', exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Isha Demo-Banerjee', exact: true }).first(),
+  ).toBeVisible();
   await expect(page.getByText(/\d+ missing/).first()).toBeVisible();
 
   // ── Profile: personal details.
@@ -72,7 +77,9 @@ test('HR completes an employee record, a second person approves, and the reveal 
   await dialog.getByLabel('Relation').last().fill('Mother');
   await dialog.getByLabel('Share (%)').last().fill('30');
   await expect(dialog.getByText('Total 90.00 %')).toBeVisible();
-  await expect(dialog.getByText('The shares must add up to exactly 100 % before you can save.')).toBeVisible();
+  await expect(
+    dialog.getByText('The shares must add up to exactly 100 % before you can save.'),
+  ).toBeVisible();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeVisible(); // refused: the total is not 100 %
   await dialog.getByLabel('Share (%)').last().fill('40');
@@ -113,7 +120,11 @@ test('HR completes an employee record, a second person approves, and the reveal 
   await expect(dialog).toHaveCount(0);
 
   // ── A second HR administrator approves both.
-  const approver = await browser.newContext({ baseURL: baseURL!, storageState: HR2_STATE, reducedMotion: 'reduce' });
+  const approver = await browser.newContext({
+    baseURL: baseURL!,
+    storageState: HR2_STATE,
+    reducedMotion: 'reduce',
+  });
   const second = await approver.newPage();
   const goto = second.goto.bind(second);
   second.goto = async (url, options) => {
@@ -159,7 +170,9 @@ test('HR completes an employee record, a second person approves, and the reveal 
   await page.getByRole('option', { name: 'Medical fitness certificate' }).click();
   await dialog.getByLabel('Title').fill('Fitness certificate 2026');
   // The file is checked before anything is sent: a text file is refused with a clear message.
-  await dialog.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
   await expect(dialog.getByText('Expires', { exact: false }).first()).toBeVisible();
   // Expiry date: open the picker, go three months ahead and pick the 15th.
   await dialog.getByLabel('Expires on').click();
@@ -168,9 +181,13 @@ test('HR completes an employee record, a second person approves, and the reveal 
   await picker.getByRole('button', { name: / 15, \d{4}$/ }).click();
   await expect(picker).toHaveCount(0);
   await expect(dialog.getByText('This kind of document needs an expiry date.')).toHaveCount(0);
-  await dialog.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
   await expect(dialog.getByText(/This file type is not accepted here/)).toBeVisible();
-  await dialog.locator('input[type=file]').setInputFiles({ name: 'fitness.pdf', mimeType: 'application/pdf', buffer: PDF });
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'fitness.pdf', mimeType: 'application/pdf', buffer: PDF });
   await expect(dialog.getByText('fitness.pdf')).toBeVisible();
   await expect(dialog.getByText(/Looks good/).first()).toBeVisible();
   await page.keyboard.press('Escape');

@@ -29,9 +29,15 @@ export async function resetPeopleData(): Promise<void> {
     // The owner role may switch triggers and foreign keys off for this transaction only.
     await c.query('set local session_replication_role = replica');
     const people = `entity_type like 'people.%'`;
-    await c.query(`delete from approval_actions where request_id in (select id from approval_requests where ${people})`);
-    await c.query(`delete from approval_assignments where request_id in (select id from approval_requests where ${people})`);
-    await c.query(`delete from approval_request_steps where request_id in (select id from approval_requests where ${people})`);
+    await c.query(
+      `delete from approval_actions where request_id in (select id from approval_requests where ${people})`,
+    );
+    await c.query(
+      `delete from approval_assignments where request_id in (select id from approval_requests where ${people})`,
+    );
+    await c.query(
+      `delete from approval_request_steps where request_id in (select id from approval_requests where ${people})`,
+    );
     await c.query(`delete from approval_requests where ${people}`);
     for (const table of [
       'person_identifiers',
@@ -52,7 +58,9 @@ export async function resetPeopleData(): Promise<void> {
     await c.query(`delete from document_versions where document_id in (${docs})`);
     await c.query(`delete from documents where owner_entity_type = 'people.person'`);
     await c.query(`delete from document_upload_intents where owner_entity_type = 'people.person'`);
-    await c.query(`delete from document_consents where document_type_id in (select id from document_types where key = 'identity_proof')`);
+    await c.query(
+      `delete from document_consents where document_type_id in (select id from document_types where key = 'identity_proof')`,
+    );
     await c.query(`delete from number_sequences where kind = 'employee_code'`);
     await c.query(`update people set phone = null where phone like '+9190000%'`);
     await c.query('commit');

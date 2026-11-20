@@ -1,12 +1,9 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   employmentDetails,
-  employments,
   emergencyContacts,
-  people,
   personAddresses,
   personBankAccounts,
-  personDetails,
   personIdentifiers,
 } from '@solarhr/db';
 import {
@@ -54,7 +51,6 @@ import { IFSC, PINCODE } from './validation';
  */
 
 const text = (value: CellValue): string => (typeof value === 'string' ? value.trim() : '');
-const bool = (value: CellValue) => typeof value === 'string' && value.length > 0;
 
 /** Persons the actor may change with `permission`, keyed by employee code and by work email. */
 async function loadPeopleMaps(ctx: ImportContext, permission: string) {
@@ -877,5 +873,3 @@ export const statutoryImportSpec = defineImportSpec<StatutoryImportSummary>({
     return [...out.values()];
   },
 });
-
-void [bool, people, personDetails, employments];

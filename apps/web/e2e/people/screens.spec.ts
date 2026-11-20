@@ -37,7 +37,10 @@ const shown = (page: Page, text: string) =>
 
 const tab = async (page: Page, name: string) => {
   await page.getByRole('tab', { name, exact: true }).click();
-  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 };
 
 const record = (heading: string) => async (page: Page) => {
@@ -57,7 +60,7 @@ const screens: Screen[] = [
     path: () => '/staff/people',
     prepare: async (page) => {
       await page.getByRole('radio', { name: 'Cards' }).click();
-      await expect(page.getByRole('button', { name: 'Sameer Demo-Patil' })).toBeVisible();
+      await expect(page.getByRole('button', { name: /Sameer Demo-Patil/ })).toBeVisible();
     },
   },
   {
@@ -169,16 +172,20 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await tab(page, 'Documents');
       await page.getByRole('button', { name: 'Upload document' }).first().click();
-      await expect(page.getByRole('dialog').getByText('Drop a file here or choose one')).toBeVisible();
+      await expect(
+        page.getByRole('dialog').getByText('Drop a file here or choose one'),
+      ).toBeVisible();
     },
   },
   {
     name: 'record-activity',
-    seat: 'POS-0009',
+    seat: 'POS-0012', // nothing in the browser tests touches her: audit rows are append-only and accumulate,
     path: (id) => `/staff/people/${id}`,
     prepare: async (page) => {
       await tab(page, 'Activity');
-      await expect(page.getByText('Every change, reveal and approval step on this record.')).toBeVisible();
+      await expect(
+        page.getByText('Every change, reveal and approval step on this record.'),
+      ).toBeVisible();
     },
   },
   {
@@ -274,7 +281,9 @@ test.describe('manager and employee views', () => {
         test.setTimeout(120_000);
         await setTheme(page, theme);
         await page.goto('/staff/me');
-        await expect(page.getByRole('heading', { name: 'Sameer Demo-Patil', exact: true }).first()).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: 'Sameer Demo-Patil', exact: true }).first(),
+        ).toBeVisible();
         // Read-only: no edit buttons.
         await expect(page.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
         await settle(page);

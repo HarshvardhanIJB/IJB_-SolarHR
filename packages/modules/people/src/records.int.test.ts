@@ -196,6 +196,7 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
 
       const bulk = await as('hradmin', (s) => issueMissingEmployeeCodes(s));
       expect(bulk.issued.map((row) => [row.personId, row.employeeCode])).toEqual([
+        [person('POS-0012'), 'DHP0001'], // joined first
         [tarun, 'DHP0002'],
       ]);
       // Nothing left to issue; a second bulk run changes nothing.
@@ -318,11 +319,7 @@ describe.skipIf(!gate.available)('employee records (database)', () => {
     it('lists what is missing, flags what blocks payroll and filters the directory', async () => {
       const tarun = await as('hradmin', (s) => personCompleteness(s, person('POS-0011')));
       expect(tarun.missing).toEqual(
-        expect.arrayContaining([
-          'bankAccount',
-          'currentAddress',
-          'emergencyContact',
-        ]),
+        expect.arrayContaining(['bankAccount', 'currentAddress', 'emergencyContact']),
       );
       expect(tarun.blocking).toEqual(expect.arrayContaining(['bankAccount']));
       expect(tarun.complete).toBe(false);

@@ -8,7 +8,6 @@ import {
 } from '@solarhr/core';
 import {
   completeUpload,
-  getDocumentTypeByKey,
   hasConsent,
   listDocuments,
   listDocumentTypes,
@@ -280,4 +279,3 @@ export async function recordPersonConsent(
 }
 
 export type { DocumentTypeRow };
-export { getDocumentTypeByKey };

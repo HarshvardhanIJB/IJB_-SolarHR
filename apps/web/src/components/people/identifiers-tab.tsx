@@ -53,11 +53,26 @@ const statusTone = {
 } as const;
 
 /** Identifiers and bank: masked values, a reveal that asks for a reason, pending changes, history. */
-export function IdentifiersTab({ personId, personName }: { personId: string; personName: string }) {
+export function IdentifiersTab({
+  personId,
+  personName,
+  showIdentifiers,
+  showBank,
+}: {
+  personId: string;
+  personName: string;
+  /** The viewer may read identifiers (people.identifier.read). */
+  showIdentifiers: boolean;
+  /** The viewer may read the bank account (people.bank.read). */
+  showBank: boolean;
+}) {
   const t = useTranslations('people.identifiers');
   const errorText = useErrorText();
-  const identifiers = trpc.people.identifiers.list.useQuery({ personId }, { retry: false });
-  const bank = trpc.people.bank.list.useQuery({ personId }, { retry: false });
+  const identifiers = trpc.people.identifiers.list.useQuery(
+    { personId },
+    { retry: false, enabled: showIdentifiers },
+  );
+  const bank = trpc.people.bank.list.useQuery({ personId }, { retry: false, enabled: showBank });
   if (identifiers.isLoading || bank.isLoading) {
     return (
       <div className="flex flex-col gap-4" aria-busy="true">

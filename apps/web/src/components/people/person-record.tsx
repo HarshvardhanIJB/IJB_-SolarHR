@@ -166,7 +166,12 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
       </TabPanel>
       {full && (access.identifiers || access.bank) && (
         <TabPanel value="identifiers">
-          <IdentifiersTab personId={personId} personName={s.fullName} />
+          <IdentifiersTab
+            personId={personId}
+            personName={s.fullName}
+            showIdentifiers={access.identifiers}
+            showBank={access.bank}
+          />
         </TabPanel>
       )}
       {full && (

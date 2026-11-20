@@ -29,15 +29,6 @@ export function useErrorText() {
   );
 }
 
-/** Full name pieces for display: `Given Family` is kept as the person row has it. */
-export const initialsOf = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join('');
-
 /** A translator for a namespace chosen at run time (sections that share one form shell). */
 export function useLooseT(namespace: string) {
   const t = useTranslations(namespace as 'people.family');

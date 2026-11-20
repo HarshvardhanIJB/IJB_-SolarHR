@@ -145,7 +145,7 @@ export function KitImportWizard({ specKey, title }: { specKey: string; title: st
               ) : (
                 <Banner tone="negative" title={t('kit.fixFirst')} />
               )}
-              <ImportIssueList items={items} emptyText={t('kit.noIssues')} />
+              <ImportIssueList items={items} emptyText={t('kit.noIssues')} defaultFilter="all" />
               {report.annotatedBase64 && (
                 <div>
                   <DownloadButton

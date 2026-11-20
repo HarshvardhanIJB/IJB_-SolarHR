@@ -10,7 +10,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { PERSON_AUDIT, peoplePermissions as p } from './permissions';
-import { accessTo, personCondition, requireFullPerson, today } from './scope';
+import { personCondition, requireFullPerson, today } from './scope';
 import { loadSummaries } from './summary';
 import { employmentDetailsInput, parseInput } from './validation';
 
@@ -243,5 +243,3 @@ export async function issueMissingEmployeeCodes(s: ScopedSession): Promise<BulkI
   }
   return out;
 }
-
-export { accessTo };

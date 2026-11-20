@@ -422,7 +422,7 @@ const persons: PersonSeed[] = [
   },
   {
     seat: 'POS-0012',
-    code: { entity: 'DHP', n: 1 },
+    code: null,
     joined: '2025-02-10',
     type: 'permanent',
     confirmed: null,

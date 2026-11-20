@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, or, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   documentConsents,
@@ -31,7 +31,6 @@ import {
   accessTo,
   personCondition,
   requireFullPerson,
-  today,
   type PersonAccess,
   type RevealKind,
 } from './scope';
@@ -776,5 +775,3 @@ export function registerSealedApprovals(): void {
     onWithdrawn: (context) => settleBank(context, 'withdrawn'),
   });
 }
-
-export { or, today };

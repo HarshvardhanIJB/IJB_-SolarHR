@@ -223,14 +223,17 @@ export function ImportIssueList({
   items,
   onAcceptOpen,
   emptyText,
+  defaultFilter = 'open',
 }: {
   items: IssueItem[];
+  /** Which chip is selected first: `open` (needs a decision, the default), `all`, or a category. */
+  defaultFilter?: string;
   /** Accept every open item in view that may be accepted (bulk). */
   onAcceptOpen?: (keys: string[]) => void;
   emptyText: string;
 }) {
   const t = useTranslations('org.imports');
-  const [filter, setFilter] = useState<string>('open');
+  const [filter, setFilter] = useState<string>(defaultFilter);
   const categories = [...new Map(items.map((i) => [i.category, i.categoryLabel])).entries()];
   const open = items.filter((i) => i.requiresDecision && i.status === 'open');
   const shown =

@@ -3,14 +3,7 @@ import { ValidationError } from '../errors';
 import { createFieldCipher, keyringFromString, type FieldCipher } from './field-cipher';
 
 /** Classes of sensitive data. Each has a reveal permission `sensitive.<kind>.reveal`. */
-export const sensitiveKinds = [
-  'aadhaar',
-  'pan',
-  'bank_account',
-  'salary',
-  'uan',
-  'esic',
-] as const;
+export const sensitiveKinds = ['aadhaar', 'pan', 'bank_account', 'salary', 'uan', 'esic'] as const;
 export type SensitiveKind = (typeof sensitiveKinds)[number];
 
 export function revealPermission(kind: SensitiveKind): string {

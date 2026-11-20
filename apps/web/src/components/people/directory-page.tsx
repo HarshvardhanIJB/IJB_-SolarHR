@@ -325,7 +325,6 @@ function PersonCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
       padding="md"
       role="button"
       tabIndex={0}
-      aria-label={row.fullName}
       onClick={onOpen}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
