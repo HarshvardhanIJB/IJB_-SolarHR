@@ -24,8 +24,8 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 |---|---|---|---|---|---|---|
 | 10 | Organisation, positions, hierarchy import | S | 01, 03, 04 | ORG-01..03, 09; import `data/private/Organizational Hierarchy.xlsx` with a review list (missing entity, shared email, bad phone, inferred reports-to) | 51 positions loaded: 37 filled, 14 vacant; review list shown | done |
 | 11 | Org chart canvas | S | 10 | ORG-04..07 (position budget deferred: needs a new column); pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | done |
-| 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | ready |
-| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | ready |
+| 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | done |
+| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | running |
 | 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | todo |
 | 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | todo |
 | 16 | Offers | S+R | 02, 04, 14, 30 | OFR-01..07 | Proposal within band → approval → letter → candidate accepts with signature | todo |
