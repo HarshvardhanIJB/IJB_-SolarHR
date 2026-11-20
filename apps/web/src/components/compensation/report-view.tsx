@@ -29,9 +29,9 @@ export function IssueLine({ code, params }: { code: string; params: Record<strin
     .map(([key, value]) => `${key}: ${value}`)
     .join(', ');
   return (
-    <span className="flex flex-col">
+    <span className="flex min-w-0 flex-col break-words">
       <span className="font-medium">{t.has(code as never) ? t(code as never) : code}</span>
-      <span className="font-mono text-caption text-text-2">
+      <span className="font-mono text-caption break-all text-text-2">
         {code}
         {detail ? ` · ${detail}` : ''}
       </span>
