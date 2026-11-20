@@ -21,6 +21,7 @@ import {
   type DocumentVersionRow,
 } from '../documents/service';
 import { contentMatchesMediaType } from '../documents/media';
+import { documentPermissions, documentsResource } from '../documents/permissions';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
 import { notifySafely } from '../documents/safe-notify';
 import { getObjectStore, sha256Hex } from '../storage';
@@ -96,6 +97,13 @@ export async function createSigningRequest(
   if (input.expiresAt <= now) throw new ValidationError('errors.esign.expiryInPast');
 
   const { document } = await loadReadable(s, input.documentId);
+  // Signing writes new versions of the document, so the sender must be able to change it, not
+  // only read it (read access alone is not enough to start a signing request).
+  if (
+    !(await s.allows(documentsResource, documentPermissions['documents.document.upload'], document))
+  ) {
+    throw new AccessDeniedError();
+  }
   if (document.status !== 'active') throw new ConflictError('errors.documents.notActive');
   const versionId = input.versionId ?? document.currentVersionId;
   const [base] = versionId

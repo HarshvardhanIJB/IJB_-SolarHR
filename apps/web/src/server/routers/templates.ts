@@ -76,11 +76,9 @@ export const templates = router({
         z.object({
           templateKey: z.string().max(60),
           data: mergeData,
-          legalEntityId: id,
+          // Entity (letterhead), department and person come from the owner record on the server.
           ownerEntityType: z.string().max(80),
           ownerEntityId: id,
-          subjectUserId: id.nullish(),
-          departmentId: id.nullish(),
           title: z.string().max(200).optional(),
           issueDate: z
             .string()

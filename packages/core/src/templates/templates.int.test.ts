@@ -16,6 +16,7 @@ import { createTestObjectStore, type TestObjectStore } from '../storage/testing'
 import { withScope } from '../access/scope';
 import { approveRequest } from '../approvals/engine';
 import { AccessDeniedError, ConflictError, NotFoundError } from '../errors';
+import { registerDocumentOwner } from '../documents/owners';
 import { readDocument, type DocumentDeps } from '../documents/service';
 import {
   createChromiumPdfRenderer,
@@ -78,6 +79,12 @@ describe.skipIf(!gate.available)(
 
     beforeAll(async () => {
       t = await createSeededTestDatabase();
+      // Offers belong to a candidate in the head-office entity; the owner registry supplies the scope.
+      registerDocumentOwner('recruitment.offer', async () => ({
+        legalEntityId: t.id('entity:DHE'),
+        departmentId: null,
+        subjectUserId: t.userId('candidate'),
+      }));
       db = t.client.db;
       storage = await createTestObjectStore();
       renderer = createChromiumPdfRenderer();

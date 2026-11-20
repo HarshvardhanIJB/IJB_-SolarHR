@@ -11,7 +11,8 @@ import {
   recordConsent,
   requestCorrection,
   requestDownload,
-  requestUpload,
+  requestOwnedUpload,
+  resolveDocumentOwner,
   resolveCorrection,
   upsertDocumentType,
 } from '@solarhr/core/documents';
@@ -25,14 +26,16 @@ import { authedProcedure, router } from '../trpc';
 
 const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/*
+ * What a client may say about a new document: its type, its owner record and its descriptive
+ * fields. Legal entity, department and the person it is about come from the owner registry on the
+ * server (`registerDocumentOwner`), so a client cannot file a document under a scope it chooses.
+ */
 const target = {
   typeKey: z.string().min(1).max(60),
   documentId: id.optional(),
   ownerEntityType: z.string().min(1).max(80),
   ownerEntityId: id,
-  subjectUserId: id.nullish(),
-  legalEntityId: id.nullish(),
-  departmentId: id.nullish(),
   title: z.string().trim().min(1).max(200),
   fileName: z.string().trim().min(1).max(200),
   expiresOn: date.nullish(),
@@ -94,7 +97,7 @@ export const documents = router({
           sizeBytes: z.number().int().positive(),
         }),
       )
-      .mutation(({ ctx, input }) => ctx.scope((s) => requestUpload(s, input))),
+      .mutation(({ ctx, input }) => ctx.scope((s) => requestOwnedUpload(s, input))),
     /** Step 2: the server checks the stored object and creates the version. */
     complete: authedProcedure.input(z.object({ intentId: id })).mutation(async ({ ctx, input }) => {
       const result = await ctx.scope((s) => completeUpload(s, input.intentId));
@@ -119,24 +122,32 @@ export const documents = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => deleteDocument(s, input.id, input.reason))),
 
   consent: router({
+    /** Consent of the person an owner record is about: themselves, or HR with the permission. */
     record: authedProcedure
       .input(
         z.object({
-          subjectUserId: id,
+          ownerEntityType: z.string().min(1).max(80),
+          ownerEntityId: id,
           typeKey: z.string().max(60),
           text: z.string().trim().min(10).max(4000),
           textVersion: z.string().max(40).optional(),
         }),
       )
       .mutation(({ ctx, input }) =>
-        ctx.scope((s) =>
-          recordConsent(s, {
-            subjectUserId: input.subjectUserId,
+        ctx.scope(async (s) => {
+          const owner = await resolveDocumentOwner(s, input.ownerEntityType, input.ownerEntityId);
+          if (!owner.subjectUserId)
+            throw new TRPCError({
+              code: 'BAD_REQUEST',
+              message: 'errors.documents.ownerHasNoSubject',
+            });
+          return recordConsent(s, {
+            subjectUserId: owner.subjectUserId,
             typeKey: input.typeKey,
             text: input.text,
             ...(input.textVersion ? { textVersion: input.textVersion } : {}),
-          }),
-        ),
+          });
+        }),
       ),
   }),
 

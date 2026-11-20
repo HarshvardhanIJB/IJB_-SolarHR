@@ -7,10 +7,17 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { recordConsent, storeDocument } from '@solarhr/core/documents';
+import {
+  documentPermissions,
+  documentsResource,
+  recordConsent,
+  registerDocumentOwner,
+  storeDocument,
+  type OwnerScope,
+} from '@solarhr/core/documents';
 import { createMemoryObjectStore, setObjectStore } from '@solarhr/core/storage';
 import { and, eq } from '@solarhr/db/orm';
-import { auditLog, orgs } from '@solarhr/db';
+import { auditLog, documentUploadIntents, orgs, roleAssignments } from '@solarhr/db';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -23,6 +30,28 @@ describe.skipIf(!gate.available)(
   { timeout: 30_000 },
   () => {
     let t: SeededTestDatabase;
+    /** Owner records of the test module: id -> the scope the server derives for documents on it. */
+    const ownerScopes = new Map<string, OwnerScope>();
+    const ownerOf = (scope: OwnerScope) => {
+      const ownerId = randomUUID();
+      ownerScopes.set(ownerId, scope);
+      return ownerId;
+    };
+    // Registered once, like a module would at import: the resolver also decides whether the
+    // caller may attach documents to the owner (here: they must be allowed to upload in its scope).
+    registerDocumentOwner('people.employee', async (s, ownerId) => {
+      const scope = ownerScopes.get(ownerId);
+      if (!scope) return null;
+      const allowed = await s.allows(
+        documentsResource,
+        documentPermissions['documents.document.upload'],
+        {
+          orgId: s.actor.orgId,
+          ...scope,
+        },
+      );
+      return allowed ? scope : null;
+    });
 
     beforeAll(async () => {
       t = await createSeededTestDatabase();
@@ -90,12 +119,15 @@ describe.skipIf(!gate.available)(
           text: 'I agree to share my identity proof.',
         }),
       );
+      const employeeOwner = ownerOf({
+        legalEntityId: t.id('entity:DHE'),
+        departmentId: null,
+        subjectUserId: employee,
+      });
       const ticket = await hr.documents.upload.request({
         typeKey: 'identity_proof',
         ownerEntityType: 'people.employee',
-        ownerEntityId: randomUUID(),
-        subjectUserId: employee,
-        legalEntityId: t.id('entity:DHE'),
+        ownerEntityId: employeeOwner,
         title: 'Identity proof',
         fileName: 'id.png',
         mediaType: 'image/png',
@@ -109,8 +141,7 @@ describe.skipIf(!gate.available)(
           hr.documents.upload.request({
             typeKey: 'identity_proof',
             ownerEntityType: 'people.employee',
-            ownerEntityId: randomUUID(),
-            subjectUserId: employee,
+            ownerEntityId: employeeOwner,
             title: 'x',
             fileName: 'x.html',
             mediaType: 'text/html',
@@ -167,6 +198,11 @@ describe.skipIf(!gate.available)(
     });
 
     it('templates: reading needs the permission; rendering is queued, not done in the request', async () => {
+      const letterOwner = ownerOf({
+        legalEntityId: t.id('entity:DHE'),
+        departmentId: null,
+        subjectUserId: t.userId('employee'),
+      });
       expect(await code(as('employee').templates.list())).toBe('FORBIDDEN');
       const list = await as('hrexec').templates.list();
       expect(list.map((template) => template.key).sort()).toEqual(['hr_letter', 'offer_letter']);
@@ -179,18 +215,15 @@ describe.skipIf(!gate.available)(
           as('hrexec').templates.render.request({
             templateKey: 'offer_letter',
             data: {},
-            legalEntityId: t.id('entity:DHE'),
-            ownerEntityType: 'x.y',
-            ownerEntityId: randomUUID(),
+            ownerEntityType: 'people.employee',
+            ownerEntityId: letterOwner,
           }),
         ),
       ).toBe('NOT_FOUND');
       const queued = await as('hrexec').templates.render.request({
         templateKey: 'hr_letter',
-        legalEntityId: t.id('entity:DHE'),
         ownerEntityType: 'people.employee',
-        ownerEntityId: randomUUID(),
-        subjectUserId: t.userId('employee'),
+        ownerEntityId: letterOwner,
         data: {
           recipientName: 'Sameer Demo-Patil',
           subjectLine: 'Hello',
@@ -210,9 +243,8 @@ describe.skipIf(!gate.available)(
         await code(
           as('hrexec').templates.render.request({
             templateKey: 'hr_letter',
-            legalEntityId: t.id('entity:DHE'),
-            ownerEntityType: 'x.y',
-            ownerEntityId: randomUUID(),
+            ownerEntityType: 'people.employee',
+            ownerEntityId: letterOwner,
             data: {
               recipientName: 'A',
               subjectLine: 'B',
@@ -257,6 +289,179 @@ describe.skipIf(!gate.available)(
           }),
         ),
       ).toBe('FORBIDDEN');
+    });
+
+    it('uploads take their scope from the registered owner, never from the client', async () => {
+      const engineering = t.id('department:ENG');
+      const sales = t.id('department:SALES');
+      const employee = t.userId('employee');
+      // A department-scoped uploader: the HR executive role, limited to Engineering.
+      await t.client.db.insert(roleAssignments).values({
+        orgId: t.orgId,
+        userId: t.userId('interviewer'),
+        roleId: t.id('role:hr_executive'),
+        scopeType: 'department',
+        scopeRef: engineering,
+        effectiveFrom: '2024-04-01',
+      });
+      const inEngineering = ownerOf({
+        legalEntityId: t.id('entity:DHE'),
+        departmentId: engineering,
+        subjectUserId: employee,
+      });
+      const inSales = ownerOf({
+        legalEntityId: t.id('entity:DHE'),
+        departmentId: sales,
+        subjectUserId: employee,
+      });
+      const api = as('interviewer');
+      const base = {
+        typeKey: 'education_certificate',
+        title: 'Certificate',
+        fileName: 'c.pdf',
+        mediaType: 'application/pdf',
+        sizeBytes: 100,
+      };
+
+      // In their own department it works, and what the client claims about scope is ignored.
+      const ticket = await api.documents.upload.request({
+        ...base,
+        ownerEntityType: 'people.employee',
+        ownerEntityId: inEngineering,
+        legalEntityId: t.id('entity:DHP'),
+        departmentId: sales,
+        subjectUserId: t.userId('manager'),
+      } as never);
+      const [intent] = await t.client.db
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      expect(intent).toMatchObject({
+        legalEntityId: t.id('entity:DHE'),
+        departmentId: engineering,
+        subjectUserId: employee,
+      });
+
+      // Another department's owner, an unknown owner and an unregistered owner type are refused.
+      expect(
+        await code(
+          api.documents.upload.request({
+            ...base,
+            ownerEntityType: 'people.employee',
+            ownerEntityId: inSales,
+          }),
+        ),
+      ).toBe('NOT_FOUND');
+      expect(
+        await code(
+          api.documents.upload.request({
+            ...base,
+            ownerEntityType: 'people.employee',
+            ownerEntityId: randomUUID(),
+          }),
+        ),
+      ).toBe('NOT_FOUND');
+      expect(
+        await code(
+          api.documents.upload.request({
+            ...base,
+            ownerEntityType: 'nobody.registered',
+            ownerEntityId: inEngineering,
+          }),
+        ),
+      ).toBe('BAD_REQUEST');
+
+      // New versions: of a document they can read the scope stays the document's; of one they
+      // cannot read, or under a different owner than the document's, it is "not found".
+      const hrAdmin = await t.actor('hradmin');
+      const makeDocument = (departmentId: string, ownerId: string) =>
+        withScope(t.client.db, hrAdmin, (s) =>
+          storeDocument(s, {
+            typeKey: 'education_certificate',
+            ownerEntityType: 'people.employee',
+            ownerEntityId: ownerId,
+            subjectUserId: employee,
+            legalEntityId: t.id('entity:DHE'),
+            departmentId,
+            title: 'Existing',
+            fileName: 'e.pdf',
+            mediaType: 'application/pdf',
+            bytes: Buffer.from('%PDF-1.4\n%invented\n'),
+          }),
+        );
+      const engDoc = await makeDocument(engineering, inEngineering);
+      const salesDoc = await makeDocument(sales, inSales);
+      const version = await api.documents.upload.request({
+        ...base,
+        documentId: engDoc.document.id,
+        ownerEntityType: 'people.employee',
+        ownerEntityId: inEngineering,
+      });
+      const [versionIntent] = await t.client.db
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, version.intentId));
+      expect(versionIntent).toMatchObject({
+        departmentId: engineering,
+        legalEntityId: t.id('entity:DHE'),
+      });
+      for (const attempt of [
+        { documentId: salesDoc.document.id, ownerEntityId: inSales },
+        { documentId: salesDoc.document.id, ownerEntityId: inEngineering },
+        {
+          documentId: engDoc.document.id,
+          ownerEntityId: ownerOf({
+            legalEntityId: null,
+            departmentId: engineering,
+            subjectUserId: employee,
+          }),
+        },
+      ]) {
+        expect(
+          await code(
+            api.documents.upload.request({
+              ...base,
+              ownerEntityType: 'people.employee',
+              ...attempt,
+            }),
+          ),
+        ).toBe('NOT_FOUND');
+      }
+
+      // Consent follows the owner as well: the subject comes from the owner record.
+      const consent = { typeKey: 'identity_proof', text: 'I agree to share my identity proof.' };
+      expect(
+        (
+          await api.documents.consent.record({
+            ...consent,
+            ownerEntityType: 'people.employee',
+            ownerEntityId: inEngineering,
+          })
+        ).textVersion,
+      ).toBe('v1');
+      expect(
+        await code(
+          api.documents.consent.record({
+            ...consent,
+            ownerEntityType: 'people.employee',
+            ownerEntityId: inSales,
+          }),
+        ),
+      ).toBe('NOT_FOUND');
+      // An owner that is not about a person has no one to record consent for.
+      expect(
+        await code(
+          as('hradmin').documents.consent.record({
+            ...consent,
+            ownerEntityType: 'people.employee',
+            ownerEntityId: ownerOf({
+              legalEntityId: null,
+              departmentId: null,
+              subjectUserId: null,
+            }),
+          }),
+        ),
+      ).toBe('BAD_REQUEST');
     });
 
     it('imports: spec permissions apply; template, export, dry run and commit round-trip', async () => {

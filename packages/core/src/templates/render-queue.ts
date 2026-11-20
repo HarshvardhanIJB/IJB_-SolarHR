@@ -3,7 +3,8 @@ import { documentRenderRequests, documentTypes, type Database } from '@solarhr/d
 import { businessDate, hasPermission, loadActor } from '../access/actor';
 import { withScope, type ScopedSession } from '../access/scope';
 import { getFieldCipher } from '../crypto/sensitive';
-import { AccessDeniedError, DomainError, NotFoundError } from '../errors';
+import { AccessDeniedError, DomainError, NotFoundError, ValidationError } from '../errors';
+import { resolveDocumentOwner } from '../documents/owners';
 import { legalEntitiesResource } from '../resources';
 import type { DocumentDeps } from '../documents/service';
 import { orgs } from '@solarhr/db';
@@ -37,7 +38,14 @@ function deserialize(text: string): MergeData {
   ) as MergeData;
 }
 
-export type RenderRequestInput = Omit<GenerateInput, 'documentId'>;
+/**
+ * What a client may ask for: the template, the data and the owner record. The letterhead entity,
+ * department and person come from the owner registry, never from the request.
+ */
+export type RenderRequestInput = Omit<
+  GenerateInput,
+  'documentId' | 'legalEntityId' | 'departmentId' | 'subjectUserId'
+>;
 
 /** Queues a PDF for the worker. Checks the template, data, entity and permission up front. */
 export async function queueRender(
@@ -50,7 +58,10 @@ export async function queueRender(
   }
   const { template, version } = await getPublishedVersion(s, input.templateKey);
   checkMergeData(parseFields(version.fields), input.data);
-  await s.get(legalEntitiesResource, input.legalEntityId);
+  const owner = await resolveDocumentOwner(s, input.ownerEntityType, input.ownerEntityId);
+  // The letter is issued by the owner's legal entity, which must also be visible to the caller.
+  if (!owner.legalEntityId) throw new ValidationError('errors.templates.ownerHasNoEntity');
+  await s.get(legalEntitiesResource, owner.legalEntityId);
   const typeKey = input.documentTypeKey ?? template.documentTypeKey;
   const [type] = typeKey
     ? await s.tx
@@ -74,9 +85,9 @@ export async function queueRender(
       templateVersionId: version.id,
       dataEnc,
       revealSensitive: input.revealSensitive ?? false,
-      legalEntityId: input.legalEntityId,
-      departmentId: input.departmentId ?? null,
-      subjectUserId: input.subjectUserId ?? null,
+      legalEntityId: owner.legalEntityId,
+      departmentId: owner.departmentId,
+      subjectUserId: owner.subjectUserId,
       ownerEntityType: input.ownerEntityType,
       ownerEntityId: input.ownerEntityId,
       documentTypeId: type.id,

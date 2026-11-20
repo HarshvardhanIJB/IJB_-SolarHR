@@ -10,7 +10,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { storeDocument } from '@solarhr/core/documents';
+import { registerDocumentOwner, storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer, type ChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { queueRender } from '@solarhr/core/templates';
 import { setObjectStore } from '@solarhr/core/storage';
@@ -38,6 +38,11 @@ describe.skipIf(!gate.available)('document jobs (pg-boss, database)', () => {
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
+    registerDocumentOwner('people.employee', async () => ({
+      legalEntityId: t.id('entity:DHE'),
+      departmentId: null,
+      subjectUserId: t.userId('employee'),
+    }));
     storage = await createTestObjectStore();
     setObjectStore(storage.store);
     renderer = createChromiumPdfRenderer();
@@ -113,10 +118,8 @@ describe.skipIf(!gate.available)('document jobs (pg-boss, database)', () => {
         s,
         {
           templateKey: 'hr_letter',
-          legalEntityId: t.id('entity:DHE'),
           ownerEntityType: 'people.employee',
           ownerEntityId: randomUUID(),
-          subjectUserId: t.userId('employee'),
           issueDate: '2026-12-10',
           data: {
             recipientName: 'Sameer Demo-Patil',
