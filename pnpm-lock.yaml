@@ -56,6 +56,9 @@ importers:
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
+      '@solarhr/module-recruitment':
+        specifier: workspace:*
+        version: link:../../packages/modules/recruitment
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
@@ -225,6 +228,25 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/modules/recruitment:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/modules/rules-admin:
     dependencies:

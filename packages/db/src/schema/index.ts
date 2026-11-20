@@ -13,3 +13,4 @@ export * from './esign';
 export * from './imports';
 export * from './org-structure';
 export * from './rules';
+export * from './recruitment';
