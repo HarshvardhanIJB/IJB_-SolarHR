@@ -19,13 +19,23 @@ const parts = (utcMs: number, timeZone: string) => {
   for (const p of f.formatToParts(new Date(utcMs))) {
     if (p.type !== 'literal') out[p.type] = Number(p.value);
   }
-  return out as { year: number; month: number; day: number; hour: number; minute: number; second: number };
+  return out as {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+  };
 };
 
 /** Milliseconds the zone is ahead of UTC at that instant. */
 export function zoneOffsetMs(utcMs: number, timeZone: string): number {
   const p = parts(Math.floor(utcMs / 1000) * 1000, timeZone);
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(utcMs / 1000) * 1000;
+  return (
+    Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) -
+    Math.floor(utcMs / 1000) * 1000
+  );
 }
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -48,7 +58,10 @@ export function zonedToUtc(date: string, time: string, timeZone: string): Date |
 export function utcToZoned(at: Date, timeZone: string): { date: string; time: string } {
   const p = parts(at.getTime(), timeZone);
   const two = (n: number) => String(n).padStart(2, '0');
-  return { date: `${p.year}-${two(p.month)}-${two(p.day)}`, time: `${two(p.hour)}:${two(p.minute)}` };
+  return {
+    date: `${p.year}-${two(p.month)}-${two(p.day)}`,
+    time: `${two(p.hour)}:${two(p.minute)}`,
+  };
 }
 
 export function addMinutes(at: Date, minutes: number): Date {
@@ -56,7 +69,10 @@ export function addMinutes(at: Date, minutes: number): Date {
 }
 
 /** `Fri 20 Nov 2026, 10:30 am IST` for messages and invites (English at launch). */
-export function describeInstant(at: Date, timeZone: string): { date: string; time: string; zone: string } {
+export function describeInstant(
+  at: Date,
+  timeZone: string,
+): { date: string; time: string; zone: string } {
   const date = new Intl.DateTimeFormat('en-IN', {
     timeZone,
     weekday: 'short',

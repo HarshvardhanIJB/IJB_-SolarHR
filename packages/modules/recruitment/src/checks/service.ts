@@ -45,7 +45,11 @@ export const REPORT_MAX_BYTES = 5 * 1024 * 1024;
 // ── how many references are needed ───────────────────────────────────────────────────────────────
 
 /** References asked for an opening: its own setting, else the organisation's, else none. */
-export async function referencesRequired(ex: Executor, orgId: string, openingId: string): Promise<number> {
+export async function referencesRequired(
+  ex: Executor,
+  orgId: string,
+  openingId: string,
+): Promise<number> {
   const rows = await ex
     .select()
     .from(hiringCheckSettings)
@@ -70,10 +74,16 @@ export async function referenceStatus(
   const rows = await ex
     .select({ outcome: candidateReferences.outcome })
     .from(candidateReferences)
-    .where(and(eq(candidateReferences.orgId, orgId), eq(candidateReferences.applicationId, applicationId)));
+    .where(
+      and(
+        eq(candidateReferences.orgId, orgId),
+        eq(candidateReferences.applicationId, applicationId),
+      ),
+    );
   return {
     required,
-    obtained: rows.filter((r) => (COUNTING_OUTCOMES as readonly string[]).includes(r.outcome)).length,
+    obtained: rows.filter((r) => (COUNTING_OUTCOMES as readonly string[]).includes(r.outcome))
+      .length,
     total: rows.length,
   };
 }
@@ -86,7 +96,10 @@ export interface CheckSettingsView {
 export async function getCheckSettings(s: ScopedSession): Promise<CheckSettingsView> {
   if (!hasPermission(s.actor, p['recruitment.interview.settings'])) throw new NotFoundError();
   const orgId = s.actor.orgId;
-  const rows = await s.tx.select().from(hiringCheckSettings).where(eq(hiringCheckSettings.orgId, orgId));
+  const rows = await s.tx
+    .select()
+    .from(hiringCheckSettings)
+    .where(eq(hiringCheckSettings.orgId, orgId));
   const openingIds = rows.map((r) => r.openingId).filter((x): x is string => x !== null);
   const titles = openingIds.length
     ? await s.tx
@@ -114,7 +127,10 @@ export const checkSettingSchema = z.object({
   clear: z.boolean().optional(),
 });
 
-export async function setReferencesRequired(s: ScopedSession, raw: z.input<typeof checkSettingSchema>) {
+export async function setReferencesRequired(
+  s: ScopedSession,
+  raw: z.input<typeof checkSettingSchema>,
+) {
   if (!hasPermission(s.actor, p['recruitment.interview.settings'])) throw new NotFoundError();
   const input = checkSettingSchema.parse(raw);
   const orgId = s.actor.orgId;
@@ -127,7 +143,8 @@ export async function setReferencesRequired(s: ScopedSession, raw: z.input<typeo
     .from(hiringCheckSettings)
     .where(and(eq(hiringCheckSettings.orgId, orgId), scope));
   if (input.clear && input.openingId) {
-    if (existing) await s.tx.delete(hiringCheckSettings).where(eq(hiringCheckSettings.id, existing.id));
+    if (existing)
+      await s.tx.delete(hiringCheckSettings).where(eq(hiringCheckSettings.id, existing.id));
   } else if (existing) {
     await s.tx
       .update(hiringCheckSettings)
@@ -145,7 +162,10 @@ export async function setReferencesRequired(s: ScopedSession, raw: z.input<typeo
     action: 'recruitment.check_settings.update',
     entityType: 'recruitment.check_settings',
     entityId: input.openingId ?? orgId,
-    after: { referencesRequired: input.clear ? null : input.referencesRequired, scope: input.openingId ? 'opening' : 'organisation' },
+    after: {
+      referencesRequired: input.clear ? null : input.referencesRequired,
+      scope: input.openingId ? 'opening' : 'organisation',
+    },
   });
 }
 
@@ -171,7 +191,10 @@ export interface ReferencesView {
   can: { manage: boolean };
 }
 
-export async function listReferences(s: ScopedSession, applicationId: string): Promise<ReferencesView> {
+export async function listReferences(
+  s: ScopedSession,
+  applicationId: string,
+): Promise<ReferencesView> {
   const ctx = await loadApplicationFor(s, applicationId, p['recruitment.check.read']);
   const rows = await s.tx
     .select()
@@ -210,7 +233,11 @@ export const referenceSchema = z.object({
   organisation: z.string().trim().max(120).nullish(),
   relationship: z.string().trim().min(2).max(120),
   phone: z.string().trim().max(30).nullish(),
-  email: z.email().max(200).nullish().or(z.literal('').transform(() => null)),
+  email: z
+    .email()
+    .max(200)
+    .nullish()
+    .or(z.literal('').transform(() => null)),
 });
 export type ReferenceInput = z.input<typeof referenceSchema>;
 
@@ -226,7 +253,8 @@ export async function addReference(s: ScopedSession, raw: ReferenceInput): Promi
   const ctx = await loadApplicationFor(s, input.applicationId, p['recruitment.check.manage']);
   const phone = input.phone ? normalizePhone(input.phone) : null;
   if (input.phone && !phone) throw new ValidationError('errors.interviews.reference.phone');
-  if (!phone && !input.email) throw new ValidationError('errors.interviews.reference.contactRequired');
+  if (!phone && !input.email)
+    throw new ValidationError('errors.interviews.reference.contactRequired');
   const [row] = await s.tx
     .insert(candidateReferences)
     .values({
@@ -251,7 +279,10 @@ export async function addReference(s: ScopedSession, raw: ReferenceInput): Promi
   return { id: row!.id };
 }
 
-export async function recordReferenceOutcome(s: ScopedSession, raw: z.input<typeof referenceOutcomeSchema>) {
+export async function recordReferenceOutcome(
+  s: ScopedSession,
+  raw: z.input<typeof referenceOutcomeSchema>,
+) {
   requireStaff(s);
   const input = referenceOutcomeSchema.parse(raw);
   const [ref] = await s.tx
@@ -298,13 +329,16 @@ export async function removeReference(s: ScopedSession, id: string) {
 // ── background checks ────────────────────────────────────────────────────────────────────────────
 
 /** Core's consent records are keyed by a user id; a candidate without an account is keyed by the candidate id. */
-const consentSubject = (candidate: { id: string; userId: string | null }) => candidate.userId ?? candidate.id;
+const consentSubject = (candidate: { id: string; userId: string | null }) =>
+  candidate.userId ?? candidate.id;
 
 async function consentType(ex: Executor, orgId: string) {
   const [type] = await ex
     .select()
     .from(documentTypes)
-    .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.key, BACKGROUND_CHECK_DOCUMENT_TYPE)));
+    .where(
+      and(eq(documentTypes.orgId, orgId), eq(documentTypes.key, BACKGROUND_CHECK_DOCUMENT_TYPE)),
+    );
   if (!type) throw new ValidationError('errors.interviews.check.notSetUp');
   return type;
 }
@@ -349,7 +383,10 @@ async function currentConsent(s: ScopedSession, candidate: { id: string; userId:
   return { type, subject, consent: consent ?? null };
 }
 
-export async function listBackgroundChecks(s: ScopedSession, applicationId: string): Promise<BackgroundChecksView> {
+export async function listBackgroundChecks(
+  s: ScopedSession,
+  applicationId: string,
+): Promise<BackgroundChecksView> {
   const ctx = await loadApplicationFor(s, applicationId, p['recruitment.check.read']);
   const candidate = await candidateRow(s.tx, s.actor.orgId, ctx.candidateId);
   if (!candidate) throw new NotFoundError();
@@ -357,7 +394,12 @@ export async function listBackgroundChecks(s: ScopedSession, applicationId: stri
   const rows = await s.tx
     .select()
     .from(backgroundChecks)
-    .where(and(eq(backgroundChecks.orgId, s.actor.orgId), eq(backgroundChecks.applicationId, applicationId)))
+    .where(
+      and(
+        eq(backgroundChecks.orgId, s.actor.orgId),
+        eq(backgroundChecks.applicationId, applicationId),
+      ),
+    )
     .orderBy(desc(backgroundChecks.createdAt));
   return {
     consent: {
@@ -392,7 +434,8 @@ export async function recordBackgroundConsent(
   const ctx = await loadApplicationFor(s, input.applicationId, p['recruitment.check.manage']);
   const candidate = await candidateRow(s.tx, s.actor.orgId, ctx.candidateId);
   if (!candidate) throw new NotFoundError();
-  if (candidate.consentWithdrawnAt) throw new ConflictError('errors.interviews.check.consentWithdrawn');
+  if (candidate.consentWithdrawnAt)
+    throw new ConflictError('errors.interviews.check.consentWithdrawn');
   const subject = consentSubject(candidate);
   await recordConsent(s, {
     subjectUserId: subject,
@@ -423,7 +466,8 @@ export async function startBackgroundCheck(
   const ctx = await loadApplicationFor(s, input.applicationId, p['recruitment.check.manage']);
   const candidate = await candidateRow(s.tx, s.actor.orgId, ctx.candidateId);
   if (!candidate) throw new NotFoundError();
-  if (candidate.consentWithdrawnAt) throw new ConflictError('errors.interviews.check.consentWithdrawn');
+  if (candidate.consentWithdrawnAt)
+    throw new ConflictError('errors.interviews.check.consentWithdrawn');
   const { consent } = await currentConsent(s, candidate);
   if (!consent) throw new ValidationError('errors.interviews.check.consentRequired');
   const [row] = await s.tx
@@ -442,7 +486,12 @@ export async function startBackgroundCheck(
     action: 'recruitment.background_check.start',
     entityType: 'recruitment.application',
     entityId: ctx.application.id,
-    after: { checkId: row!.id, status: 'requested', checks: [...new Set(input.checks)], provider: input.providerName },
+    after: {
+      checkId: row!.id,
+      status: 'requested',
+      checks: [...new Set(input.checks)],
+      provider: input.providerName,
+    },
   });
   return { id: row!.id };
 }
@@ -464,7 +513,10 @@ export const updateCheckSchema = z
   .refine((v) => v.action !== 'complete' || v.result !== undefined, { message: 'resultRequired' });
 
 /** Moves a check along and records its result; the report file is stored by the documents module. */
-export async function updateBackgroundCheck(s: ScopedSession, raw: z.input<typeof updateCheckSchema>) {
+export async function updateBackgroundCheck(
+  s: ScopedSession,
+  raw: z.input<typeof updateCheckSchema>,
+) {
   requireStaff(s);
   const parsed = updateCheckSchema.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.interviews.check.resultRequired');
@@ -481,11 +533,17 @@ export async function updateBackgroundCheck(s: ScopedSession, raw: z.input<typeo
   if (input.action === 'in_progress' && check.status !== 'requested') {
     throw new ConflictError('errors.interviews.check.closed');
   }
-  const status = input.action === 'complete' ? 'completed' : input.action === 'cancel' ? 'cancelled' : 'in_progress';
+  const status =
+    input.action === 'complete'
+      ? 'completed'
+      : input.action === 'cancel'
+        ? 'cancelled'
+        : 'in_progress';
   let reportDocumentId: string | null = check.reportDocumentId;
   if (input.report) {
     const bytes = Buffer.from(input.report.base64, 'base64');
-    if (bytes.length === 0 || bytes.length > REPORT_MAX_BYTES) throw new ValidationError('errors.interviews.check.fileSize');
+    if (bytes.length === 0 || bytes.length > REPORT_MAX_BYTES)
+      throw new ValidationError('errors.interviews.check.fileSize');
     const candidate = await candidateRow(s.tx, s.actor.orgId, ctx.candidateId);
     const { stored } = await storeReport(s, check.id, input.report, bytes, ctx, candidate!);
     reportDocumentId = stored;
@@ -494,9 +552,7 @@ export async function updateBackgroundCheck(s: ScopedSession, raw: z.input<typeo
     .update(backgroundChecks)
     .set({
       status,
-      ...(input.action === 'complete'
-        ? { result: input.result!, completedAt: new Date() }
-        : {}),
+      ...(input.action === 'complete' ? { result: input.result!, completedAt: new Date() } : {}),
       resultNote: input.resultNote?.trim() || check.resultNote,
       reportDocumentId,
     })

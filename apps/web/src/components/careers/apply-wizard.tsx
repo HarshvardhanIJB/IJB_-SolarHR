@@ -30,9 +30,11 @@ import { useEffect, useRef, useState } from 'react';
 import { TRPCClientError } from '@trpc/client';
 import { formatPhone } from '../../lib/phone';
 import { trpc } from '../../trpc/client';
+import { ScreeningStep, screeningProblem } from '../hiring/screening-step';
 
-const STEPS = ['contact', 'experience', 'resume', 'consent', 'review'] as const;
-type Step = (typeof STEPS)[number];
+const BASE_STEPS = ['contact', 'experience', 'resume', 'consent', 'review'] as const;
+/** `questions` is added after `experience` when the opening asks screening questions (WP-15). */
+type Step = (typeof BASE_STEPS)[number] | 'questions';
 
 interface Answers {
   fullName: string;
@@ -45,6 +47,8 @@ interface Answers {
   summary: string;
   resume: { documentId: string; fileName: string; sizeBytes: number } | null;
   consent: boolean;
+  /** Answers to the opening's screening questions, by question key. */
+  screening: Record<string, string>;
 }
 
 const blank = (name: string): Answers => ({
@@ -58,6 +62,7 @@ const blank = (name: string): Answers => ({
   summary: '',
   resume: null,
   consent: false,
+  screening: {},
 });
 
 const storeKey = (slug: string) => `careers-apply:${slug}`;
@@ -110,6 +115,14 @@ export function ApplyWizard({
   const t = useTranslations('hiring.careers.apply');
   const te = useTranslations('hiring.careers.errors');
   const me = trpc.careers.me.useQuery(undefined, { retry: false, staleTime: 60_000 });
+  const asked = trpc.interviews.screening.forApplicant.useQuery(
+    { slug: opening.slug },
+    { retry: false, staleTime: 60_000 },
+  );
+  const questions = asked.data ?? [];
+  const STEPS: readonly Step[] = questions.length
+    ? ['contact', 'experience', 'questions', 'resume', 'consent', 'review']
+    : BASE_STEPS;
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [a, setA] = useState<Answers>(() => blank(initialName));
@@ -189,6 +202,7 @@ export function ApplyWizard({
         if (sy > years) return 'solarExceeds';
       }
     }
+    if (s === 'questions' && screeningProblem(questions, a.screening)) return 'questions';
     if (s === 'resume' && !a.resume) return 'resume';
     if (s === 'consent' && !a.consent) return 'consent';
     return null;
@@ -256,6 +270,13 @@ export function ApplyWizard({
         solarExperience: a.solar === 'yes',
         ...(a.solar === 'yes' ? { solarExperienceYears: Number(a.solarYears) } : {}),
         ...(a.summary.trim() ? { experienceSummary: a.summary.trim() } : {}),
+        ...(questions.length
+          ? {
+              screeningAnswers: Object.fromEntries(
+                Object.entries(a.screening).filter(([, v]) => v.trim() !== ''),
+              ),
+            }
+          : {}),
         resumeDocumentId: a.resume!.documentId,
         consentAccepted: true,
         consentVersion: consent.version,
@@ -483,6 +504,17 @@ export function ApplyWizard({
               />
             </Field>
           </div>
+        )}
+
+        {step === 'questions' && (
+          <ScreeningStep
+            questions={questions}
+            values={a.screening}
+            onChange={(key, value) =>
+              setA((s) => ({ ...s, screening: { ...s.screening, [key]: value } }))
+            }
+            showProblems={touched}
+          />
         )}
 
         {step === 'resume' && (

@@ -17,7 +17,11 @@ const toDef = (r: QuestionRow): QuestionDef => ({
   knockout: r.knockout,
 });
 
-export async function activeQuestions(ex: Executor, orgId: string, openingId: string): Promise<QuestionDef[]> {
+export async function activeQuestions(
+  ex: Executor,
+  orgId: string,
+  openingId: string,
+): Promise<QuestionDef[]> {
   const rows = await ex
     .select()
     .from(screeningQuestions)
@@ -41,11 +45,14 @@ export async function checkApplicantAnswers(
   const questions = await activeQuestions(s.tx, s.actor.orgId, openingId);
   if (questions.length === 0) return {};
   const { issues, clean } = validateAnswers(questions, answers ?? {});
-  if (issues.length > 0) throw new ValidationError(`errors.interviews.screening.answer_${issues[0]!.code}`);
+  if (issues.length > 0)
+    throw new ValidationError(`errors.interviews.screening.answer_${issues[0]!.code}`);
   return clean;
 }
 
 export const screeningAnswersSchema = z
-  .record(z.string().regex(/^[a-z][a-z0-9_]{0,39}$/), z.union([z.string().max(1200), z.number(), z.boolean()]))
+  .record(
+    z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+    z.union([z.string().max(1200), z.number(), z.boolean()]),
+  )
   .optional();
-

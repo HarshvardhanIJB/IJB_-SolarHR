@@ -22,7 +22,10 @@ const DATE = '2030-01-15';
 const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'interviews.rounds.list': (c) => c.interviews.rounds.list({ openingId: ID }),
   'interviews.rounds.save': (c) =>
-    c.interviews.rounds.save({ id: null, round: { name: 'Nope', durationMinutes: 30, mode: 'phone' } }),
+    c.interviews.rounds.save({
+      id: null,
+      round: { name: 'Nope', durationMinutes: 30, mode: 'phone' },
+    }),
   'interviews.rounds.setActive': (c) => c.interviews.rounds.setActive({ id: ID, active: false }),
   'interviews.rounds.move': (c) => c.interviews.rounds.move({ id: ID, direction: 'up' }),
   'interviews.templates.list': (c) => c.interviews.templates.list(),
@@ -31,7 +34,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       id: null,
       template: { name: 'Nope', competencies: [{ name: 'One' }] } as never,
     }),
-  'interviews.templates.setActive': (c) => c.interviews.templates.setActive({ id: ID, active: false }),
+  'interviews.templates.setActive': (c) =>
+    c.interviews.templates.setActive({ id: ID, active: false }),
   'interviews.scorecard.feedback': (c) => c.interviews.scorecard.feedback({ applicationId: ID }),
   'interviews.scorecard.saveDraft': (c) =>
     c.interviews.scorecard.saveDraft({ interviewId: ID, ratings: {} }),
@@ -41,12 +45,18 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.interviews.scorecard.amend({ scorecardId: ID, note: 'Something to add' }),
   'interviews.decision.list': (c) => c.interviews.decision.list({ applicationId: ID }),
   'interviews.decision.propose': (c) =>
-    c.interviews.decision.propose({ applicationId: ID, decision: 'hire', rationale: 'A fair reason here.' }),
+    c.interviews.decision.propose({
+      applicationId: ID,
+      decision: 'hire',
+      rationale: 'A fair reason here.',
+    }),
   'interviews.decision.withdraw': (c) => c.interviews.decision.withdraw({ id: ID }),
   'interviews.screening.list': (c) => c.interviews.screening.list({ openingId: ID }),
   'interviews.screening.save': (c) => c.interviews.screening.save({ openingId: ID, questions: [] }),
-  'interviews.screening.forApplication': (c) => c.interviews.screening.forApplication({ applicationId: ID }),
-  'interviews.screening.forApplicant': (c) => c.interviews.screening.forApplicant({ slug: 'nothing-here' }),
+  'interviews.screening.forApplication': (c) =>
+    c.interviews.screening.forApplication({ applicationId: ID }),
+  'interviews.screening.forApplicant': (c) =>
+    c.interviews.screening.forApplicant({ slug: 'nothing-here' }),
   'interviews.assessments.list': (c) => c.interviews.assessments.list({ applicationId: ID }),
   'interviews.assessments.send': (c) =>
     c.interviews.assessments.send({
@@ -55,13 +65,15 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       link: 'https://tests.example.test/a',
       deadlineDate: DATE,
     }),
-  'interviews.assessments.recordResult': (c) => c.interviews.assessments.recordResult({ id: ID, score: 3 }),
+  'interviews.assessments.recordResult': (c) =>
+    c.interviews.assessments.recordResult({ id: ID, score: 3 }),
   'interviews.assessments.cancel': (c) => c.interviews.assessments.cancel({ id: ID }),
   'interviews.assessments.fileUrl': (c) => c.interviews.assessments.fileUrl({ id: ID }),
   'interviews.checks.settings.get': (c) => c.interviews.checks.settings.get(),
   'interviews.checks.settings.set': (c) =>
     c.interviews.checks.settings.set({ openingId: null, referencesRequired: 1 }),
-  'interviews.checks.references.list': (c) => c.interviews.checks.references.list({ applicationId: ID }),
+  'interviews.checks.references.list': (c) =>
+    c.interviews.checks.references.list({ applicationId: ID }),
   'interviews.checks.references.add': (c) =>
     c.interviews.checks.references.add({
       applicationId: ID,
@@ -72,14 +84,20 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'interviews.checks.references.outcome': (c) =>
     c.interviews.checks.references.outcome({ id: ID, outcome: 'positive' }),
   'interviews.checks.references.remove': (c) => c.interviews.checks.references.remove({ id: ID }),
-  'interviews.checks.background.list': (c) => c.interviews.checks.background.list({ applicationId: ID }),
+  'interviews.checks.background.list': (c) =>
+    c.interviews.checks.background.list({ applicationId: ID }),
   'interviews.checks.background.consent': (c) =>
     c.interviews.checks.background.consent({ applicationId: ID, method: 'paper' }),
   'interviews.checks.background.start': (c) =>
-    c.interviews.checks.background.start({ applicationId: ID, providerName: 'Demo Verify', checks: ['identity'] }),
+    c.interviews.checks.background.start({
+      applicationId: ID,
+      providerName: 'Demo Verify',
+      checks: ['identity'],
+    }),
   'interviews.checks.background.update': (c) =>
     c.interviews.checks.background.update({ id: ID, action: 'cancel' }),
-  'interviews.checks.background.reportUrl': (c) => c.interviews.checks.background.reportUrl({ id: ID }),
+  'interviews.checks.background.reportUrl': (c) =>
+    c.interviews.checks.background.reportUrl({ id: ID }),
   'interviews.mine.list': (c) => c.interviews.mine.list(),
   'interviews.mine.candidate': (c) => c.interviews.mine.candidate({ interviewId: ID }),
   'interviews.mine.resumeUrl': (c) => c.interviews.mine.resumeUrl({ interviewId: ID }),
@@ -88,7 +106,14 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.interviews.candidate.respond({ interviewId: ID, response: 'confirmed' }),
   'interviews.panelOptions': (c) => c.interviews.panelOptions(),
   'interviews.conflicts': (c) =>
-    c.interviews.conflicts({ applicationId: ID, date: DATE, time: '10:00', durationMinutes: 30, panelUserIds: [] }),
+    c.interviews.conflicts({
+      applicationId: ID,
+      date: DATE,
+      time: '10:00',
+      durationMinutes: 30,
+      panelUserIds: [],
+    }),
+  'interviews.schedulable': (c) => c.interviews.schedulable(),
   'interviews.list': (c) => c.interviews.list(),
   'interviews.get': (c) => c.interviews.get({ id: ID }),
   'interviews.forApplication': (c) => c.interviews.forApplication({ applicationId: ID }),
@@ -101,14 +126,20 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       mode: 'phone',
       panel: [{ userId: ID }],
     } as never),
-  'interviews.reschedule': (c) => c.interviews.reschedule({ interviewId: ID, date: DATE, time: '10:00' } as never),
-  'interviews.cancel': (c) => c.interviews.cancel({ interviewId: ID, reason: 'No reason' } as never),
+  'interviews.reschedule': (c) =>
+    c.interviews.reschedule({ interviewId: ID, date: DATE, time: '10:00' } as never),
+  'interviews.cancel': (c) =>
+    c.interviews.cancel({ interviewId: ID, reason: 'No reason' } as never),
   'interviews.noShow': (c) => c.interviews.noShow({ id: ID }),
   'interviews.complete': (c) => c.interviews.complete({ id: ID }),
 };
 
 /** Procedures for the candidate's own account; every other procedure is refused to candidates. */
-const candidateOwn = ['interviews.candidate.list', 'interviews.candidate.respond', 'interviews.screening.forApplicant'];
+const candidateOwn = [
+  'interviews.candidate.list',
+  'interviews.candidate.respond',
+  'interviews.screening.forApplicant',
+];
 /** The one list whose permission is panel membership: it returns the caller's own interviews (none here). */
 const ownList = 'interviews.mine.list';
 
@@ -182,7 +213,9 @@ describe.skipIf(!gate.available)('interviews router permissions (database)', () 
     for (const path of candidateOwn.filter((p) => p !== 'interviews.screening.forApplicant')) {
       expect(await code(calls[path]!(as('hradmin'))), path).toBe('FORBIDDEN');
     }
-    expect(await code(calls['interviews.screening.forApplicant']!(as('hradmin')))).toBe('FORBIDDEN');
+    expect(await code(calls['interviews.screening.forApplicant']!(as('hradmin')))).toBe(
+      'FORBIDDEN',
+    );
   });
 
   it('lets HR use the screens’ read procedures and refuses what only an administrator may change', async () => {
@@ -194,7 +227,14 @@ describe.skipIf(!gate.available)('interviews router permissions (database)', () 
     expect(Array.isArray(await hr.interviews.panelOptions())).toBe(true);
     // The HR executive works with interviews but does not change the settings.
     const exec = as('hrexec');
-    expect(await code(exec.interviews.rounds.save({ id: null, round: { name: 'Nope', durationMinutes: 30, mode: 'phone' } }))).toBe('NOT_FOUND');
+    expect(
+      await code(
+        exec.interviews.rounds.save({
+          id: null,
+          round: { name: 'Nope', durationMinutes: 30, mode: 'phone' },
+        }),
+      ),
+    ).toBe('NOT_FOUND');
     expect(await code(exec.interviews.templates.list())).toBe('OK');
     expect(await code(calls['interviews.checks.settings.set']!(exec))).toBe('NOT_FOUND');
   });

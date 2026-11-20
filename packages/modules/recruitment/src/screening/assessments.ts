@@ -10,7 +10,12 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { describeInstant, DATE_RE, TIME_RE, zonedToUtc } from '../interviews/time';
-import { loadApplicationFor, messageCandidate, requireStaff, type CandidateNotice } from '../interviews/shared';
+import {
+  loadApplicationFor,
+  messageCandidate,
+  requireStaff,
+  type CandidateNotice,
+} from '../interviews/shared';
 import { recruitmentPermissions as p } from '../permissions';
 
 /*
@@ -51,7 +56,10 @@ const canRead = (s: ScopedSession) =>
   hasPermission(s.actor, p['recruitment.assessment.manage']) ||
   hasPermission(s.actor, p['recruitment.scorecard.read']);
 
-export async function listAssessments(s: ScopedSession, applicationId: string): Promise<AssessmentsView> {
+export async function listAssessments(
+  s: ScopedSession,
+  applicationId: string,
+): Promise<AssessmentsView> {
   if (!canRead(s)) throw new NotFoundError();
   const permission = hasPermission(s.actor, p['recruitment.assessment.manage'])
     ? p['recruitment.assessment.manage']
@@ -106,10 +114,14 @@ export async function sendAssessment(
   if (['rejected', 'withdrawn', 'hired'].includes(ctx.stageKind)) {
     throw new ValidationError('errors.interviews.applicationClosed');
   }
-  const [org] = await s.tx.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, s.actor.orgId));
+  const [org] = await s.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
   const zone = org?.timezone ?? 'Asia/Kolkata';
   const deadline = zonedToUtc(input.deadlineDate, input.deadlineTime, zone);
-  if (!deadline || deadline.getTime() <= Date.now()) throw new ValidationError('errors.interviews.assessment.deadline');
+  if (!deadline || deadline.getTime() <= Date.now())
+    throw new ValidationError('errors.interviews.assessment.deadline');
   const d = describeInstant(deadline, zone);
   const [row] = await s.tx
     .insert(assessments)
@@ -171,7 +183,8 @@ export async function recordAssessmentResult(s: ScopedSession, raw: z.input<type
   let resultDocumentId = row.resultDocumentId;
   if (input.file) {
     const bytes = Buffer.from(input.file.base64, 'base64');
-    if (bytes.length === 0 || bytes.length > FILE_MAX_BYTES) throw new ValidationError('errors.interviews.assessment.fileSize');
+    if (bytes.length === 0 || bytes.length > FILE_MAX_BYTES)
+      throw new ValidationError('errors.interviews.assessment.fileSize');
     const { document } = await storeDocument(s, {
       typeKey: ASSESSMENT_DOCUMENT_TYPE,
       ownerEntityType: ASSESSMENT_OWNER_TYPE,

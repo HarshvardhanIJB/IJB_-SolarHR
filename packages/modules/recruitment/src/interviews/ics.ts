@@ -40,7 +40,7 @@ const utcStamp = (at: Date) =>
 
 /** Escapes text values (backslash, semicolon, comma, line breaks). */
 export const escapeText = (value: string) =>
-  value.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 /** Folds a content line at 75 octets (continuation lines start with one space). */
 export function foldLine(line: string): string {

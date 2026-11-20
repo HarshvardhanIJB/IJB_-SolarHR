@@ -14,7 +14,9 @@ const card = (
   interviewerId: id,
   interviewerName: id,
   recommendation,
-  ratings: Object.fromEntries(Object.entries(ratings).map(([k, rating]) => [k, { rating, note: '' }])),
+  ratings: Object.fromEntries(
+    Object.entries(ratings).map(([k, rating]) => [k, { rating, note: '' }]),
+  ),
 });
 
 describe('consolidate', () => {
@@ -42,7 +44,10 @@ describe('consolidate', () => {
 
   it('tallies recommendations and says which way the panel leans', () => {
     const all = (r: SubmittedCard['recommendation'][]) =>
-      consolidate(competencies, r.map((x, i) => card(String(i), x, { technical: 3 })));
+      consolidate(
+        competencies,
+        r.map((x, i) => card(String(i), x, { technical: 3 })),
+      );
     expect(all(['hire', 'strong_hire']).leaning).toBe('hire');
     expect(all(['no_hire', 'strong_no_hire']).leaning).toBe('no_hire');
     expect(all(['hire', 'no_hire']).leaning).toBe('split');

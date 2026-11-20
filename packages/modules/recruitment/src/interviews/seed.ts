@@ -13,9 +13,7 @@ import {
   type Executor,
 } from '@solarhr/db';
 import { insertWorkflowVersion } from '@solarhr/core';
-import {
-  ASSESSMENT_DOCUMENT_TYPE,
-} from '../screening/assessments';
+import { ASSESSMENT_DOCUMENT_TYPE } from '../screening/assessments';
 import { BACKGROUND_CHECK_CONSENT, BACKGROUND_CHECK_DOCUMENT_TYPE } from '../checks/service';
 import { DECISION_ENTITY, DECISION_WORKFLOW_NAME } from '../scorecards/decision';
 
@@ -76,12 +74,34 @@ export const DEFAULT_ROUNDS = [
 export const DEFAULT_SCORECARD = {
   name: 'Standard interview scorecard',
   description: 'Used for every round unless a round or a grade has its own.',
-  scaleLabels: ['Poor', 'Below expectations', 'Meets expectations', 'Exceeds expectations', 'Outstanding'],
+  scaleLabels: [
+    'Poor',
+    'Below expectations',
+    'Meets expectations',
+    'Exceeds expectations',
+    'Outstanding',
+  ],
   competencies: [
-    ['technical_depth', 'Technical depth', 'Knows the field well enough for the role and can explain how things work.'],
-    ['problem_solving', 'Problem solving', 'Breaks a problem down, weighs options and reaches a sound answer.'],
-    ['communication', 'Communication', 'Clear, honest and easy to follow, in speech and in writing.'],
-    ['safety_quality', 'Safety and quality mindset', 'Treats safety rules and quality checks as part of the work, not as extra.'],
+    [
+      'technical_depth',
+      'Technical depth',
+      'Knows the field well enough for the role and can explain how things work.',
+    ],
+    [
+      'problem_solving',
+      'Problem solving',
+      'Breaks a problem down, weighs options and reaches a sound answer.',
+    ],
+    [
+      'communication',
+      'Communication',
+      'Clear, honest and easy to follow, in speech and in writing.',
+    ],
+    [
+      'safety_quality',
+      'Safety and quality mindset',
+      'Treats safety rules and quality checks as part of the work, not as extra.',
+    ],
     ['ownership', 'Ownership', 'Takes responsibility for results and follows through.'],
   ],
 } as const;
@@ -166,7 +186,12 @@ export async function seedInterviewReference(tx: Executor, orgId: string): Promi
     for (const permission of list) {
       await tx
         .insert(rolePermissions)
-        .values({ id: demoId(`role-permission:${roleKey}:${permission}`), orgId, roleId: role.id, permission })
+        .values({
+          id: demoId(`role-permission:${roleKey}:${permission}`),
+          orgId,
+          roleId: role.id,
+          permission,
+        })
         .onConflictDoNothing();
     }
   }
@@ -195,7 +220,15 @@ export async function seedInterviewReference(tx: Executor, orgId: string): Promi
     for (const [position, [key, name, description]] of DEFAULT_SCORECARD.competencies.entries()) {
       await tx
         .insert(scorecardCompetencies)
-        .values({ id: demoId(`competency:${key}`), orgId, templateId, key, name, description, position })
+        .values({
+          id: demoId(`competency:${key}`),
+          orgId,
+          templateId,
+          key,
+          name,
+          description,
+          position,
+        })
         .onConflictDoNothing();
     }
   }
@@ -209,7 +242,13 @@ export async function seedInterviewReference(tx: Executor, orgId: string): Promi
     for (const [position, round] of DEFAULT_ROUNDS.entries()) {
       await tx
         .insert(interviewRounds)
-        .values({ id: demoId(`round:${round.name}`), orgId, ...round, position, scorecardTemplateId: null })
+        .values({
+          id: demoId(`round:${round.name}`),
+          orgId,
+          ...round,
+          position,
+          scorecardTemplateId: null,
+        })
         .onConflictDoNothing();
     }
   }
@@ -258,13 +297,18 @@ export async function seedInterviewReference(tx: Executor, orgId: string): Promi
   }
 
   // Organisation default: no references needed (HR raises it in the settings, or per opening).
-  await tx.insert(hiringCheckSettings).values({ orgId, openingId: null, referencesRequired: 0 }).onConflictDoNothing();
+  await tx
+    .insert(hiringCheckSettings)
+    .values({ orgId, openingId: null, referencesRequired: 0 })
+    .onConflictDoNothing();
 
   // Hiring decision approval: HR review, then nothing else until HR adds steps (workflow as data).
   const [workflow] = await tx
     .select({ id: approvalWorkflows.id })
     .from(approvalWorkflows)
-    .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.entityType, DECISION_ENTITY)));
+    .where(
+      and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.entityType, DECISION_ENTITY)),
+    );
   if (!workflow) {
     await insertWorkflowVersion(
       tx,

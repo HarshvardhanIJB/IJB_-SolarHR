@@ -1,5 +1,11 @@
 import { and, eq, isNull } from '@solarhr/db/orm';
-import { applications, interviewPanel, interviews, interviewEvents as eventRows, jobOpenings } from '@solarhr/db';
+import {
+  applications,
+  interviewPanel,
+  interviews,
+  interviewEvents as eventRows,
+  jobOpenings,
+} from '@solarhr/db';
 import { registerStageChangeHook, type StageChange } from '../pipeline/hooks';
 import { interviewEvents } from './events';
 import { interviewPath } from './service';
@@ -29,7 +35,11 @@ async function cancelOpenInterviews(s: ScopedSession, change: StageChange): Prom
   for (const row of open) {
     await s.tx
       .update(interviews)
-      .set({ status: 'cancelled', cancelReason: `Application ${change.to.kind}`, sequence: row.sequence + 1 })
+      .set({
+        status: 'cancelled',
+        cancelReason: `Application ${change.to.kind}`,
+        sequence: row.sequence + 1,
+      })
       .where(eq(interviews.id, row.id));
     await s.tx.insert(eventRows).values({
       orgId,
@@ -44,7 +54,11 @@ async function cancelOpenInterviews(s: ScopedSession, change: StageChange): Prom
       entityType: 'recruitment.interview',
       entityId: row.id,
       before: { status: 'scheduled', sequence: row.sequence },
-      after: { status: 'cancelled', sequence: row.sequence + 1, reason: `application_${change.to.kind}` },
+      after: {
+        status: 'cancelled',
+        sequence: row.sequence + 1,
+        reason: `application_${change.to.kind}`,
+      },
     });
     const panel = await s.tx
       .select({ userId: interviewPanel.userId })

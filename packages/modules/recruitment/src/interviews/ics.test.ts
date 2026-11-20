@@ -68,7 +68,9 @@ describe('buildInvite', () => {
     expect(ics).toContain('STATUS:CANCELLED');
     expect(ics).toContain('UID:interview-0b6c7d2e@solarhr.invalid');
     expect(ics).toContain('SEQUENCE:2');
-    expect(ics).toContain('SUMMARY:Cancelled: Interview: Quality Engineer (Round 1)'.replace(/,/g, '\\,'));
+    expect(ics).toContain(
+      'SUMMARY:Cancelled: Interview: Quality Engineer (Round 1)'.replace(/,/g, '\\,'),
+    );
   });
 
   it('lists attendees that have an address only', () => {
@@ -85,14 +87,15 @@ describe('buildInvite', () => {
 
   it('uses CRLF line endings and folds lines to 75 octets', () => {
     const ics = buildInvite(base({ title: 'x'.repeat(200) }));
-    for (const line of ics.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+    for (const line of ics.split('\r\n'))
+      expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
     expect(ics).not.toMatch(/[^\r]\n/);
   });
 });
 
 describe('text helpers', () => {
   it('escapes the characters iCalendar reserves', () => {
-    expect(escapeText('a, b; c\\d\ne')).toBe('a\\, b\; c\\\\d\\ne');
+    expect(escapeText('a, b; c\\d\ne')).toBe('a\\, b\\; c\\\\d\\ne');
   });
   it('never splits a multi-byte character when folding', () => {
     const line = `SUMMARY:${'é'.repeat(60)}`;

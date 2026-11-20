@@ -48,7 +48,10 @@ const blank = (v: AnswerValue | null | undefined) =>
   v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
 
 /** Turns a typed answer into the stored form: `yes`/`no`, trimmed text, a finite number. */
-export function normaliseAnswer(question: QuestionDef, value: AnswerValue | null | undefined): AnswerValue | null {
+export function normaliseAnswer(
+  question: QuestionDef,
+  value: AnswerValue | null | undefined,
+): AnswerValue | null {
   if (blank(value)) return null;
   switch (question.kind) {
     case 'yes_no': {
@@ -110,13 +113,28 @@ export function evaluateKnockout(
     if (q.kind === 'number') {
       const n = Number(value);
       if (rule.min !== undefined && n < rule.min) {
-        failures.push({ questionKey: q.key, question: q.text, answer: String(value), reason: 'below' });
+        failures.push({
+          questionKey: q.key,
+          question: q.text,
+          answer: String(value),
+          reason: 'below',
+        });
       } else if (rule.max !== undefined && n > rule.max) {
-        failures.push({ questionKey: q.key, question: q.text, answer: String(value), reason: 'above' });
+        failures.push({
+          questionKey: q.key,
+          question: q.text,
+          answer: String(value),
+          reason: 'above',
+        });
       }
     } else if (q.kind === 'choice' || q.kind === 'yes_no') {
       if (rule.accept && rule.accept.length > 0 && !rule.accept.includes(String(value))) {
-        failures.push({ questionKey: q.key, question: q.text, answer: String(value), reason: 'answer' });
+        failures.push({
+          questionKey: q.key,
+          question: q.text,
+          answer: String(value),
+          reason: 'answer',
+        });
       }
     }
   }
@@ -124,12 +142,16 @@ export function evaluateKnockout(
 }
 
 /** Problems with a knock-out rule HR is saving (empty means it can be stored). */
-export function knockoutRuleIssues(q: Pick<QuestionDef, 'kind' | 'options'>, rule: KnockoutRule | null): string[] {
+export function knockoutRuleIssues(
+  q: Pick<QuestionDef, 'kind' | 'options'>,
+  rule: KnockoutRule | null,
+): string[] {
   if (!rule) return [];
   if (q.kind === 'text') return ['textCannotKnockOut'];
   if (q.kind === 'number') {
     if (rule.min === undefined && rule.max === undefined) return ['rangeMissing'];
-    if (rule.min !== undefined && rule.max !== undefined && rule.min > rule.max) return ['rangeOrder'];
+    if (rule.min !== undefined && rule.max !== undefined && rule.min > rule.max)
+      return ['rangeOrder'];
     return [];
   }
   const accept = rule.accept ?? [];

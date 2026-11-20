@@ -30,6 +30,7 @@ import {
   listQuestionsForApplicant,
   listReferences,
   listRounds,
+  listSchedulableApplications,
   listScorecardTemplates,
   listScreeningQuestions,
   markNoShow,
@@ -91,7 +92,11 @@ const candidateProcedure = authedProcedure.use(({ ctx, next }) => {
 
 const rounds = router({
   list: authedProcedure
-    .input(z.object({ openingId: id.nullable().default(null), all: z.boolean().optional() }).default({ openingId: null }))
+    .input(
+      z
+        .object({ openingId: id.nullable().default(null), all: z.boolean().optional() })
+        .default({ openingId: null }),
+    )
     .query(({ ctx, input }) =>
       ctx.scope((s) => listRounds(s, input.openingId, input.all ? { all: true } : {})),
     ),
@@ -110,10 +115,14 @@ const templates = router({
   list: authedProcedure.query(({ ctx }) => ctx.scope((s) => listScorecardTemplates(s))),
   save: authedProcedure
     .input(z.object({ id: id.nullable(), template: scorecardTemplateSchema }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => saveScorecardTemplate(s, input.id, input.template))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => saveScorecardTemplate(s, input.id, input.template)),
+    ),
   setActive: authedProcedure
     .input(z.object({ id, active: z.boolean() }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => setScorecardTemplateActive(s, input.id, input.active))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => setScorecardTemplateActive(s, input.id, input.active)),
+    ),
 });
 
 const scorecard = router({
@@ -221,7 +230,11 @@ const checks = router({
 /** For a panel member: the interviews they sit on and the candidate as they may see them. */
 const mine = router({
   list: authedProcedure
-    .input(z.object({ when: z.enum(['upcoming', 'past', 'all']).default('upcoming') }).default({ when: 'upcoming' }))
+    .input(
+      z
+        .object({ when: z.enum(['upcoming', 'past', 'all']).default('upcoming') })
+        .default({ when: 'upcoming' }),
+    )
     .query(({ ctx, input }) => ctx.scope((s) => listMyInterviews(s, input))),
   candidate: authedProcedure
     .input(z.object({ interviewId: id }))
@@ -249,6 +262,9 @@ export const interviews = router({
   mine,
   candidate,
   panelOptions: authedProcedure.query(({ ctx }) => ctx.scope((s) => listPanelOptions(s))),
+  schedulable: authedProcedure
+    .input(z.object({ search: z.string().trim().max(120).optional() }).default({}))
+    .query(({ ctx, input }) => ctx.scope((s) => listSchedulableApplications(s, input))),
   conflicts: authedProcedure
     .input(conflictQuerySchema)
     .query(({ ctx, input }) => ctx.scope((s) => previewConflicts(s, input))),

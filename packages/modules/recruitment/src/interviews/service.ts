@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from '@solarhr/db/orm';
 import {
+  applicationPipeline,
   applications,
   interviewEvents as interviewEventRows,
   interviewPanel,
@@ -9,6 +10,7 @@ import {
   interviews,
   interviewScorecards,
   jobOpenings,
+  openingStages,
   orgs,
   users,
   INTERVIEW_MODES,
@@ -27,7 +29,7 @@ import {
 } from '@solarhr/core';
 import { moveApplication } from '../pipeline/service';
 import { recruitmentPermissions as p } from '../permissions';
-import { interviewsResource, openingsResource } from '../resources';
+import { applicationsResource, interviewsResource, openingsResource } from '../resources';
 import { addDaysISO, sessionToday } from '../util';
 import { resolveScorecardTemplate } from '../scorecards/templates';
 import { findConflicts, type BusyEntry } from './conflicts';
@@ -144,7 +146,8 @@ export async function listRounds(
   options: { all?: boolean } = {},
 ): Promise<RoundView[]> {
   const settings = hasPermission(s.actor, p['recruitment.interview.settings']);
-  if (!settings && !hasPermission(s.actor, p['recruitment.interview.read'])) throw new NotFoundError();
+  if (!settings && !hasPermission(s.actor, p['recruitment.interview.read']))
+    throw new NotFoundError();
   const orgId = s.actor.orgId;
   if (openingId) {
     // The opening must be visible to the viewer.
@@ -181,7 +184,9 @@ export async function saveRound(
   requireSettings(s);
   const input = roundSchema.parse(raw);
   const orgId = s.actor.orgId;
-  const scopeOpening = input.openingId ? eq(interviewRounds.openingId, input.openingId) : isNull(interviewRounds.openingId);
+  const scopeOpening = input.openingId
+    ? eq(interviewRounds.openingId, input.openingId)
+    : isNull(interviewRounds.openingId);
   const values = {
     name: input.name,
     durationMinutes: input.durationMinutes,
@@ -273,15 +278,23 @@ export async function moveRound(s: ScopedSession, id: string, direction: 'up' | 
     .where(
       and(
         eq(interviewRounds.orgId, orgId),
-        round.openingId ? eq(interviewRounds.openingId, round.openingId) : isNull(interviewRounds.openingId),
+        round.openingId
+          ? eq(interviewRounds.openingId, round.openingId)
+          : isNull(interviewRounds.openingId),
       ),
     )
     .orderBy(asc(interviewRounds.position));
   const index = siblings.findIndex((r) => r.id === id);
   const swap = siblings[direction === 'up' ? index - 1 : index + 1];
   if (!swap) return;
-  await s.tx.update(interviewRounds).set({ position: swap.position }).where(eq(interviewRounds.id, round.id));
-  await s.tx.update(interviewRounds).set({ position: round.position }).where(eq(interviewRounds.id, swap.id));
+  await s.tx
+    .update(interviewRounds)
+    .set({ position: swap.position })
+    .where(eq(interviewRounds.id, round.id));
+  await s.tx
+    .update(interviewRounds)
+    .set({ position: round.position })
+    .where(eq(interviewRounds.id, swap.id));
 }
 
 // ── panel ────────────────────────────────────────────────────────────────────────────────────────
@@ -295,7 +308,12 @@ export interface PanelOption {
 export async function listPanelOptions(s: ScopedSession): Promise<PanelOption[]> {
   if (!hasPermission(s.actor, p['recruitment.interview.manage'])) throw new NotFoundError();
   const today = await sessionToday(s);
-  const rows = await usersWithPermission(s.tx, s.actor.orgId, p['recruitment.interview.participate'], today);
+  const rows = await usersWithPermission(
+    s.tx,
+    s.actor.orgId,
+    p['recruitment.interview.participate'],
+    today,
+  );
   return rows.map((r) => ({ id: r.id, name: r.name }));
 }
 
@@ -303,14 +321,16 @@ const panelSchema = z
   .array(z.object({ userId: z.uuid(), isLead: z.boolean().optional() }))
   .min(1)
   .max(8)
-  .refine((list) => new Set(list.map((m) => m.userId)).size === list.length, { message: 'duplicate' });
+  .refine((list) => new Set(list.map((m) => m.userId)).size === list.length, {
+    message: 'duplicate',
+  });
 
 async function assertPanelEligible(s: ScopedSession, userIds: string[]) {
   const today = await sessionToday(s);
   const eligible = new Set(
-    (await usersWithPermission(s.tx, s.actor.orgId, p['recruitment.interview.participate'], today)).map(
-      (u) => u.id,
-    ),
+    (
+      await usersWithPermission(s.tx, s.actor.orgId, p['recruitment.interview.participate'], today)
+    ).map((u) => u.id),
   );
   if (!userIds.every((id) => eligible.has(id))) {
     throw new ValidationError('errors.interviews.panelMember');
@@ -370,16 +390,34 @@ async function conflictsFor(
   const busy: (BusyEntry & { kind: 'panel' | 'candidate'; roundName: string })[] = [];
   for (const r of rows) {
     if (r.userId && input.panelUserIds.includes(r.userId)) {
-      busy.push({ interviewId: r.id, userId: r.userId, startsAt: r.startsAt, endsAt: r.endsAt, kind: 'panel', roundName: r.roundName });
+      busy.push({
+        interviewId: r.id,
+        userId: r.userId,
+        startsAt: r.startsAt,
+        endsAt: r.endsAt,
+        kind: 'panel',
+        roundName: r.roundName,
+      });
     }
     if (r.candidateId === input.candidateId) {
-      busy.push({ interviewId: r.id, userId: null, startsAt: r.startsAt, endsAt: r.endsAt, kind: 'candidate', roundName: r.roundName });
+      busy.push({
+        interviewId: r.id,
+        userId: null,
+        startsAt: r.startsAt,
+        endsAt: r.endsAt,
+        kind: 'candidate',
+        roundName: r.roundName,
+      });
     }
   }
   const found = findConflicts({ startsAt: input.startsAt, endsAt: input.endsAt }, busy, {
     ...(input.ignoreInterviewId ? { ignoreInterviewId: input.ignoreInterviewId } : {}),
   });
-  const names = await userNames(s.tx, orgId, found.map((c) => c.userId).filter((x): x is string => x !== null));
+  const names = await userNames(
+    s.tx,
+    orgId,
+    found.map((c) => c.userId).filter((x): x is string => x !== null),
+  );
   return found.map((c) => {
     const meta = busy.find((b) => b.interviewId === c.interviewId && b.userId === c.userId)!;
     const start = utcToZoned(c.startsAt, zone);
@@ -464,7 +502,11 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
       .from(interviewPanel)
       .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt))),
     s.tx
-      .select({ interviewId: interviewScorecards.interviewId, status: interviewScorecards.status, userId: interviewScorecards.interviewerUserId })
+      .select({
+        interviewId: interviewScorecards.interviewId,
+        status: interviewScorecards.status,
+        userId: interviewScorecards.interviewerUserId,
+      })
       .from(interviewScorecards)
       .where(inArray(interviewScorecards.interviewId, ids)),
     s.tx
@@ -476,11 +518,18 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
       .from(jobOpenings)
       .where(inArray(jobOpenings.id, [...new Set(rows.map((r) => r.openingId))])),
   ]);
-  const names = await userNames(s.tx, orgId, panel.map((m) => m.userId));
+  const names = await userNames(
+    s.tx,
+    orgId,
+    panel.map((m) => m.userId),
+  );
   return rows.map((r) => {
     const members = panel.filter((m) => m.interviewId === r.id);
     const done = cards.filter(
-      (c) => c.interviewId === r.id && c.status === 'submitted' && members.some((m) => m.userId === c.userId),
+      (c) =>
+        c.interviewId === r.id &&
+        c.status === 'submitted' &&
+        members.some((m) => m.userId === c.userId),
     ).length;
     const app = apps.find((a) => a.id === r.applicationId);
     const start = utcToZoned(r.startsAt, r.timeZone);
@@ -558,7 +607,10 @@ export async function listInterviews(
 export async function listMyInterviews(
   s: ScopedSession,
   options: { when?: 'upcoming' | 'past' | 'all' } = {},
-): Promise<{ timeZone: string; items: (InterviewView & { mine: 'none' | 'draft' | 'submitted' })[] }> {
+): Promise<{
+  timeZone: string;
+  items: (InterviewView & { mine: 'none' | 'draft' | 'submitted' })[];
+}> {
   const userId = requireStaff(s);
   const orgId = s.actor.orgId;
   const when = options.when ?? 'upcoming';
@@ -577,7 +629,10 @@ export async function listMyInterviews(
       and(
         eq(interviews.orgId, orgId),
         when === 'upcoming'
-          ? and(gte(interviews.endsAt, sql`now() - interval '2 hours'`), ne(interviews.status, 'cancelled'))
+          ? and(
+              gte(interviews.endsAt, sql`now() - interval '2 hours'`),
+              ne(interviews.status, 'cancelled'),
+            )
           : when === 'past'
             ? lt(interviews.endsAt, sql`now() - interval '2 hours'`)
             : undefined,
@@ -585,14 +640,20 @@ export async function listMyInterviews(
     )
     .orderBy(when === 'past' ? desc(interviews.startsAt) : asc(interviews.startsAt))
     .limit(200);
-  const views = await toViews(s, rows.map((r) => r.i));
+  const views = await toViews(
+    s,
+    rows.map((r) => r.i),
+  );
   const mine = await s.tx
     .select({ interviewId: interviewScorecards.interviewId, status: interviewScorecards.status })
     .from(interviewScorecards)
     .where(
       and(
         eq(interviewScorecards.interviewerUserId, userId),
-        inArray(interviewScorecards.interviewId, views.length ? views.map((v) => v.id) : [randomUUID()]),
+        inArray(
+          interviewScorecards.interviewId,
+          views.length ? views.map((v) => v.id) : [randomUUID()],
+        ),
       ),
     );
   return {
@@ -600,7 +661,8 @@ export async function listMyInterviews(
     // The panel sees a candidate's name and profile, never their phone or e-mail.
     items: views.map((v) => ({
       ...v,
-      mine: (mine.find((m) => m.interviewId === v.id)?.status ?? 'none') as 'none' | 'draft' | 'submitted',
+      mine: (mine.find((m) => m.interviewId === v.id)?.status ?? 'none') as
+        'none' | 'draft' | 'submitted',
     })),
   };
 }
@@ -656,11 +718,20 @@ export interface InterviewDetail extends InterviewView {
   notes: string | null;
   createdBy: string | null;
   can: { manage: boolean };
-  history: { id: string; kind: string; at: string; actorName: string | null; detail: Record<string, unknown> }[];
+  history: {
+    id: string;
+    kind: string;
+    at: string;
+    actorName: string | null;
+    detail: Record<string, unknown>;
+  }[];
 }
 
 /** One interview with its history, for HR (and the panel, without internal-only changes hidden). */
-export async function getInterview(s: ScopedSession, interviewId: string): Promise<InterviewDetail> {
+export async function getInterview(
+  s: ScopedSession,
+  interviewId: string,
+): Promise<InterviewDetail> {
   const access = await loadInterviewFor(s, interviewId);
   const [view] = await toViews(s, [access.row]);
   const events = await s.tx
@@ -731,11 +802,16 @@ export type ChangeResult =
   | { done: true; id: string; conflicts: ConflictView[]; candidateNotice: CandidateNotice | 'off' };
 
 function checkPlace(mode: InterviewMode, location: string | null, videoLink: string | null) {
-  if (mode === 'in_person' && !location) throw new ValidationError('errors.interviews.locationRequired');
+  if (mode === 'in_person' && !location)
+    throw new ValidationError('errors.interviews.locationRequired');
   if (mode === 'video' && !videoLink) throw new ValidationError('errors.interviews.linkRequired');
 }
 
-async function instantOf(s: ScopedSession, date: string, time: string): Promise<{ at: Date; zone: string }> {
+async function instantOf(
+  s: ScopedSession,
+  date: string,
+  time: string,
+): Promise<{ at: Date; zone: string }> {
   const zone = await orgZone(s.tx, s.actor.orgId);
   const at = zonedToUtc(date, time, zone);
   if (!at) throw new ValidationError('errors.interviews.badTime');
@@ -749,7 +825,10 @@ const whenText = (at: Date, zone: string) => {
 };
 
 function candidateValues(
-  row: Pick<InterviewRow, 'roundName' | 'mode' | 'location' | 'videoLink' | 'startsAt' | 'timeZone'>,
+  row: Pick<
+    InterviewRow,
+    'roundName' | 'mode' | 'location' | 'videoLink' | 'startsAt' | 'timeZone'
+  >,
 ) {
   const d = describeInstant(row.startsAt, row.timeZone);
   const mode = row.mode as InterviewMode;
@@ -791,14 +870,21 @@ async function moveToInterviewStage(
 ) {
   if (!['new', 'screening', 'on_hold'].includes(ctx.stageKind)) return;
   const mover = hasPermission(s.actor, p['recruitment.pipeline.manage']) ? s : trustedSession(s);
-  await moveApplication(mover, { applicationId: ctx.application.id, toKind: 'interview' }, { via: 'service' });
+  await moveApplication(
+    mover,
+    { applicationId: ctx.application.id, toKind: 'interview' },
+    { via: 'service' },
+  );
 }
 
 /**
  * Schedules an interview. Conflicts with other interviews are returned as a warning: nothing is
  * written until the caller sends the request again with `acknowledgeConflicts`.
  */
-export async function scheduleInterview(s: ScopedSession, raw: ScheduleInput): Promise<ChangeResult> {
+export async function scheduleInterview(
+  s: ScopedSession,
+  raw: ScheduleInput,
+): Promise<ChangeResult> {
   requireStaff(s);
   const input = scheduleSchema.parse(raw);
   const orgId = s.actor.orgId;
@@ -827,7 +913,10 @@ export async function scheduleInterview(s: ScopedSession, raw: ScheduleInput): P
   const location = input.location?.trim() || null;
   const videoLink = input.videoLink?.trim() || null;
   checkPlace(mode, location, videoLink);
-  await assertPanelEligible(s, input.panel.map((m) => m.userId));
+  await assertPanelEligible(
+    s,
+    input.panel.map((m) => m.userId),
+  );
   const { at, zone } = await instantOf(s, input.date, input.time);
   const endsAt = addMinutes(at, durationMinutes);
 
@@ -937,7 +1026,10 @@ async function lockInterview(s: ScopedSession, interviewId: string) {
 }
 
 /** Moves an interview (and optionally changes its panel or place). The same UID goes out with a higher sequence. */
-export async function rescheduleInterview(s: ScopedSession, raw: RescheduleInput): Promise<ChangeResult> {
+export async function rescheduleInterview(
+  s: ScopedSession,
+  raw: RescheduleInput,
+): Promise<ChangeResult> {
   requireStaff(s);
   const input = rescheduleSchema.parse(raw);
   const orgId = s.actor.orgId;
@@ -948,7 +1040,8 @@ export async function rescheduleInterview(s: ScopedSession, raw: RescheduleInput
   const mode = (input.mode ?? current.mode) as InterviewMode;
   const durationMinutes = input.durationMinutes ?? current.durationMinutes;
   const location = input.location === undefined ? current.location : input.location?.trim() || null;
-  const videoLink = input.videoLink === undefined ? current.videoLink : input.videoLink?.trim() || null;
+  const videoLink =
+    input.videoLink === undefined ? current.videoLink : input.videoLink?.trim() || null;
   checkPlace(mode, location, videoLink);
   const { at, zone } = await instantOf(s, input.date, input.time);
   const endsAt = addMinutes(at, durationMinutes);
@@ -1002,7 +1095,9 @@ export async function rescheduleInterview(s: ScopedSession, raw: RescheduleInput
       await s.tx
         .update(interviewPanel)
         .set({ removedAt: new Date() })
-        .where(and(eq(interviewPanel.interviewId, current.id), inArray(interviewPanel.userId, removed)));
+        .where(
+          and(eq(interviewPanel.interviewId, current.id), inArray(interviewPanel.userId, removed)),
+        );
     }
     for (const member of input.panel) {
       await s.tx
@@ -1030,7 +1125,11 @@ export async function rescheduleInterview(s: ScopedSession, raw: RescheduleInput
     action: 'recruitment.interview.reschedule',
     entityType: 'recruitment.interview',
     entityId: current.id,
-    before: { status: current.status, startsAt: current.startsAt.toISOString(), sequence: current.sequence },
+    before: {
+      status: current.status,
+      startsAt: current.startsAt.toISOString(),
+      sequence: current.sequence,
+    },
     after: { status, startsAt: at.toISOString(), sequence: row!.sequence },
   });
   const vars = {
@@ -1074,7 +1173,12 @@ export async function cancelInterview(
   const ctx = await loadApplicationFor(s, current.applicationId, p['recruitment.interview.manage']);
   const [row] = await s.tx
     .update(interviews)
-    .set({ status, cancelReason: input.reason, sequence: current.sequence + 1, updatedBy: s.actor.userId })
+    .set({
+      status,
+      cancelReason: input.reason,
+      sequence: current.sequence + 1,
+      updatedBy: s.actor.userId,
+    })
     .where(eq(interviews.id, current.id))
     .returning();
   await addEvent(s, current, 'cancelled', { reason: input.reason, sequence: row!.sequence });
@@ -1144,7 +1248,11 @@ export async function completeWhenAllSubmitted(
   interviewId: string,
   vars: { candidateName: string; roundName: string; openingTitle: string },
 ): Promise<boolean> {
-  const [row] = await s.tx.select().from(interviews).where(eq(interviews.id, interviewId)).for('update');
+  const [row] = await s.tx
+    .select()
+    .from(interviews)
+    .where(eq(interviews.id, interviewId))
+    .for('update');
   if (!row || row.status !== 'scheduled') return false;
   const panel = await s.tx
     .select({ userId: interviewPanel.userId })
@@ -1153,7 +1261,12 @@ export async function completeWhenAllSubmitted(
   const submitted = await s.tx
     .select({ userId: interviewScorecards.interviewerUserId })
     .from(interviewScorecards)
-    .where(and(eq(interviewScorecards.interviewId, interviewId), eq(interviewScorecards.status, 'submitted')));
+    .where(
+      and(
+        eq(interviewScorecards.interviewId, interviewId),
+        eq(interviewScorecards.status, 'submitted'),
+      ),
+    );
   const done = new Set(submitted.map((c) => c.userId));
   if (panel.length === 0 || !panel.every((m) => done.has(m.userId))) return false;
   await s.tx.update(interviews).set({ status: 'completed' }).where(eq(interviews.id, interviewId));
@@ -1166,7 +1279,13 @@ export async function completeWhenAllSubmitted(
     after: { status: 'completed', by: 'all_scorecards_submitted' },
   });
   if (row.createdBy) {
-    await notifyQuietly(s, interviewEvents.allSubmitted, [row.createdBy], vars, interviewPath(interviewId));
+    await notifyQuietly(
+      s,
+      interviewEvents.allSubmitted,
+      [row.createdBy],
+      vars,
+      interviewPath(interviewId),
+    );
   }
   return true;
 }
@@ -1199,7 +1318,10 @@ function requireCandidate(actor: Actor): string {
 }
 
 /** The candidate's own interviews (and nobody else's): time, mode, place or link; never the panel or internal notes. */
-export async function listMyInterviewsAsCandidate(db: Database, actor: Actor): Promise<MyInterview[]> {
+export async function listMyInterviewsAsCandidate(
+  db: Database,
+  actor: Actor,
+): Promise<MyInterview[]> {
   const userId = requireCandidate(actor);
   return withScope(db, actor, async (s) => {
     const rows = await s.tx
@@ -1276,7 +1398,8 @@ export async function respondToInterview(
       .update(interviews)
       .set({
         candidateResponse: input.response,
-        candidateResponseNote: input.response === 'reschedule_requested' ? (input.note ?? null) : null,
+        candidateResponseNote:
+          input.response === 'reschedule_requested' ? (input.note ?? null) : null,
         candidateRespondedAt: new Date(),
       })
       .where(eq(interviews.id, found.i.id));
@@ -1359,11 +1482,20 @@ export async function getStaffInvite(s: ScopedSession, interviewId: string): Pro
 }
 
 /** The invite for the candidate: the candidate is the attendee and the panel is not listed. */
-export async function getCandidateInvite(db: Database, actor: Actor, interviewId: string): Promise<InviteFile> {
+export async function getCandidateInvite(
+  db: Database,
+  actor: Actor,
+  interviewId: string,
+): Promise<InviteFile> {
   const userId = requireCandidate(actor);
   return withScope(db, actor, async (s) => {
     const [found] = await s.tx
-      .select({ i: interviews, name: applications.fullName, email: applications.email, title: jobOpenings.publicTitle })
+      .select({
+        i: interviews,
+        name: applications.fullName,
+        email: applications.email,
+        title: jobOpenings.publicTitle,
+      })
       .from(interviews)
       .innerJoin(applications, eq(applications.id, interviews.applicationId))
       .innerJoin(jobOpenings, eq(jobOpenings.id, interviews.openingId))
@@ -1398,7 +1530,10 @@ export async function getCandidateInvite(db: Database, actor: Actor, interviewId
 }
 
 /** For the candidate record: the interviews of one application, with who sits on each panel. */
-export async function listApplicationInterviews(s: ScopedSession, applicationId: string): Promise<InterviewView[]> {
+export async function listApplicationInterviews(
+  s: ScopedSession,
+  applicationId: string,
+): Promise<InterviewView[]> {
   await loadApplicationFor(s, applicationId, p['recruitment.interview.read']);
   const rows = await s.tx
     .select()
@@ -1408,3 +1543,52 @@ export async function listApplicationInterviews(s: ScopedSession, applicationId:
   return toViews(s, rows);
 }
 
+export interface SchedulableApplication {
+  applicationId: string;
+  openingId: string;
+  number: string;
+  candidateName: string;
+  openingTitle: string;
+  stageName: string;
+}
+
+/** Applications HR may put an interview on (live ones, in the viewer's scope), for the calendar's "Schedule" picker. */
+export async function listSchedulableApplications(
+  s: ScopedSession,
+  options: { search?: string | undefined } = {},
+): Promise<SchedulableApplication[]> {
+  const scope = await s.where(applicationsResource, p['recruitment.interview.manage']);
+  const search = options.search?.trim();
+  const rows = await s.tx
+    .select({
+      id: applications.id,
+      openingId: applications.openingId,
+      number: applications.number,
+      name: applications.fullName,
+      title: jobOpenings.publicTitle,
+      stage: openingStages.name,
+    })
+    .from(applications)
+    .innerJoin(applicationPipeline, eq(applicationPipeline.applicationId, applications.id))
+    .innerJoin(openingStages, eq(openingStages.id, applicationPipeline.stageId))
+    .innerJoin(jobOpenings, eq(jobOpenings.id, applications.openingId))
+    .where(
+      and(
+        scope,
+        inArray(openingStages.kind, ['new', 'screening', 'interview', 'on_hold', 'offer']),
+        search
+          ? sql`${applications.fullName} ilike ${`%${search.replace(/[%_\\]/g, '\\$&')}%`}`
+          : undefined,
+      ),
+    )
+    .orderBy(asc(applications.fullName))
+    .limit(100);
+  return rows.map((r) => ({
+    applicationId: r.id,
+    openingId: r.openingId,
+    number: r.number,
+    candidateName: r.name,
+    openingTitle: r.title,
+    stageName: r.stage,
+  }));
+}

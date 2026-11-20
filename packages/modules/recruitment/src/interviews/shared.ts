@@ -189,7 +189,11 @@ export async function messageCandidate(
   }
 }
 
-export async function userNames(ex: Executor, orgId: string, ids: string[]): Promise<Map<string, string>> {
+export async function userNames(
+  ex: Executor,
+  orgId: string,
+  ids: string[],
+): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
   const rows = await ex
     .select({ id: users.id, name: users.name })
@@ -205,7 +209,6 @@ export async function candidateRow(ex: Executor, orgId: string, candidateId: str
     .where(and(eq(candidates.orgId, orgId), eq(candidates.id, candidateId)));
   return row ?? null;
 }
-
 
 /** A notification must never fail the change it announces (a refusal part-way leaves nothing behind). */
 export async function notifyQuietly(

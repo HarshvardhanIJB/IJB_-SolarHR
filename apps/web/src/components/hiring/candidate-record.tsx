@@ -33,12 +33,15 @@ import { checkMove } from '@solarhr/module-recruitment/client';
 import { trpc } from '../../trpc/client';
 import { DocumentViewerPanel, type DocumentReadAdapter, type DocumentSummary } from '../documents';
 import { useEscapeClose } from '../org-chart/use-escape';
+import { ApplicationChecksTab } from './application-checks-tab';
+import { ApplicationInterviewsTab } from './application-interviews-tab';
 import { ExtractionPanel } from './extraction-panel';
 import { NoAccess } from './no-access';
 import { MessageDialog, RejectDialog, TagDialog } from './pipeline-dialogs';
 import {
   kindTone,
   PIPELINE_PATHS,
+  useCan,
   usePipelineErrorText,
   type RouterOutputs,
 } from './pipeline-hooks';
@@ -63,6 +66,9 @@ const plainNote = (body: string) => body.replace(MENTION, '@$1');
 export function CandidateRecord({ id }: { id: string }) {
   const t = useTranslations('pipeline.record');
   const tk = useTranslations('pipeline.kind');
+  const ti = useTranslations('interviews.record');
+  const { can } = useCan();
+  const interviewsOn = can('recruitment.interview.read') || can('recruitment.scorecard.read');
   const errorText = usePipelineErrorText();
   const params = useSearchParams();
   const utils = trpc.useUtils();
@@ -243,6 +249,12 @@ export function CandidateRecord({ id }: { id: string }) {
           { value: 'overview', label: t('tabs.overview') },
           { value: 'resume', label: t('tabs.resume') },
           { value: 'notes', label: t('tabs.notes') },
+          ...(interviewsOn && selected
+            ? [
+                { value: 'interviews', label: ti('tabs.interviews') },
+                { value: 'checks', label: ti('tabs.checks') },
+              ]
+            : []),
         ]}
         aside={
           <Card data-testid="candidate-timeline">
@@ -369,6 +381,20 @@ export function CandidateRecord({ id }: { id: string }) {
             ) : null}
           </div>
         </TabPanel>
+        {interviewsOn && selected && (
+          <TabPanel value="interviews">
+            <ApplicationInterviewsTab
+              applicationId={selected.id}
+              openingId={selected.openingId}
+              label={`${selected.fullName} · ${selected.openingTitle}`}
+            />
+          </TabPanel>
+        )}
+        {interviewsOn && selected && (
+          <TabPanel value="checks">
+            <ApplicationChecksTab applicationId={selected.id} />
+          </TabPanel>
+        )}
         <TabPanel value="notes">
           <NotesPanel
             candidateId={id}

@@ -35,7 +35,12 @@ import {
 } from '../interviews/shared';
 import { utcToZoned } from '../interviews/time';
 import { recruitmentPermissions as p } from '../permissions';
-import { consolidate, type Consolidated, type Recommendation, type SubmittedCard } from './consolidate';
+import {
+  consolidate,
+  type Consolidated,
+  type Recommendation,
+  type SubmittedCard,
+} from './consolidate';
 import { canOpenFeedback, canSeeOthers, type ViewerFacts } from './visibility';
 
 /*
@@ -61,7 +66,11 @@ export const scorecardDraftSchema = z.object({
 });
 export type ScorecardDraftInput = z.input<typeof scorecardDraftSchema>;
 
-function assertRatingsFit(snapshot: ScorecardSnapshot | null, ratings: ScorecardRatings, complete: boolean) {
+function assertRatingsFit(
+  snapshot: ScorecardSnapshot | null,
+  ratings: ScorecardRatings,
+  complete: boolean,
+) {
   if (!snapshot) throw new ValidationError('errors.interviews.scorecard.noTemplate');
   const keys = new Set(snapshot.competencies.map((c) => c.key));
   for (const [key, entry] of Object.entries(ratings)) {
@@ -96,16 +105,25 @@ export async function saveScorecardDraft(
   const [existing] = await s.tx
     .select()
     .from(interviewScorecards)
-    .where(and(eq(interviewScorecards.interviewId, row.id), eq(interviewScorecards.interviewerUserId, userId)))
+    .where(
+      and(
+        eq(interviewScorecards.interviewId, row.id),
+        eq(interviewScorecards.interviewerUserId, userId),
+      ),
+    )
     .for('update');
-  if (existing?.status === 'submitted') throw new ConflictError('errors.interviews.scorecard.submitted');
+  if (existing?.status === 'submitted')
+    throw new ConflictError('errors.interviews.scorecard.submitted');
   const values = {
     ratings: input.ratings,
     recommendation: input.recommendation ?? null,
     summary: input.summary?.trim() || null,
   };
   if (existing) {
-    await s.tx.update(interviewScorecards).set(values).where(eq(interviewScorecards.id, existing.id));
+    await s.tx
+      .update(interviewScorecards)
+      .set(values)
+      .where(eq(interviewScorecards.id, existing.id));
     return { scorecardId: existing.id };
   }
   const [created] = await s.tx
@@ -121,16 +139,23 @@ export async function submitScorecard(
   raw: ScorecardDraftInput,
 ): Promise<{ scorecardId: string; interviewCompleted: boolean }> {
   const input = scorecardDraftSchema.parse(raw);
-  if (!input.recommendation) throw new ValidationError('errors.interviews.scorecard.recommendationRequired');
+  if (!input.recommendation)
+    throw new ValidationError('errors.interviews.scorecard.recommendationRequired');
   const { userId, row } = await ownSeat(s, input.interviewId);
   if (!WRITABLE.includes(row.status)) throw new ConflictError('errors.interviews.scorecard.closed');
   assertRatingsFit(row.scorecardSnapshot, input.ratings, true);
   const [existing] = await s.tx
     .select()
     .from(interviewScorecards)
-    .where(and(eq(interviewScorecards.interviewId, row.id), eq(interviewScorecards.interviewerUserId, userId)))
+    .where(
+      and(
+        eq(interviewScorecards.interviewId, row.id),
+        eq(interviewScorecards.interviewerUserId, userId),
+      ),
+    )
     .for('update');
-  if (existing?.status === 'submitted') throw new ConflictError('errors.interviews.scorecard.submitted');
+  if (existing?.status === 'submitted')
+    throw new ConflictError('errors.interviews.scorecard.submitted');
   const values = {
     status: 'submitted',
     ratings: input.ratings,
@@ -140,7 +165,10 @@ export async function submitScorecard(
   };
   let id: string;
   if (existing) {
-    await s.tx.update(interviewScorecards).set(values).where(eq(interviewScorecards.id, existing.id));
+    await s.tx
+      .update(interviewScorecards)
+      .set(values)
+      .where(eq(interviewScorecards.id, existing.id));
     id = existing.id;
   } else {
     const [created] = await s.tx
@@ -177,9 +205,15 @@ export async function amendScorecard(s: ScopedSession, raw: z.input<typeof amend
   const [card] = await s.tx
     .select()
     .from(interviewScorecards)
-    .where(and(eq(interviewScorecards.orgId, s.actor.orgId), eq(interviewScorecards.id, input.scorecardId)));
+    .where(
+      and(
+        eq(interviewScorecards.orgId, s.actor.orgId),
+        eq(interviewScorecards.id, input.scorecardId),
+      ),
+    );
   if (!card || card.interviewerUserId !== userId) throw new NotFoundError();
-  if (card.status !== 'submitted') throw new ConflictError('errors.interviews.scorecard.notSubmitted');
+  if (card.status !== 'submitted')
+    throw new ConflictError('errors.interviews.scorecard.notSubmitted');
   const [row] = await s.tx
     .insert(scorecardAmendments)
     .values({ orgId: s.actor.orgId, scorecardId: card.id, note: input.note, authorUserId: userId })
@@ -301,7 +335,10 @@ export async function getFeedback(s: ScopedSession, applicationId: string): Prom
           .select()
           .from(interviewPanel)
           .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt))),
-        s.tx.select().from(interviewScorecards).where(inArray(interviewScorecards.interviewId, ids)),
+        s.tx
+          .select()
+          .from(interviewScorecards)
+          .where(inArray(interviewScorecards.interviewId, ids)),
       ])
     : [[], [] as ScorecardRow[]];
   const amendments = cards.length
@@ -339,7 +376,9 @@ export async function getFeedback(s: ScopedSession, applicationId: string): Prom
       recommendation: c.recommendation,
       ratings: c.ratings,
     });
-    const consolidatedCards = seeOthers ? submittedShown : submittedShown.filter((c) => c.interviewerUserId === userId);
+    const consolidatedCards = seeOthers
+      ? submittedShown
+      : submittedShown.filter((c) => c.interviewerUserId === userId);
     if (seeOthers) all.push(...submittedShown.map(toSubmitted));
     const mine = forThis.find((c) => c.interviewerUserId === userId);
     return {
@@ -357,7 +396,8 @@ export async function getFeedback(s: ScopedSession, applicationId: string): Prom
         })),
         scorecards: {
           submitted: forThis.filter(
-            (c) => c.status === 'submitted' && members.some((m) => m.userId === c.interviewerUserId),
+            (c) =>
+              c.status === 'submitted' && members.some((m) => m.userId === c.interviewerUserId),
           ).length,
           total: members.length,
         },
@@ -407,14 +447,20 @@ export interface PanelCandidateView {
   hasResume: boolean;
   /** Contact details are for HR: a panel member sees them masked, or not at all. */
   contact: { phone: string | null; email: string | null };
-  screening: { answers: { key: string; answer: string }[]; failures: { question: string; reason: string }[] } | null;
+  screening: {
+    answers: { key: string; answer: string }[];
+    failures: { question: string; reason: string }[];
+  } | null;
 }
 
 /**
  * The profile and resume of the person being interviewed, for a panel member: no phone, no
  * e-mail (HR, with the contact permission, sees them masked or in full as elsewhere).
  */
-export async function getPanelCandidate(s: ScopedSession, interviewId: string): Promise<PanelCandidateView> {
+export async function getPanelCandidate(
+  s: ScopedSession,
+  interviewId: string,
+): Promise<PanelCandidateView> {
   const { row, level } = await loadInterviewFor(s, interviewId);
   const orgId = s.actor.orgId;
   const ctx = await loadApplicationUnscoped(s.tx, orgId, row.applicationId);
@@ -427,8 +473,10 @@ export async function getPanelCandidate(s: ScopedSession, interviewId: string): 
     .select()
     .from(applicationScreening)
     .where(eq(applicationScreening.applicationId, a.id));
-  const stored = (a.extraAnswers as { screening?: Record<string, string | number> }).screening ?? {};
-  const contactAllowed = level === 'hr' && hasPermission(s.actor, p['recruitment.application.contact.read']);
+  const stored =
+    (a.extraAnswers as { screening?: Record<string, string | number> }).screening ?? {};
+  const contactAllowed =
+    level === 'hr' && hasPermission(s.actor, p['recruitment.application.contact.read']);
   return {
     fullName: a.fullName,
     applicationNumber: a.number,
@@ -449,7 +497,10 @@ export async function getPanelCandidate(s: ScopedSession, interviewId: string): 
     screening: Object.keys(stored).length
       ? {
           answers: Object.entries(stored).map(([key, answer]) => ({ key, answer: String(answer) })),
-          failures: (screening?.failures ?? []).map((f) => ({ question: f.question, reason: f.reason })),
+          failures: (screening?.failures ?? []).map((f) => ({
+            question: f.question,
+            reason: f.reason,
+          })),
         }
       : null,
   };

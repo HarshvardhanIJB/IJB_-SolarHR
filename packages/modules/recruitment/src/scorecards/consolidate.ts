@@ -60,7 +60,9 @@ export function consolidate(
     const ratings = cards
       .map((card) => {
         const entry = card.ratings[def.key];
-        return entry ? { interviewerId: card.interviewerId, rating: entry.rating, note: entry.note } : null;
+        return entry
+          ? { interviewerId: card.interviewerId, rating: entry.rating, note: entry.note }
+          : null;
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
     const values = ratings.map((r) => r.rating);
@@ -93,6 +95,12 @@ export function consolidate(
     total: cards.length,
     average: all.length ? round1(all.reduce((a, b) => a + b, 0) / all.length) : null,
     leaning:
-      cards.length === 0 ? 'none' : positive > 0 && negative > 0 ? 'split' : positive > 0 ? 'hire' : 'no_hire',
+      cards.length === 0
+        ? 'none'
+        : positive > 0 && negative > 0
+          ? 'split'
+          : positive > 0
+            ? 'hire'
+            : 'no_hire',
   };
 }

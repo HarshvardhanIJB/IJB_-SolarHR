@@ -48,7 +48,10 @@ export interface QuestionView {
   knockout: KnockoutRule | null;
 }
 
-export async function listScreeningQuestions(s: ScopedSession, openingId: string): Promise<QuestionView[]> {
+export async function listScreeningQuestions(
+  s: ScopedSession,
+  openingId: string,
+): Promise<QuestionView[]> {
   if (
     !hasPermission(s.actor, p['recruitment.interview.settings']) &&
     !hasPermission(s.actor, p['recruitment.interview.read'])
@@ -106,13 +109,18 @@ const keyFrom = (text: string, taken: Set<string>): string => {
 };
 
 /** Replaces the question set of an opening. Keys stay as they were so earlier answers keep their meaning. */
-export async function saveScreeningQuestions(s: ScopedSession, raw: SaveQuestionsInput): Promise<void> {
+export async function saveScreeningQuestions(
+  s: ScopedSession,
+  raw: SaveQuestionsInput,
+): Promise<void> {
   if (!hasPermission(s.actor, p['recruitment.interview.settings'])) throw new NotFoundError();
   const input = saveQuestionsSchema.parse(raw);
   const orgId = s.actor.orgId;
   await s.get(openingsResource, input.openingId);
   const taken = new Set<string>();
-  const list = input.questions.map((q) => (q.key && !taken.has(q.key) ? (taken.add(q.key), q) : { ...q, key: undefined }));
+  const list = input.questions.map((q) =>
+    q.key && !taken.has(q.key) ? (taken.add(q.key), q) : { ...q, key: undefined },
+  );
   const withKeys = list.map((q) => ({ ...q, key: q.key ?? keyFrom(q.text, taken) }));
   for (const q of withKeys) {
     if (q.kind === 'choice' && q.options.filter(Boolean).length < 2) {
@@ -144,8 +152,17 @@ export async function saveScreeningQuestions(s: ScopedSession, raw: SaveQuestion
     };
     await s.tx
       .insert(screeningQuestions)
-      .values({ orgId, openingId: input.openingId, key: q.key, ...values, createdBy: s.actor.userId })
-      .onConflictDoUpdate({ target: [screeningQuestions.openingId, screeningQuestions.key], set: values });
+      .values({
+        orgId,
+        openingId: input.openingId,
+        key: q.key,
+        ...values,
+        createdBy: s.actor.userId,
+      })
+      .onConflictDoUpdate({
+        target: [screeningQuestions.openingId, screeningQuestions.key],
+        set: values,
+      });
   }
   await s.audit({
     action: 'recruitment.screening_questions.save',
@@ -169,16 +186,32 @@ export interface PublicQuestion {
   required: boolean;
 }
 
-export async function listQuestionsForApplicant(db: Database, actor: Actor, slug: string): Promise<PublicQuestion[]> {
+export async function listQuestionsForApplicant(
+  db: Database,
+  actor: Actor,
+  slug: string,
+): Promise<PublicQuestion[]> {
   if (actor.userType !== 'candidate') throw new AccessDeniedError();
   return withScope(db, actor, async (s) => {
     const [opening] = await s.tx
       .select({ id: jobOpenings.id })
       .from(jobOpenings)
-      .where(and(eq(jobOpenings.orgId, actor.orgId), eq(jobOpenings.slug, slug), eq(jobOpenings.status, 'published')));
+      .where(
+        and(
+          eq(jobOpenings.orgId, actor.orgId),
+          eq(jobOpenings.slug, slug),
+          eq(jobOpenings.status, 'published'),
+        ),
+      );
     if (!opening) throw new NotFoundError();
     const rows = await activeQuestions(s.tx, actor.orgId, opening.id);
-    return rows.map(({ key, text, kind, options, required }) => ({ key, text, kind, options, required }));
+    return rows.map(({ key, text, kind, options, required }) => ({
+      key,
+      text,
+      kind,
+      options,
+      required,
+    }));
   });
 }
 
@@ -191,7 +224,8 @@ export function registerScreeningHook(): void {
   registerApplicationCreatedHook(async (s, application) => {
     const questions = await activeQuestions(s.tx, s.actor.orgId, application.openingId);
     if (questions.length === 0) return;
-    const stored = (application.extraAnswers as { screening?: Record<string, AnswerValue> }).screening ?? {};
+    const stored =
+      (application.extraAnswers as { screening?: Record<string, AnswerValue> }).screening ?? {};
     const { knockedOut, failures } = evaluateKnockout(questions, stored);
     await s.tx
       .insert(applicationScreening)
@@ -213,14 +247,17 @@ export async function getApplicationScreening(
   applicationId: string,
 ): Promise<ApplicationScreeningView | null> {
   const ctx = await loadApplicationFor(s, applicationId, p['recruitment.application.read']);
-  const stored = (ctx.application.extraAnswers as { screening?: Record<string, AnswerValue> }).screening;
+  const stored = (ctx.application.extraAnswers as { screening?: Record<string, AnswerValue> })
+    .screening;
   if (!stored || Object.keys(stored).length === 0) return null;
   const orgId = s.actor.orgId;
   // The wording as it is now; an answer to a question removed since shows under its key.
   const rows = await s.tx
     .select({ key: screeningQuestions.key, text: screeningQuestions.text })
     .from(screeningQuestions)
-    .where(and(eq(screeningQuestions.orgId, orgId), eq(screeningQuestions.openingId, ctx.openingId)))
+    .where(
+      and(eq(screeningQuestions.orgId, orgId), eq(screeningQuestions.openingId, ctx.openingId)),
+    )
     .orderBy(asc(screeningQuestions.position));
   const [flag] = await s.tx
     .select()
@@ -242,12 +279,20 @@ export async function getApplicationScreening(
         return order(a.key) - order(b.key);
       }),
     knockedOut: flag?.knockedOut ?? false,
-    failures: (flag?.failures ?? []).map((f) => ({ question: f.question, answer: f.answer, reason: f.reason })),
+    failures: (flag?.failures ?? []).map((f) => ({
+      question: f.question,
+      answer: f.answer,
+      reason: f.reason,
+    })),
   };
 }
 
 /** Ids of the applications (of those given) that carry a knock-out flag. */
-export async function knockedOutIds(ex: Executor, orgId: string, applicationIds: string[]): Promise<Set<string>> {
+export async function knockedOutIds(
+  ex: Executor,
+  orgId: string,
+  applicationIds: string[],
+): Promise<Set<string>> {
   if (applicationIds.length === 0) return new Set();
   const rows = await ex
     .select({ id: applicationScreening.applicationId })

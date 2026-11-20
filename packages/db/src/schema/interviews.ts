@@ -93,7 +93,10 @@ export const scorecardTemplates = pgTable(
     uniqueIndex('scorecard_templates_one_default_uq')
       .on(t.orgId)
       .where(sql`${t.isDefault} and ${t.active}`),
-    check('scorecard_templates_scale_ck', sql`${t.scaleMin} < ${t.scaleMax} and ${t.scaleMax} <= 10`),
+    check(
+      'scorecard_templates_scale_ck',
+      sql`${t.scaleMin} < ${t.scaleMax} and ${t.scaleMax} <= 10`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -407,10 +410,7 @@ export const screeningQuestions = pgTable(
   (t) => [
     unique('screening_questions_key_uq').on(t.openingId, t.key),
     index('screening_questions_opening_idx').on(t.orgId, t.openingId, t.position),
-    check(
-      'screening_questions_kind_ck',
-      sql`${t.kind} in ('text', 'choice', 'number', 'yes_no')`,
-    ),
+    check('screening_questions_kind_ck', sql`${t.kind} in ('text', 'choice', 'number', 'yes_no')`),
     orgIsolation(t.orgId),
   ],
 );
@@ -435,10 +435,7 @@ export const applicationScreening = pgTable(
     failures: jsonb('failures').$type<KnockoutFailure[]>().notNull().default([]),
     evaluatedAt: timestamp('evaluated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    index('application_screening_flag_idx').on(t.orgId, t.knockedOut),
-    orgIsolation(t.orgId),
-  ],
+  (t) => [index('application_screening_flag_idx').on(t.orgId, t.knockedOut), orgIsolation(t.orgId)],
 );
 
 /** A test or exercise the candidate takes elsewhere: a link with a deadline, then the result. */
@@ -482,7 +479,13 @@ export const assessments = pgTable(
 
 // ── references and background checks ─────────────────────────────────────────────────────────────
 
-export const REFERENCE_OUTCOMES = ['pending', 'positive', 'mixed', 'negative', 'unreachable'] as const;
+export const REFERENCE_OUTCOMES = [
+  'pending',
+  'positive',
+  'mixed',
+  'negative',
+  'unreachable',
+] as const;
 
 export const candidateReferences = pgTable(
   'candidate_references',
@@ -581,7 +584,10 @@ export const backgroundChecks = pgTable(
       'background_checks_status_ck',
       sql`${t.status} in ('requested', 'in_progress', 'completed', 'cancelled')`,
     ),
-    check('background_checks_result_ck', sql`${t.result} is null or ${t.result} in ('clear', 'discrepancy')`),
+    check(
+      'background_checks_result_ck',
+      sql`${t.result} is null or ${t.result} in ('clear', 'discrepancy')`,
+    ),
     check(
       'background_checks_done_ck',
       sql`(${t.status} = 'completed') = (${t.result} is not null)`,

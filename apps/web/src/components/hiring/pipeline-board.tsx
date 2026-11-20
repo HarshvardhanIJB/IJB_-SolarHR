@@ -15,7 +15,7 @@ import {
   type KanbanMove,
 } from '@solarhr/ui';
 import { checkMove } from '@solarhr/module-recruitment/client';
-import { CheckCircle2, Circle, Copy, Download, FileText, Sun } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, Copy, Download, FileText, Sun } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -47,6 +47,7 @@ const BoardCard = memo(function BoardCard({
   selecting: boolean;
 }) {
   const t = useTranslations('pipeline.board');
+  const ti = useTranslations('interviews.board');
   return (
     <div
       data-testid="board-card"
@@ -93,6 +94,13 @@ const BoardCard = memo(function BoardCard({
             {t('duplicate')}
           </Badge>
         )}
+        {card.knockout.length > 0 && (
+          <span title={ti('doesNotMeetList', { list: card.knockout.join('; ') })}>
+            <Badge tone="warning" icon={<AlertTriangle aria-hidden="true" />}>
+              {ti('doesNotMeet')}
+            </Badge>
+          </span>
+        )}
         {card.tags.slice(0, 2).map((tag) => (
           <Tag key={tag.id} {...(tag.tint ? { tint: tag.tint as 1 } : {})}>
             {tag.name}
@@ -115,10 +123,16 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
   const errorText = usePipelineErrorText();
   const { can } = useCan();
   const utils = trpc.useUtils();
+  const ti = useTranslations('interviews.board');
   const [search, setSearch] = useState('');
+  const [knockoutOnly, setKnockoutOnly] = useState(false);
   const deferredSearch = useDeferredValue(search.trim());
   const query = trpc.pipeline.board.get.useQuery(
-    { openingId, ...(deferredSearch ? { search: deferredSearch } : {}) },
+    {
+      openingId,
+      ...(deferredSearch ? { search: deferredSearch } : {}),
+      ...(knockoutOnly ? { knockout: true } : {}),
+    },
     { retry: false, refetchOnWindowFocus: true, refetchInterval: 30_000 },
   );
   const [revision, setRevision] = useState(0);
@@ -292,6 +306,15 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
             onValueChange={setSearch}
             className="w-64"
           />
+          {(knockoutOnly || (data?.cards ?? []).some((c) => c.knockout.length > 0)) && (
+            <Button
+              aria-pressed={knockoutOnly}
+              variant={knockoutOnly ? 'primary' : 'secondary'}
+              onClick={() => setKnockoutOnly((on) => !on)}
+            >
+              {ti('filter')}
+            </Button>
+          )}
           {(movable || data?.can.tag || data?.can.message || data?.can.export) && (
             <Button
               aria-pressed={selecting}

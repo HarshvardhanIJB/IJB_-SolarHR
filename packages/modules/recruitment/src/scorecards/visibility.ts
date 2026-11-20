@@ -20,4 +20,5 @@ export function canSeeOthers(viewer: ViewerFacts, interviewId: string): boolean 
 }
 
 /** Whether the viewer may open the feedback of this application at all. */
-export const canOpenFeedback = (viewer: ViewerFacts): boolean => viewer.canReadAll || viewer.seats.size > 0;
+export const canOpenFeedback = (viewer: ViewerFacts): boolean =>
+  viewer.canReadAll || viewer.seats.size > 0;

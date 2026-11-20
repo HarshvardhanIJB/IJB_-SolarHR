@@ -92,7 +92,10 @@ async function positionGrade(ex: Executor, orgId: string, positionId: string, to
 }
 
 /** Decisions on an application, newest first, with their approval request. */
-export async function listDecisions(s: ScopedSession, applicationId: string): Promise<DecisionView[]> {
+export async function listDecisions(
+  s: ScopedSession,
+  applicationId: string,
+): Promise<DecisionView[]> {
   await loadApplicationFor(s, applicationId, p['recruitment.scorecard.read']);
   const orgId = s.actor.orgId;
   const rows = await s.tx
@@ -102,11 +105,18 @@ export async function listDecisions(s: ScopedSession, applicationId: string): Pr
     .orderBy(desc(hiringDecisions.createdAt));
   if (rows.length === 0) return [];
   const requests = await s.tx
-    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId, createdAt: approvalRequests.createdAt })
+    .select({
+      id: approvalRequests.id,
+      entityId: approvalRequests.entityId,
+      createdAt: approvalRequests.createdAt,
+    })
     .from(approvalRequests)
     .where(and(eq(approvalRequests.orgId, orgId), eq(approvalRequests.entityType, DECISION_ENTITY)))
     .orderBy(desc(approvalRequests.createdAt));
-  const reasons = await s.tx.select().from(rejectionReasons).where(eq(rejectionReasons.orgId, orgId));
+  const reasons = await s.tx
+    .select()
+    .from(rejectionReasons)
+    .where(eq(rejectionReasons.orgId, orgId));
   const names = await userNames(
     s.tx,
     orgId,
@@ -150,16 +160,22 @@ async function evidenceOf(s: ScopedSession, applicationId: string) {
  * the viewer must have submitted their own scorecards (so they are not working blind), at least
  * one scorecard must be in, and a hire needs the references the organisation asks for.
  */
-export async function proposeDecision(s: ScopedSession, raw: ProposeInput): Promise<{ id: string; requestId: string }> {
+export async function proposeDecision(
+  s: ScopedSession,
+  raw: ProposeInput,
+): Promise<{ id: string; requestId: string }> {
   const userId = requireStaff(s);
   const parsed = proposeSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ValidationError(`errors.interviews.decision.${parsed.error.issues[0]?.message ?? 'invalid'}`);
+    throw new ValidationError(
+      `errors.interviews.decision.${parsed.error.issues[0]?.message ?? 'invalid'}`,
+    );
   }
   const input = parsed.data;
   const orgId = s.actor.orgId;
   const ctx = await loadApplicationFor(s, input.applicationId, p['recruitment.decision.propose']);
-  if (ctx.stageKind !== 'interview') throw new ValidationError('errors.interviews.decision.notInInterview');
+  if (ctx.stageKind !== 'interview')
+    throw new ValidationError('errors.interviews.decision.notInInterview');
   const { feedback, evidence } = await evidenceOf(s, input.applicationId).catch((error) => {
     if (error instanceof NotFoundError) throw new AccessDeniedError();
     throw error;
@@ -170,7 +186,8 @@ export async function proposeDecision(s: ScopedSession, raw: ProposeInput): Prom
   if (submitted === 0) throw new ValidationError('errors.interviews.decision.noScorecards');
   if (input.decision === 'hire') {
     const refs = await referenceStatus(s.tx, orgId, ctx.application.id, ctx.openingId);
-    if (refs.obtained < refs.required) throw new ValidationError('errors.interviews.decision.referencesMissing');
+    if (refs.obtained < refs.required)
+      throw new ValidationError('errors.interviews.decision.referencesMissing');
   }
   let reasonName: string | null = null;
   if (input.decision === 'no_hire') {
@@ -190,7 +207,12 @@ export async function proposeDecision(s: ScopedSession, raw: ProposeInput): Prom
   const [open] = await s.tx
     .select({ id: hiringDecisions.id })
     .from(hiringDecisions)
-    .where(and(eq(hiringDecisions.applicationId, ctx.application.id), eq(hiringDecisions.status, 'pending')));
+    .where(
+      and(
+        eq(hiringDecisions.applicationId, ctx.application.id),
+        eq(hiringDecisions.status, 'pending'),
+      ),
+    );
   if (open) throw new ConflictError('errors.interviews.decision.alreadyOpen');
 
   const [row] = await s.tx
@@ -214,7 +236,11 @@ export async function proposeDecision(s: ScopedSession, raw: ProposeInput): Prom
     entityType: DECISION_ENTITY,
     entityId: row!.id,
     makerId: userId,
-    title: `${input.decision === 'hire' ? 'Hire' : 'No hire'}: ${ctx.openingTitle} (${ctx.application.number})`.slice(0, 200),
+    title:
+      `${input.decision === 'hire' ? 'Hire' : 'No hire'}: ${ctx.openingTitle} (${ctx.application.number})`.slice(
+        0,
+        200,
+      ),
     facts: {
       departmentId: ctx.application.departmentId,
       ...(ctx.application.legalEntityId ? { legalEntityId: ctx.application.legalEntityId } : {}),
@@ -274,7 +300,9 @@ async function applyOutcome(ctx: ApprovalOutcomeContext, outcome: Outcome) {
   const [row] = await trusted.tx
     .select()
     .from(hiringDecisions)
-    .where(and(eq(hiringDecisions.orgId, trusted.actor.orgId), eq(hiringDecisions.id, request.entityId)))
+    .where(
+      and(eq(hiringDecisions.orgId, trusted.actor.orgId), eq(hiringDecisions.id, request.entityId)),
+    )
     .for('update');
   if (!row) throw new NotFoundError();
   await trusted.tx
@@ -320,7 +348,12 @@ async function applyOutcome(ctx: ApprovalOutcomeContext, outcome: Outcome) {
     entityType: 'recruitment.application',
     entityId: row.applicationId,
     before: { status: row.status },
-    after: { decisionId: row.id, decision: row.decision, status: outcome, ...(applied ? { applied } : {}) },
+    after: {
+      decisionId: row.id,
+      decision: row.decision,
+      status: outcome,
+      ...(applied ? { applied } : {}),
+    },
     metadata: { approvalRequestId: request.id, decidedBy: session.actor.userId },
   });
   if (outcome === 'approved' || outcome === 'rejected') {

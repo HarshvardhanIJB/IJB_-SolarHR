@@ -12,12 +12,7 @@ import {
   type Executor,
   type ScorecardSnapshot,
 } from '@solarhr/db';
-import {
-  hasPermission,
-  NotFoundError,
-  ValidationError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { hasPermission, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { recruitmentPermissions as p } from '../permissions';
 
 /*
@@ -46,7 +41,7 @@ export async function resolveScorecardTemplate(
   ex: Executor,
   orgId: string,
   input: { roundTemplateId: string | null; positionId: string; today: string },
-): Promise<ScorecardSnapshot & { templateId: string } | null> {
+): Promise<(ScorecardSnapshot & { templateId: string }) | null> {
   const load = async (templateId: string) => {
     const [template] = await ex
       .select()
@@ -78,14 +73,19 @@ export async function resolveScorecardTemplate(
         eq(positionVersions.orgId, orgId),
         eq(positionVersions.positionId, input.positionId),
         lte(positionVersions.effectiveFrom, input.today),
-        or(isNull(positionVersions.effectiveTo), sql`${positionVersions.effectiveTo} >= ${input.today}`),
+        or(
+          isNull(positionVersions.effectiveTo),
+          sql`${positionVersions.effectiveTo} >= ${input.today}`,
+        ),
       ),
     );
   const targets = await ex
     .select()
     .from(scorecardTemplateTargets)
     .where(eq(scorecardTemplateTargets.orgId, orgId));
-  const byDesignation = targets.find((t) => t.designationId && t.designationId === version?.designationId);
+  const byDesignation = targets.find(
+    (t) => t.designationId && t.designationId === version?.designationId,
+  );
   const byGrade = targets.find((t) => t.gradeId && t.gradeId === version?.gradeId);
   for (const target of [byDesignation, byGrade]) {
     if (!target) continue;
@@ -247,7 +247,9 @@ export async function saveScorecardTemplate(
   requireSettings(s);
   const parsed = scorecardTemplateSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ValidationError(`errors.interviews.template.${parsed.error.issues[0]?.message ?? 'invalid'}`);
+    throw new ValidationError(
+      `errors.interviews.template.${parsed.error.issues[0]?.message ?? 'invalid'}`,
+    );
   }
   const input = parsed.data;
   const orgId = s.actor.orgId;
@@ -297,7 +299,9 @@ export async function saveScorecardTemplate(
       position,
     })),
   );
-  await s.tx.delete(scorecardTemplateTargets).where(eq(scorecardTemplateTargets.templateId, templateId!));
+  await s.tx
+    .delete(scorecardTemplateTargets)
+    .where(eq(scorecardTemplateTargets.templateId, templateId!));
   // A grade or designation belongs to one template at a time: choosing it here takes it from another.
   if (input.gradeIds.length > 0) {
     await s.tx
@@ -321,7 +325,11 @@ export async function saveScorecardTemplate(
   }
   const targets = [
     ...input.gradeIds.map((gradeId) => ({ orgId, templateId: templateId!, gradeId })),
-    ...input.designationIds.map((designationId) => ({ orgId, templateId: templateId!, designationId })),
+    ...input.designationIds.map((designationId) => ({
+      orgId,
+      templateId: templateId!,
+      designationId,
+    })),
   ];
   if (targets.length > 0) await s.tx.insert(scorecardTemplateTargets).values(targets);
   await s.audit({
@@ -350,10 +358,15 @@ export async function setScorecardTemplateActive(s: ScopedSession, id: string, a
 }
 
 /** Interviews already scheduled keep the copy they were given. This counts them for the settings screen. */
-export async function interviewsUsingTemplate(s: ScopedSession, templateId: string): Promise<number> {
+export async function interviewsUsingTemplate(
+  s: ScopedSession,
+  templateId: string,
+): Promise<number> {
   const [row] = await s.tx
     .select({ n: sql<number>`count(*)::int` })
     .from(interviews)
-    .where(and(eq(interviews.orgId, s.actor.orgId), eq(interviews.scorecardTemplateId, templateId)));
+    .where(
+      and(eq(interviews.orgId, s.actor.orgId), eq(interviews.scorecardTemplateId, templateId)),
+    );
   return row?.n ?? 0;
 }
