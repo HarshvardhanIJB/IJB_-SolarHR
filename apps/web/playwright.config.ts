@@ -354,8 +354,7 @@ export default defineConfig({
     {
       name: 'pipeline-setup',
       testMatch: /pipeline\/setup\.spec\.ts/,
-      dependencies:
-        process.env.E2E_PIPELINE_ONLY || process.env.E2E_HIRING_ONLY ? [] : ['hiring-safety'],
+      dependencies: process.env.E2E_PIPELINE_ONLY ? [] : ['hiring-safety'],
     },
     {
       name: 'pipeline',

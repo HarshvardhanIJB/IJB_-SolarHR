@@ -354,7 +354,7 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
               />
             )}
           />
-          <p className="mt-2 text-caption text-text-2">{t('keyboardHint')}</p>
+          <p className="mt-2 text-caption text-text-2 max-md:hidden">{t('keyboardHint')}</p>
         </div>
       )}
 

@@ -1,5 +1,5 @@
 {
-  "id": "6dc70109-7b76-4906-8a11-aeebaa7bfc2f",
+  "id": "04f7058b-20fa-40cf-bff5-76af2cce3a4c",
   "prevId": "845478df-5a69-45a2-97db-3052dd6287fe",
   "version": "7",
   "dialect": "postgresql",
@@ -13855,7 +13855,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "application_pipeline_candidate_id_candidates_id_fk": {
@@ -14078,7 +14078,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "application_stage_events_from_stage_id_opening_stages_id_fk": {
@@ -14580,7 +14580,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "candidate_messages_delivery_id_notification_deliveries_id_fk": {
@@ -15710,7 +15710,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "opening_stages_source_template_id_pipeline_templates_id_fk": {

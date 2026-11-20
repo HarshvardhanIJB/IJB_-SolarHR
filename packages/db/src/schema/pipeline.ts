@@ -113,7 +113,7 @@ export const openingStages = pgTable(
     orgId: orgRef(),
     openingId: uuid('opening_id')
       .notNull()
-      .references(() => jobOpenings.id),
+      .references(() => jobOpenings.id, { onDelete: 'cascade' }),
     sourceTemplateId: uuid('source_template_id').references(() => pipelineTemplates.id, {
       onDelete: 'set null',
     }),
@@ -245,7 +245,7 @@ export const applicationPipeline = pgTable(
     orgId: orgRef(),
     openingId: uuid('opening_id')
       .notNull()
-      .references(() => jobOpenings.id),
+      .references(() => jobOpenings.id, { onDelete: 'cascade' }),
     candidateId: uuid('candidate_id')
       .notNull()
       .references(() => candidates.id),
@@ -277,7 +277,7 @@ export const applicationStageEvents = pgTable(
       .references(() => applications.id, { onDelete: 'cascade' }),
     openingId: uuid('opening_id')
       .notNull()
-      .references(() => jobOpenings.id),
+      .references(() => jobOpenings.id, { onDelete: 'cascade' }),
     fromStageId: uuid('from_stage_id').references(() => openingStages.id),
     toStageId: uuid('to_stage_id')
       .notNull()
@@ -496,7 +496,7 @@ export const candidateMessages = pgTable(
       onDelete: 'set null',
     }),
     /** The opening an invitation points at. */
-    openingId: uuid('opening_id').references(() => jobOpenings.id),
+    openingId: uuid('opening_id').references(() => jobOpenings.id, { onDelete: 'set null' }),
     channel: text('channel').notNull(),
     purpose: text('purpose').notNull(),
     /** Masked destination, for display. The real address lives only on the outbox row. */
