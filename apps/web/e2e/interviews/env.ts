@@ -31,3 +31,8 @@ export const PEOPLE = {
   candidate: 'Meera Demo-Applicant',
 } as const;
 export const CANDIDATE_PHONE = '9000020001';
+
+/** This package's own opening (never used by the hiring and pipeline tests) and its two applicants. */
+export const INTERVIEWS_SLUG = 'interviews-demo-opening';
+export const FLAGGED = { name: 'Dhruv Demo-Flagged', phone: '9000030001' } as const;
+export const CLEAR = { name: 'Ria Demo-Clear', phone: '9000030002' } as const;

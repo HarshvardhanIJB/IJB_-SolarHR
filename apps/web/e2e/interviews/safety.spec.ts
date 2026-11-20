@@ -3,7 +3,6 @@ import { closeHiringDb } from '../hiring/support';
 import { signInCandidate } from '../hiring/candidate';
 import { ready, staffSession } from '../hiring/session';
 import {
-  clearInterviewLeftovers,
   closeInterviewDb,
   createCandidateWithApplication,
   query,
@@ -19,7 +18,6 @@ import { TODAY } from './env';
  */
 
 test.afterAll(async () => {
-  await clearInterviewLeftovers();
   await closeInterviewDb();
   await closeHiringDb();
 });

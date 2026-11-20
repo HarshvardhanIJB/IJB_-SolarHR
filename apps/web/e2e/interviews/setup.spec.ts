@@ -10,7 +10,13 @@ import {
   INTERVIEWS_PANEL_STATE,
   PEOPLE,
 } from './env';
-import { closeInterviewDb, restoreInterviewData, seedInterviewDemo } from './support';
+import {
+  closeInterviewDb,
+  createInterviewOpening,
+  restoreInterviewData,
+  seedFlaggedApplicants,
+  seedInterviewDemo,
+} from './support';
 
 /**
  * Starts the interview tests from the demo data: the seven demo candidates, a candidate account
@@ -38,6 +44,7 @@ setup('restore the demo data, make the interviews and sign in', async ({ browser
   await approver.close();
 
   await seedInterviewDemo({ panel1: panel1.id, panel2: panel2.id });
+  await seedFlaggedApplicants(await createInterviewOpening());
   await closeInterviewDb();
 
   const candidateContext = await browser.newContext({ baseURL: baseURL! });

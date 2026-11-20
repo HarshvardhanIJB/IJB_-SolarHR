@@ -6,6 +6,9 @@ import {
   APPLICATION_CONSENT,
   RESUME_OWNER_TYPE,
   addReference,
+  createOpening,
+  createRequisition,
+  enterApplication,
   proposeDecision,
   recordBackgroundConsent,
   recordReferenceOutcome,
@@ -25,7 +28,7 @@ import {
   query,
   restorePipelineData,
 } from '../pipeline/support';
-import { CANDIDATE_PHONE, DAYS, PEOPLE } from './env';
+import { CANDIDATE_PHONE, CLEAR, DAYS, FLAGGED, INTERVIEWS_SLUG, PEOPLE } from './env';
 
 /*
  * Database helpers for the interview browser tests (the e2e database only): a clean start, the
@@ -295,62 +298,6 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
       checks: ['education', 'employment'],
     }),
   );
-
-  // Dev (screening): a question set on the opening and one application that does not meet it.
-  const opening = await demoOpeningId();
-  await hr((s) =>
-    saveScreeningQuestions(s, {
-      openingId: opening,
-      questions: [
-        {
-          text: 'Do you hold a valid driving licence?',
-          kind: 'yes_no',
-          required: true,
-          knockout: { accept: ['yes'] },
-        },
-        {
-          text: 'How often can you travel to sites?',
-          kind: 'choice',
-          options: ['Never', 'Sometimes', 'Often'],
-          required: false,
-          knockout: { accept: ['Sometimes', 'Often'] },
-        },
-      ],
-    } as never),
-  );
-  const dev = await applicationIdOf(DEMO[3]!.phone);
-  const keys = (
-    await query<{ key: string }>(
-      `select key from screening_questions where opening_id = $1 order by position`,
-      [opening],
-    )
-  ).map((r) => r.key);
-  await query(`update applications set extra_answers = $2::jsonb where id = $1`, [
-    dev,
-    JSON.stringify({ screening: { [keys[0]!]: 'no', [keys[1]!]: 'Never' } }),
-  ]);
-  await query(
-    `insert into application_screening (application_id, org_id, knocked_out, failures)
-     select $1, org_id, true, $2::jsonb from applications where id = $1
-     on conflict (application_id) do update set knocked_out = true, failures = excluded.failures`,
-    [
-      dev,
-      JSON.stringify([
-        {
-          questionKey: keys[0],
-          question: 'Do you hold a valid driving licence?',
-          answer: 'no',
-          reason: 'answer',
-        },
-        {
-          questionKey: keys[1],
-          question: 'How often can you travel to sites?',
-          answer: 'Never',
-          reason: 'answer',
-        },
-      ]),
-    ],
-  );
 }
 
 /** An interview made through the service as the seeded HR administrator (for tests that need one ready). */
@@ -376,7 +323,126 @@ export async function scheduleDemoInterview(
   return result.id;
 }
 
-/** The last interview project leaves the demo opening as the hiring tests expect it: no extra application questions. */
-export async function clearInterviewLeftovers(): Promise<void> {
-  await query(`delete from screening_questions`);
+/**
+ * An opening of this package's own (the hiring and pipeline tests never apply to it), made through
+ * the services for a vacant seat, so the demo question set and its flagged applicants never change
+ * what the other packages' tests see on the demo opening. The hiring restore removes it again
+ * (its requisition number is not a demo one), and so does `restoreInterviewData`.
+ */
+export async function createInterviewOpening(): Promise<string> {
+  const { pool } = database();
+  const id = await orgId();
+  const seat = (
+    await pool.query<{ id: string }>(
+      `select p.id from positions p
+        where p.org_id = $1 and p.code = 'POS-0015'
+          and not exists (select 1 from employments e where e.position_id = p.id and e.end_date is null)`,
+      [id],
+    )
+  ).rows[0];
+  if (!seat) throw new Error('The seat for the interviews opening is not vacant');
+  const requisition = await hr((s) =>
+    createRequisition(s, {
+      positionId: seat.id,
+      reason: 'new_position',
+      budgetMinPaise: '40000000',
+      budgetMaxPaise: '60000000',
+      targetJoinDate: '2030-06-01',
+      justification: 'A seat of its own for the interview tests (invented).',
+    } as never),
+  );
+  // The approval chain is not what these tests are about: the requisition is approved directly.
+  await pool.query(
+    `update requisitions set state = 'approved', number = 'REQ/E2E-INT/0001', decided_at = now() where id = $1`,
+    [requisition.id],
+  );
+  const opening = await hr((s) =>
+    createOpening(s, { requisitionId: requisition.id, jd: { source: 'none' } }),
+  );
+  await pool.query(
+    `update job_openings
+        set slug = $2, status = 'published', published_at = now(), closes_on = '2031-12-31',
+            summary = 'An invented opening for the interview tests.',
+            jd_summary = 'An invented opening for the interview tests.'
+      where id = $1`,
+    [opening.id, INTERVIEWS_SLUG],
+  );
+  return opening.id;
+}
+
+/** Two applicants on the interviews opening: one who does not meet a requirement, one who does. */
+export async function seedFlaggedApplicants(openingId: string): Promise<void> {
+  const enter = (fullName: string, phone: string) =>
+    hr((s) =>
+      enterApplication(s, {
+        openingId,
+        fullName,
+        phone,
+        email: `${phone}@example.test`,
+        totalExperienceYears: 4,
+        currentLocation: 'Surat',
+        noticePeriodDays: 30,
+        solarExperience: true,
+        solarExperienceYears: 2,
+        experienceSummary: 'Invented summary for the demo.',
+        sourceKey: 'walk_in',
+        consentMethod: 'verbal',
+        consentConfirmed: true,
+      }),
+    );
+  await enter(FLAGGED.name, FLAGGED.phone);
+  await enter(CLEAR.name, CLEAR.phone);
+  await hr((s) =>
+    saveScreeningQuestions(s, {
+      openingId,
+      questions: [
+        {
+          text: 'Do you hold a valid driving licence?',
+          kind: 'yes_no',
+          required: true,
+          knockout: { accept: ['yes'] },
+        },
+        {
+          text: 'How often can you travel to sites?',
+          kind: 'choice',
+          options: ['Never', 'Sometimes', 'Often'],
+          required: false,
+          knockout: { accept: ['Sometimes', 'Often'] },
+        },
+      ],
+    } as never),
+  );
+  const keys = (
+    await query<{ key: string }>(
+      `select key from screening_questions where opening_id = $1 order by position`,
+      [openingId],
+    )
+  ).map((r) => r.key);
+  const flagged = await applicationIdOf(FLAGGED.phone);
+  await query(`update applications set extra_answers = $2::jsonb where id = $1`, [
+    flagged,
+    JSON.stringify({ screening: { [keys[0]!]: 'no', [keys[1]!]: 'Never' } }),
+  ]);
+  await query(
+    `insert into application_screening (application_id, org_id, knocked_out, failures)
+     select $1, org_id, true, $2::jsonb from applications where id = $1
+     on conflict (application_id) do update set knocked_out = true, failures = excluded.failures`,
+    [
+      flagged,
+      JSON.stringify([
+        {
+          questionKey: keys[0],
+          question: 'Do you hold a valid driving licence?',
+          answer: 'no',
+          reason: 'answer',
+        },
+        {
+          questionKey: keys[1],
+          question: 'How often can you travel to sites?',
+          answer: 'Never',
+          reason: 'answer',
+        },
+      ]),
+    ],
+  );
 }

@@ -3,7 +3,16 @@ import type { Browser, Page } from '@playwright/test';
 import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures';
 import { closeWithEscape } from '../org-chart/helpers';
 import { ready } from '../hiring/session';
-import { DAYS, INTERVIEWS_CANDIDATE_STATE, INTERVIEWS_PANEL_STATE, PEOPLE, TODAY } from './env';
+import {
+  CLEAR,
+  DAYS,
+  FLAGGED,
+  INTERVIEWS_CANDIDATE_STATE,
+  INTERVIEWS_SLUG,
+  INTERVIEWS_PANEL_STATE,
+  PEOPLE,
+  TODAY,
+} from './env';
 import { applicationIdOf, closeInterviewDb, DEMO, demoOpeningId, query } from './support';
 
 /*
@@ -150,9 +159,15 @@ for (const theme of THEMES) {
     });
 
     test('the board shows the knock-out flag and filters on it', async ({ page }) => {
-      await page.goto(`/staff/hiring/openings/${await demoOpeningId()}/pipeline`);
+      const opening = (
+        await query<{ id: string }>(`select id from job_openings where slug = $1`, [
+          INTERVIEWS_SLUG,
+        ])
+      )[0]!.id;
+      await page.goto(`/staff/hiring/openings/${opening}/pipeline`);
       const board = page.getByTestId('pipeline-board');
-      await expect(board.getByText(DEMO[3]!.name)).toBeVisible();
+      await expect(board.getByText(FLAGGED.name)).toBeVisible();
+      await expect(board.getByText(CLEAR.name)).toBeVisible();
       await expect(board.getByText('Does not meet').first()).toBeVisible();
       await check(page, 'board-knockout', theme);
       await page.getByRole('button', { name: 'Does not meet requirements' }).click();
@@ -178,8 +193,9 @@ for (const theme of THEMES) {
       await closeWithEscape(page, dialog);
 
       await page.getByRole('radio', { name: 'Screening' }).click();
+      const title = (await query<{ t: string }>(`select public_title as t from job_openings where slug = $1`, [INTERVIEWS_SLUG]))[0]!.t;
       await page.getByRole('combobox', { name: 'Opening' }).click();
-      await page.getByRole('option').first().click();
+      await page.getByRole('option', { name: title }).click();
       await expect(page.getByTestId('question-row').first()).toBeVisible();
       await check(page, 'settings-screening', theme);
 
