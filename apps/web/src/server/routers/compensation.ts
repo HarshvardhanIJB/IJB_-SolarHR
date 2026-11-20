@@ -45,7 +45,9 @@ import {
   type StructureReport,
 } from '@solarhr/module-compensation';
 import { registerSalaryBandCheck } from '@solarhr/module-recruitment';
-import { permissionProcedure, router } from '../trpc';
+import { TRPCError } from '@trpc/server';
+import { hasPermission } from '@solarhr/core';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Compensation setup (WP-30). Every procedure names the permission it needs (in addition to the
@@ -106,6 +108,26 @@ async function refusable<T>(work: () => Promise<T>) {
     throw error;
   }
 }
+
+/**
+ * The organisation's date (its own time zone), computed here once and handed to the screens. No
+ * screen works out "today" from the browser's clock: server and browser can be on different days
+ * (a few hours every night between UTC and India), which breaks hydration and shows the wrong
+ * day. Any compensation read permission is enough.
+ */
+const READ_PERMISSIONS = [
+  p['compensation.component.read'],
+  p['compensation.structure.read'],
+  p['compensation.policy.read'],
+  p['compensation.pay.read'],
+  p['compensation.contribution.read'],
+  p['compensation.exception.read'],
+];
+const today = authedProcedure.query(({ ctx }) => {
+  if (!READ_PERMISSIONS.some((permission) => hasPermission(ctx.actor, permission)))
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
+  return ctx.scope((s) => orgToday(s.tx, s.actor.orgId));
+});
 
 const policy = router({
   matrix: permissionProcedure(p['compensation.policy.read'])
@@ -313,6 +335,7 @@ const exceptions = router({
 });
 
 export const compensation = router({
+  today,
   policy,
   components,
   structures,

@@ -8,6 +8,7 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { closeCompDb, personIdBySeat, query } from './db';
+import { pinOrgToday } from './support';
 
 /*
  * Every compensation screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -21,6 +22,8 @@ test.afterAll(async () => {
 });
 
 const FIXED_TIME = new Date('2026-11-20T10:00:00+05:30');
+/** The organisation's date the screens show (the server's real date is pinned for the baselines). */
+const ORG_TODAY = '2026-11-20';
 
 interface Screen {
   name: string;
@@ -158,6 +161,7 @@ for (const theme of ['light', 'dark'] as const) {
     test(`${screen.name} (${theme})`, async ({ page }, info) => {
       test.setTimeout(120_000);
       await page.clock.setFixedTime(FIXED_TIME);
+      await pinOrgToday(page, ORG_TODAY);
       await setTheme(page, theme);
       await page.goto(await screen.path());
       await screen.prepare(page);
@@ -175,6 +179,7 @@ for (const theme of ['light', 'dark'] as const) {
 test('the compensation screens log no console errors', async ({ page }) => {
   test.setTimeout(180_000);
   await page.clock.setFixedTime(FIXED_TIME);
+  await pinOrgToday(page, ORG_TODAY);
   const errors = collectErrors(page);
   for (const screen of screens.slice(0, 9)) {
     await page.goto(await screen.path());

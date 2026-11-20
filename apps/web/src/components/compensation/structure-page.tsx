@@ -26,7 +26,15 @@ import { ApprovalPanel } from '../org/approval-panel';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
 import { ReportView } from './report-view';
-import { SECTION_PATHS, STATUS_TONE, todayISO, useCan, useCompError, type Report } from './hooks';
+import {
+  SECTION_PATHS,
+  STATUS_TONE,
+  useCan,
+  useCompError,
+  useDefaultDate,
+  useOrgToday,
+  type Report,
+} from './hooks';
 
 /** One structure: its versions (draft, pending, approved), the grades it is the default of, and a new version. */
 export function StructurePage({ structureId }: { structureId: string }) {
@@ -40,7 +48,8 @@ export function StructurePage({ structureId }: { structureId: string }) {
   const maps = trpc.compensation.structures.gradeMaps.list.useQuery(undefined, { retry: false });
   const grades = trpc.compensation.policy.grades.useQuery(undefined, { retry: false });
   const [mapGrade, setMapGrade] = useState('');
-  const [mapFrom, setMapFrom] = useState<string | null>(todayISO());
+  const orgToday = useOrgToday();
+  const [mapFrom, setMapFrom] = useDefaultDate();
   const [mapRefusal, setMapRefusal] = useState<Report | null>(null);
   const manage = can('compensation.structure.manage');
 
@@ -80,10 +89,11 @@ export function StructurePage({ structureId }: { structureId: string }) {
   const latest =
     versions.find((v) => v.status === 'active' || v.status === 'superseded') ?? versions[0];
   const startDraft = () => {
+    if (!orgToday) return;
     newVersion.mutate({
       structureId,
       draft: {
-        effectiveFrom: todayISO(),
+        effectiveFrom: orgToday,
         changeNote: '',
         components: (latest?.components ?? []).map((c) => ({ ...c })),
         grades: latest?.validation?.grades ?? [],
@@ -107,6 +117,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
               variant="primary"
               leading={<Plus />}
               loading={newVersion.isPending}
+              disabled={!orgToday}
               onClick={startDraft}
             >
               {versions.length === 0 ? t('firstVersion') : t('newVersion')}

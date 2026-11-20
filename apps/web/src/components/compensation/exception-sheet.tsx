@@ -17,7 +17,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ALLOWANCE_KEYS, PER_DAY_ALLOWANCES } from '@solarhr/module-compensation/client';
 import { trpc } from '../../trpc/client';
-import { todayISO, useCompError } from './hooks';
+import { useCompError, useDefaultDate } from './hooks';
 
 /**
  * Request an allowance above the grade's entitlement. With `employmentId` the person is fixed
@@ -44,7 +44,7 @@ export function ExceptionSheet({
   const [key, setKey] = useState<string>('conveyance');
   const [amount, setAmount] = useState<bigint | null>(null);
   const [reason, setReason] = useState('');
-  const [from, setFrom] = useState<string | null>(todayISO());
+  const [from, setFrom] = useDefaultDate();
   const [to, setTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const request = trpc.compensation.exceptions.request.useMutation({

@@ -33,7 +33,7 @@ import { ReportView } from './report-view';
 import {
   STATUS_TONE,
   rupees,
-  todayISO,
+  useDefaultDate,
   useCompError,
   type PayOverview,
   type Report,
@@ -265,7 +265,7 @@ function ProposeSheet({
   const errorText = useCompError();
   const utils = trpc.useUtils();
   const [amount, setAmount] = useState<bigint | null>(null);
-  const [from, setFrom] = useState<string | null>(todayISO());
+  const [from, setFrom] = useDefaultDate();
   const [reason, setReason] = useState<string>(hasCurrent ? 'revision' : 'joining');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);

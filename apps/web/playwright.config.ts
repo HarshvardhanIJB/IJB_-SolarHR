@@ -461,7 +461,7 @@ export default defineConfig({
     },
     {
       name: 'comp-flow',
-      testMatch: /compensation\/(flow|keyboard|scope)\.spec\.ts/,
+      testMatch: /compensation\/(flow|keyboard|scope|today)\.spec\.ts/,
       dependencies: ['comp', 'comp-phone'],
       fullyParallel: false,
       use: {

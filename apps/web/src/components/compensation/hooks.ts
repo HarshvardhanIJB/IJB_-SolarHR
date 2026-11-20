@@ -4,10 +4,12 @@ import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
 import { TRPCClientError } from '@trpc/client';
 import { formatMoney } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { AppRouter } from '../../server/routers/_app';
 
-export { todayISO, useCan } from '../org/hooks';
+import { trpc } from '../../trpc/client';
+
+export { useCan } from '../org/hooks';
 
 export type CompOutputs = inferRouterOutputs<AppRouter>['compensation'];
 export type CompInputs = inferRouterInputs<AppRouter>['compensation'];
@@ -74,3 +76,22 @@ export type LooseT = {
   has: (key: string) => boolean;
 };
 export const loose = (t: unknown): LooseT => t as LooseT;
+
+/**
+ * The organisation's date from the server (undefined while it loads). Screens never derive
+ * "today" from the browser's clock: see `compensation.today` in the router.
+ */
+export function useOrgToday(): string | undefined {
+  return trpc.compensation.today.useQuery(undefined, { staleTime: Infinity, retry: false }).data;
+}
+
+/**
+ * A date field that starts on the organisation's date and then belongs to the user: the value is
+ * null until the server's date has arrived (the server and the first browser render agree on
+ * that), and stays whatever the user picks, including cleared.
+ */
+export function useDefaultDate(): [string | null, (date: string | null) => void] {
+  const today = useOrgToday();
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  return [picked === undefined ? (today ?? null) : picked, setPicked];
+}
