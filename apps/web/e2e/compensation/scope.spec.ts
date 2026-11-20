@@ -11,7 +11,7 @@ test.afterAll(async () => {
 test('a manager cannot see a report’s pay', async ({ browser, baseURL }) => {
   const manager = await sessionFrom(browser, baseURL!, MANAGER_STATE);
   const page = manager.page;
-  await page.goto(`/staff/people/${await personIdBySeat('POS-0005')}`);
+  await page.goto(`/staff/people/${await personIdBySeat('POS-0012')}`);
   await expect(page.getByText('Reduced view').first()).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Pay', exact: true })).toHaveCount(0);
   const denied = await page.request.get(

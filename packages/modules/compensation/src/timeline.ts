@@ -17,6 +17,14 @@ import { compensationPermissions as p } from './permissions';
 
 export const TIMELINE_KEY = 'compensation';
 
+const REASON_TEXT: Record<string, string> = {
+  joining: 'Pay set at joining',
+  revision: 'Pay revision',
+  promotion: 'Pay revised on promotion',
+  correction: 'Pay corrected',
+  other: 'Pay change',
+};
+
 async function canSeePay(s: ScopedSession, personId: string): Promise<boolean> {
   if (!hasPermission(s.actor, p['compensation.pay.read'])) return false;
   try {
@@ -40,7 +48,8 @@ export function registerCompensationTimeline(): void {
         .select({
           from: payAssignments.effectiveFrom,
           reason: payAssignments.reason,
-          structure: salaryStructures.code,
+          structure: salaryStructures.name,
+          code: salaryStructures.code,
         })
         .from(payAssignments)
         .innerJoin(employments, eq(employments.id, payAssignments.employmentId))
@@ -60,8 +69,9 @@ export function registerCompensationTimeline(): void {
         date: r.from,
         kind: 'pay',
         from: null,
-        to: null,
-        detail: `${r.reason} · ${r.structure}`,
+        // Words only, never an amount.
+        to: REASON_TEXT[r.reason] ?? REASON_TEXT.other!,
+        detail: `${r.structure} (${r.code})`,
       }));
     },
   });

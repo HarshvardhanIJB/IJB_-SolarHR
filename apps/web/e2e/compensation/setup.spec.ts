@@ -7,7 +7,7 @@ import { closeCompDb, linkLoginToSeat, resetCompensationData, structureIdByCode 
 /**
  * Starts the compensation browser tests from the demo seed (see playwright.config.ts): restores
  * the demo structure, grade mapping, pay and settings, signs in the HR administrator who makes
- * changes, a second one who approves them and a manager linked to the engineering head's seat,
+ * changes, a second one who approves them and a manager linked to the projects head's seat (POS-0011, not a seat other packages' browser tests link, so projects can run side by side),
  * and makes one invented draft that breaks the wage rule (for the screen checks). Sessions saved.
  */
 setup('reset compensation data, sign in and prepare a draft', async ({ browser, baseURL }) => {
@@ -24,8 +24,8 @@ setup('reset compensation data, sign in and prepare a draft', async ({ browser, 
   await approver.close();
 
   const manager = await browser.newContext({ baseURL: baseURL! });
-  const staff = await signInAs(manager, baseURL!, 'Farhan Demo-Sheikh', ['hiring_manager']);
-  await linkLoginToSeat(staff.id, 'POS-0004');
+  const staff = await signInAs(manager, baseURL!, 'Tarun Demo-Joshi', ['hiring_manager']);
+  await linkLoginToSeat(staff.id, 'POS-0011');
   await manager.storageState({ path: MANAGER_STATE });
   await manager.close();
 
