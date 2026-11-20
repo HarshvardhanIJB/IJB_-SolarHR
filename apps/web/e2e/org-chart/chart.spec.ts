@@ -129,11 +129,12 @@ test.describe('org chart', () => {
     await expect(draft).toContainText('Senior Design Engineer');
     await expect(draft).toContainText('DHE');
     await expect(draft).toContainText('Pune');
-    // Read only, one clearly labelled next step that is not wired yet, nothing saved.
+    // Read only; one clearly labelled next step (the hiring module creates the draft when it is
+    // taken, see e2e/hiring); nothing is saved while reading.
     await expect(sheet.getByRole('textbox')).toHaveCount(0);
     const next = sheet.getByRole('button', { name: 'Continue to requisition' });
-    await expect(next).toBeDisabled();
-    await expect(sheet).toContainText('This draft is not saved');
+    await expect(next).toBeEnabled();
+    await expect(sheet).toContainText('Nothing is sent for approval');
     expect(writes).toEqual([]);
     await closeWithEscape(page, sheet);
   });

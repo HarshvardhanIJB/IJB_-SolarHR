@@ -1,0 +1,43 @@
+'use client';
+
+import { cn } from '@solarhr/ui';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { SECTION_PATHS } from './hooks';
+
+const items = [
+  { id: 'requisitions', href: SECTION_PATHS.requisitions },
+  { id: 'openings', href: SECTION_PATHS.openings },
+  { id: 'jd', href: SECTION_PATHS.jd },
+  { id: 'sources', href: SECTION_PATHS.sources },
+] as const;
+
+/** Links between the hiring screens (one row, scrolls on phones). */
+export function HiringSectionNav() {
+  const t = useTranslations('hiring.nav');
+  const pathname = usePathname();
+  return (
+    <nav
+      aria-label={t('section')}
+      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
+    >
+      {items.map((item) => {
+        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <Link
+            key={item.id}
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
+            )}
+          >
+            {t(item.id)}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
