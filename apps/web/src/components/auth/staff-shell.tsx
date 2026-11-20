@@ -52,13 +52,13 @@ export function StaffShell({
           href: '/staff/hiring',
           icon: <Briefcase />,
         },
-        { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         {
           id: 'organisation',
           label: to('organisation'),
           href: '/staff/organisation',
           icon: <Building2 />,
         },
+        { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         {
           id: 'rules',
           label: `${tr('settings')}: ${tr('rules')}`,

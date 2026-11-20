@@ -122,13 +122,18 @@ test('punch on a phone, late by the rule, a corrected missed punch, the managerâ
 
   // The reporting manager approves it.
   await open(manager, '/staff/attendance/regularisations');
-  await expect(manager.getByText('Needs your decision').first()).toBeVisible();
+  await expect(
+    manager.getByText('Needs your decision').locator('visible=true').first(),
+  ).toBeVisible();
   await manager
     .getByRole('row', { name: /Sameer Demo-Patil/ })
+    .locator('visible=true')
     .first()
     .click();
   await manager.getByRole('button', { name: /^Approve/ }).click();
-  await expect(manager.getByText('Approved', { exact: true }).first()).toBeVisible();
+  await expect(
+    manager.getByText('Approved', { exact: true }).locator('visible=true').first(),
+  ).toBeVisible();
 
   // The manager's team view shows the corrected day.
   await open(manager, '/staff/attendance/team');
@@ -143,13 +148,18 @@ test('punch on a phone, late by the rule, a corrected missed punch, the managerâ
 
   // Work on the weekly off raised a claim; the manager approves it.
   await open(manager, '/staff/attendance/holiday-work');
-  await expect(manager.getByText('Compensatory day off').first()).toBeVisible();
+  await expect(
+    manager.getByText('Compensatory day off').locator('visible=true').first(),
+  ).toBeVisible();
   await manager
     .getByRole('row', { name: /Sameer Demo-Patil/ })
+    .locator('visible=true')
     .first()
     .click();
   await manager.getByRole('button', { name: /^Approve/ }).click();
-  await expect(manager.getByText('Approved', { exact: true }).first()).toBeVisible();
+  await expect(
+    manager.getByText('Approved', { exact: true }).locator('visible=true').first(),
+  ).toBeVisible();
 
   // The employee sees the claim decided on that day.
   await open(page, '/staff/attendance');
