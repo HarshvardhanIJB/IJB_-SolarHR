@@ -432,7 +432,13 @@ export default defineConfig({
     // `attendance-setup` restores the attendance demo data, fixes the server's clock and signs in an
     // HR administrator, a manager and an employee; the screen checks run first (1440 and 360), then
     // the story and the keyboard path (each restores the demo data it changes, so none overlap).
-    { name: 'attendance-setup', testMatch: /attendance\/setup\.spec\.ts/ },
+    // The setup links logins to the seats the employee-records suite also uses, so in the whole suite
+    // it waits for every other package; E2E_ATTENDANCE_ONLY=true runs these projects alone.
+    {
+      name: 'attendance-setup',
+      testMatch: /attendance\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_ATTENDANCE_ONLY ? [] : ['pipeline-perf'],
+    },
     {
       name: 'attendance',
       testMatch: /attendance\/screens\.spec\.ts/,
