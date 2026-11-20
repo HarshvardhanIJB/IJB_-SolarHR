@@ -10,7 +10,7 @@ type Finding = Report['findings'][number];
 function worstPerPlace(findings: Finding[]): { finding: Finding; count: number }[] {
   const map = new Map<string, { finding: Finding; count: number }>();
   for (const f of findings) {
-    const key = `${f.regime}|${f.gradeCode}|${f.state}`;
+    const key = `${f.regime}|${f.gradeCode}`;
     const held = map.get(key);
     if (!held) map.set(key, { finding: f, count: 1 });
     else {
@@ -91,13 +91,12 @@ export function ReportView({ report }: { report: Report }) {
         <ul className="flex flex-col gap-2" data-testid="report-findings">
           {places.slice(0, 4).map(({ finding: f, count }) => (
             <li
-              key={`${f.regime}|${f.gradeCode}|${f.state}`}
+              key={`${f.regime}|${f.gradeCode}`}
               className="rounded-control border border-border bg-surface-2 p-3 text-callout"
             >
               <span className="mb-1 flex flex-wrap items-center gap-2">
                 <Badge tone="negative">{t(`regimes.${f.regime}` as never)}</Badge>
                 {f.gradeCode && <Badge>{f.gradeCode}</Badge>}
-                {f.state && <Badge>{f.state}</Badge>}
                 <span className="num text-text-2">{t('atPay', { pay: rupees(f.annualPayPaise) })}</span>
                 {count > 1 && <span className="text-text-2">{t('moreLevels', { count: count - 1 })}</span>}
               </span>

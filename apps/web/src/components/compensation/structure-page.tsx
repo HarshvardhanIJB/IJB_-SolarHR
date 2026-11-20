@@ -194,7 +194,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
                 />
               </Field>
               <Field label={t('mapFrom')} className="sm:w-56">
-                <DatePicker value={mapFrom} onValueChange={setMapFrom} aria-label={t('mapFrom')} />
+                <DatePicker value={mapFrom} onValueChange={setMapFrom} />
               </Field>
               <Button type="submit" variant="primary" loading={propose.isPending} disabled={!mapGrade || !mapFrom}>
                 {t('mapPropose')}

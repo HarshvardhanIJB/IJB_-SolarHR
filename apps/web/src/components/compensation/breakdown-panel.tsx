@@ -105,7 +105,7 @@ export function BreakdownPanel({
             <MoneyInput value={annual} onValueChange={setAnnual} aria-label={t('annualPay')} />
           </Field>
           <Field label={t('date')}>
-            <DatePicker value={date} onValueChange={(d) => d && setDate(d)} aria-label={t('date')} />
+            <DatePicker value={date} onValueChange={(d) => d && setDate(d)} />
           </Field>
           <Field label={t('state')} optionalLabel={t('optional')}>
             <Select
@@ -141,19 +141,20 @@ export function BreakdownPanel({
                         <span className="min-w-0 truncate">{lineLabel(t, l)}</span>
                         <span className="num shrink-0 font-medium">{rupees(l.amount)}</span>
                       </div>
-                      {l.wageBases.length > 0 && (
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {l.wageBases.map((b) => (
-                            <Badge key={b}>{b}</Badge>
-                          ))}
-                        </div>
-                      )}
                       {l.explain.length > 0 && (
                         <details className="mt-1">
                           <summary className="cursor-pointer text-caption text-accent-ink">
                             {t('explain')}
                             <span className="sr-only"> {lineLabel(t, l)}</span>
                           </summary>
+                          {l.wageBases.length > 0 && (
+                            <span className="mt-1 flex flex-wrap items-center gap-1">
+                              <span className="text-caption text-text-2">{t('countsTowards')}</span>
+                              {l.wageBases.map((b) => (
+                                <Badge key={b}>{b}</Badge>
+                              ))}
+                            </span>
+                          )}
                           <pre className="mt-1 overflow-x-auto rounded-control bg-surface-2 p-2 font-mono text-caption">
                             {l.explain.join('\n')}
                           </pre>

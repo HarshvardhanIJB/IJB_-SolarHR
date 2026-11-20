@@ -197,7 +197,7 @@ function ContributionSheet({
           }}
         >
           <Field label={t('from')} required>
-            <DatePicker value={from} onValueChange={setFrom} aria-label={t('from')} />
+            <DatePicker value={from} onValueChange={setFrom} />
           </Field>
           <Switch checked={pfMember} onCheckedChange={setPfMember} label={t('fields.pfMember')} />
           {pfMember && (

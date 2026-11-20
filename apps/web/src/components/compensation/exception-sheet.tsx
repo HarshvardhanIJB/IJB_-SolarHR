@@ -123,10 +123,10 @@ export function ExceptionSheet({
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('fields.from')} required>
-              <DatePicker value={from} onValueChange={setFrom} aria-label={t('fields.from')} />
+              <DatePicker value={from} onValueChange={setFrom} />
             </Field>
             <Field label={t('fields.to')} required>
-              <DatePicker value={to} onValueChange={setTo} {...(from ? { min: from } : {})} aria-label={t('fields.to')} />
+              <DatePicker value={to} onValueChange={setTo} {...(from ? { min: from } : {})} />
             </Field>
           </div>
           <Field label={t('fields.reason')} required hint={t('fields.reasonHint')}>

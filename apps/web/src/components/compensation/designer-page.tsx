@@ -103,7 +103,7 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
     retry: false,
     placeholderData: (previous) => previous,
   });
-  const report: Report | undefined = refusal ?? live.data ?? saved ?? undefined;
+  const report: Report | undefined = live.data ?? refusal ?? saved ?? undefined;
 
   const payload = () => ({
     effectiveFrom: effectiveFrom!,
@@ -181,15 +181,16 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
   const addable = (library.data ?? [])
     .filter((c) => c.active && !used.has(c.code))
     .map((c) => ({ value: c.code, label: c.label, hint: c.code }));
-  const move = (i: number, by: -1 | 1) => {
-    const next = [...rows];
-    const j = i + by;
-    if (j < 0 || j >= next.length) return;
-    [next[i], next[j]] = [next[j]!, next[i]!];
-    setRows(next);
-  };
+  const move = (i: number, by: -1 | 1) =>
+    setRows((current) => {
+      const next = [...(current ?? [])];
+      const j = i + by;
+      if (j < 0 || j >= next.length) return next;
+      [next[i], next[j]] = [next[j]!, next[i]!];
+      return next;
+    });
   const update = (i: number, patch: Partial<Row>) =>
-    setRows(rows.map((r, n) => (n === i ? { ...r, ...patch } : r)));
+    setRows((current) => (current ?? []).map((r, n) => (n === i ? { ...r, ...patch } : r)));
   const blocked = report && !report.ok;
 
   return (
@@ -246,7 +247,6 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
                   value={effectiveFrom}
                   onValueChange={(d) => d && setEffectiveFrom(d)}
                   disabled={!editable}
-                  aria-label={t('effectiveFrom')}
                 />
               </Field>
               <Field label={t('changeNote')} optionalLabel={tc('optional')}>
@@ -294,7 +294,7 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
                         <IconButton
                           label={t('remove', { name: r.label })}
                           disabled={!editable}
-                          onClick={() => setRows(rows.filter((_, n) => n !== i))}
+                          onClick={() => setRows((current) => (current ?? []).filter((_, n) => n !== i))}
                           icon={<Trash2 />}
                         />
                       </span>
@@ -324,7 +324,7 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
                     value={adding}
                     onValueChange={(code) => {
                       const c = (library.data ?? []).find((x) => x.code === code);
-                      if (c) setRows([...rows, asRow(c)]);
+                      if (c) setRows((current) => [...(current ?? []), asRow(c)]);
                       setAdding(null);
                     }}
                     options={addable}

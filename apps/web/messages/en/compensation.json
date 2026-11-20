@@ -375,8 +375,10 @@
       "pt_employee": "Professional tax",
       "tds": "Income tax (TDS)",
       "lwf_employee": "Labour welfare fund (employee)",
-      "lwf_employer": "Labour welfare fund (employer)"
-    }
+      "lwf_employer": "Labour welfare fund (employer)",
+      "pf_admin": "PF admin charges"
+    },
+    "countsTowards": "Counts towards:"
   },
   "policy": {
     "title": "Grade policy",

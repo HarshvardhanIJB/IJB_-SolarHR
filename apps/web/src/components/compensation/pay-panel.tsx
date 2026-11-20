@@ -288,7 +288,7 @@ function ProposeSheet({
             <MoneyInput value={amount} onValueChange={setAmount} aria-label={t('fields.annualPay')} />
           </Field>
           <Field label={t('fields.effective')} required>
-            <DatePicker value={from} onValueChange={setFrom} aria-label={t('fields.effective')} />
+            <DatePicker value={from} onValueChange={setFrom} />
           </Field>
           <Field label={t('fields.reason')} required>
             <Select

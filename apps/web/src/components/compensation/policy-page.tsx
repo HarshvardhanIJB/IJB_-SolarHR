@@ -107,7 +107,7 @@ export function PolicyPage() {
         subtitle: t('subtitle'),
         actions: (
           <Field label={t('asOf')} inline>
-            <DatePicker value={asOf} onValueChange={(d) => d && setAsOf(d)} aria-label={t('asOf')} />
+            <DatePicker value={asOf} onValueChange={(d) => d && setAsOf(d)} />
           </Field>
         ),
       }}
