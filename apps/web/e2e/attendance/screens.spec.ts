@@ -43,7 +43,6 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('punch-button')).toBeVisible();
       await expect(page.getByRole('grid', { name: /November 2026/ })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Present' }).first()).toBeVisible();
     },
   },
   {

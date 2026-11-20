@@ -1,6 +1,18 @@
 import { and, asc, eq, gte, isNotNull, isNull, lte, or } from '@solarhr/db/orm';
-import { attendanceDailyRecords, attendancePunches, employments, orgs, type Database } from '@solarhr/db';
-import { ConflictError, businessDate, systemActor, withScope, type ScopedSession } from '@solarhr/core';
+import {
+  attendanceDailyRecords,
+  attendancePunches,
+  employments,
+  orgs,
+  type Database,
+} from '@solarhr/db';
+import {
+  ConflictError,
+  businessDate,
+  systemActor,
+  withScope,
+  type ScopedSession,
+} from '@solarhr/core';
 import { addDays, shiftSpan } from './engine';
 import { AUDIT } from './constants';
 import { orgTimeZone, recomputeDays } from './compute';
@@ -63,7 +75,12 @@ export async function runAutoCheckoutSweep(
   return result;
 }
 
-async function closeDay(s: ScopedSession, personId: string, date: string, now: Date): Promise<boolean> {
+async function closeDay(
+  s: ScopedSession,
+  personId: string,
+  date: string,
+  now: Date,
+): Promise<boolean> {
   await assertPeriodOpen(s, { personId, date });
   const day = await dayContext(s, personId, date);
   if (!day.roster.shift) return false;
@@ -150,7 +167,12 @@ export async function runNightlyRecompute(
         const chunk = outcome.ids.slice(i, i + 50);
         try {
           const summary = await withScope(db, systemActor(org.id), (s) =>
-            recomputeDays(s, { personIds: chunk, from: outcome.from, to: outcome.today, now: options.now }),
+            recomputeDays(s, {
+              personIds: chunk,
+              from: outcome.from,
+              to: outcome.today,
+              now: options.now,
+            }),
           );
           result.written += summary.written;
           result.skipped += summary.skipped;
@@ -164,4 +186,3 @@ export async function runNightlyRecompute(
   }
   return result;
 }
-

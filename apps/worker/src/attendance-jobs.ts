@@ -23,7 +23,9 @@ export async function registerAttendanceJobs(
   await boss.work(ATTENDANCE_AUTO_CHECKOUT_QUEUE, async () => {
     const result = await runAutoCheckoutSweep(deps.db, { now: deps.now() });
     if (result.closed || result.errors) {
-      console.info(`[worker] attendance auto-checkout closed=${result.closed} errors=${result.errors}`);
+      console.info(
+        `[worker] attendance auto-checkout closed=${result.closed} errors=${result.errors}`,
+      );
     }
     return result;
   });
@@ -36,7 +38,13 @@ export async function registerAttendanceJobs(
     return result;
   });
   if (deps.schedules) {
-    await boss.schedule(ATTENDANCE_AUTO_CHECKOUT_QUEUE, deps.schedules.attendanceAutoCheckout ?? '*/10 * * * *');
-    await boss.schedule(ATTENDANCE_NIGHTLY_QUEUE, deps.schedules.attendanceNightly ?? '30 20 * * *');
+    await boss.schedule(
+      ATTENDANCE_AUTO_CHECKOUT_QUEUE,
+      deps.schedules.attendanceAutoCheckout ?? '*/10 * * * *',
+    );
+    await boss.schedule(
+      ATTENDANCE_NIGHTLY_QUEUE,
+      deps.schedules.attendanceNightly ?? '30 20 * * *',
+    );
   }
 }

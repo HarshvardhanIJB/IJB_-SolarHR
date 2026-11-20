@@ -12,6 +12,7 @@ import {
   StatTile,
   addMonths,
   monthLabel,
+  useIsPhone,
   type CalendarEvent,
 } from '@solarhr/ui';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -32,6 +33,7 @@ export function MyAttendance() {
   const ts = useTranslations('attendance.day');
   const locale = useLocale();
   const access = useAccess();
+  const phone = useIsPhone();
   const clock = useClock();
   const errorText = useErrorText();
   const [picked, setPicked] = useState<string | null>(null);
@@ -52,17 +54,20 @@ export function MyAttendance() {
     () =>
       (data.data?.records ?? []).map((r) => ({
         id: r.workDate,
-        title: r.flags.includes('not_in_yet')
-          ? ts('short.not_in_yet')
-          : r.flags.includes('in_progress')
-            ? ts('short.in_progress')
-            : ts(`short.${r.status as 'present'}`),
+        title: (() => {
+          const key = r.flags.includes('not_in_yet')
+            ? 'not_in_yet'
+            : r.flags.includes('in_progress')
+              ? 'in_progress'
+              : (r.status as 'present');
+          return phone ? ts(`code.${key}`) : ts(`short.${key}`);
+        })(),
         start: r.workDate,
         end: r.workDate,
         tint: STATUS_TINT[r.status] ?? 1,
         tentative: r.flags.includes('in_progress'),
       })),
-    [data.data, ts],
+    [data.data, ts, phone],
   );
   const holidays = useMemo(() => {
     const out: Record<string, string> = {};
@@ -136,6 +141,30 @@ export function MyAttendance() {
               />
             ) : (
               <Skeleton className="h-96 w-full" />
+            )}
+            {phone && (
+              <dl
+                className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-text-2"
+                aria-label={t('legend')}
+              >
+                {(
+                  [
+                    'present',
+                    'half_day',
+                    'absent',
+                    'weekly_off',
+                    'holiday',
+                    'on_leave',
+                    'work_from_home',
+                    'on_duty',
+                  ] as const
+                ).map((key) => (
+                  <div key={key} className="flex gap-1">
+                    <dt className="font-medium text-text">{ts(`code.${key}`)}</dt>
+                    <dd>{ts(`short.${key}`)}</dd>
+                  </div>
+                ))}
+              </dl>
             )}
           </div>
         </div>

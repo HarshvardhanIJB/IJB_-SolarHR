@@ -459,6 +459,32 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    {
+      // Own project: it restores the demo data, so it must not overlap the screen checks.
+      name: 'attendance-flow',
+      testMatch: /attendance\/flow\.spec\.ts/,
+      dependencies: ['attendance', 'attendance-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      // Own project: it restores the demo data too, so it runs after the story.
+      name: 'attendance-keyboard',
+      testMatch: /attendance\/keyboard\.spec\.ts/,
+      dependencies: ['attendance-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
   ],
   webServer: {
     command: `pnpm exec next dev --port ${port}`,

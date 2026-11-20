@@ -4,7 +4,6 @@ import { attendanceLocations, attendancePunches, locations, people } from '@sola
 import {
   AccessDeniedError,
   NotFoundError,
-  ScopedSession,
   ValidationError,
   ConflictError,
   businessDate,
@@ -12,6 +11,7 @@ import {
   geofenceSchema,
   isWithinGeofence,
   type Geofence,
+  type ScopedSession,
 } from '@solarhr/core';
 import {
   documentsResource,
@@ -87,8 +87,14 @@ async function boundaryOf(s: ScopedSession, locationId: string | null): Promise<
   const [mine] = await s.tx
     .select()
     .from(attendanceLocations)
-    .where(and(eq(attendanceLocations.orgId, s.actor.orgId), eq(attendanceLocations.locationId, locationId)));
-  if (mine) return { type: 'circle', lat: mine.centreLat, lng: mine.centreLng, radiusM: mine.radiusM };
+    .where(
+      and(
+        eq(attendanceLocations.orgId, s.actor.orgId),
+        eq(attendanceLocations.locationId, locationId),
+      ),
+    );
+  if (mine)
+    return { type: 'circle', lat: mine.centreLat, lng: mine.centreLng, radiusM: mine.radiusM };
   // Falls back to the boundary kept on the core location record, read only.
   const [core] = await s.tx
     .select({ geofence: locations.geofence })
@@ -118,7 +124,8 @@ async function checkLocation(
   if (!fence) return { status: 'no_boundary', distanceM: null, accuracyM: null };
   const usable = position && position.accuracyM <= capture.locationMaxAccuracyM;
   if (!usable) {
-    if (capture.locationCheck === 'refuse') throw new ValidationError('errors.attendance.locationUnavailable');
+    if (capture.locationCheck === 'refuse')
+      throw new ValidationError('errors.attendance.locationUnavailable');
     return {
       status: 'unavailable',
       distanceM: null,
@@ -130,7 +137,11 @@ async function checkLocation(
   if (!inside && capture.locationCheck === 'refuse') {
     throw new ValidationError('errors.attendance.outsideBoundary');
   }
-  return { status: inside ? 'inside' : 'outside', distanceM, accuracyM: Math.round(position.accuracyM) };
+  return {
+    status: inside ? 'inside' : 'outside',
+    distanceM,
+    accuracyM: Math.round(position.accuracyM),
+  };
 }
 
 /** Punches of the person inside one day window, oldest first. */
@@ -185,14 +196,18 @@ export async function punch(
   const book = await policyBook(s);
   const policy = readGradePolicy(book, day.seat.gradeCode, day.date);
   const capture = policy?.capture ?? NO_CAPTURE;
-  const kind: PresenceKind = input.kind ?? 'office';
-  if (kind === 'wfh' && !capture.wfhPunch) throw new ValidationError('errors.attendance.kindNotAllowed');
-  if (kind === 'on_duty' && !capture.onDutyPunch) throw new ValidationError('errors.attendance.kindNotAllowed');
-
   const existing = await punchesIn(s, personId, day.window);
   const last = existing.at(-1);
   const direction: 'in' | 'out' = last?.direction === 'in' ? 'out' : 'in';
-  if (input.expect && input.expect !== direction) throw new ConflictError('errors.attendance.stateChanged');
+  if (input.expect && input.expect !== direction)
+    throw new ConflictError('errors.attendance.stateChanged');
+  // A check-out is of the same kind as the check-in it closes.
+  const kind: PresenceKind =
+    direction === 'out' && last ? (last.kind as PresenceKind) : (input.kind ?? 'office');
+  if (kind === 'wfh' && !capture.wfhPunch)
+    throw new ValidationError('errors.attendance.kindNotAllowed');
+  if (kind === 'on_duty' && !capture.onDutyPunch)
+    throw new ValidationError('errors.attendance.kindNotAllowed');
 
   const location = await checkLocation(s, capture, kind, day.seat.locationId, input.position);
 
@@ -306,7 +321,10 @@ async function storeSelfie(
 }
 
 /** Records the person's consent to punch selfies (the text they were shown). Own consent only. */
-export async function recordSelfieConsent(s: ScopedSession, text: string): Promise<{ textVersion: string }> {
+export async function recordSelfieConsent(
+  s: ScopedSession,
+  text: string,
+): Promise<{ textVersion: string }> {
   if (!can(s, p['attendance.punch.self'])) throw new AccessDeniedError();
   const { personId } = await ownPerson(s);
   const row = await recordConsent(trustedSession(s), {
@@ -385,7 +403,10 @@ export interface PunchStatus {
   shift: { code: string; start: string; end: string } | null;
 }
 
-export async function punchStatus(s: ScopedSession, options: { now?: Date } = {}): Promise<PunchStatus> {
+export async function punchStatus(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<PunchStatus> {
   if (!can(s, p['attendance.punch.self'])) throw new AccessDeniedError();
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
@@ -419,7 +440,9 @@ export async function punchStatus(s: ScopedSession, options: { now?: Date } = {}
       location: capture.locationCheck,
       wfh: capture.wfhPunch,
       onDuty: capture.onDutyPunch,
-      boundary: capture.locationCheck !== 'off' && (await boundaryOf(s, day.seat?.locationId ?? null)) !== null,
+      boundary:
+        capture.locationCheck !== 'off' &&
+        (await boundaryOf(s, day.seat?.locationId ?? null)) !== null,
       consent,
     },
     shift: day.roster.shift
@@ -427,4 +450,3 @@ export async function punchStatus(s: ScopedSession, options: { now?: Date } = {}
       : null,
   };
 }
-

@@ -30,8 +30,8 @@ const CELL: Record<string, string> = {
   half_day: 'bg-warning-wash text-warning-ink',
   absent: 'bg-negative-wash text-negative-ink',
   on_leave: 'bg-accent-wash text-accent-ink',
-  holiday: 'bg-neutral-wash text-text-2',
-  weekly_off: 'bg-neutral-wash text-text-2',
+  holiday: 'bg-surface-2 text-text-2',
+  weekly_off: 'bg-surface-2 text-text-2',
 };
 const CODE: Record<string, string> = {
   present: 'P',
@@ -91,7 +91,22 @@ export function TeamPage() {
     },
   );
   const data: TeamGrid | undefined = grid.data;
+  const noAccess = access.ready && !access.team;
   const shift = (dir: 1 | -1) => base && setAnchor(addDays(base, dir * (span === 'week' ? 7 : 31)));
+
+  if (noAccess) {
+    return (
+      <Page>
+        <PageHeader title={t('title')} subtitle={t('subtitle')} />
+        <AttendanceSectionNav />
+        <EmptyState
+          illustration="people"
+          title={t('noAccessTitle')}
+          description={t('noAccessText')}
+        />
+      </Page>
+    );
+  }
 
   return (
     <Page width="full">

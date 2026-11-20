@@ -1,5 +1,11 @@
 import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
-import { approvalRequests, attendanceDayMarkers, attendancePunches, attendanceRegularisations, people } from '@solarhr/db';
+import {
+  approvalRequests,
+  attendanceDayMarkers,
+  attendancePunches,
+  attendanceRegularisations,
+  people,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -10,12 +16,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { now as clockNow } from './clock';
-import {
-  AUDIT,
-  REGULARISATION_ENTITY,
-  REGULARISATION_KINDS,
-  type RegularisationKind,
-} from './constants';
+import { REGULARISATION_ENTITY, REGULARISATION_KINDS, type RegularisationKind } from './constants';
 import { loadDirectory, orgTimeZone, recomputeDays } from './compute';
 import { addDays, localDateOf } from './engine';
 import { attendancePermissions as p } from './permissions';
@@ -61,7 +62,8 @@ export async function requestRegularisation(
   if (!can(s, p['attendance.regularisation.request'])) throw new AccessDeniedError();
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
-  if (!REGULARISATION_KINDS.includes(input.kind)) throw new ValidationError('errors.attendance.badKind');
+  if (!REGULARISATION_KINDS.includes(input.kind))
+    throw new ValidationError('errors.attendance.badKind');
   const reason = input.reason.trim();
   if (reason.length < REASON_MIN || reason.length > REASON_MAX) {
     throw new ValidationError('errors.attendance.reasonLength');
@@ -76,7 +78,8 @@ export async function requestRegularisation(
   if (!seat) throw new ValidationError('errors.attendance.noEmployment');
   const policy = readGradePolicy(await policyBook(s), seat.gradeCode, input.workDate);
   const window = policy?.regularisationWindowDays ?? 0;
-  if (input.workDate < addDays(today, -window)) throw new ValidationError('errors.attendance.outsideWindow');
+  if (input.workDate < addDays(today, -window))
+    throw new ValidationError('errors.attendance.outsideWindow');
   await assertPeriodOpen(s, { personId, date: input.workDate });
 
   let requestedIn: Date | null = null;
@@ -151,7 +154,12 @@ export interface RegularisationView extends RegularisationRow {
 
 export async function listRegularisations(
   s: ScopedSession,
-  filter: { status?: RegularisationRow['status'][]; from?: string; to?: string; personId?: string } = {},
+  filter: {
+    status?: RegularisationRow['status'][];
+    from?: string;
+    to?: string;
+    personId?: string;
+  } = {},
 ): Promise<RegularisationView[]> {
   const rows = await s.list(regularisationsResource, {
     where: and(
@@ -250,18 +258,30 @@ export function registerRegularisationApproval(): void {
             .onConflictDoNothing();
         }
       }
-      await trusted.update(regularisationsResource, row.id, { status: 'approved', decidedAt: new Date() });
-      await recomputeDays(trusted, { personIds: [row.personId], from: row.workDate, to: row.workDate });
+      await trusted.update(regularisationsResource, row.id, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
+      await recomputeDays(trusted, {
+        personIds: [row.personId],
+        from: row.workDate,
+        to: row.workDate,
+      });
     },
     onRejected: async ({ trusted, request }) => {
-      await trusted.update(regularisationsResource, request.entityId, { status: 'rejected', decidedAt: new Date() });
+      await trusted.update(regularisationsResource, request.entityId, {
+        status: 'rejected',
+        decidedAt: new Date(),
+      });
     },
     onSentBack: async ({ trusted, request }) => {
       await trusted.update(regularisationsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {
-      await trusted.update(regularisationsResource, request.entityId, { status: 'withdrawn', decidedAt: new Date() });
+      await trusted.update(regularisationsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
     },
   });
 }
-

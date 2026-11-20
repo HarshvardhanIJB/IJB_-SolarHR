@@ -104,7 +104,8 @@
     "nextMonth": "Next month",
     "today": "Today",
     "noPersonTitle": "No employee record yet",
-    "noPersonText": "Your login is not linked to an employee record, so there is no attendance to show. Ask HR to link it."
+    "noPersonText": "Your login is not linked to an employee record, so there is no attendance to show. Ask HR to link it.",
+    "legend": "What the letters mean"
   },
   "day": {
     "in": "Checked in",
@@ -212,10 +213,22 @@
       "not_in_yet": "Not in yet",
       "in_progress": "In progress"
     },
-    "regionLabel": "Details of the day"
+    "regionLabel": "Details of the day",
+    "code": {
+      "present": "P",
+      "half_day": "H",
+      "absent": "A",
+      "weekly_off": "WO",
+      "holiday": "HL",
+      "on_leave": "L",
+      "work_from_home": "WF",
+      "on_duty": "OD",
+      "not_in_yet": "–",
+      "in_progress": "…"
+    }
   },
   "explain": {
-    "day_type": "This was a {type}. {label}",
+    "day_type": "This was a {type}.{label}",
     "shift": "Shift {code}, {start} to {end}.",
     "no_roster": "No shift is assigned to this person for this day, so lateness and early leaving are not measured.",
     "duplicate_in": "{count, plural, one {# repeated check-in was ignored; the first one counts.} other {# repeated check-ins were ignored; the first one counts.}}",
@@ -244,6 +257,11 @@
       "full": "a full day",
       "half": "a half day",
       "none": "no credit"
+    },
+    "dayTypeWord": {
+      "working": "working day",
+      "weekly_off": "weekly off",
+      "holiday": "holiday"
     }
   },
   "regularise": {
@@ -283,7 +301,9 @@
     "emptyTitle": "No one to show",
     "emptyText": "No people match these filters in your scope.",
     "gridLabel": "Attendance by person and day",
-    "person": "Person"
+    "person": "Person",
+    "noAccessTitle": "Team attendance is for managers",
+    "noAccessText": "You see your own attendance under My attendance. Managers and HR see the people they are responsible for here."
   },
   "requests": {
     "title": "Attendance corrections",

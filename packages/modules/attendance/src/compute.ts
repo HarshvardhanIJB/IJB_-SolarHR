@@ -253,7 +253,9 @@ export async function loadDirectory(
   const shiftVersions = shiftRows.map((r) => ({ ...r, breaks: r.breaks ?? [] }));
   const shiftAt = (shiftId: string, date: string): ShiftTimes | null => {
     const v = shiftVersions.find((x) => x.shiftId === shiftId && covers(x, date));
-    return v ? { versionId: v.versionId, code: v.code, start: v.start, end: v.end, breaks: v.breaks } : null;
+    return v
+      ? { versionId: v.versionId, code: v.code, start: v.start, end: v.end, breaks: v.breaks }
+      : null;
   };
   const patternAt = (patternId: string, date: string): OffDay[] | null => {
     const v = patternRows.find((x) => x.patternId === patternId && covers(x, date));
@@ -314,7 +316,10 @@ export function validateRange(from: string, to: string): void {
 }
 
 export async function orgTimeZone(s: ScopedSession): Promise<string> {
-  const [org] = await s.tx.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, s.actor.orgId));
+  const [org] = await s.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
   return org?.timezone ?? 'Asia/Kolkata';
 }
 
@@ -409,7 +414,8 @@ export async function recomputeDays(
   const existing = new Map(existingRows.map((r) => [`${r.personId}|${r.workDate}`, r]));
 
   // Holidays: one provider call per distinct place of work; leave: one call for everyone.
-  const placeKey = (seat: Seat) => `${seat.legalEntityId ?? ''}|${seat.locationId ?? ''}|${seat.stateCode ?? ''}`;
+  const placeKey = (seat: Seat) =>
+    `${seat.legalEntityId ?? ''}|${seat.locationId ?? ''}|${seat.stateCode ?? ''}`;
   const places = new Map<string, Seat>();
   for (const personId of personIds) {
     for (const date of days) {
@@ -446,7 +452,8 @@ export async function recomputeDays(
         continue;
       }
       const policyKey = `${seat.gradeCode ?? ''}|${date}`;
-      if (!policyCache.has(policyKey)) policyCache.set(policyKey, readGradePolicy(book, seat.gradeCode, date));
+      if (!policyCache.has(policyKey))
+        policyCache.set(policyKey, readGradePolicy(book, seat.gradeCode, date));
       const policy = policyCache.get(policyKey);
       if (!policy) {
         summary.skipped += 1;
@@ -457,12 +464,19 @@ export async function recomputeDays(
         continue;
       }
       const limitsKey = `${seat.stateCode ?? ''}|${date}`;
-      if (!limitsCache.has(limitsKey)) limitsCache.set(limitsKey, readStatutoryLimits(book, date, seat.stateCode));
+      if (!limitsCache.has(limitsKey))
+        limitsCache.set(limitsKey, readStatutoryLimits(book, date, seat.stateCode));
 
       const roster = directory.rosterOf(personId, seat, date);
       const previous = directory.rosterOf(personId, seat, addDays(date, -1)).shift;
       const next = directory.rosterOf(personId, seat, addDays(date, 1)).shift;
-      const window = dayWindow({ date, timeZone, shift: roster.shift, previousShift: previous, nextShift: next });
+      const window = dayWindow({
+        date,
+        timeZone,
+        shift: roster.shift,
+        previousShift: previous,
+        nextShift: next,
+      });
       const dayInput: DayInput = {
         date,
         timeZone,
@@ -478,7 +492,9 @@ export async function recomputeDays(
           const l = leaveBy.get(`${personId}|${date}`);
           return l ? { portion: l.portion, label: l.label } : null;
         })(),
-        punches: (punchesBy.get(personId) ?? []).filter((p) => p.at >= window.from && p.at < window.to),
+        punches: (punchesBy.get(personId) ?? []).filter(
+          (p) => p.at >= window.from && p.at < window.to,
+        ),
         markers: markerBy.get(`${personId}|${date}`) ?? [],
         policy: policy.day,
         limits: limitsCache.get(limitsKey) ?? null,
@@ -494,7 +510,19 @@ export async function recomputeDays(
       if (before && before.inputHash === hash) {
         summary.unchanged += 1;
       } else {
-        await writeRecord(s, { personId, date, seat, result, hash, shiftCode: roster.shift?.code ?? null, shiftVersionId: roster.shift?.versionId ?? null }, before ?? null);
+        await writeRecord(
+          s,
+          {
+            personId,
+            date,
+            seat,
+            result,
+            hash,
+            shiftCode: roster.shift?.code ?? null,
+            shiftVersionId: roster.shift?.versionId ?? null,
+          },
+          before ?? null,
+        );
         summary.written += 1;
         if (!before || before.status !== result.status) {
           summary.changed.push({ personId, date, from: before?.status ?? null, to: result.status });
@@ -552,7 +580,9 @@ async function writeRecord(
     firstInAt: result.firstIn ? new Date(result.firstIn) : null,
     lastOutAt: result.lastOut ? new Date(result.lastOut) : null,
     autoCheckoutAt:
-      result.autoCheckoutAt && !result.flags.includes('auto_checkout') ? new Date(result.autoCheckoutAt) : null,
+      result.autoCheckoutAt && !result.flags.includes('auto_checkout')
+        ? new Date(result.autoCheckoutAt)
+        : null,
     flags: result.flags,
     explanation: result.explanation,
     versionIds: result.versionIds,
@@ -563,7 +593,11 @@ async function writeRecord(
     .insert(attendanceDailyRecords)
     .values(values)
     .onConflictDoUpdate({
-      target: [attendanceDailyRecords.orgId, attendanceDailyRecords.personId, attendanceDailyRecords.workDate],
+      target: [
+        attendanceDailyRecords.orgId,
+        attendanceDailyRecords.personId,
+        attendanceDailyRecords.workDate,
+      ],
       set: values,
     })
     .returning({ id: attendanceDailyRecords.id });

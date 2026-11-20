@@ -67,7 +67,11 @@ export function computeDay(input: DayInput): DayResult {
   const steps: ExplanationStep[] = [];
   const flags = new Set<Flag>();
   const used = new Set<string>();
-  const step = (code: string, params: ExplanationStep['params'] = {}, versionIds: readonly string[] = []) => {
+  const step = (
+    code: string,
+    params: ExplanationStep['params'] = {},
+    versionIds: readonly string[] = [],
+  ) => {
     steps.push({ code, params, versionIds: [...versionIds] });
     for (const v of versionIds) used.add(v);
   };
@@ -80,9 +84,16 @@ export function computeDay(input: DayInput): DayResult {
   const span = shift ? shiftSpan(date, shift, timeZone) : null;
   const breaks = shift && span ? breakIntervals(date, shift, span.startMs, timeZone) : [];
   const unpaidBreakMs = breaks.filter((b) => !b.paid).reduce((sum, b) => sum + (b.to - b.from), 0);
-  const expectedMinutes = span ? Math.max(0, Math.floor((span.endMs - span.startMs - unpaidBreakMs) / MS_PER_MINUTE)) : 0;
+  const expectedMinutes = span
+    ? Math.max(0, Math.floor((span.endMs - span.startMs - unpaidBreakMs) / MS_PER_MINUTE))
+    : 0;
   if (shift && span) {
-    step('shift', { code: shift.code, start: shift.start, end: shift.end, crossesMidnight: span.crossesMidnight });
+    step('shift', {
+      code: shift.code,
+      start: shift.start,
+      end: shift.end,
+      crossesMidnight: span.crossesMidnight,
+    });
   } else {
     flags.add('no_roster');
     step('no_roster');
@@ -134,7 +145,9 @@ export function computeDay(input: DayInput): DayResult {
   let runningEndMs: number | null = null;
   if (open) {
     const autoMs =
-      policy.autoCheckoutEnabled && span ? span.endMs + policy.autoCheckoutDelayMinutes * MS_PER_MINUTE : null;
+      policy.autoCheckoutEnabled && span
+        ? span.endMs + policy.autoCheckoutDelayMinutes * MS_PER_MINUTE
+        : null;
     if (autoMs !== null) autoCheckoutAt = iso(autoMs);
     const closeAt = autoMs ?? toMs;
     if (nowMs < closeAt) {
@@ -150,7 +163,10 @@ export function computeDay(input: DayInput): DayResult {
   }
 
   // 3. Worked time ------------------------------------------------------------------------------
-  const intervals: [number, number][] = pairs.map((pair) => [Date.parse(pair.inn.at), Date.parse(pair.out.at)]);
+  const intervals: [number, number][] = pairs.map((pair) => [
+    Date.parse(pair.inn.at),
+    Date.parse(pair.out.at),
+  ]);
   if (open && runningEndMs !== null) intervals.push([Date.parse(open.at), runningEndMs]);
   let workedMs = 0;
   for (const [a, b] of intervals) {
@@ -187,7 +203,11 @@ export function computeDay(input: DayInput): DayResult {
       flags.add('late');
       step('late', { lateMinutes: after, graceMinutes: policy.graceMinutes }, policy.versionIds);
     } else if (after > 0) {
-      step('within_grace', { minutes: after, graceMinutes: policy.graceMinutes }, policy.versionIds);
+      step(
+        'within_grace',
+        { minutes: after, graceMinutes: policy.graceMinutes },
+        policy.versionIds,
+      );
     }
   }
   const lastOutMs = lastOutPunch ? Date.parse(lastOutPunch.at) : null;
@@ -196,7 +216,11 @@ export function computeDay(input: DayInput): DayResult {
     if (before > policy.earlyLeaveGraceMinutes) {
       earlyMinutes = before;
       flags.add('early_leaving');
-      step('early_leaving', { earlyMinutes: before, graceMinutes: policy.earlyLeaveGraceMinutes }, policy.versionIds);
+      step(
+        'early_leaving',
+        { earlyMinutes: before, graceMinutes: policy.earlyLeaveGraceMinutes },
+        policy.versionIds,
+      );
     }
   }
 
@@ -236,7 +260,12 @@ export function computeDay(input: DayInput): DayResult {
     if (!inProgress) {
       step(
         'thresholds',
-        { workedMinutes, fullDayMinMinutes: policy.fullDayMinMinutes, halfDayMinMinutes: policy.halfDayMinMinutes, outcome },
+        {
+          workedMinutes,
+          fullDayMinMinutes: policy.fullDayMinMinutes,
+          halfDayMinMinutes: policy.halfDayMinMinutes,
+          outcome,
+        },
         policy.versionIds,
       );
       if (outcome !== 'full' && workedMinutes > 0) flags.add('below_minimum_hours');
@@ -254,7 +283,11 @@ export function computeDay(input: DayInput): DayResult {
       ) {
         outcome = 'half';
         flags.add('half_day_late');
-        step('half_day_late', { lateMinutes, afterMinutes: policy.lateHalfDayAfterMinutes }, policy.versionIds);
+        step(
+          'half_day_late',
+          { lateMinutes, afterMinutes: policy.lateHalfDayAfterMinutes },
+          policy.versionIds,
+        );
       }
       if (
         outcome === 'full' &&
@@ -263,7 +296,11 @@ export function computeDay(input: DayInput): DayResult {
       ) {
         outcome = 'half';
         flags.add('half_day_early');
-        step('half_day_early', { earlyMinutes, beforeMinutes: policy.earlyHalfDayBeforeMinutes }, policy.versionIds);
+        step(
+          'half_day_early',
+          { earlyMinutes, beforeMinutes: policy.earlyHalfDayBeforeMinutes },
+          policy.versionIds,
+        );
       }
     }
     status = outcome === 'full' ? presentStatus() : outcome === 'half' ? 'half_day' : 'absent';
@@ -278,13 +315,21 @@ export function computeDay(input: DayInput): DayResult {
   if (limits && workedMinutes > 0) {
     if (limits.dailyMinutes !== null && workedMinutes > limits.dailyMinutes) {
       flags.add('over_daily_hours');
-      step('over_daily_hours', { workedMinutes, limitMinutes: limits.dailyMinutes }, limits.versionIds);
+      step(
+        'over_daily_hours',
+        { workedMinutes, limitMinutes: limits.dailyMinutes },
+        limits.versionIds,
+      );
     }
     if (limits.spreadOverMinutes !== null && firstInMs !== null && lastOutMs !== null) {
       const spread = minutesBetween(firstInMs, lastOutMs);
       if (spread > limits.spreadOverMinutes) {
         flags.add('over_spread_over');
-        step('over_spread_over', { spreadMinutes: spread, limitMinutes: limits.spreadOverMinutes }, limits.versionIds);
+        step(
+          'over_spread_over',
+          { spreadMinutes: spread, limitMinutes: limits.spreadOverMinutes },
+          limits.versionIds,
+        );
       }
     }
   }
@@ -307,9 +352,7 @@ export function computeDay(input: DayInput): DayResult {
     versionIds: unique(used).sort(),
     autoCheckoutAt,
     offDayWork:
-      dayType === 'working' || workedMinutes <= 0
-        ? null
-        : { kind: dayType, workedMinutes },
+      dayType === 'working' || workedMinutes <= 0 ? null : { kind: dayType, workedMinutes },
     dependsOnNow: inProgress || !dayOver,
   };
 }

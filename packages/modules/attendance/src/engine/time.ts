@@ -32,7 +32,14 @@ function partsOf(ms: number, timeZone: string) {
   for (const part of formatter(timeZone).formatToParts(new Date(ms))) {
     if (part.type !== 'literal') out[part.type] = Number(part.value);
   }
-  return out as { year: number; month: number; day: number; hour: number; minute: number; second: number };
+  return out as {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+  };
 }
 
 /** Offset of the zone from UTC at an instant, in milliseconds (positive east of Greenwich). */
@@ -65,7 +72,8 @@ export function zonedMs(date: string, hhmm: string, timeZone: string): number {
 }
 
 /** Midnight at the start of `date` in the zone. */
-export const dayStartMs = (date: string, timeZone: string): number => zonedMs(date, '00:00', timeZone);
+export const dayStartMs = (date: string, timeZone: string): number =>
+  zonedMs(date, '00:00', timeZone);
 
 /** The calendar date (YYYY-MM-DD) of an instant in the zone. */
 export function localDateOf(ms: number, timeZone: string): string {

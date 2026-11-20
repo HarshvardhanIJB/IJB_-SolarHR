@@ -87,8 +87,10 @@ function validateShift(input: ShiftInput): void {
     const from = offsetFromStart(start, checkClock(b.start));
     let to = offsetFromStart(start, checkClock(b.end));
     if (to === 0) to = 1440;
-    if (to <= from || to > span || from >= span) throw new ValidationError('errors.attendance.breakOutside');
-    for (const [a, z] of taken) if (from < z && to > a) throw new ValidationError('errors.attendance.breakOverlap');
+    if (to <= from || to > span || from >= span)
+      throw new ValidationError('errors.attendance.breakOutside');
+    for (const [a, z] of taken)
+      if (from < z && to > a) throw new ValidationError('errors.attendance.breakOverlap');
     taken.push([from, to]);
   }
 }
@@ -152,11 +154,18 @@ async function addShiftVersion(
   values: { startTime: string; endTime: string; breaks: ShiftBreakInput[] },
 ): Promise<void> {
   const t = attendanceShiftVersions;
-  const rows = await s.tx.select().from(t).where(and(eq(t.orgId, s.actor.orgId), eq(t.shiftId, shiftId)));
-  if (rows.some((r) => r.effectiveFrom >= from)) throw new ConflictError('errors.attendance.versionOrder');
+  const rows = await s.tx
+    .select()
+    .from(t)
+    .where(and(eq(t.orgId, s.actor.orgId), eq(t.shiftId, shiftId)));
+  if (rows.some((r) => r.effectiveFrom >= from))
+    throw new ConflictError('errors.attendance.versionOrder');
   const open = rows.find((r) => r.effectiveTo === null || r.effectiveTo >= from);
   if (open) {
-    await s.tx.update(t).set({ effectiveTo: addDays(from, -1), updatedBy: s.actor.userId }).where(eq(t.id, open.id));
+    await s.tx
+      .update(t)
+      .set({ effectiveTo: addDays(from, -1), updatedBy: s.actor.userId })
+      .where(eq(t.id, open.id));
   }
   await s.tx.insert(t).values({
     orgId: s.actor.orgId,
@@ -177,11 +186,18 @@ async function addPatternVersion(
   offDays: PatternInput['offDays'],
 ): Promise<void> {
   const t = attendanceWeekPatternVersions;
-  const rows = await s.tx.select().from(t).where(and(eq(t.orgId, s.actor.orgId), eq(t.patternId, patternId)));
-  if (rows.some((r) => r.effectiveFrom >= from)) throw new ConflictError('errors.attendance.versionOrder');
+  const rows = await s.tx
+    .select()
+    .from(t)
+    .where(and(eq(t.orgId, s.actor.orgId), eq(t.patternId, patternId)));
+  if (rows.some((r) => r.effectiveFrom >= from))
+    throw new ConflictError('errors.attendance.versionOrder');
   const open = rows.find((r) => r.effectiveTo === null || r.effectiveTo >= from);
   if (open) {
-    await s.tx.update(t).set({ effectiveTo: addDays(from, -1), updatedBy: s.actor.userId }).where(eq(t.id, open.id));
+    await s.tx
+      .update(t)
+      .set({ effectiveTo: addDays(from, -1), updatedBy: s.actor.userId })
+      .where(eq(t.id, open.id));
   }
   await s.tx.insert(t).values({
     orgId: s.actor.orgId,
@@ -200,7 +216,8 @@ export async function saveShift(
   options: { recompute?: boolean } = {},
 ): Promise<{ id: string }> {
   if (!CODE.test(input.code)) throw new ValidationError('errors.attendance.badCode');
-  if (!input.name.trim() || input.name.length > 80) throw new ValidationError('errors.attendance.badName');
+  if (!input.name.trim() || input.name.length > 80)
+    throw new ValidationError('errors.attendance.badName');
   validateShift(input);
   let shiftId = input.id;
   if (!shiftId) {
@@ -209,7 +226,11 @@ export async function saveShift(
       .from(attendanceShifts)
       .where(and(eq(attendanceShifts.orgId, s.actor.orgId), eq(attendanceShifts.code, input.code)));
     if (taken) throw new ConflictError('errors.attendance.codeTaken');
-    const created = await s.create(shiftsResource, { code: input.code, name: input.name.trim(), active: true });
+    const created = await s.create(shiftsResource, {
+      code: input.code,
+      name: input.name.trim(),
+      active: true,
+    });
     shiftId = created.id;
     await s.tx.insert(attendanceShiftVersions).values({
       orgId: s.actor.orgId,
@@ -233,7 +254,11 @@ export async function saveShift(
       action: 'attendance.shift.version',
       entityType: AUDIT.shift,
       entityId: shiftId,
-      after: { effectiveFrom: input.effectiveFrom, startTime: input.startTime, endTime: input.endTime },
+      after: {
+        effectiveFrom: input.effectiveFrom,
+        startTime: input.startTime,
+        endTime: input.endTime,
+      },
     });
   }
   if (options.recompute !== false) await recomputeAssigned(s, { from: input.effectiveFrom });
@@ -251,7 +276,10 @@ export async function setShiftActive(s: ScopedSession, id: string, active: boole
         and(
           eq(attendanceRosterAssignments.orgId, s.actor.orgId),
           eq(attendanceRosterAssignments.shiftId, shift.id),
-          or(isNull(attendanceRosterAssignments.effectiveTo), gte(attendanceRosterAssignments.effectiveTo, today)),
+          or(
+            isNull(attendanceRosterAssignments.effectiveTo),
+            gte(attendanceRosterAssignments.effectiveTo, today),
+          ),
         ),
       );
     if (inUse) throw new ConflictError('errors.attendance.inUse');
@@ -279,7 +307,10 @@ function validatePattern(input: PatternInput): void {
     }
     if (seen.has(off.weekday)) throw new ValidationError('errors.attendance.badWeekday');
     seen.add(off.weekday);
-    if (off.weeks !== null && (off.weeks.length === 0 || off.weeks.some((w) => !Number.isInteger(w) || w < 1 || w > 5))) {
+    if (
+      off.weeks !== null &&
+      (off.weeks.length === 0 || off.weeks.some((w) => !Number.isInteger(w) || w < 1 || w > 5))
+    ) {
       throw new ValidationError('errors.attendance.badWeeks');
     }
   }
@@ -290,11 +321,18 @@ export interface PatternView {
   code: string;
   name: string;
   active: boolean;
-  versions: { id: string; effectiveFrom: string; effectiveTo: string | null; offDays: PatternInput['offDays'] }[];
+  versions: {
+    id: string;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+    offDays: PatternInput['offDays'];
+  }[];
 }
 
 export async function listPatterns(s: ScopedSession): Promise<PatternView[]> {
-  const patterns = await s.list(weekPatternsResource, { orderBy: [asc(attendanceWeekPatterns.code)] });
+  const patterns = await s.list(weekPatternsResource, {
+    orderBy: [asc(attendanceWeekPatterns.code)],
+  });
   if (patterns.length === 0) return [];
   const versions = await s.tx
     .select()
@@ -316,7 +354,12 @@ export async function listPatterns(s: ScopedSession): Promise<PatternView[]> {
     active: pattern.active,
     versions: versions
       .filter((v) => v.patternId === pattern.id)
-      .map((v) => ({ id: v.id, effectiveFrom: v.effectiveFrom, effectiveTo: v.effectiveTo, offDays: v.offDays })),
+      .map((v) => ({
+        id: v.id,
+        effectiveFrom: v.effectiveFrom,
+        effectiveTo: v.effectiveTo,
+        offDays: v.offDays,
+      })),
   }));
 }
 
@@ -326,16 +369,26 @@ export async function savePattern(
   options: { recompute?: boolean } = {},
 ): Promise<{ id: string }> {
   if (!CODE.test(input.code)) throw new ValidationError('errors.attendance.badCode');
-  if (!input.name.trim() || input.name.length > 80) throw new ValidationError('errors.attendance.badName');
+  if (!input.name.trim() || input.name.length > 80)
+    throw new ValidationError('errors.attendance.badName');
   validatePattern(input);
   let id = input.id;
   if (!id) {
     const [taken] = await s.tx
       .select({ id: attendanceWeekPatterns.id })
       .from(attendanceWeekPatterns)
-      .where(and(eq(attendanceWeekPatterns.orgId, s.actor.orgId), eq(attendanceWeekPatterns.code, input.code)));
+      .where(
+        and(
+          eq(attendanceWeekPatterns.orgId, s.actor.orgId),
+          eq(attendanceWeekPatterns.code, input.code),
+        ),
+      );
     if (taken) throw new ConflictError('errors.attendance.codeTaken');
-    const created = await s.create(weekPatternsResource, { code: input.code, name: input.name.trim(), active: true });
+    const created = await s.create(weekPatternsResource, {
+      code: input.code,
+      name: input.name.trim(),
+      active: true,
+    });
     id = created.id;
     await s.tx.insert(attendanceWeekPatternVersions).values({
       orgId: s.actor.orgId,
@@ -391,27 +444,43 @@ export interface RosterView {
 
 export async function listRoster(s: ScopedSession): Promise<RosterView[]> {
   const rows = await s.list(rosterResource, {
-    orderBy: [asc(attendanceRosterAssignments.targetType), desc(attendanceRosterAssignments.effectiveFrom)],
+    orderBy: [
+      asc(attendanceRosterAssignments.targetType),
+      desc(attendanceRosterAssignments.effectiveFrom),
+    ],
   });
-  const [shiftRows, patternRows, peopleRows, locationRows, gradeRows, positionRows] = await Promise.all([
-    s.tx.select({ id: attendanceShifts.id, code: attendanceShifts.code }).from(attendanceShifts).where(eq(attendanceShifts.orgId, s.actor.orgId)),
-    s.tx.select({ id: attendanceWeekPatterns.id, code: attendanceWeekPatterns.code }).from(attendanceWeekPatterns).where(eq(attendanceWeekPatterns.orgId, s.actor.orgId)),
-    s.tx.select({ id: people.id, name: people.fullName }).from(people).where(eq(people.orgId, s.actor.orgId)),
-    s.tx.select({ id: locations.id, name: locations.name }).from(locations).where(eq(locations.orgId, s.actor.orgId)),
-    s.tx.select({ id: grades.id, name: grades.code }).from(grades).where(eq(grades.orgId, s.actor.orgId)),
-    s.tx
-      .select({ id: positions.id, code: positions.code, holder: people.fullName })
-      .from(positions)
-      .leftJoin(
-        employments,
-        and(
-          eq(employments.positionId, positions.id),
-          isNull(employments.endDate),
-        ),
-      )
-      .leftJoin(people, eq(people.id, employments.personId))
-      .where(eq(positions.orgId, s.actor.orgId)),
-  ]);
+  const [shiftRows, patternRows, peopleRows, locationRows, gradeRows, positionRows] =
+    await Promise.all([
+      s.tx
+        .select({ id: attendanceShifts.id, code: attendanceShifts.code })
+        .from(attendanceShifts)
+        .where(eq(attendanceShifts.orgId, s.actor.orgId)),
+      s.tx
+        .select({ id: attendanceWeekPatterns.id, code: attendanceWeekPatterns.code })
+        .from(attendanceWeekPatterns)
+        .where(eq(attendanceWeekPatterns.orgId, s.actor.orgId)),
+      s.tx
+        .select({ id: people.id, name: people.fullName })
+        .from(people)
+        .where(eq(people.orgId, s.actor.orgId)),
+      s.tx
+        .select({ id: locations.id, name: locations.name })
+        .from(locations)
+        .where(eq(locations.orgId, s.actor.orgId)),
+      s.tx
+        .select({ id: grades.id, name: grades.code })
+        .from(grades)
+        .where(eq(grades.orgId, s.actor.orgId)),
+      s.tx
+        .select({ id: positions.id, code: positions.code, holder: people.fullName })
+        .from(positions)
+        .leftJoin(
+          employments,
+          and(eq(employments.positionId, positions.id), isNull(employments.endDate)),
+        )
+        .leftJoin(people, eq(people.id, employments.personId))
+        .where(eq(positions.orgId, s.actor.orgId)),
+    ]);
   const shiftCode = new Map(shiftRows.map((r) => [r.id, r.code]));
   const patternCode = new Map(patternRows.map((r) => [r.id, r.code]));
   const names = new Map<string, string>();
@@ -439,14 +508,16 @@ export async function assignRoster(
   input: RosterInput,
   options: { recompute?: boolean } = {},
 ): Promise<{ id: string }> {
-  if (!ROSTER_TARGETS.includes(input.targetType)) throw new ValidationError('errors.attendance.badTarget');
+  if (!ROSTER_TARGETS.includes(input.targetType))
+    throw new ValidationError('errors.attendance.badTarget');
   if ((input.targetType === 'default') !== (input.targetId === null)) {
     throw new ValidationError('errors.attendance.badTarget');
   }
   checkDate(input.effectiveFrom);
   if (input.effectiveTo) {
     checkDate(input.effectiveTo);
-    if (input.effectiveTo < input.effectiveFrom) throw new ValidationError('errors.attendance.badRange');
+    if (input.effectiveTo < input.effectiveFrom)
+      throw new ValidationError('errors.attendance.badRange');
   }
   await s.get(shiftsResource, input.shiftId);
   await s.get(weekPatternsResource, input.weekPatternId);
@@ -460,7 +531,9 @@ export async function assignRoster(
   const rows = await s.tx.select().from(attendanceRosterAssignments).where(sameTarget);
   const to = input.effectiveTo ?? null;
   const overlapping = rows.filter(
-    (r) => r.effectiveFrom <= (to ?? '9999-12-31') && (r.effectiveTo === null || r.effectiveTo >= input.effectiveFrom),
+    (r) =>
+      r.effectiveFrom <= (to ?? '9999-12-31') &&
+      (r.effectiveTo === null || r.effectiveTo >= input.effectiveFrom),
   );
   if (overlapping.length > 0) {
     const closable =
@@ -469,7 +542,9 @@ export async function assignRoster(
       overlapping[0]!.effectiveTo === null &&
       overlapping[0]!.effectiveFrom < input.effectiveFrom;
     if (!closable) throw new ConflictError('errors.attendance.rosterOverlap');
-    await s.update(rosterResource, overlapping[0]!.id, { effectiveTo: addDays(input.effectiveFrom, -1) });
+    await s.update(rosterResource, overlapping[0]!.id, {
+      effectiveTo: addDays(input.effectiveFrom, -1),
+    });
   }
   const created = await s.create(rosterResource, {
     targetType: input.targetType,
@@ -566,14 +641,51 @@ export async function listBoundaries(s: ScopedSession): Promise<BoundaryView[]> 
   const mine = new Map(own.map((r) => [r.locationId, r]));
   return locs.map((l) => {
     const row = mine.get(l.id);
-    const fence = l.geofence as { type?: string; lat?: number; lng?: number; radiusM?: number } | null;
+    const fence = l.geofence as {
+      type?: string;
+      lat?: number;
+      lng?: number;
+      radiusM?: number;
+    } | null;
     if (row) {
-      return { locationId: l.id, code: l.code, name: l.name, city: l.city, source: 'own' as const, centreLat: row.centreLat, centreLng: row.centreLng, radiusM: row.radiusM };
+      return {
+        locationId: l.id,
+        code: l.code,
+        name: l.name,
+        city: l.city,
+        source: 'own' as const,
+        centreLat: row.centreLat,
+        centreLng: row.centreLng,
+        radiusM: row.radiusM,
+      };
     }
-    if (fence?.type === 'circle' && fence.lat !== undefined && fence.lng !== undefined && fence.radiusM !== undefined) {
-      return { locationId: l.id, code: l.code, name: l.name, city: l.city, source: 'core' as const, centreLat: fence.lat, centreLng: fence.lng, radiusM: fence.radiusM };
+    if (
+      fence?.type === 'circle' &&
+      fence.lat !== undefined &&
+      fence.lng !== undefined &&
+      fence.radiusM !== undefined
+    ) {
+      return {
+        locationId: l.id,
+        code: l.code,
+        name: l.name,
+        city: l.city,
+        source: 'core' as const,
+        centreLat: fence.lat,
+        centreLng: fence.lng,
+        radiusM: fence.radiusM,
+      };
     }
-    return { locationId: l.id, code: l.code, name: l.name, city: l.city, source: 'none' as const, centreLat: null, centreLng: null, radiusM: null };
+    return {
+      locationId: l.id,
+      code: l.code,
+      name: l.name,
+      city: l.city,
+      source: 'none' as const,
+      centreLat: null,
+      centreLng: null,
+      radiusM: null,
+    };
   });
 }
 
@@ -581,9 +693,12 @@ export async function saveBoundary(
   s: ScopedSession,
   input: { locationId: string; centreLat: number; centreLng: number; radiusM: number },
 ): Promise<void> {
-  if (!Number.isFinite(input.centreLat) || Math.abs(input.centreLat) > 90) throw new ValidationError('errors.attendance.badCoordinates');
-  if (!Number.isFinite(input.centreLng) || Math.abs(input.centreLng) > 180) throw new ValidationError('errors.attendance.badCoordinates');
-  if (!Number.isInteger(input.radiusM) || input.radiusM <= 0) throw new ValidationError('errors.attendance.badRadius');
+  if (!Number.isFinite(input.centreLat) || Math.abs(input.centreLat) > 90)
+    throw new ValidationError('errors.attendance.badCoordinates');
+  if (!Number.isFinite(input.centreLng) || Math.abs(input.centreLng) > 180)
+    throw new ValidationError('errors.attendance.badCoordinates');
+  if (!Number.isInteger(input.radiusM) || input.radiusM <= 0)
+    throw new ValidationError('errors.attendance.badRadius');
   const [location] = await s.tx
     .select({ id: locations.id })
     .from(locations)
@@ -592,7 +707,12 @@ export async function saveBoundary(
   const [existing] = await s.tx
     .select({ id: attendanceLocations.id })
     .from(attendanceLocations)
-    .where(and(eq(attendanceLocations.orgId, s.actor.orgId), eq(attendanceLocations.locationId, input.locationId)));
+    .where(
+      and(
+        eq(attendanceLocations.orgId, s.actor.orgId),
+        eq(attendanceLocations.locationId, input.locationId),
+      ),
+    );
   // Coordinates are work-location data (not personal); the audit row names the change, not the numbers.
   if (existing) {
     await s.update(locationsBoundaryResource, existing.id, {
@@ -621,13 +741,28 @@ export interface RosterTargets {
 export async function rosterTargets(s: ScopedSession): Promise<RosterTargets> {
   await s.list(shiftsResource, { limit: 1 });
   const [peopleRows, locationRows, gradeRows, positionRows] = await Promise.all([
-    s.tx.select({ id: people.id, name: people.fullName }).from(people).where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true))).orderBy(asc(people.fullName)),
-    s.tx.select({ id: locations.id, name: locations.name }).from(locations).where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true))).orderBy(asc(locations.name)),
-    s.tx.select({ id: grades.id, name: grades.code }).from(grades).where(and(eq(grades.orgId, s.actor.orgId), eq(grades.active, true))).orderBy(asc(grades.rank)),
+    s.tx
+      .select({ id: people.id, name: people.fullName })
+      .from(people)
+      .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
+      .orderBy(asc(people.fullName)),
+    s.tx
+      .select({ id: locations.id, name: locations.name })
+      .from(locations)
+      .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true)))
+      .orderBy(asc(locations.name)),
+    s.tx
+      .select({ id: grades.id, name: grades.code })
+      .from(grades)
+      .where(and(eq(grades.orgId, s.actor.orgId), eq(grades.active, true)))
+      .orderBy(asc(grades.rank)),
     s.tx
       .select({ id: positions.id, code: positions.code, holder: people.fullName })
       .from(positions)
-      .innerJoin(employments, and(eq(employments.positionId, positions.id), isNull(employments.endDate)))
+      .innerJoin(
+        employments,
+        and(eq(employments.positionId, positions.id), isNull(employments.endDate)),
+      )
       .innerJoin(people, eq(people.id, employments.personId))
       .where(eq(positions.orgId, s.actor.orgId))
       .orderBy(asc(people.fullName)),

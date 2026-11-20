@@ -10,7 +10,12 @@ import {
 } from '@solarhr/db';
 import { insertWorkflowVersion, systemActor, withScope } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
-import { HOLIDAY_WORK_ENTITY, REGULARISATION_ENTITY, SELFIE_CONSENT_PURPOSE, SELFIE_DOCUMENT_TYPE } from './constants';
+import {
+  HOLIDAY_WORK_ENTITY,
+  REGULARISATION_ENTITY,
+  SELFIE_CONSENT_PURPOSE,
+  SELFIE_DOCUMENT_TYPE,
+} from './constants';
 import { DEMO_EFFECTIVE_FROM } from './demo-policy';
 import { ROLE_GRANTS } from './permissions';
 import { registerAttendanceApprovals } from './register';
@@ -133,22 +138,30 @@ export async function seedAttendance(
       ).map((r) => r.code),
     );
     if (have.has('GEN')) return;
-    const day = await saveShift(s, {
-      code: 'GEN',
-      name: 'General shift',
-      effectiveFrom: DEMO_EFFECTIVE_FROM,
-      startTime: '09:00',
-      endTime: '18:00',
-      breaks: [{ start: '13:00', end: '14:00', paid: false }],
-    }, quiet);
-    await saveShift(s, {
-      code: 'NGT',
-      name: 'Night shift',
-      effectiveFrom: DEMO_EFFECTIVE_FROM,
-      startTime: '22:00',
-      endTime: '06:00',
-      breaks: [],
-    }, quiet);
+    const day = await saveShift(
+      s,
+      {
+        code: 'GEN',
+        name: 'General shift',
+        effectiveFrom: DEMO_EFFECTIVE_FROM,
+        startTime: '09:00',
+        endTime: '18:00',
+        breaks: [{ start: '13:00', end: '14:00', paid: false }],
+      },
+      quiet,
+    );
+    await saveShift(
+      s,
+      {
+        code: 'NGT',
+        name: 'Night shift',
+        effectiveFrom: DEMO_EFFECTIVE_FROM,
+        startTime: '22:00',
+        endTime: '06:00',
+        breaks: [],
+      },
+      quiet,
+    );
     shifts = 2;
     const havePatterns = new Set(
       (
@@ -160,30 +173,42 @@ export async function seedAttendance(
     );
     let weekend: { id: string } | undefined;
     if (!havePatterns.has('SUN')) {
-      await savePattern(s, {
-        code: 'SUN',
-        name: 'Sunday off',
-        effectiveFrom: DEMO_EFFECTIVE_FROM,
-        offDays: [{ weekday: 0, weeks: null }],
-      }, quiet);
-      weekend = await savePattern(s, {
-        code: 'SAT24',
-        name: 'Sunday and 2nd and 4th Saturday off',
-        effectiveFrom: DEMO_EFFECTIVE_FROM,
-        offDays: [
-          { weekday: 0, weeks: null },
-          { weekday: 6, weeks: [2, 4] },
-        ],
-      }, quiet);
+      await savePattern(
+        s,
+        {
+          code: 'SUN',
+          name: 'Sunday off',
+          effectiveFrom: DEMO_EFFECTIVE_FROM,
+          offDays: [{ weekday: 0, weeks: null }],
+        },
+        quiet,
+      );
+      weekend = await savePattern(
+        s,
+        {
+          code: 'SAT24',
+          name: 'Sunday and 2nd and 4th Saturday off',
+          effectiveFrom: DEMO_EFFECTIVE_FROM,
+          offDays: [
+            { weekday: 0, weeks: null },
+            { weekday: 6, weeks: [2, 4] },
+          ],
+        },
+        quiet,
+      );
     }
     if (weekend) {
-      await assignRoster(s, {
-        targetType: 'default',
-        targetId: null,
-        shiftId: day.id,
-        weekPatternId: weekend.id,
-        effectiveFrom: DEMO_EFFECTIVE_FROM,
-      }, quiet);
+      await assignRoster(
+        s,
+        {
+          targetType: 'default',
+          targetId: null,
+          shiftId: day.id,
+          weekPatternId: weekend.id,
+          effectiveFrom: DEMO_EFFECTIVE_FROM,
+        },
+        quiet,
+      );
     }
   });
   return { permissions, shifts };

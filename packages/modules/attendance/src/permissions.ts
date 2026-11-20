@@ -75,10 +75,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
 // Everyone who punches can also see the policy that rules their own day.
 for (const key of ['hiring_manager', 'hr_admin', 'hr_executive', 'payroll', 'director']) {
   const list = ROLE_GRANTS[key]!;
-  for (const own of [
-    'attendance.punch.self',
-    'attendance.regularisation.request',
-  ]) {
+  for (const own of ['attendance.punch.self', 'attendance.regularisation.request']) {
     if (!list.includes(own)) list.push(own);
   }
 }

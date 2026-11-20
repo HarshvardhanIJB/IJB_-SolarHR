@@ -43,7 +43,10 @@ export interface RaiseClaimInput {
  * so it runs for the employee's own punch, a correction, or the nightly job alike. A pending claim
  * follows the worked minutes; decided claims are never changed. Returns the claim id when one exists.
  */
-export async function raiseHolidayClaim(s: ScopedSession, input: RaiseClaimInput): Promise<string | null> {
+export async function raiseHolidayClaim(
+  s: ScopedSession,
+  input: RaiseClaimInput,
+): Promise<string | null> {
   const { policy } = input;
   if (policy.outcome === 'none' || input.workedMinutes < policy.minMinutes) return null;
   const [existing] = await s.tx
@@ -80,7 +83,10 @@ export async function raiseHolidayClaim(s: ScopedSession, input: RaiseClaimInput
         entityType: HOLIDAY_WORK_ENTITY,
         entityId: id,
         makerId: person.userId,
-        title: input.dayKind === 'holiday' ? `Work on a holiday, ${input.date}` : `Work on a weekly off, ${input.date}`,
+        title:
+          input.dayKind === 'holiday'
+            ? `Work on a holiday, ${input.date}`
+            : `Work on a weekly off, ${input.date}`,
         facts: {
           subjectId: input.personId,
           ...(input.legalEntityId ? { legalEntityId: input.legalEntityId } : {}),
@@ -127,16 +133,25 @@ export function registerHolidayWorkApproval(): void {
     entityType: HOLIDAY_WORK_ENTITY,
     readPermission: p['attendance.holiday_work.read'],
     onApproved: async ({ trusted, request }) => {
-      await trusted.update(claimsResource, request.entityId, { status: 'approved', decidedAt: new Date() });
+      await trusted.update(claimsResource, request.entityId, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
     },
     onRejected: async ({ trusted, request }) => {
-      await trusted.update(claimsResource, request.entityId, { status: 'rejected', decidedAt: new Date() });
+      await trusted.update(claimsResource, request.entityId, {
+        status: 'rejected',
+        decidedAt: new Date(),
+      });
     },
     onSentBack: async ({ trusted, request }) => {
       await trusted.update(claimsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {
-      await trusted.update(claimsResource, request.entityId, { status: 'withdrawn', decidedAt: new Date() });
+      await trusted.update(claimsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
     },
   });
 }
@@ -149,18 +164,24 @@ export interface ClaimFilter {
 }
 
 function checkPeriod(from: string, to: string): void {
-  if (to < from || eachDate(from, to).length > 366) throw new RangeError('errors.attendance.badRange');
+  if (to < from || eachDate(from, to).length > 366)
+    throw new RangeError('errors.attendance.badRange');
 }
 
 /** Claims in scope between two dates (the person's own, their team's, or all). Needs `attendance.holiday_work.read`. */
-export async function holidayWorkClaims(s: ScopedSession, filter: ClaimFilter): Promise<ClaimRow[]> {
+export async function holidayWorkClaims(
+  s: ScopedSession,
+  filter: ClaimFilter,
+): Promise<ClaimRow[]> {
   checkPeriod(filter.from, filter.to);
   return s.list(claimsResource, {
     where: and(
       gte(attendanceHolidayClaims.workDate, filter.from),
       lte(attendanceHolidayClaims.workDate, filter.to),
       filter.status ? inArray(attendanceHolidayClaims.status, filter.status) : undefined,
-      filter.personIds?.length ? inArray(attendanceHolidayClaims.personId, filter.personIds) : undefined,
+      filter.personIds?.length
+        ? inArray(attendanceHolidayClaims.personId, filter.personIds)
+        : undefined,
     ),
     orderBy: [asc(attendanceHolidayClaims.workDate), asc(attendanceHolidayClaims.createdAt)],
     limit: 1000,
@@ -170,7 +191,13 @@ export async function holidayWorkClaims(s: ScopedSession, filter: ClaimFilter): 
 export interface HolidayWorkExport {
   period: { from: string; to: string };
   /** For the leave package: one compensatory day off to credit per claim. */
-  compOffCredits: { claimId: string; personId: string; workDate: string; dayKind: string; grantedOn: string | null }[];
+  compOffCredits: {
+    claimId: string;
+    personId: string;
+    workDate: string;
+    dayKind: string;
+    grantedOn: string | null;
+  }[];
   /** For the payroll run: extra-pay items, with the statutory `holiday_work` pack deciding the amount there. */
   extraPayItems: {
     claimId: string;
@@ -213,20 +240,27 @@ export async function exportHolidayWorkClaims(
   };
 }
 
-
 export interface ClaimView extends ClaimRow {
   personName: string;
   approvalRequestId: string | null;
 }
 
 /** Claims in scope with the person's name and the approval to open (for the claims screen). */
-export async function listHolidayWorkClaims(s: ScopedSession, filter: ClaimFilter): Promise<ClaimView[]> {
+export async function listHolidayWorkClaims(
+  s: ScopedSession,
+  filter: ClaimFilter,
+): Promise<ClaimView[]> {
   const rows = await holidayWorkClaims(s, filter);
   if (rows.length === 0) return [];
   const names = await s.tx
     .select({ id: people.id, name: people.fullName })
     .from(people)
-    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(rows.map((r) => r.personId))])));
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        inArray(people.id, [...new Set(rows.map((r) => r.personId))]),
+      ),
+    );
   const requests = await s.tx
     .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
     .from(approvalRequests)
@@ -234,7 +268,10 @@ export async function listHolidayWorkClaims(s: ScopedSession, filter: ClaimFilte
       and(
         eq(approvalRequests.orgId, s.actor.orgId),
         eq(approvalRequests.entityType, HOLIDAY_WORK_ENTITY),
-        inArray(approvalRequests.entityId, rows.map((r) => r.id)),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((r) => r.id),
+        ),
       ),
     )
     .orderBy(asc(approvalRequests.createdAt));

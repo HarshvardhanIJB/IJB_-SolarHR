@@ -10,7 +10,11 @@ import {
   auditLog,
 } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
-import { databaseTestGate, createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 import {
   assignRoster,
   dailyRecords,
@@ -54,7 +58,8 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
   let vikram: Actor; // payroll
   let sameerId: string;
   let lakshmiId: string;
-  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) => withScope(t.client.db, actor, work);
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(t.client.db, actor, work);
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -76,7 +81,12 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
     const [row] = await t.client.db
       .select()
       .from(attendanceDailyRecords)
-      .where(and(eq(attendanceDailyRecords.personId, personId), eq(attendanceDailyRecords.workDate, date)));
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, personId),
+          eq(attendanceDailyRecords.workDate, date),
+        ),
+      );
     return row;
   };
 
@@ -102,27 +112,40 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
     it('a retry with the same key returns the first punch and adds nothing', async () => {
       const day = '2026-11-17';
       const k = key();
-      const a = await as(sameer, (s) => punch(s, { idempotencyKey: k, source: 'phone' }, { now: ist(day, '09:00') }));
-      const b = await as(sameer, (s) => punch(s, { idempotencyKey: k, source: 'phone' }, { now: ist(day, '09:00:30'.slice(0, 5)) }));
+      const a = await as(sameer, (s) =>
+        punch(s, { idempotencyKey: k, source: 'phone' }, { now: ist(day, '09:00') }),
+      );
+      const b = await as(sameer, (s) =>
+        punch(s, { idempotencyKey: k, source: 'phone' }, { now: ist(day, '09:00:30'.slice(0, 5)) }),
+      );
       expect(b.duplicate).toBe(true);
       expect(b.punchId).toBe(a.punchId);
       const rows = await t.client.db
         .select()
         .from(attendancePunches)
-        .where(and(eq(attendancePunches.personId, sameerId), eq(attendancePunches.idempotencyKey, k)));
+        .where(
+          and(eq(attendancePunches.personId, sameerId), eq(attendancePunches.idempotencyKey, k)),
+        );
       expect(rows).toHaveLength(1);
     });
 
     it('refuses a punch when the screen was stale about the direction', async () => {
-      await expect(punchAs(sameer, ist('2026-11-17', '09:01'), { expect: 'in' })).rejects.toMatchObject({
+      await expect(
+        punchAs(sameer, ist('2026-11-17', '09:01'), { expect: 'in' }),
+      ).rejects.toMatchObject({
         code: 'errors.attendance.stateChanged',
       });
     });
 
     it('keeps the server time and the client’s own clock side by side', async () => {
       const day = '2026-11-17';
-      const result = await punchAs(sameer, ist(day, '12:00'), { clientTime: ist(day, '11:40').toISOString() });
-      const [row] = await t.client.db.select().from(attendancePunches).where(eq(attendancePunches.id, result.punchId));
+      const result = await punchAs(sameer, ist(day, '12:00'), {
+        clientTime: ist(day, '11:40').toISOString(),
+      });
+      const [row] = await t.client.db
+        .select()
+        .from(attendancePunches)
+        .where(eq(attendancePunches.id, result.punchId));
       expect(row!.punchedAt.toISOString()).toBe(ist(day, '12:00').toISOString());
       expect(row!.clientTime?.toISOString()).toBe(ist(day, '11:40').toISOString());
     });
@@ -130,26 +153,50 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
     it('never overwrites or deletes a punch, for the owner or the application role', async () => {
       const [row] = await t.client.db.select().from(attendancePunches).limit(1);
       await expect(
-        t.client.db.update(attendancePunches).set({ direction: 'out' }).where(eq(attendancePunches.id, row!.id)),
+        t.client.db
+          .update(attendancePunches)
+          .set({ direction: 'out' })
+          .where(eq(attendancePunches.id, row!.id)),
       ).rejects.toThrow();
-      await expect(t.client.db.delete(attendancePunches).where(eq(attendancePunches.id, row!.id))).rejects.toThrow();
+      await expect(
+        t.client.db.delete(attendancePunches).where(eq(attendancePunches.id, row!.id)),
+      ).rejects.toThrow();
       await expect(
         as(sameer, (s) => s.tx.execute(sql`update attendance_punches set direction = 'out'`)),
       ).rejects.toThrow();
-      await expect(as(sameer, (s) => s.tx.execute(sql`delete from attendance_punches`))).rejects.toThrow();
+      await expect(
+        as(sameer, (s) => s.tx.execute(sql`delete from attendance_punches`)),
+      ).rejects.toThrow();
     });
 
     it('writes an audit row for a punch without location or photo data', async () => {
-      const rows = await t.client.db.select().from(auditLog).where(eq(auditLog.action, 'attendance.punch'));
+      const rows = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, 'attendance.punch'));
       expect(rows.length).toBeGreaterThan(0);
       for (const row of rows) {
-        const text = JSON.stringify(row, (_key, value) => (typeof value === 'bigint' ? value.toString() : value));
+        const text = JSON.stringify(row, (_key, value) =>
+          typeof value === 'bigint' ? value.toString() : value,
+        );
         expect(text).not.toMatch(/lat|lng|selfie|position|accuracy/i);
       }
     });
 
+    it('a work-from-home check-in gives a work-from-home day, and the check-out follows its kind', async () => {
+      const day = '2026-11-04';
+      await punchAs(sameer, ist(day, '09:00'), { kind: 'wfh' });
+      const out = await punchAs(sameer, ist(day, '18:00'));
+      expect(out.kind).toBe('wfh');
+      const record = await recordOf(sameerId, day);
+      expect(record?.status).toBe('work_from_home');
+      expect(record?.workedMinutes).toBe(8 * 60);
+    });
+
     it('refuses a login that has no punch permission or no person', async () => {
-      await expect(punchAs(await t.actor('candidate'), ist('2026-11-17', '09:00'))).rejects.toThrow();
+      await expect(
+        punchAs(await t.actor('candidate'), ist('2026-11-17', '09:00')),
+      ).rejects.toThrow();
     });
   });
 
@@ -180,14 +227,23 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       const [approval] = await t.client.db
         .select()
         .from(approvalRequests)
-        .where(and(eq(approvalRequests.entityType, 'attendance.regularisation'), eq(approvalRequests.entityId, request.id)));
+        .where(
+          and(
+            eq(approvalRequests.entityType, 'attendance.regularisation'),
+            eq(approvalRequests.entityId, request.id),
+          ),
+        );
       expect(approval).toBeTruthy();
       expect(approval!.makerId).toBe(sameer.userId);
 
       // Only one open request per day.
       await expect(
         as(sameer, (s) =>
-          requestRegularisation(s, { workDate: day, kind: 'wfh', reason: 'Another request' }, { now: ist('2026-11-19', '10:01') }),
+          requestRegularisation(
+            s,
+            { workDate: day, kind: 'wfh', reason: 'Another request' },
+            { now: ist('2026-11-19', '10:01') },
+          ),
         ),
       ).rejects.toMatchObject({ code: 'errors.attendance.alreadyPending' });
 
@@ -195,30 +251,46 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       await expect(as(sameer, (s) => approveRequest(s, approval!.id))).rejects.toThrow();
 
       // The reporting manager (Farhan) decides.
-      await as(farhan, (s) => approveRequest(s, approval!.id, { comment: null }, { now: ist('2026-11-19', '11:00') }));
+      await as(farhan, (s) =>
+        approveRequest(s, approval!.id, { comment: null }, { now: ist('2026-11-19', '11:00') }),
+      );
       const after = await recordOf(sameerId, day);
       expect(after?.status).toBe('present');
       expect(after?.flags).toContain('regularised');
       expect(after?.workedMinutes).toBe(7 * 60 + 56);
-      const [saved] = await t.client.db.select().from(attendanceRegularisations).where(eq(attendanceRegularisations.id, request.id));
+      const [saved] = await t.client.db
+        .select()
+        .from(attendanceRegularisations)
+        .where(eq(attendanceRegularisations.id, request.id));
       expect(saved?.status).toBe('approved');
       const added = await t.client.db
         .select()
         .from(attendancePunches)
-        .where(and(eq(attendancePunches.personId, sameerId), eq(attendancePunches.source, 'regularisation')));
+        .where(
+          and(
+            eq(attendancePunches.personId, sameerId),
+            eq(attendancePunches.source, 'regularisation'),
+          ),
+        );
       expect(added.map((p) => p.idempotencyKey)).toContain(`reg:${request.id}:in`);
     });
 
     it('a whole-day work-from-home request adds a marker and the day shows work from home', async () => {
       const wfhDay = '2026-11-12';
       const request = await as(sameer, (s) =>
-        requestRegularisation(s, { workDate: wfhDay, kind: 'wfh', reason: 'Worked from home, no network at the gate' }, { now: ist('2026-11-19', '10:00') }),
+        requestRegularisation(
+          s,
+          { workDate: wfhDay, kind: 'wfh', reason: 'Worked from home, no network at the gate' },
+          { now: ist('2026-11-19', '10:00') },
+        ),
       );
       const [approval] = await t.client.db
         .select()
         .from(approvalRequests)
         .where(eq(approvalRequests.entityId, request.id));
-      await as(farhan, (s) => approveRequest(s, approval!.id, {}, { now: ist('2026-11-19', '11:00') }));
+      await as(farhan, (s) =>
+        approveRequest(s, approval!.id, {}, { now: ist('2026-11-19', '11:00') }),
+      );
       const record = await recordOf(sameerId, wfhDay);
       expect(record?.status).toBe('work_from_home');
     });
@@ -226,13 +298,27 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
     it('refuses a date in the future, one outside the window and a short reason', async () => {
       const now = ist('2026-11-19', '10:00');
       await expect(
-        as(sameer, (s) => requestRegularisation(s, { workDate: '2026-11-25', kind: 'wfh', reason: 'Tomorrow maybe' }, { now })),
+        as(sameer, (s) =>
+          requestRegularisation(
+            s,
+            { workDate: '2026-11-25', kind: 'wfh', reason: 'Tomorrow maybe' },
+            { now },
+          ),
+        ),
       ).rejects.toMatchObject({ code: 'errors.attendance.badDate' });
       await expect(
-        as(sameer, (s) => requestRegularisation(s, { workDate: '2026-09-01', kind: 'wfh', reason: 'Long ago, really' }, { now })),
+        as(sameer, (s) =>
+          requestRegularisation(
+            s,
+            { workDate: '2026-09-01', kind: 'wfh', reason: 'Long ago, really' },
+            { now },
+          ),
+        ),
       ).rejects.toMatchObject({ code: 'errors.attendance.outsideWindow' });
       await expect(
-        as(sameer, (s) => requestRegularisation(s, { workDate: '2026-11-13', kind: 'wfh', reason: 'no' }, { now })),
+        as(sameer, (s) =>
+          requestRegularisation(s, { workDate: '2026-11-13', kind: 'wfh', reason: 'no' }, { now }),
+        ),
       ).rejects.toMatchObject({ code: 'errors.attendance.reasonLength' });
     });
 
@@ -266,7 +352,9 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       const system = await t.client.db
         .select()
         .from(attendancePunches)
-        .where(and(eq(attendancePunches.personId, sameerId), eq(attendancePunches.source, 'system')));
+        .where(
+          and(eq(attendancePunches.personId, sameerId), eq(attendancePunches.source, 'system')),
+        );
       expect(system).toHaveLength(1);
     });
   });
@@ -274,10 +362,18 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
   describe('recomputing', () => {
     it('is idempotent: a second run changes nothing', async () => {
       const first = await as(kavita, (s) =>
-        recomputeForPeople(s, { personIds: [sameerId], from: '2026-11-09', to: '2026-11-18' }, { now: ist('2026-11-19', '09:00') }),
+        recomputeForPeople(
+          s,
+          { personIds: [sameerId], from: '2026-11-09', to: '2026-11-18' },
+          { now: ist('2026-11-19', '09:00') },
+        ),
       );
       const second = await as(kavita, (s) =>
-        recomputeForPeople(s, { personIds: [sameerId], from: '2026-11-09', to: '2026-11-18' }, { now: ist('2026-11-19', '09:00') }),
+        recomputeForPeople(
+          s,
+          { personIds: [sameerId], from: '2026-11-09', to: '2026-11-18' },
+          { now: ist('2026-11-19', '09:00') },
+        ),
       );
       expect(second.written).toBe(0);
       expect(second.unchanged).toBeGreaterThan(0);
@@ -286,14 +382,21 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
 
     it('finishes days nobody punched: absent on a working day, weekly off on Sunday', async () => {
       await as(kavita, (s) =>
-        recomputeForPeople(s, { personIds: [sameerId], from: '2026-11-08', to: '2026-11-11' }, { now: ist('2026-11-19', '09:00') }),
+        recomputeForPeople(
+          s,
+          { personIds: [sameerId], from: '2026-11-08', to: '2026-11-11' },
+          { now: ist('2026-11-19', '09:00') },
+        ),
       );
       expect((await recordOf(sameerId, '2026-11-08'))?.status).toBe('weekly_off'); // Sunday
       expect((await recordOf(sameerId, '2026-11-09'))?.status).toBe('absent');
     });
 
     it('the nightly job brings recent days up to date for everyone and reports counts only', async () => {
-      const result = await runNightlyRecompute(t.client.db, { now: ist('2026-11-19', '23:30'), days: 2 });
+      const result = await runNightlyRecompute(t.client.db, {
+        now: ist('2026-11-19', '23:30'),
+        days: 2,
+      });
       expect(result.people).toBeGreaterThan(5);
       expect(result.errors).toBe(0);
       expect(await recordOf(lakshmiId, '2026-11-19')).toBeTruthy();
@@ -337,12 +440,22 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       await as(kavita, (s) =>
         assignRoster(
           s,
-          { targetType: 'person', targetId: lakshmiId, shiftId: night.id, weekPatternId: base.weekPatternId, effectiveFrom: '2026-11-19' },
+          {
+            targetType: 'person',
+            targetId: lakshmiId,
+            shiftId: night.id,
+            weekPatternId: base.weekPatternId,
+            effectiveFrom: '2026-11-19',
+          },
           { recompute: false },
         ),
       );
       await as(kavita, (s) =>
-        recomputeForPeople(s, { personIds: [lakshmiId], from: '2026-11-18', to: '2026-11-19' }, { now: ist('2026-11-20', '09:00') }),
+        recomputeForPeople(
+          s,
+          { personIds: [lakshmiId], from: '2026-11-18', to: '2026-11-19' },
+          { now: ist('2026-11-20', '09:00') },
+        ),
       );
       expect((await recordOf(lakshmiId, '2026-11-18'))?.shiftCode).toBe('GEN');
       expect((await recordOf(lakshmiId, '2026-11-19'))?.shiftCode).toBe('NGT');
@@ -360,25 +473,48 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       expect(record?.flags).toContain('worked_on_weekly_off');
       const claims = await as(sameer, (s) => holidayWorkClaims(s, { from: sunday, to: sunday }));
       expect(claims).toHaveLength(1);
-      expect(claims[0]).toMatchObject({ status: 'pending', outcome: 'comp_off', dayKind: 'weekly_off' });
-      const [approval] = await t.client.db.select().from(approvalRequests).where(eq(approvalRequests.entityId, claims[0]!.id));
+      expect(claims[0]).toMatchObject({
+        status: 'pending',
+        outcome: 'comp_off',
+        dayKind: 'weekly_off',
+      });
+      const [approval] = await t.client.db
+        .select()
+        .from(approvalRequests)
+        .where(eq(approvalRequests.entityId, claims[0]!.id));
       await expect(as(sameer, (s) => approveRequest(s, approval!.id))).rejects.toThrow();
-      await as(farhan, (s) => approveRequest(s, approval!.id, {}, { now: ist('2026-11-16', '10:00') }));
-      const [decided] = await t.client.db.select().from(attendanceHolidayClaims).where(eq(attendanceHolidayClaims.id, claims[0]!.id));
+      await as(farhan, (s) =>
+        approveRequest(s, approval!.id, {}, { now: ist('2026-11-16', '10:00') }),
+      );
+      const [decided] = await t.client.db
+        .select()
+        .from(attendanceHolidayClaims)
+        .where(eq(attendanceHolidayClaims.id, claims[0]!.id));
       expect(decided?.status).toBe('approved');
     });
 
     it('does not raise a second claim for the same day and exports approved claims for leave and payroll', async () => {
       await as(kavita, (s) =>
-        recomputeForPeople(s, { personIds: [sameerId], from: sunday, to: sunday }, { now: ist('2026-11-16', '10:00') }),
+        recomputeForPeople(
+          s,
+          { personIds: [sameerId], from: sunday, to: sunday },
+          { now: ist('2026-11-16', '10:00') },
+        ),
       );
-      const all = await t.client.db.select().from(attendanceHolidayClaims).where(eq(attendanceHolidayClaims.personId, sameerId));
+      const all = await t.client.db
+        .select()
+        .from(attendanceHolidayClaims)
+        .where(eq(attendanceHolidayClaims.personId, sameerId));
       expect(all).toHaveLength(1);
-      const exported = await as(vikram, (s) => exportHolidayWorkClaims(s, { from: '2026-11-01', to: '2026-11-30' }));
+      const exported = await as(vikram, (s) =>
+        exportHolidayWorkClaims(s, { from: '2026-11-01', to: '2026-11-30' }),
+      );
       expect(exported.compOffCredits).toHaveLength(1);
       expect(exported.compOffCredits[0]).toMatchObject({ personId: sameerId, workDate: sunday });
       expect(exported.extraPayItems).toHaveLength(0);
-      await expect(as(sameer, (s) => exportHolidayWorkClaims(s, { from: '2026-11-01', to: '2026-11-30' }))).rejects.toThrow();
+      await expect(
+        as(sameer, (s) => exportHolidayWorkClaims(s, { from: '2026-11-01', to: '2026-11-30' })),
+      ).rejects.toThrow();
     });
   });
 
@@ -391,7 +527,9 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       const hr = await as(kavita, (s) => dailyRecords(s, { personIds: ids, ...range }));
       expect(new Set(hr.map((r) => r.personId)).size).toBeGreaterThanOrEqual(2);
       // Farhan has the manager role limited to his team: his reports, not himself or others.
-      const team = await as(farhan, (s) => dailyRecords(s, { personIds: [...ids, t.id('person:POS-0002')], ...range }));
+      const team = await as(farhan, (s) =>
+        dailyRecords(s, { personIds: [...ids, t.id('person:POS-0002')], ...range }),
+      );
       const people = new Set(team.map((r) => r.personId));
       expect(people.has(sameerId)).toBe(true);
       expect(people.has(t.id('person:POS-0002'))).toBe(false);
@@ -399,9 +537,17 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
 
     it('the team view is for managers and wider, not for self-only roles', async () => {
       await expect(
-        as(sameer, (s) => teamGrid(s, { from: '2026-11-16', to: '2026-11-19' }, { now: ist('2026-11-19', '12:00') })),
+        as(sameer, (s) =>
+          teamGrid(
+            s,
+            { from: '2026-11-16', to: '2026-11-19' },
+            { now: ist('2026-11-19', '12:00') },
+          ),
+        ),
       ).rejects.toThrow();
-      const grid = await as(farhan, (s) => teamGrid(s, { from: '2026-11-16', to: '2026-11-19' }, { now: ist('2026-11-19', '12:00') }));
+      const grid = await as(farhan, (s) =>
+        teamGrid(s, { from: '2026-11-16', to: '2026-11-19' }, { now: ist('2026-11-19', '12:00') }),
+      );
       expect(grid.people.map((p) => p.personId)).toContain(sameerId);
       expect(grid.people.map((p) => p.personId)).not.toContain(t.id('person:POS-0004'));
       expect(grid.days).toHaveLength(4);
@@ -411,15 +557,29 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
 
     it('a day sheet of someone out of scope is not found', async () => {
       await expect(
-        as(sameer, (s) => dayDetail(s, { personId: lakshmiId, date: '2026-11-16' }, { now: ist('2026-11-19', '12:00') })),
+        as(sameer, (s) =>
+          dayDetail(
+            s,
+            { personId: lakshmiId, date: '2026-11-16' },
+            { now: ist('2026-11-19', '12:00') },
+          ),
+        ),
       ).rejects.toMatchObject({ code: expect.stringContaining('') });
-      const mine = await as(sameer, (s) => dayDetail(s, { personId: sameerId, date: '2026-11-16' }, { now: ist('2026-11-19', '12:00') }));
+      const mine = await as(sameer, (s) =>
+        dayDetail(
+          s,
+          { personId: sameerId, date: '2026-11-16' },
+          { now: ist('2026-11-19', '12:00') },
+        ),
+      );
       expect(mine.punches.map((p) => p.direction)).toEqual(['in', 'out']);
       expect(mine.record?.explanation.length).toBeGreaterThan(0);
     });
 
     it('my month lists records with a summary', async () => {
-      const month = await as(sameer, (s) => myMonth(s, { month: '2026-11' }, { now: ist('2026-11-19', '12:00') }));
+      const month = await as(sameer, (s) =>
+        myMonth(s, { month: '2026-11' }, { now: ist('2026-11-19', '12:00') }),
+      );
       expect(month.summary.today).toBe('2026-11-19');
       expect(month.summary.counts.present).toBeGreaterThanOrEqual(2);
       expect(month.records.every((r) => r.personId === sameerId)).toBe(true);
@@ -433,10 +593,20 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
         code: 'errors.attendance.periodClosed',
       });
       await expect(
-        as(sameer, (s) => requestRegularisation(s, { workDate: '2026-11-19', kind: 'wfh', reason: 'Closed period' }, { now: ist('2026-11-20', '09:00') })),
+        as(sameer, (s) =>
+          requestRegularisation(
+            s,
+            { workDate: '2026-11-19', kind: 'wfh', reason: 'Closed period' },
+            { now: ist('2026-11-20', '09:00') },
+          ),
+        ),
       ).rejects.toMatchObject({ code: 'errors.attendance.periodClosed' });
       const summary = await as(kavita, (s) =>
-        recomputeForPeople(s, { personIds: [sameerId], from: '2026-11-16', to: '2026-11-19' }, { now: ist('2026-11-20', '09:00') }),
+        recomputeForPeople(
+          s,
+          { personIds: [sameerId], from: '2026-11-16', to: '2026-11-19' },
+          { now: ist('2026-11-20', '09:00') },
+        ),
       );
       expect(summary.written).toBe(0);
       expect(summary.skipped).toBeGreaterThan(0);

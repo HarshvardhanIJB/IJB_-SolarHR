@@ -35,7 +35,8 @@ export async function dailyRecords(
   query: { personIds: readonly string[]; from: string; to: string },
 ): Promise<DailyRecord[]> {
   validateRange(query.from, query.to);
-  if (eachDate(query.from, query.to).length > 366) throw new RangeError('errors.attendance.rangeTooLong');
+  if (eachDate(query.from, query.to).length > 366)
+    throw new RangeError('errors.attendance.rangeTooLong');
   if (query.personIds.length === 0) return [];
   return s.list(recordsResource, {
     where: and(
@@ -70,7 +71,12 @@ export async function recomputeForPeople(
 ): Promise<RecomputeSummary> {
   if (!can(s, p['attendance.record.recompute'])) throw new AccessDeniedError();
   const personIds = await visiblePeopleIds(s, input.personIds);
-  return recomputeDays(s, { personIds, from: input.from, to: input.to, ...(options.now ? { now: options.now } : {}) });
+  return recomputeDays(s, {
+    personIds,
+    from: input.from,
+    to: input.to,
+    ...(options.now ? { now: options.now } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -90,7 +96,8 @@ export interface MonthSummary {
 }
 
 function monthBounds(month: string): { from: string; to: string } {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ValidationError('errors.attendance.badDate');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+    throw new ValidationError('errors.attendance.badDate');
   const from = `${month}-01`;
   const [y, m] = month.split('-').map(Number) as [number, number];
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -179,7 +186,13 @@ export async function dayDetail(
   const [visible] = await visiblePeopleIds(s, [input.personId]);
   if (!visible) throw new NotFoundError();
   const at = options.now ?? clockNow();
-  await recomputeDays(s, { personIds: [input.personId], from: input.date, to: input.date, now: at, only: 'missing' });
+  await recomputeDays(s, {
+    personIds: [input.personId],
+    from: input.date,
+    to: input.date,
+    now: at,
+    only: 'missing',
+  });
   const [person] = await s.tx
     .select({ id: people.id, name: people.fullName })
     .from(people)
@@ -250,8 +263,15 @@ export async function dayDetail(
       locationStatus: row.locationStatus,
       hasSelfie: row.selfieDocumentId !== null,
     })),
-    regularisations: regularisations.map((r) => ({ id: r.id, kind: r.kind, status: r.status, reason: r.reason })),
-    claim: claim ? { id: claim.id, status: claim.status, outcome: claim.outcome, dayKind: claim.dayKind } : null,
+    regularisations: regularisations.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      status: r.status,
+      reason: r.reason,
+    })),
+    claim: claim
+      ? { id: claim.id, status: claim.status, outcome: claim.outcome, dayKind: claim.dayKind }
+      : null,
     canViewSelfie,
   };
 }
@@ -282,7 +302,14 @@ export interface TeamGrid {
     cells: Record<string, TeamCell>;
   }[];
   /** Counts for today across the people shown. */
-  now: { present: number; notIn: number; onLeave: number; off: number; other: number; total: number };
+  now: {
+    present: number;
+    notIn: number;
+    onLeave: number;
+    off: number;
+    other: number;
+    total: number;
+  };
 }
 
 export interface TeamFilter {
@@ -303,7 +330,8 @@ export async function teamGrid(
   options: { now?: Date } = {},
 ): Promise<TeamGrid> {
   const grants = grantsFor(s.actor, p['attendance.record.read']);
-  if (grants.length === 0 || grants.every((g) => g.scopeType === 'self')) throw new AccessDeniedError();
+  if (grants.length === 0 || grants.every((g) => g.scopeType === 'self'))
+    throw new AccessDeniedError();
   validateRange(filter.from, filter.to);
   const days = eachDate(filter.from, filter.to);
   if (days.length > MAX_RANGE_DAYS) throw new RangeError('errors.attendance.rangeTooLong');
@@ -314,11 +342,20 @@ export async function teamGrid(
   const summaries = (await loadSummaries(s, condition))
     .filter((x) => x.status === 'active' && x.userId !== s.actor.userId)
     .filter((x) => !filter.departmentId || x.departmentId === filter.departmentId)
-    .filter((x) => !filter.search || x.fullName.toLowerCase().includes(filter.search.trim().toLowerCase()));
+    .filter(
+      (x) =>
+        !filter.search || x.fullName.toLowerCase().includes(filter.search.trim().toLowerCase()),
+    );
   const ids = summaries.map((x) => x.personId);
   const upTo = filter.to > today ? today : filter.to;
   if (ids.length > 0 && upTo >= filter.from) {
-    await recomputeDays(s, { personIds: ids, from: filter.from, to: upTo, now: at, only: 'missing' });
+    await recomputeDays(s, {
+      personIds: ids,
+      from: filter.from,
+      to: upTo,
+      now: at,
+      only: 'missing',
+    });
   }
   const records = await dailyRecords(s, { personIds: ids, from: filter.from, to: filter.to });
   const byPerson = new Map<string, Record<string, TeamCell>>();
@@ -360,4 +397,3 @@ export async function teamGrid(
   }
   return { from: filter.from, to: filter.to, today, days, people: rows, now: tally };
 }
-

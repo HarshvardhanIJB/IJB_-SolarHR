@@ -253,7 +253,8 @@ function Explain({ step }: { step: Step }) {
   const params: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(step.params)) {
     if (key === 'status') params[key] = ts(`status.${String(value) as 'present'}`);
-    else if (key === 'type') params[key] = ts(`dayType.${String(value) as 'working'}`);
+    else if (key === 'type') params[key] = t(`dayTypeWord.${String(value) as 'working'}`);
+    else if (key === 'label') params[key] = value ? ` ${String(value)}` : '';
     else if (key === 'kind' && step.code === 'marker')
       params[key] = ts(`kind.${String(value) as 'wfh'}`);
     else if (key === 'kind' && step.code === 'worked_on_off_day')

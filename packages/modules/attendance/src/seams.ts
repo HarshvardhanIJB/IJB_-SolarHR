@@ -38,10 +38,7 @@ export interface LeaveEntry {
   label: string;
 }
 /** Approved leave of the given people between two dates, one entry per person and day. */
-export type LeaveProvider = (
-  s: ScopedSession,
-  query: LeaveQuery,
-) => Promise<readonly LeaveEntry[]>;
+export type LeaveProvider = (s: ScopedSession, query: LeaveQuery) => Promise<readonly LeaveEntry[]>;
 
 /** True when the person's day belongs to a closed period: the day is then never changed. */
 export type PeriodLock = (
@@ -68,10 +65,16 @@ export function resetSeams(): void {
   periodLock = null;
 }
 
-export async function holidaysFor(s: ScopedSession, query: HolidayQuery): Promise<readonly HolidayEntry[]> {
+export async function holidaysFor(
+  s: ScopedSession,
+  query: HolidayQuery,
+): Promise<readonly HolidayEntry[]> {
   return holidayProvider ? holidayProvider(s, query) : [];
 }
-export async function leaveFor(s: ScopedSession, query: LeaveQuery): Promise<readonly LeaveEntry[]> {
+export async function leaveFor(
+  s: ScopedSession,
+  query: LeaveQuery,
+): Promise<readonly LeaveEntry[]> {
   return leaveProvider && query.personIds.length > 0 ? leaveProvider(s, query) : [];
 }
 export async function isPeriodLocked(

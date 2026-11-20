@@ -86,7 +86,9 @@ describe('worked time and thresholds', () => {
 
   it('keeps a paid break in worked time', () => {
     const paid = { ...dayShift, breaks: [{ start: '13:00', end: '14:00', paid: true }] };
-    const r = computeDay(input({ shift: paid, punches: [punch('in', '09:00'), punch('out', '18:00')] }));
+    const r = computeDay(
+      input({ shift: paid, punches: [punch('in', '09:00'), punch('out', '18:00')] }),
+    );
     expect(r.workedMinutes).toBe(540);
   });
 
@@ -179,7 +181,10 @@ describe('grace, late arrival and early leaving', () => {
 
   it('turns leaving long before the end into a half day when policy says so', () => {
     const r = computeDay(
-      input({ policy: { ...policy, fullDayMinMinutes: 300 }, punches: [punch('in', '09:00'), punch('out', '15:30')] }),
+      input({
+        policy: { ...policy, fullDayMinMinutes: 300 },
+        punches: [punch('in', '09:00'), punch('out', '15:30')],
+      }),
     );
     expect(r.earlyMinutes).toBe(150);
     expect(r.status).toBe('half_day');
@@ -221,7 +226,12 @@ describe('punch order, duplicates and open days', () => {
   it('pairs several in/out sessions in a day', () => {
     const r = computeDay(
       input({
-        punches: [punch('in', '09:00'), punch('out', '12:00'), punch('in', '14:00'), punch('out', '18:00')],
+        punches: [
+          punch('in', '09:00'),
+          punch('out', '12:00'),
+          punch('in', '14:00'),
+          punch('out', '18:00'),
+        ],
       }),
     );
     expect(r.workedMinutes).toBe(420);
@@ -229,9 +239,7 @@ describe('punch order, duplicates and open days', () => {
   });
 
   it('is in progress today, with a provisional present status', () => {
-    const r = computeDay(
-      input({ now: at(DATE, '11:00'), punches: [punch('in', '09:05')] }),
-    );
+    const r = computeDay(input({ now: at(DATE, '11:00'), punches: [punch('in', '09:05')] }));
     expect(r.status).toBe('present');
     expect(r.flags).toContain('in_progress');
     expect(r.workedMinutes).toBe(115);
@@ -277,17 +285,26 @@ describe('punch order, duplicates and open days', () => {
 });
 
 describe('shifts crossing midnight', () => {
-  const night: ShiftTimes = { versionId: 'night-v1', code: 'NGT', start: '22:00', end: '06:00', breaks: [] };
+  const night: ShiftTimes = {
+    versionId: 'night-v1',
+    code: 'NGT',
+    start: '22:00',
+    end: '06:00',
+    breaks: [],
+  };
 
   it('belongs to the day it starts, including punches after midnight', () => {
     const shift = night;
     const date = '2026-06-15';
-    const punches = [
-      punch('in', '21:55', { date }),
-      punch('out', '06:05', { date: '2026-06-16' }),
-    ];
+    const punches = [punch('in', '21:55', { date }), punch('out', '06:05', { date: '2026-06-16' })];
     const r = computeDay(
-      input({ date, shift, now: at('2026-06-16', '12:00'), punches, window: dayWindow({ date, timeZone: TZ, shift, previousShift: shift, nextShift: shift }) }),
+      input({
+        date,
+        shift,
+        now: at('2026-06-16', '12:00'),
+        punches,
+        window: dayWindow({ date, timeZone: TZ, shift, previousShift: shift, nextShift: shift }),
+      }),
     );
     expect(r.status).toBe('present');
     expect(r.workedMinutes).toBe(490);
@@ -296,10 +313,22 @@ describe('shifts crossing midnight', () => {
   });
 
   it('puts the same punches in the next day’s window? no: they stay with the starting day', () => {
-    const next = dayWindow({ date: '2026-06-16', timeZone: TZ, shift: night, previousShift: night, nextShift: night });
+    const next = dayWindow({
+      date: '2026-06-16',
+      timeZone: TZ,
+      shift: night,
+      previousShift: night,
+      nextShift: night,
+    });
     const outAt = at('2026-06-16', '06:05');
     expect(outAt >= next.from && outAt < next.to).toBe(false);
-    const own = dayWindow({ date: '2026-06-15', timeZone: TZ, shift: night, previousShift: night, nextShift: night });
+    const own = dayWindow({
+      date: '2026-06-15',
+      timeZone: TZ,
+      shift: night,
+      previousShift: night,
+      nextShift: night,
+    });
     expect(outAt >= own.from && outAt < own.to).toBe(true);
   });
 
@@ -310,7 +339,13 @@ describe('shifts crossing midnight', () => {
         date,
         shift: night,
         punches: [punch('in', '22:30', { date }), punch('out', '05:00', { date: '2026-06-16' })],
-        window: dayWindow({ date, timeZone: TZ, shift: night, previousShift: night, nextShift: night }),
+        window: dayWindow({
+          date,
+          timeZone: TZ,
+          shift: night,
+          previousShift: night,
+          nextShift: night,
+        }),
       }),
     );
     expect(r.lateMinutes).toBe(30);
@@ -318,13 +353,31 @@ describe('shifts crossing midnight', () => {
   });
 
   it('adjacent windows never overlap for back-to-back shifts', () => {
-    const a = dayWindow({ date: '2026-06-15', timeZone: TZ, shift: dayShift, previousShift: dayShift, nextShift: dayShift });
-    const b = dayWindow({ date: '2026-06-16', timeZone: TZ, shift: dayShift, previousShift: dayShift, nextShift: dayShift });
+    const a = dayWindow({
+      date: '2026-06-15',
+      timeZone: TZ,
+      shift: dayShift,
+      previousShift: dayShift,
+      nextShift: dayShift,
+    });
+    const b = dayWindow({
+      date: '2026-06-16',
+      timeZone: TZ,
+      shift: dayShift,
+      previousShift: dayShift,
+      nextShift: dayShift,
+    });
     expect(a.to).toBe(b.from);
   });
 
   it('uses the calendar day when there is no shift', () => {
-    const w = dayWindow({ date: DATE, timeZone: TZ, shift: null, previousShift: null, nextShift: null });
+    const w = dayWindow({
+      date: DATE,
+      timeZone: TZ,
+      shift: null,
+      previousShift: null,
+      nextShift: null,
+    });
     expect(w.from).toBe(at(DATE, '00:00'));
     expect(w.to).toBe(at('2026-06-16', '00:00'));
   });
@@ -339,7 +392,9 @@ describe('weekly off, holiday, leave and presence kinds', () => {
   });
 
   it('records work on a weekly off and offers a claim', () => {
-    const r = computeDay(input({ weeklyOff: true, punches: [punch('in', '09:00'), punch('out', '17:00')] }));
+    const r = computeDay(
+      input({ weeklyOff: true, punches: [punch('in', '09:00'), punch('out', '17:00')] }),
+    );
     expect(r.status).toBe('weekly_off');
     expect(r.flags).toContain('worked_on_weekly_off');
     expect(r.offDayWork).toEqual({ kind: 'weekly_off', workedMinutes: 420 });
@@ -354,7 +409,10 @@ describe('weekly off, holiday, leave and presence kinds', () => {
 
   it('records work on a holiday', () => {
     const r = computeDay(
-      input({ holiday: { label: 'Founders day' }, punches: [punch('in', '10:00'), punch('out', '16:00')] }),
+      input({
+        holiday: { label: 'Founders day' },
+        punches: [punch('in', '10:00'), punch('out', '16:00')],
+      }),
     );
     expect(r.flags).toContain('worked_on_holiday');
     expect(r.offDayWork?.kind).toBe('holiday');
@@ -363,14 +421,18 @@ describe('weekly off, holiday, leave and presence kinds', () => {
   it('a full-day leave is on leave; work on it is flagged', () => {
     const leave = { portion: 'full' as const, label: 'Casual leave' };
     expect(computeDay(input({ leave })).status).toBe('on_leave');
-    const worked = computeDay(input({ leave, punches: [punch('in', '09:00'), punch('out', '18:00')] }));
+    const worked = computeDay(
+      input({ leave, punches: [punch('in', '09:00'), punch('out', '18:00')] }),
+    );
     expect(worked.status).toBe('on_leave');
     expect(worked.flags).toContain('worked_on_leave');
   });
 
   it('a half-day leave plus a worked half is a present day; without work it is a half day', () => {
     const leave = { portion: 'second_half' as const, label: 'Casual leave' };
-    const halfWorked = computeDay(input({ leave, punches: [punch('in', '09:00'), punch('out', '14:00')] }));
+    const halfWorked = computeDay(
+      input({ leave, punches: [punch('in', '09:00'), punch('out', '14:00')] }),
+    );
     expect(halfWorked.status).toBe('present');
     expect(halfWorked.flags).toContain('half_day_leave');
     const none = computeDay(input({ leave }));
@@ -379,14 +441,21 @@ describe('weekly off, holiday, leave and presence kinds', () => {
 
   it('work-from-home punches give a work-from-home day', () => {
     const r = computeDay(
-      input({ punches: [punch('in', '09:00', { kind: 'wfh' }), punch('out', '18:00', { kind: 'wfh' })] }),
+      input({
+        punches: [punch('in', '09:00', { kind: 'wfh' }), punch('out', '18:00', { kind: 'wfh' })],
+      }),
     );
     expect(r.status).toBe('work_from_home');
   });
 
   it('on-duty punches give an on-duty day', () => {
     const r = computeDay(
-      input({ punches: [punch('in', '09:00', { kind: 'on_duty' }), punch('out', '18:00', { kind: 'on_duty' })] }),
+      input({
+        punches: [
+          punch('in', '09:00', { kind: 'on_duty' }),
+          punch('out', '18:00', { kind: 'on_duty' }),
+        ],
+      }),
     );
     expect(r.status).toBe('on_duty');
   });
@@ -401,14 +470,18 @@ describe('weekly off, holiday, leave and presence kinds', () => {
 
   it('flags regularised punches', () => {
     const r = computeDay(
-      input({ punches: [punch('in', '09:00'), punch('out', '18:00', { source: 'regularisation' })] }),
+      input({
+        punches: [punch('in', '09:00'), punch('out', '18:00', { source: 'regularisation' })],
+      }),
     );
     expect(r.flags).toContain('regularised');
   });
 
   it('flags a punch outside the boundary without changing the status', () => {
     const r = computeDay(
-      input({ punches: [punch('in', '09:00', { locationStatus: 'outside' }), punch('out', '18:00')] }),
+      input({
+        punches: [punch('in', '09:00', { locationStatus: 'outside' }), punch('out', '18:00')],
+      }),
     );
     expect(r.flags).toContain('outside_boundary');
     expect(r.status).toBe('present');
@@ -416,10 +489,18 @@ describe('weekly off, holiday, leave and presence kinds', () => {
 });
 
 describe('statutory limits are flags only', () => {
-  const limits = { dailyMinutes: 540, spreadOverMinutes: 600, versionIds: ['working_hours:test:1'] };
+  const limits = {
+    dailyMinutes: 540,
+    spreadOverMinutes: 600,
+    versionIds: ['working_hours:test:1'],
+  };
   it('flags hours above the daily limit and a long spread-over', () => {
     const r = computeDay(
-      input({ limits, punches: [punch('in', '08:00'), punch('out', '20:00')], now: at('2026-06-16', '12:00') }),
+      input({
+        limits,
+        punches: [punch('in', '08:00'), punch('out', '20:00')],
+        now: at('2026-06-16', '12:00'),
+      }),
     );
     expect(r.workedMinutes).toBe(660);
     expect(r.flags).toContain('over_daily_hours');
@@ -437,11 +518,25 @@ describe('statutory limits are flags only', () => {
 describe('a rule change in the middle of the month', () => {
   it('applies the policy in force on each day, with its version id', () => {
     const before = computeDay(
-      input({ date: '2026-06-12', punches: [punch('in', '09:20', { date: '2026-06-12' }), punch('out', '18:00', { date: '2026-06-12' })] }),
+      input({
+        date: '2026-06-12',
+        punches: [
+          punch('in', '09:20', { date: '2026-06-12' }),
+          punch('out', '18:00', { date: '2026-06-12' }),
+        ],
+      }),
     );
-    const later: DayPolicy = { ...policy, graceMinutes: 30, versionIds: ['attendance_policy:test:2'] };
+    const later: DayPolicy = {
+      ...policy,
+      graceMinutes: 30,
+      versionIds: ['attendance_policy:test:2'],
+    };
     const after = computeDay(
-      input({ date: '2026-06-15', policy: later, punches: [punch('in', '09:20'), punch('out', '18:00')] }),
+      input({
+        date: '2026-06-15',
+        policy: later,
+        punches: [punch('in', '09:20'), punch('out', '18:00')],
+      }),
     );
     expect(before.flags).toContain('late');
     expect(before.versionIds).toEqual(['attendance_policy:test:1']);
@@ -464,7 +559,11 @@ describe('purity', () => {
 
   it('ends with the final status in the explanation', () => {
     const r = computeDay(input({ punches: [punch('in', '09:00'), punch('out', '18:00')] }));
-    expect(r.explanation.at(-1)).toEqual({ code: 'status', params: { status: 'present' }, versionIds: [] });
+    expect(r.explanation.at(-1)).toEqual({
+      code: 'status',
+      params: { status: 'present' },
+      versionIds: [],
+    });
   });
 });
 

@@ -173,18 +173,29 @@ export interface PolicyMatrix {
   source: string;
   verified: boolean;
   grades: string[];
-  fields: { name: string; label: string; result: string; values: Record<string, string>; fallback: string | null }[];
+  fields: {
+    name: string;
+    label: string;
+    result: string;
+    values: Record<string, string>;
+    fallback: string | null;
+  }[];
 }
 
 /** The policy version in force on a date as a table (field by grade); null when none applies. */
-export function readPolicyMatrix(book: RuleBook, date: string, gradeCodes: readonly string[]): PolicyMatrix | null {
+export function readPolicyMatrix(
+  book: RuleBook,
+  date: string,
+  gradeCodes: readonly string[],
+): PolicyMatrix | null {
   try {
     const resolution = book.resolve(POLICY_PACK, { date, scope: { country: COUNTRY } });
     const fields = attendancePolicyPack.fields.map((field) => {
       const table = resolution.lookup(field.name);
       const values: Record<string, string> = {};
       for (const grade of gradeCodes) {
-        values[grade] = table.rows.find((row) => row.keys[0] === grade)?.value ?? table.default ?? '';
+        values[grade] =
+          table.rows.find((row) => row.keys[0] === grade)?.value ?? table.default ?? '';
       }
       return {
         name: field.name,

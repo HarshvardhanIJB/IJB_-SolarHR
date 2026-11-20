@@ -45,6 +45,13 @@ export function PunchCard() {
   const attempt = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  if (status.isError) {
+    return (
+      <Card padding="lg">
+        <Banner tone="warning" title={errorText(status.error)} />
+      </Card>
+    );
+  }
   if (status.isLoading || !status.data) {
     return (
       <Card padding="lg" aria-busy="true">

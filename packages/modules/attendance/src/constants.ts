@@ -33,7 +33,11 @@ export type HolidayWorkOutcome = 'comp_off' | 'extra_pay' | 'none';
 
 export const SELFIE_MODES: readonly SelfieMode[] = ['off', 'optional', 'required'];
 export const LOCATION_MODES: readonly LocationMode[] = ['off', 'flag', 'refuse'];
-export const HOLIDAY_WORK_OUTCOMES: readonly HolidayWorkOutcome[] = ['comp_off', 'extra_pay', 'none'];
+export const HOLIDAY_WORK_OUTCOMES: readonly HolidayWorkOutcome[] = [
+  'comp_off',
+  'extra_pay',
+  'none',
+];
 
 export const PRESENCE_KINDS = ['office', 'wfh', 'on_duty'] as const;
 export type PresenceKind = (typeof PRESENCE_KINDS)[number];

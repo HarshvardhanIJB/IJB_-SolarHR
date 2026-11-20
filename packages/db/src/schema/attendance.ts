@@ -80,7 +80,10 @@ export const attendanceShiftVersions = pgTable(
     index('attendance_shift_versions_shift_idx').on(t.orgId, t.shiftId, t.effectiveFrom),
     check('attendance_shift_versions_start_ck', sql`${t.startTime} ~ ${sql.raw(HHMM)}`),
     check('attendance_shift_versions_end_ck', sql`${t.endTime} ~ ${sql.raw(HHMM)}`),
-    check('attendance_shift_versions_dates_ck', sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`),
+    check(
+      'attendance_shift_versions_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -97,7 +100,10 @@ export const attendanceWeekPatterns = pgTable(
     ...makers(),
     ...timestamps(),
   },
-  (t) => [unique('attendance_week_patterns_org_code_uq').on(t.orgId, t.code), orgIsolation(t.orgId)],
+  (t) => [
+    unique('attendance_week_patterns_org_code_uq').on(t.orgId, t.code),
+    orgIsolation(t.orgId),
+  ],
 );
 
 export const attendanceWeekPatternVersions = pgTable(
@@ -120,7 +126,10 @@ export const attendanceWeekPatternVersions = pgTable(
   },
   (t) => [
     index('attendance_week_pattern_versions_idx').on(t.orgId, t.patternId, t.effectiveFrom),
-    check('attendance_week_pattern_versions_dates_ck', sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`),
+    check(
+      'attendance_week_pattern_versions_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -159,7 +168,10 @@ export const attendanceRosterAssignments = pgTable(
       'attendance_roster_target_ck',
       sql`${t.targetType} in ('person', 'team', 'location', 'grade', 'default') and ((${t.targetType} = 'default') = (${t.targetId} is null))`,
     ),
-    check('attendance_roster_dates_ck', sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`),
+    check(
+      'attendance_roster_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -229,7 +241,10 @@ export const attendancePunches = pgTable(
     index('attendance_punches_person_time_idx').on(t.orgId, t.personId, t.punchedAt),
     check('attendance_punches_direction_ck', sql`${t.direction} in ('in', 'out')`),
     check('attendance_punches_kind_ck', sql`${t.kind} in ('office', 'wfh', 'on_duty')`),
-    check('attendance_punches_source_ck', sql`${t.source} in ('web', 'phone', 'regularisation', 'system')`),
+    check(
+      'attendance_punches_source_ck',
+      sql`${t.source} in ('web', 'phone', 'regularisation', 'system')`,
+    ),
     check(
       'attendance_punches_location_ck',
       sql`${t.locationStatus} in ('not_checked', 'inside', 'outside', 'no_boundary', 'unavailable')`,
@@ -302,7 +317,9 @@ export const attendanceDailyRecords = pgTable(
       .default(sql`'{}'::text[]`),
     /** [{ code, params, versionIds }]: each rule applied, in order. */
     explanation: jsonb('explanation')
-      .$type<{ code: string; params: Record<string, string | number | boolean>; versionIds: string[] }[]>()
+      .$type<
+        { code: string; params: Record<string, string | number | boolean>; versionIds: string[] }[]
+      >()
       .notNull()
       .default(sql`'[]'::jsonb`),
     /** Rule versions used (policy and statutory), for pins and audit. */
@@ -320,7 +337,10 @@ export const attendanceDailyRecords = pgTable(
       .on(t.orgId, t.autoCheckoutAt)
       .where(sql`${t.autoCheckoutAt} is not null`),
     check('attendance_daily_records_status_ck', sql`${t.status} in (${sql.raw(STATUS_LIST)})`),
-    check('attendance_daily_records_day_type_ck', sql`${t.dayType} in ('working', 'weekly_off', 'holiday')`),
+    check(
+      'attendance_daily_records_day_type_ck',
+      sql`${t.dayType} in ('working', 'weekly_off', 'holiday')`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -358,7 +378,10 @@ export const attendanceRegularisations = pgTable(
   (t) => [
     index('attendance_regularisations_person_idx').on(t.orgId, t.personId, t.workDate),
     index('attendance_regularisations_status_idx').on(t.orgId, t.status),
-    check('attendance_regularisations_kind_ck', sql`${t.kind} in ('missed_punch', 'wrong_time', 'wfh', 'on_duty')`),
+    check(
+      'attendance_regularisations_kind_ck',
+      sql`${t.kind} in ('missed_punch', 'wrong_time', 'wfh', 'on_duty')`,
+    ),
     check(
       'attendance_regularisations_status_ck',
       sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
