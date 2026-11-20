@@ -15,4 +15,5 @@ export * from './org-structure';
 export * from './rules';
 export * from './people';
 export * from './recruitment';
+export * from './compensation';
 export * from './pipeline';

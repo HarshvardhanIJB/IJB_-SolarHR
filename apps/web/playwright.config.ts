@@ -7,6 +7,7 @@ import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
 import { HR_STATE } from './e2e/people/env';
 import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
+import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -420,6 +421,49 @@ export default defineConfig({
       name: 'pipeline-perf',
       testMatch: /pipeline\/perf\.spec\.ts/,
       dependencies: ['pipeline-safety'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Compensation setup (WP-30). Need the database: DATABASE_URL points at an e2e database.
+    // `comp-setup` restores the demo structure, pay and settings, signs in the HR maker, a second
+    // HR administrator and a manager, and makes one invented draft that breaks the wage rule; the
+    // screen checks run first (1440 and 360 px), then the flows that change data, in order.
+    { name: 'comp-setup', testMatch: /compensation\/setup\.spec\.ts/ },
+    {
+      name: 'comp',
+      testMatch: /compensation\/screens\.spec\.ts/,
+      dependencies: ['comp-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: COMP_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'comp-phone',
+      testMatch: /compensation\/screens\.spec\.ts/,
+      dependencies: ['comp-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: COMP_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'comp-flow',
+      testMatch: /compensation\/(flow|keyboard|scope)\.spec\.ts/,
+      dependencies: ['comp', 'comp-phone'],
+      fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
