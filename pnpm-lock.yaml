@@ -53,6 +53,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../../packages/modules/compensation
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
@@ -65,6 +68,9 @@ importers:
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../packages/payroll
       '@solarhr/rules':
         specifier: workspace:*
         version: link:../../packages/rules

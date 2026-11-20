@@ -304,7 +304,8 @@ async function seedDemoStructure(db: Database, orgId: string): Promise<number> {
       const list = await employmentFactsList(s, DEMO_EFFECTIVE_FROM, 'compensation.pay.manage');
       return list.find((f) => f.employmentId === row.employmentId);
     });
-    if (!facts?.stateCode) continue;
+    const stateCode = facts?.stateCode;
+    if (!facts || !stateCode) continue;
     const band = await maker(async (s) => salaryBand(await policyBook(s), facts.gradeCode, DEMO_EFFECTIVE_FROM));
     if (!band) continue;
     // The middle of the band, to a whole thousand rupees.
@@ -327,7 +328,7 @@ async function seedDemoStructure(db: Database, orgId: string): Promise<number> {
         pfRestrictToCeiling: true,
         pfEpsMember: true,
         pfVoluntary: { kind: 'none' },
-        stateCode: facts.stateCode,
+        stateCode,
         minWage: null,
         note: 'Demo data.',
       }),

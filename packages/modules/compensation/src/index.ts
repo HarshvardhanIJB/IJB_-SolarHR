@@ -39,15 +39,19 @@ export {
 export { PREVIEW_POLICY, SAMPLE_STATUTORY } from './preview';
 export { toEngineComponents, toSalaryVersion, engineVariables, structureVariables } from './structure-model';
 export * from './components';
+export { previewBreakdown, previewInput, type PreviewInput, type PreviewLine, type PreviewView } from './breakdown';
+export { employmentFactsList, orgToday, type EmploymentFacts } from './common';
 export * from './structures';
 export {
   PAY_PURPOSE,
   annualPayOf,
   assignmentInput,
+  listAssignmentRows,
   payOverview,
   proposePayAssignment,
   revealPayAssignment,
   type AssignmentInput,
+  type AssignmentRow,
   type AssignmentView,
   type BandPlace,
   type PayOverview,

@@ -123,7 +123,7 @@ export async function requestException(
 
 export async function listExceptions(
   s: ScopedSession,
-  filter: { employmentId?: string } = {},
+  filter: { employmentId?: string | undefined } = {},
 ): Promise<ExceptionView[]> {
   requirePermission(s, p['compensation.exception.read']);
   const today = await orgToday(s.tx, s.actor.orgId);

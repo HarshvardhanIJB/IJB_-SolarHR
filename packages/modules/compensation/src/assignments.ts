@@ -17,6 +17,7 @@ import {
   approvalIdsFor,
   cleanReason,
   employmentFacts,
+  employmentFactsList,
   orgToday,
   parsePaise,
   personFacts,
@@ -348,4 +349,76 @@ export async function annualPayOf(
   row: Pick<typeof payAssignments.$inferSelect, 'annualPayEnc'>,
 ): Promise<bigint> {
   return decryptAmount(s, row.annualPayEnc);
+}
+
+export interface AssignmentRow {
+  employmentId: string;
+  personId: string;
+  personName: string;
+  employeeCode: string | null;
+  title: string;
+  gradeCode: string;
+  /** The assignment in force today (masked), or null when the employee has none. */
+  current: { id: string; effectiveFrom: string; structureCode: string; place: BandPlace | null } | null;
+  /** A change waits for approval. */
+  pending: { id: string; effectiveFrom: string; approvalRequestId: string | null } | null;
+}
+
+/** Everyone in scope with their pay status today. No amount, only the coarse band place. */
+export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRow[]> {
+  requirePermission(s, p['compensation.pay.read']);
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const facts = (
+    await employmentFactsList(s, today, p['compensation.pay.read'])
+  ).filter((f) => f.startDate <= today && (f.endDate === null || f.endDate >= today));
+  if (facts.length === 0) return [];
+  const rows = await s.tx
+    .select({
+      a: payAssignments,
+      code: salaryStructures.code,
+    })
+    .from(payAssignments)
+    .innerJoin(salaryStructureVersions, eq(salaryStructureVersions.id, payAssignments.structureVersionId))
+    .innerJoin(salaryStructures, eq(salaryStructures.id, salaryStructureVersions.structureId))
+    .where(eq(payAssignments.orgId, s.actor.orgId));
+  const approvals = await approvalIdsFor(
+    s,
+    PAY_ASSIGNMENT,
+    rows.filter((r) => r.a.status === 'pending').map((r) => r.a.id),
+  );
+  const out: AssignmentRow[] = [];
+  for (const f of facts) {
+    const mine = rows.filter((r) => r.a.employmentId === f.employmentId);
+    const current = mine.find(
+      (r) =>
+        (r.a.status === 'active' || r.a.status === 'superseded') &&
+        r.a.effectiveFrom <= today &&
+        (r.a.effectiveTo === null || r.a.effectiveTo >= today),
+    );
+    const pending = mine.find((r) => r.a.status === 'pending');
+    out.push({
+      employmentId: f.employmentId,
+      personId: f.personId,
+      personName: f.personName,
+      employeeCode: f.employeeCode,
+      title: f.title,
+      gradeCode: f.gradeCode,
+      current: current
+        ? {
+            id: current.a.id,
+            effectiveFrom: current.a.effectiveFrom,
+            structureCode: current.code,
+            place: await place(s, f, current.a.annualPayEnc, today),
+          }
+        : null,
+      pending: pending
+        ? {
+            id: pending.a.id,
+            effectiveFrom: pending.a.effectiveFrom,
+            approvalRequestId: approvals.get(pending.a.id) ?? null,
+          }
+        : null,
+    });
+  }
+  return out;
 }
