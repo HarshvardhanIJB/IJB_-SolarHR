@@ -136,6 +136,15 @@ export function RequestsPage() {
                       {t(`states.${r.status as 'pending'}`)}
                     </Badge>
                   </span>
+                  {r.status === 'pending' &&
+                    r.approvalRequestId &&
+                    decidable.has(r.approvalRequestId) && (
+                      <span>
+                        <Badge tone="warning" icon={false}>
+                          {td('needsYou')}
+                        </Badge>
+                      </span>
+                    )}
                 </span>
               )}
             />

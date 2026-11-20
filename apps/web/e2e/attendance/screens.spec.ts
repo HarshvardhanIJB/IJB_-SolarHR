@@ -105,7 +105,18 @@ const screens: Screen[] = [
     path: () => '/staff/attendance/regularisations',
     prepare: async (page) => {
       await expect(shown(page, 'Pending').first()).toBeVisible();
-      await expect(page.getByRole('button', { name: /^Approve/ }).first()).toBeVisible();
+      await expect(shown(page, 'Needs your decision')).toBeVisible();
+    },
+  },
+  {
+    name: 'correction-decide',
+    state: MANAGER_STATE,
+    path: () => '/staff/attendance/regularisations',
+    prepare: async (page) => {
+      await shown(page, /Sameer Demo-Patil/).click();
+      await expect(
+        page.getByRole('dialog').getByRole('button', { name: /^Approve/ }),
+      ).toBeVisible();
     },
   },
   {

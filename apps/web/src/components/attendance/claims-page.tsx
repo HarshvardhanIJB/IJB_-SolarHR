@@ -224,6 +224,15 @@ export function ClaimsPage() {
                       {td(`requestStatus.${r.status as 'pending'}`)}
                     </Badge>
                   </span>
+                  {r.status === 'pending' &&
+                    r.approvalRequestId &&
+                    decidable.has(r.approvalRequestId) && (
+                      <span>
+                        <Badge tone="warning" icon={false}>
+                          {tdc('needsYou')}
+                        </Badge>
+                      </span>
+                    )}
                 </span>
               )}
             />

@@ -2,10 +2,10 @@
   "cookies": [
     {
       "name": "solarhr.session_token",
-      "value": "kDRFDlGacVyYp2z5WlZ6mh0TvbkZDMNh.y%2FEFSPN1IUJzUl6t4qdjaZIoe%2B5pVWwKwi4VqkZTISU%3D",
+      "value": "n1kOUB0ge9lSEw3Up3hVJ4ScHtCJfwnZ.oqlyVP%2FAiOAOcn8gksx8fDtosB%2BphIoLOy1z7act3kk%3D",
       "domain": "localhost",
       "path": "/",
-      "expires": 1795794937.661,
+      "expires": 1795796379.761,
       "httpOnly": true,
       "secure": false,
       "sameSite": "Lax"
