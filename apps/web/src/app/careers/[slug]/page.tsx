@@ -8,6 +8,9 @@ import { OpeningDetail } from '../../../components/careers/opening-detail';
 import { careersOrgId } from '../../../server/careers';
 import { getDb } from '../../../server/db';
 
+/** Rendered per request: the list changes whenever HR publishes, and there is no database at build time. */
+export const dynamic = 'force-dynamic';
+
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ src?: string }> };
 
 const SCHEMA_TYPES = {

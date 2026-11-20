@@ -9,6 +9,9 @@ import { getServerSession } from '../../../../lib/server-session';
 import { careersOrgId } from '../../../../server/careers';
 import { getDb } from '../../../../server/db';
 
+/** Rendered per request: the list changes whenever HR publishes, and there is no database at build time. */
+export const dynamic = 'force-dynamic';
+
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ src?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
