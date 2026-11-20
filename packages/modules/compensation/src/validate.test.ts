@@ -11,6 +11,7 @@ import { wageFlags } from './components';
 import {
   INVALID_COMPONENTS,
   VALID_COMPONENTS,
+  bookFrom,
   bookWithCapShare,
   comp,
   testBook,
@@ -148,7 +149,107 @@ describe('wage-rule validator', () => {
     const report = check(VALID_COMPONENTS, { grades: [] });
     expect(report.ok).toBe(false);
     expect(report.warnings.map((w) => w.code)).toContain('NO_LEVELS');
-    expect(check(VALID_COMPONENTS, { grades: [], levels: [500_000_00n] }).ok).toBe(true);
+    const gradeFree = [
+      comp('basic', 'basic', 'round_rupee(annual_pay * 50% / 12)'),
+      comp('special', 'other_allowances', 'round_rupee(annual_pay / 12) - basic'),
+    ];
+    expect(check(gradeFree, { grades: [], levels: [500_000_00n] }).ok).toBe(true);
+    // A structure that needs a grade, checked without one, is reported as not checked.
+    const needsGrade = check(VALID_COMPONENTS, { grades: [], levels: [500_000_00n] });
+    expect(needsGrade.ok).toBe(false);
+    expect(needsGrade.unchecked.map((u) => u.reason)).toEqual(['NO_WAGE_BASES']);
+  });
+});
+
+describe('the validator fails closed', () => {
+  const unchecked = (r: StructureReport) =>
+    r.unchecked.map((u) => [u.state, u.reason, u.from, u.to]);
+
+  it('is not ok when no wage definition is in force for the structure’s dates', () => {
+    const report = check(VALID_COMPONENTS, {
+      effectiveFrom: '2020-01-01',
+      effectiveTo: '2020-12-31',
+    });
+    expect(report.ok).toBe(false);
+    expect(report.checked).toEqual([]);
+    expect(unchecked(report)).toEqual([[null, 'NO_WAGE_DEFINITION', '2020-01-01', '2020-12-31']]);
+  });
+
+  it('is not ok when a definition exists for one state but not another, and says which', () => {
+    const stateOnly = bookFrom((versions) =>
+      versions.map((v) =>
+        v.packKey.startsWith('wages_definition')
+          ? { ...v, scope: { country: 'IN', state: 'XA' } }
+          : v,
+      ),
+    );
+    const report = check(VALID_COMPONENTS, { states: ['XA', 'XB'] }, stateOnly);
+    expect(report.ok).toBe(false);
+    expect(new Set(report.checked.map((c) => c.state))).toEqual(new Set(['XA']));
+    expect(report.unchecked.map((u) => u.state)).toEqual(['XB']);
+    expect(report.unchecked[0]!.reason).toBe('NO_WAGE_DEFINITION');
+    // The state that has a definition on its own passes.
+    expect(check(VALID_COMPONENTS, { states: ['XA'] }, stateOnly).ok).toBe(true);
+  });
+
+  it('is not ok when the definition has a gap in the middle of the structure’s life', () => {
+    const gap = bookFrom((versions) =>
+      versions.map((v) =>
+        v.packKey.startsWith('wages_definition') && v.effectiveFrom === '2026-04-01'
+          ? { ...v, effectiveFrom: '2026-07-01' }
+          : v,
+      ),
+    );
+    const report = check(VALID_COMPONENTS, { effectiveFrom: '2026-01-01' }, gap);
+    expect(report.ok).toBe(false);
+    expect(unchecked(report)).toEqual([[null, 'NO_WAGE_DEFINITION', '2026-04-01', '2026-06-30']]);
+    // Both sides of the gap were still checked.
+    expect(new Set(report.checked.map((c) => c.regime))).toEqual(new Set(['old_act', 'new_code']));
+  });
+});
+
+describe('later versions of the packs the formulas read', () => {
+  const laterAllowance = bookFrom((versions) => [
+    ...versions.map((v) =>
+      v.id === 'grade_allowances:demo:1' ? { ...v, effectiveTo: '2026-07-31' } : v,
+    ),
+    ...versions
+      .filter((v) => v.id === 'grade_allowances:demo:1')
+      .map((v) => ({
+        ...v,
+        id: 'grade_allowances:demo:2',
+        effectiveFrom: '2026-08-01',
+        values: {
+          ...v.values,
+          conveyance: {
+            kind: 'lookup' as const,
+            dimensions: ['grade'],
+            result: 'money' as const,
+            rows: [{ keys: ['L2'], value: '9000000' }],
+          },
+        },
+      })),
+  ]);
+
+  it('fails a valid structure from the start date of the version that breaks it', () => {
+    const before = check(VALID_COMPONENTS, { effectiveFrom: '2026-04-01' });
+    expect(before.ok).toBe(true);
+    const report = check(VALID_COMPONENTS, { effectiveFrom: '2026-04-01' }, laterAllowance);
+    expect(report.ok).toBe(false);
+    const dates = [...new Set(report.findings.map((f) => f.date))];
+    expect(dates).toEqual(['2026-08-01']);
+    expect(report.findings[0]!.components.map((c) => c.code)).toContain('conveyance');
+    // The earlier dates were checked and were fine.
+    expect(report.checked.some((c) => c.ok && c.date < '2026-08-01')).toBe(true);
+  });
+
+  it('does not look at versions that start after the structure ends', () => {
+    const report = check(
+      VALID_COMPONENTS,
+      { effectiveFrom: '2026-04-01', effectiveTo: '2026-07-31' },
+      laterAllowance,
+    );
+    expect(report.ok).toBe(true);
   });
 });
 

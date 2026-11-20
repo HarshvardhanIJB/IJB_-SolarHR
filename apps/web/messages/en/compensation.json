@@ -289,7 +289,7 @@
     "validTitle": "Valid",
     "validBody": "{checks} checks passed under {regimes}. Grades: {grades}.",
     "invalidTitle": "This structure is not valid",
-    "invalidBody": "It breaks the wage definition or cannot be evaluated. Fix the points below.",
+    "invalidBody": "It breaks the wage definition, cannot be evaluated, or part of it could not be checked. Fix the points below.",
     "structure": "Structure",
     "parts": {
       "formula": "formula",
@@ -317,6 +317,11 @@
       "NAME_CONFLICT": "The component has the same name as a variable.",
       "INVALID_CODE": "This is not a valid component code.",
       "UNKNOWN_CATEGORY": "This pay category is not in the wage definition."
+    },
+    "country": "the country rules",
+    "unchecked": {
+      "NO_WAGE_DEFINITION": "Not checked: no wage definition is in force for {state} from {from} to {to}, so the wage rule could not run there.",
+      "NO_WAGE_BASES": "Not checked: the engine produced no wage bases for {state}, grade {grade}, at {pay} a year."
     }
   },
   "breakdown": {

@@ -95,6 +95,14 @@ export function testBook(overrides: RuleVersion[] = []): RuleBook {
   });
 }
 
+/** The frozen book with its versions changed by `mutate` (to remove, move or add versions). */
+export function bookFrom(mutate: (versions: RuleVersion[]) => RuleVersion[]): RuleBook {
+  return RuleBook.create({
+    packs: [...STATUTORY_PACKS, ...COMPENSATION_PACKS],
+    versions: mutate(testVersions()),
+  });
+}
+
 /** A frozen book whose Code cap share is changed (the pack decides the threshold, not the code). */
 export function bookWithCapShare(percent: string): RuleBook {
   const base = twoRegimes().find(

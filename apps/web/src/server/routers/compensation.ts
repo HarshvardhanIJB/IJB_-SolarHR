@@ -76,6 +76,10 @@ function reportJson(report: StructureReport) {
     diagnostics: report.diagnostics,
     engineProblems: report.engineProblems,
     warnings: report.warnings,
+    unchecked: report.unchecked.map((u) => ({
+      ...u,
+      annualPayPaise: u.annualPayPaise?.toString() ?? null,
+    })),
     findings: report.findings.map((f) => ({
       ...f,
       annualPayPaise: f.annualPayPaise.toString(),

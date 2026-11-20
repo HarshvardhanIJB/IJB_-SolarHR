@@ -309,7 +309,11 @@ function summaryOf(
   return {
     ok: report.ok,
     checkedAt: new Date().toISOString(),
-    blocking: report.diagnostics.length + report.engineProblems.length + report.findings.length,
+    blocking:
+      report.diagnostics.length +
+      report.engineProblems.length +
+      report.findings.length +
+      report.unchecked.length,
     warnings: report.warnings.length,
     grades: [...grades],
     levels: [...levels],

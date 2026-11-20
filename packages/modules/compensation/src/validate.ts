@@ -107,9 +107,26 @@ export interface ReportWarning {
   params: Record<string, string>;
 }
 
+/**
+ * Something the validator was asked to check and could not. It fails closed: any entry makes the
+ * report not ok, so a structure is never accepted on a rule that never ran.
+ */
+export interface UncheckedScope {
+  state: string | null;
+  /** Set when one sample level (not a whole span of dates) could not be checked. */
+  gradeCode: string | null;
+  annualPayPaise: bigint | null;
+  /** The dates with no wage definition in force (NO_WAGE_DEFINITION). */
+  from: string | null;
+  to: string | null;
+  reason: 'NO_WAGE_DEFINITION' | 'NO_WAGE_BASES';
+}
+
 export interface StructureReport {
   /** True when nothing blocks submission. */
   ok: boolean;
+  /** Places and levels the validator could not check; any entry makes the report not ok. */
+  unchecked: UncheckedScope[];
   diagnostics: ReportDiagnostic[];
   /** The engine could not evaluate the structure (formula, category or type problem). */
   engineProblems: { code: string; params: Record<string, string> }[];
@@ -231,7 +248,7 @@ export function sampleEmployeeInput(sample: Omit<SampleInput, 'book'>): Employee
   const scope: Scope = {
     country: COUNTRY,
     ...(sample.state ? { state: sample.state } : {}),
-    grade: sample.gradeCode,
+    ...(sample.gradeCode ? { grade: sample.gradeCode } : {}),
   };
   return {
     employeeId: 'SAMPLE',
@@ -277,30 +294,69 @@ function excludedCategories(resolution: Resolution, categories: readonly string[
   return new Set(words.filter((w) => categories.includes(w)));
 }
 
-/** Distinct (regime, date) checkpoints during the structure's life for one rule scope. */
+interface Mark {
+  regime: string | null;
+  date: string;
+}
+
+/**
+ * Distinct (regime, date) checkpoints of the wage definition during the structure's life for one
+ * rule scope, and the spans with no wage definition in force.
+ */
 function checkpoints(
   book: RuleBook,
   scope: Scope,
   from: string,
   to: string,
-): { regime: string | null; date: string; versionId: string }[] {
+): { marks: Mark[]; gaps: { from: string; to: string }[] } {
   const segments = book.resolvePeriod('wages_definition', { from, to, scope }, { allowGaps: true });
   const seen = new Set<string>();
-  const out: { regime: string | null; date: string; versionId: string }[] = [];
+  const marks: Mark[] = [];
+  const gaps: { from: string; to: string }[] = [];
   for (const segment of segments) {
-    if (!segment.resolution) continue;
+    if (!segment.resolution) {
+      gaps.push({ from: segment.from, to: segment.to });
+      continue;
+    }
     const key = segment.resolution.versionIds.join('|');
     if (seen.has(key)) continue;
     seen.add(key);
     // A month wholly inside the segment, so no mid-month apportioning blurs the result.
     const start = firstOfMonthFrom(segment.from);
-    out.push({
+    marks.push({
       regime: segment.resolution.regime ?? null,
       date: start <= segment.to ? start : segment.from,
-      versionId: segment.resolution.versionId,
     });
   }
-  return out;
+  return { marks, gaps };
+}
+
+/**
+ * Dates on which a pack the structure's formulas read changes: the start of every approved version
+ * (of any pack an earning line read) that begins inside the structure's life. The wage definition
+ * itself is covered by its own checkpoints.
+ */
+function readPackDates(
+  book: RuleBook,
+  versionIds: Iterable<string>,
+  from: string,
+  to: string,
+): string[] {
+  const packs = new Set<string>();
+  for (const id of versionIds) {
+    const packKey = book.version(id).packKey;
+    if (packKey !== 'wages_definition' && packKey !== 'wages_definition:regime') packs.add(packKey);
+  }
+  const dates = new Set<string>();
+  for (const packKey of packs) {
+    for (const version of book.versions(packKey)) {
+      if (version.status === 'draft') continue;
+      if (version.effectiveFrom <= from || version.effectiveFrom > to) continue;
+      const start = firstOfMonthFrom(version.effectiveFrom);
+      dates.add(start <= to ? start : version.effectiveFrom);
+    }
+  }
+  return [...dates].sort();
 }
 
 /** Sample levels of a grade: the band's minimum, middle and maximum. */
@@ -318,6 +374,7 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
     engineProblems: [],
     findings: [],
     checked: [],
+    unchecked: [],
     warnings: [],
   };
   if (!input.components.some((c) => c.paid)) {
@@ -350,15 +407,22 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
   const engineSeen = new Set<string>();
   for (const state of states) {
     const scope: Scope = { country: COUNTRY, ...(state ? { state } : {}) };
-    const marks = checkpoints(book, scope, input.effectiveFrom, end);
-    if (marks.length === 0) {
-      report.warnings.push({
-        code: 'NO_WAGE_DEFINITION',
-        params: { from: input.effectiveFrom, state: state ?? '' },
+    const { marks, gaps } = checkpoints(book, scope, input.effectiveFrom, end);
+    for (const gap of gaps) {
+      report.unchecked.push({
+        state,
+        gradeCode: null,
+        annualPayPaise: null,
+        from: gap.from,
+        to: gap.to,
+        reason: 'NO_WAGE_DEFINITION',
       });
-      continue;
     }
-    for (const mark of marks) {
+    const checkedLevels = new Set<string>();
+    const readVersions = new Set<string>();
+    const done = new Set<string>();
+    const runMark = (mark: Mark) => {
+      done.add(mark.date);
       for (const point of points) {
         const result = computeSample({
           book,
@@ -383,8 +447,13 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
             });
           }
         }
+        // The packs the structure's own formulas read (allowances and the like).
+        for (const line of result.lines)
+          if (line.code.startsWith('earning.'))
+            for (const id of line.versionIds) readVersions.add(id);
         const bases = result.facts.wageBases;
         if (!bases) continue;
+        checkedLevels.add(`${point.gradeCode}|${point.level}`);
         const addBack = bases.add_back ?? 0n;
         report.checked.push({
           regime: mark.regime,
@@ -429,9 +498,36 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
           });
         }
       }
+    };
+    for (const mark of marks) runMark(mark);
+    // A later approved version of a pack the formulas read can change the result while the wage
+    // definition stays the same: check from the start of each one inside the structure's life.
+    for (const date of readPackDates(book, readVersions, input.effectiveFrom, end)) {
+      if (done.has(date)) continue;
+      let regime: string | null;
+      try {
+        regime = book.resolve('wages_definition', { date, scope }).regime ?? null;
+      } catch {
+        continue; // no wage definition that day: reported as a gap above
+      }
+      runMark({ regime, date });
+    }
+    if (marks.length > 0) {
+      for (const point of points) {
+        if (checkedLevels.has(`${point.gradeCode}|${point.level}`)) continue;
+        report.unchecked.push({
+          state,
+          gradeCode: point.gradeCode || null,
+          annualPayPaise: point.level,
+          from: null,
+          to: null,
+          reason: 'NO_WAGE_BASES',
+        });
+      }
     }
   }
-  if (report.engineProblems.length > 0 || report.findings.length > 0) report.ok = false;
+  if (report.engineProblems.length > 0 || report.findings.length > 0 || report.unchecked.length > 0)
+    report.ok = false;
   return report;
 }
 

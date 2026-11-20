@@ -47,6 +47,7 @@ export function ReportView({ report }: { report: Report }) {
   const t = useTranslations('compensation.report');
   const td = loose(useTranslations('compensation.report.diag'));
   const tw = loose(useTranslations('compensation.report.warning'));
+  const tu = loose(useTranslations('compensation.report.unchecked'));
   const places = worstPerPlace(report.findings);
   const regimes = [...new Set(report.checked.map((c) => c.regime).filter(Boolean))] as string[];
   const gradeCodes = [
@@ -91,6 +92,24 @@ export function ReportView({ report }: { report: Report }) {
               className="rounded-control border border-border bg-surface-2 p-3 text-callout"
             >
               <IssueLine code={p.code} params={p.params} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.unchecked.length > 0 && (
+        <ul className="flex flex-col gap-2" data-testid="report-unchecked">
+          {report.unchecked.map((u, i) => (
+            <li
+              key={i}
+              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
+            >
+              {tu(u.reason, {
+                state: u.state ?? t('country'),
+                from: u.from ?? '',
+                to: u.to ?? '',
+                grade: u.gradeCode ?? '—',
+                pay: u.annualPayPaise ? rupees(u.annualPayPaise) : '—',
+              })}
             </li>
           ))}
         </ul>
