@@ -1,0 +1,582 @@
+{
+  "nav": {
+    "people": "People",
+    "directory": "Directory",
+    "import": "Import",
+    "me": "My record",
+    "person": "Employee",
+    "section": "People sections"
+  },
+  "common": {
+    "cancel": "Cancel",
+    "save": "Save",
+    "saved": "Saved",
+    "edit": "Edit",
+    "add": "Add",
+    "remove": "Remove",
+    "present": "Present",
+    "editItem": "Edit {name}",
+    "removeItem": "Remove {name}",
+    "removeTitle": "Remove this entry?",
+    "removeBody": "{name} will be taken off the record. The change is kept in the activity log."
+  },
+  "items": {
+    "employeeCode": "Employee code",
+    "dateOfJoining": "Date of joining",
+    "pan": "PAN",
+    "bankAccount": "Bank account",
+    "aadhaar": "Aadhaar",
+    "uan": "UAN",
+    "personalDetails": "Personal details",
+    "phone": "Mobile number",
+    "currentAddress": "Current address",
+    "emergencyContact": "Emergency contact",
+    "pfNominee": "PF nominee",
+    "expiredDocument": "Expired document"
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
+    "accessDenied": "You don't have permission to do that.",
+    "invalid": "Some of the values are not valid. Check the form and try again.",
+    "required": "This is required.",
+    "badDate": "That is not a valid date.",
+    "badPhone": "Enter an Indian mobile number such as 98765 43210.",
+    "badEmail": "Enter a valid email address.",
+    "badState": "Choose a state.",
+    "badPincode": "A pincode has six digits.",
+    "badShare": "A share is a percentage between 0.01 and 100.",
+    "badRange": "The end date is before the start date.",
+    "badIfsc": "An IFSC code is four letters, a zero, then six letters or digits.",
+    "nomineeTotal": "The shares must add up to exactly 100 %.",
+    "addressDate": "This address starts after the date you chose. Choose a later date.",
+    "duplicateIdentifier": "This number is already on file for another person.",
+    "duplicateBankAccount": "This account is already on file for another person.",
+    "sameValue": "This is the value already on file.",
+    "changePending": "A change of this kind is already waiting for approval.",
+    "aadhaarConsent": "Record the person's consent before collecting their Aadhaar number.",
+    "reasonRequired": "Write a reason of at least five characters.",
+    "notPending": "That change is no longer waiting for approval.",
+    "noEntityForCode": "The seat has no legal entity, so a code cannot be issued.",
+    "noEmployment": "This person has no employment to issue a code for.",
+    "codeTaken": "That employee code is already in use.",
+    "core": {
+      "accessDenied": "You don't have permission to do that.",
+      "notFound": "That record was not found, or you cannot see it.",
+      "sensitive": {
+        "invalid": {
+          "aadhaar": "This is not a valid Aadhaar number (the check digit does not match).",
+          "pan": "This is not a valid PAN: five letters, four digits, one letter.",
+          "uan": "A UAN has 12 digits.",
+          "esic": "An ESIC number has 10 digits.",
+          "bank_account": "This is not a valid account number."
+        }
+      }
+    },
+    "approvals": {
+      "makerChecker": "You made this change, so someone else has to approve it.",
+      "notAnApprover": "It is not your turn to approve this.",
+      "alreadyOpen": "This already has a request waiting for approval.",
+      "noWorkflow": "No approval workflow is set up for this change."
+    },
+    "documents": {
+      "consentRequired": "Record the person's consent for this kind of document first.",
+      "expiryRequired": "This kind of document needs an expiry date.",
+      "expiryNotAllowed": "This kind of document has no expiry date.",
+      "mediaTypeNotAllowed": "This file type is not accepted for this kind of document.",
+      "tooLarge": "The file is too large.",
+      "empty": "The file is empty.",
+      "contentMismatch": "The file's content does not match its type.",
+      "infected": "The file was refused by the virus check.",
+      "unknownType": "This kind of document does not exist.",
+      "sensitiveAccess": "You may not view this kind of document.",
+      "intentExpired": "The upload took too long. Start again.",
+      "missingObject": "The file did not arrive. Try the upload again."
+    }
+  },
+  "directory": {
+    "title": "Directory",
+    "subtitle": "{count, plural, one {# person} other {# people}} you can see",
+    "subtitleLoading": "Loading people…",
+    "search": "Search by name, code, title or department",
+    "loadFailed": "The directory could not be loaded.",
+    "emptyTitle": "No people yet",
+    "emptyBody": "People appear here once they hold a position. Import the organisation first, then complete their records.",
+    "import": "Import",
+    "issueCodes": "Issue {count, plural, one {# employee code} other {# employee codes}}",
+    "codesIssued": "{count, plural, one {# employee code issued} other {# employee codes issued}}",
+    "codesSkipped": "{count, plural, one {# employment could not be numbered} other {# employments could not be numbered}}.",
+    "viewSaved": "View “{name}” saved",
+    "views": {
+      "all": "Everyone",
+      "incomplete": "Incomplete records",
+      "joining": "Joining",
+      "exited": "Left"
+    },
+    "cols": {
+      "person": "Person",
+      "title": "Title",
+      "department": "Department",
+      "grade": "Grade",
+      "entity": "Entity",
+      "location": "Location",
+      "status": "Status",
+      "manager": "Reports to",
+      "completeness": "Record"
+    },
+    "status": {
+      "active": "Active",
+      "joining": "Joining",
+      "exited": "Left",
+      "no_employment": "No position"
+    },
+    "completeness": {
+      "complete": "Complete",
+      "incomplete": "Incomplete",
+      "unknown": "Not shown"
+    },
+    "missingCount": "{count, plural, one {# missing} other {# missing}}",
+    "missingTitle": "What is missing",
+    "noCode": "No code yet",
+    "joined": "Joined",
+    "workEmail": "Work email",
+    "phone": "Mobile",
+    "reduced": "Reduced view",
+    "open": "Open record"
+  },
+  "record": {
+    "back": "Directory",
+    "backHome": "Back to home",
+    "loading": "Loading the record",
+    "notFoundTitle": "Record not found",
+    "notFoundBody": "It does not exist, or it is outside what you may see.",
+    "noOwnTitle": "No employee record is linked to your login",
+    "noOwnBody": "Ask HR to link your account to your record.",
+    "tabs": {
+      "profile": "Profile",
+      "job": "Job",
+      "identifiers": "Identifiers",
+      "documents": "Documents",
+      "activity": "Activity"
+    },
+    "completeness": "Record completeness",
+    "completeBody": "Everything on the checklist is present.",
+    "missingBody": "{count, plural, one {# item needs attention} other {# items need attention}}",
+    "allPresent": "Nothing is missing",
+    "blocksPayroll": "Blocks payroll",
+    "reducedTitle": "Reduced view",
+    "reducedBody": "You see the job facts of people in your reporting line. Personal details, identifiers, bank and family stay with HR."
+  },
+  "profile": {
+    "optional": "optional",
+    "notSet": "Not set",
+    "choose": "Choose",
+    "personal": "Personal and contact",
+    "editPersonal": "Edit personal and contact details",
+    "fullName": "Full name",
+    "preferredName": "Preferred name",
+    "dateOfBirth": "Date of birth",
+    "gender": "Gender",
+    "maritalStatus": "Marital status",
+    "bloodGroup": "Blood group",
+    "nationality": "Nationality",
+    "workEmail": "Work email",
+    "phone": "Mobile",
+    "phoneHint": "Leave empty if there is none. Any usual notation works.",
+    "personalEmail": "Personal email",
+    "alternatePhone": "Alternate mobile",
+    "genders": {
+      "female": "Female",
+      "male": "Male",
+      "other": "Other",
+      "undisclosed": "Prefer not to say"
+    },
+    "marital": {
+      "single": "Single",
+      "married": "Married",
+      "divorced": "Divorced",
+      "widowed": "Widowed",
+      "undisclosed": "Prefer not to say"
+    },
+    "addresses": "Addresses",
+    "addressesHint": "A new address closes the old one the day before it starts. The earlier ones stay in the history.",
+    "address": {
+      "current": "Current address",
+      "permanent": "Permanent address"
+    },
+    "editAddress": {
+      "current": "Edit current address",
+      "permanent": "Edit permanent address"
+    },
+    "addressNote": "The address you save starts on the date below; the earlier one is kept in the history.",
+    "noAddress": "No address on file.",
+    "since": "Since {date}",
+    "addressHistory": "{count, plural, one {# earlier address} other {# earlier addresses}}",
+    "line1": "Address line 1",
+    "line2": "Address line 2",
+    "city": "City",
+    "state": "State",
+    "pincode": "Pincode",
+    "effectiveFrom": "Starts on",
+    "effectiveHint": "A date on or after the current address's start.",
+    "errors": {
+      "required": "This is required.",
+      "badEmail": "Enter a valid email address.",
+      "badPhone": "Enter an Indian mobile number such as 98765 43210.",
+      "badPincode": "A pincode has six digits."
+    }
+  },
+  "family": {
+    "title": "Family members",
+    "subtitle": "People the employee names as family; dependants count for benefits.",
+    "none": "No family members on record.",
+    "addTitle": "Add a family member",
+    "editTitle": "Edit family member",
+    "name": "Full name",
+    "relation": "Relation",
+    "dateOfBirth": "Date of birth",
+    "dependent": "Dependent",
+    "optional": "optional",
+    "errors": {
+      "required": "This is required."
+    }
+  },
+  "emergency": {
+    "title": "Emergency contacts",
+    "subtitle": "Who to call first.",
+    "none": "No emergency contact on record.",
+    "addTitle": "Add an emergency contact",
+    "editTitle": "Edit emergency contact",
+    "name": "Full name",
+    "relation": "Relation",
+    "phone": "Mobile",
+    "alternatePhone": "Alternate mobile",
+    "optional": "optional",
+    "errors": {
+      "required": "This is required.",
+      "badPhone": "Enter an Indian mobile number such as 98765 43210."
+    }
+  },
+  "education": {
+    "title": "Education",
+    "subtitle": "Qualifications, most recent first.",
+    "none": "No education on record.",
+    "addTitle": "Add a qualification",
+    "editTitle": "Edit qualification",
+    "level": "Level",
+    "qualification": "Qualification",
+    "institution": "Institution",
+    "board": "Board or university",
+    "year": "Year of passing",
+    "result": "Result",
+    "optional": "optional",
+    "levels": {
+      "secondary": "Secondary",
+      "higher_secondary": "Higher secondary",
+      "diploma": "Diploma",
+      "graduate": "Graduate",
+      "post_graduate": "Post graduate",
+      "doctorate": "Doctorate",
+      "other": "Other"
+    },
+    "errors": {
+      "required": "This is required.",
+      "badYear": "Enter a four-digit year."
+    }
+  },
+  "experience": {
+    "title": "Prior experience",
+    "subtitle": "Earlier employers.",
+    "none": "No earlier experience on record.",
+    "addTitle": "Add earlier employment",
+    "editTitle": "Edit earlier employment",
+    "employer": "Employer",
+    "designation": "Designation",
+    "from": "From",
+    "to": "To",
+    "reason": "Reason for leaving",
+    "optional": "optional",
+    "errors": {
+      "required": "This is required.",
+      "badRange": "The end date is before the start date."
+    }
+  },
+  "nominees": {
+    "title": "Nominees",
+    "subtitle": "Shares of each nomination must add up to exactly 100 %.",
+    "none": "No nomination on record.",
+    "types": {
+      "pf": "Provident fund",
+      "gratuity": "Gratuity",
+      "insurance": "Insurance"
+    },
+    "edit": "Edit {type} nomination",
+    "editHint": "A new nomination replaces the old one from the date below. The old one stays in the history.",
+    "nominee": "Nominee {number}",
+    "removeNominee": "Remove nominee {number}",
+    "fromFamily": "Fill from family members",
+    "choose": "Choose",
+    "optional": "optional",
+    "name": "Full name",
+    "relation": "Relation",
+    "share": "Share (%)",
+    "shareHint": "Up to two decimals, for example 33.33.",
+    "addNominee": "Add a nominee",
+    "total": "Total {total} %",
+    "totalOk": "The shares add up to 100 %.",
+    "totalMust": "The shares must add up to exactly 100 % before you can save.",
+    "effectiveFrom": "Starts on",
+    "errors": {
+      "required": "This is required.",
+      "badShare": "A share is a percentage between 0.01 and 100."
+    }
+  },
+  "job": {
+    "title": "Employment",
+    "edit": "Edit job facts",
+    "optional": "optional",
+    "employeeCode": "Employee code",
+    "noCode": "Not issued yet",
+    "issueCode": "Issue employee code",
+    "codeIssued": "Employee code {code} issued",
+    "position": "Position",
+    "department": "Department",
+    "grade": "Grade",
+    "entity": "Legal entity",
+    "location": "Location",
+    "manager": "Reports to",
+    "dateOfJoining": "Date of joining",
+    "employmentType": "Employment type",
+    "confirmationDate": "Confirmation date",
+    "exitDate": "Exit date",
+    "exitHint": "Recording a date here does not end the employment; leaving is handled in the exit process.",
+    "exitReason": "Exit reason",
+    "types": {
+      "permanent": "Permanent",
+      "fixed_term": "Fixed term",
+      "probation": "Probation",
+      "intern": "Intern",
+      "consultant": "Consultant"
+    },
+    "errors": {
+      "badRange": "This date is before the date of joining."
+    },
+    "timeline": {
+      "title": "Career timeline",
+      "subtitle": "Every change of position, department, grade, entity, location and manager, by the day it took effect.",
+      "emptyTitle": "No history yet",
+      "emptyBody": "The timeline fills as the person's position and reporting line change.",
+      "failed": "The timeline could not be loaded.",
+      "restricted": "{source}: restricted",
+      "restrictedBody": "There are entries from this source that you may not see.",
+      "was": "was {from}",
+      "sources": "{count, plural, one {Includes entries from # other module.} other {Includes entries from # other modules.}}",
+      "kinds": {
+        "joined": "Joined as {to}",
+        "exited": "Left the position of {from}",
+        "confirmed": "Confirmed",
+        "title": "Title: {from} → {to}",
+        "department": "Department: {from} → {to}",
+        "grade": "Grade: {from} → {to}",
+        "entity": "Entity: {from} → {to}",
+        "location": "Location: {from} → {to}",
+        "manager": "Manager: {from} → {to}"
+      }
+    }
+  },
+  "identifiers": {
+    "intro": "Numbers are stored encrypted and shown masked. Revealing a number needs a reason, and every reveal is written to the activity log. A change waits for a second person to approve it.",
+    "loadFailed": "Identifiers could not be loaded.",
+    "kinds": {
+      "aadhaar": "Aadhaar",
+      "pan": "PAN",
+      "uan": "UAN",
+      "esic": "ESIC number"
+    },
+    "hints": {
+      "aadhaar": "Collected only with the person's consent.",
+      "pan": "For tax deduction and the annual tax certificate.",
+      "uan": "Universal Account Number for the provident fund.",
+      "esic": "Insurance number for state insurance."
+    },
+    "format": {
+      "aadhaar": "12 digits. The check digit is verified.",
+      "pan": "Five letters, four digits, one letter.",
+      "uan": "12 digits.",
+      "esic": "10 digits."
+    },
+    "errors": {
+      "required": "This is required.",
+      "bad": {
+        "aadhaar": "An Aadhaar number has 12 digits and does not start with 0 or 1.",
+        "pan": "A PAN is five letters, four digits, one letter.",
+        "uan": "A UAN has 12 digits.",
+        "esic": "An ESIC number has 10 digits."
+      }
+    },
+    "notOnFile": "Not on file.",
+    "noConsent": "No consent for collecting Aadhaar is on record yet; it is recorded when the number is entered.",
+    "inForce": "In force since {date}",
+    "reveal": "Reveal",
+    "change": "Change",
+    "add": "Add",
+    "cancel": "Cancel",
+    "pendingTitle": "Change waiting for approval",
+    "pendingBody": "{masked} from {date}. The value in force stays as it is until a second person approves.",
+    "history": "{count, plural, one {# earlier value} other {# earlier values}}",
+    "status": {
+      "pending": "Pending",
+      "active": "In force",
+      "superseded": "Replaced",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn"
+    },
+    "sheetTitle": "Change {label}",
+    "approvalNote": "The change is sent for approval. You cannot approve your own change.",
+    "effectiveFrom": "Effective from",
+    "sendForApproval": "Send for approval",
+    "proposed": "Sent for approval",
+    "proposedBody": "The new value becomes current once a second person approves it.",
+    "consentTitle": "Consent to collect Aadhaar",
+    "consentText": "The employee has agreed that their Aadhaar number is collected and stored encrypted to verify their identity for employment and statutory registration.",
+    "consentAccept": "I confirm the employee has given this consent"
+  },
+  "bank": {
+    "title": "Bank account",
+    "subtitle": "Where salary is paid.",
+    "notOnFile": "No bank account on file.",
+    "holder": "Account holder",
+    "bankName": "Bank",
+    "branch": "Branch",
+    "ifsc": "IFSC",
+    "ifscHint": "For example HDFC0001234.",
+    "accountType": "Account type",
+    "account": "Account number",
+    "accountNumber": "Account number",
+    "confirmNumber": "Confirm account number",
+    "effectiveFrom": "Effective from",
+    "optional": "optional",
+    "reveal": "Reveal",
+    "change": "Change",
+    "add": "Add",
+    "cancel": "Cancel",
+    "types": {
+      "savings": "Savings",
+      "current": "Current"
+    },
+    "pendingTitle": "Change waiting for approval",
+    "pendingBody": "{bank}, {masked}, from {date}. The account in force stays as it is until a second person approves.",
+    "history": "{count, plural, one {# earlier account} other {# earlier accounts}}",
+    "status": {
+      "pending": "Pending",
+      "active": "In force",
+      "superseded": "Replaced",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn"
+    },
+    "sheetTitle": "Change bank account",
+    "approvalNote": "The change is sent for approval. You cannot approve your own change.",
+    "sendForApproval": "Send for approval",
+    "proposed": "Sent for approval",
+    "proposedBody": "The new account becomes current once a second person approves it.",
+    "errors": {
+      "required": "This is required.",
+      "badIfsc": "An IFSC code is four letters, a zero, then six letters or digits.",
+      "badAccount": "An account number has 6 to 20 letters or digits.",
+      "mismatch": "The two account numbers are different."
+    }
+  },
+  "reveal": {
+    "title": "Reveal {label}",
+    "description": "The full {label} of {subject} will be shown for a short time. The reveal is written to the activity log with your reason.",
+    "reason": "Reason",
+    "reasonHint": "Why do you need the full number?",
+    "reasonShort": "Write at least {min} characters.",
+    "reveal": "Reveal",
+    "cancel": "Cancel",
+    "hide": "Hide and close",
+    "hidesIn": "Hides in {seconds} seconds.",
+    "hidden": "The value was hidden."
+  },
+  "documents": {
+    "upload": "Upload document",
+    "uploadTitle": "Upload a document",
+    "uploadBody": "The file is checked on the way in and stored with an expiry date where the type has one.",
+    "loading": "Loading documents…",
+    "loadFailed": "Documents could not be loaded."
+  },
+  "activity": {
+    "title": "Activity",
+    "subtitle": "Every change, reveal and approval step on this record.",
+    "emptyTitle": "No activity yet",
+    "emptyBody": "Changes to this record will appear here.",
+    "loadFailed": "Activity could not be loaded.",
+    "fields": "Fields: {fields}",
+    "reason": "Reason: {reason}",
+    "kinds": {
+      "aadhaar": "Aadhaar",
+      "pan": "PAN",
+      "uan": "UAN",
+      "esic": "ESIC number",
+      "bank_account": "Bank account"
+    },
+    "actions": {
+      "reveal": "Value revealed",
+      "other": "{action}",
+      "people_details_update": "Personal details changed",
+      "people_address_set": "Address changed",
+      "people_family_add": "Family member added",
+      "people_family_update": "Family member changed",
+      "people_family_remove": "Family member removed",
+      "people_emergency_add": "Emergency contact added",
+      "people_emergency_update": "Emergency contact changed",
+      "people_emergency_remove": "Emergency contact removed",
+      "people_education_add": "Education added",
+      "people_education_update": "Education changed",
+      "people_education_remove": "Education removed",
+      "people_experience_add": "Experience added",
+      "people_experience_update": "Experience changed",
+      "people_experience_remove": "Experience removed",
+      "people_nomination_save": "Nomination saved",
+      "people_employment_update": "Job facts changed",
+      "people_employee_code_issue": "Employee code issued",
+      "people_identifier_propose": "Identifier change proposed",
+      "people_identifier_activate": "Identifier change approved",
+      "people_identifier_rejected": "Identifier change rejected",
+      "people_identifier_withdrawn": "Identifier change withdrawn",
+      "people_bank_propose": "Bank account change proposed",
+      "people_bank_activate": "Bank account change approved",
+      "people_bank_rejected": "Bank account change rejected",
+      "people_bank_withdrawn": "Bank account change withdrawn",
+      "people_document_upload_requested": "Document upload started",
+      "people_document_add": "Document added",
+      "people_consent_record": "Consent recorded",
+      "approval_submit": "Sent for approval",
+      "approval_approve": "Approved",
+      "approval_reject": "Rejected",
+      "approval_send_back": "Sent back",
+      "approval_withdraw": "Withdrawn",
+      "approval_resubmit": "Sent again for approval",
+      "approval_reassign": "Approver changed"
+    }
+  },
+  "import": {
+    "title": "Import and update",
+    "subtitle": "Bulk updates from Excel, checked before anything is saved.",
+    "noImportTitle": "You can export but not import",
+    "noImportBody": "Importing needs the import permission.",
+    "start": "Start import",
+    "export": "Export current data",
+    "exportedMasked": "Exported. Sensitive columns are masked.",
+    "exportedRevealed": "Exported. Sensitive columns you may reveal are included; each reveal is logged.",
+    "employees": {
+      "title": "Employee master data",
+      "body": "Job facts, personal details, current address and one emergency contact for people already on record.",
+      "note": "Rows are matched by employee code or work email. A row for someone outside your scope is an error."
+    },
+    "statutory": {
+      "title": "Identifiers and bank details",
+      "body": "Aadhaar, PAN, UAN, ESIC number and salary bank account.",
+      "note": "Every value becomes a pending request, never a current value. A second person approves each one."
+    }
+  }
+}

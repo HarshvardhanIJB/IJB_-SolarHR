@@ -1,0 +1,189 @@
+'use client';
+
+import {
+  Avatar,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  GradePill,
+  Page,
+  PageSkeleton,
+  RecordPage,
+  SharedElement,
+  TabPanel,
+  Tag,
+  sharedName,
+} from '@solarhr/ui';
+import { CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { trpc } from '../../trpc/client';
+import { NoAccess } from '../org/no-access';
+import { ActivityTab } from './activity-tab';
+import { DocumentsTab } from './documents-tab';
+import { IdentifiersTab } from './identifiers-tab';
+import { JobTab } from './job-tab';
+import { ProfileTab } from './profile-tab';
+import type { FullProfile } from './hooks';
+
+const statusTone = {
+  active: 'positive',
+  joining: 'accent',
+  exited: 'neutral',
+  no_employment: 'neutral',
+} as const;
+
+/**
+ * Employee record: a strong header, then Profile, Job and career, Identifiers and bank, Documents
+ * and Activity. What shows depends on the viewer's access: a manager's reduced view has the job
+ * facts only. `own` is a person reading their own record at /staff/me (read-only here).
+ */
+export function PersonRecord({ personId, own = false }: { personId: string; own?: boolean }) {
+  const t = useTranslations('people.record');
+  const tm = useTranslations('people.items');
+  const td = useTranslations('people.directory');
+  const profile = trpc.people.profile.get.useQuery({ personId }, { retry: false });
+  const completeness = trpc.people.profile.completeness.useQuery(
+    { personId },
+    { retry: false, enabled: profile.data?.level === 'full' },
+  );
+  const backHref = own ? '/staff' : '/staff/people';
+
+  if (profile.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  if (profile.isError || !profile.data) {
+    const forbidden = profile.error?.data?.code === 'FORBIDDEN';
+    return (
+      <Page>
+        {forbidden ? (
+          <NoAccess />
+        ) : (
+          <Card>
+            <EmptyState
+              illustration="search"
+              title={t('notFoundTitle')}
+              description={t('notFoundBody')}
+              action={
+                <Button asChild>
+                  <Link href={backHref}>{t('back')}</Link>
+                </Button>
+              }
+            />
+          </Card>
+        )}
+      </Page>
+    );
+  }
+
+  const data = profile.data;
+  const s = data.summary;
+  const full = data.level === 'full';
+  const access = data.access;
+  const tabs = [
+    { value: 'profile', label: t('tabs.profile') },
+    { value: 'job', label: t('tabs.job') },
+    ...(full && (access.identifiers || access.bank)
+      ? [{ value: 'identifiers', label: t('tabs.identifiers') }]
+      : []),
+    ...(full ? [{ value: 'documents', label: t('tabs.documents') }] : []),
+    ...(full && access.activity ? [{ value: 'activity', label: t('tabs.activity') }] : []),
+  ];
+  const missing = completeness.data?.missing ?? [];
+
+  return (
+    <RecordPage
+      header={{
+        title: s.fullName,
+        subtitle: [s.title, s.department].filter(Boolean).join(' · ') || undefined,
+        back: { href: backHref, label: t('back') },
+        leading: (
+          <SharedElement name={sharedName('person', personId)}>
+            <Avatar name={s.fullName} size="xl" decorative />
+          </SharedElement>
+        ),
+        meta: (
+          <>
+            {s.grade && <GradePill grade={s.grade} />}
+            {s.employeeCode && <Tag>{s.employeeCode}</Tag>}
+            <Badge tone={statusTone[s.status]}>{td(`status.${s.status}`)}</Badge>
+            {!full && <Badge tone="neutral">{td('reduced')}</Badge>}
+            {full && completeness.data && (
+              <Badge tone={missing.length === 0 ? 'positive' : 'warning'}>
+                {missing.length === 0
+                  ? td('completeness.complete')
+                  : td('missingCount', { count: missing.length })}
+              </Badge>
+            )}
+          </>
+        ),
+      }}
+      tabs={tabs}
+      aside={
+        full && completeness.data ? (
+          <Card>
+            <CardHeader
+              title={t('completeness')}
+              subtitle={
+                missing.length === 0
+                  ? t('completeBody')
+                  : t('missingBody', { count: missing.length })
+              }
+            />
+            {missing.length === 0 ? (
+              <p className="flex items-center gap-2 text-body text-positive-ink">
+                <CheckCircle2 aria-hidden="true" className="size-4" />
+                {t('allPresent')}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {missing.map((key) => (
+                  <li key={key} className="flex items-center justify-between gap-2 text-body">
+                    <span>{tm(key)}</span>
+                    {completeness.data!.blocking.includes(key) && (
+                      <Badge tone="negative">{t('blocksPayroll')}</Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        ) : undefined
+      }
+    >
+      <TabPanel value="profile">
+        {full ? (
+          <ProfileTab personId={personId} profile={data as FullProfile} />
+        ) : (
+          <Banner tone="info" title={t('reducedTitle')}>
+            {t('reducedBody')}
+          </Banner>
+        )}
+      </TabPanel>
+      <TabPanel value="job">
+        <JobTab personId={personId} profile={data} />
+      </TabPanel>
+      {full && (access.identifiers || access.bank) && (
+        <TabPanel value="identifiers">
+          <IdentifiersTab
+            personId={personId}
+            personName={s.fullName}
+            showIdentifiers={access.identifiers}
+            showBank={access.bank}
+          />
+        </TabPanel>
+      )}
+      {full && (
+        <TabPanel value="documents">
+          <DocumentsTab personId={personId} canUpload={access.manageProfile} />
+        </TabPanel>
+      )}
+      {full && access.activity && (
+        <TabPanel value="activity">
+          <ActivityTab personId={personId} />
+        </TabPanel>
+      )}
+    </RecordPage>
+  );
+}

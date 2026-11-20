@@ -7,6 +7,7 @@ import { imports } from './imports';
 import { me } from './me';
 import { notifications } from './notifications';
 import { org } from './org';
+import { peopleRouter } from './people';
 import { rules } from './rules';
 import { signing } from './signing';
 import { templates } from './templates';
@@ -15,6 +16,7 @@ export const appRouter = router({
   health,
   me,
   org,
+  people: peopleRouter,
   audit,
   approvals,
   notifications,

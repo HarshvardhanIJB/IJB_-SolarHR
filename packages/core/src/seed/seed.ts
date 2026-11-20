@@ -23,6 +23,7 @@ import { seedApprovals } from './approvals';
 import { seedRulesAccess } from './rules';
 import { seedDocuments } from './documents';
 import { seedOrganisation } from './org';
+import { seedPeople } from './people';
 
 /*
  * Demo data. Every organisation, company, person, number and account here is invented.
@@ -524,6 +525,7 @@ export async function seedDemo(
     await seedApprovals(tx, ORG_ID, seedId);
     await seedDocuments(tx, ORG_ID, seedId);
     await seedOrganisation(tx, ORG_ID, seedId);
+    await seedPeople(tx, ORG_ID, seedId, input.cipher);
     await seedRulesAccess(tx, ORG_ID, seedId);
 
     return { orgId: ORG_ID, users: seeded };
