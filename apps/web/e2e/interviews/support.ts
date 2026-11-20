@@ -79,10 +79,10 @@ export async function restoreInterviewData(): Promise<void> {
     await c.query(`delete from scorecard_template_targets`);
     await c.query(`delete from scorecard_templates where created_by is not null`);
     await c.query(`update scorecard_templates set active = true`);
-    // People of earlier runs stay in the database but no longer count as approvers or panel members.
+    // Logins that earlier browser runs made stay in the database but no longer count as approvers or
+    // panel members, so the approval trail on the screens is the same every run.
     await c.query(
-      `update users set status = 'disabled' where name = any($1::text[]) or name like '%Demo-Interviews' or name like '%Demo-Panelist' or name like '%Demo-Approver'`,
-      [Object.values(PEOPLE)],
+      `update users set status = 'disabled' where user_type = 'staff' and (email like 'rec-%@demo.solarhr.test' or email like 'org-e2e-%@demo.solarhr.test')`,
     );
     await c.query(
       `delete from notifications where event_key like 'recruitment.interview.%' or event_key like 'recruitment.decision.%'`,
