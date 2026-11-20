@@ -117,7 +117,7 @@ export async function createCandidateWithApplication(
   const { rows } = await pool.query<{ id: string }>(
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate')
-     on conflict (phone_number) do update set name = excluded.name returning id`,
+     on conflict (phone_number) do update set name = excluded.name, status = 'active' returning id`,
     [
       id,
       name,
