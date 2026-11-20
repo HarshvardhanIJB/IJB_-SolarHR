@@ -28,7 +28,7 @@ import { ApprovalPanel } from '../org/approval-panel';
 import { BreakdownPanel } from './breakdown-panel';
 import { NoAccess } from './no-access';
 import { ReportView } from './report-view';
-import { STATUS_TONE, SECTION_PATHS, useCan, useCompError, type Report } from './hooks';
+import { STATUS_TONE, SECTION_PATHS, loose, useCan, useCompError, type Report } from './hooks';
 
 interface Row {
   code: string;
@@ -69,6 +69,8 @@ export function DesignerPage({
 }) {
   const t = useTranslations('compensation.designer');
   const tc = useTranslations('compensation.common');
+  const tcat = loose(useTranslations('compensation.components.categories'));
+  const categoryLabel = (key: string) => (tcat.has(key) ? tcat(key) : key.replace(/_/g, ' '));
   const errorText = useCompError();
   const router = useRouter();
   const { can } = useCan();
@@ -337,7 +339,7 @@ export function DesignerPage({
                       />
                     </Field>
                     <p className="text-caption text-text-2">
-                      {r.paid ? `${t('category')}: ${r.category}` : t('workingHint')}
+                      {r.paid ? `${t('category')}: ${categoryLabel(r.category)}` : t('workingHint')}
                       {r.paid
                         ? ` · ${r.taxable ? t('taxable') : t('nonTaxable')} · ${r.prorate ? t('prorated') : t('notProrated')}`
                         : ''}

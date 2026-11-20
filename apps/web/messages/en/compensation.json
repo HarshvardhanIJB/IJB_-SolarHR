@@ -383,7 +383,21 @@
       "lwf_employer": "Labour welfare fund (employer)",
       "pf_admin": "PF admin charges"
     },
-    "countsTowards": "Counts towards:"
+    "countsTowards": "Counts towards:",
+    "bases": {
+      "basic_da": "Basic and DA",
+      "excluded_total": "Excluded allowances",
+      "total_remuneration": "All remuneration",
+      "add_back": "Added back",
+      "code_wages": "Wages (Code)",
+      "pf_wage": "PF wage",
+      "esi_wage": "ESI wage",
+      "esi_coverage_wage": "ESI coverage wage",
+      "bonus_wage": "Bonus wage",
+      "gratuity_wage": "Gratuity wage",
+      "ordinary_rate_wage": "Overtime base wage",
+      "basic_da_share": "Basic and DA share"
+    }
   },
   "policy": {
     "title": "Grade policy",
@@ -630,5 +644,47 @@
       "reason": "Reason",
       "reasonHint": "At least 5 characters. Approvers read this."
     }
+  },
+  "packs": {
+    "wages_definition": "Wage definition",
+    "pf": "Provident fund",
+    "esi": "Employees’ state insurance",
+    "professional_tax": "Professional tax",
+    "lwf": "Labour welfare fund",
+    "minimum_wage": "Minimum wage",
+    "working_hours": "Working hours",
+    "leave_statutory": "Statutory leave",
+    "holiday_work": "Holiday work",
+    "bonus": "Bonus",
+    "gratuity": "Gratuity",
+    "income_tax": "Income tax",
+    "tds_calendar": "TDS calendar",
+    "statutory_calendar": "Statutory calendar",
+    "wage_payment": "Wage payment",
+    "salary_band": "Salary band per grade",
+    "grade_allowances": "Allowances per grade",
+    "grade_policy": "Grade policy",
+    "regimeOf": "Regime selector of {pack}"
+  },
+  "issueList": {
+    "chooseState": "Choose a work state to include professional tax and the welfare fund.",
+    "unverified": "{count, plural, one {# rule used here is not verified yet} other {# rules used here are not verified yet}}"
+  },
+  "issueText": {
+    "NO_RULE": "No {pack} rule is in force on {date}.",
+    "NO_RULE_STATE": "No {pack} rule is in force for {state} on {date}.",
+    "BELOW_MINIMUM_WAGE": "Pay is below the minimum wage ({pack}).",
+    "STRUCTURE_INVALID": "The structure does not compile.",
+    "STRUCTURE_EVALUATION_FAILED": "The structure could not be evaluated.",
+    "UNKNOWN_WAGE_CATEGORY": "A component uses a pay category the wage definition does not have.",
+    "NO_REGIME": "No wage regime is selected on {date}.",
+    "MISSING_INPUT": "An input is missing.",
+    "STATUTORY_DEDUCTIONS_EXCEED_CAP": "Statutory deductions exceed the cap.",
+    "NO_SALARY_FOR_PERIOD": "There is no salary for the period.",
+    "TAX_YEAR_MISMATCH": "The tax year does not match.",
+    "TAX_PROOFS_PENDING": "Tax proofs are still pending.",
+    "PT_ANNUAL_CAP_REACHED": "The professional tax cap is reached.",
+    "RULE_EVALUATION_FAILED": "A rule could not be evaluated ({pack}).",
+    "NEGATIVE_NET": "Net pay would be negative."
   }
 }

@@ -15,8 +15,8 @@ import {
 import { useTranslations } from 'next-intl';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { IssueLine } from './report-view';
-import { rupees, todayISO, type CompInputs, type Preview } from './hooks';
+import { IssueList } from './issue-list';
+import { loose, rupees, todayISO, type CompInputs, type Preview } from './hooks';
 
 type Component = CompInputs['structures']['preview']['components'][number];
 
@@ -77,6 +77,8 @@ export function BreakdownPanel({
   states: string[];
 }) {
   const t = useTranslations('compensation.breakdown');
+  const tbase = loose(useTranslations('compensation.breakdown.bases'));
+  const baseLabel = (key: string) => (tbase.has(key) ? tbase(key) : key.replace(/_/g, ' '));
   const [grade, setGrade] = useState(defaultGrade);
   const [annual, setAnnual] = useState<bigint | null>(defaultAnnualPaise);
   const [date, setDate] = useState<string>(todayISO());
@@ -179,7 +181,7 @@ export function BreakdownPanel({
                             <span className="mt-1 flex flex-wrap items-center gap-1">
                               <span className="text-caption text-text-2">{t('countsTowards')}</span>
                               {l.wageBases.map((b) => (
-                                <Badge key={b}>{b}</Badge>
+                                <Badge key={b}>{baseLabel(b)}</Badge>
                               ))}
                             </span>
                           )}
@@ -209,7 +211,7 @@ export function BreakdownPanel({
                 <dl className="mt-2 grid gap-1 text-callout sm:grid-cols-2">
                   {Object.entries(data.wageBases).map(([k, v]) => (
                     <div key={k} className="flex justify-between gap-2">
-                      <dt className="font-mono text-caption text-text-2">{k}</dt>
+                      <dt className="text-text-2">{baseLabel(k)}</dt>
                       <dd className="num">{rupees(v)}</dd>
                     </div>
                   ))}
@@ -219,19 +221,7 @@ export function BreakdownPanel({
             {data.issues.length > 0 && (
               <div data-testid="engine-issues">
                 <h4 className="mb-1 text-callout font-medium text-text-2">{t('issues')}</h4>
-                <ul className="flex flex-col gap-2">
-                  {data.issues.map((i, n) => (
-                    <li
-                      key={n}
-                      className="flex items-start gap-2 rounded-control border border-border p-2 text-callout"
-                    >
-                      <Badge tone={i.severity === 'blocking' ? 'negative' : 'warning'}>
-                        {t(`severity.${i.severity}` as never)}
-                      </Badge>
-                      <IssueLine code={i.code} params={i.params} />
-                    </li>
-                  ))}
-                </ul>
+                <IssueList issues={data.issues} state={state || null} />
                 <p className="mt-1 text-caption text-text-2">{t('issuesNote')}</p>
               </div>
             )}

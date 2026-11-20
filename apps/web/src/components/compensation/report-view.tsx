@@ -2,6 +2,7 @@
 
 import { Badge, Banner } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
+import { IssueLine, IssueList } from './issue-list';
 import { loose, rupees, type Report } from './hooks';
 
 type Finding = Report['findings'][number];
@@ -19,24 +20,6 @@ function worstPerPlace(findings: Finding[]): { finding: Finding; count: number }
     }
   }
   return [...map.values()];
-}
-
-/** Engine issue code and its parameters, as the engine reports them. */
-export function IssueLine({ code, params }: { code: string; params: Record<string, string> }) {
-  const t = useTranslations('compensation.issues');
-  const detail = Object.entries(params)
-    .filter(([key]) => key !== 'message')
-    .map(([key, value]) => `${key}: ${value}`)
-    .join(', ');
-  return (
-    <span className="flex min-w-0 flex-col break-words">
-      <span className="font-medium">{t.has(code as never) ? t(code as never) : code}</span>
-      <span className="font-mono text-caption break-all text-text-2">
-        {code}
-        {detail ? ` · ${detail}` : ''}
-      </span>
-    </span>
-  );
 }
 
 /**
@@ -91,7 +74,7 @@ export function ReportView({ report }: { report: Report }) {
               key={i}
               className="rounded-control border border-border bg-surface-2 p-3 text-callout"
             >
-              <IssueLine code={p.code} params={p.params} />
+              <IssueLine issue={p} />
             </li>
           ))}
         </ul>
@@ -157,17 +140,22 @@ export function ReportView({ report }: { report: Report }) {
           <summary className="cursor-pointer font-medium">
             {t('warnings', { count: report.warnings.length })}
           </summary>
-          <ul className="mt-2 flex flex-col gap-2">
-            {report.warnings.map((w, i) => (
-              <li key={i}>
-                {w.code === 'ENGINE_ISSUE' ? (
-                  <IssueLine code={w.params.issue ?? w.code} params={w.params} />
-                ) : (
-                  <span>{tw(w.code, { ...w.params })}</span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="mt-2 flex flex-col gap-2">
+            <IssueList
+              testId="report-issues"
+              state={null}
+              issues={report.warnings
+                .filter((w) => w.code === 'ENGINE_ISSUE')
+                .map((w) => ({ code: w.params.issue ?? w.code, params: w.params }))}
+            />
+            <ul className="flex flex-col gap-2">
+              {report.warnings
+                .filter((w) => w.code !== 'ENGINE_ISSUE')
+                .map((w, i) => (
+                  <li key={i}>{tw(w.code, { ...w.params })}</li>
+                ))}
+            </ul>
+          </div>
         </details>
       )}
     </div>

@@ -433,7 +433,7 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
           state,
         });
         for (const issue of result.issues as readonly Issue[]) {
-          const key = `${issue.code}|${JSON.stringify(issue.params)}`;
+          const key = `${issue.code}|${state ?? ''}|${JSON.stringify(issue.params)}`;
           if (STRUCTURE_BLOCKING.has(issue.code)) {
             if (!engineSeen.has(key)) {
               engineSeen.add(key);
@@ -443,7 +443,7 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
             engineSeen.add(key);
             report.warnings.push({
               code: 'ENGINE_ISSUE',
-              params: { issue: issue.code, ...issue.params },
+              params: { issue: issue.code, state: state ?? '', ...issue.params },
             });
           }
         }

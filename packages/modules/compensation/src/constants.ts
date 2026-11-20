@@ -28,3 +28,6 @@ export const POLICY_PACK_KEYS = [
   GRADE_ALLOWANCES_PACK,
   GRADE_POLICY_PACK,
 ] as const;
+
+/** Statutory packs that depend on the state of work: without a state their rules are not looked up. */
+export const STATE_SCOPED_PACKS = ['professional_tax', 'lwf'] as const;
