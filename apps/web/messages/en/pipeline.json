@@ -557,7 +557,8 @@
         "status_update": "Status update",
         "interview_invite": "Interview invitation",
         "rejection": "Rejection",
-        "invite_to_apply": "Invitation to apply"
+        "invite_to_apply": "Invitation to apply",
+        "assessment": "Assessment"
       }
     },
     "status": {
