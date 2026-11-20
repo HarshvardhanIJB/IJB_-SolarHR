@@ -14,6 +14,7 @@ import { businessDate } from '../access/actor';
 import { getObjectStore, sha256Hex, type ObjectStore } from '../storage';
 import { assertUploadAllowed, isSupportedMediaType } from './media';
 import { documentPermissions as p, documentsResource, documentTypesResource } from './permissions';
+import { resolveDocumentOwner } from './owners';
 import { getVirusScanner, type VirusScanner } from './scan';
 
 /*
@@ -625,7 +626,11 @@ export async function storeDocument(
   const type = await getDocumentTypeByKey(s, input.typeKey);
   assertUploadAllowed(type, { mediaType: input.mediaType, size: input.bytes.length }, input.bytes);
   validateExpiry(type, input.expiresOn);
-  await assertConsent(s, type, input.subjectUserId ?? undefined);
+  // A new version never changes who the document is about: the existing record decides.
+  const subjectUserId = input.documentId
+    ? (await s.get(documentsResource, input.documentId)).subjectUserId
+    : input.subjectUserId;
+  await assertConsent(s, type, subjectUserId ?? undefined);
 
   const verdict = await (deps.scanner ?? getVirusScanner()).scan({
     bytes: input.bytes,
@@ -682,10 +687,26 @@ export interface UploadTicket {
  */
 export async function requestUpload(
   s: ScopedSession,
-  input: RequestUploadInput,
+  requested: RequestUploadInput,
   deps: DocumentDeps = {},
 ): Promise<UploadTicket> {
-  const type = await getDocumentTypeByKey(s, input.typeKey);
+  const type = await getDocumentTypeByKey(s, requested.typeKey);
+  let input = requested;
+  if (requested.documentId) {
+    // A new version of an existing document: its owner and scope come from the record, never
+    // from the request, so the scope of a document cannot be changed by uploading to it.
+    const existing = await s.get(documentsResource, requested.documentId);
+    if (existing.documentTypeId !== type.id)
+      throw new ValidationError('errors.documents.typeMismatch');
+    input = {
+      ...requested,
+      ownerEntityType: existing.ownerEntityType,
+      ownerEntityId: existing.ownerEntityId,
+      subjectUserId: existing.subjectUserId,
+      legalEntityId: existing.legalEntityId,
+      departmentId: existing.departmentId,
+    };
+  }
   assertUploadAllowed(type, { mediaType: input.mediaType, size: input.sizeBytes });
   validateExpiry(type, input.expiresOn);
   await assertConsent(s, type, input.subjectUserId ?? undefined);
@@ -752,6 +773,58 @@ export async function requestUpload(
     headers: { 'content-type': input.mediaType, 'content-length': String(input.sizeBytes) },
     expiresAt,
   };
+}
+
+/** Scope-free target: owner type and id only. Entity, department and person come from the owner. */
+type OwnedFields = 'subjectUserId' | 'legalEntityId' | 'departmentId';
+export type OwnedTarget = Omit<DocumentTarget, OwnedFields>;
+
+/**
+ * Scope for a document the client describes only by owner. A new document takes it from the
+ * owner's registered resolver; a new version of an existing document takes it from the document
+ * (which must be readable by the caller and belong to that owner).
+ */
+async function scopeOfOwned(
+  s: ScopedSession,
+  target: OwnedTarget,
+): Promise<Pick<DocumentTarget, OwnedFields>> {
+  if (target.documentId) {
+    const existing = await s.get(documentsResource, target.documentId);
+    if (
+      existing.ownerEntityType !== target.ownerEntityType ||
+      existing.ownerEntityId !== target.ownerEntityId
+    ) {
+      throw new NotFoundError();
+    }
+    return {
+      subjectUserId: existing.subjectUserId,
+      legalEntityId: existing.legalEntityId,
+      departmentId: existing.departmentId,
+    };
+  }
+  return resolveDocumentOwner(s, target.ownerEntityType, target.ownerEntityId);
+}
+
+/** `requestUpload` for client-driven requests: scope comes from the owner registry, not the input. */
+export async function requestOwnedUpload(
+  s: ScopedSession,
+  input: OwnedTarget & { mediaType: string; sizeBytes: number },
+  deps: DocumentDeps = {},
+): Promise<UploadTicket> {
+  return requestUpload(s, { ...input, ...(await scopeOfOwned(s, input)) }, deps);
+}
+
+/** `storeDocument` for client-driven requests: scope comes from the owner registry, not the input. */
+export async function storeOwnedDocument(
+  s: ScopedSession,
+  input: OwnedTarget & {
+    mediaType: string;
+    bytes: Uint8Array;
+    source?: DocumentVersionRow['source'];
+  },
+  deps: DocumentDeps = {},
+): Promise<{ document: DocumentRow; version: DocumentVersionRow }> {
+  return storeDocument(s, { ...input, ...(await scopeOfOwned(s, input)) }, deps);
 }
 
 export type CompleteUploadResult =
