@@ -25,6 +25,7 @@ import {
   formatMinutes,
   useClock,
   useErrorText,
+  useFocusReturn,
   type DayDetail,
 } from './hooks';
 
@@ -50,6 +51,11 @@ export function DaySheet({
   const selfie = trpc.attendance.selfie.view.useMutation();
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const returnFocus = useFocusReturn();
+  const close = () => {
+    onClose();
+    returnFocus();
+  };
   const tz = clock.timeZone;
   const d = detail.data;
 
@@ -90,7 +96,7 @@ export function DaySheet({
 
   const record = d?.record;
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
+    <Sheet open onOpenChange={(open) => !open && close()}>
       <SheetContent
         title={formatDay(date, locale, 'long')}
         description={d?.person.name ?? ''}

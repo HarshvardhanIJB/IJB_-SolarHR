@@ -18,6 +18,17 @@ test.beforeAll(async () => {
   await resetAttendanceData();
 });
 
+/**
+ * Escape closes the sheet. The close button shows its shortcut tooltip while focused, and that
+ * tooltip is the first layer Escape dismisses, so a second press closes the sheet itself.
+ */
+async function closeSheet(page: Page) {
+  await expect(async () => {
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 1_500 });
+  }).toPass({ timeout: 15_000 });
+}
+
 async function tabTo(page: Page, target: Locator) {
   for (let i = 0; i < 60; i += 1) {
     if (await target.evaluate((node) => node === document.activeElement)) return;
@@ -45,12 +56,12 @@ test.describe('an employee', () => {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog');
-    await expect(sheet.getByText('Tuesday, November 24, 2026')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(sheet).toHaveCount(0);
+    await expect(sheet.getByRole('heading', { name: 'Tuesday, November 24, 2026' })).toBeVisible();
+    await closeSheet(page);
     await expect(page.locator('[data-day="2026-11-24"]')).toBeFocused();
 
-    // Ask for a correction for Monday: tab to the button, then through the form.
+    // Evening: forgot to punch out. Ask for a correction for Monday, from the button through the form.
+    setServerClockIst('2026-11-23', '19:00');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog')).toBeVisible();
@@ -79,8 +90,7 @@ test.describe('a manager', () => {
     await tabTo(page, cell);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog').getByText('Why this status')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await closeSheet(page);
     await expect(cell).toBeFocused();
   });
 });

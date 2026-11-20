@@ -26,6 +26,8 @@ import {
   myMonth,
   punch,
   recomputeForPeople,
+  registerHolidayProvider,
+  registerLeaveProvider,
   registerPeriodLock,
   requestRegularisation,
   resetSeams,
@@ -583,6 +585,30 @@ describe.skipIf(!gate.available)('attendance (database)', () => {
       expect(month.summary.today).toBe('2026-11-19');
       expect(month.summary.counts.present).toBeGreaterThanOrEqual(2);
       expect(month.records.every((r) => r.personId === sameerId)).toBe(true);
+    });
+  });
+
+  describe('holiday and leave seams', () => {
+    it('without providers there are no holidays and no leave; registered providers change the days', async () => {
+      const now = ist('2026-11-19', '09:00');
+      const range = { personIds: [lakshmiId], from: '2026-11-10', to: '2026-11-11' };
+      await as(kavita, (s) => recomputeForPeople(s, range, { now }));
+      expect((await recordOf(lakshmiId, '2026-11-10'))?.status).toBe('absent');
+      registerHolidayProvider(async (_s, query) => {
+        expect(query.stateCode).toBeTruthy();
+        return [{ date: '2026-11-10', label: 'Test festival' }];
+      });
+      registerLeaveProvider(async () => [
+        { personId: lakshmiId, date: '2026-11-11', portion: 'full', label: 'Casual leave' },
+      ]);
+      await as(kavita, (s) => recomputeForPeople(s, range, { now }));
+      const holiday = await recordOf(lakshmiId, '2026-11-10');
+      expect(holiday?.status).toBe('holiday');
+      expect(holiday?.holidayLabel).toBe('Test festival');
+      expect((await recordOf(lakshmiId, '2026-11-11'))?.status).toBe('on_leave');
+      resetSeams();
+      await as(kavita, (s) => recomputeForPeople(s, range, { now }));
+      expect((await recordOf(lakshmiId, '2026-11-10'))?.status).toBe('absent');
     });
   });
 

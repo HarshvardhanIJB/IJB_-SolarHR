@@ -2,7 +2,7 @@
 
 import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { trpc } from '../../trpc/client';
 import type { RouterOutputs as All } from '../org/hooks';
 
@@ -170,4 +170,20 @@ export function formatDay(
   return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(
     new Date(`${date}T00:00:00Z`),
   );
+}
+
+/**
+ * Remembers what had focus when a sheet opened and gives focus back to it when the sheet closes.
+ * The sheet is unmounted by its owner, so the dialog library has no trigger to return focus to.
+ */
+export function useFocusReturn(): () => void {
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, []);
+  return useCallback(() => {
+    const target = opener.current;
+    // The dialog library restores focus on a timer after unmount; this runs just after it.
+    setTimeout(() => setTimeout(() => target?.focus(), 0), 0);
+  }, []);
 }

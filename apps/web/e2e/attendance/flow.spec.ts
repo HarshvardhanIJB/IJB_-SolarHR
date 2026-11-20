@@ -112,7 +112,12 @@ test('punch on a phone, late by the rule, a corrected missed punch, the manager�
 
   // The person who asked cannot decide it.
   await open(page, '/staff/attendance/regularisations');
-  await expect(page.getByText('Forgot to punch in at the gate').first()).toBeVisible();
+  await expect(
+    page
+      .getByText(/24 Nov · A punch I missed|Nov 24 · A punch I missed/)
+      .locator('visible=true')
+      .first(),
+  ).toBeVisible();
   await expect(page.getByText('Needs your decision')).toHaveCount(0);
 
   // The reporting manager approves it.

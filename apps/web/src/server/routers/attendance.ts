@@ -15,6 +15,7 @@ import {
   listRoster,
   listShifts,
   myMonth,
+  now,
   orgTimeZone,
   policyBook,
   punch,
@@ -27,6 +28,7 @@ import {
   saveBoundary,
   savePattern,
   saveShift,
+  setClockOverride,
   setShiftActive,
   teamGrid,
   viewSelfie,
@@ -47,9 +49,14 @@ const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
-function serverNow(): Date {
+/**
+ * Browser tests may point ATTENDANCE_TEST_CLOCK_FILE at a file holding an instant. It replaces the
+ * module's clock for the whole web server (so approval handlers see the same time), outside
+ * production only. Everywhere else the real clock applies.
+ */
+function readTestClock(): Date {
   const file = process.env.ATTENDANCE_TEST_CLOCK_FILE;
-  if (file && process.env.NODE_ENV !== 'production') {
+  if (file) {
     try {
       const at = new Date(readFileSync(file, 'utf8').trim());
       if (!Number.isNaN(at.getTime())) return at;
@@ -59,6 +66,10 @@ function serverNow(): Date {
   }
   return new Date();
 }
+if (process.env.ATTENDANCE_TEST_CLOCK_FILE && process.env.NODE_ENV !== 'production') {
+  setClockOverride(readTestClock);
+}
+const serverNow = (): Date => now();
 
 const punchProcedure = permissionProcedure('attendance.punch.self');
 const readProcedure = permissionProcedure('attendance.record.read');
