@@ -19,6 +19,9 @@ import { TODAY } from './env';
  * and the card is in the offer stage.
  */
 
+// The second test continues with the data of the first: the file runs in order, in one worker.
+test.describe.configure({ mode: 'serial' });
+
 test.afterAll(async () => {
   await closeInterviewDb();
   await closeHiringDb();
