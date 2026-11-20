@@ -723,7 +723,10 @@ export async function setPipelineTemplateActive(s: ScopedSession, id: string, ac
   });
 }
 
-export async function listRejectionReasons(s: ScopedSession, opts: { all?: boolean | undefined } = {}) {
+export async function listRejectionReasons(
+  s: ScopedSession,
+  opts: { all?: boolean | undefined } = {},
+) {
   if (!hasPermission(s.actor, p['recruitment.application.read'])) throw new NotFoundError();
   const orgId = s.actor.orgId;
   const rows = await s.tx

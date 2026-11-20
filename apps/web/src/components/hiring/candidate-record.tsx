@@ -32,6 +32,7 @@ import { useMemo, useState } from 'react';
 import { checkMove } from '@solarhr/module-recruitment/client';
 import { trpc } from '../../trpc/client';
 import { DocumentViewerPanel, type DocumentReadAdapter, type DocumentSummary } from '../documents';
+import { useEscapeClose } from '../org-chart/use-escape';
 import { ExtractionPanel } from './extraction-panel';
 import { NoAccess } from './no-access';
 import { MessageDialog, RejectDialog, TagDialog } from './pipeline-dialogs';
@@ -244,7 +245,7 @@ export function CandidateRecord({ id }: { id: string }) {
           { value: 'notes', label: t('tabs.notes') },
         ]}
         aside={
-          <Card>
+          <Card data-testid="candidate-timeline">
             <CardHeader title={t('timeline')} />
             {timeline.isLoading ? (
               <Skeleton className="h-40" />
@@ -577,7 +578,7 @@ function Overview({
             return (
               <li key={a.id}>
                 <div
-                  className={`flex flex-col gap-3 rounded-card border p-4 ${on ? 'border-accent bg-accent-soft' : 'border-border'}`}
+                  className={`flex flex-col gap-3 rounded-card border p-4 ${on ? 'border-accent' : 'border-border'}`}
                   data-testid="candidate-application"
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -835,6 +836,7 @@ function ProfileSheet({
     education: toEditState('education', profile.education),
   });
   const [state, setState] = useState(initial);
+  useEscapeClose(open, () => onOpenChange(false));
   const save = trpc.pipeline.candidates.updateProfile.useMutation({
     onSuccess: () => {
       toast({ title: t('saved'), tone: 'positive' });

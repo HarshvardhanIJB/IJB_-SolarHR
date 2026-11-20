@@ -387,7 +387,7 @@ export function TalentPoolPage() {
               bulkActions={(ids, clear) =>
                 can('recruitment.message.send') ? (
                   <>
-                    <Button size="sm" variant="primary" onClick={() => setInviting(ids)}>
+                    <Button size="sm" onClick={() => setInviting(ids)}>
                       {t('invite')}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={clear}>

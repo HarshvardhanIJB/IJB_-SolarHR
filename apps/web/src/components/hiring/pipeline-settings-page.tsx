@@ -39,6 +39,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
 import { usePipelineErrorText, useCan, type RouterOutputs } from './pipeline-hooks';
 import { HiringSectionNav } from './section-nav';
@@ -231,6 +232,7 @@ function StageSetSheet({
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  useEscapeClose(open, () => onOpenChange(false));
   const issues = stageSetIssues(rows);
   const update = (index: number, patch: Partial<Row>) =>
     setRows((r) => r.map((row, i) => (i === index ? { ...row, ...patch } : row)));
@@ -308,16 +310,20 @@ function StageSetSheet({
             <h3 className="text-callout font-semibold">{t('stages')}</h3>
             <ol className="flex flex-col gap-2">
               {rows.map((row, i) => (
-                <li key={row.key} className="flex items-center gap-2" data-testid="stage-row">
+                <li
+                  key={row.key}
+                  className="flex flex-wrap items-center gap-2 rounded-control border border-border p-2"
+                  data-testid="stage-row"
+                >
                   <span className="num w-5 text-caption text-text-2">{i + 1}</span>
                   <Input
                     aria-label={t('stageName', { n: i + 1 })}
                     value={row.name}
                     maxLength={40}
                     onChange={(e) => update(i, { name: e.target.value })}
-                    className="min-w-0 flex-1"
+                    className="min-w-0 flex-1 basis-36"
                   />
-                  <div className="w-40 shrink-0">
+                  <div className="w-40 shrink-0 max-sm:flex-1">
                     <Select
                       aria-label={t('stageKind', { n: i + 1 })}
                       value={row.kind}
@@ -325,27 +331,29 @@ function StageSetSheet({
                       options={stageKinds.map((k) => ({ value: k, label: tk(k) }))}
                     />
                   </div>
-                  <IconButton
-                    size="sm"
-                    label={t('up')}
-                    icon={<ArrowUp />}
-                    disabled={i === 0}
-                    onClick={() => swap(i, i - 1)}
-                  />
-                  <IconButton
-                    size="sm"
-                    label={t('down')}
-                    icon={<ArrowDown />}
-                    disabled={i === rows.length - 1}
-                    onClick={() => swap(i, i + 1)}
-                  />
-                  <IconButton
-                    size="sm"
-                    label={t('remove')}
-                    icon={<Trash2 />}
-                    disabled={rows.length <= 3}
-                    onClick={() => setRows((r) => r.filter((_, x) => x !== i))}
-                  />
+                  <span className="flex shrink-0 gap-1">
+                    <IconButton
+                      size="sm"
+                      label={t('up')}
+                      icon={<ArrowUp />}
+                      disabled={i === 0}
+                      onClick={() => swap(i, i - 1)}
+                    />
+                    <IconButton
+                      size="sm"
+                      label={t('down')}
+                      icon={<ArrowDown />}
+                      disabled={i === rows.length - 1}
+                      onClick={() => swap(i, i + 1)}
+                    />
+                    <IconButton
+                      size="sm"
+                      label={t('remove')}
+                      icon={<Trash2 />}
+                      disabled={rows.length <= 3}
+                      onClick={() => setRows((r) => r.filter((_, x) => x !== i))}
+                    />
+                  </span>
                 </li>
               ))}
             </ol>
@@ -654,6 +662,7 @@ function TemplateSheet({
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  useEscapeClose(open, () => onOpenChange(false));
   const active = trpc.pipeline.settings.messageTemplates.setActive.useMutation({
     onSuccess: refresh,
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),

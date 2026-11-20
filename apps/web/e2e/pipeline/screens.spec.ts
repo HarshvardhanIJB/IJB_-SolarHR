@@ -1,0 +1,142 @@
+import type { Page } from '@playwright/test';
+import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures';
+import { closeWithEscape } from '../org-chart/helpers';
+import { ready } from '../hiring/session';
+import { applicationIdOf, closePipelineDb, DEMO, demoOpeningId, query } from './support';
+
+/*
+ * Every pipeline screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
+ * dark, at 1440 px (project `pipeline`) and 360 px (project `pipeline-phone`). The screens show the
+ * demo data the setup made, so they are the same every run. Nothing here changes data.
+ */
+
+test.afterAll(async () => {
+  await closePipelineDb();
+});
+
+const THEMES = ['light', 'dark'] as const;
+
+async function check(page: Page, name: string, theme: string) {
+  await ready(page);
+  await expectNoAxeViolations(page, `${name} ${theme}`);
+  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true });
+}
+
+const candidateOf = async (phone: string) =>
+  (
+    await query<{ candidate_id: string; application_id: string }>(
+      `select candidate_id, application_id from application_pipeline where application_id = (select id from applications where phone = $1)`,
+      [`+91${phone}`],
+    )
+  )[0]!;
+
+for (const theme of THEMES) {
+  test.describe(`pipeline screens (${theme})`, () => {
+    test.beforeEach(async ({ page }) => {
+      await setTheme(page, theme);
+    });
+
+    test('the board, a selection with its bulk bar, and the reject dialog', async ({ page }) => {
+      await page.goto(`/staff/hiring/openings/${await demoOpeningId()}/pipeline`);
+      const board = page.getByTestId('pipeline-board');
+      await expect(board.getByText('Anita Demo-Rao')).toBeVisible();
+      await expect(board.getByTestId('board-card')).toHaveCount(DEMO.length);
+      await check(page, 'board', theme);
+
+      await page.getByRole('button', { name: 'Select cards' }).click();
+      await board.getByText('Bilal Demo-Khan').click();
+      await board.getByText('Dev Demo-Patel').click();
+      await expect(page.getByRole('status').filter({ hasText: '2 selected' })).toBeVisible();
+      await check(page, 'board-bulk', theme);
+
+      await page.getByRole('button', { name: 'Reject…' }).click();
+      const dialog = page.getByRole('dialog', { name: /Reject 2 applications/ });
+      await expect(dialog).toBeVisible();
+      await ready(page);
+      await expectNoAxeViolations(page, `reject dialog ${theme}`);
+      await expect(dialog).toHaveScreenshot(`reject-dialog-${theme}.png`);
+      await closeWithEscape(page, dialog);
+    });
+
+    test('the candidates list', async ({ page }) => {
+      await page.goto('/staff/hiring/candidates');
+      await expect(page.getByText('Anita Demo-Rao').locator('visible=true').first()).toBeVisible();
+      await check(page, 'candidates', theme);
+    });
+
+    test('a candidate record: overview, resume with suggestions, notes, message preview', async ({
+      page,
+    }) => {
+      const anita = await candidateOf(DEMO[0]!.phone);
+      await page.goto(`/staff/hiring/candidates/${anita.candidate_id}`);
+      await expect(page.getByRole('heading', { name: 'Anita Demo-Rao', level: 1 })).toBeVisible();
+      await check(page, 'candidate-overview', theme);
+
+      await page.getByRole('tab', { name: 'Resume' }).click();
+      await expect(page.getByTestId('extraction-fields')).toContainText(
+        'Demo Institute of Technology',
+      );
+      await check(page, 'candidate-resume-suggestions', theme);
+
+      const chitra = await candidateOf(DEMO[2]!.phone);
+      await page.goto(`/staff/hiring/candidates/${chitra.candidate_id}`);
+      await expect(page.getByRole('heading', { name: 'Chitra Demo-Nair', level: 1 })).toBeVisible();
+      await page.getByRole('tab', { name: 'Notes' }).click();
+      await expect(page.getByTestId('notes-list')).toContainText('Strong on commissioning');
+      await check(page, 'candidate-notes', theme);
+
+      await page.getByRole('button', { name: 'Message', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Send a message' });
+      await dialog.getByRole('combobox', { name: 'Template' }).click();
+      await page.getByRole('option', { name: /Application received/ }).click();
+      await expect(dialog.getByTestId('message-preview')).toContainText('Dear Chitra,');
+      await ready(page);
+      await expectNoAxeViolations(page, `message dialog ${theme}`);
+      await expect(dialog).toHaveScreenshot(`message-dialog-${theme}.png`);
+      await closeWithEscape(page, dialog);
+    });
+
+    test('the talent pool, with a search applied', async ({ page }) => {
+      await page.goto('/staff/hiring/talent-pool');
+      await expect(page.getByText('Anita Demo-Rao').locator('visible=true').first()).toBeVisible();
+      await check(page, 'talent-pool', theme);
+      await page.getByLabel('Location').fill('Pune');
+      await page
+        .getByRole('search', { name: 'Search the talent pool' })
+        .getByRole('button', { name: 'Search' })
+        .click();
+      await expect(page.getByText('Chitra Demo-Nair')).toHaveCount(0);
+      await check(page, 'talent-pool-filtered', theme);
+    });
+
+    test('settings: stage sets, reasons, messages, candidate status, resume reading', async ({
+      page,
+    }) => {
+      await page.goto('/staff/hiring/pipeline-settings');
+      await expect(page.getByTestId('stage-set').first()).toBeVisible();
+      await check(page, 'settings-stages', theme);
+      await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+      await expect(page.getByTestId('stage-row').first()).toBeVisible();
+      await ready(page);
+      await expectNoAxeViolations(page, `stage set sheet ${theme}`);
+      await closeWithEscape(page, page.getByRole('dialog'));
+      for (const [tab, shot, probe] of [
+        ['Rejection reasons', 'settings-reasons', 'reasons-list'],
+        ['Tags', 'settings-tags', 'tags-list'],
+        ['Message templates', 'settings-messages', 'message-templates'],
+        ['Candidate status', 'settings-status', 'status-map'],
+      ] as const) {
+        await page.getByRole('tab', { name: tab }).click();
+        await expect(page.getByTestId(probe)).toBeVisible();
+        await check(page, shot, theme);
+      }
+      await page.getByRole('tab', { name: 'Resume reading and retention' }).click();
+      await expect(page.getByRole('switch', { name: 'Read resumes automatically' })).toBeVisible();
+      await check(page, 'settings-extraction', theme);
+    });
+  });
+}
+
+test('the demo data is what the screens expect', async () => {
+  expect(await applicationIdOf(DEMO[0]!.phone)).toMatch(/^[0-9a-f-]{36}$/);
+});

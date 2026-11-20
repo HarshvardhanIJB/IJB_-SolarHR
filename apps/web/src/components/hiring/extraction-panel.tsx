@@ -265,7 +265,6 @@ export function ExtractionPanel({
       {canManage && (
         <div className="mt-2 flex justify-end">
           <Button
-            variant="primary"
             loading={decide.isPending}
             disabled={pendingChanges.length === 0}
             onClick={submit}

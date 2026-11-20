@@ -100,7 +100,6 @@
     "loadFailed": "Could not load the pipeline",
     "truncated": "Showing the first 600",
     "keyboardHint": "Keyboard: focus a card, press Space to pick it up, arrow keys to move it, Space to drop, Escape to cancel. Enter opens the candidate.",
-    "select": "Select {name}",
     "hasResume": "Has a resume",
     "years": "{years} yrs",
     "notice": "{days} d notice",
@@ -131,7 +130,11 @@
       "title": "{count, plural, one {Move # application} other {Move # applications}}",
       "label": "Stage",
       "confirm": "Move"
-    }
+    },
+    "selectMode": "Select cards",
+    "selectDone": "Done selecting",
+    "selectHint": "Click or press Enter on a card to select it.",
+    "selectedCard": "Selected"
   },
   "reject": {
     "title": "{count, plural, one {Reject # application} other {Reject # applications}}",

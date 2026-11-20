@@ -5,7 +5,6 @@ import {
   BoardPage,
   Banner,
   Button,
-  Checkbox,
   DecisionBar,
   EmptyState,
   Kanban,
@@ -16,7 +15,7 @@ import {
   type KanbanMove,
 } from '@solarhr/ui';
 import { checkMove } from '@solarhr/module-recruitment/client';
-import { Copy, Download, FileText, Sun } from 'lucide-react';
+import { CheckCircle2, Circle, Copy, Download, FileText, Sun } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -40,35 +39,28 @@ const BoardCard = memo(function BoardCard({
   card,
   overlay,
   selected,
-  selectable,
-  onSelect,
+  selecting,
 }: {
   card: Card;
   overlay: boolean;
   selected: boolean;
-  selectable: boolean;
-  onSelect: (id: string, selected: boolean) => void;
+  selecting: boolean;
 }) {
   const t = useTranslations('pipeline.board');
   return (
     <div
       data-testid="board-card"
       data-application={card.applicationId}
-      className="flex flex-col gap-2 rounded-card border border-border bg-surface p-3 text-left shadow-card"
+      className={`flex flex-col gap-2 rounded-card border bg-surface p-3 text-left shadow-card ${selected ? 'border-accent' : 'border-border'}`}
     >
       <div className="flex items-start gap-2">
-        {selectable && !overlay && (
-          <span
-            className="-ml-1 -mt-0.5"
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <Checkbox
-              aria-label={t('select', { name: card.fullName })}
-              checked={selected}
-              onCheckedChange={(v) => onSelect(card.applicationId, v === true)}
-            />
+        {selecting && !overlay && (
+          <span aria-hidden="true" className="-ml-0.5 mt-0.5 text-accent">
+            {selected ? (
+              <CheckCircle2 className="size-4" />
+            ) : (
+              <Circle className="size-4 text-text-3" />
+            )}
           </span>
         )}
         <span className="min-w-0 flex-1">
@@ -131,6 +123,7 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
   );
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selecting, setSelecting] = useState(false);
   const [reject, setReject] = useState<{ ids: string[]; stageId: string | null } | null>(null);
   const [dialog, setDialog] = useState<'move' | 'tag' | 'message' | null>(null);
 
@@ -299,6 +292,19 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
             onValueChange={setSearch}
             className="w-64"
           />
+          {(movable || data?.can.tag || data?.can.message || data?.can.export) && (
+            <Button
+              aria-pressed={selecting}
+              variant={selecting ? 'primary' : 'secondary'}
+              onClick={() => {
+                setSelecting((on) => !on);
+                setSelected(new Set());
+              }}
+            >
+              {selecting ? t('selectDone') : t('selectMode')}
+            </Button>
+          )}
+          {selecting && <span className="text-callout text-text-2">{t('selectHint')}</span>}
           {data?.truncated && <Badge tone="warning">{t('truncated')}</Badge>}
         </>
       }
@@ -334,14 +340,17 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
             getId={(c) => c.applicationId}
             getLabel={(c) => c.fullName}
             onMove={movable ? onMove : () => setRevision((n) => n + 1)}
-            onOpen={(c) => router.push(PIPELINE_PATHS.candidate(c.candidateId, c.applicationId))}
+            onOpen={(c) =>
+              selecting
+                ? onSelect(c.applicationId, !selected.has(c.applicationId))
+                : router.push(PIPELINE_PATHS.candidate(c.candidateId, c.applicationId))
+            }
             renderCard={(card, { overlay }) => (
               <BoardCard
                 card={card}
                 overlay={overlay}
                 selected={selected.has(card.applicationId)}
-                selectable={movable || (data?.can.tag ?? false) || (data?.can.message ?? false)}
-                onSelect={onSelect}
+                selecting={selecting}
               />
             )}
           />
