@@ -1,5 +1,10 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
-import { employments, payAssignments, salaryStructures, salaryStructureVersions } from '@solarhr/db';
+import {
+  employments,
+  payAssignments,
+  salaryStructures,
+  salaryStructureVersions,
+} from '@solarhr/db';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
 import { personCondition, registerTimelineSource } from '@solarhr/module-people';
 import { compensationPermissions as p } from './permissions';

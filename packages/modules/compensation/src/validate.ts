@@ -100,11 +100,7 @@ export interface CheckedPoint {
 }
 
 export type ReportWarningCode =
-  | 'NO_WAGE_DEFINITION'
-  | 'NO_BAND'
-  | 'NO_LEVELS'
-  | 'NO_PAID_COMPONENT'
-  | 'ENGINE_ISSUE';
+  'NO_WAGE_DEFINITION' | 'NO_BAND' | 'NO_LEVELS' | 'NO_PAID_COMPONENT' | 'ENGINE_ISSUE';
 
 export interface ReportWarning {
   code: ReportWarningCode;
@@ -151,7 +147,6 @@ function toDiagnostic(d: FormulaDiagnostic): ReportDiagnostic {
 export function checkStructureFormulas(
   book: RuleBook,
   components: readonly StructureComponentSnapshot[],
-  asOf: string,
 ): ReportDiagnostic[] {
   const out: ReportDiagnostic[] = [];
   const seen = new Set<string>();
@@ -319,7 +314,7 @@ const OPEN_END = '2099-12-31';
 export function validateStructure(book: RuleBook, input: ValidateInput): StructureReport {
   const report: StructureReport = {
     ok: true,
-    diagnostics: checkStructureFormulas(book, input.components, input.effectiveFrom),
+    diagnostics: checkStructureFormulas(book, input.components),
     engineProblems: [],
     findings: [],
     checked: [],
@@ -342,8 +337,7 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
     for (const level of new Set(levels)) points.push({ gradeCode: grade.code, level });
   }
   if (input.grades.length === 0) {
-    for (const level of new Set(input.levels ?? []))
-      points.push({ gradeCode: '', level });
+    for (const level of new Set(input.levels ?? [])) points.push({ gradeCode: '', level });
   }
   if (points.length === 0) {
     report.warnings.push({ code: 'NO_LEVELS', params: {} });

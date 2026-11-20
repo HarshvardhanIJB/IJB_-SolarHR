@@ -1,5 +1,11 @@
 import type { PackDefinition } from '@solarhr/rules';
-import { ALLOWANCE_KEYS, GRADE_ALLOWANCES_PACK, GRADE_POLICY_PACK, PER_DAY_ALLOWANCES, SALARY_BAND_PACK } from './constants';
+import {
+  ALLOWANCE_KEYS,
+  GRADE_ALLOWANCES_PACK,
+  GRADE_POLICY_PACK,
+  PER_DAY_ALLOWANCES,
+  SALARY_BAND_PACK,
+} from './constants';
 
 /*
  * Company-policy rule packs defined by this module. They are ordinary rule packs: versions are

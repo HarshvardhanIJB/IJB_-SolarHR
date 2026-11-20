@@ -36,7 +36,10 @@ export function ExceptionSheet({
   const tc = useTranslations('compensation.common');
   const errorText = useCompError();
   const utils = trpc.useUtils();
-  const people = trpc.compensation.pay.employees.useQuery(undefined, { enabled: !employmentId, retry: false });
+  const people = trpc.compensation.pay.employees.useQuery(undefined, {
+    enabled: !employmentId,
+    retry: false,
+  });
   const [who, setWho] = useState<string | null>(employmentId ?? null);
   const [key, setKey] = useState<string>('conveyance');
   const [amount, setAmount] = useState<bigint | null>(null);
@@ -115,11 +118,19 @@ export function ExceptionSheet({
             />
           </Field>
           <Field
-            label={PER_DAY_ALLOWANCES.includes(key as never) ? t('fields.amountDay') : t('fields.amountMonth')}
+            label={
+              PER_DAY_ALLOWANCES.includes(key as never)
+                ? t('fields.amountDay')
+                : t('fields.amountMonth')
+            }
             hint={t('fields.amountHint')}
             required
           >
-            <MoneyInput value={amount} onValueChange={setAmount} aria-label={t('fields.amountMonth')} />
+            <MoneyInput
+              value={amount}
+              onValueChange={setAmount}
+              aria-label={t('fields.amountMonth')}
+            />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('fields.from')} required>
@@ -130,7 +141,12 @@ export function ExceptionSheet({
             </Field>
           </div>
           <Field label={t('fields.reason')} required hint={t('fields.reasonHint')}>
-            <Textarea rows={3} value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+            <Textarea
+              rows={3}
+              value={reason}
+              maxLength={300}
+              onChange={(e) => setReason(e.target.value)}
+            />
           </Field>
           {error && <Banner tone="negative" title={error} />}
         </form>
@@ -138,4 +154,3 @@ export function ExceptionSheet({
     </Sheet>
   );
 }
-

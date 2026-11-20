@@ -114,7 +114,9 @@ async function can(
 }
 
 async function decryptAmount(s: ScopedSession, envelope: string): Promise<bigint> {
-  return BigInt(await getFieldCipher().decrypt(envelope, { orgId: s.actor.orgId, purpose: PAY_PURPOSE }));
+  return BigInt(
+    await getFieldCipher().decrypt(envelope, { orgId: s.actor.orgId, purpose: PAY_PURPOSE }),
+  );
 }
 
 async function place(
@@ -144,9 +146,14 @@ export async function payOverview(s: ScopedSession, employmentId: string): Promi
       versionNo: salaryStructureVersions.versionNo,
     })
     .from(payAssignments)
-    .innerJoin(salaryStructureVersions, eq(salaryStructureVersions.id, payAssignments.structureVersionId))
+    .innerJoin(
+      salaryStructureVersions,
+      eq(salaryStructureVersions.id, payAssignments.structureVersionId),
+    )
     .innerJoin(salaryStructures, eq(salaryStructures.id, salaryStructureVersions.structureId))
-    .where(and(eq(payAssignments.orgId, s.actor.orgId), eq(payAssignments.employmentId, employmentId)))
+    .where(
+      and(eq(payAssignments.orgId, s.actor.orgId), eq(payAssignments.employmentId, employmentId)),
+    )
     .orderBy(desc(payAssignments.effectiveFrom), desc(payAssignments.createdAt));
   const approvals = await approvalIdsFor(
     s,
@@ -155,7 +162,12 @@ export async function payOverview(s: ScopedSession, employmentId: string): Promi
   );
   const views: AssignmentView[] = [];
   for (const { a, code, name, versionNo } of rows) {
-    const atDate = await employmentFacts(s, employmentId, a.effectiveFrom, p['compensation.pay.read']);
+    const atDate = await employmentFacts(
+      s,
+      employmentId,
+      a.effectiveFrom,
+      p['compensation.pay.read'],
+    );
     views.push({
       id: a.id,
       employmentId: a.employmentId,
@@ -236,7 +248,9 @@ export async function proposePayAssignment(
   const [pending] = await s.tx
     .select({ id: payAssignments.id })
     .from(payAssignments)
-    .where(and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'pending')));
+    .where(
+      and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'pending')),
+    );
   if (pending) throw new ConflictError('errors.compensation.changePending');
   const [latest] = await s.tx
     .select({ from: payAssignments.effectiveFrom })
@@ -244,7 +258,8 @@ export async function proposePayAssignment(
     .where(and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'active')))
     .orderBy(desc(payAssignments.effectiveFrom))
     .limit(1);
-  if (latest && latest.from >= effectiveFrom) throw new ConflictError('errors.compensation.overlap');
+  if (latest && latest.from >= effectiveFrom)
+    throw new ConflictError('errors.compensation.overlap');
 
   // The wage rule at this pay: the structure must be valid for this amount, grade and state.
   const report = validateAtPay(await policyBook(s), {
@@ -324,7 +339,12 @@ export async function revealPayAssignment(
     .where(and(eq(payAssignments.orgId, s.actor.orgId), eq(payAssignments.id, assignmentId)));
   if (!row) throw new NotFoundError();
   const today = await orgToday(s.tx, s.actor.orgId);
-  const facts = await employmentFacts(s, row.employmentId, row.effectiveFrom, p['compensation.pay.read']);
+  const facts = await employmentFacts(
+    s,
+    row.employmentId,
+    row.effectiveFrom,
+    p['compensation.pay.read'],
+  );
   await employmentFacts(s, row.employmentId, today, revealPermission('salary'));
   await s.audit({
     action: 'reveal',
@@ -359,7 +379,12 @@ export interface AssignmentRow {
   title: string;
   gradeCode: string;
   /** The assignment in force today (masked), or null when the employee has none. */
-  current: { id: string; effectiveFrom: string; structureCode: string; place: BandPlace | null } | null;
+  current: {
+    id: string;
+    effectiveFrom: string;
+    structureCode: string;
+    place: BandPlace | null;
+  } | null;
   /** A change waits for approval. */
   pending: { id: string; effectiveFrom: string; approvalRequestId: string | null } | null;
 }
@@ -368,9 +393,9 @@ export interface AssignmentRow {
 export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRow[]> {
   requirePermission(s, p['compensation.pay.read']);
   const today = await orgToday(s.tx, s.actor.orgId);
-  const facts = (
-    await employmentFactsList(s, today, p['compensation.pay.read'])
-  ).filter((f) => f.startDate <= today && (f.endDate === null || f.endDate >= today));
+  const facts = (await employmentFactsList(s, today, p['compensation.pay.read'])).filter(
+    (f) => f.startDate <= today && (f.endDate === null || f.endDate >= today),
+  );
   if (facts.length === 0) return [];
   const rows = await s.tx
     .select({
@@ -378,7 +403,10 @@ export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRo
       code: salaryStructures.code,
     })
     .from(payAssignments)
-    .innerJoin(salaryStructureVersions, eq(salaryStructureVersions.id, payAssignments.structureVersionId))
+    .innerJoin(
+      salaryStructureVersions,
+      eq(salaryStructureVersions.id, payAssignments.structureVersionId),
+    )
     .innerJoin(salaryStructures, eq(salaryStructures.id, salaryStructureVersions.structureId))
     .where(eq(payAssignments.orgId, s.actor.orgId));
   const approvals = await approvalIdsFor(

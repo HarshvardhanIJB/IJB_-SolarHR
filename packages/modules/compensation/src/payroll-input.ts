@@ -1,9 +1,5 @@
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
-import {
-  contributionSettings,
-  payAssignments,
-  salaryStructureVersions,
-} from '@solarhr/db';
+import { contributionSettings, payAssignments, salaryStructureVersions } from '@solarhr/db';
 import { type ScopedSession } from '@solarhr/core';
 import type { EmployeeInput, SalaryVersion, StatutorySettings } from '@solarhr/payroll';
 import type { Scope } from '@solarhr/rules';
@@ -48,13 +44,21 @@ export async function payrollInputFor(
   requirePermission(s, p['compensation.payroll_input.read']);
   requireDate(period.from);
   requireDate(period.to);
-  const facts = await employmentFacts(s, employmentId, period.to, p['compensation.payroll_input.read']);
+  const facts = await employmentFacts(
+    s,
+    employmentId,
+    period.to,
+    p['compensation.payroll_input.read'],
+  );
   const problems: PayrollInputParts['problems'] = [];
 
   const assignments = await s.tx
     .select({ a: payAssignments, v: salaryStructureVersions })
     .from(payAssignments)
-    .innerJoin(salaryStructureVersions, eq(salaryStructureVersions.id, payAssignments.structureVersionId))
+    .innerJoin(
+      salaryStructureVersions,
+      eq(salaryStructureVersions.id, payAssignments.structureVersionId),
+    )
     .where(
       and(
         eq(payAssignments.orgId, s.actor.orgId),
@@ -64,7 +68,8 @@ export async function payrollInputFor(
     )
     .orderBy(asc(payAssignments.effectiveFrom));
   const relevant = assignments.filter(
-    ({ a }) => a.effectiveFrom <= period.to && (a.effectiveTo === null || a.effectiveTo >= period.from),
+    ({ a }) =>
+      a.effectiveFrom <= period.to && (a.effectiveTo === null || a.effectiveTo >= period.from),
   );
   const salary: SalaryVersion[] = [];
   for (const { a, v } of relevant) {
@@ -105,7 +110,10 @@ export async function payrollInputFor(
     problems.push('NO_CONTRIBUTION_SETTINGS');
   } else {
     if (inForce.pfMember && !facts.dateOfBirth) problems.push('MISSING_BIRTH_DATE');
-    const mapped = toStatutory(inForce, facts.dateOfBirth ? ageOn(facts.dateOfBirth, period.to) : 0);
+    const mapped = toStatutory(
+      inForce,
+      facts.dateOfBirth ? ageOn(facts.dateOfBirth, period.to) : 0,
+    );
     statutory = mapped.statutory;
     state = mapped.stateCode;
   }

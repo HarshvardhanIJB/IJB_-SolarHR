@@ -59,7 +59,10 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
             { label: t('from'), value: <span className="num">{formatDate(c.effectiveFrom)}</span> },
             { label: t('state'), value: c.stateCode },
             { label: t('pf'), value: c.pfMember ? t('pfMember') : t('notMember') },
-            { label: t('pfBasis'), value: c.pfMember ? (c.pfRestrictToCeiling ? t('restricted') : t('full')) : '—' },
+            {
+              label: t('pfBasis'),
+              value: c.pfMember ? (c.pfRestrictToCeiling ? t('restricted') : t('full')) : '—',
+            },
             { label: t('eps'), value: c.pfMember ? yes(t, c.pfEpsMember) : '—' },
             {
               label: t('vpf'),
@@ -71,9 +74,18 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
                     : t('vpfPercent', { value: c.pfVoluntary.percent }),
             },
             { label: t('esiDisabled'), value: yes(t, c.esiIsDisabled) },
-            { label: t('pt'), value: [c.ptIsWoman ? t('woman') : null, c.ptExempt ? t('exempt') : null].filter(Boolean).join(' · ') || t('standard') },
+            {
+              label: t('pt'),
+              value:
+                [c.ptIsWoman ? t('woman') : null, c.ptExempt ? t('exempt') : null]
+                  .filter(Boolean)
+                  .join(' · ') || t('standard'),
+            },
             { label: t('lwf'), value: yes(t, c.lwfApplicable) },
-            { label: t('minWage'), value: c.minWage ? `${c.minWage.zone} / ${c.minWage.skill}` : t('notApplicable') },
+            {
+              label: t('minWage'),
+              value: c.minWage ? `${c.minWage.zone} / ${c.minWage.skill}` : t('notApplicable'),
+            },
           ]}
         />
       ) : (
@@ -81,7 +93,10 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
       )}
       {q.data.pending && (
         <div className="mt-4 flex flex-col gap-2">
-          <Banner tone="info" title={t('pending', { date: formatDate(q.data.pending.effectiveFrom) })} />
+          <Banner
+            tone="info"
+            title={t('pending', { date: formatDate(q.data.pending.effectiveFrom) })}
+          />
           {q.data.pending.approvalRequestId && (
             <ApprovalPanel requestId={q.data.pending.approvalRequestId} onDecided={refresh} />
           )}
@@ -121,7 +136,9 @@ function ContributionSheet({
   const [pfMember, setPfMember] = useState(base?.pfMember ?? true);
   const [restrict, setRestrict] = useState(base?.pfRestrictToCeiling ?? true);
   const [eps, setEps] = useState(base?.pfEpsMember ?? true);
-  const [vpfKind, setVpfKind] = useState<'none' | 'amount' | 'percent'>(base?.pfVoluntary.kind ?? 'none');
+  const [vpfKind, setVpfKind] = useState<'none' | 'amount' | 'percent'>(
+    base?.pfVoluntary.kind ?? 'none',
+  );
   const [vpfValue, setVpfValue] = useState(
     base?.pfVoluntary.kind === 'amount'
       ? String(Number(BigInt(base.pfVoluntary.paise) / 100n))
@@ -154,7 +171,10 @@ function ContributionSheet({
       vpfKind === 'none' || !pfMember
         ? ({ kind: 'none' } as const)
         : vpfKind === 'amount'
-          ? ({ kind: 'amount', paise: String(BigInt(Math.round(Number(vpfValue || '0'))) * 100n) } as const)
+          ? ({
+              kind: 'amount',
+              paise: String(BigInt(Math.round(Number(vpfValue || '0'))) * 100n),
+            } as const)
           : ({ kind: 'percent', percent: vpfValue || '0' } as const);
     propose.mutate({
       employmentId,
@@ -202,7 +222,12 @@ function ContributionSheet({
           <Switch checked={pfMember} onCheckedChange={setPfMember} label={t('fields.pfMember')} />
           {pfMember && (
             <>
-              <Switch checked={restrict} onCheckedChange={setRestrict} label={t('fields.restrict')} description={t('fields.restrictHint')} />
+              <Switch
+                checked={restrict}
+                onCheckedChange={setRestrict}
+                label={t('fields.restrict')}
+                description={t('fields.restrictHint')}
+              />
               <Switch checked={eps} onCheckedChange={setEps} label={t('fields.eps')} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t('fields.vpf')}>
@@ -217,20 +242,42 @@ function ContributionSheet({
                   />
                 </Field>
                 {vpfKind !== 'none' && (
-                  <Field label={vpfKind === 'amount' ? t('fields.vpfAmountValue') : t('fields.vpfPercentValue')}>
-                    <Input inputMode="decimal" value={vpfValue} onChange={(e) => setVpfValue(e.target.value)} />
+                  <Field
+                    label={
+                      vpfKind === 'amount'
+                        ? t('fields.vpfAmountValue')
+                        : t('fields.vpfPercentValue')
+                    }
+                  >
+                    <Input
+                      inputMode="decimal"
+                      value={vpfValue}
+                      onChange={(e) => setVpfValue(e.target.value)}
+                    />
                   </Field>
                 )}
               </div>
             </>
           )}
-          <Switch checked={esiDisabled} onCheckedChange={setEsiDisabled} label={t('fields.esiDisabled')} />
-          {esiDisabled && <Switch checked={esiWaiver} onCheckedChange={setEsiWaiver} label={t('fields.esiWaiver')} />}
+          <Switch
+            checked={esiDisabled}
+            onCheckedChange={setEsiDisabled}
+            label={t('fields.esiDisabled')}
+          />
+          {esiDisabled && (
+            <Switch
+              checked={esiWaiver}
+              onCheckedChange={setEsiWaiver}
+              label={t('fields.esiWaiver')}
+            />
+          )}
           <Field label={t('fields.state')} hint={t('fields.stateHint')} required>
             <Select
               value={state}
               onValueChange={setState}
-              options={[...new Set([...(states.data ?? []), ...(state ? [state] : [])])].map((s) => ({ value: s, label: s }))}
+              options={[...new Set([...(states.data ?? []), ...(state ? [state] : [])])].map(
+                (s) => ({ value: s, label: s }),
+              )}
               placeholder={t('fields.pickState')}
             />
           </Field>
@@ -238,7 +285,11 @@ function ContributionSheet({
           <Switch checked={exempt} onCheckedChange={setExempt} label={t('fields.exempt')} />
           <Switch checked={lwf} onCheckedChange={setLwf} label={t('fields.lwf')} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('fields.zone')} hint={t('fields.minWageHint')} optionalLabel={tc('optional')}>
+            <Field
+              label={t('fields.zone')}
+              hint={t('fields.minWageHint')}
+              optionalLabel={tc('optional')}
+            >
               <Input value={zone} onChange={(e) => setZone(e.target.value)} />
             </Field>
             <Field label={t('fields.skill')} optionalLabel={tc('optional')}>

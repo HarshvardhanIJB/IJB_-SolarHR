@@ -261,7 +261,11 @@ export async function closeCurrent(
   by: string | null,
   orgId: string,
 ): Promise<void> {
-  const rows = await tx.execute<{ id: string; effective_from: string; effective_to: string | null }>(
+  const rows = await tx.execute<{
+    id: string;
+    effective_from: string;
+    effective_to: string | null;
+  }>(
     sql`select id, effective_from::text as effective_from, effective_to::text as effective_to
           from ${sql.identifier(table)}
          where org_id = ${orgId}::uuid and ${sql.identifier(keyColumn)} = ${keyValue}::uuid

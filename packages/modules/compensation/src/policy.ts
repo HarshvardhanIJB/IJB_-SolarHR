@@ -15,7 +15,6 @@ import {
   CITY_TIER_DIMENSION,
   COUNTRY,
   GRADE_ALLOWANCES_PACK,
-  GRADE_DIMENSION,
   GRADE_POLICY_PACK,
   PER_DAY_ALLOWANCES,
   SALARY_BAND_PACK,
@@ -96,8 +95,7 @@ function lookupText(
         versionId: resolution.versionId,
       };
     }
-    if (value.t === 'money')
-      return { text: value.v.toString(), versionId: resolution.versionId };
+    if (value.t === 'money') return { text: value.v.toString(), versionId: resolution.versionId };
     return null;
   } catch {
     return null;
@@ -166,7 +164,8 @@ export function gradePolicy(book: RuleBook, gradeCode: string, asOf: string): Gr
     probationMonths:
       lookupText(book, GRADE_POLICY_PACK, 'probation_months', asOf, [gradeCode])?.text ?? null,
     approvalLimitPaise: money?.value ?? null,
-    travelClass: lookupText(book, GRADE_POLICY_PACK, 'travel_class', asOf, [gradeCode])?.text ?? null,
+    travelClass:
+      lookupText(book, GRADE_POLICY_PACK, 'travel_class', asOf, [gradeCode])?.text ?? null,
   };
 }
 

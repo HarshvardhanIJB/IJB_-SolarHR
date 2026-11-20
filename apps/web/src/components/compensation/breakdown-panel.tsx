@@ -1,6 +1,17 @@
 'use client';
 
-import { Badge, Banner, Card, CardHeader, DatePicker, Field, Input, MoneyInput, Select, Skeleton } from '@solarhr/ui';
+import {
+  Badge,
+  Banner,
+  Card,
+  CardHeader,
+  DatePicker,
+  Field,
+  Input,
+  MoneyInput,
+  Select,
+  Skeleton,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -19,7 +30,11 @@ export function BandBar({
   const pct = band.state === 'below' ? 0 : band.state === 'above' ? 100 : band.basisPoints / 100;
   return (
     <div className="flex flex-col gap-1" data-testid="band-bar">
-      <div className="relative h-2 rounded-full bg-surface-3" role="img" aria-label={t(`state.${band.state}` as never)}>
+      <div
+        className="relative h-2 rounded-full bg-surface-3"
+        role="img"
+        aria-label={t(`state.${band.state}` as never)}
+      >
         <span
           className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-fill ring-2 ring-surface"
           style={{ left: `${pct}%` }}
@@ -34,7 +49,15 @@ export function BandBar({
   );
 }
 
-const SECTION_ORDER = ['earnings', 'employer', 'statutory', 'deductions', 'arrears', 'adjustments', 'recoveries'];
+const SECTION_ORDER = [
+  'earnings',
+  'employer',
+  'statutory',
+  'deductions',
+  'arrears',
+  'adjustments',
+  'recoveries',
+];
 
 /**
  * The worked breakdown: the payroll engine run for a sample employee on the structure being
@@ -111,7 +134,10 @@ export function BreakdownPanel({
             <Select
               value={state}
               onValueChange={setState}
-              options={[{ value: '', label: t('anyState') }, ...states.map((s) => ({ value: s, label: s }))]}
+              options={[
+                { value: '', label: t('anyState') },
+                ...states.map((s) => ({ value: s, label: s })),
+              ]}
             />
           </Field>
           <Field label={t('zone')} hint={t('minWageHint')} optionalLabel={t('optional')}>
@@ -133,7 +159,9 @@ export function BreakdownPanel({
             {data.band && <BandBar band={data.band} />}
             {bySection.map(({ section, lines }) => (
               <div key={section}>
-                <h4 className="mb-1 text-callout font-medium text-text-2">{t(`sections.${section}` as never)}</h4>
+                <h4 className="mb-1 text-callout font-medium text-text-2">
+                  {t(`sections.${section}` as never)}
+                </h4>
                 <ul className="divide-y divide-border rounded-control border border-border">
                   {lines.map((l) => (
                     <li key={l.code} className="p-3" data-testid={`line-${l.code}`}>
@@ -175,7 +203,9 @@ export function BreakdownPanel({
             </dl>
             {Object.keys(data.wageBases).length > 0 && (
               <details>
-                <summary className="cursor-pointer text-callout font-medium">{t('wageBases')}</summary>
+                <summary className="cursor-pointer text-callout font-medium">
+                  {t('wageBases')}
+                </summary>
                 <dl className="mt-2 grid gap-1 text-callout sm:grid-cols-2">
                   {Object.entries(data.wageBases).map(([k, v]) => (
                     <div key={k} className="flex justify-between gap-2">
@@ -191,7 +221,10 @@ export function BreakdownPanel({
                 <h4 className="mb-1 text-callout font-medium text-text-2">{t('issues')}</h4>
                 <ul className="flex flex-col gap-2">
                   {data.issues.map((i, n) => (
-                    <li key={n} className="flex items-start gap-2 rounded-control border border-border p-2 text-callout">
+                    <li
+                      key={n}
+                      className="flex items-start gap-2 rounded-control border border-border p-2 text-callout"
+                    >
                       <Badge tone={i.severity === 'blocking' ? 'negative' : 'warning'}>
                         {t(`severity.${i.severity}` as never)}
                       </Badge>

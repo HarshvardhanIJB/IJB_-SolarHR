@@ -37,7 +37,10 @@ setup('reset compensation data, sign in and prepare a draft', async ({ browser, 
   const call = async (path: string, input: unknown) =>
     read(await maker.request.post(`/api/trpc/${path}?batch=1`, { data: { 0: input } }), path);
   const get = async (path: string) =>
-    read(await maker.request.get(`/api/trpc/${path}?batch=1&input=${encodeURIComponent('{}')}`), path);
+    read(
+      await maker.request.get(`/api/trpc/${path}?batch=1&input=${encodeURIComponent('{}')}`),
+      path,
+    );
   await call('compensation.structures.create', { code: 'HEAVY', name: 'Heavy allowances' });
   const library = (await get('compensation.components.list')) as {
     code: string;

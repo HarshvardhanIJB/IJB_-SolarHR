@@ -30,7 +30,14 @@ import { BandPlaceView } from './band-place';
 import { ContributionCard } from './contribution-card';
 import { ExceptionSheet } from './exception-sheet';
 import { ReportView } from './report-view';
-import { STATUS_TONE, rupees, todayISO, useCompError, type PayOverview, type Report } from './hooks';
+import {
+  STATUS_TONE,
+  rupees,
+  todayISO,
+  useCompError,
+  type PayOverview,
+  type Report,
+} from './hooks';
 
 type Assignment = NonNullable<PayOverview['current']>;
 
@@ -40,7 +47,13 @@ type Assignment = NonNullable<PayOverview['current']>;
  * settings and allowance exceptions. Used by the Pay tab of the employee record and by the
  * assignments list.
  */
-export function PayPanel({ employmentId, personName }: { employmentId: string; personName: string }) {
+export function PayPanel({
+  employmentId,
+  personName,
+}: {
+  employmentId: string;
+  personName: string;
+}) {
   const t = useTranslations('compensation.pay');
   const errorText = useCompError();
   const utils = trpc.useUtils();
@@ -69,7 +82,12 @@ export function PayPanel({ employmentId, personName }: { employmentId: string; p
           subtitle={t('subtitle')}
           action={
             d.canManage && !d.pending ? (
-              <Button size="sm" variant="primary" leading={<Plus />} onClick={() => setProposing(true)}>
+              <Button
+                size="sm"
+                variant="primary"
+                leading={<Plus />}
+                onClick={() => setProposing(true)}
+              >
                 {cur ? t('revise') : t('assign')}
               </Button>
             ) : undefined
@@ -84,7 +102,11 @@ export function PayPanel({ employmentId, personName }: { employmentId: string; p
                   label: t('annualPay'),
                   value: (
                     <span className="flex items-center gap-2">
-                      <span className="num text-title-3" data-testid="pay-amount" aria-label={t('masked')}>
+                      <span
+                        className="num text-title-3"
+                        data-testid="pay-amount"
+                        aria-label={t('masked')}
+                      >
                         {cur.amount}
                       </span>
                       {d.canReveal && (
@@ -97,7 +119,10 @@ export function PayPanel({ employmentId, personName }: { employmentId: string; p
                   ),
                 },
                 { label: t('structure'), value: `${cur.structureName} · v${cur.versionNo}` },
-                { label: t('effective'), value: <span className="num">{formatDate(cur.effectiveFrom)}</span> },
+                {
+                  label: t('effective'),
+                  value: <span className="num">{formatDate(cur.effectiveFrom)}</span>,
+                },
                 { label: t('reason'), value: t(`reasons.${cur.reason}` as never) },
               ]}
             />
@@ -107,11 +132,18 @@ export function PayPanel({ employmentId, personName }: { employmentId: string; p
             </div>
           </div>
         ) : (
-          <EmptyState illustration="inbox" title={t('noneTitle')} description={t('noneBody', { name: personName })} />
+          <EmptyState
+            illustration="inbox"
+            title={t('noneTitle')}
+            description={t('noneBody', { name: personName })}
+          />
         )}
         {d.pending && (
           <div className="mt-4 flex flex-col gap-2">
-            <Banner tone="info" title={t('pendingTitle', { date: formatDate(d.pending.effectiveFrom) })}>
+            <Banner
+              tone="info"
+              title={t('pendingTitle', { date: formatDate(d.pending.effectiveFrom) })}
+            >
               {t('pendingBody')}
             </Banner>
             {d.pending.approvalRequestId && (
@@ -132,11 +164,18 @@ export function PayPanel({ employmentId, personName }: { employmentId: string; p
                     ? `${formatDate(h.effectiveFrom)} – ${formatDate(h.effectiveTo)}`
                     : formatDate(h.effectiveFrom)}
                 </span>
-                <span className="text-callout text-text-2">{t(`reasons.${h.reason}` as never)}</span>
+                <span className="text-callout text-text-2">
+                  {t(`reasons.${h.reason}` as never)}
+                </span>
                 <span className="num text-callout text-text-2">{h.amount}</span>
                 <Badge tone={STATUS_TONE[h.status]}>{t(`status.${h.status}` as never)}</Badge>
                 {d.canReveal && (h.status === 'active' || h.status === 'superseded') && (
-                  <Button size="sm" className="ml-auto" leading={<Eye />} onClick={() => setRevealing(h)}>
+                  <Button
+                    size="sm"
+                    className="ml-auto"
+                    leading={<Eye />}
+                    onClick={() => setRevealing(h)}
+                  >
                     {t('reveal')}
                     <span className="sr-only"> {formatDate(h.effectiveFrom)}</span>
                   </Button>
@@ -282,10 +321,21 @@ function ProposeSheet({
           }}
         >
           {band && (
-            <Banner tone="info" title={t('bandHint', { grade: gradeCode, min: rupees(band.minPaise), max: rupees(band.maxPaise) })} />
+            <Banner
+              tone="info"
+              title={t('bandHint', {
+                grade: gradeCode,
+                min: rupees(band.minPaise),
+                max: rupees(band.maxPaise),
+              })}
+            />
           )}
           <Field label={t('fields.annualPay')} hint={t('fields.annualPayHint')} required>
-            <MoneyInput value={amount} onValueChange={setAmount} aria-label={t('fields.annualPay')} />
+            <MoneyInput
+              value={amount}
+              onValueChange={setAmount}
+              aria-label={t('fields.annualPay')}
+            />
           </Field>
           <Field label={t('fields.effective')} required>
             <DatePicker value={from} onValueChange={setFrom} />
@@ -298,7 +348,12 @@ function ProposeSheet({
             />
           </Field>
           <Field label={t('fields.note')} optionalLabel={tc('optional')}>
-            <Textarea rows={2} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+            <Textarea
+              rows={2}
+              value={note}
+              maxLength={300}
+              onChange={(e) => setNote(e.target.value)}
+            />
           </Field>
           {error && <Banner tone="negative" title={error} />}
           {refusal && (

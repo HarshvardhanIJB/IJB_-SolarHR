@@ -4,7 +4,12 @@ import { and, eq, inArray } from '@solarhr/db/orm';
 import { systemActor, withScope } from '@solarhr/core';
 import { ruleRepository } from '@solarhr/module-rules';
 import { demoPolicyVersions } from './demo-policy';
-import { COMPENSATION_PACKS, GRADE_ALLOWANCES_PACK, GRADE_POLICY_PACK, SALARY_BAND_PACK } from './packs';
+import {
+  COMPENSATION_PACKS,
+  GRADE_ALLOWANCES_PACK,
+  GRADE_POLICY_PACK,
+  SALARY_BAND_PACK,
+} from './packs';
 
 /**
  * Makes sure the organisation has the three company-policy packs, and (demo organisations only,
@@ -49,7 +54,11 @@ export async function ensureCompensationPacks(
       .where(
         and(
           eq(ruleVersions.orgId, orgId),
-          inArray(ruleVersions.packKey, [SALARY_BAND_PACK, GRADE_ALLOWANCES_PACK, GRADE_POLICY_PACK]),
+          inArray(ruleVersions.packKey, [
+            SALARY_BAND_PACK,
+            GRADE_ALLOWANCES_PACK,
+            GRADE_POLICY_PACK,
+          ]),
         ),
       );
     const done = new Set(existing.map((r) => r.key));

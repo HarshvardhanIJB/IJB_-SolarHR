@@ -19,14 +19,12 @@ export const structureVariables: Readonly<Record<string, FormulaType>> = {
 };
 
 export function toDefinitions(components: readonly StructureComponentSnapshot[]) {
-  return components.map(
-    (c): ComponentDefinition => ({
-      name: c.code,
-      label: c.label,
-      formula: c.formula,
-      ...(c.eligibility ? { eligibility: c.eligibility } : {}),
-    }),
-  );
+  return components.map((c): ComponentDefinition => ({
+    name: c.code,
+    label: c.label,
+    formula: c.formula,
+    ...(c.eligibility ? { eligibility: c.eligibility } : {}),
+  }));
 }
 
 /** The payroll engine's component list for a structure. */
@@ -42,7 +40,10 @@ export function toEngineComponents(
   }));
 }
 
-export function engineVariables(annualPaise: bigint, gradeCode: string): SalaryVersion['variables'] {
+export function engineVariables(
+  annualPaise: bigint,
+  gradeCode: string,
+): SalaryVersion['variables'] {
   return {
     [ANNUAL_PAY_VARIABLE]: { type: 'money', value: annualPaise },
     [GRADE_VARIABLE]: { type: 'text', value: gradeCode },

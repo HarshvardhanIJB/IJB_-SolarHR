@@ -32,14 +32,22 @@ export {
   type SalaryBand,
 } from './policy';
 export * from './validate';
-export {
-  computeSample,
-  sampleEmployeeInput,
-} from './validate';
+export { computeSample, sampleEmployeeInput } from './validate';
 export { PREVIEW_POLICY, SAMPLE_STATUTORY } from './preview';
-export { toEngineComponents, toSalaryVersion, engineVariables, structureVariables } from './structure-model';
+export {
+  toEngineComponents,
+  toSalaryVersion,
+  engineVariables,
+  structureVariables,
+} from './structure-model';
 export * from './components';
-export { previewBreakdown, previewInput, type PreviewInput, type PreviewLine, type PreviewView } from './breakdown';
+export {
+  previewBreakdown,
+  previewInput,
+  type PreviewInput,
+  type PreviewLine,
+  type PreviewView,
+} from './breakdown';
 export { employmentFactsList, orgToday, type EmploymentFacts } from './common';
 export * from './structures';
 export {

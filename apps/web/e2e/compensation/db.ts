@@ -21,7 +21,10 @@ export async function closeCompDb(): Promise<void> {
   client = undefined;
 }
 
-export async function query<T extends Record<string, unknown>>(sql: string, params: unknown[] = []) {
+export async function query<T extends Record<string, unknown>>(
+  sql: string,
+  params: unknown[] = [],
+) {
   const { rows } = await database().pool.query<T>(sql, params);
   return rows;
 }
@@ -35,7 +38,9 @@ export async function resetCompensationData(): Promise<void> {
     await c.query('set local session_replication_role = replica');
     const mine = `entity_type like 'compensation.%'`;
     for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {
-      await c.query(`delete from ${table} where request_id in (select id from approval_requests where ${mine})`);
+      await c.query(
+        `delete from ${table} where request_id in (select id from approval_requests where ${mine})`,
+      );
     }
     await c.query(`delete from approval_requests where ${mine}`);
     for (const table of [
@@ -89,7 +94,9 @@ export async function employmentIdBySeat(seatCode: string): Promise<string> {
 }
 
 export async function structureIdByCode(code: string): Promise<string> {
-  const rows = await query<{ id: string }>(`select id from salary_structures where code = $1`, [code]);
+  const rows = await query<{ id: string }>(`select id from salary_structures where code = $1`, [
+    code,
+  ]);
   return rows[0]!.id;
 }
 

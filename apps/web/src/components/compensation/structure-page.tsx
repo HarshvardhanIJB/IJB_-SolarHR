@@ -77,7 +77,8 @@ export function StructurePage({ structureId }: { structureId: string }) {
   if (!detail.data) return <PageSkeleton kind="record" label={tc('loading')} />;
 
   const { structure, versions } = detail.data;
-  const latest = versions.find((v) => v.status === 'active' || v.status === 'superseded') ?? versions[0];
+  const latest =
+    versions.find((v) => v.status === 'active' || v.status === 'superseded') ?? versions[0];
   const startDraft = () => {
     newVersion.mutate({
       structureId,
@@ -102,7 +103,12 @@ export function StructurePage({ structureId }: { structureId: string }) {
         meta={<Badge>{structure.code}</Badge>}
         actions={
           manage && !hasOpen ? (
-            <Button variant="primary" leading={<Plus />} loading={newVersion.isPending} onClick={startDraft}>
+            <Button
+              variant="primary"
+              leading={<Plus />}
+              loading={newVersion.isPending}
+              onClick={startDraft}
+            >
               {versions.length === 0 ? t('firstVersion') : t('newVersion')}
             </Button>
           ) : undefined
@@ -113,17 +119,28 @@ export function StructurePage({ structureId }: { structureId: string }) {
         <Card>
           <CardHeader title={t('versions')} subtitle={t('versionsBody')} />
           {versions.length === 0 ? (
-            <EmptyState illustration="inbox" title={t('noVersions')} description={t('noVersionsBody')} />
+            <EmptyState
+              illustration="inbox"
+              title={t('noVersions')}
+              description={t('noVersionsBody')}
+            />
           ) : (
             <ul className="flex flex-col divide-y divide-border" data-testid="versions">
               {versions.map((v) => (
-                <li key={v.id} className="flex flex-col gap-3 py-3" data-testid={`version-${v.versionNo}`}>
+                <li
+                  key={v.id}
+                  className="flex flex-col gap-3 py-3"
+                  data-testid={`version-${v.versionNo}`}
+                >
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-medium">{t('version', { no: v.versionNo })}</span>
                     <Badge tone={STATUS_TONE[v.status]}>{t(`status.${v.status}` as never)}</Badge>
                     <span className="num text-callout text-text-2">
                       {v.effectiveTo
-                        ? t('range', { from: formatDate(v.effectiveFrom), to: formatDate(v.effectiveTo) })
+                        ? t('range', {
+                            from: formatDate(v.effectiveFrom),
+                            to: formatDate(v.effectiveTo),
+                          })
                         : t('from', { date: formatDate(v.effectiveFrom) })}
                     </span>
                     <span className="text-callout text-text-2">
@@ -162,7 +179,10 @@ export function StructurePage({ structureId }: { structureId: string }) {
                   <Badge>{m.gradeCode}</Badge>
                   <span className="num text-callout text-text-2">
                     {m.effectiveTo
-                      ? t('range', { from: formatDate(m.effectiveFrom), to: formatDate(m.effectiveTo) })
+                      ? t('range', {
+                          from: formatDate(m.effectiveFrom),
+                          to: formatDate(m.effectiveTo),
+                        })
                       : t('from', { date: formatDate(m.effectiveFrom) })}
                   </span>
                   <Badge tone={STATUS_TONE[m.status]}>{t(`status.${m.status}` as never)}</Badge>
@@ -196,7 +216,12 @@ export function StructurePage({ structureId }: { structureId: string }) {
               <Field label={t('mapFrom')} className="sm:w-56">
                 <DatePicker value={mapFrom} onValueChange={setMapFrom} />
               </Field>
-              <Button type="submit" variant="primary" loading={propose.isPending} disabled={!mapGrade || !mapFrom}>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={propose.isPending}
+                disabled={!mapGrade || !mapFrom}
+              >
                 {t('mapPropose')}
               </Button>
             </form>

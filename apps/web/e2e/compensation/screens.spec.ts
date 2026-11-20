@@ -90,7 +90,9 @@ const screens: Screen[] = [
     path: async () => '/staff/compensation/components',
     prepare: async (page) => {
       await shown(page, 'House rent allowance').click();
-      await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Formula', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('dialog').getByRole('textbox', { name: 'Formula', exact: true }),
+      ).toBeVisible();
     },
   },
   {

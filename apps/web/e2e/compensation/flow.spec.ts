@@ -16,7 +16,10 @@ test.afterAll(async () => {
 
 const ANNUAL = '1650000'; // ₹16,50,000 a year (invented), inside the L6 band
 
-test('design, validate, approve, map, assign pay, approve, reveal', async ({ browser, baseURL }) => {
+test('design, validate, approve, map, assign pay, approve, reveal', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(420_000);
   const maker = await sessionFrom(browser, baseURL!, MAKER_STATE);
   const approver = await sessionFrom(browser, baseURL!, APPROVER_STATE);
@@ -33,12 +36,22 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({ bro
   await expect(hr).toHaveURL(/\/versions\//);
 
   // 2. Components from the library, a heavy allowance and a small basic.
-  for (const name of ['Basic', 'House rent allowance', 'Conveyance allowance', 'Mobile allowance', 'Special allowance']) {
+  for (const name of [
+    'Basic',
+    'House rent allowance',
+    'Conveyance allowance',
+    'Mobile allowance',
+    'Special allowance',
+  ]) {
     await pickOption(hr, 'Add a component', name);
     await expect(hr.getByTestId('designer-components')).toContainText(name);
   }
-  await hr.getByRole('textbox', { name: 'Formula of Basic' }).fill('round_rupee(annual_pay * 10% / 12)');
-  await hr.getByRole('textbox', { name: 'Formula of House rent allowance' }).fill('round_rupee(annual_pay * 60% / 12)');
+  await hr
+    .getByRole('textbox', { name: 'Formula of Basic' })
+    .fill('round_rupee(annual_pay * 10% / 12)');
+  await hr
+    .getByRole('textbox', { name: 'Formula of House rent allowance' })
+    .fill('round_rupee(annual_pay * 60% / 12)');
   await hr.getByRole('combobox', { name: 'Grades it serves' }).click();
   await hr.getByRole('option', { name: 'L6' }).click();
   await hr.keyboard.press('Escape');
@@ -57,8 +70,12 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({ bro
   expect(stillDraft.map((r) => r.status)).toEqual(['draft']);
 
   // 4. Fix it and submit.
-  await hr.getByRole('textbox', { name: 'Formula of Basic' }).fill('round_rupee(annual_pay * 50% / 12)');
-  await hr.getByRole('textbox', { name: 'Formula of House rent allowance' }).fill('round_rupee(basic * 40%)');
+  await hr
+    .getByRole('textbox', { name: 'Formula of Basic' })
+    .fill('round_rupee(annual_pay * 50% / 12)');
+  await hr
+    .getByRole('textbox', { name: 'Formula of House rent allowance' })
+    .fill('round_rupee(basic * 40%)');
   await expect(hr.getByTestId('validation-report')).toContainText('Valid');
   await hr.getByRole('button', { name: 'Submit for approval' }).click();
   await expect(hr).toHaveURL(/\/staff\/compensation\/structures\/[0-9a-f-]+$/);
@@ -113,7 +130,10 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({ bro
   await expect(hr.getByText('E2E flow structure')).toBeVisible();
 
   // 10. A reveal asks for a reason, shows the amount and is logged without it.
-  await hr.getByRole('button', { name: /^Reveal/ }).first().click();
+  await hr
+    .getByRole('button', { name: /^Reveal/ })
+    .first()
+    .click();
   const reveal = hr.getByRole('dialog');
   await reveal.getByRole('button', { name: 'Reveal', exact: true }).click();
   await expect(reveal.getByText(/at least/i)).toBeVisible();
@@ -123,7 +143,10 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({ bro
   const logged = await query<{ metadata: Record<string, unknown> }>(
     `select metadata from audit_log where action = 'reveal' and entity_type = 'compensation.pay' order by seq desc limit 1`,
   );
-  expect(logged[0]!.metadata).toMatchObject({ kind: 'salary', reason: 'Checking the pay against the offer letter' });
+  expect(logged[0]!.metadata).toMatchObject({
+    kind: 'salary',
+    reason: 'Checking the pay against the offer letter',
+  });
   expect(JSON.stringify(logged[0])).not.toContain('1650000');
 
   await maker.context.close();

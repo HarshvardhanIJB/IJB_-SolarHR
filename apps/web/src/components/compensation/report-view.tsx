@@ -49,7 +49,9 @@ export function ReportView({ report }: { report: Report }) {
   const tw = loose(useTranslations('compensation.report.warning'));
   const places = worstPerPlace(report.findings);
   const regimes = [...new Set(report.checked.map((c) => c.regime).filter(Boolean))] as string[];
-  const gradeCodes = [...new Set(report.checked.map((c) => c.gradeCode).filter(Boolean))] as string[];
+  const gradeCodes = [
+    ...new Set(report.checked.map((c) => c.gradeCode).filter(Boolean)),
+  ] as string[];
   return (
     <div className="flex flex-col gap-3" data-testid="validation-report">
       {report.ok ? (
@@ -68,7 +70,10 @@ export function ReportView({ report }: { report: Report }) {
       {report.diagnostics.length > 0 && (
         <ul className="flex flex-col gap-2" data-testid="report-diagnostics">
           {report.diagnostics.map((d, i) => (
-            <li key={i} className="rounded-control border border-border bg-surface-2 p-3 text-callout">
+            <li
+              key={i}
+              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
+            >
               <span className="font-medium">{d.component ?? t('structure')}</span>
               {d.part ? ` · ${t(`parts.${d.part}` as never)}` : ''}
               <span className="block text-text-2">
@@ -81,7 +86,10 @@ export function ReportView({ report }: { report: Report }) {
       {report.engineProblems.length > 0 && (
         <ul className="flex flex-col gap-2">
           {report.engineProblems.map((p, i) => (
-            <li key={i} className="rounded-control border border-border bg-surface-2 p-3 text-callout">
+            <li
+              key={i}
+              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
+            >
               <IssueLine code={p.code} params={p.params} />
             </li>
           ))}
@@ -97,8 +105,12 @@ export function ReportView({ report }: { report: Report }) {
               <span className="mb-1 flex flex-wrap items-center gap-2">
                 <Badge tone="negative">{t(`regimes.${f.regime}` as never)}</Badge>
                 {f.gradeCode && <Badge>{f.gradeCode}</Badge>}
-                <span className="num text-text-2">{t('atPay', { pay: rupees(f.annualPayPaise) })}</span>
-                {count > 1 && <span className="text-text-2">{t('moreLevels', { count: count - 1 })}</span>}
+                <span className="num text-text-2">
+                  {t('atPay', { pay: rupees(f.annualPayPaise) })}
+                </span>
+                {count > 1 && (
+                  <span className="text-text-2">{t('moreLevels', { count: count - 1 })}</span>
+                )}
               </span>
               <span className="block" data-testid="finding-text">
                 {t('finding', {
@@ -115,7 +127,9 @@ export function ReportView({ report }: { report: Report }) {
             </li>
           ))}
           {places.length > 4 && (
-            <li className="text-callout text-text-2">{t('morePlaces', { count: places.length - 4 })}</li>
+            <li className="text-callout text-text-2">
+              {t('morePlaces', { count: places.length - 4 })}
+            </li>
           )}
         </ul>
       )}

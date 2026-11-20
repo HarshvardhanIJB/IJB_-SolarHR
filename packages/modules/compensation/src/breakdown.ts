@@ -4,6 +4,7 @@ import { formatExplain } from '@solarhr/rules';
 import type { StatutorySettings } from '@solarhr/payroll';
 import { z } from 'zod';
 import { orgToday, parsePaise, requireDate, requirePermission } from './common';
+import { COUNTRY } from './packs';
 import { compensationPermissions as p } from './permissions';
 import { policyBook, salaryBand, bandPosition } from './policy';
 import { SAMPLE_STATUTORY } from './preview';
@@ -35,7 +36,10 @@ export const previewInput = z.strictObject({
   annualPay: z.string().regex(/^\d{1,15}$/),
   gradeCode: z.string().min(1).max(64),
   date: z.string().optional(),
-  state: z.string().regex(/^[A-Z]{2,3}$/).nullish(),
+  state: z
+    .string()
+    .regex(/^[A-Z]{2,3}$/)
+    .nullish(),
   minimumWage: z
     .strictObject({ zone: z.string().min(1).max(64), skill: z.string().min(1).max(64) })
     .nullish(),
@@ -66,10 +70,7 @@ export interface PreviewView {
   band: { minPaise: string; maxPaise: string; basisPoints: number; state: string } | null;
 }
 
-export async function previewBreakdown(
-  s: ScopedSession,
-  raw: PreviewInput,
-): Promise<PreviewView> {
+export async function previewBreakdown(s: ScopedSession, raw: PreviewInput): Promise<PreviewView> {
   requirePermission(s, p['compensation.structure.read']);
   const parsed = previewInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.compensation.invalidPreview');
@@ -97,16 +98,18 @@ export async function previewBreakdown(
   const labels = new Map(components.map((c) => [`earning.${c.code}`, c.label]));
   const band = salaryBand(book, input.gradeCode, date);
   const position = band ? bandPosition(band, annual) : null;
-  let regime: string | null = null;
-  try {
-    regime =
-      book.resolve('wages_definition', {
-        date,
-        scope: { country: 'IN', ...(input.state ? { state: input.state } : {}) },
-      }).regime ?? null;
-  } catch {
-    regime = null;
-  }
+  const regime = (() => {
+    try {
+      return (
+        book.resolve('wages_definition', {
+          date,
+          scope: { country: COUNTRY, ...(input.state ? { state: input.state } : {}) },
+        }).regime ?? null
+      );
+    } catch {
+      return null;
+    }
+  })();
   return {
     status: result.status,
     date,

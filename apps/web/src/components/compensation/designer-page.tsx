@@ -60,14 +60,23 @@ const asRow = (c: Row): Row => ({
  * it serves) and shown as a worked breakdown computed by the payroll engine. Only a draft can be
  * edited; submitting an invalid structure is refused with the reason.
  */
-export function DesignerPage({ structureId, versionId }: { structureId: string; versionId: string }) {
+export function DesignerPage({
+  structureId,
+  versionId,
+}: {
+  structureId: string;
+  versionId: string;
+}) {
   const t = useTranslations('compensation.designer');
   const tc = useTranslations('compensation.common');
   const errorText = useCompError();
   const router = useRouter();
   const { can } = useCan();
   const utils = trpc.useUtils();
-  const version = trpc.compensation.structures.version.useQuery({ id: versionId }, { retry: false });
+  const version = trpc.compensation.structures.version.useQuery(
+    { id: versionId },
+    { retry: false },
+  );
   const detail = trpc.compensation.structures.get.useQuery({ id: structureId }, { retry: false });
   const library = trpc.compensation.components.list.useQuery(undefined, { retry: false });
   const gradeList = trpc.compensation.policy.grades.useQuery(undefined, { retry: false });
@@ -161,7 +170,9 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
     const band = matrix.data?.rows.find((r) => r.grade.code === code)?.band;
     return {
       grade: code,
-      annual: band ? (BigInt(band.minPaise) + BigInt(band.maxPaise)) / 2n / 100_000n * 100_000n : null,
+      annual: band
+        ? ((BigInt(band.minPaise) + BigInt(band.maxPaise)) / 2n / 100_000n) * 100_000n
+        : null,
     };
   }, [servedGrades, grades, matrix.data]);
 
@@ -203,7 +214,9 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
           <>
             <Badge tone={STATUS_TONE[v.status]}>{t(`status.${v.status}` as never)}</Badge>
             {structure && <Badge>{structure.code}</Badge>}
-            <span className="text-callout text-text-2">{t('effective', { date: formatDate(v.effectiveFrom) })}</span>
+            <span className="text-callout text-text-2">
+              {t('effective', { date: formatDate(v.effectiveFrom) })}
+            </span>
           </>
         }
         actions={
@@ -250,7 +263,11 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
                 />
               </Field>
               <Field label={t('changeNote')} optionalLabel={tc('optional')}>
-                <Input value={changeNote} disabled={!editable} onChange={(e) => setChangeNote(e.target.value)} />
+                <Input
+                  value={changeNote}
+                  disabled={!editable}
+                  onChange={(e) => setChangeNote(e.target.value)}
+                />
               </Field>
               <Field label={t('servesGrades')} hint={t('servesHint')} className="sm:col-span-2">
                 <Combobox
@@ -269,11 +286,19 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
           <Card>
             <CardHeader title={t('components')} subtitle={t('componentsBody')} />
             {rows.length === 0 ? (
-              <EmptyState illustration="inbox" title={t('noComponents')} description={t('noComponentsBody')} />
+              <EmptyState
+                illustration="inbox"
+                title={t('noComponents')}
+                description={t('noComponentsBody')}
+              />
             ) : (
               <ol className="flex flex-col gap-3" data-testid="designer-components">
                 {rows.map((r, i) => (
-                  <li key={r.code} className="rounded-card border border-border p-3" data-testid={`component-${r.code}`}>
+                  <li
+                    key={r.code}
+                    className="rounded-card border border-border p-3"
+                    data-testid={`component-${r.code}`}
+                  >
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <span className="font-medium">{r.label}</span>
                       <span className="font-mono text-caption text-text-2">{r.code}</span>
@@ -294,7 +319,9 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
                         <IconButton
                           label={t('remove', { name: r.label })}
                           disabled={!editable}
-                          onClick={() => setRows((current) => (current ?? []).filter((_, n) => n !== i))}
+                          onClick={() =>
+                            setRows((current) => (current ?? []).filter((_, n) => n !== i))
+                          }
                           icon={<Trash2 />}
                         />
                       </span>
@@ -311,7 +338,9 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
                     </Field>
                     <p className="text-caption text-text-2">
                       {r.paid ? `${t('category')}: ${r.category}` : t('workingHint')}
-                      {r.paid ? ` · ${r.taxable ? t('taxable') : t('nonTaxable')} · ${r.prorate ? t('prorated') : t('notProrated')}` : ''}
+                      {r.paid
+                        ? ` · ${r.taxable ? t('taxable') : t('nonTaxable')} · ${r.prorate ? t('prorated') : t('notProrated')}`
+                        : ''}
                     </p>
                   </li>
                 ))}
@@ -340,8 +369,15 @@ export function DesignerPage({ structureId, versionId }: { structureId: string; 
         </div>
         <div className="flex flex-col gap-6">
           <Card>
-            <CardHeader title={t('validation')} subtitle={blocked ? t('validationBlocked') : t('validationBody')} />
-            {report ? <ReportView report={report} /> : <p className="text-callout text-text-2">{t('validationEmpty')}</p>}
+            <CardHeader
+              title={t('validation')}
+              subtitle={blocked ? t('validationBlocked') : t('validationBody')}
+            />
+            {report ? (
+              <ReportView report={report} />
+            ) : (
+              <p className="text-callout text-text-2">{t('validationEmpty')}</p>
+            )}
           </Card>
           <BreakdownPanel
             components={rows}

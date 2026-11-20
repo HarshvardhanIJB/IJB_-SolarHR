@@ -73,7 +73,9 @@ export function StructuresPage() {
         header: t('cols.open'),
         cell: (c) =>
           c.row.original.openVersion ? (
-            <Badge tone={STATUS_TONE[c.row.original.openVersion.status as keyof typeof STATUS_TONE]}>
+            <Badge
+              tone={STATUS_TONE[c.row.original.openVersion.status as keyof typeof STATUS_TONE]}
+            >
               {t('openVersion', {
                 no: c.row.original.openVersion.versionNo,
                 status: t(`status.${c.row.original.openVersion.status}` as never),
@@ -132,11 +134,16 @@ export function StructuresPage() {
                     <span className="block truncate text-body font-medium">{r.name}</span>
                     <span className="block truncate text-callout text-text-2">
                       {r.currentVersion
-                        ? t('versionSince', { no: r.currentVersion.versionNo, date: formatDate(r.currentVersion.effectiveFrom) })
+                        ? t('versionSince', {
+                            no: r.currentVersion.versionNo,
+                            date: formatDate(r.currentVersion.effectiveFrom),
+                          })
                         : t('noneInForce')}
                     </span>
                   </span>
-                  {r.openVersion && <Badge tone="warning">{t(`status.${r.openVersion.status}` as never)}</Badge>}
+                  {r.openVersion && (
+                    <Badge tone="warning">{t(`status.${r.openVersion.status}` as never)}</Badge>
+                  )}
                 </span>
               )}
             />
@@ -148,7 +155,13 @@ export function StructuresPage() {
   );
 }
 
-function NewStructureDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function NewStructureDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const t = useTranslations('compensation.structures');
   const tc = useTranslations('compensation.common');
   const errorText = useCompError();
@@ -197,7 +210,11 @@ function NewStructureDialog({ open, onOpenChange }: { open: boolean; onOpenChang
           }}
         >
           <Field label={t('fields.code')} hint={t('fields.codeHint')} required>
-            <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" />
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              className="font-mono"
+            />
           </Field>
           <Field label={t('fields.name')} required>
             <Input value={name} onChange={(e) => setName(e.target.value)} />

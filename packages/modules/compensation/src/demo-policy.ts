@@ -1,10 +1,5 @@
 import type { RuleVersion } from '@solarhr/rules';
-import {
-  COUNTRY,
-  GRADE_ALLOWANCES_PACK,
-  GRADE_POLICY_PACK,
-  SALARY_BAND_PACK,
-} from './packs';
+import { COUNTRY, GRADE_ALLOWANCES_PACK, GRADE_POLICY_PACK, SALARY_BAND_PACK } from './packs';
 
 /*
  * INVENTED demo policy for the demo organisation: bands, allowances, notice, probation, limits and
@@ -63,12 +58,42 @@ export function demoPolicyVersions(gradeCodes: readonly string[]): RuleVersion[]
       id: 'grade_allowances:demo:1',
       packKey: GRADE_ALLOWANCES_PACK,
       values: {
-        hra: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(1500 + n * 1200)) },
-        conveyance: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(1600 + n * 400)) },
-        site: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(1000 + n * 500)) },
-        mobile: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(300 + n * 150)) },
-        food: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(1000 + n * 100)) },
-        vehicle: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(n >= 6 ? 6000 + (n - 6) * 2500 : 0)) },
+        hra: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(1500 + n * 1200)),
+        },
+        conveyance: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(1600 + n * 400)),
+        },
+        site: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(1000 + n * 500)),
+        },
+        mobile: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(300 + n * 150)),
+        },
+        food: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(1000 + n * 100)),
+        },
+        vehicle: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(n >= 6 ? 6000 + (n - 6) * 2500 : 0)),
+        },
         daily: {
           kind: 'lookup',
           dimensions: ['grade', 'city_tier'],
@@ -87,10 +112,30 @@ export function demoPolicyVersions(gradeCodes: readonly string[]): RuleVersion[]
       id: 'grade_policy:demo:1',
       packKey: GRADE_POLICY_PACK,
       values: {
-        notice_days: { kind: 'lookup', dimensions: ['grade'], result: 'count', rows: byGrade((n) => String(n >= 7 ? 90 : n >= 4 ? 60 : 30)) },
-        probation_months: { kind: 'lookup', dimensions: ['grade'], result: 'count', rows: byGrade((n) => String(n >= 7 ? 6 : 3)) },
-        approval_limit: { kind: 'lookup', dimensions: ['grade'], result: 'money', rows: byGrade((n) => money(n * n * 5000)) },
-        travel_class: { kind: 'lookup', dimensions: ['grade'], result: 'text', rows: byGrade((n) => (n >= 7 ? 'Business' : n >= 4 ? 'Economy plus' : 'Economy')) },
+        notice_days: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'count',
+          rows: byGrade((n) => String(n >= 7 ? 90 : n >= 4 ? 60 : 30)),
+        },
+        probation_months: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'count',
+          rows: byGrade((n) => String(n >= 7 ? 6 : 3)),
+        },
+        approval_limit: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'money',
+          rows: byGrade((n) => money(n * n * 5000)),
+        },
+        travel_class: {
+          kind: 'lookup',
+          dimensions: ['grade'],
+          result: 'text',
+          rows: byGrade((n) => (n >= 7 ? 'Business' : n >= 4 ? 'Economy plus' : 'Economy')),
+        },
       },
     },
   ];

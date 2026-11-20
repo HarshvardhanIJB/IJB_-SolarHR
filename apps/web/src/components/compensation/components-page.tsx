@@ -76,7 +76,10 @@ export function ComponentsPage() {
             {c.getValue() ? t('paid') : t('working')}
           </Badge>
         ),
-        meta: { label: t('cols.kind'), exportValue: (r) => ((r as ComponentRow).paid ? 'paid' : 'working') },
+        meta: {
+          label: t('cols.kind'),
+          exportValue: (r) => ((r as ComponentRow).paid ? 'paid' : 'working'),
+        },
       }),
       helper.accessor((r) => `${r.taxable ? 'T' : ''}${r.prorate ? 'P' : ''}`, {
         id: 'treatment',
@@ -100,7 +103,9 @@ export function ComponentsPage() {
           label: t('cols.derived'),
           exportValue: (r) => {
             const f = flags.data?.flags[(r as ComponentRow).category];
-            return f ? `PF ${f.pf ? 'yes' : 'no'}, ESI ${f.esi ? 'yes' : 'no'}, bonus ${f.bonus ? 'yes' : 'no'}` : '';
+            return f
+              ? `PF ${f.pf ? 'yes' : 'no'}, ESI ${f.esi ? 'yes' : 'no'}, bonus ${f.bonus ? 'yes' : 'no'}`
+              : '';
           },
         },
       }),
@@ -116,7 +121,7 @@ export function ComponentsPage() {
   if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const rows = list.data ?? [];
   const regime = flags.data
-    ? Object.values(flags.data.flags).find((f) => f?.regime)?.regime ?? null
+    ? (Object.values(flags.data.flags).find((f) => f?.regime)?.regime ?? null)
     : null;
 
   return (
@@ -136,7 +141,10 @@ export function ComponentsPage() {
             <CompensationSectionNav />
             <Banner tone="info" title={t('derivedTitle')}>
               {regime
-                ? t('derivedBody', { regime: t(`regimes.${regime}` as never), date: flags.data!.date })
+                ? t('derivedBody', {
+                    regime: t(`regimes.${regime}` as never),
+                    date: flags.data!.date,
+                  })
                 : t('derivedBodyNone')}
             </Banner>
           </div>
@@ -159,9 +167,13 @@ export function ComponentsPage() {
                 <span className="flex items-center gap-3">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium">{r.label}</span>
-                    <span className="block truncate font-mono text-caption text-text-2">{r.code}</span>
+                    <span className="block truncate font-mono text-caption text-text-2">
+                      {r.code}
+                    </span>
                   </span>
-                  <Badge tone={r.paid ? 'accent' : 'neutral'}>{r.paid ? t('paid') : t('working')}</Badge>
+                  <Badge tone={r.paid ? 'accent' : 'neutral'}>
+                    {r.paid ? t('paid') : t('working')}
+                  </Badge>
                 </span>
               )}
             />
@@ -169,7 +181,13 @@ export function ComponentsPage() {
         }
       />
       <ComponentSheet
-        key={editing === null ? 'closed' : editing === 'new' ? 'new' : `${editing.code}@${editing.revision}`}
+        key={
+          editing === null
+            ? 'closed'
+            : editing === 'new'
+              ? 'new'
+              : `${editing.code}@${editing.revision}`
+        }
         target={editing}
         categories={flags.data ? Object.keys(flags.data.flags) : []}
         flags={flags.data}
@@ -296,7 +314,11 @@ function ComponentSheet({
               className="font-mono"
             />
           </Field>
-          <Field label={t('fields.eligibility')} hint={t('fields.eligibilityHint')} optionalLabel={tc('optional')}>
+          <Field
+            label={t('fields.eligibility')}
+            hint={t('fields.eligibilityHint')}
+            optionalLabel={tc('optional')}
+          >
             <Textarea
               rows={2}
               value={eligibility}
@@ -305,11 +327,31 @@ function ComponentSheet({
               className="font-mono"
             />
           </Field>
-          <Switch checked={paid} onCheckedChange={setPaid} disabled={!canManage} label={t('fields.paid')} description={t('fields.paidHint')} />
-          <Switch checked={taxable} onCheckedChange={setTaxable} disabled={!canManage} label={t('fields.taxable')} />
-          <Switch checked={prorate} onCheckedChange={setProrate} disabled={!canManage} label={t('fields.prorate')} />
+          <Switch
+            checked={paid}
+            onCheckedChange={setPaid}
+            disabled={!canManage}
+            label={t('fields.paid')}
+            description={t('fields.paidHint')}
+          />
+          <Switch
+            checked={taxable}
+            onCheckedChange={setTaxable}
+            disabled={!canManage}
+            label={t('fields.taxable')}
+          />
+          <Switch
+            checked={prorate}
+            onCheckedChange={setProrate}
+            disabled={!canManage}
+            label={t('fields.prorate')}
+          />
           <Field label={t('fields.description')} optionalLabel={tc('optional')}>
-            <Input value={description} disabled={!canManage} onChange={(e) => setDescription(e.target.value)} />
+            <Input
+              value={description}
+              disabled={!canManage}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </Field>
           {error && <Banner tone="negative" title={error} />}
           {existing && (history.data?.length ?? 0) > 1 && (

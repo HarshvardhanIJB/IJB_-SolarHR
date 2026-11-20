@@ -180,7 +180,9 @@ const structures = router({
   saveDraft: permissionProcedure(p['compensation.structure.manage'])
     .input(z.object({ versionId: id, draft: draftInput }))
     .mutation(({ ctx, input }) =>
-      ctx.scope(async (s) => reportJson((await saveDraftVersion(s, input.versionId, input.draft)).report)),
+      ctx.scope(async (s) =>
+        reportJson((await saveDraftVersion(s, input.versionId, input.draft)).report),
+      ),
     ),
   /** Validates content that is not saved yet (the designer calls it while typing). */
   check: permissionProcedure(p['compensation.structure.read'])

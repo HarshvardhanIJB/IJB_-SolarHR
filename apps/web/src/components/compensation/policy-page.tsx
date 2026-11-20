@@ -21,14 +21,7 @@ import { ALLOWANCE_KEYS, POLICY_PACK_KEYS } from '@solarhr/module-compensation/c
 import { trpc } from '../../trpc/client';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
-import {
-  rupees,
-  studioPath,
-  studioUploadPath,
-  todayISO,
-  useCan,
-  type PolicyMatrix,
-} from './hooks';
+import { rupees, studioPath, studioUploadPath, todayISO, useCan, type PolicyMatrix } from './hooks';
 
 type Row = PolicyMatrix['rows'][number];
 const helper = createDataTableColumns<Row>();
@@ -62,7 +55,10 @@ export function PolicyPage() {
           (r) => {
             const a = r.allowances.find((x) => x.key === key);
             if (!a) return '';
-            if (a.perDay) return Object.entries(a.byTier ?? {}).map(([k, v]) => `${k}: ${rupees(v)}`).join(' · ');
+            if (a.perDay)
+              return Object.entries(a.byTier ?? {})
+                .map(([k, v]) => `${k}: ${rupees(v)}`)
+                .join(' · ');
             return a.paise ? rupees(a.paise) : '';
           },
           {

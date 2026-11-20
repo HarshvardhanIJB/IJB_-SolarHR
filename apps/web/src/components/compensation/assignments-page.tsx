@@ -51,7 +51,10 @@ export function AssignmentsPage() {
         meta: {
           label: t('cols.grade'),
           filter: {
-            options: [...new Set((list.data ?? []).map((r) => r.gradeCode))].map((g) => ({ value: g, label: g })),
+            options: [...new Set((list.data ?? []).map((r) => r.gradeCode))].map((g) => ({
+              value: g,
+              label: g,
+            })),
           },
         },
       }),
@@ -72,7 +75,10 @@ export function AssignmentsPage() {
         meta: {
           label: t('cols.status'),
           filter: {
-            options: (['assigned', 'pending', 'none'] as const).map((s) => ({ value: s, label: t(s) })),
+            options: (['assigned', 'pending', 'none'] as const).map((s) => ({
+              value: s,
+              label: t(s),
+            })),
           },
         },
       }),
@@ -148,7 +154,9 @@ export function AssignmentsPage() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium">{r.personName}</span>
                     <span className="block truncate text-callout text-text-2">
-                      {r.current ? `${r.current.structureCode} · ${formatDate(r.current.effectiveFrom)}` : t('none')}
+                      {r.current
+                        ? `${r.current.structureCode} · ${formatDate(r.current.effectiveFrom)}`
+                        : t('none')}
                     </span>
                   </span>
                   <GradePill grade={r.gradeCode} />
@@ -165,13 +173,22 @@ export function AssignmentsPage() {
           description={open ? [open.employeeCode, open.title].filter(Boolean).join(' · ') : ''}
           actions={
             open && (
-              <Link className="text-callout text-accent-ink" href={`/staff/people/${open.personId}`}>
+              <Link
+                className="text-callout text-accent-ink"
+                href={`/staff/people/${open.personId}`}
+              >
                 {t('openRecord')}
               </Link>
             )
           }
         >
-          {open && <PayPanel key={open.employmentId} employmentId={open.employmentId} personName={open.personName} />}
+          {open && (
+            <PayPanel
+              key={open.employmentId}
+              employmentId={open.employmentId}
+              personName={open.personName}
+            />
+          )}
         </SheetContent>
       </Sheet>
     </>

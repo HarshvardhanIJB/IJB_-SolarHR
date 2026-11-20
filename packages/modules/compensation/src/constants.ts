@@ -23,4 +23,8 @@ export const GRADE_VARIABLE = 'grade';
 export const SALARY_BAND_PACK = 'salary_band';
 export const GRADE_ALLOWANCES_PACK = 'grade_allowances';
 export const GRADE_POLICY_PACK = 'grade_policy';
-export const POLICY_PACK_KEYS = [SALARY_BAND_PACK, GRADE_ALLOWANCES_PACK, GRADE_POLICY_PACK] as const;
+export const POLICY_PACK_KEYS = [
+  SALARY_BAND_PACK,
+  GRADE_ALLOWANCES_PACK,
+  GRADE_POLICY_PACK,
+] as const;

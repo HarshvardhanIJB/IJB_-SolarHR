@@ -55,10 +55,12 @@ export function ExceptionsPage() {
         meta: {
           label: t('cols.allowance'),
           filter: {
-            options: ['hra', 'conveyance', 'site', 'mobile', 'food', 'vehicle', 'daily'].map((k) => ({
-              value: k,
-              label: t(`allowances.${k}` as never),
-            })),
+            options: ['hra', 'conveyance', 'site', 'mobile', 'food', 'vehicle', 'daily'].map(
+              (k) => ({
+                value: k,
+                label: t(`allowances.${k}` as never),
+              }),
+            ),
           },
         },
       }),
@@ -89,7 +91,9 @@ export function ExceptionsPage() {
       helper.accessor('status', {
         header: t('cols.status'),
         filterFn: 'inSet',
-        cell: (c) => <Badge tone={STATUS_TONE[c.getValue()]}>{t(`status.${c.getValue()}` as never)}</Badge>,
+        cell: (c) => (
+          <Badge tone={STATUS_TONE[c.getValue()]}>{t(`status.${c.getValue()}` as never)}</Badge>
+        ),
         meta: {
           label: t('cols.status'),
           filter: {
@@ -148,11 +152,19 @@ export function ExceptionsPage() {
           )
         }
       />
-      <ExceptionSheet key={requesting ? 'on' : 'off'} open={requesting} onClose={() => setRequesting(false)} />
+      <ExceptionSheet
+        key={requesting ? 'on' : 'off'}
+        open={requesting}
+        onClose={() => setRequesting(false)}
+      />
       <Sheet open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent
           title={open ? t('detailTitle', { name: open.personName }) : ''}
-          description={open ? `${t(`allowances.${open.allowanceKey}` as never)} · ${formatDate(open.fromDate)} – ${formatDate(open.toDate)}` : ''}
+          description={
+            open
+              ? `${t(`allowances.${open.allowanceKey}` as never)} · ${formatDate(open.fromDate)} – ${formatDate(open.toDate)}`
+              : ''
+          }
         >
           {open && (
             <div className="flex flex-col gap-4">

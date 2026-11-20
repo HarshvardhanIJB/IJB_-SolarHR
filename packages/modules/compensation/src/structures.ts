@@ -18,14 +18,13 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { z } from 'zod';
+import { approvalIdsFor, orgToday, requireDate, requirePermission, submitChange } from './common';
 import {
-  approvalIdsFor,
-  orgToday,
-  requireDate,
-  requirePermission,
-  submitChange,
-} from './common';
-import { AUDIT, GRADE_STRUCTURE, STRUCTURE_VERSION, compensationPermissions as p } from './permissions';
+  AUDIT,
+  GRADE_STRUCTURE,
+  STRUCTURE_VERSION,
+  compensationPermissions as p,
+} from './permissions';
 import { gradeById, listGrades, policyBook, salaryBand } from './policy';
 import { COMPONENT_CODE } from './structure-model';
 import { validateStructure, type StructureReport } from './validate';
@@ -73,7 +72,10 @@ export type DraftInput = z.input<typeof draftInput>;
 function normalise(
   components: z.output<typeof draftInput>['components'],
 ): StructureComponentSnapshot[] {
-  return components.map((c) => ({ ...c, eligibility: c.eligibility?.trim() ? c.eligibility : null }));
+  return components.map((c) => ({
+    ...c,
+    eligibility: c.eligibility?.trim() ? c.eligibility : null,
+  }));
 }
 
 export interface VersionView {
@@ -185,7 +187,10 @@ export async function getStructure(
     .select()
     .from(salaryStructureVersions)
     .where(
-      and(eq(salaryStructureVersions.orgId, s.actor.orgId), eq(salaryStructureVersions.structureId, id)),
+      and(
+        eq(salaryStructureVersions.orgId, s.actor.orgId),
+        eq(salaryStructureVersions.structureId, id),
+      ),
     )
     .orderBy(desc(salaryStructureVersions.versionNo));
   const approvals = await approvalIdsFor(
@@ -207,7 +212,9 @@ async function versionRow(s: ScopedSession, id: string): Promise<VersionRow> {
   const [row] = await s.tx
     .select()
     .from(salaryStructureVersions)
-    .where(and(eq(salaryStructureVersions.orgId, s.actor.orgId), eq(salaryStructureVersions.id, id)));
+    .where(
+      and(eq(salaryStructureVersions.orgId, s.actor.orgId), eq(salaryStructureVersions.id, id)),
+    );
   if (!row) throw new NotFoundError();
   return row;
 }
@@ -228,7 +235,9 @@ export async function createStructure(
   const [exists] = await s.tx
     .select({ id: salaryStructures.id })
     .from(salaryStructures)
-    .where(and(eq(salaryStructures.orgId, s.actor.orgId), eq(salaryStructures.code, parsed.data.code)));
+    .where(
+      and(eq(salaryStructures.orgId, s.actor.orgId), eq(salaryStructures.code, parsed.data.code)),
+    );
   if (exists) throw new ConflictError('errors.compensation.structureExists');
   const [row] = await s.tx
     .insert(salaryStructures)
@@ -384,7 +393,11 @@ export async function createDraftVersion(
     action: 'compensation.structure.draft',
     entityType: AUDIT.structure,
     entityId: structureId,
-    metadata: { versionId: row!.id, structure: structure.code, components: input.components.length },
+    metadata: {
+      versionId: row!.id,
+      structure: structure.code,
+      components: input.components.length,
+    },
   });
   return { id: row!.id, report };
 }
@@ -562,7 +575,10 @@ export async function listGradeMaps(s: ScopedSession): Promise<GradeMapView[]> {
     GRADE_STRUCTURE,
     rows.map((r) => r.id),
   );
-  return rows.map(({ rank: _rank, ...r }) => ({ ...r, approvalRequestId: approvals.get(r.id) ?? null }));
+  return rows.map(({ rank: _rank, ...r }) => ({
+    ...r,
+    approvalRequestId: approvals.get(r.id) ?? null,
+  }));
 }
 
 /** The structure version in force on a date (approved, dates covering it). */
@@ -637,7 +653,9 @@ export async function proposeGradeMap(
   const [structure] = await s.tx
     .select()
     .from(salaryStructures)
-    .where(and(eq(salaryStructures.orgId, s.actor.orgId), eq(salaryStructures.id, input.structureId)));
+    .where(
+      and(eq(salaryStructures.orgId, s.actor.orgId), eq(salaryStructures.id, input.structureId)),
+    );
   if (!structure) throw new NotFoundError();
   const version = await versionInForce(s, structure.id, effectiveFrom);
   if (!version) throw new ValidationError('errors.compensation.noApprovedVersion');
@@ -673,4 +691,3 @@ export async function proposeGradeMap(
   });
   return { id: row!.id, approvalRequestId: approval.id };
 }
-

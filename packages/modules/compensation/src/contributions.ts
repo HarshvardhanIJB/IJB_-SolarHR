@@ -62,7 +62,8 @@ export interface ContributionView {
   pfMember: boolean;
   pfRestrictToCeiling: boolean;
   pfEpsMember: boolean;
-  pfVoluntary: { kind: 'none' } | { kind: 'amount'; paise: string } | { kind: 'percent'; percent: string };
+  pfVoluntary:
+    { kind: 'none' } | { kind: 'amount'; paise: string } | { kind: 'percent'; percent: string };
   esiIsDisabled: boolean;
   esiWithinDisabilityWaiver: boolean;
   stateCode: string;
@@ -99,7 +100,8 @@ function view(r: Row, approvals: Map<string, string>): ContributionView {
     ptIsWoman: r.ptIsWoman,
     ptExempt: r.ptExempt,
     lwfApplicable: r.lwfApplicable,
-    minWage: r.minWageZone && r.minWageSkill ? { zone: r.minWageZone, skill: r.minWageSkill } : null,
+    minWage:
+      r.minWageZone && r.minWageSkill ? { zone: r.minWageZone, skill: r.minWageSkill } : null,
     note: r.note,
     requestedBy: r.createdBy,
     approvalRequestId: approvals.get(r.id) ?? null,
@@ -199,9 +201,11 @@ export async function proposeContribution(
     )
     .orderBy(desc(contributionSettings.effectiveFrom))
     .limit(1);
-  if (latest && latest.from >= effectiveFrom) throw new ConflictError('errors.compensation.overlap');
+  if (latest && latest.from >= effectiveFrom)
+    throw new ConflictError('errors.compensation.overlap');
   const vpf = input.pfVoluntary;
-  if (vpf.kind !== 'none' && !input.pfMember) throw new ValidationError('errors.compensation.vpfNeedsPf');
+  if (vpf.kind !== 'none' && !input.pfMember)
+    throw new ValidationError('errors.compensation.vpfNeedsPf');
   const [row] = await s.tx
     .insert(contributionSettings)
     .values({
@@ -280,7 +284,8 @@ export function toStatutory(
       },
       professionalTax: { isWoman: r.ptIsWoman, exempt: r.ptExempt },
       lwf: { applicable: r.lwfApplicable },
-      minimumWage: r.minWageZone && r.minWageSkill ? { zone: r.minWageZone, skill: r.minWageSkill } : null,
+      minimumWage:
+        r.minWageZone && r.minWageSkill ? { zone: r.minWageZone, skill: r.minWageSkill } : null,
     },
   };
 }

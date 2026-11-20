@@ -45,12 +45,18 @@ function twoRegimes(): RuleVersion[] {
                 formula:
                   'statutory_bonus + other_excluded + employer_contributions + conveyance + special_expenses + hra + overtime + commission',
               },
-              { name: 'total_remuneration', formula: 'basic_da + other_allowances + excluded_total' },
+              {
+                name: 'total_remuneration',
+                formula: 'basic_da + other_allowances + excluded_total',
+              },
               { name: 'add_back', formula: '₹0' },
               { name: 'code_wages', formula: '₹0' },
               { name: 'pf_wage', formula: 'basic_da' },
               { name: 'esi_wage', formula: 'basic_da + other_allowances + hra + conveyance' },
-              { name: 'esi_coverage_wage', formula: 'basic_da + other_allowances + hra + conveyance' },
+              {
+                name: 'esi_coverage_wage',
+                formula: 'basic_da + other_allowances + hra + conveyance',
+              },
               { name: 'bonus_wage', formula: 'basic_da' },
               { name: 'gratuity_wage', formula: 'basic_da' },
               { name: 'ordinary_rate_wage', formula: 'basic_da + other_allowances' },
@@ -91,7 +97,9 @@ export function testBook(overrides: RuleVersion[] = []): RuleBook {
 
 /** A frozen book whose Code cap share is changed (the pack decides the threshold, not the code). */
 export function bookWithCapShare(percent: string): RuleBook {
-  const base = twoRegimes().find((v) => v.packKey === 'wages_definition' && v.regime === 'new_code')!;
+  const base = twoRegimes().find(
+    (v) => v.packKey === 'wages_definition' && v.regime === 'new_code',
+  )!;
   return testBook([
     {
       ...base,
@@ -123,7 +131,9 @@ const comp = (
 export const VALID_COMPONENTS: StructureComponentSnapshot[] = [
   comp('basic', 'basic', 'round_rupee(annual_pay * 50% / 12)'),
   comp('hra', 'hra', 'round_rupee(basic * 40%)'),
-  comp('conveyance', 'conveyance', 'lookup(grade_allowances.conveyance, grade)', { prorate: false }),
+  comp('conveyance', 'conveyance', 'lookup(grade_allowances.conveyance, grade)', {
+    prorate: false,
+  }),
   comp('special', 'other_allowances', 'round_rupee(annual_pay / 12) - basic - hra - conveyance'),
 ];
 
@@ -131,7 +141,9 @@ export const VALID_COMPONENTS: StructureComponentSnapshot[] = [
 export const INVALID_COMPONENTS: StructureComponentSnapshot[] = [
   comp('basic', 'basic', 'round_rupee(annual_pay * 25% / 12)'),
   comp('hra', 'hra', 'round_rupee(annual_pay * 40% / 12)'),
-  comp('conveyance', 'conveyance', 'lookup(grade_allowances.conveyance, grade)', { prorate: false }),
+  comp('conveyance', 'conveyance', 'lookup(grade_allowances.conveyance, grade)', {
+    prorate: false,
+  }),
   comp('special', 'other_allowances', 'round_rupee(annual_pay / 12) - basic - hra - conveyance'),
 ];
 

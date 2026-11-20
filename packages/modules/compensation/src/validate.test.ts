@@ -8,7 +8,13 @@ import {
   type StructureReport,
 } from './validate';
 import { wageFlags } from './components';
-import { INVALID_COMPONENTS, VALID_COMPONENTS, bookWithCapShare, comp, testBook } from './__tests__/fixtures';
+import {
+  INVALID_COMPONENTS,
+  VALID_COMPONENTS,
+  bookWithCapShare,
+  comp,
+  testBook,
+} from './__tests__/fixtures';
 
 const book = testBook();
 const grades = [{ code: 'L2', band: { minPaise: 700_000_00n, maxPaise: 1_050_000_00n } }];
@@ -58,14 +64,15 @@ describe('wage-rule validator', () => {
     expect(names).not.toContain('basic');
     // Excluded pay above 40 % of all remuneration, exactly as the pack computes it.
     expect(finding.excessPaise).toBeGreaterThan(0n);
-    const expected =
-      finding.excludedTotalPaise -
-      (finding.totalRemunerationPaise * 40n) / 100n;
+    const expected = finding.excludedTotalPaise - (finding.totalRemunerationPaise * 40n) / 100n;
     expect(rupees(finding.excessPaise)).toBe(rupees(expected));
   });
 
   it('does not apply the Code rule in the old-Act period', () => {
-    const report = check(INVALID_COMPONENTS, { effectiveFrom: '2026-01-01', effectiveTo: '2026-03-31' });
+    const report = check(INVALID_COMPONENTS, {
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-03-31',
+    });
     expect(report.findings).toEqual([]);
     expect(report.ok).toBe(true);
     expect(report.checked.every((c) => c.regime === 'old_act')).toBe(true);
@@ -73,7 +80,11 @@ describe('wage-rule validator', () => {
 
   it('takes the threshold from the pack: a higher cap share accepts the same structure', () => {
     const strict = check(INVALID_COMPONENTS, { effectiveFrom: '2026-04-01' });
-    const lenient = check(INVALID_COMPONENTS, { effectiveFrom: '2026-04-01' }, bookWithCapShare('80'));
+    const lenient = check(
+      INVALID_COMPONENTS,
+      { effectiveFrom: '2026-04-01' },
+      bookWithCapShare('80'),
+    );
     expect(strict.ok).toBe(false);
     expect(lenient.ok).toBe(true);
   });
@@ -81,7 +92,11 @@ describe('wage-rule validator', () => {
   it('checks every sample level, so a fixed allowance can break the rule only at the low end', () => {
     const lowEnd = [
       comp('basic', 'basic', 'round_rupee(annual_pay * 30% / 12)'),
-      comp('conveyance', 'conveyance', 'round_rupee(150000 * 1.0)'.replace('150000 * 1.0', '₹15000 * 1')),
+      comp(
+        'conveyance',
+        'conveyance',
+        'round_rupee(150000 * 1.0)'.replace('150000 * 1.0', '₹15000 * 1'),
+      ),
       comp('special', 'other_allowances', 'round_rupee(annual_pay / 12) - basic - conveyance'),
     ];
     const report = check(lowEnd, {
@@ -94,20 +109,17 @@ describe('wage-rule validator', () => {
   });
 
   it('reports formula cycles and unknown names instead of running', () => {
-    const cyclic = [
-      comp('a', 'basic', 'b + ₹1'),
-      comp('b', 'hra', 'a + ₹1'),
-    ];
+    const cyclic = [comp('a', 'basic', 'b + ₹1'), comp('b', 'hra', 'a + ₹1')];
     const report = check(cyclic);
     expect(report.ok).toBe(false);
     expect(report.diagnostics.some((d) => d.code === 'CYCLE')).toBe(true);
     expect(report.checked).toEqual([]);
-    const unknown = checkStructureFormulas(book, [comp('x', 'basic', 'missing_thing + ₹1')], '2026-04-01');
+    const unknown = checkStructureFormulas(book, [comp('x', 'basic', 'missing_thing + ₹1')]);
     expect(unknown.length).toBeGreaterThan(0);
   });
 
   it('rejects a pay category the wage definition does not have', () => {
-    const diagnostics = checkStructureFormulas(book, [comp('x', 'made_up', '₹100')], '2026-04-01');
+    const diagnostics = checkStructureFormulas(book, [comp('x', 'made_up', '₹100')]);
     expect(diagnostics.map((d) => d.code)).toContain('UNKNOWN_CATEGORY');
   });
 
@@ -126,7 +138,9 @@ describe('wage-rule validator', () => {
         minimumWage: { zone: 'zone_a', skill: 'skilled' },
       },
     });
-    expect(sample.issues.some((i) => i.code === 'NO_RULE' && i.params.pack === 'minimum_wage')).toBe(true);
+    expect(
+      sample.issues.some((i) => i.code === 'NO_RULE' && i.params.pack === 'minimum_wage'),
+    ).toBe(true);
     expect(check().ok).toBe(true);
   });
 
@@ -169,7 +183,10 @@ describe('band position', () => {
       basisPoints: 0,
       outsideByPaise: 1n,
     });
-    expect(bandPosition(band, 950_000_00n)).toMatchObject({ state: 'above', outsideByPaise: 50_000_00n });
+    expect(bandPosition(band, 950_000_00n)).toMatchObject({
+      state: 'above',
+      outsideByPaise: 50_000_00n,
+    });
   });
   it('copes with a band of zero width', () => {
     expect(bandPosition({ minPaise: 100n, maxPaise: 100n }, 100n).state).toBe('within');

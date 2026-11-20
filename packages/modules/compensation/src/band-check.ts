@@ -23,7 +23,9 @@ export async function checkBudgetAgainstBand(
 ): Promise<BandCheckResult> {
   const band = salaryBand(await policyBook(s), input.gradeCode, input.asOf);
   if (!band) return { ok: true };
-  if (input.minPaise < band.minPaise) return { ok: false, code: 'errors.compensation.budgetBelowBand' };
-  if (input.maxPaise > band.maxPaise) return { ok: false, code: 'errors.compensation.budgetAboveBand' };
+  if (input.minPaise < band.minPaise)
+    return { ok: false, code: 'errors.compensation.budgetBelowBand' };
+  if (input.maxPaise > band.maxPaise)
+    return { ok: false, code: 'errors.compensation.budgetAboveBand' };
   return { ok: true };
 }

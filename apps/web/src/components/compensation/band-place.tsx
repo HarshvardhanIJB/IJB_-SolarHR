@@ -24,7 +24,12 @@ export function BandPlaceView({
       ? t('fifth', { n: place.fifth, state: t('state.within') })
       : t(`state.${place.state}` as never);
   return (
-    <div className="flex flex-col gap-1" data-testid="band-place" data-state={place.state} data-fifth={place.fifth ?? ''}>
+    <div
+      className="flex flex-col gap-1"
+      data-testid="band-place"
+      data-state={place.state}
+      data-fifth={place.fifth ?? ''}
+    >
       <div className="flex gap-1" role="img" aria-label={label}>
         {[1, 2, 3, 4, 5].map((n) => (
           <span

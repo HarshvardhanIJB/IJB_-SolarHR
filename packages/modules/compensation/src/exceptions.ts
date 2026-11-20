@@ -83,7 +83,12 @@ export async function requestException(
   const toDate = requireDate(input.toDate);
   if (toDate < fromDate) throw new ValidationError('errors.compensation.badPeriod');
   const amount = parsePaise(input.amount);
-  const facts = await employmentFacts(s, employmentId, fromDate, p['compensation.exception.manage']);
+  const facts = await employmentFacts(
+    s,
+    employmentId,
+    fromDate,
+    p['compensation.exception.manage'],
+  );
   const sealed = await sealSensitive(getFieldCipher(), {
     orgId: s.actor.orgId,
     kind: 'salary',

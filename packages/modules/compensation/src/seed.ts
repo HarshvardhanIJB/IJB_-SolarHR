@@ -73,7 +73,14 @@ const WORKFLOWS = [
 ];
 
 /** Seats whose holders get pay and settings in the demo (others stay open for the demo flows). */
-export const DEMO_PAID_SEATS = ['POS-0002', 'POS-0003', 'POS-0004', 'POS-0005', 'POS-0007', 'POS-0009'];
+export const DEMO_PAID_SEATS = [
+  'POS-0002',
+  'POS-0003',
+  'POS-0004',
+  'POS-0005',
+  'POS-0007',
+  'POS-0009',
+];
 
 export async function seedCompensation(
   db: Database,
@@ -242,7 +249,13 @@ async function seedDemoStructure(db: Database, orgId: string): Promise<number> {
   };
 
   for (const component of DEMO_COMPONENTS) await maker((s) => saveComponent(s, component));
-  const structure = await maker((s) => createStructure(s, { code: 'STD', name: 'Staff standard', description: 'The default structure of salaried staff.' }));
+  const structure = await maker((s) =>
+    createStructure(s, {
+      code: 'STD',
+      name: 'Staff standard',
+      description: 'The default structure of salaried staff.',
+    }),
+  );
   const gradeCodes = await maker(async (s) => (await listGrades(s)).map((g) => g.code));
   const gradeRows = await maker((s) => listGrades(s));
 
@@ -292,12 +305,7 @@ async function seedDemoStructure(db: Database, orgId: string): Promise<number> {
     .select({ code: positions.code, employmentId: employments.id })
     .from(employments)
     .innerJoin(positions, eq(positions.id, employments.positionId))
-    .where(
-      and(
-        eq(employments.orgId, orgId),
-        inArray(positions.code, DEMO_PAID_SEATS),
-      ),
-    );
+    .where(and(eq(employments.orgId, orgId), inArray(positions.code, DEMO_PAID_SEATS)));
   let paid = 0;
   for (const row of seatRows) {
     const facts = await maker(async (s) => {
@@ -306,12 +314,15 @@ async function seedDemoStructure(db: Database, orgId: string): Promise<number> {
     });
     const stateCode = facts?.stateCode;
     if (!facts || !stateCode) continue;
-    const band = await maker(async (s) => salaryBand(await policyBook(s), facts.gradeCode, DEMO_EFFECTIVE_FROM));
+    const band = await maker(async (s) =>
+      salaryBand(await policyBook(s), facts.gradeCode, DEMO_EFFECTIVE_FROM),
+    );
     if (!band) continue;
     // The middle of the band, to a whole thousand rupees.
     const middle = bandLevels(band)[1]!;
     const annual = (middle / 100_000n) * 100_000n;
-    const effectiveFrom = facts.startDate > DEMO_EFFECTIVE_FROM ? facts.startDate : DEMO_EFFECTIVE_FROM;
+    const effectiveFrom =
+      facts.startDate > DEMO_EFFECTIVE_FROM ? facts.startDate : DEMO_EFFECTIVE_FROM;
     const pay = await maker((s) =>
       proposePayAssignment(s, row.employmentId, {
         annualPay: annual.toString(),

@@ -7,11 +7,7 @@ import {
   payAssignments,
   salaryStructureVersions,
 } from '@solarhr/db';
-import {
-  ConflictError,
-  defineApprovalEntity,
-  type ApprovalOutcomeContext,
-} from '@solarhr/core';
+import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
 import { closeCurrent } from './common';
 import {
   ALLOWANCE_EXCEPTION,
@@ -57,9 +53,7 @@ async function settle(
       ...(status === 'draft' ? {} : { decidedAt: new Date() }),
       updatedBy: session.actor.userId,
     })
-    .where(
-      and(eq(t.orgId, request.orgId), eq(t.id, request.entityId), eq(t.status, 'pending')),
-    )
+    .where(and(eq(t.orgId, request.orgId), eq(t.id, request.entityId), eq(t.status, 'pending')))
     .returning({ id: t.id });
   if (row) {
     await session.audit({
@@ -85,11 +79,7 @@ async function lockPending<T extends Table>(
   return row as T['$inferSelect'];
 }
 
-async function activate(
-  { session, trusted }: ApprovalOutcomeContext,
-  table: Table,
-  id: string,
-) {
+async function activate({ session, trusted }: ApprovalOutcomeContext, table: Table, id: string) {
   const t = table as typeof payAssignments;
   await trusted.tx
     .update(t)
@@ -172,7 +162,12 @@ async function onPayApproved(context: ApprovalOutcomeContext) {
     .from(salaryStructureVersions)
     .where(eq(salaryStructureVersions.id, row.structureVersionId));
   if (!version) throw new ConflictError('errors.compensation.noApprovedVersion');
-  const facts = await employmentFacts(trusted, row.employmentId, row.effectiveFrom, p['compensation.pay.manage']);
+  const facts = await employmentFacts(
+    trusted,
+    row.employmentId,
+    row.effectiveFrom,
+    p['compensation.pay.manage'],
+  );
   const report = validateAtPay(await policyBook(trusted), {
     components: version.components,
     effectiveFrom: row.effectiveFrom,
@@ -267,7 +262,8 @@ export function registerCompensationApprovals(): void {
     entityType: CONTRIBUTION_SETTING,
     readPermission: p['compensation.contribution.read'],
     onApproved: onContributionApproved,
-    onRejected: (c) => settle(c, contributionSettings, 'rejected', 'contribution', AUDIT.contribution),
+    onRejected: (c) =>
+      settle(c, contributionSettings, 'rejected', 'contribution', AUDIT.contribution),
     onWithdrawn: (c) =>
       settle(c, contributionSettings, 'withdrawn', 'contribution', AUDIT.contribution),
   });
@@ -279,4 +275,3 @@ export function registerCompensationApprovals(): void {
     onWithdrawn: (c) => settle(c, allowanceExceptions, 'withdrawn', 'exception', AUDIT.exception),
   });
 }
-

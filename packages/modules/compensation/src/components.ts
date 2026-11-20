@@ -119,10 +119,7 @@ export async function componentHistory(s: ScopedSession, code: string): Promise<
 }
 
 /** Creates a component (revision 1) or revises it (the next revision of the same code). */
-export async function saveComponent(
-  s: ScopedSession,
-  raw: ComponentInput,
-): Promise<ComponentView> {
+export async function saveComponent(s: ScopedSession, raw: ComponentInput): Promise<ComponentView> {
   requirePermission(s, p['compensation.component.manage']);
   const parsed = componentInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.compensation.invalidComponent');
@@ -147,11 +144,9 @@ export async function saveComponent(
   };
   // The formula must compile alongside the rest of the library (it may read other components).
   const others = current.filter((c) => c.code !== input.code && c.active);
-  const diagnostics = checkStructureFormulas(
-    book,
-    [...others.map(snapshotOf), candidate],
-    await orgToday(s.tx, s.actor.orgId),
-  ).filter((d) => d.component === input.code);
+  const diagnostics = checkStructureFormulas(book, [...others.map(snapshotOf), candidate]).filter(
+    (d) => d.component === input.code,
+  );
   if (diagnostics.length > 0) throw new ValidationError('errors.compensation.invalidFormula');
 
   const [row] = await s.tx
@@ -312,4 +307,3 @@ export async function wageFlagsByCategory(
   for (const category of wageCategories(book)) flags[category] = wageFlags(book, category, on);
   return { date: on, flags };
 }
-
