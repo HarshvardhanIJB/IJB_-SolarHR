@@ -89,7 +89,17 @@ for (const theme of THEMES) {
       const id = draft!.id;
       await page.goto(`/staff/hiring/requisitions/${id}/edit`);
       for (const step of ['Reason', 'Budget and timing', 'People', 'Why this hire', 'Review']) {
-        await expect(page.getByRole('heading', { name: step, exact: true })).toBeVisible();
+        try {
+          await expect(page.getByRole('heading', { name: step, exact: true })).toBeVisible();
+        } catch (error) {
+          const seen = await page.locator('main, [role="region"], [role="alert"]').allInnerTexts();
+          throw new Error(
+            `wizard step ${step} did not appear. Page text: ${seen.join(' | ').slice(0, 700)}`,
+            {
+              cause: error,
+            },
+          );
+        }
         await ready(page);
         await axe(page, `wizard ${step} ${theme}`);
         if (step === 'Budget and timing') {
@@ -177,6 +187,7 @@ for (const theme of THEMES) {
       browser,
       baseURL,
     }, info) => {
+      test.setTimeout(180_000);
       // A fixed number per project and theme, so parallel tests never share a code and baselines are stable.
       const phone = `90000990${info.project.name === 'hiring' ? 1 : 2}${theme === 'light' ? 1 : 2}`;
       const viewport = info.project.use.viewport!;

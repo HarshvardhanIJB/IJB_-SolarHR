@@ -268,7 +268,7 @@ export default defineConfig({
     },
     {
       name: 'hiring-flow',
-      testMatch: /hiring\/(flow|keyboard)\.spec\.ts/,
+      testMatch: /hiring\/flow\.spec\.ts/,
       dependencies: ['hiring', 'hiring-phone'],
       fullyParallel: false,
       use: {
@@ -279,9 +279,21 @@ export default defineConfig({
       },
     },
     {
+      // Own project: it restores the demo data, so it must not overlap the flow above.
+      name: 'hiring-keyboard',
+      testMatch: /hiring\/keyboard\.spec\.ts/,
+      dependencies: ['hiring-flow'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
       name: 'hiring-safety',
       testMatch: /hiring\/safety\.spec\.ts/,
-      dependencies: ['hiring-flow'],
+      dependencies: ['hiring-keyboard'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

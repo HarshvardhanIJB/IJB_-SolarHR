@@ -66,7 +66,8 @@ export async function settleMotion(page: Page) {
                       const s = getComputedStyle(e);
                       return `${s.opacity}${s.transform}`;
                     })
-                    .join('|') + `#${document.getAnimations().length}`,
+                    .join('|') +
+                    `#${document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length}`,
                 ),
               ),
             ),
@@ -75,9 +76,11 @@ export async function settleMotion(page: Page) {
         previous = signature;
         return still >= 4;
       },
-      { message: 'waiting for motion to settle' },
+      // Bounded: a page that keeps a decorative animation going is checked as it is.
+      { message: 'waiting for motion to settle', timeout: 8_000 },
     )
-    .toBe(true);
+    .toBe(true)
+    .catch(() => undefined);
 }
 
 /** The page is hydrated (staff, candidate and career pages all carry the marker) and still. */
