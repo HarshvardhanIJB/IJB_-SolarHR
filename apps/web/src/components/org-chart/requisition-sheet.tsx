@@ -10,16 +10,19 @@ import {
   SheetContent,
   Skeleton,
   formatDate,
+  toast,
 } from '@solarhr/ui';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { useHiringErrorText } from '../hiring/hooks';
 import { useErrorText } from '../org/hooks';
 import { useEscapeClose } from './use-escape';
 
 /**
  * "Hire for this seat": what a requisition for a vacant seat will be pre-filled with, read-only.
- * Nothing is created or saved here: the requisitions module (WP-13) turns this draft into a real
- * requisition, and wires the one next step below.
+ * Nothing is saved while you read it. "Continue to requisition" creates the draft requisition
+ * (or opens the seat's open one) in the hiring module and goes there.
  */
 export function RequisitionDraftSheet({
   seatId,
@@ -31,7 +34,17 @@ export function RequisitionDraftSheet({
   onClose: () => void;
 }) {
   const t = useTranslations('org.chart.requisition');
+  const th = useTranslations('hiring.fromSeat');
+  const router = useRouter();
   const errorText = useErrorText();
+  const hiringError = useHiringErrorText();
+  const start = trpc.hiring.requisitions.startFromSeat.useMutation({
+    onSuccess: (result) =>
+      router.push(
+        `/staff/hiring/requisitions/${result.id}${result.state === 'draft' ? '/edit' : ''}`,
+      ),
+    onError: (error) => toast({ title: hiringError(error), tone: 'negative' }),
+  });
   const draft = trpc.org.chart.requisitionDraft.useQuery(
     { id: seatId ?? '00000000-0000-4000-8000-000000000000', ...(asOf ? { asOf } : {}) },
     { enabled: seatId !== null, retry: false },
@@ -50,9 +63,11 @@ export function RequisitionDraftSheet({
             <Button onClick={onClose}>{t('close')}</Button>
             <Button
               variant="primary"
-              disabled
+              disabled={!d}
+              loading={start.isPending}
               aria-describedby="requisition-next-note"
               data-testid="requisition-next"
+              onClick={() => seatId && start.mutate({ positionId: seatId })}
             >
               {t('next')}
             </Button>
@@ -140,7 +155,7 @@ export function RequisitionDraftSheet({
               )}
             </section>
             <p id="requisition-next-note" className="text-callout text-text-2">
-              {t('nextNote')}
+              {th('note')}
             </p>
           </div>
         )}

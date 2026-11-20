@@ -116,7 +116,7 @@ export async function createJdTemplate(
 export async function saveJdVersion(
   s: ScopedSession,
   templateId: string,
-  raw: JdContent & { name?: string; designationId?: string | null },
+  raw: JdContent & { name?: string | undefined; designationId?: string | null | undefined },
 ): Promise<JdTemplateView> {
   const content = jdContentSchema.parse(raw);
   const template = await s.get(jdTemplatesResource, templateId);

@@ -33,6 +33,7 @@ import {
   markRequisitionFilled,
   publishOpening,
   resumeRequisition,
+  startRequisitionFromSeat,
   submitRequisition,
   updateOpening,
   updateRequisition,
@@ -439,5 +440,36 @@ describe.skipIf(!gate.available)('requisitions and openings (database)', () => {
       createOpening(s, { requisitionId: draft.id, jd: { source: 'none' } }),
     );
     expect(opening.positionId).toBe(linked.positionId);
+  });
+
+  it('starts a draft from the seat alone, reuses an open one, and will not send an incomplete draft', async () => {
+    const procurement = await seat('POS-0010');
+    const started = await as('hradmin', (s) => startRequisitionFromSeat(s, procurement));
+    expect(started).toMatchObject({ created: true, state: 'draft' });
+    const again = await as('hradmin', (s) => startRequisitionFromSeat(s, procurement));
+    expect(again).toMatchObject({ id: started.id, created: false });
+    const view = await as('hradmin', (s) => getRequisition(s, started.id));
+    expect(view.budgetMaxPaise).toBe('0');
+    expect(view.title).toBe('Procurement Manager');
+    expect(await errorOf(as('hradmin', (s) => submitRequisition(s, started.id)))).toMatchObject({
+      code: 'errors.recruitment.requisition.incomplete',
+    });
+    await as('hradmin', (s) =>
+      updateRequisition(s, started.id, {
+        budgetMinPaise: '90000000',
+        budgetMaxPaise: '120000000',
+        justification: 'Procurement is running without a manager and orders are late.',
+      }),
+    );
+    expect((await as('hradmin', (s) => getRequisition(s, started.id))).budgetMaxPaise).toBe(
+      '120000000',
+    );
+    // A budget range must make sense.
+    expect(
+      await errorOf(
+        as('hradmin', (s) => updateRequisition(s, started.id, { budgetMinPaise: '130000000' })),
+      ),
+    ).toMatchObject({ code: 'errors.recruitment.requisition.badBudget' });
+    await as('hradmin', (s) => cancelRequisition(s, started.id, 'Test: cleanup'));
   });
 });

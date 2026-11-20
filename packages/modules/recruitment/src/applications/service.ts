@@ -791,3 +791,20 @@ export async function resumeOf(s: ScopedSession, applicationId: string): Promise
   if (!row.resumeDocumentId) throw new NotFoundError();
   return row.resumeDocumentId;
 }
+
+/** The signed-in candidate's own name and verified phone (for pre-filling and for the review step). */
+export async function getCandidateProfile(
+  db: Database,
+  actor: Actor,
+): Promise<{ name: string; phone: string | null }> {
+  if (actor.userType !== 'candidate' || !actor.userId) {
+    throw new ConflictError('errors.recruitment.application.candidatesOnly');
+  }
+  return withScope(db, actor, async (s) => {
+    const [row] = await s.tx
+      .select({ name: users.name, phone: users.phoneNumber, verified: users.phoneNumberVerified })
+      .from(users)
+      .where(and(eq(users.orgId, actor.orgId), eq(users.id, actor.userId!)));
+    return { name: row?.name ?? '', phone: row?.verified ? (row.phone ?? null) : null };
+  });
+}

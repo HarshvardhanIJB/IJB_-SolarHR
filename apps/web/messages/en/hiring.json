@@ -1,0 +1,923 @@
+{
+  "nav": {
+    "section": "Hiring sections",
+    "hiring": "Hiring",
+    "requisitions": "Requisitions",
+    "newRequisition": "New requisition",
+    "requisition": "Requisition",
+    "openings": "Openings",
+    "opening": "Opening",
+    "jd": "Job descriptions",
+    "sources": "Sources and agencies"
+  },
+  "common": {
+    "noAccessTitle": "You don't have access to this",
+    "noAccessBody": "Ask an administrator to give your role access to hiring.",
+    "cancel": "Cancel",
+    "reason": "Reason"
+  },
+  "fromSeat": {
+    "note": "Continuing creates a draft requisition for this seat, ready to complete. Nothing is sent for approval until you send it."
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
+    "core": {
+      "accessDenied": "You don't have permission to do that.",
+      "notFound": "That could not be found."
+    },
+    "approvals": {
+      "makerChecker": "You made this request, so someone else has to approve it.",
+      "notAnApprover": "It is not your turn to approve this.",
+      "alreadyApproved": "You already approved this request.",
+      "notPending": "This request is no longer waiting for approval.",
+      "commentRequired": "Add a comment so the person knows what to fix.",
+      "alreadyOpen": "This already has a request waiting for approval.",
+      "noWorkflow": "No approval workflow is set up for requisitions yet. Ask an administrator."
+    },
+    "documents": {
+      "mediaTypeNotAllowed": "That file type is not allowed. Use a PDF or Word (.docx) file.",
+      "tooLarge": "That file is too large. The limit is 5 MB.",
+      "empty": "The file is empty.",
+      "contentMismatch": "The file does not look like the type it claims to be."
+    },
+    "recruitment": {
+      "badDate": "That date is not valid.",
+      "requisition": {
+        "badTransition": "That can't be done in the requisition's current state.",
+        "seatTaken": "This seat already has an open requisition.",
+        "unknownReference": "Something chosen here no longer exists.",
+        "badBudget": "The budget range is not valid: the top must not be lower than the bottom.",
+        "targetInPast": "The target joining date cannot be in the past.",
+        "notDraft": "Only a draft can be changed.",
+        "seatFixed": "The seat of a requisition cannot be changed. Cancel it and start another.",
+        "incomplete": "Add the budget and the justification before sending it.",
+        "reasonRequired": "Say why.",
+        "entityRequired": "The seat has no legal entity, so a requisition number cannot be made. Set the entity on the position first."
+      },
+      "opening": {
+        "requisitionNotApproved": "An opening needs an approved requisition.",
+        "seatNotReady": "The new seat is still waiting for its own approval. Try again once it is approved.",
+        "exists": "This requisition already has an opening.",
+        "frozen": "A published opening cannot be edited. Take it down first, change it, and publish it again.",
+        "closed": "This opening is closed.",
+        "incomplete": "The opening is not complete yet.",
+        "badTransition": "That can't be done in the opening's current state.",
+        "badExperience": "The most years cannot be fewer than the least.",
+        "unknownReference": "Something chosen here no longer exists.",
+        "noSeatDescription": "This seat has no job description yet.",
+        "reasonRequired": "Say why.",
+        "slug": "Could not make a page address. Try again."
+      },
+      "jd": {
+        "nameTaken": "A template with that name already exists."
+      },
+      "source": {
+        "unknownType": "That source is not set up.",
+        "careerPageRequired": "The career page source cannot be switched off.",
+        "inactive": "That source is switched off.",
+        "unknownPerson": "That person could not be found.",
+        "labelTaken": "This opening already has a link with that name.",
+        "agencyRequired": "Choose an agency that is switched on.",
+        "referrerRequired": "Choose the employee who referred this person.",
+        "unknownLink": "That link does not belong to this opening."
+      },
+      "agency": {
+        "nameTaken": "An agency with that name already exists."
+      },
+      "referral": {
+        "paidDateRequired": "Enter the date it was paid."
+      },
+      "application": {
+        "duplicate": "This person has already applied to this opening.",
+        "badPhone": "Enter a valid mobile number.",
+        "notOpen": "This opening is not taking applications.",
+        "closedDate": "This opening has closed.",
+        "resumeInvalid": "The resume could not be used. Upload it again.",
+        "candidatesOnly": "Only a signed-in candidate can apply.",
+        "phoneNotVerified": "Verify your phone number first.",
+        "consentChanged": "The consent wording changed. Reload the page and read it again.",
+        "rateLimited": "Too many tries. Wait a little and try again.",
+        "bad": "Some answers are missing."
+      }
+    },
+    "org": {
+      "chart": {
+        "notVacant": "That seat is filled, so there is nothing to hire for.",
+        "notHireable": "That seat is frozen or closed, so it cannot be hired for."
+      }
+    }
+  },
+  "requisitions": {
+    "title": "Requisitions",
+    "subtitle": "{count, plural, one {# requisition} other {# requisitions}} · {awaiting} waiting for you",
+    "subtitleLoading": "Loading requisitions",
+    "new": "New requisition",
+    "search": "Search requisitions",
+    "loadFailed": "Requisitions could not be loaded",
+    "emptyTitle": "No requisitions yet",
+    "emptyBody": "Start from a vacant seat. Approved requisitions become openings on the career page.",
+    "viewSaved": "View “{name}” saved",
+    "flagged": "Seat changed",
+    "views": {
+      "all": "All",
+      "mine": "Mine",
+      "awaiting": "Awaiting my approval",
+      "open": "Open",
+      "closed": "Finished"
+    },
+    "cols": {
+      "requisition": "Requisition",
+      "department": "Department",
+      "grade": "Grade",
+      "state": "State",
+      "budget": "Budget per year",
+      "target": "Target joining",
+      "createdBy": "Created by"
+    },
+    "states": {
+      "draft": "Draft",
+      "submitted": "Waiting for approval",
+      "approved": "Approved",
+      "on_hold": "On hold",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled",
+      "filled": "Filled",
+      "closed": "Closed"
+    }
+  },
+  "approval": {
+    "title": "Approval",
+    "status": {
+      "pending": "Waiting for approval",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "sent_back": "Sent back for changes",
+      "withdrawn": "Withdrawn"
+    },
+    "nobody": "Nobody assigned yet",
+    "fallbackStep": "Administrator review",
+    "step": {
+      "approved": "Approved",
+      "rejected": "Not approved",
+      "pending": "Waiting",
+      "waiting": "Later"
+    },
+    "waiting": "Waiting for the approver to decide.",
+    "makerCannotApprove": "You made this requisition. Someone else has to approve it.",
+    "yourTurn": "This is waiting for you.",
+    "approve": "Approve",
+    "sendBack": "Send back",
+    "reject": "Reject",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "sentBack": "Sent back",
+    "loadFailed": "The approval could not be loaded",
+    "cancel": "Cancel",
+    "comment": "Comment",
+    "optional": "Optional",
+    "rejectTitle": "Reject this requisition?",
+    "rejectBody": "Nothing will be hired. The person who made it is told.",
+    "sendBackTitle": "Send back for changes?",
+    "sendBackBody": "Say what needs to change. The maker can adjust it and send it again."
+  },
+  "requisition": {
+    "loading": "Loading requisition",
+    "back": "Requisitions",
+    "notFoundTitle": "Requisition not found",
+    "notFoundBody": "It may have been removed, or it is not in your departments.",
+    "tabs": {
+      "overview": "Overview",
+      "seat": "Seat"
+    },
+    "actions": {
+      "submit": "Send for approval",
+      "edit": "Edit",
+      "createOpening": "Create opening",
+      "openOpening": "Open the opening",
+      "more": "More actions",
+      "hold": "Put on hold",
+      "resume": "Resume",
+      "fill": "Mark as filled",
+      "close": "Close",
+      "cancel": "Cancel requisition"
+    },
+    "sent": "Sent for approval",
+    "cancelled": "Requisition cancelled",
+    "closed": "Requisition closed",
+    "held": "Put on hold",
+    "resumed": "Resumed",
+    "filled": "Marked as filled",
+    "reason": {
+      "new_seat": "New seat",
+      "replacement": "Replacement"
+    },
+    "approval": "Approval",
+    "notSubmitted": "Not sent for approval yet.",
+    "opening": "Opening",
+    "openingStatus": {
+      "draft": "Draft",
+      "published": "Published",
+      "unpublished": "Taken down",
+      "closed": "Closed"
+    },
+    "returnedTitle": "Sent back for changes",
+    "flagTitle": "Check the seat",
+    "flag": {
+      "held": "Someone now holds this seat. Cancel the requisition or talk to the person who approved it.",
+      "frozen": "This seat has been frozen.",
+      "closed": "This seat has been closed.",
+      "missing": "This seat no longer exists in the organisation."
+    },
+    "newSeatTitle": "The new seat is waiting for its own approval",
+    "newSeatBody": "A requisition for a new seat also needs the seat to be approved in the organisation. The opening can be made once it is.",
+    "request": "The request",
+    "seatFromPosition": "The seat",
+    "seatNote": "Taken from the position, not typed again.",
+    "proposedSeat": "Proposed new seat",
+    "fields": {
+      "budget": "Budget per year",
+      "target": "Target joining date",
+      "hiringManager": "Hiring manager",
+      "recruiter": "Recruiter",
+      "createdBy": "Created by",
+      "created": "Created",
+      "justification": "Why this hire",
+      "closeReason": "Why it ended",
+      "seat": "Position",
+      "department": "Department",
+      "grade": "Grade",
+      "entity": "Legal entity",
+      "location": "Location",
+      "costCentre": "Cost centre",
+      "reason": "Reason",
+      "replaces": "Replaces"
+    },
+    "left": "left on {date}",
+    "noJustification": "No justification written yet.",
+    "openSeat": "Open the position",
+    "confirm": {
+      "holdTitle": "Put this requisition on hold?",
+      "holdBody": "Its opening is taken off the career page. You can resume later.",
+      "fillTitle": "Mark as filled?",
+      "fillBody": "The opening closes. Use this when the person has joined.",
+      "cancelTitle": "Cancel this requisition?",
+      "cancelBody": "The seat becomes free for another requisition and the opening closes.",
+      "closeTitle": "Close this requisition?",
+      "closeBody": "The hiring stops and the opening closes."
+    }
+  },
+  "wizard": {
+    "title": "New requisition",
+    "back": "Back",
+    "toRecord": "Back to the requisition",
+    "continue": "Continue",
+    "loading": "Loading the draft",
+    "choose": "Choose",
+    "none": "None",
+    "optional": "Optional",
+    "required": "This is needed",
+    "saveDraft": "Save draft",
+    "send": "Send for approval",
+    "sent": "Sent for approval",
+    "draftSaved": "Draft saved",
+    "seatSubtitle": "Start with the seat. Its grade, department and details are taken from it.",
+    "steps": {
+      "label": "Requisition steps",
+      "seat": "Seat",
+      "reason": "Reason",
+      "budget": "Budget and timing",
+      "people": "People",
+      "why": "Why",
+      "review": "Review"
+    },
+    "seat": {
+      "title": "Which seat is this for?",
+      "body": "A requisition is always for a seat. Pick a vacant one, or propose a new seat.",
+      "existing": "An existing seat",
+      "existingHint": "Vacant now, or its holder is leaving.",
+      "new": "A new seat",
+      "newHint": "A seat that does not exist yet.",
+      "pick": "Seat",
+      "placeholder": "Choose a vacant seat",
+      "search": "Search seats",
+      "none": "No seats found",
+      "jobTitle": "Job title",
+      "entity": "Legal entity",
+      "reportsTo": "Reports to",
+      "newNoteTitle": "A new seat needs approval too",
+      "newNote": "When you send this requisition, the seat is proposed to the organisation's change process. The opening can be made once both are approved."
+    },
+    "reason": {
+      "title": "Reason",
+      "body": "Is this a seat nobody has held, or someone is being replaced?",
+      "new_seat": "New seat",
+      "newHint": "Nobody has held it.",
+      "replacement": "Replacement",
+      "replacementHint": "Someone left, or is leaving.",
+      "replaces": "Who left",
+      "replacesHint": "From the organisation's records, where known.",
+      "leftOn": "Left on",
+      "unknown": "Not known"
+    },
+    "budget": {
+      "title": "Budget and timing",
+      "body": "A pay range for the year and when the person should join.",
+      "min": "Lowest per year",
+      "max": "Highest per year",
+      "perYear": "/ year",
+      "hint": "Whole rupees per year, before deductions.",
+      "target": "Target joining date",
+      "bandNote": "This range is declared here. Checks against the salary band of the grade come with a later release."
+    },
+    "people": {
+      "title": "People",
+      "body": "Who is hiring, and who will run the search.",
+      "manager": "Hiring manager",
+      "managerHint": "Hears about every application.",
+      "recruiter": "Recruiter",
+      "search": "Search people",
+      "none": "No people found"
+    },
+    "why": {
+      "title": "Why this hire",
+      "body": "A few sentences for the people who approve it.",
+      "label": "Justification",
+      "hint": "What is the work, and what happens if the seat stays empty?"
+    },
+    "review": {
+      "title": "Review",
+      "body": "Check everything, then send it for approval or keep it as a draft.",
+      "approvalTitle": "Who approves",
+      "approvalBody": "The head of the department, then HR, then a director for senior grades. You cannot approve your own requisition.",
+      "incomplete": "Something is still missing"
+    },
+    "errors": {
+      "budgetRequired": "Enter the highest amount.",
+      "budgetOrder": "The lowest cannot be above the highest.",
+      "targetRequired": "Choose a date.",
+      "whyShort": "Write at least a sentence."
+    },
+    "summary": {
+      "title": "Summary",
+      "hint": "Updates as you go.",
+      "seatHint": "Details of the seat you choose appear here.",
+      "empty": "Choose a seat to see its details.",
+      "fromSeat": "Grade, department and location come from the position.",
+      "seat": "Seat",
+      "code": "Code",
+      "department": "Department",
+      "grade": "Grade",
+      "location": "Location",
+      "reason": "Reason",
+      "budget": "Budget per year",
+      "target": "Target joining",
+      "notSet": "Not set yet"
+    }
+  },
+  "openings": {
+    "title": "Openings",
+    "subtitle": "{count, plural, one {# opening} other {# openings}} · {live} live",
+    "subtitleLoading": "Loading openings",
+    "new": "New opening",
+    "search": "Search openings",
+    "loadFailed": "Openings could not be loaded",
+    "emptyTitle": "No openings yet",
+    "emptyBody": "Approve a requisition, then make its opening here. Published openings appear on the career page.",
+    "viewSaved": "View “{name}” saved",
+    "applicationsCount": "{count, plural, one {# application} other {# applications}}",
+    "views": {
+      "all": "All",
+      "live": "Live",
+      "draft": "Not live",
+      "closed": "Closed"
+    },
+    "cols": {
+      "opening": "Opening",
+      "department": "Department",
+      "status": "Status",
+      "applications": "Applications",
+      "published": "Published",
+      "closes": "Closes"
+    },
+    "status": {
+      "draft": "Draft",
+      "published": "Published",
+      "unpublished": "Taken down",
+      "closed": "Closed"
+    },
+    "newTitle": "New opening",
+    "newBody": "Choose an approved requisition that has no opening yet.",
+    "requisition": "Requisition",
+    "pick": "Choose a requisition",
+    "search2": "Search",
+    "noneApproved": "No approved requisition is waiting for an opening.",
+    "cancel": "Cancel",
+    "create": "Create opening"
+  },
+  "opening": {
+    "loading": "Loading opening",
+    "back": "Openings",
+    "notFoundTitle": "Opening not found",
+    "notFoundBody": "It may have been removed, or it is not in your departments.",
+    "tabs": {
+      "content": "Content",
+      "preview": "Preview",
+      "links": "Links",
+      "applications": "Applications"
+    },
+    "publish": "Publish",
+    "unpublish": "Take down",
+    "close": "Close opening",
+    "viewPage": "View public page",
+    "published": "Published on the career page",
+    "unpublished": "Taken down",
+    "closed": "Opening closed",
+    "closesOn": "Closes {date}",
+    "optional": "Optional",
+    "blockersTitle": "Before you can publish",
+    "blockers": {
+      "title": "Add a public title",
+      "summary": "Write the short summary",
+      "description": "Add a job description",
+      "location": "Add the location",
+      "closesOn": "The closing date has passed"
+    },
+    "frozenTitle": "This opening is live",
+    "frozenBody": "What candidates see is frozen while it is published. Only the closing date can change. Take it down to edit the text.",
+    "closedTitle": "This opening is closed",
+    "closedBody": "It no longer takes applications.",
+    "content": {
+      "title": "What candidates see",
+      "subtitle": "The internal budget is never shown here or on the career page.",
+      "publicTitle": "Public title",
+      "summary": "Short summary",
+      "summaryHint": "One or two sentences shown on the list and in search results.",
+      "location": "Location",
+      "typedLocation": "Type a place instead",
+      "locationLabel": "Location shown",
+      "type": "Employment type",
+      "minYears": "Experience from (years)",
+      "maxYears": "to (years)",
+      "requirements": "Key requirements",
+      "requirementsHint": "One per line, at most twelve.",
+      "closesOn": "Closing date",
+      "showPay": "Show a pay range",
+      "showPayHint": "Off by default. You type the text candidates see; the requisition's budget is never used.",
+      "payText": "Pay text",
+      "payTextHint": "For example “INR 6–8 lakh per year”."
+    },
+    "types": {
+      "full_time": "Full time",
+      "part_time": "Part time",
+      "contract": "Contract",
+      "internship": "Internship"
+    },
+    "save": "Save",
+    "saved": "Saved",
+    "jd": {
+      "title": "Job description",
+      "source": "From {source}",
+      "none": "No description yet. Pick one from the library or use the seat's own.",
+      "library": "From the library",
+      "pick": "Choose a template",
+      "useLibrary": "Use this version",
+      "useSeat": "Use the seat's description",
+      "applied": "Job description updated"
+    },
+    "previewTitle": "Preview",
+    "previewNote": "This is the public page, as it will look.",
+    "locationMissing": "Location not set",
+    "confirm": {
+      "unpublishTitle": "Take this opening down?",
+      "unpublishBody": "It leaves the career page. People with the link see that it is not available. You can publish it again.",
+      "closeTitle": "Close this opening?",
+      "closeBody": "It leaves the career page for good and takes no more applications."
+    }
+  },
+  "links": {
+    "notYet": "The links appear once the opening has been published.",
+    "mainTitle": "Career page link",
+    "mainBody": "The opening's own address. Anyone can open it while the opening is live.",
+    "copy": "Copy",
+    "copyMain": "Copy the career page link",
+    "copyNamed": "Copy link: {name}",
+    "copied": "Link copied",
+    "copyFailed": "Could not copy. Select the link and copy it.",
+    "notLive": "Not live right now. The link works again once the opening is published.",
+    "trackedTitle": "Tracking links",
+    "trackedBody": "One link for each place you share this opening. Applications through it are attributed to that source.",
+    "none": "No tracking links yet.",
+    "active": "On",
+    "addTitle": "Add a tracking link",
+    "addBody": "Name it after where it will be shared.",
+    "kind": "Source",
+    "kinds": {
+      "job_board": "Job board",
+      "referral": "Employee referral",
+      "agency": "Agency"
+    },
+    "label": "Name",
+    "labelHint": "For example “Naukri”",
+    "referrer": "Referring employee",
+    "referrerHint": "Optional. Applications through this link record who referred them.",
+    "pickEmployee": "Choose an employee",
+    "search": "Search people",
+    "noEmployees": "No people found",
+    "add": "Add link",
+    "created": "Link added"
+  },
+  "applications": {
+    "title": "Applications",
+    "subtitle": "{count, plural, one {# application} other {# applications}}, newest first",
+    "add": "Add an application",
+    "emptyTitle": "No applications yet",
+    "emptyBody": "They appear here as people apply. You can also add one for someone who walked in.",
+    "experienceYears": "{years} years",
+    "notice": "{days} days notice",
+    "referredBy": "Referred by {name}",
+    "enteredByStaff": "Entered by staff",
+    "status": {
+      "new": "New",
+      "other": "In review"
+    },
+    "resume": "Resume",
+    "openResumeOf": "Open the resume of {name}",
+    "noResume": "No resume",
+    "resumeTitle": "Resume of {name}",
+    "close": "Close",
+    "download": "Open in a new tab",
+    "noPreview": "{name} cannot be previewed here. Open it in a new tab."
+  },
+  "entry": {
+    "title": "Add an application",
+    "description": "For {title}. Marked as entered by staff.",
+    "cancel": "Cancel",
+    "submit": "Add application",
+    "saved": "Application {number} added",
+    "required": "This is needed",
+    "optional": "Optional",
+    "choose": "Choose",
+    "search": "Search",
+    "noEmployees": "No people found",
+    "source": "Source",
+    "sources": {
+      "walk_in": "Walk-in",
+      "internal_move": "Internal move",
+      "referral": "Employee referral",
+      "agency": "Agency",
+      "job_board": "Job board"
+    },
+    "agency": "Agency",
+    "agencyHint": "The agency's fee terms show here once chosen.",
+    "referrer": "Referring employee",
+    "link": "Tracking link",
+    "noLink": "None",
+    "name": "Full name",
+    "phone": "Mobile number",
+    "phoneHint": "Ten digits, or with +country code.",
+    "email": "E-mail",
+    "years": "Total experience (years)",
+    "location": "Current location",
+    "notice": "Notice period (days)",
+    "solar": "Solar EPC experience",
+    "yes": "Yes",
+    "no": "No",
+    "solarYears": "Solar EPC years",
+    "summary": "Experience summary",
+    "consentTitle": "Consent the person agreed to",
+    "method": "How consent was obtained",
+    "methods": {
+      "paper": "On paper",
+      "verbal": "Told in person",
+      "email": "By e-mail"
+    },
+    "consentConfirm": "I have the person's consent as written above",
+    "consentRequired": "Consent is needed before you can add an application."
+  },
+  "jd": {
+    "title": "Job descriptions",
+    "subtitle": "{count, plural, one {# template} other {# templates}}",
+    "subtitleLoading": "Loading templates",
+    "new": "New template",
+    "search": "Search templates",
+    "loadFailed": "Templates could not be loaded",
+    "emptyTitle": "No templates yet",
+    "emptyBody": "A template is a job description you can start any opening from. Every save is a new version.",
+    "viewSaved": "View “{name}” saved",
+    "views": {
+      "all": "All",
+      "active": "In use"
+    },
+    "cols": {
+      "name": "Template",
+      "designation": "Designation",
+      "version": "Version",
+      "status": "Status",
+      "updated": "Updated"
+    },
+    "status": {
+      "active": "In use",
+      "inactive": "Switched off"
+    },
+    "newTitle": "New template",
+    "newBody": "Saving creates version 1.",
+    "versionNote": "Latest is version {version}. Saving creates the next one.",
+    "name": "Name",
+    "designation": "Designation",
+    "noDesignation": "Any role",
+    "summary": "Summary",
+    "summaryShort": "Write at least a sentence.",
+    "responsibilities": "What the person does",
+    "responsibilitiesHint": "One per line.",
+    "requirements": "Requirements",
+    "required": "This is needed",
+    "optional": "Optional",
+    "create": "Create template",
+    "saveVersion": "Save as a new version",
+    "saved": "Template saved",
+    "close": "Close",
+    "active": "In use",
+    "activeHint": "Switched-off templates are not offered for new openings.",
+    "history": "Versions"
+  },
+  "sources": {
+    "title": "Sources and agencies",
+    "subtitle": "Where candidates come from, what agencies charge, and referral rewards.",
+    "tabs": {
+      "agencies": "Agencies",
+      "types": "Source types",
+      "referrals": "Referrals"
+    },
+    "agencies": {
+      "title": "Agencies",
+      "new": "New agency",
+      "search": "Search agencies",
+      "emptyTitle": "No agencies yet",
+      "emptyBody": "Add the agencies you work with and their fee terms, then pick one when you enter a candidate they sent.",
+      "cols": {
+        "name": "Agency",
+        "contact": "Contact",
+        "fee": "Fee terms",
+        "agreement": "Agreement",
+        "status": "Status"
+      },
+      "active": "Active",
+      "inactive": "Inactive",
+      "newTitle": "New agency",
+      "formBody": "Fee terms are text; add a percentage or a fixed amount if there is one.",
+      "name": "Name",
+      "contactName": "Contact person",
+      "contactPhone": "Contact phone",
+      "contactEmail": "Contact e-mail",
+      "feeTerms": "Fee terms",
+      "feeTermsHint": "For example when it is payable and any replacement guarantee.",
+      "feeMode": "Fee figure",
+      "feeModes": {
+        "none": "No figure",
+        "percent": "Percentage of annual pay",
+        "fixed": "Fixed amount"
+      },
+      "feePercent": "Percentage",
+      "feeFixed": "Fixed amount",
+      "agreementFrom": "Agreement from",
+      "agreementTo": "Agreement until",
+      "datesOrder": "The agreement cannot end before it starts.",
+      "activeLabel": "Active",
+      "required": "This is needed",
+      "optional": "Optional",
+      "save": "Save agency",
+      "saved": "Agency saved",
+      "close": "Close"
+    },
+    "types": {
+      "title": "Source types",
+      "body": "Where an application can come from. Switch off the ones you do not use.",
+      "activeLabel": "{name} on",
+      "hints": {
+        "career_page": "People who applied on the career page.",
+        "referral": "Referred by an employee. Tracks the reward.",
+        "agency": "Sent by a recruitment agency.",
+        "job_board": "From a job board, through a tracking link.",
+        "walk_in": "Someone who walked in; entered by HR.",
+        "internal_move": "An employee applying for another seat; entered by HR."
+      }
+    },
+    "referrals": {
+      "title": "Referrals",
+      "noteTitle": "Rewards are tracked here",
+      "note": "Paying a reward is done elsewhere for now. Record where each one stands.",
+      "search": "Search referrals",
+      "emptyTitle": "No referrals yet",
+      "emptyBody": "Referrals appear when an application comes through a referral link or is entered as a referral.",
+      "cols": {
+        "referrer": "Referred by",
+        "applicant": "Applicant",
+        "opening": "Opening",
+        "reward": "Reward",
+        "date": "Date"
+      },
+      "states": {
+        "eligible": "Eligible",
+        "due": "Due",
+        "paid": "Paid",
+        "not_applicable": "Not applicable"
+      },
+      "dialogTitle": "Reward for {name}",
+      "dialogBody": "Referral of {applicant}.",
+      "dueOn": "Due on",
+      "paidOn": "Paid on",
+      "optional": "Optional",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "Reward updated"
+    }
+  },
+  "careers": {
+    "allOpenings": "All openings",
+    "myApplications": "My applications",
+    "list": {
+      "title": "Careers",
+      "heading": "Join us",
+      "lead": "Open roles at {org}. Find one that fits and apply in a few minutes, from your phone if you like.",
+      "metaDescription": "Open roles at {org}. Apply online in a few minutes.",
+      "filters": "Search and filters",
+      "search": "Search roles",
+      "department": "Department",
+      "location": "Location",
+      "allDepartments": "All departments",
+      "allLocations": "All locations",
+      "results": "Open roles",
+      "count": "{count, plural, =0 {No open roles} one {# open role} other {# open roles}}",
+      "clear": "Clear the search",
+      "noneTitle": "No open roles right now",
+      "noneBody": "We are not hiring at the moment. Please look again soon.",
+      "noMatchTitle": "Nothing matches that",
+      "noMatchBody": "Try a different word, or clear the filters.",
+      "type": {
+        "full_time": "Full time",
+        "part_time": "Part time",
+        "contract": "Contract",
+        "internship": "Internship"
+      }
+    },
+    "job": {
+      "back": "All openings",
+      "apply": "Apply now",
+      "facts": "About this role",
+      "about": "About the role",
+      "bring": "What we are looking for",
+      "closes": "Applications close {date}",
+      "pay": "Pay: {amount}",
+      "experienceRange": "{min} to {max} years",
+      "experienceFrom": "{min}+ years",
+      "experienceUpTo": "Up to {max} years",
+      "type": {
+        "full_time": "Full time",
+        "part_time": "Part time",
+        "contract": "Contract",
+        "internship": "Internship"
+      },
+      "closedBody": "This role is no longer open. Thank you for your interest. See what else is open.",
+      "seeAll": "See open roles",
+      "missingTitle": "We could not find that page",
+      "missingBody": "The role may have been filled or the address may be wrong."
+    },
+    "apply": {
+      "title": "Apply",
+      "metaTitle": "Apply: {title}",
+      "heading": "Apply for {title}",
+      "toJob": "Back to the role",
+      "closed": "This role is no longer open.",
+      "seeAll": "See open roles",
+      "staffTitle": "You are signed in as staff",
+      "staffBody": "Applications are made by candidates. To add someone's application yourself, use the opening in Hiring.",
+      "staffAction": "Go to openings",
+      "back": "Back",
+      "continue": "Continue",
+      "submit": "Submit application",
+      "optional": "Optional",
+      "steps": {
+        "label": "Application steps",
+        "verify": "Verify phone",
+        "contact": "Your details",
+        "experience": "Experience",
+        "resume": "Resume",
+        "consent": "Consent",
+        "review": "Review"
+      },
+      "contact": {
+        "title": "Your details",
+        "body": "How should we address you, and where can we reach you?",
+        "verifiedTitle": "Phone verified",
+        "verifiedBody": "We will use {phone} to reach you.",
+        "verifiedNoPhone": "Your phone number is verified.",
+        "name": "Full name",
+        "email": "E-mail",
+        "emailHint": "Optional. We mostly call or message."
+      },
+      "experience": {
+        "title": "Your experience",
+        "body": "A few quick questions so we can see where you fit.",
+        "years": "Total experience (years)",
+        "location": "Where do you live now?",
+        "notice": "Notice period (days)",
+        "noticeHint": "Enter 0 if you can join right away.",
+        "solar": "Have you worked in solar EPC?",
+        "yes": "Yes",
+        "no": "No",
+        "solarYears": "How many years in solar EPC?",
+        "summary": "Anything you want to add",
+        "summaryHint": "Optional. Projects, tools, or what you are good at."
+      },
+      "resume": {
+        "title": "Your resume",
+        "body": "A PDF or Word (.docx) file, up to 5 MB.",
+        "zone": "Choose your resume",
+        "hint": "PDF or .docx, 5 MB at most",
+        "stored": "Uploaded"
+      },
+      "consent": {
+        "title": "Your consent",
+        "body": "We need your agreement to keep and use your details.",
+        "purposeTitle": "What you agree to",
+        "agree": "I agree"
+      },
+      "review": {
+        "title": "Check and submit",
+        "body": "Look it over. You can go back to change anything.",
+        "solarYes": "Yes, {years} years",
+        "consentTitle": "Consent recorded",
+        "consentBody": "Your consent and its wording are stored with your application."
+      },
+      "summary": {
+        "title": "The role",
+        "hint": "What you are applying for.",
+        "role": "Role",
+        "department": "Department",
+        "location": "Location",
+        "phone": "Your phone"
+      },
+      "done": {
+        "checkLabel": "Application received",
+        "title": "Application received",
+        "body": "Thank you. We have your application for {title}.",
+        "reference": "Your reference",
+        "next": "We will be in touch by phone. You can see this application any time under My applications.",
+        "mine": "See my applications",
+        "more": "See more roles"
+      }
+    },
+    "mine": {
+      "title": "My applications",
+      "lead": "What you have applied for, and where it stands.",
+      "failed": "Could not load your applications",
+      "failedBody": "Try again in a moment.",
+      "emptyTitle": "You have not applied yet",
+      "emptyBody": "Open roles are on the career page.",
+      "browse": "See open roles",
+      "sent": "sent {date}",
+      "view": "View role",
+      "status": {
+        "new": "Received",
+        "other": "In review"
+      }
+    },
+    "errors": {
+      "generic": "Something went wrong. Please try again.",
+      "mediaTypeNotAllowed": "That file type is not allowed. Use a PDF or Word (.docx) file.",
+      "tooLarge": "That file is too large. The limit is 5 MB.",
+      "empty": "The file is empty.",
+      "contentMismatch": "The file does not look like a real PDF or Word file.",
+      "recruitment": {
+        "application": {
+          "duplicate": "You have already applied for this role. See it under My applications.",
+          "rateLimited": "Too many tries. Please wait a little and try again.",
+          "resumeInvalid": "Your resume could not be used. Please upload it again.",
+          "consentChanged": "The consent wording changed. Reload the page and read it again.",
+          "phoneNotVerified": "Please verify your phone number first.",
+          "notOpen": "This role is no longer open.",
+          "closedDate": "This role is no longer open.",
+          "candidatesOnly": "Only candidates can apply."
+        }
+      },
+      "core": {
+        "notFound": "This role is no longer open."
+      },
+      "auth": {
+        "signedOut": "Your session ended. Please sign in again."
+      },
+      "field": {
+        "name": "Enter your full name.",
+        "email": "That e-mail does not look right.",
+        "years": "Enter your total experience in years.",
+        "location": "Enter where you live.",
+        "notice": "Enter the notice period in days, or 0.",
+        "solar": "Choose yes or no.",
+        "solarYears": "Enter the years in solar EPC.",
+        "solarExceeds": "This cannot be more than your total experience.",
+        "resume": "Upload your resume to continue.",
+        "consent": "Please agree to continue."
+      }
+    }
+  }
+}

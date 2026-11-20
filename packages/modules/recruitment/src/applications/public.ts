@@ -143,3 +143,23 @@ export async function getCareerBrand(db: Database, orgId: string): Promise<{ nam
     return { name: org?.name ?? '' };
   });
 }
+
+/**
+ * The department and entity of a live opening, so an uploaded resume can be filed where the
+ * hiring team's scope reaches it. Server use only: it is never part of a public response.
+ */
+export async function openingScopeBySlug(
+  db: Database,
+  orgId: string,
+  slug: string,
+): Promise<{ departmentId: string; legalEntityId: string | null } | null> {
+  if (!/^[a-z0-9-]{1,120}$/.test(slug)) return null;
+  return withScope(db, systemActor(orgId), async (s) => {
+    const today = await orgToday(s.tx, orgId);
+    const [row] = await s.tx
+      .select({ departmentId: jobOpenings.departmentId, legalEntityId: jobOpenings.legalEntityId })
+      .from(jobOpenings)
+      .where(and(liveCondition(orgId, today), eq(jobOpenings.slug, slug)));
+    return row ?? null;
+  });
+}

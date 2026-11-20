@@ -1,7 +1,7 @@
 'use client';
 
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import { Building2, Home, Scale, ShieldCheck } from 'lucide-react';
+import { Briefcase, Building2, Home, Scale, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -24,6 +24,7 @@ export function StaffShell({
   const t = useTranslations('auth.landing');
   const to = useTranslations('org.nav');
   const tr = useTranslations('rules.nav');
+  const th = useTranslations('hiring.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -31,6 +32,12 @@ export function StaffShell({
       id: 'main',
       items: [
         { id: 'home', label: t('navHome'), href: '/staff', icon: <Home />, matchPrefix: false },
+        {
+          id: 'hiring',
+          label: th('hiring'),
+          href: '/staff/hiring',
+          icon: <Briefcase />,
+        },
         {
           id: 'organisation',
           label: to('organisation'),
@@ -69,6 +76,21 @@ export function StaffShell({
     icon: <Building2 />,
     onRun: () => router.push(href),
   }));
+  for (const [id, href] of [
+    ['requisitions', '/staff/hiring/requisitions'],
+    ['newRequisition', '/staff/hiring/requisitions/new'],
+    ['openings', '/staff/hiring/openings'],
+    ['jd', '/staff/hiring/job-descriptions'],
+    ['sources', '/staff/hiring/sources'],
+  ] as const) {
+    commands.push({
+      id: `hiring-${id}`,
+      label: th(id),
+      group: th('hiring'),
+      icon: <Briefcase />,
+      onRun: () => router.push(href),
+    });
+  }
   commands.push({
     id: 'rules-settings',
     label: `${tr('settings')}: ${tr('rules')}`,

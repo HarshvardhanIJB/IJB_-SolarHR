@@ -4,6 +4,7 @@ import { OTP_FILE } from './e2e/auth/env';
 import { ADMIN_STATE } from './e2e/org/env';
 import { CHART_ADMIN_STATE } from './e2e/org-chart/env';
 import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
+import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -220,6 +221,67 @@ export default defineConfig({
       name: 'rules-flow',
       testMatch: /rules\/(flow|signoff|keyboard)\.spec\.ts/,
       dependencies: ['rules', 'rules-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Hiring and career page (WP-13). Need the database: DATABASE_URL points at an e2e database.
+    // `hiring-setup` restores the demo requisitions and opening and signs in the HR administrator
+    // the screen checks share; the read-only screen checks run first (1440 and 360 px), then the
+    // end-to-end flow, then the checks that change the demo opening (take it down, close it).
+    // E2E_HIRING_ONLY=true runs these without the organisation projects before them (they use
+    // none of their data), for working on this package alone.
+    {
+      name: 'hiring-setup',
+      testMatch: /hiring\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_HIRING_ONLY ? [] : ['orgchart-flow'],
+    },
+    {
+      name: 'hiring',
+      testMatch: /hiring\/screens\.spec\.ts/,
+      dependencies: ['hiring-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: HIRING_ADMIN_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'hiring-phone',
+      testMatch: /hiring\/screens\.spec\.ts/,
+      dependencies: ['hiring-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: HIRING_ADMIN_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'hiring-flow',
+      testMatch: /hiring\/(flow|keyboard)\.spec\.ts/,
+      dependencies: ['hiring', 'hiring-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'hiring-safety',
+      testMatch: /hiring\/safety\.spec\.ts/,
+      dependencies: ['hiring-flow'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

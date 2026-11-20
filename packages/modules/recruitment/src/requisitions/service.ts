@@ -73,14 +73,18 @@ export const newSeatSchema = z.object({
 });
 export type NewSeat = z.infer<typeof newSeatSchema>;
 
+/**
+ * A draft may be started with the seat alone (from the org chart) and filled in afterwards:
+ * submitting checks that the budget and the justification are there.
+ */
 const details = {
   reason: z.enum(['new_seat', 'replacement']).optional(),
   replacesPersonId: id.nullish(),
   replacedLeftOn: date.nullish(),
-  budgetMinPaise: paise,
-  budgetMaxPaise: paise,
-  targetJoinDate: date,
-  justification: z.string().trim().min(10).max(2000),
+  budgetMinPaise: paise.optional(),
+  budgetMaxPaise: paise.optional(),
+  targetJoinDate: date.optional(),
+  justification: z.string().trim().max(2000).optional(),
   hiringManagerUserId: id.nullish(),
   recruiterUserId: id.nullish(),
 };
@@ -99,7 +103,7 @@ export const updateRequisitionSchema = z.object({
   budgetMinPaise: paise.optional(),
   budgetMaxPaise: paise.optional(),
   targetJoinDate: date.optional(),
-  justification: details.justification.optional(),
+  justification: details.justification,
   hiringManagerUserId: details.hiringManagerUserId,
   recruiterUserId: details.recruiterUserId,
   newSeat: newSeatSchema.optional(),
@@ -281,10 +285,13 @@ export async function createRequisition(
 ): Promise<Row> {
   const input = createRequisitionSchema.parse(rawInput);
   const orgId = s.actor.orgId;
-  assertDate(input.targetJoinDate);
-  assertBudget(input.budgetMinPaise, input.budgetMaxPaise);
   const today = await sessionToday(s);
-  if (input.targetJoinDate < today) {
+  const budgetMin = input.budgetMinPaise ?? 0n;
+  const budgetMax = input.budgetMaxPaise ?? budgetMin;
+  const targetJoinDate = input.targetJoinDate ?? addDaysISO(today, 60);
+  assertDate(targetJoinDate);
+  assertBudget(budgetMin, budgetMax);
+  if (targetJoinDate < today) {
     throw new ValidationError('errors.recruitment.requisition.targetInPast');
   }
   await assertUserInOrg(s, input.hiringManagerUserId);
@@ -337,14 +344,7 @@ export async function createRequisition(
   }
 
   const grade = await gradeOf(s.tx, orgId, seat.gradeId);
-  await assertBand(
-    s,
-    seat,
-    grade,
-    input.budgetMinPaise,
-    input.budgetMaxPaise,
-    input.targetJoinDate,
-  );
+  if (budgetMax > 0n) await assertBand(s, seat, grade, budgetMin, budgetMax, targetJoinDate);
 
   // Numbered per legal entity and financial year (the org's `requisition` format).
   await ensureSequenceFormat(s.tx, orgId, 'requisition', 'REQ/{ENTITY}/{FY_SHORT}/{SEQ:4}');
@@ -374,10 +374,10 @@ export async function createRequisition(
     legalEntityId: seat.legalEntityId,
     locationId: seat.locationId,
     costCentreId: seat.costCentreId,
-    budgetMinPaise: input.budgetMinPaise,
-    budgetMaxPaise: input.budgetMaxPaise,
-    targetJoinDate: input.targetJoinDate,
-    justification: input.justification,
+    budgetMinPaise: budgetMin,
+    budgetMaxPaise: budgetMax,
+    targetJoinDate,
+    justification: input.justification ?? '',
     hiringManagerUserId: input.hiringManagerUserId ?? s.actor.userId,
     recruiterUserId: input.recruiterUserId ?? null,
   });
@@ -403,6 +403,26 @@ async function assertBand(
     legalEntityId: seat.legalEntityId,
   });
   if (!result.ok) throw new ValidationError(result.code);
+}
+
+/**
+ * "Hire for this seat": the open requisition of the seat if there is one the viewer may see,
+ * otherwise a new draft pre-filled from the seat (to be completed and submitted).
+ */
+export async function startRequisitionFromSeat(
+  s: ScopedSession,
+  positionId: string,
+): Promise<{ id: string; state: RequisitionState; created: boolean }> {
+  const [open] = await s.list(requisitionsResource, {
+    where: and(
+      eq(requisitions.positionId, positionId),
+      inArray(requisitions.state, [...OPEN_STATES]),
+    ),
+    limit: 1,
+  });
+  if (open) return { id: open.id, state: open.state, created: false };
+  const row = await createRequisition(s, { positionId });
+  return { id: row.id, state: row.state, created: true };
 }
 
 /** Edits a draft (including one that was sent back). The seat itself cannot be changed. */
@@ -459,18 +479,20 @@ export async function updateRequisition(
     s.actor.orgId,
     (changes.gradeId as string | undefined) ?? row.gradeId,
   );
-  await assertBand(
-    s,
-    {
-      departmentId: (changes.departmentId as string | undefined) ?? row.departmentId,
-      legalEntityId:
-        changes.legalEntityId !== undefined ? changes.legalEntityId : row.legalEntityId,
-    },
-    grade,
-    min,
-    max,
-    target,
-  );
+  if (max > 0n) {
+    await assertBand(
+      s,
+      {
+        departmentId: (changes.departmentId as string | undefined) ?? row.departmentId,
+        legalEntityId:
+          changes.legalEntityId !== undefined ? changes.legalEntityId : row.legalEntityId,
+      },
+      grade,
+      min,
+      max,
+      target,
+    );
+  }
   return s.update(requisitionsResource, requisitionId, changes as never);
 }
 
@@ -489,6 +511,9 @@ export async function submitRequisition(s: ScopedSession, requisitionId: string)
   const today = await sessionToday(s);
   if (row.targetJoinDate < today) {
     throw new ValidationError('errors.recruitment.requisition.targetInPast');
+  }
+  if (row.budgetMaxPaise <= 0n || row.justification.trim().length < 10) {
+    throw new ValidationError('errors.recruitment.requisition.incomplete');
   }
 
   let seat = {
@@ -1073,4 +1098,17 @@ export async function hireableSeats(s: ScopedSession) {
     });
   }
   return out;
+}
+
+/** Active staff logins, for choosing the hiring manager and the recruiter. */
+export async function listStaffChoices(s: ScopedSession): Promise<{ id: string; name: string }[]> {
+  await s.where(requisitionsResource, p['recruitment.requisition.create']);
+  return s.tx
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(
+      and(eq(users.orgId, s.actor.orgId), eq(users.userType, 'staff'), eq(users.status, 'active')),
+    )
+    .orderBy(asc(users.name))
+    .limit(500);
 }
