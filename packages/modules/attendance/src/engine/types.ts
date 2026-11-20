@@ -28,7 +28,7 @@ export interface PunchInput {
   kind: PunchKind;
   source: PunchSource;
   /** Result of the location check at the time of the punch. */
-  locationStatus?: 'not_checked' | 'inside' | 'outside' | 'no_boundary' | 'unavailable';
+  locationStatus?: 'not_checked' | 'inside' | 'outside' | 'no_boundary' | 'unavailable' | undefined;
 }
 
 export interface ShiftBreak {

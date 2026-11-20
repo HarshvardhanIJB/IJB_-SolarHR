@@ -1,5 +1,5 @@
 {
-  "id": "bcd51b60-45f3-4230-a5fd-53a39b154adb",
+  "id": "144dd702-b6de-4c54-879f-efa28daa2cf0",
   "prevId": "04f7058b-20fa-40cf-bff5-76af2cce3a4c",
   "version": "7",
   "dialect": "postgresql",
@@ -17559,6 +17559,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "department_id": {
+          "name": "department_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",

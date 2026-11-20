@@ -122,6 +122,8 @@ CREATE TABLE "attendance_regularisations" (
 	"requested_in" timestamp with time zone,
 	"requested_out" timestamp with time zone,
 	"reason" text NOT NULL,
+	"legal_entity_id" uuid,
+	"department_id" uuid,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"decided_at" timestamp with time zone,
 	"created_by" uuid,

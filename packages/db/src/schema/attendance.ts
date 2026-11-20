@@ -347,6 +347,9 @@ export const attendanceRegularisations = pgTable(
     requestedIn: timestamp('requested_in', { withTimezone: true }),
     requestedOut: timestamp('requested_out', { withTimezone: true }),
     reason: text('reason').notNull(),
+    /** Scope columns, copied from the seat when the request is made. */
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
     status: text('status').notNull().default('pending'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...makers(),
