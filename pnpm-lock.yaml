@@ -56,6 +56,9 @@ importers:
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../../packages/modules/compensation
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
@@ -68,6 +71,9 @@ importers:
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../packages/payroll
       '@solarhr/rules':
         specifier: workspace:*
         version: link:../../packages/rules
@@ -250,6 +256,40 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/compensation:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../payroll
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-recruitment':
+        specifier: workspace:*
+        version: link:../recruitment
       tsx:
         specifier: 4.23.15
         version: 4.23.15

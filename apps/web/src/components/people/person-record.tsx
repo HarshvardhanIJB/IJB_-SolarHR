@@ -21,6 +21,8 @@ import { CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { PayTab } from '../compensation/pay-tab';
+import { useCan } from '../org/hooks';
 import { NoAccess } from '../org/no-access';
 import { ActivityTab } from './activity-tab';
 import { DocumentsTab } from './documents-tab';
@@ -45,6 +47,8 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
   const t = useTranslations('people.record');
   const tm = useTranslations('people.items');
   const td = useTranslations('people.directory');
+  const tpay = useTranslations('compensation.pay');
+  const { can } = useCan();
   const profile = trpc.people.profile.get.useQuery({ personId }, { retry: false });
   const completeness = trpc.people.profile.completeness.useQuery(
     { personId },
@@ -81,12 +85,14 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
   const s = data.summary;
   const full = data.level === 'full';
   const access = data.access;
+  const showPay = full && s.employmentId !== null && can('compensation.pay.read');
   const tabs = [
     { value: 'profile', label: t('tabs.profile') },
     { value: 'job', label: t('tabs.job') },
     ...(full && (access.identifiers || access.bank)
       ? [{ value: 'identifiers', label: t('tabs.identifiers') }]
       : []),
+    ...(showPay ? [{ value: 'pay', label: tpay('tab') }] : []),
     ...(full ? [{ value: 'documents', label: t('tabs.documents') }] : []),
     ...(full && access.activity ? [{ value: 'activity', label: t('tabs.activity') }] : []),
   ];
@@ -172,6 +178,11 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
             showIdentifiers={access.identifiers}
             showBank={access.bank}
           />
+        </TabPanel>
+      )}
+      {showPay && s.employmentId && (
+        <TabPanel value="pay">
+          <PayTab employmentId={s.employmentId} personName={s.fullName} />
         </TabPanel>
       )}
       {full && (

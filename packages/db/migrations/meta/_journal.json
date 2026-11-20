@@ -117,8 +117,15 @@
     {
       "idx": 16,
       "version": "7",
-      "when": 1795187961957,
-      "tag": "0016_attendance",
+      "when": 1795185506455,
+      "tag": "0016_compensation_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795199425538,
+      "tag": "0017_attendance",
       "breakpoints": true
     }
   ]

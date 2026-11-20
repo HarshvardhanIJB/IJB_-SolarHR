@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   UserRound,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -36,6 +37,7 @@ export function StaffShell({
   const tr = useTranslations('rules.nav');
   const tp = useTranslations('people.nav');
   const th = useTranslations('hiring.nav');
+  const tcomp = useTranslations('compensation.nav');
   const tpl = useTranslations('pipeline.nav');
   const ta = useTranslations('attendance.nav');
   const router = useRouter();
@@ -51,6 +53,12 @@ export function StaffShell({
           label: th('hiring'),
           href: '/staff/hiring',
           icon: <Briefcase />,
+        },
+        {
+          id: 'compensation',
+          label: tcomp('compensation'),
+          href: '/staff/compensation',
+          icon: <Wallet />,
         },
         {
           id: 'organisation',
@@ -103,6 +111,19 @@ export function StaffShell({
       label: th(id),
       group: th('hiring'),
       icon: <Briefcase />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['structures', '/staff/compensation/structures'],
+    ['policy', '/staff/compensation/policy'],
+    ['assignments', '/staff/compensation/assignments'],
+  ] as const) {
+    commands.push({
+      id: `compensation-${id}`,
+      label: `${tcomp('compensation')}: ${tcomp(id)}`,
+      group: tcomp('compensation'),
+      icon: <Wallet />,
       onRun: () => router.push(href),
     });
   }
