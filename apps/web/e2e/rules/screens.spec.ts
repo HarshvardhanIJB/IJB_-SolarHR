@@ -20,7 +20,6 @@ interface Screen {
   mask?: (page: Page) => Locator[];
 }
 
-const fx = fixtures();
 const MH = 'asOf=2026-11-19&state=MH';
 
 const screens: Screen[] = [
@@ -93,7 +92,7 @@ const screens: Screen[] = [
   },
   {
     name: 'version-seeded',
-    path: () => `/staff/settings/rules/versions/${fx.seeded['lwf.IN-MH.2025-04-01']}`,
+    path: () => `/staff/settings/rules/versions/${fixtures().seeded['lwf.IN-MH.2025-04-01']}`,
     prepare: async (page) => {
       await expect(
         page.getByRole('heading', { name: /Labour welfare fund/i }).first(),
@@ -104,7 +103,7 @@ const screens: Screen[] = [
   },
   {
     name: 'version-review',
-    path: () => `/staff/settings/rules/versions/${fx.draft}`,
+    path: () => `/staff/settings/rules/versions/${fixtures().draft}`,
     prepare: async (page) => {
       await expect(page.getByText('What approving this does')).toBeVisible();
       await expect(page.getByTestId('before-employee_rate')).toBeVisible();
@@ -112,7 +111,7 @@ const screens: Screen[] = [
   },
   {
     name: 'version-approval',
-    path: () => `/staff/settings/rules/versions/${fx.pending}`,
+    path: () => `/staff/settings/rules/versions/${fixtures().pending}`,
     prepare: async (page) => {
       await expect(page.getByTestId('before-minimum_rate')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
@@ -127,7 +126,7 @@ const screens: Screen[] = [
   },
   {
     name: 'version-edit',
-    path: () => `/staff/settings/rules/versions/${fx.draft}/edit`,
+    path: () => `/staff/settings/rules/versions/${fixtures().draft}/edit`,
     prepare: async (page) => {
       await expect(page.getByRole('heading', { name: 'What will change' })).toBeVisible();
       await expect(
@@ -149,7 +148,7 @@ const screens: Screen[] = [
   },
   {
     name: 'signoff',
-    path: () => `/staff/settings/rules/versions/${fx.seeded['esi.IN.2026-05-08']}/signoff`,
+    path: () => `/staff/settings/rules/versions/${fixtures().seeded['esi.IN.2026-05-08']}/signoff`,
     prepare: async (page) => {
       await expect(
         page

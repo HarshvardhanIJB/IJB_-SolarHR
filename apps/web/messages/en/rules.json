@@ -130,9 +130,9 @@
     "exportFile": "Export all as a file",
     "exported": "Exported {packs} packs with {versions} versions",
     "loadFailed": "Could not load the rule packs.",
-    "unverifiedTitle": "{count} values for {place} are still unverified",
+    "unverifiedTitle": "{count, plural, one {# value} other {# values}} for {place} {count, plural, one {is} other {are}} still unverified",
     "unverifiedBody": "Payroll can run, but it cannot be locked until a reviewer verifies every value.",
-    "unverifiedBodyBlocking": "{blocking} packs have no rule for this date and place, so payroll cannot run until they are added. The rest can run but cannot be locked until verified.",
+    "unverifiedBodyBlocking": "{blocking, plural, one {# pack has} other {# packs have}} no rule for this date and place, so payroll cannot run until {blocking, plural, one {it is} other {they are}} added. The rest can run but cannot be locked until verified.",
     "allVerified": "Every value for {place} is verified",
     "emptyTitle": "No rule packs yet",
     "emptyBody": "Load the statutory packs with the seed command, or import a pack file.",
@@ -287,7 +287,7 @@
       "excel": "An Excel upload",
       "bundle": "A pack file"
     },
-    "problemsTitle": "{count} problems stop this from being submitted",
+    "problemsTitle": "{count, plural, one {# problem stops} other {# problems stop}} this from being submitted",
     "sentBackTitle": "Sent back",
     "sentBackBody": "The approver asked for changes. Edit the draft and submit it again.",
     "rejectedTitle": "Rejected",
@@ -317,7 +317,7 @@
     "submit": "Submit for approval",
     "saved": "Draft saved",
     "submitted": "Sent for approval",
-    "hasProblems": "{count} problems to fix",
+    "hasProblems": "{count, plural, one {# problem} other {# problems}} to fix",
     "discarded": "Draft discarded",
     "regimeField": "Regime",
     "notEditableTitle": "This version cannot be edited",
@@ -391,10 +391,10 @@
     "summary": {
       "title": "What will change",
       "unsaved": "Unsaved edits are not counted yet.",
-      "fields": "{count} values changed",
+      "fields": "{count, plural, one {# value} other {# values}} changed",
       "ends": "{version} ends on {end}",
       "retires": "{version} is replaced",
-      "problems": "{count} problems",
+      "problems": "{count, plural, one {# problem} other {# problems}}",
       "loading": "Checking",
       "approval": "A second person approves this before it applies.",
       "review": "Review before and after"
@@ -472,7 +472,7 @@
     "problems": "Problems",
     "result": "Result",
     "notEligible": "not eligible",
-    "steps": "{count} steps"
+    "steps": "{count, plural, one {# step} other {# steps}}"
   },
   "signoff": {
     "metaTitle": "Sign off",
@@ -593,7 +593,7 @@
     "unchanged": "Already stored",
     "problems": "Problems",
     "landed": "Imported as drafts",
-    "landedBody": "{count} versions are waiting for you to review and submit. Nothing applies until someone approves it.",
+    "landedBody": "{count, plural, one {# version is} other {# versions are}} waiting for you to review and submit. Nothing applies until someone approves it.",
     "openChanges": "Open the changes",
     "cleanTitle": "The file is valid",
     "cleanBody": "Nothing is stored yet.",
@@ -607,7 +607,7 @@
       "unchanged": "Unchanged"
     },
     "open": "Open",
-    "land": "Import {count} as drafts"
+    "land": "Import {count, plural, one {# version} other {# versions}} as drafts"
   },
   "errors": {
     "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
