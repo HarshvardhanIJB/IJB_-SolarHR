@@ -248,3 +248,21 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
   );
   void seedDemoCandidates;
 }
+
+/** An interview made through the service as the seeded HR administrator (for tests that need one ready). */
+export async function scheduleDemoInterview(applicationId: string, panelUserIds: string[], date: string, time: string): Promise<string> {
+  const result = await hr((s) =>
+    scheduleInterview(s, {
+      applicationId,
+      roundName: 'Technical interview',
+      date,
+      time,
+      durationMinutes: 45,
+      mode: 'video',
+      videoLink: 'https://meet.example.test/kbd-room',
+      panel: panelUserIds.map((userId, i) => ({ userId, isLead: i === 0 })),
+    } as never),
+  );
+  if (!result.done) throw new Error('conflict while scheduling the demo interview');
+  return result.id;
+}
