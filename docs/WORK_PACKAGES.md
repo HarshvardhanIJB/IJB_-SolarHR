@@ -25,8 +25,8 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 10 | Organisation, positions, hierarchy import | S | 01, 03, 04 | ORG-01..03, 09; import `data/private/Organizational Hierarchy.xlsx` with a review list (missing entity, shared email, bad phone, inferred reports-to) | 51 positions loaded: 37 filled, 14 vacant; review list shown | done |
 | 11 | Org chart canvas | S | 10 | ORG-04..07 (position budget deferred: needs a new column); pan/zoom, search, vacant seats, drag to re-parent with approval, headcount plan | Chart renders all 51 seats smoothly; "Hire for this seat" opens a requisition draft | done |
 | 12 | Employee records | S+R | 10 | PPL-01..05, 09; masked IDs; career timeline; directory | Profile complete for imported staff; reveal of a masked field is logged | done |
-| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | running |
-| 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | todo |
+| 13 | Requisitions, openings, career page | S | 02, 11 | REC-01..04 | Vacant seat → approved requisition → published opening with apply link | done |
+| 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | ready |
 | 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | todo |
 | 16 | Offers | S+R | 02, 04, 14, 30 | OFR-01..07 | Proposal within band → approval → letter → candidate accepts with signature | todo |
 | 17 | Candidate portal and verification desk | S | 16 | ONB-01..07, 14 | Candidate completes all steps on a phone; HR verifies item by item; rejects loop back | todo |
@@ -37,9 +37,9 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 20 | Attendance | S | 05, 12 | ATT-01, 03..05, 08, 12 | Punch on web and phone produces daily records per rules | todo |
+| 20 | Attendance | S | 05, 12 | ATT-01, 03..05, 08, 12 | Punch on web and phone produces daily records per rules | ready |
 | 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | todo |
-| 22 | Leave and holidays | S | 02, 05, 12 | LVE-01..05, 08 | Accrual by rule; holiday work creates comp-off; loss of pay reaches period close | todo |
+| 22 | Leave and holidays | S | 02, 05, 12 | LVE-01..05, 08 | Accrual by rule; holiday work creates comp-off; loss of pay reaches period close | ready |
 | 23 | Timesheets and productivity | S | 20 | ATT-10, 11 | Time logged to projects, approved, reported | todo |
 | 24 | Home, team and organisation spaces, approvals inbox | S | 20, 22 | ESS-01..05 | Each role lands on a useful home; inbox approves across modules | todo |
 
@@ -61,7 +61,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 40 | Expense claims and reimbursement | S | 02, 04, 12 | EXP-03, 04, 08..11 | Claim → verify → approve → paid; grade limits enforced | todo |
+| 40 | Expense claims and reimbursement | S | 02, 04, 12 | EXP-03, 04, 08..11 | Claim → verify → approve → paid; grade limits enforced | ready |
 | 41 | Bill photo → data | S | 40 | EXP-01, 02 (load `claude-api` skill) | Sample bills extracted; duplicates caught; low confidence goes to manual | todo |
 | 42 | Travel | S | 40 | EXP-05, 06 | Advance settled against actuals with entitlement checks | todo |
 | 43 | Petty cash and vouchers | S+R | 40 | EXP-07 | Numbered vouchers; daily close; count variance flagged | todo |
@@ -72,12 +72,12 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 50 | Goals, reviews, feedback | S | 02, 12 | PRF-01..04 | A review cycle runs end to end for one department | todo |
+| 50 | Goals, reviews, feedback | S | 02, 12 | PRF-01..04 | A review cycle runs end to end for one department | ready |
 | 51 | Recognition, surveys, announcements | S | 24 | PRF-05; ENG-01..03 | Pulse survey with anonymous results; policy acknowledgement tracked | todo |
-| 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | todo |
-| 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | todo |
+| 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | ready |
+| 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | ready |
 | 54 | Offboarding | S | 37 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | todo |
-| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | todo |
+| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | ready |
 
 ## Phase 6 — Insight and extend
 
