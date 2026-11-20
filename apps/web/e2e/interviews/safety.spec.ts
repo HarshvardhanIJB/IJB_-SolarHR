@@ -18,6 +18,7 @@ import { TODAY } from './env';
  */
 
 test.afterAll(async () => {
+  await clearInterviewLeftovers();
   await closeInterviewDb();
   await closeHiringDb();
 });

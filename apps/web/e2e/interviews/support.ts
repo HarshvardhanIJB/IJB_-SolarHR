@@ -375,3 +375,8 @@ export async function scheduleDemoInterview(
   if (!result.done) throw new Error('conflict while scheduling the demo interview');
   return result.id;
 }
+
+/** The last interview project leaves the demo opening as the hiring tests expect it: no extra application questions. */
+export async function clearInterviewLeftovers(): Promise<void> {
+  await query(`delete from screening_questions`);
+}
