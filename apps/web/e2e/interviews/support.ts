@@ -89,7 +89,10 @@ export async function restoreInterviewData(): Promise<void> {
 const pdf = () => Buffer.concat([Buffer.from('%PDF-1.4\n% invented resume for tests\n'), Buffer.alloc(64, 32)]);
 
 /** The candidate account and its own application, made as the careers page would. */
-export async function createCandidateWithApplication(): Promise<{ applicationId: string; userId: string }> {
+export async function createCandidateWithApplication(
+  name: string = PEOPLE.candidate,
+  phone: string = CANDIDATE_PHONE,
+): Promise<{ applicationId: string; userId: string }> {
   const { db, pool } = database();
   const id = await orgId();
   const slug = (await query<{ slug: string }>(`select slug from job_openings where slug = 'quality-engineer-ahmedabad-demo'`))[0]!.slug;
@@ -97,7 +100,7 @@ export async function createCandidateWithApplication(): Promise<{ applicationId:
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate')
      on conflict (phone_number) do update set name = excluded.name returning id`,
-    [id, PEOPLE.candidate, `cand-${randomBytes(4).toString('hex')}@candidates.demo.solarhr.test`, `+91${CANDIDATE_PHONE}`],
+    [id, name, `cand-${randomBytes(4).toString('hex')}@candidates.demo.solarhr.test`, `+91${phone}`],
   );
   const userId = rows[0]!.id;
   await pool.query(
@@ -122,8 +125,8 @@ export async function createCandidateWithApplication(): Promise<{ applicationId:
   });
   const result = await submitApplication(db, actor, {
     slug,
-    fullName: PEOPLE.candidate,
-    email: 'meera.applicant@example.test',
+    fullName: name,
+    email: `cand-${phone}@example.test`,
     totalExperienceYears: 5,
     currentLocation: 'Ahmedabad',
     noticePeriodDays: 30,
