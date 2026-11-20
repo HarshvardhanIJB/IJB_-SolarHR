@@ -27,6 +27,7 @@ export function StaffShell({
   const tr = useTranslations('rules.nav');
   const tp = useTranslations('people.nav');
   const th = useTranslations('hiring.nav');
+  const tpl = useTranslations('pipeline.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -89,6 +90,19 @@ export function StaffShell({
     commands.push({
       id: `hiring-${id}`,
       label: th(id),
+      group: th('hiring'),
+      icon: <Briefcase />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['candidates', '/staff/hiring/candidates'],
+    ['pool', '/staff/hiring/talent-pool'],
+    ['settings', '/staff/hiring/pipeline-settings'],
+  ] as const) {
+    commands.push({
+      id: `hiring-${id}`,
+      label: tpl(id),
       group: th('hiring'),
       icon: <Briefcase />,
       onRun: () => router.push(href),

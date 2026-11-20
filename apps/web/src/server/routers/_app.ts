@@ -10,6 +10,7 @@ import { me } from './me';
 import { notifications } from './notifications';
 import { org } from './org';
 import { peopleRouter } from './people';
+import { pipeline } from './pipeline';
 import { rules } from './rules';
 import { signing } from './signing';
 import { templates } from './templates';
@@ -29,6 +30,7 @@ export const appRouter = router({
   rules,
   hiring,
   careers,
+  pipeline,
 });
 
 export type AppRouter = typeof appRouter;

@@ -2,6 +2,8 @@ import '../../../scripts/assert-node.mjs';
 import { getEnv } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createDb } from '@solarhr/db';
+import { extractionConfigFrom } from '@solarhr/module-recruitment';
+import { createClaudeResumeExtractor } from '@solarhr/module-recruitment/extraction/claude';
 import { PgBoss } from 'pg-boss';
 import { registerJobs, stopJobTimers } from './jobs';
 
@@ -15,7 +17,16 @@ async function main(): Promise<void> {
   await boss.start();
   // The browser starts on the first PDF; every other job needs none.
   const renderer = createChromiumPdfRenderer();
-  await registerJobs(boss, { db: client.db, renderer, pdfRenderPollMs: 5_000 });
+  // The key and model come from the environment only. Without a key, queued resume extractions are
+  // marked skipped and the screens say extraction is not set up.
+  const extraction = extractionConfigFrom(process.env);
+  await registerJobs(boss, {
+    db: client.db,
+    renderer,
+    pdfRenderPollMs: 5_000,
+    resumeExtractor: extraction.apiKey ? createClaudeResumeExtractor(extraction) : null,
+    extractionPollMs: 5_000,
+  });
   console.info(
     '[worker] ready: pg-boss started; health, approvals, notification, document, e-sign and PDF jobs registered',
   );

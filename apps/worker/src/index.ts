@@ -5,6 +5,7 @@ export {
   DOC_RETENTION_QUEUE,
   ESIGN_EXPIRY_QUEUE,
   PDF_RENDER_QUEUE,
+  RESUME_EXTRACTION_QUEUE,
   stopJobTimers,
   DeliveryRetry,
   handleHealthJob,
