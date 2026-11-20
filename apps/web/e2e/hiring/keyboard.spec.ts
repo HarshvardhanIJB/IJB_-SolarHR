@@ -5,7 +5,7 @@ import { latestOtp, otpCount } from '../auth/otp';
 import { resumePdf } from './files';
 import { ready, visitor } from './session';
 import { closeHiringDb, restoreHiringSeed } from './support';
-import type { Locator, Page } from '@playwright/test';
+import type { FileChooser, Locator, Page } from '@playwright/test';
 
 /*
  * The whole application, from the job page to the confirmation, with the keyboard alone: Tab to
@@ -30,6 +30,10 @@ test('apply for a role with the keyboard alone', async ({ browser, baseURL }) =>
   test.setTimeout(240_000);
   await restoreHiringSeed();
   const { context, page } = await visitor(browser, baseURL!, false);
+  // Listening from the start means the browser's file dialog is already intercepted when Enter is
+  // pressed (subscribing at the last moment can race with the key press).
+  const choosers: FileChooser[] = [];
+  page.on('filechooser', (chooser) => choosers.push(chooser));
 
   await page.goto('/careers/quality-engineer-ahmedabad-demo');
   await ready(page);
@@ -73,12 +77,36 @@ test('apply for a role with the keyboard alone', async ({ browser, baseURL }) =>
 
   // Resume: the "Choose file" button opens the file chooser with Enter.
   await expect(page.getByRole('heading', { name: 'Your resume' })).toBeVisible();
-  await tabTo(page, page.getByRole('button', { name: 'Choose file' }).first());
-  const chooser = page.waitForEvent('filechooser');
+  const choose = page.getByRole('button', { name: 'Choose file' }).first();
+  await expect(choose).toBeEnabled();
+  await tabTo(page, choose);
+  await expect(choose).toBeFocused();
+  // Count clicks that reach the file input, so a missing dialog can be told apart: the page did
+  // not react (a product fault) or the dialog did not reach the test.
+  await page.evaluate(() => {
+    const w = window as unknown as { __fileClicks: number };
+    w.__fileClicks = 0;
+    document
+      .querySelector('input[type="file"]')!
+      .addEventListener('click', () => (w.__fileClicks += 1), true);
+  });
   await page.keyboard.press('Enter');
-  await (
-    await chooser
-  ).setFiles({ name: 'kiran-resume.pdf', mimeType: 'application/pdf', buffer: resumePdf() });
+  await expect
+    .poll(
+      async () => ({
+        clicks: await page.evaluate(
+          () => (window as unknown as { __fileClicks: number }).__fileClicks,
+        ),
+        dialogs: choosers.length,
+      }),
+      { message: 'Enter on "Choose file" opens the file dialog' },
+    )
+    .toEqual({ clicks: 1, dialogs: 1 });
+  await choosers[0]!.setFiles({
+    name: 'kiran-resume.pdf',
+    mimeType: 'application/pdf',
+    buffer: resumePdf(),
+  });
   await expect(page.getByText('Uploaded')).toBeVisible();
   await tabTo(page, page.getByRole('button', { name: 'Continue' }));
   await page.keyboard.press('Enter');

@@ -472,4 +472,21 @@ describe.skipIf(!gate.available)('requisitions and openings (database)', () => {
     ).toMatchObject({ code: 'errors.recruitment.requisition.badBudget' });
     await as('hradmin', (s) => cancelRequisition(s, started.id, 'Test: cleanup'));
   });
+
+  it('the seeded demo requisitions came through the real process: a maker and a complete approval trail', async () => {
+    const all = await as('hradmin', (s) => listRequisitions(s));
+    const demo = all.find((r) => r.number === 'REQ/DEMO/0001')!;
+    expect(demo.state).toBe('approved');
+    expect(demo.createdByName).toBe('Meera Demo-Kulkarni');
+    expect(demo.approvalRequestId).not.toBeNull();
+    const detail = await as('hradmin', (s) => getRequestDetail(s, demo.approvalRequestId!));
+    expect(detail.request.status).toBe('approved');
+    expect(detail.steps.filter((x) => x.status === 'approved').map((x) => x.name)).toEqual([
+      'Department head',
+      'HR review',
+    ]);
+    const closed = all.find((r) => r.number === 'REQ/DEMO/0002')!;
+    expect(closed.state).toBe('closed');
+    expect(closed.createdByName).toBe('Rohan Demo-Iyer');
+  });
 });

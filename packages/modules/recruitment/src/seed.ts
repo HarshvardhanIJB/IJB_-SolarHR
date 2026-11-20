@@ -2,25 +2,42 @@ import { createHash } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import {
   agencies,
+  approvalRequests,
+  approvalRequestSteps,
   approvalWorkflows,
-  departments,
   documentTypes,
-  grades,
   jdTemplates,
   jdTemplateVersions,
   jobOpenings,
   locations,
-  positions,
   requisitions,
   rolePermissions,
+  roleAssignments,
   roles,
   sequenceFormats,
   sourceTypes,
   trackingLinks,
   users,
+  type Database,
   type Executor,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
+import {
+  approveRequest,
+  insertWorkflowVersion,
+  loadActor,
+  withScope,
+  type ScopedSession,
+} from '@solarhr/core';
+import { positionIdsByCode } from '@solarhr/module-org';
+import {
+  closeRequisition,
+  createRequisition,
+  getRequisition,
+  registerRequisitionApproval,
+  submitRequisition,
+} from './requisitions/service';
+import { createOpening, publishOpening, updateOpening } from './openings/service';
+import { addDaysISO, orgToday } from './util';
 import { RESUME_MAX_BYTES, RESUME_MEDIA_TYPES } from './applications/validate';
 import { SOURCE_KEYS } from './sources/service';
 
@@ -132,12 +149,14 @@ export interface RecruitmentSeedSummary {
   permissions: number;
   workflowAdded: boolean;
   templates: number;
+  /** Demo requisitions made through the services in this run (0 when they already existed). */
+  demoRequisitions: number;
 }
 
-export async function seedRecruitment(
+async function seedReferenceData(
   tx: Executor,
   orgId: string,
-): Promise<RecruitmentSeedSummary> {
+): Promise<Omit<RecruitmentSeedSummary, 'demoRequisitions'>> {
   let permissionCount = 0;
   for (const [roleKey, list] of Object.entries(rolePermissionAdditions)) {
     const [role] = await tx
@@ -273,115 +292,120 @@ export async function seedRecruitment(
     })
     .onConflictDoNothing();
 
-  await seedDemoRequisitions(tx, orgId);
   return { permissions: permissionCount, workflowAdded: !workflow, templates: templates.length };
 }
 
-async function one<T>(rows: Promise<T[]>): Promise<T | undefined> {
-  return (await rows)[0];
+/** Staff user who is the second HR reviewer in the demo (no password: cannot sign in). */
+const REVIEWER_EMAIL = 'reviewer@demo.solarhr.test';
+
+async function userIdOf(ex: Executor, orgId: string, email: string): Promise<string> {
+  const [user] = await ex
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.orgId, orgId), eq(users.email, email)));
+  if (!user) throw new Error(`Demo user ${email} is missing: run the core seed first`);
+  return user.id;
 }
 
-/** An approved requisition with a published opening, and a closed one from the past. */
-async function seedDemoRequisitions(tx: Executor, orgId: string): Promise<void> {
-  const byCode = async (code: string) =>
-    one(
-      tx
-        .select({ id: positions.id })
-        .from(positions)
-        .where(and(eq(positions.orgId, orgId), eq(positions.code, code))),
-    );
-  const quality = await byCode('POS-0013');
-  const design = await byCode('POS-0006');
-  const dept = async (code: string) =>
-    one(
-      tx
-        .select({ id: departments.id })
-        .from(departments)
-        .where(and(eq(departments.orgId, orgId), eq(departments.code, code))),
-    );
-  const grade = async (code: string) =>
-    one(
-      tx
-        .select({ id: grades.id })
-        .from(grades)
-        .where(and(eq(grades.orgId, orgId), eq(grades.code, code))),
-    );
-  const loc = await one(
-    tx
-      .select({ id: locations.id, name: locations.name })
-      .from(locations)
-      .where(and(eq(locations.orgId, orgId), eq(locations.code, 'AMD-BR'))),
-  );
-  const qa = await dept('QA');
-  const eng = await dept('ENG');
-  const l6 = await grade('L6');
-  const manager = await one(
-    tx
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.orgId, orgId), eq(users.email, 'manager@demo.solarhr.test'))),
-  );
-  if (!quality || !design || !qa || !eng || !l6 || !loc) return;
+/**
+ * Demo requisitions are made the way the product makes them: a maker creates and submits, the
+ * approvers decide step by step through the approval engine, HR makes and publishes the opening.
+ * Only what cannot be set through a service is pinned afterwards (numbers, dates, the page address)
+ * so the demo looks the same on every run. Skipped when `REQ/DEMO/0001` already exists.
+ */
+async function seedDemoRequisitions(db: Database, orgId: string): Promise<number> {
+  const [done] = await db
+    .select({ id: requisitions.id })
+    .from(requisitions)
+    .where(and(eq(requisitions.orgId, orgId), eq(requisitions.number, 'REQ/DEMO/0001')));
+  if (done) return 0;
+  // The seed runs as its own process: the approval entity must be registered here.
+  registerRequisitionApproval();
 
-  const approvedId = demoId('requisition:quality');
-  await tx
-    .insert(requisitions)
+  // A second HR administrator, so HR review and the first step are decided by different people.
+  const [hrRole] = await db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(and(eq(roles.orgId, orgId), eq(roles.key, 'hr_admin')));
+  const reviewerId = demoId('user:reviewer');
+  await db
+    .insert(users)
     .values({
-      id: approvedId,
+      id: reviewerId,
       orgId,
-      number: 'REQ/DEMO/0001',
-      positionId: quality.id,
-      state: 'approved',
+      name: 'Nisha Demo-Reviewer',
+      email: REVIEWER_EMAIL,
+      emailVerified: true,
+      userType: 'staff',
+    })
+    .onConflictDoNothing();
+  if (hrRole) {
+    await db
+      .insert(roleAssignments)
+      .values({
+        id: demoId('assignment:reviewer:hr_admin'),
+        orgId,
+        userId: reviewerId,
+        roleId: hrRole.id,
+        scopeType: 'all',
+        effectiveFrom: '2024-04-01',
+      })
+      .onConflictDoNothing();
+  }
+
+  const as = async <R>(email: string, work: (s: ScopedSession) => Promise<R>) =>
+    withScope(db, await loadActor(db, { orgId, userId: await userIdOf(db, orgId, email) }), work);
+  const [qa] = await db
+    .select({ id: locations.id, name: locations.name })
+    .from(locations)
+    .where(and(eq(locations.orgId, orgId), eq(locations.code, 'AMD-BR')));
+  const manager = await userIdOf(db, orgId, 'manager@demo.solarhr.test');
+  const today = await orgToday(db, orgId);
+  const seats = await as('admin@demo.solarhr.test', (s) =>
+    positionIdsByCode(s, ['POS-0013', 'POS-0006']),
+  );
+  const quality = seats.get('POS-0013');
+  const design = seats.get('POS-0006');
+  if (!quality || !design || !qa) return 0;
+
+  const approve = async (email: string, requisitionId: string, viewer: string) => {
+    const view = await as(viewer, (s) => getRequisition(s, requisitionId));
+    await as(email, (s) => approveRequest(s, view.approvalRequestId!));
+  };
+  const settle = async (requisitionId: string, viewer: string, expected: string) => {
+    const view = await as(viewer, (s) => getRequisition(s, requisitionId));
+    if (view.state !== expected)
+      throw new Error(`Demo requisition ended ${view.state}, not ${expected}`);
+  };
+
+  // 1. Quality Engineer: approved by the HR administrators (the department has no head seat
+  //    filled, so the first step falls to HR), with a published opening.
+  const maker1 = 'admin@demo.solarhr.test';
+  const r1 = await as(maker1, (s) =>
+    createRequisition(s, {
+      positionId: quality,
       reason: 'replacement',
       replacedLeftOn: '2026-09-30',
-      title: 'Quality Engineer',
-      departmentId: qa.id,
-      gradeId: l6.id,
-      locationId: loc.id,
-      budgetMinPaise: 60000000n,
-      budgetMaxPaise: 84000000n,
-      targetJoinDate: '2027-01-15',
+      budgetMinPaise: '60000000',
+      budgetMaxPaise: '84000000',
+      targetJoinDate: addDaysISO(today, 60),
       justification: 'Replaces the engineer who left in September; site inspections are queuing.',
-      hiringManagerUserId: manager?.id ?? null,
-      decidedAt: new Date('2026-10-12T10:00:00+05:30'),
-    })
-    .onConflictDoNothing();
-  await tx
-    .insert(requisitions)
-    .values({
-      id: demoId('requisition:design-closed'),
-      orgId,
-      number: 'REQ/DEMO/0002',
-      positionId: design.id,
-      state: 'closed',
-      reason: 'replacement',
-      title: 'Design Engineer',
-      departmentId: eng.id,
-      gradeId: l6.id,
-      locationId: loc.id,
-      budgetMinPaise: 55000000n,
-      budgetMaxPaise: 72000000n,
-      targetJoinDate: '2026-06-01',
-      justification: 'Earlier hire that was closed when the work moved to another team.',
-      closeReason: 'Work moved to another team',
-      closedAt: new Date('2026-07-20T10:00:00+05:30'),
-    })
-    .onConflictDoNothing();
+      hiringManagerUserId: manager,
+    }),
+  );
+  await as(maker1, (s) => submitRequisition(s, r1.id));
+  await approve('hradmin@demo.solarhr.test', r1.id, maker1);
+  await approve(REVIEWER_EMAIL, r1.id, maker1);
+  await settle(r1.id, maker1, 'approved');
 
-  const openingId = demoId('opening:quality');
-  await tx
-    .insert(jobOpenings)
-    .values({
-      id: openingId,
-      orgId,
-      requisitionId: approvedId,
-      positionId: quality.id,
-      departmentId: qa.id,
+  const opening = await as('hradmin@demo.solarhr.test', (s) =>
+    createOpening(s, { requisitionId: r1.id, jd: { source: 'none' } }),
+  );
+  // The seat has no description: the demo's own text, written as the opening's job description.
+  await db
+    .update(jobOpenings)
+    .set({
       slug: 'quality-engineer-ahmedabad-demo',
-      status: 'published',
-      publicTitle: 'Quality Engineer',
-      summary:
-        'Join the quality team that inspects our solar plants before they are handed over. Site visits across Gujarat.',
       jdSource: 'seed',
       jdSummary:
         'Inspect installation work against the approved design and quality plan, and close out findings with the site teams.',
@@ -391,35 +415,114 @@ async function seedDemoRequisitions(tx: Executor, orgId: string): Promise<void> 
         'Check test results before handover',
       ],
       jdRequirements: 'Diploma or degree in Electrical or Mechanical engineering.',
+    })
+    .where(eq(jobOpenings.id, opening.id));
+  await as('hradmin@demo.solarhr.test', (s) =>
+    updateOpening(s, opening.id, {
+      summary:
+        'Join the quality team that inspects our solar plants before they are handed over. Site visits across Gujarat.',
+      locationId: qa.id,
+      locationLabel: qa.name,
       keyRequirements: [
         'Two or more years in construction or solar quality',
         'Comfortable travelling to sites',
       ],
-      locationId: loc.id,
-      locationLabel: loc.name,
-      employmentType: 'full_time',
       experienceMinYears: 2,
       experienceMaxYears: 6,
       closesOn: '2027-12-31',
-      showPay: false,
-      publishedAt: new Date('2026-10-15T10:00:00+05:30'),
-    })
-    .onConflictDoNothing();
-  const [jobBoard] = await tx
+    }),
+  );
+  await as('hradmin@demo.solarhr.test', (s) => publishOpening(s, opening.id));
+  const [jobBoard] = await db
     .select({ id: sourceTypes.id })
     .from(sourceTypes)
     .where(and(eq(sourceTypes.orgId, orgId), eq(sourceTypes.key, 'job_board')));
   if (jobBoard) {
-    await tx
+    await db
       .insert(trackingLinks)
       .values({
         id: demoId('tracking:quality:board'),
         orgId,
-        openingId,
+        openingId: opening.id,
         sourceTypeId: jobBoard.id,
         label: 'Demo job board',
         ref: 'demoboard',
       })
       .onConflictDoNothing();
   }
+
+  // 2. Design Engineer: approved by the head of Engineering and HR, then closed when the work
+  //    moved to another team.
+  const maker2 = 'hrexec@demo.solarhr.test';
+  const r2 = await as(maker2, (s) =>
+    createRequisition(s, {
+      positionId: design,
+      reason: 'replacement',
+      budgetMinPaise: '55000000',
+      budgetMaxPaise: '72000000',
+      targetJoinDate: addDaysISO(today, 60),
+      justification: 'Earlier hire that was closed when the work moved to another team.',
+      hiringManagerUserId: manager,
+    }),
+  );
+  await as(maker2, (s) => submitRequisition(s, r2.id));
+  await approve('manager@demo.solarhr.test', r2.id, maker2);
+  await approve('hradmin@demo.solarhr.test', r2.id, maker2);
+  await settle(r2.id, maker2, 'approved');
+  await as('hradmin@demo.solarhr.test', (s) =>
+    closeRequisition(s, r2.id, 'Work moved to another team'),
+  );
+
+  // Pinned so the demo reads the same on every run (numbers, dates).
+  await db
+    .update(requisitions)
+    .set({
+      number: 'REQ/DEMO/0001',
+      targetJoinDate: '2027-01-15',
+      decidedAt: new Date('2026-10-12T10:00:00+05:30'),
+    })
+    .where(eq(requisitions.id, r1.id));
+  await db
+    .update(requisitions)
+    .set({
+      number: 'REQ/DEMO/0002',
+      targetJoinDate: '2026-06-01',
+      closedAt: new Date('2026-07-20T10:00:00+05:30'),
+    })
+    .where(eq(requisitions.id, r2.id));
+  // The decisions of the approval steps carry fixed dates too.
+  for (const [requisitionId, days] of [
+    [r1.id, ['2026-10-11', '2026-10-12']],
+    [r2.id, ['2026-05-10', '2026-05-12']],
+  ] as const) {
+    const [request] = await db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, requisitionId));
+    for (const [index, day] of days.entries()) {
+      await db
+        .update(approvalRequestSteps)
+        .set({ completedAt: new Date(`${day}T10:00:00+05:30`) })
+        .where(
+          and(
+            eq(approvalRequestSteps.requestId, request!.id),
+            eq(approvalRequestSteps.stepOrder, index + 1),
+          ),
+        );
+    }
+  }
+  await db
+    .update(jobOpenings)
+    .set({ publishedAt: new Date('2026-10-15T10:00:00+05:30') })
+    .where(eq(jobOpenings.id, opening.id));
+  return 2;
+}
+
+/** Reference data (one transaction), then the demo requisitions through the services. Idempotent. */
+export async function seedRecruitment(
+  db: Database,
+  orgId: string,
+): Promise<RecruitmentSeedSummary> {
+  const base = await db.transaction((tx) => seedReferenceData(tx, orgId));
+  return { ...base, demoRequisitions: await seedDemoRequisitions(db, orgId) };
 }

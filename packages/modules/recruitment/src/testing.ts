@@ -14,7 +14,7 @@ export type StaffScope = 'all' | { department: string } | { entity: string };
 
 /** Adds the recruitment permissions, workflow, source types and demo rows to a seeded test database. */
 export async function seedRecruitmentForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
-  return t.client.db.transaction((tx) => seedRecruitment(tx, t.orgId));
+  return seedRecruitment(t.client.db, t.orgId);
 }
 
 export interface TestStaff {

@@ -143,6 +143,20 @@ export function ApplyWizard({
     setA((s) => ({ ...s, [key]: value }));
   const step: Step = STEPS[index]!;
 
+  // A new screen starts at its heading, for keyboard and screen-reader users. Done when the step
+  // has mounted (not on a timer after the click), and never pulling focus away from a control of
+  // the new step that the person has already reached.
+  const firstStep = useRef(true);
+  useEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    const heading = headingRef.current;
+    const active = document.activeElement;
+    if (heading && !heading.closest('form')?.contains(active)) heading.focus();
+  }, [step]);
+
   const apply = trpc.careers.submit.useMutation();
 
   const errorText = (error: unknown): string => {
@@ -188,8 +202,6 @@ export function ApplyWizard({
     setTouched(false);
     setDirection(delta);
     setIndex((i) => Math.min(STEPS.length - 1, Math.max(0, i + delta)));
-    // A new screen starts at its heading, for keyboard and screen-reader users.
-    requestAnimationFrame(() => headingRef.current?.focus());
   };
 
   const pickFile = async (files: File[]) => {

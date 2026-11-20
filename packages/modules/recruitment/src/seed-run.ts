@@ -18,9 +18,9 @@ if (env.NODE_ENV === 'production') {
 const client = createDb(env.DATABASE_URL, { max: 2 });
 try {
   const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
-  const summary = await client.db.transaction((tx) => seedRecruitment(tx, orgId));
+  const summary = await seedRecruitment(client.db, orgId);
   console.info(
-    `Recruitment: ${summary.permissions} role permissions, ${summary.templates} job description templates, workflow ${summary.workflowAdded ? 'added' : 'kept'}.`,
+    `Recruitment: ${summary.permissions} role permissions, ${summary.templates} job description templates, workflow ${summary.workflowAdded ? 'added' : 'kept'}, ${summary.demoRequisitions} demo requisitions made.`,
   );
 } finally {
   await client.close();
