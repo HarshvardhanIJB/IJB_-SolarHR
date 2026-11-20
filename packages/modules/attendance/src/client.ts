@@ -12,3 +12,4 @@ export type {
   PunchSource,
 } from './engine/types';
 export { DAY_STATUSES } from './engine/types';
+export { addDays, eachDate, localDateOf, zonedMs, parseClock } from './engine/time';

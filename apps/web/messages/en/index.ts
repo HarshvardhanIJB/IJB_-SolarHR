@@ -2,6 +2,7 @@
  * English messages, one file per namespace. Feature modules add their own file and a line here.
  */
 import app from './app.json';
+import attendance from './attendance.json';
 import auth from './auth.json';
 import documents from './documents.json';
 import hiring from './hiring.json';
@@ -12,5 +13,5 @@ import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
 
-const en = { app, auth, documents, hiring, org, people, pipeline, rules, showcase, screens };
+const en = { app, attendance, auth, documents, hiring, org, people, pipeline, rules, showcase, screens };
 export default en;

@@ -1,5 +1,6 @@
 import { router } from '../trpc';
 import { approvals } from './approvals';
+import { attendance } from './attendance';
 import { audit } from './audit';
 import { careers } from './careers';
 import { documents } from './documents';
@@ -31,6 +32,7 @@ export const appRouter = router({
   hiring,
   careers,
   pipeline,
+  attendance,
 });
 
 export type AppRouter = typeof appRouter;

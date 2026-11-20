@@ -1,7 +1,16 @@
 'use client';
 
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import { Briefcase, Building2, Home, Scale, ShieldCheck, UserRound, Users } from 'lucide-react';
+import {
+  Briefcase,
+  Building2,
+  Clock,
+  Home,
+  Scale,
+  ShieldCheck,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -28,6 +37,7 @@ export function StaffShell({
   const tp = useTranslations('people.nav');
   const th = useTranslations('hiring.nav');
   const tpl = useTranslations('pipeline.nav');
+  const ta = useTranslations('attendance.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -42,6 +52,7 @@ export function StaffShell({
           href: '/staff/hiring',
           icon: <Briefcase />,
         },
+        { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         {
           id: 'organisation',
           label: to('organisation'),
@@ -105,6 +116,20 @@ export function StaffShell({
       label: tpl(id),
       group: th('hiring'),
       icon: <Briefcase />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['me', '/staff/attendance'],
+    ['team', '/staff/attendance/team'],
+    ['requests', '/staff/attendance/regularisations'],
+    ['claims', '/staff/attendance/holiday-work'],
+  ] as const) {
+    commands.push({
+      id: `attendance-${id}`,
+      label: ta(id),
+      group: ta('attendance'),
+      icon: <Clock />,
       onRun: () => router.push(href),
     });
   }

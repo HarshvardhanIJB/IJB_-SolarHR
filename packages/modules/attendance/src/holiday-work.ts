@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, inArray, lte } from '@solarhr/db/orm';
-import { attendanceHolidayClaims, people } from '@solarhr/db';
+import { approvalRequests, attendanceHolidayClaims, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   DomainError,
@@ -213,3 +213,36 @@ export async function exportHolidayWorkClaims(
   };
 }
 
+
+export interface ClaimView extends ClaimRow {
+  personName: string;
+  approvalRequestId: string | null;
+}
+
+/** Claims in scope with the person's name and the approval to open (for the claims screen). */
+export async function listHolidayWorkClaims(s: ScopedSession, filter: ClaimFilter): Promise<ClaimView[]> {
+  const rows = await holidayWorkClaims(s, filter);
+  if (rows.length === 0) return [];
+  const names = await s.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(rows.map((r) => r.personId))])));
+  const requests = await s.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, HOLIDAY_WORK_ENTITY),
+        inArray(approvalRequests.entityId, rows.map((r) => r.id)),
+      ),
+    )
+    .orderBy(asc(approvalRequests.createdAt));
+  const nameOf = new Map(names.map((n) => [n.id, n.name]));
+  const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
+  return rows.map((row) => ({
+    ...row,
+    personName: nameOf.get(row.personId) ?? '',
+    approvalRequestId: requestOf.get(row.id) ?? null,
+  }));
+}

@@ -609,3 +609,33 @@ export async function saveBoundary(
     });
   }
 }
+
+export interface RosterTargets {
+  people: { id: string; name: string }[];
+  positions: { id: string; label: string }[];
+  locations: { id: string; name: string }[];
+  grades: { id: string; name: string }[];
+}
+
+/** What a roster assignment can point at, for the assign form. Needs the roster permission. */
+export async function rosterTargets(s: ScopedSession): Promise<RosterTargets> {
+  await s.list(shiftsResource, { limit: 1 });
+  const [peopleRows, locationRows, gradeRows, positionRows] = await Promise.all([
+    s.tx.select({ id: people.id, name: people.fullName }).from(people).where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true))).orderBy(asc(people.fullName)),
+    s.tx.select({ id: locations.id, name: locations.name }).from(locations).where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true))).orderBy(asc(locations.name)),
+    s.tx.select({ id: grades.id, name: grades.code }).from(grades).where(and(eq(grades.orgId, s.actor.orgId), eq(grades.active, true))).orderBy(asc(grades.rank)),
+    s.tx
+      .select({ id: positions.id, code: positions.code, holder: people.fullName })
+      .from(positions)
+      .innerJoin(employments, and(eq(employments.positionId, positions.id), isNull(employments.endDate)))
+      .innerJoin(people, eq(people.id, employments.personId))
+      .where(eq(positions.orgId, s.actor.orgId))
+      .orderBy(asc(people.fullName)),
+  ]);
+  return {
+    people: peopleRows,
+    locations: locationRows,
+    grades: gradeRows,
+    positions: positionRows.map((r) => ({ id: r.id, label: `${r.holder} (${r.code})` })),
+  };
+}

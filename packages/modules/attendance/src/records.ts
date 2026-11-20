@@ -77,6 +77,7 @@ export async function recomputeForPeople(
 // My attendance
 
 export interface MonthSummary {
+  personId: string;
   month: string;
   from: string;
   to: string;
@@ -133,6 +134,7 @@ export async function myMonth(
     );
   return {
     summary: {
+      personId,
       month: input.month,
       from,
       to,

@@ -1,6 +1,7 @@
 import { ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { loadRuleBook } from '@solarhr/module-rules';
 import { evaluateLookup, type Resolution, type RuleBook } from '@solarhr/rules';
+import { attendancePolicyPack } from './packs';
 import type { DayPolicy, StatutoryLimits } from './engine';
 import {
   COUNTRY,
@@ -157,6 +158,49 @@ export function readStatutoryLimits(
       dailyMinutes: minutes('daily_hours'),
       spreadOverMinutes: minutes('spread_over_hours'),
       versionIds: resolution.versionIds,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The whole matrix, for the settings screen
+
+export interface PolicyMatrix {
+  versionId: string;
+  effectiveFrom: string;
+  source: string;
+  verified: boolean;
+  grades: string[];
+  fields: { name: string; label: string; result: string; values: Record<string, string>; fallback: string | null }[];
+}
+
+/** The policy version in force on a date as a table (field by grade); null when none applies. */
+export function readPolicyMatrix(book: RuleBook, date: string, gradeCodes: readonly string[]): PolicyMatrix | null {
+  try {
+    const resolution = book.resolve(POLICY_PACK, { date, scope: { country: COUNTRY } });
+    const fields = attendancePolicyPack.fields.map((field) => {
+      const table = resolution.lookup(field.name);
+      const values: Record<string, string> = {};
+      for (const grade of gradeCodes) {
+        values[grade] = table.rows.find((row) => row.keys[0] === grade)?.value ?? table.default ?? '';
+      }
+      return {
+        name: field.name,
+        label: ('label' in field && field.label) || field.name,
+        result: table.result,
+        values,
+        fallback: table.default ?? null,
+      };
+    });
+    return {
+      versionId: resolution.versionId,
+      effectiveFrom: resolution.version.effectiveFrom,
+      source: resolution.version.source ?? '',
+      verified: resolution.version.verified,
+      grades: [...gradeCodes],
+      fields,
     };
   } catch {
     return null;
