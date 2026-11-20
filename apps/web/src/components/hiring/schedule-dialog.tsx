@@ -272,7 +272,6 @@ export function ScheduleDialog({
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t('date')} required>
               <DatePicker
-                aria-label={t('date')}
                 min={todayLocal()}
                 value={date || null}
                 onValueChange={(d) => setDate(d ?? '')}

@@ -29,7 +29,7 @@ import {
 import { CalendarPlus, ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
@@ -52,16 +52,17 @@ import { HiringSectionNav } from './section-nav';
 
 type View = RouterOutputs['interviews']['list']['items'][number];
 
-const modeTint = { in_person: 3, video: 1, phone: 5 } as const;
 
 /** Hiring → Interviews: the calendar of every interview in the viewer's scope, with the agenda beside it. */
 export function InterviewsCalendarPage() {
   const t = useTranslations('interviews.calendar');
-  const tm = useTranslations('interviews.mode');
   const { can } = useCan();
   const [view, setView] = useState<'month' | 'week'>('month');
-  const today = todayISO();
-  const [date, setDate] = useState(today);
+  // The day comes from the browser's clock after the page has loaded, so the server and the browser never disagree.
+  const [today, setToday] = useState<string | null>(null);
+  useEffect(() => setToday(todayISO()), []);
+  const [picked, setDate] = useState<string | null>(null);
+  const date = picked ?? today ?? '2000-01-01';
   const [open, setOpen] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
 
@@ -69,6 +70,7 @@ export function InterviewsCalendarPage() {
   const range = useMemo(() => ({ from: addDays(date, -40), to: addDays(date, 40) }), [date]);
   const list = trpc.interviews.list.useQuery(range, {
     retry: false,
+    enabled: today !== null,
     placeholderData: (prev) => prev,
   });
 
@@ -83,7 +85,6 @@ export function InterviewsCalendarPage() {
     end: i.localDate,
     startMinute: minutesOf(i.localTime),
     endMinute: minutesOf(i.localEndTime),
-    tint: modeTint[i.mode],
     tentative: i.candidateResponse !== 'confirmed',
   }));
   const selected = list.data?.items.find((i) => i.id === open) ?? null;
@@ -133,7 +134,7 @@ export function InterviewsCalendarPage() {
             icon={<ChevronLeft />}
             onClick={() => shift(-1)}
           />
-          <Button size="sm" onClick={() => setDate(today)}>
+          <Button size="sm" disabled={!today} onClick={() => setDate(today)}>
             {t('today')}
           </Button>
           <IconButton
@@ -143,20 +144,6 @@ export function InterviewsCalendarPage() {
             onClick={() => shift(1)}
           />
           <div className="ml-auto flex items-center gap-3">
-            <ul
-              className="hidden items-center gap-3 text-callout text-text-2 md:flex"
-              aria-label={t('legend')}
-            >
-              {(['in_person', 'video', 'phone'] as const).map((m) => (
-                <li key={m} className="flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className={`size-2.5 rounded-full bg-tint-${modeTint[m]}`}
-                  />
-                  {tm(m)}
-                </li>
-              ))}
-            </ul>
             <SegmentedControl
               aria-label={t('view')}
               size="sm"
@@ -172,7 +159,7 @@ export function InterviewsCalendarPage() {
         <Calendar
           view={view}
           date={date}
-          today={today}
+          {...(today ? { today } : {})}
           events={events}
           onEventOpen={(e) => setOpen(e.id)}
           label={t('label')}

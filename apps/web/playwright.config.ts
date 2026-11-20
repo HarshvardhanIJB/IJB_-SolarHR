@@ -7,6 +7,7 @@ import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
 import { HR_STATE } from './e2e/people/env';
 import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
+import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -420,6 +421,77 @@ export default defineConfig({
       name: 'pipeline-perf',
       testMatch: /pipeline\/perf\.spec\.ts/,
       dependencies: ['pipeline-safety'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Interviews and scorecards (WP-15). Need the database: DATABASE_URL points at an e2e database.
+    // `interviews-setup` restores the demo candidates and makes the interviews, scorecards, decision,
+    // references and checks through the services, and signs in the HR administrator, a panel member
+    // and a candidate. The screen checks (1440 and 360 px) change nothing; the flows that change data
+    // run one after another. The browser clock is fixed (the interviews are on fixed days), so the
+    // calendar reads the same every run. E2E_INTERVIEWS_ONLY=true skips the projects before it.
+    {
+      name: 'interviews-setup',
+      testMatch: /interviews\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_INTERVIEWS_ONLY ? [] : ['pipeline-perf'],
+    },
+    {
+      name: 'interviews',
+      testMatch: /interviews\/screens\.spec\.ts/,
+      dependencies: ['interviews-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: INTERVIEWS_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'interviews-phone',
+      testMatch: /interviews\/screens\.spec\.ts/,
+      dependencies: ['interviews-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: INTERVIEWS_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the demo data, so each is its own project: they run one after another.
+    {
+      name: 'interviews-flow',
+      testMatch: /interviews\/flow\.spec\.ts/,
+      dependencies: ['interviews', 'interviews-phone'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'interviews-keyboard',
+      testMatch: /interviews\/keyboard\.spec\.ts/,
+      dependencies: ['interviews-flow'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'interviews-safety',
+      testMatch: /interviews\/safety\.spec\.ts/,
+      dependencies: ['interviews-keyboard'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

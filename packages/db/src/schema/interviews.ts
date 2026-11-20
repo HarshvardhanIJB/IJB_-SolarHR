@@ -151,7 +151,7 @@ export const interviews = pgTable(
     orgId: orgRef(),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     openingId: uuid('opening_id')
       .notNull()
       .references(() => jobOpenings.id),
@@ -249,10 +249,10 @@ export const interviewEvents = pgTable(
     orgId: orgRef(),
     interviewId: uuid('interview_id')
       .notNull()
-      .references(() => interviews.id),
+      .references(() => interviews.id, { onDelete: 'cascade' }),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
     actorUserId: uuid('actor_user_id'),
     detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
@@ -279,7 +279,7 @@ export const interviewScorecards = pgTable(
     orgId: orgRef(),
     interviewId: uuid('interview_id')
       .notNull()
-      .references(() => interviews.id),
+      .references(() => interviews.id, { onDelete: 'cascade' }),
     interviewerUserId: uuid('interviewer_user_id')
       .notNull()
       .references(() => users.id),
@@ -315,7 +315,7 @@ export const scorecardAmendments = pgTable(
     orgId: orgRef(),
     scorecardId: uuid('scorecard_id')
       .notNull()
-      .references(() => interviewScorecards.id),
+      .references(() => interviewScorecards.id, { onDelete: 'cascade' }),
     note: text('note').notNull(),
     authorUserId: uuid('author_user_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -335,7 +335,7 @@ export const hiringDecisions = pgTable(
     orgId: orgRef(),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     candidateId: uuid('candidate_id')
       .notNull()
       .references(() => candidates.id),
@@ -446,7 +446,7 @@ export const assessments = pgTable(
     orgId: orgRef(),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     candidateId: uuid('candidate_id')
       .notNull()
       .references(() => candidates.id),
@@ -494,7 +494,7 @@ export const candidateReferences = pgTable(
     orgId: orgRef(),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     candidateId: uuid('candidate_id')
       .notNull()
       .references(() => candidates.id),
@@ -558,7 +558,7 @@ export const backgroundChecks = pgTable(
     orgId: orgRef(),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     candidateId: uuid('candidate_id')
       .notNull()
       .references(() => candidates.id),

@@ -1,5 +1,5 @@
 {
-  "id": "d8236cac-7905-46f3-ac04-2e9cf7098d1b",
+  "id": "13d3a16e-9b60-4e0a-a25b-92e97610a304",
   "prevId": "04f7058b-20fa-40cf-bff5-76af2cce3a4c",
   "version": "7",
   "dialect": "postgresql",
@@ -16842,7 +16842,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "assessments_candidate_id_candidates_id_fk": {
@@ -17050,7 +17050,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "background_checks_candidate_id_candidates_id_fk": {
@@ -17279,7 +17279,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "candidate_references_candidate_id_candidates_id_fk": {
@@ -17640,7 +17640,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "hiring_decisions_candidate_id_candidates_id_fk": {
@@ -17862,7 +17862,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "interview_events_application_id_applications_id_fk": {
@@ -17875,7 +17875,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -18386,7 +18386,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "interview_scorecards_interviewer_user_id_users_id_fk": {
@@ -18707,7 +18707,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "interviews_opening_id_job_openings_id_fk": {
@@ -18927,7 +18927,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
