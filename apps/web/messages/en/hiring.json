@@ -105,6 +105,10 @@
         "notVacant": "That seat is filled, so there is nothing to hire for.",
         "notHireable": "That seat is frozen or closed, so it cannot be hired for."
       }
+    },
+    "compensation": {
+      "budgetBelowBand": "The lowest budget is below the salary band of this grade. Raise it to at least the band minimum.",
+      "budgetAboveBand": "The highest budget is above the salary band of this grade. Lower it to at most the band maximum."
     }
   },
   "requisitions": {
@@ -546,7 +550,8 @@
     "resumeTitle": "Resume of {name}",
     "close": "Close",
     "download": "Open in a new tab",
-    "noPreview": "{name} cannot be previewed here. Open it in a new tab."
+    "noPreview": "{name} cannot be previewed here. Open it in a new tab.",
+    "openBoard": "Open pipeline board"
   },
   "entry": {
     "title": "Add an application",

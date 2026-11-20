@@ -28,7 +28,7 @@ import { employments, grades } from './org-structure';
  * Everything that changes over time is an effective-dated row. A change is `pending` until a
  * second person approves it through the approval engine; only the approved row becomes `active`,
  * and the row it replaces becomes `superseded` with an end date. Salary amounts exist only as
- * encrypted envelopes (`*_enc`, kind `salary`). Migration 0015 holds the guards (no overlaps,
+ * encrypted envelopes (`*_enc`, kind `salary`). Migration 0016 holds the guards (no overlaps,
  * content frozen after submission, sealed values never overwritten, no deletes).
  */
 

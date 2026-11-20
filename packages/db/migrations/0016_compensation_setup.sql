@@ -177,7 +177,8 @@ CREATE POLICY "org_isolation" ON "grade_structure_maps" AS PERMISSIVE FOR ALL TO
 CREATE POLICY "org_isolation" ON "pay_assignments" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("pay_assignments"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("pay_assignments"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "salary_components" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("salary_components"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("salary_components"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "salary_structure_versions" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("salary_structure_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("salary_structure_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "salary_structures" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("salary_structures"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("salary_structures"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "salary_structures" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("salary_structures"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("salary_structures"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 -- Guards (WP-30). Nothing below can be bypassed by application code.
 -- 1. Two rows of the same key never cover the same day while both are approved.
 CREATE FUNCTION comp_no_overlap() RETURNS trigger

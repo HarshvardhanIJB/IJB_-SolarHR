@@ -37,6 +37,7 @@ export function StaffShell({
   const tp = useTranslations('people.nav');
   const th = useTranslations('hiring.nav');
   const tcomp = useTranslations('compensation.nav');
+  const tpl = useTranslations('pipeline.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -120,6 +121,19 @@ export function StaffShell({
       label: `${tcomp('compensation')}: ${tcomp(id)}`,
       group: tcomp('compensation'),
       icon: <Wallet />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['candidates', '/staff/hiring/candidates'],
+    ['pool', '/staff/hiring/talent-pool'],
+    ['settings', '/staff/hiring/pipeline-settings'],
+  ] as const) {
+    commands.push({
+      id: `hiring-${id}`,
+      label: tpl(id),
+      group: th('hiring'),
+      icon: <Briefcase />,
       onRun: () => router.push(href),
     });
   }

@@ -88,3 +88,35 @@ export const referralsResource = defineResource({
   scope: {},
   orgWideRead: true,
 });
+
+/** The same table for changes made through the pipeline: moving, rejecting, bulk actions. */
+export const applicationsPipelineResource = defineResource({
+  type: 'recruitment.application',
+  table: applications,
+  permissions: rw(p['recruitment.application.read'], p['recruitment.pipeline.manage']),
+  scope: { entity: applications.legalEntityId, department: applications.departmentId },
+});
+
+/** Messaging a candidate needs the send permission over the application's scope. */
+export const applicationsMessageResource = defineResource({
+  type: 'recruitment.application',
+  table: applications,
+  permissions: rw(p['recruitment.application.read'], p['recruitment.message.send']),
+  scope: { entity: applications.legalEntityId, department: applications.departmentId },
+});
+
+/** Candidate notes, tags, merges and resume confirmation need the candidate permission. */
+export const applicationsCandidateResource = defineResource({
+  type: 'recruitment.application',
+  table: applications,
+  permissions: rw(p['recruitment.application.read'], p['recruitment.candidate.manage']),
+  scope: { entity: applications.legalEntityId, department: applications.departmentId },
+});
+
+/** The talent pool reads applications under its own permission (scope still applies). */
+export const applicationsPoolResource = defineResource({
+  type: 'recruitment.application',
+  table: applications,
+  permissions: rw(p['recruitment.pool.read'], p['recruitment.pool.read']),
+  scope: { entity: applications.legalEntityId, department: applications.departmentId },
+});

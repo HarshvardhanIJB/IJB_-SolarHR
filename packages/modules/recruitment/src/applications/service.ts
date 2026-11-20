@@ -40,6 +40,7 @@ import { sourceTypeByKey, STAFF_ENTRY_SOURCES, type SourceKey } from '../sources
 import { sessionToday } from '../util';
 import { APPLICATION_CONSENT, STAFF_CONSENT_METHODS } from './consent';
 import { recruitmentEvents } from './events';
+import { runApplicationCreatedHooks } from './hooks';
 import {
   applicationAnswersSchema,
   maskEmail,
@@ -218,6 +219,7 @@ async function insertApplication(s: ScopedSession, input: NewApplication): Promi
       enteredByStaff: input.enteredByUserId !== null,
     },
   });
+  await runApplicationCreatedHooks(s, row!);
   return row!;
 }
 

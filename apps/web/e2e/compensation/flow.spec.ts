@@ -14,7 +14,7 @@ test.afterAll(async () => {
   await closeCompDb();
 });
 
-const ANNUAL = '1650000'; // ₹16,50,000 a year (invented), inside the L6 band
+const ANNUAL = '700000'; // ₹7,00,000 a year (invented), inside the L6 band
 
 test('design, validate, approve, map, assign pay, approve, reveal', async ({
   browser,
@@ -126,7 +126,7 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({
   await hr.getByRole('tab', { name: 'Pay', exact: true }).click();
   await expect(hr.getByTestId('pay-amount')).toHaveText('••••••');
   await expect(hr.getByTestId('band-place').first()).toHaveAttribute('data-state', 'within');
-  await expect(hr.locator('body')).not.toContainText('16,50,000');
+  await expect(hr.locator('body')).not.toContainText('7,00,000');
   await expect(hr.getByText('E2E flow structure')).toBeVisible();
 
   // 10. A reveal asks for a reason, shows the amount and is logged without it.
@@ -139,7 +139,7 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({
   await expect(reveal.getByText(/at least/i)).toBeVisible();
   await reveal.getByLabel('Reason').fill('Checking the pay against the offer letter');
   await reveal.getByRole('button', { name: 'Reveal', exact: true }).click();
-  await expect(reveal.getByTestId('revealed-value')).toContainText('₹16,50,000');
+  await expect(reveal.getByTestId('revealed-value')).toContainText('₹7,00,000');
   const logged = await query<{ metadata: Record<string, unknown> }>(
     `select metadata from audit_log where action = 'reveal' and entity_type = 'compensation.pay' order by seq desc limit 1`,
   );
@@ -147,7 +147,7 @@ test('design, validate, approve, map, assign pay, approve, reveal', async ({
     kind: 'salary',
     reason: 'Checking the pay against the offer letter',
   });
-  expect(JSON.stringify(logged[0])).not.toContain('1650000');
+  expect(JSON.stringify(logged[0])).not.toContain('70000000');
 
   await maker.context.close();
   await approver.context.close();

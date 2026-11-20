@@ -13,16 +13,16 @@ export const DEMO_SOURCE = 'demo';
 const rupees = (n: number) => String(BigInt(Math.round(n)) * 100n);
 const money = (n: number) => rupees(n);
 
-/** The demo seniority level of a grade code: L1..L9 as 1..9, the top grade above them. */
-function level(code: string, index: number): number {
+/** The demo seniority of a grade code: L1 is the most senior of the L grades, L9 the least. */
+function level(code: string): number {
   const m = /^L(\d+)$/.exec(code);
-  return m ? Number(m[1]) : 10 + index;
+  return m ? 10 - Number(m[1]) : 11;
 }
 
 export const DEMO_CITY_TIERS = ['tier1', 'tier2', 'tier3'] as const;
 
 export function demoPolicyVersions(gradeCodes: readonly string[]): RuleVersion[] {
-  const levels = gradeCodes.map((code, i) => ({ code, n: level(code, i) }));
+  const levels = gradeCodes.map((code) => ({ code, n: level(code) }));
   const base = {
     effectiveFrom: DEMO_EFFECTIVE_FROM,
     scope: { country: COUNTRY },
@@ -43,13 +43,13 @@ export function demoPolicyVersions(gradeCodes: readonly string[]): RuleVersion[]
           kind: 'lookup',
           dimensions: ['grade'],
           result: 'money',
-          rows: byGrade((n) => money(250_000 + n * 200_000)),
+          rows: byGrade((n) => money(100_000 + n * 50_000)),
         },
         band_max: {
           kind: 'lookup',
           dimensions: ['grade'],
           result: 'money',
-          rows: byGrade((n) => money((250_000 + n * 200_000) * 1.5)),
+          rows: byGrade((n) => money((100_000 + n * 50_000) * 4)),
         },
       },
     },

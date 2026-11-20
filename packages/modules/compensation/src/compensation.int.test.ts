@@ -333,7 +333,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
 
   // ------------------------------------------------------------------ pay assignments
 
-  const ANNUAL_NEHA = '165000000'; // ₹16,50,000 a year (invented), inside the L6 band
+  const ANNUAL_NEHA = '70000000'; // ₹7,00,000 a year (invented), inside the L6 band
 
   it('assigns pay: sealed at rest, masked everywhere, a second person approves, the previous row ends', async () => {
     const proposed = await as('hradmin', (s) =>
@@ -351,7 +351,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
       .where(eq(payAssignments.id, proposed.id));
     expect(row!.annualPayEnc).toMatch(/^v1\./);
     expect(JSON.stringify(row)).not.toContain(ANNUAL_NEHA);
-    expect(JSON.stringify(row)).not.toContain('1650000');
+    expect(JSON.stringify(row)).not.toContain('700000');
     const clear = await getFieldCipher().decrypt(row!.annualPayEnc, {
       orgId: t.orgId,
       purpose: 'pay_assignments.annual_pay',
@@ -367,7 +367,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     const overview = await as('hradmin', (s) => payOverview(s, employment(NEHA)));
     expect(overview.current!.amount).toBe('••••••');
     expect(overview.current!.place).toMatchObject({ state: 'within' });
-    expect(JSON.stringify(overview)).not.toContain('1650000');
+    expect(JSON.stringify(overview)).not.toContain('700000');
     expect(overview.canReveal).toBe(true);
   });
 
@@ -382,7 +382,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     const text = JSON.stringify([audit, approvals, notes], (_k, v) =>
       typeof v === 'bigint' ? v.toString() : v,
     );
-    for (const figure of [ANNUAL_NEHA, '1650000', '16,50,000']) expect(text).not.toContain(figure);
+    for (const figure of [ANNUAL_NEHA, '700000', '7,00,000']) expect(text).not.toContain(figure);
     // Nor any demo pay: the seeded amounts are sealed the same way.
     expect(approvals.every((a) => !/\d{6,}/.test(a.title))).toBe(true);
   });
@@ -406,7 +406,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
       revealPayAssignment(s, id, 'Checking the offer letter'),
     );
     expect(revealed.annualPayPaise).toBe(ANNUAL_NEHA);
-    expect(revealed.monthlyPaise).toBe('13750000');
+    expect(revealed.monthlyPaise).toBe('5833333');
     const after = await t.client.db
       .select()
       .from(auditLog)
@@ -477,7 +477,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     ).toMatchObject({ code: 'errors.compensation.overlap' });
     const second = await as('hradmin', (s) =>
       proposePayAssignment(s, employment(NEHA), {
-        annualPay: '190000000',
+        annualPay: '90000000',
         effectiveFrom: '2026-09-01',
         reason: 'revision',
       }),
@@ -487,7 +487,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
       await errorOf(
         as('hradmin', (s) =>
           proposePayAssignment(s, employment(NEHA), {
-            annualPay: '191000000',
+            annualPay: '91000000',
             effectiveFrom: '2026-10-01',
             reason: 'revision',
           }),
@@ -618,7 +618,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     const sample = computeSample({
       book,
       components: version.components,
-      annualPaise: BigInt('190000000'),
+      annualPaise: BigInt('90000000'),
       gradeCode: 'L6',
       date: '2026-10-15',
       state: 'GJ',
@@ -631,7 +631,7 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     const gross = real.lines
       .filter((l) => l.section === 'earnings')
       .reduce((a, l) => a + l.amount, 0n);
-    expect(gross).toBe(15833300n); // a twelfth of ₹19,00,000 to the rupee
+    expect(gross).toBe(7500000n); // a twelfth of ₹9,00,000
   });
 
   it('payrollInputFor needs its own permission and reports what is missing', async () => {

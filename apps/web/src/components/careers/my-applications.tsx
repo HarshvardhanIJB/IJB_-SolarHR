@@ -5,10 +5,23 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 
+const statusTone = {
+  received: 'positive',
+  inReview: 'accent',
+  interviewing: 'accent',
+  offer: 'warning',
+  selected: 'positive',
+  notSelected: 'neutral',
+  withdrawn: 'neutral',
+  onHold: 'warning',
+} as const;
+
 /** The signed-in candidate's own applications, newest first. Nobody else's. */
 export function MyApplications() {
   const t = useTranslations('hiring.careers.mine');
-  const list = trpc.careers.mine.useQuery(undefined, { retry: false });
+  const tp = useTranslations('pipeline.candidateStatus');
+  // The status is the friendly label mapped from the stage kind (data); never the stage name, notes or reasons.
+  const list = trpc.pipeline.mine.useQuery(undefined, { retry: false });
   return (
     <section className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
@@ -53,7 +66,9 @@ export function MyApplications() {
                     {a.number} · {t('sent', { date: formatDate(a.submittedAt) })}
                   </span>
                 </span>
-                <Badge tone="positive">{t(`status.${a.status === 'new' ? 'new' : 'other'}`)}</Badge>
+                <Badge tone={statusTone[a.statusKey as keyof typeof statusTone] ?? 'neutral'}>
+                  {tp(a.statusKey as 'received')}
+                </Badge>
                 {a.open && a.slug && (
                   <Button asChild size="sm">
                     <Link href={`/careers/${a.slug}`}>{t('view')}</Link>

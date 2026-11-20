@@ -6,6 +6,7 @@ import { CHART_ADMIN_STATE } from './e2e/org-chart/env';
 import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
 import { HR_STATE } from './e2e/people/env';
 import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
+import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
 import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
@@ -346,6 +347,87 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Pipeline and candidates (WP-14). Need the database: DATABASE_URL points at an e2e database.
+    // `pipeline-setup` restores the demo opening with seven invented candidates and signs in the HR
+    // administrator the screen checks share; the read-only screen checks run first (1440 and 360
+    // px), then the flows that change the data, one after another. E2E_PIPELINE_ONLY=true skips the
+    // other packages' projects before it (it uses none of their data).
+    {
+      name: 'pipeline-setup',
+      testMatch: /pipeline\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_PIPELINE_ONLY ? [] : ['hiring-safety'],
+    },
+    {
+      name: 'pipeline',
+      testMatch: /pipeline\/screens\.spec\.ts/,
+      dependencies: ['pipeline-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: PIPELINE_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-phone',
+      testMatch: /pipeline\/screens\.spec\.ts/,
+      dependencies: ['pipeline-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: PIPELINE_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below restore the demo data, so each is its own project: they run one after another.
+    {
+      name: 'pipeline-flow',
+      testMatch: /pipeline\/flow\.spec\.ts/,
+      dependencies: ['pipeline', 'pipeline-phone'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-keyboard',
+      testMatch: /pipeline\/keyboard\.spec\.ts/,
+      dependencies: ['pipeline-flow'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-safety',
+      testMatch: /pipeline\/safety\.spec\.ts/,
+      dependencies: ['pipeline-keyboard'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-perf',
+      testMatch: /pipeline\/perf\.spec\.ts/,
+      dependencies: ['pipeline-safety'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Compensation setup (WP-30). Need the database: DATABASE_URL points at an e2e database.
     // `comp-setup` restores the demo structure, pay and settings, signs in the HR maker, a second
     // HR administrator and a manager, and makes one invented draft that breaks the wage rule; the
@@ -402,6 +484,9 @@ export default defineConfig({
       ...(process.env as Record<string, string>),
       APP_URL: `http://localhost:${port}`,
       SOLARHR_E2E_OTP_FILE: OTP_FILE,
+      // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
+      // extractor in the test process; the web server never calls the service.
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',
     },
   },
 });

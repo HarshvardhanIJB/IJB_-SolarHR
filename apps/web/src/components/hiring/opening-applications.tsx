@@ -15,6 +15,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import { FileText, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -39,7 +40,17 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
       <Card>
         <CardHeader
           title={t('title')}
-          subtitle={t('subtitle', { count: rows.length })}
+          subtitle={
+            <>
+              <span className="block">{t('subtitle', { count: rows.length })}</span>
+              <Link
+                className="block w-fit text-accent hover:underline"
+                href={`/staff/hiring/openings/${opening.id}/pipeline`}
+              >
+                {t('openBoard')}
+              </Link>
+            </>
+          }
           action={
             can('recruitment.application.create') && opening.status !== 'closed' ? (
               <Button leading={<Plus />} onClick={() => setEntering(true)}>
