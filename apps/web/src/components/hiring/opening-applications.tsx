@@ -15,6 +15,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import { FileText, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -41,11 +42,16 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
           title={t('title')}
           subtitle={t('subtitle', { count: rows.length })}
           action={
-            can('recruitment.application.create') && opening.status !== 'closed' ? (
-              <Button leading={<Plus />} onClick={() => setEntering(true)}>
-                {t('add')}
+            <span className="flex flex-wrap gap-2">
+              <Button asChild>
+                <Link href={`/staff/hiring/openings/${opening.id}/pipeline`}>{t('openBoard')}</Link>
               </Button>
-            ) : undefined
+              {can('recruitment.application.create') && opening.status !== 'closed' ? (
+                <Button leading={<Plus />} onClick={() => setEntering(true)}>
+                  {t('add')}
+                </Button>
+              ) : undefined}
+            </span>
           }
         />
         {list.isLoading ? (

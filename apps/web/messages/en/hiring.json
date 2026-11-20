@@ -546,7 +546,8 @@
     "resumeTitle": "Resume of {name}",
     "close": "Close",
     "download": "Open in a new tab",
-    "noPreview": "{name} cannot be previewed here. Open it in a new tab."
+    "noPreview": "{name} cannot be previewed here. Open it in a new tab.",
+    "openBoard": "Open pipeline board"
   },
   "entry": {
     "title": "Add an application",

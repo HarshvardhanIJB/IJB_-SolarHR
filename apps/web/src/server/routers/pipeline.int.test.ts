@@ -44,7 +44,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'pipeline.settings.tags.setActive': (c) =>
     c.pipeline.settings.tags.setActive({ id: ID, active: false }),
   'pipeline.settings.statusMap.get': (c) => c.pipeline.settings.statusMap.get(),
-  'pipeline.settings.statusMap.set': (c) => c.pipeline.settings.statusMap.set({ rejected: 'inReview' }),
+  'pipeline.settings.statusMap.set': (c) =>
+    c.pipeline.settings.statusMap.set({ rejected: 'inReview' }),
   'pipeline.settings.messageTemplates.list': (c) => c.pipeline.settings.messageTemplates.list(),
   'pipeline.settings.messageTemplates.save': (c) =>
     c.pipeline.settings.messageTemplates.save({
@@ -60,26 +61,37 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'pipeline.candidates.get': (c) => c.pipeline.candidates.get({ id: ID }),
   'pipeline.candidates.timeline': (c) => c.pipeline.candidates.timeline({ id: ID }),
   'pipeline.candidates.mentionable': (c) => c.pipeline.candidates.mentionable({ id: ID }),
-  'pipeline.candidates.addNote': (c) => c.pipeline.candidates.addNote({ candidateId: ID, body: 'x' }),
+  'pipeline.candidates.addNote': (c) =>
+    c.pipeline.candidates.addNote({ candidateId: ID, body: 'x' }),
   'pipeline.candidates.setTags': (c) => c.pipeline.candidates.setTags({ id: ID, tagIds: [] }),
   'pipeline.candidates.updateProfile': (c) =>
     c.pipeline.candidates.updateProfile({ id: ID, patch: { location: 'X' } }),
   'pipeline.candidates.withdrawConsent': (c) => c.pipeline.candidates.withdrawConsent({ id: ID }),
   'pipeline.candidates.duplicates.list': (c) => c.pipeline.candidates.duplicates.list(),
   'pipeline.candidates.duplicates.merge': (c) =>
-    c.pipeline.candidates.duplicates.merge({ intoId: ID, fromId: '00000000-0000-4000-8000-000000000002' }),
-  'pipeline.candidates.duplicates.dismiss': (c) => c.pipeline.candidates.duplicates.dismiss({ id: ID }),
+    c.pipeline.candidates.duplicates.merge({
+      intoId: ID,
+      fromId: '00000000-0000-4000-8000-000000000002',
+    }),
+  'pipeline.candidates.duplicates.dismiss': (c) =>
+    c.pipeline.candidates.duplicates.dismiss({ id: ID }),
   'pipeline.extraction.get': (c) => c.pipeline.extraction.get({ applicationId: ID }),
   'pipeline.extraction.request': (c) => c.pipeline.extraction.request({ applicationId: ID }),
   'pipeline.extraction.decide': (c) =>
-    c.pipeline.extraction.decide({ extractionId: ID, decisions: [{ key: 'skills', decision: 'accepted' }] }),
-  'pipeline.messages.preview': (c) => c.pipeline.messages.preview({ applicationId: ID, templateId: ID }),
+    c.pipeline.extraction.decide({
+      extractionId: ID,
+      decisions: [{ key: 'skills', decision: 'accepted' }],
+    }),
+  'pipeline.messages.preview': (c) =>
+    c.pipeline.messages.preview({ applicationId: ID, templateId: ID }),
   'pipeline.messages.send': (c) => c.pipeline.messages.send({ applicationId: ID, templateId: ID }),
   'pipeline.pool.search': (c) => c.pipeline.pool.search(),
   'pipeline.pool.views.list': (c) => c.pipeline.pool.views.list(),
-  'pipeline.pool.views.save': (c) => c.pipeline.pool.views.save({ name: 'Nope', filters: {} } as never),
+  'pipeline.pool.views.save': (c) =>
+    c.pipeline.pool.views.save({ name: 'Nope', filters: {} } as never),
   'pipeline.pool.views.delete': (c) => c.pipeline.pool.views.delete({ id: ID }),
-  'pipeline.pool.invite': (c) => c.pipeline.pool.invite({ candidateIds: [ID], openingId: ID, templateId: ID }),
+  'pipeline.pool.invite': (c) =>
+    c.pipeline.pool.invite({ candidateIds: [ID], openingId: ID, templateId: ID }),
   'pipeline.mine': (c) => c.pipeline.mine(),
 };
 
@@ -116,7 +128,8 @@ describe.skipIf(!gate.available)('pipeline router permissions (database)', () =>
       return error instanceof TRPCError ? error.code : String(error);
     }
   };
-  const paths = () => Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('pipeline.'));
+  const paths = () =>
+    Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('pipeline.'));
 
   it('has a permission case for every procedure', () => {
     expect(paths().sort()).toEqual(Object.keys(calls).sort());

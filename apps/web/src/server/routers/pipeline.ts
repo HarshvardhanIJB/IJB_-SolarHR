@@ -150,7 +150,9 @@ const settings = router({
       .query(({ ctx, input }) => ctx.scope((s) => listRejectionReasons(s, input ?? {}))),
     save: authedProcedure
       .input(z.object({ id: id.nullable(), reason: reasonSchema }))
-      .mutation(({ ctx, input }) => ctx.scope((s) => saveRejectionReason(s, input.id, input.reason))),
+      .mutation(({ ctx, input }) =>
+        ctx.scope((s) => saveRejectionReason(s, input.id, input.reason)),
+      ),
     setActive: authedProcedure
       .input(z.object({ id, active: z.boolean() }))
       .mutation(async ({ ctx, input }) => {
@@ -174,16 +176,18 @@ const settings = router({
   }),
   statusMap: router({
     get: authedProcedure.query(({ ctx }) => ctx.scope((s) => getCandidateStatusMap(s))),
-    set: authedProcedure
-      .input(statusMapSchema)
-      .mutation(async ({ ctx, input }) => {
-        await ctx.scope((s) => setCandidateStatusMap(s, input));
-        return { ok: true as const };
-      }),
+    set: authedProcedure.input(statusMapSchema).mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => setCandidateStatusMap(s, input));
+      return { ok: true as const };
+    }),
   }),
   messageTemplates: router({
     list: authedProcedure
-      .input(z.object({ all: z.boolean().optional(), purpose: z.string().max(30).optional() }).optional())
+      .input(
+        z
+          .object({ all: z.boolean().optional(), purpose: z.string().max(30).optional() })
+          .optional(),
+      )
       .query(({ ctx, input }) => ctx.scope((s) => listMessageTemplates(s, input ?? {}))),
     save: authedProcedure
       .input(z.object({ id: id.nullable(), template: templateInputSchema }))
@@ -255,9 +259,9 @@ const extraction = router({
   get: authedProcedure
     .input(z.object({ applicationId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => getExtraction(s, input.applicationId))),
-  request: authedProcedure.input(z.object({ applicationId: id })).mutation(({ ctx, input }) =>
-    ctx.scope((s) => requestExtraction(s, input.applicationId)),
-  ),
+  request: authedProcedure
+    .input(z.object({ applicationId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestExtraction(s, input.applicationId))),
   decide: authedProcedure
     .input(decisionsSchema)
     .mutation(({ ctx, input }) => ctx.scope((s) => decideExtractionFields(s, input))),
