@@ -2,8 +2,7 @@ import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { signInCandidate } from '../hiring/candidate';
-import { readResume } from '../pipeline/support';
-import { applicationIdOf } from '../pipeline/support';
+import { seedDemoCandidates } from '../pipeline/support';
 import {
   CANDIDATE_PHONE,
   INTERVIEWS_CANDIDATE_STATE,
@@ -11,8 +10,7 @@ import {
   INTERVIEWS_PANEL_STATE,
   PEOPLE,
 } from './env';
-import { closeInterviewDb, DEMO, restoreInterviewData, seedInterviewDemo } from './support';
-import { seedDemoCandidates } from '../pipeline/support';
+import { closeInterviewDb, restoreInterviewData, seedInterviewDemo } from './support';
 
 /**
  * Starts the interview tests from the demo data: the seven demo candidates, a candidate account
@@ -24,9 +22,6 @@ setup('restore the demo data, make the interviews and sign in', async ({ browser
   setup.setTimeout(420_000);
   await restoreInterviewData();
   await seedDemoCandidates();
-  void DEMO;
-  void applicationIdOf;
-  void readResume;
 
   const hrContext = await browser.newContext({ baseURL: baseURL! });
   await signInAs(hrContext, baseURL!, PEOPLE.hr, ['hr_admin']);

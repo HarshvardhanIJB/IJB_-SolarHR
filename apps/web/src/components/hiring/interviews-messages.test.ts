@@ -60,7 +60,18 @@ describe('interviews messages', () => {
   }
 
   it('has an error message for every error code the module throws', () => {
-    const root = join(here, '..', '..', '..', '..', '..', 'packages', 'modules', 'recruitment', 'src');
+    const root = join(
+      here,
+      '..',
+      '..',
+      '..',
+      '..',
+      '..',
+      'packages',
+      'modules',
+      'recruitment',
+      'src',
+    );
     const codes = new Set<string>();
     for (const dir of ['interviews', 'scorecards', 'screening', 'checks']) {
       for (const f of readdirSync(join(root, dir)).filter(
@@ -72,7 +83,8 @@ describe('interviews messages', () => {
         for (const m of text.matchAll(/`errors\.interviews\.([A-Za-z_.]+)\$\{/g)) {
           const parts = m[1]!.split('.');
           const last = parts.pop()!;
-          const parent = lookup(['interviews', 'errors', ...parts]) as Record<string, unknown> | undefined;
+          const parent = lookup(['interviews', 'errors', ...parts]) as
+            Record<string, unknown> | undefined;
           expect(
             Object.keys(parent ?? {}).some((k) => (last === '' ? true : k.startsWith(last))),
             m[1]!,
@@ -81,7 +93,8 @@ describe('interviews messages', () => {
       }
     }
     const missing = [...codes].filter(
-      (code) => !code.endsWith('.') && lookup(['interviews', 'errors', ...code.split('.')]) === undefined,
+      (code) =>
+        !code.endsWith('.') && lookup(['interviews', 'errors', ...code.split('.')]) === undefined,
     );
     expect(missing).toEqual([]);
   });

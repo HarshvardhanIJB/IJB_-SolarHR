@@ -2,7 +2,12 @@ import { expect, test } from '@playwright/test';
 import { closeHiringDb } from '../hiring/support';
 import { signInCandidate } from '../hiring/candidate';
 import { ready, staffSession } from '../hiring/session';
-import { closeInterviewDb, createCandidateWithApplication, query, restoreInterviewData } from './support';
+import {
+  closeInterviewDb,
+  createCandidateWithApplication,
+  query,
+  restoreInterviewData,
+} from './support';
 import { seedDemoCandidates } from '../pipeline/support';
 import { TODAY } from './env';
 
@@ -25,7 +30,10 @@ const DAY_LABEL = 'Thursday, March 14, 2030';
 const SUMMARY_ONE = 'Strong on site practice; would hire. (first interviewer)';
 const SUMMARY_TWO = 'Careful and clear; agree with a hire. (second interviewer)';
 
-test('schedule, confirm, two scorecards, consolidated view, decision, approval, offer', async ({ browser, baseURL }) => {
+test('schedule, confirm, two scorecards, consolidated view, decision, approval, offer', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(300_000);
   await restoreInterviewData();
   await seedDemoCandidates();
@@ -38,7 +46,12 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   for (const s of [hr, approver, one, two]) await s.page.clock.setFixedTime(new Date(TODAY));
 
   // 1. HR schedules from the candidate's record.
-  const candidateId = (await query<{ candidate_id: string }>(`select candidate_id from application_pipeline where application_id = $1`, [nikhil.applicationId]))[0]!.candidate_id;
+  const candidateId = (
+    await query<{ candidate_id: string }>(
+      `select candidate_id from application_pipeline where application_id = $1`,
+      [nikhil.applicationId],
+    )
+  )[0]!.candidate_id;
   const page = hr.page;
   await page.goto(`/staff/hiring/candidates/${candidateId}`);
   await page.getByRole('tab', { name: 'Interviews' }).click();
@@ -57,11 +70,26 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   await dialog.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(page.getByText('Interview scheduled')).toBeVisible();
   await expect(page.getByTestId('application-interviews')).toContainText('Technical interview');
-  const interview = (await query<{ id: string; uid: string; sequence: number }>(`select id, uid, sequence from interviews where application_id = $1`, [nikhil.applicationId]))[0]!;
+  const interview = (
+    await query<{ id: string; uid: string; sequence: number }>(
+      `select id, uid, sequence from interviews where application_id = $1`,
+      [nikhil.applicationId],
+    )
+  )[0]!;
   expect(interview.sequence).toBe(0);
   // The card moved to the interview stage, the panel was told and an invite exists with the stable UID.
-  expect((await query<{ kind: string }>(`select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`, [nikhil.applicationId]))[0]!.kind).toBe('interview');
-  expect((await query(`select 1 from notifications where event_key = 'recruitment.interview.scheduled'`)).length).toBeGreaterThanOrEqual(2);
+  expect(
+    (
+      await query<{ kind: string }>(
+        `select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`,
+        [nikhil.applicationId],
+      )
+    )[0]!.kind,
+  ).toBe('interview');
+  expect(
+    (await query(`select 1 from notifications where event_key = 'recruitment.interview.scheduled'`))
+      .length,
+  ).toBeGreaterThanOrEqual(2);
   const invite = await page.request.get(`/api/interviews/${interview.id}/invite.ics`);
   expect(invite.headers()['content-type']).toContain('text/calendar');
   const ics = (await invite.text()).replace(/\r\n /g, '');
@@ -69,7 +97,11 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   expect(ics).toContain('DTSTART:20300314T053000Z');
 
   // 2. The candidate sees it and confirms.
-  const candidateContext = await browser.newContext({ baseURL: baseURL!, viewport: { width: 1000, height: 900 }, reducedMotion: 'reduce' });
+  const candidateContext = await browser.newContext({
+    baseURL: baseURL!,
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'reduce',
+  });
   await signInCandidate(candidateContext, baseURL!, PHONE, { fixedPhone: true });
   const cpage = await candidateContext.newPage();
   await cpage.clock.setFixedTime(new Date(TODAY));
@@ -91,7 +123,13 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
     await p.getByRole('link', { name: new RegExp(CANDIDATE) }).click();
     const form = p.getByTestId('scorecard-form');
     await expect(form).toBeVisible();
-    for (const name of ['Technical depth', 'Problem solving', 'Communication', 'Safety and quality mindset', 'Ownership']) {
+    for (const name of [
+      'Technical depth',
+      'Problem solving',
+      'Communication',
+      'Safety and quality mindset',
+      'Ownership',
+    ]) {
       await form.getByRole('radiogroup', { name }).getByRole('radio', { name: /^4/ }).click();
     }
     await form.getByRole('radio', { name: 'Hire', exact: true }).click();
@@ -122,22 +160,47 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   await expect(feedback.getByRole('table')).toContainText('Technical depth');
   await page.getByRole('button', { name: 'Propose decision' }).click();
   const propose = page.getByRole('dialog', { name: 'Propose a hiring decision' });
-  await propose.getByLabel('Why').fill('Both interviewers recommend a hire and agree on the evidence.');
+  await propose
+    .getByLabel('Why')
+    .fill('Both interviewers recommend a hire and agree on the evidence.');
   await propose.getByRole('button', { name: 'Send for approval' }).click();
   await expect(page.getByTestId('hiring-decision')).toContainText('Waiting for approval');
   // The person who proposed it cannot approve it.
-  await expect(page.getByTestId('hiring-decision').getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(
+    page.getByTestId('hiring-decision').getByRole('button', { name: 'Approve' }),
+  ).toHaveCount(0);
   await expect(page.getByTestId('maker-cannot-approve')).toBeVisible();
-  expect((await query<{ kind: string }>(`select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`, [nikhil.applicationId]))[0]!.kind).toBe('interview');
+  expect(
+    (
+      await query<{ kind: string }>(
+        `select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`,
+        [nikhil.applicationId],
+      )
+    )[0]!.kind,
+  ).toBe('interview');
 
   // 5. Someone else approves; the card is in the offer stage.
   await approver.page.goto(`/staff/hiring/candidates/${candidateId}`);
   await approver.page.getByRole('tab', { name: 'Interviews' }).click();
-  await approver.page.getByTestId('hiring-decision').getByRole('button', { name: 'Approve' }).click();
+  await approver.page
+    .getByTestId('hiring-decision')
+    .getByRole('button', { name: 'Approve' })
+    .click();
   await expect(approver.page.getByTestId('hiring-decision')).toContainText('Approved');
-  expect((await query<{ kind: string }>(`select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`, [nikhil.applicationId]))[0]!.kind).toBe('offer');
+  expect(
+    (
+      await query<{ kind: string }>(
+        `select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`,
+        [nikhil.applicationId],
+      )
+    )[0]!.kind,
+  ).toBe('offer');
   expect((await query(`select 1 from applications where status = 'hired'`)).length).toBe(0);
-  const opening = (await query<{ opening_id: string }>(`select opening_id from applications where id = $1`, [nikhil.applicationId]))[0]!.opening_id;
+  const opening = (
+    await query<{ opening_id: string }>(`select opening_id from applications where id = $1`, [
+      nikhil.applicationId,
+    ])
+  )[0]!.opening_id;
   await page.goto(`/staff/hiring/openings/${opening}/pipeline`);
   await ready(page);
   await expect(page.locator('section[aria-label="Offer"]').getByText(CANDIDATE)).toBeVisible();
@@ -149,14 +212,28 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   await candidateContext.close();
 });
 
-test('a candidate asks for another time and HR moves the interview (same UID, higher sequence)', async ({ browser, baseURL }) => {
+test('a candidate asks for another time and HR moves the interview (same UID, higher sequence)', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(240_000);
   const hr = await staffSession(browser, baseURL!, 'Hana Demo-Interviews', 'hr_admin');
   await hr.page.clock.setFixedTime(new Date(TODAY));
-  const row = (await query<{ id: string; uid: string }>(`select i.id, i.uid from interviews i join applications a on a.id = i.application_id where a.full_name = $1`, [CANDIDATE]))[0]!;
-  await query(`update interviews set status = 'scheduled', candidate_response = 'reschedule_requested', candidate_response_note = 'Mornings are hard' where id = $1`, [row.id]);
+  const row = (
+    await query<{ id: string; uid: string }>(
+      `select i.id, i.uid from interviews i join applications a on a.id = i.application_id where a.full_name = $1`,
+      [CANDIDATE],
+    )
+  )[0]!;
+  await query(
+    `update interviews set status = 'scheduled', candidate_response = 'reschedule_requested', candidate_response_note = 'Mornings are hard' where id = $1`,
+    [row.id],
+  );
   await hr.page.goto('/staff/hiring/interviews');
-  await hr.page.getByRole('button', { name: /Nikhil/ }).first().click();
+  await hr.page
+    .getByRole('button', { name: /Nikhil/ })
+    .first()
+    .click();
   const sheet = hr.page.getByRole('dialog').filter({ hasText: CANDIDATE });
   await expect(sheet).toContainText('Mornings are hard');
   await sheet.getByRole('button', { name: 'Reschedule' }).click();
@@ -164,7 +241,12 @@ test('a candidate asks for another time and HR moves the interview (same UID, hi
   await dialog.getByLabel('Start time').fill('16:00');
   await dialog.getByRole('button', { name: 'Move interview' }).click();
   await expect(hr.page.getByText('Interview moved')).toBeVisible();
-  const after = (await query<{ uid: string; sequence: number; candidate_response: string }>(`select uid, sequence, candidate_response from interviews where id = $1`, [row.id]))[0]!;
+  const after = (
+    await query<{ uid: string; sequence: number; candidate_response: string }>(
+      `select uid, sequence, candidate_response from interviews where id = $1`,
+      [row.id],
+    )
+  )[0]!;
   expect(after).toMatchObject({ uid: row.uid, sequence: 1, candidate_response: 'pending' });
   await hr.context.close();
 });

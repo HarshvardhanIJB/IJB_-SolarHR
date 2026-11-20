@@ -1,7 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { closeHiringDb } from '../hiring/support';
 import { staffSession } from '../hiring/session';
-import { closeInterviewDb, createCandidateWithApplication, query, restoreInterviewData, scheduleDemoInterview } from './support';
+import {
+  closeInterviewDb,
+  createCandidateWithApplication,
+  query,
+  restoreInterviewData,
+  scheduleDemoInterview,
+} from './support';
 import { TODAY } from './env';
 
 /*
@@ -25,7 +31,10 @@ async function tabUntil(page: Page, probe: () => Promise<boolean>, max = 150) {
 const focusedIn = (page: Page, selector: string) => async () =>
   page.evaluate((sel) => Boolean(document.activeElement?.closest(sel)), selector);
 
-test('a panel member rates, recommends and submits a scorecard with the keyboard only', async ({ browser, baseURL }) => {
+test('a panel member rates, recommends and submits a scorecard with the keyboard only', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(180_000);
   await restoreInterviewData();
   const person = await createCandidateWithApplication('Omkar Demo-Keyboard', '9000020003');
@@ -36,17 +45,37 @@ test('a panel member rates, recommends and submits a scorecard with the keyboard
 
   await page.goto('/staff/hiring/my-interviews');
   await expect(page.getByTestId('my-interviews')).toContainText('Omkar');
-  await tabUntil(page, () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText?.includes('Omkar') ?? false));
+  await tabUntil(page, () =>
+    page.evaluate(
+      () => (document.activeElement as HTMLElement | null)?.innerText?.includes('Omkar') ?? false,
+    ),
+  );
   await page.keyboard.press('Enter');
   const form = page.getByTestId('scorecard-form');
   await expect(form).toBeVisible();
 
-  for (const name of ['Technical depth', 'Problem solving', 'Communication', 'Safety and quality mindset', 'Ownership']) {
-    await tabUntil(page, focusedIn(page, `[role="group"][aria-label="${name}"], [aria-label="${name}"][role="radiogroup"]`));
+  for (const name of [
+    'Technical depth',
+    'Problem solving',
+    'Communication',
+    'Safety and quality mindset',
+    'Ownership',
+  ]) {
+    await tabUntil(
+      page,
+      focusedIn(
+        page,
+        `[role="group"][aria-label="${name}"], [aria-label="${name}"][role="radiogroup"]`,
+      ),
+    );
     // The rating is 4: move on three places (each key waits for the focus to arrive), then choose.
     for (const want of ['2', '3', '4']) {
       await page.keyboard.press('ArrowRight');
-      await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent?.trim())).toBe(want);
+      await expect
+        .poll(() =>
+          page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent?.trim()),
+        )
+        .toBe(want);
     }
     await page.keyboard.press('Space');
     await expect(form.getByText('Exceeds expectations').first()).toBeVisible();
@@ -56,7 +85,12 @@ test('a panel member rates, recommends and submits a scorecard with the keyboard
   await expect(form.getByRole('radio', { name: 'Hire', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(form.getByRole('radio', { name: 'Hire', exact: true })).toBeChecked();
-  await tabUntil(page, async () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText?.trim() === 'Submit scorecard'));
+  await tabUntil(page, async () =>
+    page.evaluate(
+      () =>
+        (document.activeElement as HTMLElement | null)?.innerText?.trim() === 'Submit scorecard',
+    ),
+  );
   await page.keyboard.press('Enter');
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toBeVisible();
@@ -64,7 +98,10 @@ test('a panel member rates, recommends and submits a scorecard with the keyboard
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('feedback-panel')).toBeVisible();
-  const [card] = await query<{ status: string; recommendation: string }>(`select status, recommendation from interview_scorecards where interviewer_user_id = $1`, [member.staff.id]);
+  const [card] = await query<{ status: string; recommendation: string }>(
+    `select status, recommendation from interview_scorecards where interviewer_user_id = $1`,
+    [member.staff.id],
+  );
   expect(card).toEqual({ status: 'submitted', recommendation: 'hire' });
   await member.context.close();
 });

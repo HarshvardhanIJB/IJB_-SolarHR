@@ -6,7 +6,6 @@ import {
   APPLICATION_CONSENT,
   RESUME_OWNER_TYPE,
   addReference,
-  recordAssessmentResult,
   proposeDecision,
   recordBackgroundConsent,
   recordReferenceOutcome,
@@ -25,7 +24,6 @@ import {
   demoOpeningId,
   query,
   restorePipelineData,
-  seedDemoCandidates,
 } from '../pipeline/support';
 import { CANDIDATE_PHONE, DAYS, PEOPLE } from './env';
 
@@ -51,10 +49,14 @@ const orgId = () => findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
 const actorByEmail = async (email: string): Promise<Actor> => {
   const { db, pool } = database();
   const id = await orgId();
-  const rows = await pool.query<{ id: string }>(`select id from users where org_id = $1 and email = $2`, [id, email]);
+  const rows = await pool.query<{ id: string }>(
+    `select id from users where org_id = $1 and email = $2`,
+    [id, email],
+  );
   return loadActor(db, { orgId: id, userId: rows.rows[0]!.id });
 };
-const actorById = async (userId: string): Promise<Actor> => loadActor(database().db, { orgId: await orgId(), userId });
+const actorById = async (userId: string): Promise<Actor> =>
+  loadActor(database().db, { orgId: await orgId(), userId });
 export const hrAdminActor = () => actorByEmail('hradmin@demo.solarhr.test');
 
 /** Everything earlier runs added, on top of the pipeline restore (candidates and applications go with it). */
@@ -65,18 +67,29 @@ export async function restoreInterviewData(): Promise<void> {
   const c = await pool.connect();
   try {
     await c.query('begin');
-    await c.query(`delete from interview_rounds where opening_id is not null or created_by is not null`);
+    await c.query(
+      `delete from interview_rounds where opening_id is not null or created_by is not null`,
+    );
     await c.query(`delete from screening_questions`);
     await c.query(`delete from hiring_check_settings where opening_id is not null`);
-    await c.query(`update hiring_check_settings set references_required = 0 where opening_id is null`);
+    await c.query(
+      `update hiring_check_settings set references_required = 0 where opening_id is null`,
+    );
     await c.query(`update interview_rounds set active = true`);
     await c.query(`delete from scorecard_template_targets`);
     await c.query(`delete from scorecard_templates where created_by is not null`);
     await c.query(`update scorecard_templates set active = true`);
     // People of earlier runs stay in the database but no longer count as approvers or panel members.
-    await c.query(`update users set status = 'disabled' where name = any($1::text[]) or name like '%Demo-Interviews' or name like '%Demo-Panelist' or name like '%Demo-Approver'`, [Object.values(PEOPLE)]);
-    await c.query(`delete from notifications where event_key like 'recruitment.interview.%' or event_key like 'recruitment.decision.%'`);
-    await c.query(`delete from document_consents where document_type_id in (select id from document_types where key = 'background_check_report')`);
+    await c.query(
+      `update users set status = 'disabled' where name = any($1::text[]) or name like '%Demo-Interviews' or name like '%Demo-Panelist' or name like '%Demo-Approver'`,
+      [Object.values(PEOPLE)],
+    );
+    await c.query(
+      `delete from notifications where event_key like 'recruitment.interview.%' or event_key like 'recruitment.decision.%'`,
+    );
+    await c.query(
+      `delete from document_consents where document_type_id in (select id from document_types where key = 'background_check_report')`,
+    );
     await c.query('commit');
   } catch (error) {
     await c.query('rollback');
@@ -86,7 +99,8 @@ export async function restoreInterviewData(): Promise<void> {
   }
 }
 
-const pdf = () => Buffer.concat([Buffer.from('%PDF-1.4\n% invented resume for tests\n'), Buffer.alloc(64, 32)]);
+const pdf = () =>
+  Buffer.concat([Buffer.from('%PDF-1.4\n% invented resume for tests\n'), Buffer.alloc(64, 32)]);
 
 /** The candidate account and its own application, made as the careers page would. */
 export async function createCandidateWithApplication(
@@ -95,12 +109,21 @@ export async function createCandidateWithApplication(
 ): Promise<{ applicationId: string; userId: string }> {
   const { db, pool } = database();
   const id = await orgId();
-  const slug = (await query<{ slug: string }>(`select slug from job_openings where slug = 'quality-engineer-ahmedabad-demo'`))[0]!.slug;
+  const slug = (
+    await query<{ slug: string }>(
+      `select slug from job_openings where slug = 'quality-engineer-ahmedabad-demo'`,
+    )
+  )[0]!.slug;
   const { rows } = await pool.query<{ id: string }>(
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate')
      on conflict (phone_number) do update set name = excluded.name returning id`,
-    [id, name, `cand-${randomBytes(4).toString('hex')}@candidates.demo.solarhr.test`, `+91${phone}`],
+    [
+      id,
+      name,
+      `cand-${randomBytes(4).toString('hex')}@candidates.demo.solarhr.test`,
+      `+91${phone}`,
+    ],
   );
   const userId = rows[0]!.id;
   await pool.query(
@@ -145,12 +168,15 @@ export interface DemoPeople {
   panel2: string;
 }
 
-const hr = async <R>(work: Parameters<typeof withScope<R>>[2]) => withScope(database().db, await hrAdminActor(), work);
+const hr = async <R>(work: Parameters<typeof withScope<R>>[2]) =>
+  withScope(database().db, await hrAdminActor(), work);
 
 /** Scorecard ratings for the five seeded competencies. */
 export const ratings = (rating: number, note: string) =>
   Object.fromEntries(
-    ['technical_depth', 'problem_solving', 'communication', 'safety_quality', 'ownership'].map((k) => [k, { rating, note }]),
+    ['technical_depth', 'problem_solving', 'communication', 'safety_quality', 'ownership'].map(
+      (k) => [k, { rating, note }],
+    ),
   );
 
 /**
@@ -173,14 +199,37 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
     );
 
   // Meera: Technical interview on the 12th at 10:00.
-  await sched(meera.applicationId, { roundName: 'Technical interview', date: DAYS.meera, time: '10:00', panel });
+  await sched(meera.applicationId, {
+    roundName: 'Technical interview',
+    date: DAYS.meera,
+    time: '10:00',
+    panel,
+  });
   // Chitra (screening): a phone screening, one interviewer.
   const chitra = await applicationIdOf(DEMO[2]!.phone);
-  await sched(chitra, { roundName: 'Screening call', date: DAYS.chitra, time: '09:30', durationMinutes: 30, mode: 'phone', panel: [{ userId: people.panel1, isLead: true }] });
+  await sched(chitra, {
+    roundName: 'Screening call',
+    date: DAYS.chitra,
+    time: '09:30',
+    durationMinutes: 30,
+    mode: 'phone',
+    panel: [{ userId: people.panel1, isLead: true }],
+  });
   // Esha: Final interview with both scorecards in, then a decision proposed.
   const esha = await applicationIdOf(DEMO[4]!.phone);
-  await sched(esha, { roundName: 'Final interview', date: DAYS.esha, time: '15:00', durationMinutes: 45, mode: 'in_person', location: 'Head office, Room 2', videoLink: undefined, panel });
-  const interviewId = (await query<{ id: string }>(`select id from interviews where application_id = $1`, [esha]))[0]!.id;
+  await sched(esha, {
+    roundName: 'Final interview',
+    date: DAYS.esha,
+    time: '15:00',
+    durationMinutes: 45,
+    mode: 'in_person',
+    location: 'Head office, Room 2',
+    videoLink: undefined,
+    panel,
+  });
+  const interviewId = (
+    await query<{ id: string }>(`select id from interviews where application_id = $1`, [esha])
+  )[0]!.id;
   const [a1, a2] = [await actorById(people.panel1), await actorById(people.panel2)];
   await withScope(database().db, a1, (s) =>
     submitScorecard(s, {
@@ -193,7 +242,10 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
   await withScope(database().db, a2, (s) =>
     submitScorecard(s, {
       interviewId,
-      ratings: { ...ratings(4, 'Good judgement under time pressure.'), communication: { rating: 2, note: 'Answers were hard to follow at times.' } },
+      ratings: {
+        ...ratings(4, 'Good judgement under time pressure.'),
+        communication: { rating: 2, note: 'Answers were hard to follow at times.' },
+      },
       recommendation: 'hire',
       summary: 'Would hire; communication needs coaching.',
     } as never),
@@ -202,23 +254,47 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
     proposeDecision(s, {
       applicationId: esha,
       decision: 'hire',
-      rationale: 'Both interviewers recommend hire; communication to be coached in the first months.',
+      rationale:
+        'Both interviewers recommend hire; communication to be coached in the first months.',
     }),
   );
 
   // Anita (new): a reference, an assessment, consent and a background check.
   const anita = await applicationIdOf(DEMO[0]!.phone);
   const ref = await hr((s) =>
-    addReference(s, { applicationId: anita, name: 'Ravi Demo-Referee', organisation: 'Sunrise Demo Energy', relationship: 'Former manager', phone: '98765 43210', email: 'ravi.referee@example.test' }),
+    addReference(s, {
+      applicationId: anita,
+      name: 'Ravi Demo-Referee',
+      organisation: 'Sunrise Demo Energy',
+      relationship: 'Former manager',
+      phone: '98765 43210',
+      email: 'ravi.referee@example.test',
+    }),
   );
-  await hr((s) => recordReferenceOutcome(s, { id: ref.id, outcome: 'positive', notes: 'Reliable and careful on site.' }));
-  const assessment = await hr((s) =>
-    sendAssessment(s, { applicationId: anita, title: 'Single-line diagram exercise', link: 'https://tests.example.test/sld-1', deadlineDate: DAYS.chitra, deadlineTime: '18:00' }),
+  await hr((s) =>
+    recordReferenceOutcome(s, {
+      id: ref.id,
+      outcome: 'positive',
+      notes: 'Reliable and careful on site.',
+    }),
   );
-  void assessment;
+  await hr((s) =>
+    sendAssessment(s, {
+      applicationId: anita,
+      title: 'Single-line diagram exercise',
+      link: 'https://tests.example.test/sld-1',
+      deadlineDate: DAYS.chitra,
+      deadlineTime: '18:00',
+    }),
+  );
   await hr((s) => recordBackgroundConsent(s, { applicationId: anita, method: 'paper' }));
-  await hr((s) => startBackgroundCheck(s, { applicationId: anita, providerName: 'Demo Verify Ltd', checks: ['education', 'employment'] }));
-  void recordAssessmentResult;
+  await hr((s) =>
+    startBackgroundCheck(s, {
+      applicationId: anita,
+      providerName: 'Demo Verify Ltd',
+      checks: ['education', 'employment'],
+    }),
+  );
 
   // Dev (screening): a question set on the opening and one application that does not meet it.
   const opening = await demoOpeningId();
@@ -226,14 +302,33 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
     saveScreeningQuestions(s, {
       openingId: opening,
       questions: [
-        { text: 'Do you hold a valid driving licence?', kind: 'yes_no', required: true, knockout: { accept: ['yes'] } },
-        { text: 'How often can you travel to sites?', kind: 'choice', options: ['Never', 'Sometimes', 'Often'], required: false, knockout: { accept: ['Sometimes', 'Often'] } },
+        {
+          text: 'Do you hold a valid driving licence?',
+          kind: 'yes_no',
+          required: true,
+          knockout: { accept: ['yes'] },
+        },
+        {
+          text: 'How often can you travel to sites?',
+          kind: 'choice',
+          options: ['Never', 'Sometimes', 'Often'],
+          required: false,
+          knockout: { accept: ['Sometimes', 'Often'] },
+        },
       ],
     } as never),
   );
   const dev = await applicationIdOf(DEMO[3]!.phone);
-  const keys = (await query<{ key: string }>(`select key from screening_questions where opening_id = $1 order by position`, [opening])).map((r) => r.key);
-  await query(`update applications set extra_answers = $2::jsonb where id = $1`, [dev, JSON.stringify({ screening: { [keys[0]!]: 'no', [keys[1]!]: 'Never' } })]);
+  const keys = (
+    await query<{ key: string }>(
+      `select key from screening_questions where opening_id = $1 order by position`,
+      [opening],
+    )
+  ).map((r) => r.key);
+  await query(`update applications set extra_answers = $2::jsonb where id = $1`, [
+    dev,
+    JSON.stringify({ screening: { [keys[0]!]: 'no', [keys[1]!]: 'Never' } }),
+  ]);
   await query(
     `insert into application_screening (application_id, org_id, knocked_out, failures)
      select $1, org_id, true, $2::jsonb from applications where id = $1
@@ -241,16 +336,30 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
     [
       dev,
       JSON.stringify([
-        { questionKey: keys[0], question: 'Do you hold a valid driving licence?', answer: 'no', reason: 'answer' },
-        { questionKey: keys[1], question: 'How often can you travel to sites?', answer: 'Never', reason: 'answer' },
+        {
+          questionKey: keys[0],
+          question: 'Do you hold a valid driving licence?',
+          answer: 'no',
+          reason: 'answer',
+        },
+        {
+          questionKey: keys[1],
+          question: 'How often can you travel to sites?',
+          answer: 'Never',
+          reason: 'answer',
+        },
       ]),
     ],
   );
-  void seedDemoCandidates;
 }
 
 /** An interview made through the service as the seeded HR administrator (for tests that need one ready). */
-export async function scheduleDemoInterview(applicationId: string, panelUserIds: string[], date: string, time: string): Promise<string> {
+export async function scheduleDemoInterview(
+  applicationId: string,
+  panelUserIds: string[],
+  date: string,
+  time: string,
+): Promise<string> {
   const result = await hr((s) =>
     scheduleInterview(s, {
       applicationId,
