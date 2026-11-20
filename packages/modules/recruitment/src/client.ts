@@ -15,3 +15,6 @@ export {
 } from './applications/validate';
 export { APPLICATION_CONSENT, STAFF_CONSENT_METHODS } from './applications/consent';
 export { slugify } from './util-pure';
+export * from './pipeline/state';
+export * from './messages/merge-fields';
+export { duplicateSuggestion, nameSimilarity, normalizeName } from './candidates/matching';

@@ -17,5 +17,17 @@ export const recruitmentPermissions = definePermissions({
     'Enter an application on behalf of a person (walk-in, referral)',
   'recruitment.application.contact.read':
     'See applicants’ phone numbers and e-mail without masking',
+  // WP-14 pipeline and candidates
+  'recruitment.pipeline.manage':
+    'Move applications between stages, reject with a reason and act in bulk in scope',
+  'recruitment.pipeline.settings':
+    'Manage stage sets, rejection reasons, candidate tags, message templates and candidate status labels',
+  'recruitment.candidate.manage':
+    'Write notes, tag, merge or dismiss duplicate candidates, confirm resume fields and edit profiles in scope',
+  'recruitment.message.send': 'Send e-mail and SMS to candidates from templates in scope',
+  'recruitment.pool.read': 'Search the talent pool of past candidates in scope',
+  'recruitment.application.export': 'Export applications and candidates to Excel',
+  'recruitment.settings.manage':
+    'Switch resume extraction on or off and set the talent pool retention period',
 });
 export type RecruitmentPermission = keyof typeof recruitmentPermissions;

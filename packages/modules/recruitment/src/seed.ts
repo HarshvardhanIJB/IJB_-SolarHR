@@ -40,6 +40,7 @@ import { createOpening, publishOpening, updateOpening } from './openings/service
 import { addDaysISO, orgToday } from './util';
 import { RESUME_MAX_BYTES, RESUME_MEDIA_TYPES } from './applications/validate';
 import { SOURCE_KEYS } from './sources/service';
+import { seedPipelineReference } from './pipeline/seed';
 
 /*
  * Demo data for the invented organisation (WP-13): permissions on the starter roles, source types,
@@ -523,6 +524,10 @@ export async function seedRecruitment(
   db: Database,
   orgId: string,
 ): Promise<RecruitmentSeedSummary> {
-  const base = await db.transaction((tx) => seedReferenceData(tx, orgId));
+  const base = await db.transaction(async (tx) => {
+    const reference = await seedReferenceData(tx, orgId);
+    await seedPipelineReference(tx, orgId);
+    return reference;
+  });
   return { ...base, demoRequisitions: await seedDemoRequisitions(db, orgId) };
 }
