@@ -58,7 +58,7 @@ export function InterviewSettingsPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <HiringSectionNav />
-      <div className="mb-5">
+      <div className="scrollbar-none -mx-1 mb-5 max-w-full overflow-x-auto px-1">
         <SegmentedControl
           aria-label={t('sections')}
           value={tab}
