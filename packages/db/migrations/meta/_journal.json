@@ -113,6 +113,13 @@
       "when": 1795180788791,
       "tag": "0015_pipeline",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795187961957,
+      "tag": "0016_attendance",
+      "breakpoints": true
     }
   ]
 }
