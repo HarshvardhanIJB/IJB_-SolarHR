@@ -52,7 +52,6 @@ import { HiringSectionNav } from './section-nav';
 
 type View = RouterOutputs['interviews']['list']['items'][number];
 
-
 /** Hiring → Interviews: the calendar of every interview in the viewer's scope, with the agenda beside it. */
 export function InterviewsCalendarPage() {
   const t = useTranslations('interviews.calendar');

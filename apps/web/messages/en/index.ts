@@ -13,5 +13,17 @@ import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
 
-const en = { app, auth, documents, hiring, interviews, org, people, pipeline, rules, showcase, screens };
+const en = {
+  app,
+  auth,
+  documents,
+  hiring,
+  interviews,
+  org,
+  people,
+  pipeline,
+  rules,
+  showcase,
+  screens,
+};
 export default en;
