@@ -15,7 +15,7 @@ import {
   restorePipelineData,
   runFakeExtraction,
 } from './support';
-import { cardOf, dragCard, keyboardMoveTo, stageColumn } from './ui';
+import { cardOf, dragCard, dragCardInto, keyboardMoveTo, stageColumn } from './ui';
 
 /*
  * The whole pipeline story in one test: a candidate applies on the career page (on a phone) → the
@@ -110,7 +110,7 @@ test('apply → board → drag through the stages → confirm resume fields → 
   await axeBothThemes(hr.page, 'board with the new card');
 
   // ── 3. Dragged to Screening; the second person's stale drag is refused ───────────────────────
-  await dragCard(hr.page, card, stageColumn(hr.page, 'Screening').locator('ul'));
+  await dragCardInto(hr.page, 'Meera Demo-Applicant', 'Screening');
   await expect(stageColumn(hr.page, 'Screening').getByText('Meera Demo-Applicant')).toBeVisible();
   await expect
     .poll(
@@ -150,11 +150,7 @@ test('apply → board → drag through the stages → confirm resume fields → 
   await expect(stageColumn(hr.page, 'Screening').getByText('Meera Demo-Applicant')).toBeVisible();
 
   // Then to Interview.
-  await dragCard(
-    hr.page,
-    cardOf(hr.page, 'Meera Demo-Applicant'),
-    stageColumn(hr.page, 'Interview').locator('ul'),
-  );
+  await dragCardInto(hr.page, 'Meera Demo-Applicant', 'Interview');
   await expect(stageColumn(hr.page, 'Interview').getByText('Meera Demo-Applicant')).toBeVisible();
   await expect
     .poll(

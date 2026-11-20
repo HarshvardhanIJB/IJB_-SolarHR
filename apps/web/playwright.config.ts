@@ -383,12 +383,44 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // The checks below restore the demo data, so each is its own project: they run one after another.
     {
-      // Own project: these restore the demo data, so they run one after another, after the screens.
       name: 'pipeline-flow',
-      testMatch: /pipeline\/(flow|keyboard|safety|perf)\.spec\.ts/,
+      testMatch: /pipeline\/flow\.spec\.ts/,
       dependencies: ['pipeline', 'pipeline-phone'],
-      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-keyboard',
+      testMatch: /pipeline\/keyboard\.spec\.ts/,
+      dependencies: ['pipeline-flow'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-safety',
+      testMatch: /pipeline\/safety\.spec\.ts/,
+      dependencies: ['pipeline-keyboard'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'pipeline-perf',
+      testMatch: /pipeline\/perf\.spec\.ts/,
+      dependencies: ['pipeline-safety'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

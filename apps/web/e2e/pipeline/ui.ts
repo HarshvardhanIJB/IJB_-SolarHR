@@ -77,3 +77,33 @@ export async function keyboardMoveTo(page: Page, name: string, column: string) {
   await expect(live).toContainText(`is over ${column}`);
   await page.keyboard.press('Space');
 }
+
+/**
+ * Drags until the card shows up in the column. A drag that starts while the board is still settling
+ * (a refused move snapping back, a refresh) can be dropped on nothing; the next attempt starts from
+ * the settled board. The card is never moved twice: a second attempt only happens when it is not there.
+ */
+export async function dragCardInto(page: Page, name: string, columnName: string) {
+  const column = stageColumn(page, columnName);
+  await expect(async () => {
+    if (await column.getByText(name).count()) return;
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    await dragCard(page, cardOf(page, name), column.locator('ul'));
+    await expect(column.getByText(name)).toBeVisible({ timeout: 4_000 });
+  }).toPass({ timeout: 40_000, intervals: [500] });
+}
+
+/** Presses Tab until the focus is on a control whose text or label is `name`. */
+export async function tabToControl(page: Page, name: string, max = 20) {
+  for (let i = 0; i < max; i += 1) {
+    await page.keyboard.press('Tab');
+    const text = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return `${el?.getAttribute('aria-label') ?? ''} ${el?.innerText ?? ''}`;
+    });
+    if (text.includes(name)) return;
+  }
+  throw new Error(`Tab never reached ${name}`);
+}

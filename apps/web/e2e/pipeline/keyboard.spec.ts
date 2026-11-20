@@ -9,7 +9,7 @@ import {
   restorePipelineData,
   seedDemoCandidates,
 } from './support';
-import { cardOf, stageColumn, tabToCard } from './ui';
+import { cardOf, stageColumn, tabToCard, tabToControl } from './ui';
 
 /*
  * The board with the keyboard alone: focus a card, Space to pick it up, an arrow key to move it to
@@ -70,8 +70,8 @@ test('pick up, move, drop and cancel a card; select cards and move them in bulk;
 
   // Selection mode: Enter on a card selects it; the bulk bar is reachable by Tab.
   await page.getByLabel('Search by name').focus();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter'); // "Select cards"
+  await tabToControl(page, 'Select cards');
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Done selecting' })).toBeVisible();
   await tabToCard(page, bilal.name);
   await page.keyboard.press('Enter');
