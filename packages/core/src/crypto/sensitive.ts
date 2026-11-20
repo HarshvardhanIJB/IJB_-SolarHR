@@ -3,7 +3,14 @@ import { ValidationError } from '../errors';
 import { createFieldCipher, keyringFromString, type FieldCipher } from './field-cipher';
 
 /** Classes of sensitive data. Each has a reveal permission `sensitive.<kind>.reveal`. */
-export const sensitiveKinds = ['aadhaar', 'pan', 'bank_account', 'salary'] as const;
+export const sensitiveKinds = [
+  'aadhaar',
+  'pan',
+  'bank_account',
+  'salary',
+  'uan',
+  'esic',
+] as const;
 export type SensitiveKind = (typeof sensitiveKinds)[number];
 
 export function revealPermission(kind: SensitiveKind): string {
@@ -19,6 +26,9 @@ export function normalizeSensitive(kind: SensitiveKind, value: string): string {
       return value.replace(/\s/g, '').toUpperCase();
     case 'bank_account':
       return value.replace(/[\s-]/g, '').toUpperCase();
+    case 'uan':
+    case 'esic':
+      return value.replace(/[\s-]/g, '');
     case 'salary':
       return value.trim();
   }
@@ -66,6 +76,11 @@ export function isValidSensitive(kind: SensitiveKind, normalized: string): boole
       return /^[A-Z]{5}\d{4}[A-Z]$/.test(normalized);
     case 'bank_account':
       return /^[0-9A-Z]{6,20}$/.test(normalized);
+    // Universal Account Number: 12 digits. ESIC insurance number: 10 digits.
+    case 'uan':
+      return /^\d{12}$/.test(normalized);
+    case 'esic':
+      return /^\d{10}$/.test(normalized);
     case 'salary':
       return /^\d+$/.test(normalized);
   }
@@ -81,6 +96,9 @@ export function maskSensitive(kind: SensitiveKind, last4: string | null | undefi
       return `XXXXXX${last4}`;
     case 'bank_account':
       return `XXXXXX${last4}`;
+    case 'uan':
+    case 'esic':
+      return `XXXXXXXX${last4}`;
   }
 }
 

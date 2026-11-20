@@ -65,4 +65,6 @@ export const corePermissions = definePermissions({
   'sensitive.pan.reveal': 'Reveal full PAN numbers',
   'sensitive.bank_account.reveal': 'Reveal full bank account numbers',
   'sensitive.salary.reveal': 'Reveal salary figures',
+  'sensitive.uan.reveal': 'Reveal full UAN (provident fund account) numbers',
+  'sensitive.esic.reveal': 'Reveal full ESIC insurance numbers',
 });
