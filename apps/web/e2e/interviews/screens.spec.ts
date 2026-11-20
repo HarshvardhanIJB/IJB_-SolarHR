@@ -13,7 +13,7 @@ import {
   PEOPLE,
   TODAY,
 } from './env';
-import { applicationIdOf, closeInterviewDb, DEMO, demoOpeningId, query } from './support';
+import { applicationIdOf, closeInterviewDb, DEMO, query } from './support';
 
 /*
  * Every interview screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -193,7 +193,11 @@ for (const theme of THEMES) {
       await closeWithEscape(page, dialog);
 
       await page.getByRole('radio', { name: 'Screening' }).click();
-      const title = (await query<{ t: string }>(`select public_title as t from job_openings where slug = $1`, [INTERVIEWS_SLUG]))[0]!.t;
+      const title = (
+        await query<{ t: string }>(`select public_title as t from job_openings where slug = $1`, [
+          INTERVIEWS_SLUG,
+        ])
+      )[0]!.t;
       await page.getByRole('combobox', { name: 'Opening' }).click();
       await page.getByRole('option', { name: title }).click();
       await expect(page.getByTestId('question-row').first()).toBeVisible();
