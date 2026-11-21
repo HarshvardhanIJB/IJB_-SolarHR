@@ -29,7 +29,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 14 | Pipeline and candidates | S | 13 | REC-05..07, 10, 11; resume extraction (load `claude-api` skill) | Apply → card on board → drag through stages; resume fields extracted and confirmed | done |
 | 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | done |
 | 16 | Offers | S+R | 02, 04, 14, 30 | OFR-01..07 | Proposal within band → approval → letter → candidate accepts with signature | done |
-| 17 | Candidate portal and verification desk | S | 16 | ONB-01..07, 14 | Candidate completes all steps on a phone; HR verifies item by item; rejects loop back | ready |
+| 17 | Candidate portal and verification desk | S | 16 | ONB-01..07, 14 | Candidate completes all steps on a phone; HR verifies item by item; rejects loop back | running |
 | 18 | Joining, probation, conversion | S | 12, 17 | ONB-08..12 | Checklist done → employee code issued → seat shows filled on the org chart | todo |
 | 19 | Hiring analytics | S | 15, 16 | REC-14 | Funnel, time to fill and source reports on seed data | ready |
 
@@ -38,7 +38,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
 | 20 | Attendance | S | 05, 12 | ATT-01, 03..05, 08, 12 | Punch on web and phone produces daily records per rules | done |
-| 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | ready |
+| 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | running |
 | 22 | Leave and holidays | S | 02, 05, 12 | LVE-01..05, 08 | Accrual by rule; holiday work creates comp-off; loss of pay reaches period close | done |
 | 23 | Timesheets and productivity | S | 20 | ATT-10, 11 | Time logged to projects, approved, reported | ready |
 | 24 | Home, team and organisation spaces, approvals inbox | S | 20, 22 | ESS-01..05 | Each role lands on a useful home; inbox approves across modules | ready |
