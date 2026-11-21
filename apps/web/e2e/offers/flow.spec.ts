@@ -254,6 +254,10 @@ test('a proposal that breaks the wage rule is refused with the reason, and an ex
   await expect(reason).toBeVisible();
   await expect(page.getByTestId('submit-offer')).toBeDisabled();
   await reason.fill('Scarce skill and a better offer in hand.');
+  // Still not ready: no place of work yet.
+  await expect(page.getByTestId('submit-offer')).toBeDisabled();
+  await page.getByRole('combobox', { name: 'Place of work' }).click();
+  await page.getByRole('option').first().click();
   await expect(page.getByTestId('submit-offer')).toBeEnabled();
   await hr.context.close();
 });

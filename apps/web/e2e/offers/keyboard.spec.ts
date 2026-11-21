@@ -1,6 +1,6 @@
 import { expect, test } from '../auth/fixtures';
 import { CANDIDATES, OFFERS_HR_STATE } from './env';
-import { closeOffersDb, readEnv, removeOffersData } from './support';
+import { closeOffersDb, readEnv } from './support';
 
 /*
  * The builder with the keyboard alone: type the pay, choose the place of work, reach the Submit
@@ -8,9 +8,6 @@ import { closeOffersDb, readEnv, removeOffersData } from './support';
  */
 
 test.afterAll(async () => {
-  // The last test of the package: its seat, opening and people are removed again, so the other
-  // packages' screens never see them.
-  await removeOffersData();
   await closeOffersDb();
 });
 

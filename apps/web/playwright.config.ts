@@ -682,8 +682,11 @@ export default defineConfig({
     {
       name: 'offers-setup',
       testMatch: /offers\/setup\.spec\.ts/,
+      // Runs after every offers project, passed or not: the package's seat and people are removed again.
+      teardown: 'offers-cleanup',
       dependencies: process.env.E2E_OFFERS_ONLY ? [] : ['leave-keyboard'],
     },
+    { name: 'offers-cleanup', testMatch: /offers\/cleanup\.spec\.ts/ },
     {
       name: 'offers',
       testMatch: /offers\/screens\.spec\.ts/,
