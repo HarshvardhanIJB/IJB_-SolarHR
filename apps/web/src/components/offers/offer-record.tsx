@@ -22,7 +22,14 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard } from '../hiring/approval-card';
-import { loose, stateTone, useApprovalTexts, useOffersError, type OfferVersion, type OfferView } from './hooks';
+import {
+  loose,
+  stateTone,
+  useApprovalTexts,
+  useOffersError,
+  type OfferVersion,
+  type OfferView,
+} from './hooks';
 import { ReasonDialog } from './reason-dialog';
 import { RevealDialog } from './reveal-dialog';
 
