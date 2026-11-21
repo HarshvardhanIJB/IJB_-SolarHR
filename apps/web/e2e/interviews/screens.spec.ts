@@ -145,6 +145,21 @@ for (const theme of THEMES) {
       await page.getByRole('tab', { name: 'Interviews' }).click();
       await expect(page.getByTestId('feedback-panel')).toContainText('Different views');
       await expect(page.getByTestId('hiring-decision')).toContainText('Waiting for approval');
+      // What matters is asserted as text: the step, its state, and that the proposer cannot decide
+      // their own proposal (the approvers are other people).
+      const trail = page.getByTestId('requisition-approval');
+      await expect(trail).toContainText('HR approval');
+      await expect(trail).toContainText('Waiting');
+      await expect(trail).not.toContainText('Kavita Demo-Rao');
+      // The trail lists everybody who holds the approver role, and every other package's setup adds
+      // logins with that role to this database: the list is pinned so the picture never depends on it.
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll(
+          '[data-testid="requisition-approval"] p.font-medium',
+        )) {
+          el.textContent = 'Holders of the HR approver role';
+        }
+      });
       await check(page, 'record-interviews', theme);
 
       const anita = await candidateOf(DEMO[0]!.phone);
