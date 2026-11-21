@@ -324,6 +324,19 @@ export interface LossOfPayExport {
     effectiveOn: string;
     milliDays: number;
   }[];
+  /**
+   * Every correction of a day whose work date lies in the period, whenever it was made: before the
+   * period began (unpaid leave cancelled before it started), inside it or after it. Same scope as
+   * `reversals`; a correction can be in both lists. Period close nets these into the period they belong to.
+   */
+  reversalsOfDays: {
+    id: string;
+    personId: string;
+    reversesId: string;
+    originalWorkDate: string;
+    effectiveOn: string;
+    milliDays: number;
+  }[];
   /** Per person: days in the period less reversals made in it. */
   totals: { personId: string; daysMilli: number; reversalsMilli: number; netMilli: number }[];
 }
@@ -378,6 +391,32 @@ export async function lossOfPay(
       effectiveOn: r.effectiveOn,
       milliDays: r.milliDays,
     }));
+  // Corrections of the period's own days, made at any date.
+  const ofDays = await s.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        scope,
+        people_,
+        eq(leaveLossOfPay.kind, 'reversal'),
+        gte(leaveLossOfPay.workDate, input.from),
+        lte(leaveLossOfPay.workDate, input.to),
+      ),
+    )
+    .orderBy(
+      asc(leaveLossOfPay.personId),
+      asc(leaveLossOfPay.workDate),
+      asc(leaveLossOfPay.createdAt),
+    );
+  const reversalsOfDays = ofDays.map((r) => ({
+    id: r.id,
+    personId: r.personId,
+    reversesId: r.reversesId!,
+    originalWorkDate: r.workDate,
+    effectiveOn: r.effectiveOn,
+    milliDays: r.milliDays,
+  }));
   const totals = new Map<
     string,
     { personId: string; daysMilli: number; reversalsMilli: number; netMilli: number }
@@ -394,6 +433,7 @@ export async function lossOfPay(
     period: { from: input.from, to: input.to },
     days,
     reversals,
+    reversalsOfDays,
     totals: [...totals.values()],
   };
 }

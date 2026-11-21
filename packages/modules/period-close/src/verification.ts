@@ -31,14 +31,7 @@ import { now as clockNow } from './clock';
 import { periodCloseEvents } from './events';
 import { periodClosePermissions as p } from './permissions';
 import { getPeriod, materialisePeriods, periodRow, type PeriodRow } from './periods';
-import {
-  HR_GROUP,
-  diffDays,
-  isVerifying,
-  maxDate,
-  type GroupState,
-  type PeriodStatus,
-} from './pure';
+import { HR_GROUP, diffDays, isVerifying, type GroupState, type PeriodStatus } from './pure';
 import {
   loadPeriodState,
   settleStatusOf,
@@ -505,12 +498,12 @@ export async function personDays(
   const issues = await unresolvedFor(t, state, [input.personId]);
   const lop = await lossOfPay(t, {
     from: period.fromDate,
-    to: maxDate(period.toDate, state.today),
+    to: period.toDate,
     personIds: [input.personId],
   });
   const lopBy = new Map<string, number>();
   for (const d of lop.days) lopBy.set(d.workDate, (lopBy.get(d.workDate) ?? 0) + d.milliDays);
-  for (const r of lop.reversals)
+  for (const r of lop.reversalsOfDays)
     lopBy.set(r.originalWorkDate, (lopBy.get(r.originalWorkDate) ?? 0) - r.milliDays);
   const summaries = await summariesFor(t, state, [input.personId], at);
   const days = (state.records.get(input.personId) ?? []).map((r): DayRow => ({

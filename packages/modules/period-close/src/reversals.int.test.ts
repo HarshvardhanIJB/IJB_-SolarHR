@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from '@solarhr/db/orm';
-import { approvalRequests } from '@solarhr/db';
+import { approvalRequests, leaveLossOfPay } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -49,6 +49,7 @@ const ist = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, 'Asia/K
 const TODAY = '2026-10-28';
 const NOW = ist(TODAY, '10:00');
 const DEV_DAY = '2026-10-15'; // absent, converted to loss of pay, reversed after the period's last day
+const BALA_DAY = '2026-10-20'; // unpaid leave approved in advance and cancelled before the period began
 const ASHA_DAY = '2026-10-14'; // absent, converted, kept until after the close
 
 describe.skipIf(!gate.available)('loss of pay corrected around the close (database)', () => {
@@ -58,6 +59,7 @@ describe.skipIf(!gate.available)('loss of pay corrected around the close (databa
   let admin: Actor;
   let periodId: string;
   let nextId: string;
+  let previousId: string;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(t.client.db, actor, work);
   const db = () => t.client.db;
@@ -68,7 +70,13 @@ describe.skipIf(!gate.available)('loss of pay corrected around the close (databa
       .where(eq(approvalRequests.entityId, entityId));
     return as(actor, (s) => approveRequest(s, row!.id, { comment: null }, { now: NOW }));
   };
-  const lopOf = async (name: 'dev' | 'asha', version?: number) =>
+  const figures = async (id: string, name: 'dev' | 'asha' | 'bala') =>
+    (
+      await as(hr, (s) =>
+        previewPayableDays(s, { periodId: id, personIds: [fx.persons[name]] }, { now: NOW }),
+      )
+    ).people[0]!;
+  const lopOf = async (name: 'dev' | 'asha' | 'bala', version?: number) =>
     (
       await as(hr, (s) =>
         payableDays(s, {
@@ -135,11 +143,59 @@ describe.skipIf(!gate.available)('loss of pay corrected around the close (databa
     );
     periodId = periods.find((p) => p.fromDate === TEST_PERIOD.from)!.id;
     nextId = periods.find((p) => p.fromDate === '2026-10-26')!.id;
+    previousId = (
+      await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: '2026-09-10', to: '2026-09-10' }),
+      )
+    )[0]!.id;
+    // Unpaid leave approved in advance for 20 October and cancelled on 20 September: leave wrote the entry
+    // dated the leave day and the correction dated the day of the cancellation, before this period began.
+    const [entry] = await db()
+      .insert(leaveLossOfPay)
+      .values({
+        orgId: t.orgId,
+        personId: fx.persons.bala,
+        kind: 'entry',
+        source: 'unpaid_leave',
+        workDate: BALA_DAY,
+        milliDays: 1000,
+        effectiveOn: BALA_DAY,
+      })
+      .returning({ id: leaveLossOfPay.id });
+    await db().insert(leaveLossOfPay).values({
+      orgId: t.orgId,
+      personId: fx.persons.bala,
+      kind: 'reversal',
+      source: 'unpaid_leave',
+      workDate: BALA_DAY,
+      milliDays: 1000,
+      effectiveOn: '2026-09-20',
+      reversesId: entry!.id,
+    });
   }, 300_000);
   afterAll(() => {
     for (const set of [setClockOverride, setLeaveClockOverride, setPeriodCloseClockOverride])
       set(null);
     return t?.drop();
+  });
+
+  it('nets a correction dated before the period began (unpaid leave approved in advance, then cancelled)', async () => {
+    // October: the day was never lost pay. Neighbouring periods list nothing for it.
+    expect(await figures(periodId, 'bala')).toMatchObject({
+      lopDays: '0',
+      paidDays: '30',
+      earlierReversals: [],
+    });
+    expect(await figures(previousId, 'bala')).toMatchObject({
+      lopDays: '0',
+      earlierReversals: [],
+      lateLop: [],
+    });
+    expect(await figures(nextId, 'bala')).toMatchObject({
+      lopDays: '0',
+      earlierReversals: [],
+      lateLop: [],
+    });
   });
 
   it('nets a correction made after the last day and before the close, and blocks the close until the day is explained', async () => {
@@ -200,6 +256,10 @@ describe.skipIf(!gate.available)('loss of pay corrected around the close (databa
     expect((await nextOf('dev')).earlierReversals).toEqual([]);
     // Asha's day stays loss of pay.
     expect((await lopOf('asha')).lopDays).toBe('1');
+    // Bala's cancelled leave is zero in the closed period and in no other.
+    expect((await lopOf('bala')).lopDays).toBe('0');
+    expect((await figures(previousId, 'bala')).earlierReversals).toEqual([]);
+    expect((await figures(nextId, 'bala')).earlierReversals).toEqual([]);
   });
 
   it('lists a correction made after the close once, as an earlier reversal in the period it was made in', async () => {

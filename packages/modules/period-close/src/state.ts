@@ -26,7 +26,6 @@ import {
   buildLine,
   eachDate,
   groupProgress,
-  maxDate,
   minDate,
   nextStatus,
   canMove,
@@ -424,12 +423,7 @@ export async function unresolvedFor(
   const { period } = state;
   const ids = new Set(personIds);
   const [lop, regularisations, leaveRequests, claims] = await Promise.all([
-    // Corrections made after the last day count too: a reversed absence is unexplained again.
-    lossOfPay(t, {
-      from: period.fromDate,
-      to: maxDate(period.toDate, state.today),
-      personIds,
-    }),
+    lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds }),
     listRegularisations(t, { status: ['pending'], from: period.fromDate, to: period.toDate }),
     listLeaveRequests(t, { status: ['pending'], from: period.fromDate, to: period.toDate }),
     listHolidayWorkClaims(t, {
@@ -445,7 +439,8 @@ export async function unresolvedFor(
     const key = `${d.personId}|${d.workDate}`;
     covered.set(key, (covered.get(key) ?? 0) + d.milliDays);
   }
-  for (const r of lop.reversals) {
+  // A correction of the day at any date makes an absence unexplained again.
+  for (const r of lop.reversalsOfDays) {
     const key = `${r.personId}|${r.originalWorkDate}`;
     covered.set(key, (covered.get(key) ?? 0) - r.milliDays);
   }

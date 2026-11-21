@@ -254,6 +254,38 @@ describe('payable days', () => {
     expect(r.reversals).toEqual([]);
   });
 
+  it('nets a correction dated before the period began when the day is in the period', () => {
+    const r = computePayableDays(
+      base({
+        lop: {
+          entries: [{ id: 'a', workDate: '2026-11-10', milliDays: 1000 }],
+          // Unpaid leave for 10 Nov approved in advance and cancelled on 20 Oct.
+          reversals: [
+            { id: 'r', originalWorkDate: '2026-11-10', effectiveOn: '2026-10-20', milliDays: 1000 },
+          ],
+        },
+      }),
+    );
+    expect(r.lopMilli).toBe(0);
+    expect(r.nettedReversalIds).toEqual(['r']);
+    expect(r.reversals).toEqual([]);
+    // From the period before it, the same correction (dated inside that period) is not an earlier reversal:
+    // the original day lies after it.
+    const before = computePayableDays(
+      base({
+        period: { from: '2026-09-26', to: '2026-10-25' },
+        lop: {
+          entries: [],
+          reversals: [
+            { id: 'r', originalWorkDate: '2026-11-10', effectiveOn: '2026-10-20', milliDays: 1000 },
+          ],
+        },
+      }),
+    );
+    expect(before.reversals).toEqual([]);
+    expect(before.nettedReversalIds).toEqual([]);
+  });
+
   it('counts a correction of an earlier period only in the period it was made in, and only once', () => {
     const reversal = {
       id: 'r',

@@ -28,7 +28,6 @@ import {
   computePayableDays,
   eachDate,
   formatDays,
-  maxDate,
   periodContaining,
   toTimeInput,
   type PayableFigures,
@@ -178,13 +177,8 @@ export async function buildSnapshotFigures(
     periodContaining(cycle, date)?.from ?? null;
 
   const [lop, adjustments, overtime, claims, working] = await Promise.all([
-    // Every correction since the period began, up to today: one made after the last day but before the
-    // close still belongs to this period when its day does.
-    lossOfPay(t, {
-      from: period.fromDate,
-      to: maxDate(period.toDate, state.today),
-      personIds: ids,
-    }),
+    // The period's own dates. Corrections of its days come in `reversalsOfDays`, whenever they were made.
+    lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds: ids }),
     t.tx
       .select()
       .from(periodCloseAdjustments)
@@ -224,7 +218,11 @@ export async function buildSnapshotFigures(
         entries: lop.days
           .filter((d) => d.personId === id)
           .map((d) => ({ id: d.id, workDate: d.workDate, milliDays: d.milliDays })),
-        reversals: lop.reversals
+        // Made inside the period (earlier days taken back here) and every correction of this period's
+        // days, whenever it was made (before, during or after); one list, each correction once.
+        reversals: [
+          ...new Map([...lop.reversals, ...lop.reversalsOfDays].map((r) => [r.id, r])).values(),
+        ]
           .filter((r) => r.personId === id)
           .map((r) => ({
             id: r.id,
