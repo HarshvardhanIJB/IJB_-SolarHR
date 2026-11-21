@@ -20,7 +20,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { loadDirectory, type HolidayEntry, type HolidayQuery } from '@solarhr/module-attendance';
-import { now as clockNow } from '@solarhr/module-attendance';
+import { now as clockNow } from './clock';
 import {
   AUDIT,
   CALENDAR_ENTITY,

@@ -2,7 +2,9 @@ import { and, eq } from '@solarhr/db/orm';
 import { approvalRequests, attendanceDailyRecords, leaveLedgerEntries, leaveTypes } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
+import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
+import { setLeaveClockOverride } from './clock';
 import { sumBalance } from './pure';
 
 /** Helpers shared by the database tests of this package (never imported by product code). */
@@ -55,4 +57,10 @@ export function helpers(t: SeededTestDatabase) {
     return row;
   };
   return { as, typeId, approvalOf, approve, balanceOf, recordOf };
+}
+
+/** Fixes the clock of both modules (attendance computes with its own). Pass null to restore the real clock. */
+export function pin(fn: (() => Date) | null): void {
+  setClockOverride(fn);
+  setLeaveClockOverride(fn);
 }

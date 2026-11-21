@@ -8,7 +8,8 @@ import {
   notify,
   type ScopedSession,
 } from '@solarhr/core';
-import { exportHolidayWorkClaims, loadDirectory, now as clockNow } from '@solarhr/module-attendance';
+import { exportHolidayWorkClaims, loadDirectory } from '@solarhr/module-attendance';
+import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { leaveEvents } from './events';
 import { listLeaveTypes } from './leave-types';

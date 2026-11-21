@@ -1,7 +1,8 @@
 import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import { employments, leaveLedgerEntries } from '@solarhr/db';
 import { AccessDeniedError, ValidationError, hasPermission, type ScopedSession } from '@solarhr/core';
-import { loadDirectory, now as clockNow } from '@solarhr/module-attendance';
+import { loadDirectory } from '@solarhr/module-attendance';
+import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { ledgerLines, postLedgerEntry } from './ledger';

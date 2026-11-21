@@ -26,7 +26,6 @@ import {
   isPeriodLocked,
   isWeeklyOff,
   loadDirectory,
-  now as clockNow,
   type HolidayEntry,
   type LeaveEntry,
 } from '@solarhr/module-attendance';
@@ -37,6 +36,7 @@ import {
   REQUEST_ENTITY,
   REQUEST_OWNER_TYPE,
 } from './constants';
+import { now as clockNow } from './clock';
 import { leaveEvents } from './events';
 import { holidaysAt, holidaysOfPerson } from './holidays';
 import { decorateWithApproval, ledgerLines, postLedgerEntry } from './ledger';

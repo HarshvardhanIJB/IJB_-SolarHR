@@ -8,7 +8,8 @@ import {
   systemActor,
 } from '@solarhr/core';
 import { personCondition } from '@solarhr/module-people';
-import { now as clockNow, orgTimeZone } from '@solarhr/module-attendance';
+import { orgTimeZone } from '@solarhr/module-attendance';
+import { now as clockNow } from './clock';
 
 /** The system session on the caller's transaction, for derived writes the caller may not make. */
 export const trustedSession = (s: ScopedSession): ScopedSession =>

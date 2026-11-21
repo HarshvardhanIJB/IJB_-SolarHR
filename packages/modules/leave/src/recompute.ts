@@ -1,6 +1,7 @@
 import { recomputeDays } from '@solarhr/module-attendance';
 import type { ScopedSession } from '@solarhr/core';
 import { addDays, daysBetween } from './pure';
+import { now as clockNow } from './clock';
 import { orgToday } from './person';
 
 /** Attendance recomputes at most this many days in one call. */
@@ -29,7 +30,7 @@ export async function recomputeAttendance(
         personIds: ids.slice(i, i + CHUNK_PEOPLE),
         from,
         to: chunkTo,
-        ...(input.now ? { now: input.now } : {}),
+        now: input.now ?? clockNow(),
       });
       written += summary.written;
     }

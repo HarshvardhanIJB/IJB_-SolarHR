@@ -3,7 +3,7 @@ import { and, eq } from '@solarhr/db/orm';
 import { auditLog, leaveLedgerEntries, leaveRequests } from '@solarhr/db';
 import type { Actor } from '@solarhr/core';
 import { databaseTestGate, createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
-import { resetSeams, setClockOverride } from '@solarhr/module-attendance';
+import { resetSeams } from '@solarhr/module-attendance';
 import {
   applyForLeave,
   balancesFor,
@@ -19,7 +19,7 @@ import {
   whoIsOut,
 } from './index';
 import { addEmployeeLogin, grantRole, seedLeaveForTest } from './testing';
-import { helpers, ist } from './test-support';
+import { helpers, ist, pin } from './test-support';
 
 /*
  * Database tests: accrual and the append-only ledger, applying for two and a half days around a
@@ -52,16 +52,16 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     lakshmi = await addEmployeeLogin(t, { name: 'Lakshmi Demo-Test', personId: lakshmiId });
     registerLeaveSeams();
     // Everything below is as of Friday 6 November 2026, unless a test moves it.
-    setClockOverride(() => ist('2026-11-06', '10:00'));
+    pin(() => ist('2026-11-06', '10:00'));
     await h.as(kavita, (s) => runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: ist('2026-11-06', '10:00') }));
   }, 240_000);
   afterAll(() => {
-    setClockOverride(null);
+    pin(null);
     return t?.drop();
   });
   beforeEach(() => registerLeaveSeams());
   afterEach(() => {
-    setClockOverride(() => ist('2026-11-06', '10:00'));
+    pin(() => ist('2026-11-06', '10:00'));
   });
 
   describe('accrual and the ledger', () => {
@@ -168,7 +168,7 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     });
 
     it('shows the days as on leave in attendance once they come, and the holiday as a holiday', async () => {
-      setClockOverride(() => ist('2026-11-13', '10:00'));
+      pin(() => ist('2026-11-13', '10:00'));
       const { recomputeDays } = await import('@solarhr/module-attendance');
       await h.as(kavita, (s) => recomputeDays(s, { personIds: [sameerId], from: '2026-11-09', to: '2026-11-13', now: ist('2026-11-13', '10:00') }));
       expect((await h.recordOf(sameerId, '2026-11-09'))!.status).toBe('on_leave');
@@ -179,7 +179,7 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     });
 
     it('recomputes attendance at once when leave covers days that have already passed', async () => {
-      setClockOverride(() => ist('2026-11-06', '12:00'));
+      pin(() => ist('2026-11-06', '12:00'));
       const row = await h.as(sameer, async (s) =>
         applyForLeave(s, {
           leaveTypeId: await h.typeId('SL'),
@@ -282,12 +282,12 @@ describe.skipIf(!gate.available)('leave (database)', () => {
 
     it('leave that has started is ended early only through approval; days from that date come back', async () => {
       const casual = await h.typeId('CL');
-      setClockOverride(() => ist('2026-11-16', '09:00'));
+      pin(() => ist('2026-11-16', '09:00'));
       const row = await h.as(sameer, (s) =>
         applyForLeave(s, { leaveTypeId: casual, fromDate: '2026-11-16', toDate: '2026-11-18', startPortion: 'full', endPortion: 'full', reason: 'Short break' }, { now: ist('2026-11-16', '09:00') }),
       );
       await h.approve(farhan, row.id, ist('2026-11-16', '09:30'));
-      setClockOverride(() => ist('2026-11-17', '09:00'));
+      pin(() => ist('2026-11-17', '09:00'));
       await expect(h.as(sameer, (s) => cancelLeave(s, { requestId: row.id }, { now: ist('2026-11-17', '09:00') }))).rejects.toMatchObject({
         code: 'errors.leave.startedNeedsApproval',
       });

@@ -20,7 +20,6 @@ import {
   recomputeDays,
   registerPeriodLock,
   resetSeams,
-  setClockOverride,
 } from '@solarhr/module-attendance';
 import {
   applyForLeave,
@@ -51,7 +50,7 @@ import {
   trustedSession,
 } from './index';
 import { addEmployeeLogin, grantRole, seedLeaveForTest } from './testing';
-import { helpers, ist } from './test-support';
+import { helpers, ist, pin } from './test-support';
 
 /*
  * Database tests, part two: compensatory off from an approved holiday-work claim (once per claim,
@@ -83,24 +82,24 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
     admin = await t.actor('admin');
     sameerId = t.id('person:POS-0005');
     registerLeaveSeams();
-    setClockOverride(() => ist('2026-11-13', '10:00'));
+    pin(() => ist('2026-11-13', '10:00'));
     await h.as(kavita, (s) => runAccrual(s, { from: '2026-01-01', to: '2026-11-13' }, { now: ist('2026-11-13', '10:00') }));
   }, 240_000);
   afterAll(() => {
-    setClockOverride(null);
+    pin(null);
     resetSeams();
     return t?.drop();
   });
   afterEach(() => {
     registerLeaveSeams();
     registerPeriodLock(null);
-    setClockOverride(() => ist('2026-11-13', '10:00'));
+    pin(() => ist('2026-11-13', '10:00'));
   });
 
   describe('compensatory off', () => {
     it('credits one day per approved claim, once, with an expiry from policy', async () => {
       // Working the Demo Foundation Day (a holiday) raises a claim: grade L4 earns a compensatory day.
-      setClockOverride(() => ist('2026-11-11', '18:00'));
+      pin(() => ist('2026-11-11', '18:00'));
       await h.as(sameer, (s) => punch(s, { idempotencyKey: 'comp-off-in-1', source: 'web' }, { now: ist('2026-11-11', '09:00') }));
       await h.as(sameer, (s) => punch(s, { idempotencyKey: 'comp-off-out-1', source: 'web' }, { now: ist('2026-11-11', '17:30') }));
       const [claim] = await t.client.db.select().from(attendanceHolidayClaims).where(eq(attendanceHolidayClaims.personId, sameerId));
@@ -213,7 +212,7 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
       await expect(h.as(kavita, (s) => convertAbsenceToLossOfPay(s, { personId: sameerId, date: '2026-11-05', reason: 'Closed already' }))).rejects.toMatchObject({ code: 'errors.attendance.periodClosed' });
 
       // The correction is allowed: it is dated today (20 November), pointing at the closed day.
-      setClockOverride(() => ist('2026-11-20', '10:00'));
+      pin(() => ist('2026-11-20', '10:00'));
       registerPeriodLock(async (_s, { date }) => date <= '2026-11-15');
       const reversal = await h.as(kavita, (s) => reverseLossOfPay(s, { entryId: absenceEntryId, reason: 'Was on approved site duty' }, { now: ist('2026-11-20', '10:00') }));
       expect(reversal).toMatchObject({ kind: 'reversal', reversesId: absenceEntryId, workDate: '2026-11-04', effectiveOn: '2026-11-20' });
@@ -232,7 +231,7 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
     });
 
     it('cancelling approved unpaid leave before it starts reverses its loss of pay', async () => {
-      setClockOverride(() => ist('2026-11-13', '10:00'));
+      pin(() => ist('2026-11-13', '10:00'));
       const lop = await h.typeId('LOP');
       const row = await h.as(sameer, (s) =>
         applyForLeave(s, { leaveTypeId: lop, fromDate: '2026-11-25', toDate: '2026-11-25', startPortion: 'full', endPortion: 'full', reason: 'Unpaid then cancelled' }),
@@ -248,7 +247,7 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
 
   describe('holiday calendars', () => {
     it('a change is a draft that freezes on submit and publishes only through approval; attendance is recomputed', async () => {
-      setClockOverride(() => ist('2026-11-13', '10:00'));
+      pin(() => ist('2026-11-13', '10:00'));
       await h.as(kavita, (s) => recomputeDays(s, { personIds: [sameerId], from: '2026-11-05', to: '2026-11-05', now: ist('2026-11-13', '10:00') }));
       expect((await h.recordOf(sameerId, '2026-11-05'))!.status).toBe('absent');
 
@@ -346,7 +345,7 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
 
     it('optional holidays are picked as leave, one day, from the person’s own calendar', async () => {
       const oh = await h.typeId('OH');
-      setClockOverride(() => ist('2026-11-13', '10:00'));
+      pin(() => ist('2026-11-13', '10:00'));
       await expect(
         h.as(sameer, (s) => applyForLeave(s, { leaveTypeId: oh, fromDate: '2026-11-18', toDate: '2026-11-18', startPortion: 'full', endPortion: 'full', reason: 'Not an optional day' })),
       ).rejects.toMatchObject({ code: 'errors.leave.notOptionalHoliday' });
