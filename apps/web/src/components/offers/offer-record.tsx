@@ -1,0 +1,600 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Dialog,
+  DialogContent,
+  Field,
+  Input,
+  TabPanel,
+  Tabs,
+  Timeline,
+  formatDate,
+  toast,
+  type TimelineItem,
+} from '@solarhr/ui';
+import { Copy, Eye, FileText } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { ApprovalCard } from '../hiring/approval-card';
+import { loose, stateTone, useOffersError, type OfferVersion, type OfferView } from './hooks';
+import { ReasonDialog } from './reason-dialog';
+import { RevealDialog } from './reveal-dialog';
+
+/** One line of "what changed", worded from the data the server kept (never an amount). */
+function ChangeLine({ change }: { change: OfferVersion['changes'][number] }) {
+  const t = loose(useTranslations('offers.changes'));
+  const tt = loose(useTranslations('offers.checks'));
+  if (change.direction) return <li>{t(`${change.field}.${change.direction}`)}</li>;
+  if (change.field === 'exception') {
+    return (
+      <li>
+        {t('exception', {
+          from: tt.has(`exceptionKind.${change.from}`)
+            ? tt(`exceptionKind.${change.from}`)
+            : String(change.from),
+          to: tt.has(`exceptionKind.${change.to}`)
+            ? tt(`exceptionKind.${change.to}`)
+            : String(change.to),
+        })}
+      </li>
+    );
+  }
+  const show = (v: string | null | undefined) =>
+    v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : (v ?? '—');
+  return (
+    <li>
+      {t('plain', {
+        field: t(`${change.field}.label`),
+        from: show(change.from),
+        to: show(change.to),
+      })}
+    </li>
+  );
+}
+
+/** The offer once it has been submitted: where it stands, the versions, the history and what can be done next. */
+export function OfferRecord({
+  offer,
+  onEdit,
+  onChanged,
+}: {
+  offer: OfferView;
+  onEdit: () => void;
+  onChanged: () => void;
+}) {
+  const t = useTranslations('offers.record');
+  const ts = loose(useTranslations('offers.state'));
+  const tv = loose(useTranslations('offers.versionStatus'));
+  const tc = loose(useTranslations('offers.checks'));
+  const te = loose(useTranslations('offers.events'));
+  const errorText = useOffersError();
+  const utils = trpc.useUtils();
+  const [dialog, setDialog] = useState<'reveal' | 'withdraw' | 'appointment' | null>(null);
+  const [revealVersion, setRevealVersion] = useState(offer.currentVersionNo);
+  const [employeeCode, setEmployeeCode] = useState('');
+  const [reportingTo, setReportingTo] = useState('');
+
+  const current = offer.versions[0]!;
+  const done = (message: string) => {
+    toast({ title: message, tone: 'positive' });
+    void utils.offers.invalidate();
+    onChanged();
+  };
+  const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+
+  const send = trpc.offers.send.useMutation({
+    onSuccess: (r) =>
+      done(r.email === 'sent' || r.sms === 'sent' ? t('sentToast') : t('sentNoMessageToast')),
+    onError: fail,
+  });
+  const share = trpc.offers.shareLink.useMutation({
+    onSuccess: async (r) => {
+      try {
+        await navigator.clipboard.writeText(r.link);
+        toast({ title: t('linkCopied'), tone: 'positive' });
+      } catch {
+        toast({ title: r.link });
+      }
+      void utils.offers.invalidate();
+    },
+    onError: fail,
+  });
+  const takeBack = trpc.offers.takeBack.useMutation({
+    onSuccess: () => done(t('takenBack')),
+    onError: fail,
+  });
+  const withdraw = trpc.offers.withdraw.useMutation({
+    onSuccess: (r) => {
+      setDialog(null);
+      done(r.state === 'withdrawal_pending' ? t('withdrawalAsked') : t('withdrawn'));
+    },
+    onError: fail,
+  });
+  const letter = trpc.offers.letterLink.useMutation({
+    onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
+    onError: fail,
+  });
+  const requeue = trpc.offers.requeueLetter.useMutation({
+    onSuccess: () => done(t('letterRequeued')),
+    onError: fail,
+  });
+  const appointments = trpc.offers.appointment.list.useQuery(
+    { offerId: offer.id },
+    {
+      enabled: offer.state === 'accepted' || offer.state === 'withdrawal_pending',
+      retry: false,
+      refetchInterval: (q) =>
+        q.state.data?.some((l) => l.status === 'queued' || l.status === 'rendering') ? 4000 : false,
+    },
+  );
+  const issue = trpc.offers.appointment.issue.useMutation({
+    onSuccess: () => {
+      setDialog(null);
+      done(t('appointmentQueued'));
+      void appointments.refetch();
+    },
+    onError: fail,
+  });
+  const appointmentLink = trpc.offers.appointment.link.useMutation({
+    onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
+    onError: fail,
+  });
+
+  const items: TimelineItem[] = offer.events.map((e) => ({
+    id: e.id,
+    title: te.has(e.kind) ? te(e.kind) : e.kind,
+    time: formatDate(e.at),
+    dateTime: e.at,
+    ...(e.actorName ? { actor: e.actorName } : {}),
+    ...(e.note ? { body: e.note } : {}),
+    tone: ['accepted', 'approved'].includes(e.kind)
+      ? ('positive' as const)
+      : ['declined', 'rejected', 'withdrawn', 'expired'].includes(e.kind)
+        ? ('negative' as const)
+        : ('neutral' as const),
+  }));
+
+  const letterPending =
+    current.status === 'approved' && ['queued', 'rendering'].includes(current.letterState);
+  const exceptionKind = [
+    current.bandException ? 'band' : null,
+    current.budgetException ? 'budget' : null,
+  ]
+    .filter(Boolean)
+    .join('+');
+
+  return (
+    <div
+      className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]"
+      data-testid="offer-record"
+      data-state={offer.state}
+    >
+      <div className="flex min-w-0 flex-col gap-6">
+        {offer.state === 'withdrawal_pending' && (
+          <Banner tone="warning" title={t('withdrawalPendingTitle')}>
+            {t('withdrawalPendingBody')}
+          </Banner>
+        )}
+        {current.returnedComment && offer.state === 'draft' && (
+          <Banner tone="info" title={t('returnedTitle')}>
+            {current.returnedComment}
+          </Banner>
+        )}
+        <Tabs
+          items={[
+            { value: 'summary', label: t('tabs.summary') },
+            { value: 'versions', label: t('tabs.versions'), count: offer.versions.length },
+            { value: 'history', label: t('tabs.history') },
+          ]}
+          defaultValue="summary"
+          aria-label={t('tabs.label')}
+        >
+          <TabPanel value="summary">
+            <Card data-testid="offer-summary">
+              <CardHeader
+                title={t('summary')}
+                subtitle={t('versionLine', { version: current.versionNo })}
+                action={
+                  offer.can.reveal ? (
+                    <Button
+                      size="sm"
+                      leading={<Eye />}
+                      onClick={() => {
+                        setRevealVersion(current.versionNo);
+                        setDialog('reveal');
+                      }}
+                      data-testid="reveal-pay"
+                    >
+                      {t('reveal')}
+                    </Button>
+                  ) : undefined
+                }
+              />
+              <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                <Fact
+                  label={t('annualPay')}
+                  value={
+                    <span className="num" data-testid="masked-pay">
+                      {current.annualPay}
+                    </span>
+                  }
+                />
+                {current.currentPay && (
+                  <Fact
+                    label={t('currentPay')}
+                    value={<span className="num">{current.currentPay}</span>}
+                  />
+                )}
+                <Fact
+                  label={t('joiningDate')}
+                  value={<span className="num">{formatDate(current.joiningDate)}</span>}
+                />
+                <Fact
+                  label={t('validUntil')}
+                  value={<span className="num">{formatDate(current.validUntil)}</span>}
+                />
+                <Fact label={t('location')} value={current.location?.name ?? t('notSet')} />
+                <Fact
+                  label={t('structure')}
+                  value={
+                    current.structure
+                      ? `${current.structure.code} v${current.structure.versionNo}`
+                      : '—'
+                  }
+                />
+                <Fact
+                  label={t('probation')}
+                  value={
+                    current.probationMonths === null
+                      ? t('perPolicy')
+                      : t('months', { count: current.probationMonths })
+                  }
+                />
+                <Fact
+                  label={t('notice')}
+                  value={
+                    current.noticeDays === null
+                      ? t('perPolicy')
+                      : t('days', { count: current.noticeDays })
+                  }
+                />
+                <Fact
+                  label={t('band')}
+                  value={
+                    <Badge tone={current.bandException ? 'warning' : 'positive'}>
+                      {tc(`band.${current.bandState}`)}
+                    </Badge>
+                  }
+                />
+                <Fact
+                  label={t('budget')}
+                  value={
+                    <Badge tone={current.budgetException ? 'warning' : 'positive'}>
+                      {tc(`budget.${current.budgetState}`)}
+                    </Badge>
+                  }
+                />
+                <Fact
+                  label={t('wageRule')}
+                  value={
+                    <Badge tone={current.wageOk ? 'positive' : 'negative'}>
+                      {current.wageOk ? t('wagePassed') : t('wageFailed')}
+                    </Badge>
+                  }
+                />
+              </dl>
+              {current.exceptionReason && (
+                <Banner
+                  tone="warning"
+                  title={t('exceptionTitle', { kind: tc(`exceptionKind.${exceptionKind}`) })}
+                  className="mt-4"
+                >
+                  {current.exceptionReason}
+                </Banner>
+              )}
+              {offer.state === 'approved' ||
+              offer.state === 'sent' ||
+              offer.state === 'accepted' ? (
+                <div
+                  className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4"
+                  data-testid="letter-state"
+                  data-letter={current.letterState}
+                >
+                  <FileText aria-hidden="true" className="size-4 text-text-2" />
+                  <span className="text-callout">
+                    {current.letterState === 'ready'
+                      ? t('letterReady')
+                      : current.letterState === 'failed'
+                        ? t('letterFailed')
+                        : t('letterPreparing')}
+                  </span>
+                  {current.hasLetter && (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        letter.mutate({ offerId: offer.id, versionNo: current.versionNo })
+                      }
+                      loading={letter.isPending}
+                    >
+                      {t('viewLetter')}
+                    </Button>
+                  )}
+                  {current.letterState === 'failed' && offer.can.send !== undefined && (
+                    <Button
+                      size="sm"
+                      onClick={() => requeue.mutate({ offerId: offer.id })}
+                      loading={requeue.isPending}
+                    >
+                      {t('retryLetter')}
+                    </Button>
+                  )}
+                  {letterPending && (
+                    <span className="sr-only" role="status">
+                      {t('letterPreparing')}
+                    </span>
+                  )}
+                </div>
+              ) : null}
+            </Card>
+          </TabPanel>
+          <TabPanel value="versions">
+            <div className="flex flex-col gap-3" data-testid="offer-versions">
+              {offer.versions.map((v) => (
+                <Card key={v.id} data-testid={`version-${v.versionNo}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-body font-semibold">
+                        {t('versionN', { n: v.versionNo })}
+                      </h3>
+                      <Badge
+                        tone={
+                          v.status === 'approved'
+                            ? 'positive'
+                            : v.status === 'pending'
+                              ? 'warning'
+                              : v.status === 'rejected'
+                                ? 'negative'
+                                : 'neutral'
+                        }
+                      >
+                        {tv(v.status)}
+                      </Badge>
+                      {(v.bandException || v.budgetException) && (
+                        <Badge tone="warning">{t('exception')}</Badge>
+                      )}
+                    </div>
+                    {offer.can.reveal && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        leading={<Eye />}
+                        onClick={() => {
+                          setRevealVersion(v.versionNo);
+                          setDialog('reveal');
+                        }}
+                      >
+                        {t('reveal')}
+                      </Button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-callout text-text-2">
+                    {[
+                      v.createdByName,
+                      v.submittedAt ? formatDate(v.submittedAt) : t('notSubmitted'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  {v.changes.length > 0 ? (
+                    <ul
+                      className="mt-3 list-disc pl-5 text-callout"
+                      data-testid={`changes-${v.versionNo}`}
+                    >
+                      {v.changes.map((c, i) => (
+                        <ChangeLine key={i} change={c} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-3 text-callout text-text-2">
+                      {v.versionNo === 1 ? t('firstVersion') : t('noChanges')}
+                    </p>
+                  )}
+                  {v.returnedComment && (
+                    <p className="mt-3 rounded-control bg-surface-2 px-3 py-2 text-callout">
+                      {v.returnedComment}
+                    </p>
+                  )}
+                </Card>
+              ))}
+            </div>
+          </TabPanel>
+          <TabPanel value="history">
+            <Card>
+              <Timeline items={items} />
+            </Card>
+          </TabPanel>
+        </Tabs>
+      </div>
+
+      <aside className="flex flex-col gap-6 lg:sticky lg:top-20 lg:self-start">
+        <Card data-testid="offer-actions">
+          <CardHeader title={t('actions')} />
+          <div className="flex flex-col gap-2">
+            <Badge tone={stateTone[offer.state]} className="self-start">
+              {ts(offer.state)}
+            </Badge>
+            {offer.can.send && (
+              <Button
+                variant="primary"
+                onClick={() => send.mutate({ offerId: offer.id })}
+                loading={send.isPending}
+                data-testid="send-offer"
+              >
+                {t('send')}
+              </Button>
+            )}
+            {offer.state === 'approved' && !offer.can.send && offer.can.takeBack !== undefined && (
+              <p className="text-callout text-text-2">
+                {letterPending ? t('waitForLetter') : t('cannotSend')}
+              </p>
+            )}
+            {offer.can.share && (
+              <Button
+                leading={<Copy />}
+                onClick={() => share.mutate({ offerId: offer.id })}
+                loading={share.isPending}
+                data-testid="copy-link"
+              >
+                {t('copyLink')}
+              </Button>
+            )}
+            {offer.can.edit && offer.state !== 'draft' && (
+              <Button
+                variant={offer.state === 'revision_requested' ? 'primary' : 'secondary'}
+                onClick={onEdit}
+                data-testid="revise"
+              >
+                {t('revise')}
+              </Button>
+            )}
+            {offer.can.takeBack && (
+              <Button
+                onClick={() => takeBack.mutate({ offerId: offer.id })}
+                loading={takeBack.isPending}
+              >
+                {t('takeBack')}
+              </Button>
+            )}
+            {offer.can.issueAppointment && (
+              <Button onClick={() => setDialog('appointment')} data-testid="issue-appointment">
+                {t('issueAppointment')}
+              </Button>
+            )}
+            {(offer.can.withdraw || offer.can.requestWithdrawal) && (
+              <Button
+                variant="destructive"
+                onClick={() => setDialog('withdraw')}
+                data-testid="withdraw-offer"
+              >
+                {offer.can.requestWithdrawal ? t('requestWithdrawal') : t('withdraw')}
+              </Button>
+            )}
+            {offer.withdrawReason && (
+              <p className="text-callout text-text-2">{offer.withdrawReason}</p>
+            )}
+          </div>
+          {appointments.data && appointments.data.length > 0 && (
+            <ul
+              className="mt-4 flex flex-col gap-2 border-t border-border pt-3"
+              data-testid="appointment-letters"
+            >
+              {appointments.data.map((l) => (
+                <li key={l.id} className="flex items-center justify-between gap-2 text-callout">
+                  <span>{t('appointmentLine', { date: formatDate(l.issueDate) })}</span>
+                  {l.status === 'ready' ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => appointmentLink.mutate({ id: l.id })}
+                    >
+                      {t('viewLetter')}
+                    </Button>
+                  ) : (
+                    <span className="text-text-2">
+                      {l.status === 'failed' ? t('letterFailed') : t('letterPreparing')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        {offer.approval && (
+          <div data-testid="offer-approval">
+            <ApprovalCard requestId={offer.approval.requestId} />
+          </div>
+        )}
+      </aside>
+
+      <RevealDialog
+        offerId={offer.id}
+        versionNo={revealVersion}
+        open={dialog === 'reveal'}
+        onOpenChange={(open) => !open && setDialog(null)}
+      />
+      <ReasonDialog
+        open={dialog === 'withdraw'}
+        onOpenChange={(open) => !open && setDialog(null)}
+        title={offer.can.requestWithdrawal ? t('requestWithdrawal') : t('withdraw')}
+        description={offer.can.requestWithdrawal ? t('requestWithdrawalHint') : t('withdrawHint')}
+        label={t('reason')}
+        confirmLabel={
+          offer.can.requestWithdrawal ? t('requestWithdrawalConfirm') : t('withdrawConfirm')
+        }
+        cancelLabel={t('cancel')}
+        destructive
+        pending={withdraw.isPending}
+        onConfirm={(reason) => withdraw.mutate({ offerId: offer.id, reason })}
+        testId="withdraw"
+      />
+      <Dialog open={dialog === 'appointment'} onOpenChange={(open) => !open && setDialog(null)}>
+        <DialogContent
+          title={t('issueAppointment')}
+          description={t('appointmentHint')}
+          size="sm"
+          footer={
+            <>
+              <Button onClick={() => setDialog(null)}>{t('cancel')}</Button>
+              <Button
+                variant="primary"
+                loading={issue.isPending}
+                onClick={() =>
+                  issue.mutate({
+                    applicationId: offer.applicationId,
+                    ...(employeeCode.trim() ? { employeeCode: employeeCode.trim() } : {}),
+                    ...(reportingTo.trim() ? { reportingTo: reportingTo.trim() } : {}),
+                  })
+                }
+                data-testid="appointment-confirm"
+              >
+                {t('appointmentConfirm')}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <Field label={t('employeeCode')} optionalLabel={t('optional')}>
+              <Input
+                value={employeeCode}
+                onChange={(e) => setEmployeeCode(e.target.value)}
+                maxLength={40}
+              />
+            </Field>
+            <Field label={t('reportingTo')} optionalLabel={t('optional')}>
+              <Input
+                value={reportingTo}
+                onChange={(e) => setReportingTo(e.target.value)}
+                maxLength={120}
+              />
+            </Field>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-callout text-text-2">{label}</dt>
+      <dd className="mt-0.5 text-body font-medium">{value}</dd>
+    </div>
+  );
+}

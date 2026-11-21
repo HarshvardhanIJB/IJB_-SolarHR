@@ -1,0 +1,108 @@
+'use client';
+
+import { Avatar, Badge, Banner, DecisionBar, Page, PageHeader, Skeleton } from '@solarhr/ui';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { ApprovalDecisionBar } from '../hiring/approval-card';
+import { NoAccess } from '../hiring/no-access';
+import { loose, OFFER_PATHS, stateTone } from './hooks';
+import { OfferRecord } from './offer-record';
+import { ProposalBuilder } from './proposal-builder';
+
+/**
+ * The offer of one application. For an application ready for an offer it opens the builder; once a
+ * proposal has been submitted it shows the record (state, versions, history, approval and the next
+ * action). A revision starts from the record and opens the builder on a new version.
+ */
+export function OfferWorkspace({ applicationId }: { applicationId: string }) {
+  const t = useTranslations('offers.workspace');
+  const ts = loose(useTranslations('offers.state'));
+  const utils = trpc.useUtils();
+  const workspace = trpc.offers.draft.workspace.useQuery({ applicationId }, { retry: false });
+  const offer = trpc.offers.forApplication.useQuery(
+    { applicationId },
+    {
+      retry: false,
+      refetchInterval: (q) => {
+        const current = q.state.data?.versions[0];
+        return current &&
+          current.status === 'approved' &&
+          ['queued', 'rendering'].includes(current.letterState)
+          ? 3000
+          : false;
+      },
+    },
+  );
+  const [editing, setEditing] = useState(false);
+  const approvalId = offer.data?.approval?.requestId;
+  const approval = trpc.approvals.request.get.useQuery(
+    { id: approvalId ?? '' },
+    { enabled: Boolean(approvalId), retry: false },
+  );
+  const showDecision = Boolean(
+    approval.data?.can.decide && approval.data.request.status === 'pending',
+  );
+
+  if (workspace.isLoading || offer.isLoading) {
+    return (
+      <Page>
+        <Skeleton className="mb-6 h-16 w-1/2" />
+        <Skeleton className="h-96 w-full" rounded="card" />
+      </Page>
+    );
+  }
+  if (workspace.isError || !workspace.data) return <NoAccess />;
+  const ws = workspace.data;
+  const o = offer.data ?? null;
+  const builder = editing || !o || (o.state === 'draft' && o.can.edit);
+
+  return (
+    <Page>
+      <PageHeader
+        title={ws.application.candidateName}
+        subtitle={t('subtitle', {
+          opening: ws.application.openingTitle,
+          number: ws.application.number,
+        })}
+        back={{ href: OFFER_PATHS.list, label: t('back') }}
+        leading={<Avatar name={ws.application.candidateName} size="xl" />}
+        meta={
+          <>
+            <Badge>{ws.seat.gradeCode}</Badge>
+            <span className="text-callout text-text-2">{ws.seat.title}</span>
+            {o && <Badge tone={stateTone[o.state]}>{ts(o.state)}</Badge>}
+          </>
+        }
+      />
+      {builder && (!o || o.can.edit) ? (
+        <ProposalBuilder
+          workspace={ws}
+          offer={o}
+          onDone={() => {
+            setEditing(false);
+            void utils.offers.invalidate();
+          }}
+        />
+      ) : o ? (
+        <>
+          <OfferRecord
+            offer={o}
+            onEdit={() => setEditing(true)}
+            onChanged={() => void utils.offers.invalidate()}
+          />
+          {o.approval && showDecision && (
+            <DecisionBar>
+              <ApprovalDecisionBar
+                requestId={o.approval.requestId}
+                onDecided={() => void utils.offers.invalidate()}
+              />
+            </DecisionBar>
+          )}
+        </>
+      ) : (
+        <Banner tone="warning" title={t('nothing')} />
+      )}
+    </Page>
+  );
+}

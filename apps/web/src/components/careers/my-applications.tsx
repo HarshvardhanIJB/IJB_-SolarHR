@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { CandidateInterviews } from '../hiring/candidate-interviews';
+import { CandidateOffers } from '../offers/candidate-offers';
 
 const statusTone = {
   received: 'positive',
@@ -29,6 +30,7 @@ export function MyApplications() {
         <h1 className="text-title-1 md:text-display">{t('title')}</h1>
         <p className="text-headline font-normal text-text-2">{t('lead')}</p>
       </header>
+      <CandidateOffers />
       <CandidateInterviews />
       {list.isError && (
         <Banner tone="negative" title={t('failed')}>

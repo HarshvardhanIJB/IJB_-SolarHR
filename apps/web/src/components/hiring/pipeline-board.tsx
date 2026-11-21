@@ -21,6 +21,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { OfferCardBadge } from '../offers/offer-card-badge';
 import { NoAccess } from './no-access';
 import { ChoiceDialog, MessageDialog, RejectDialog, TagDialog } from './pipeline-dialogs';
 import {
@@ -40,11 +41,16 @@ const BoardCard = memo(function BoardCard({
   overlay,
   selected,
   selecting,
+  offerStage,
+  offerState,
 }: {
   card: Card;
   overlay: boolean;
   selected: boolean;
   selecting: boolean;
+  /** The card sits in the offer stage (the offer entry shows there). */
+  offerStage: boolean;
+  offerState: string | null;
 }) {
   const t = useTranslations('pipeline.board');
   const ti = useTranslations('interviews.board');
@@ -107,6 +113,7 @@ const BoardCard = memo(function BoardCard({
           </Tag>
         ))}
         {card.tags.length > 2 && <Tag>+{card.tags.length - 2}</Tag>}
+        {(offerStage || offerState) && <OfferCardBadge state={offerState} />}
       </div>
       <p className="text-caption text-text-2">
         {card.sourceName} · {t('daysInStage', { days: card.daysInStage })}
@@ -156,6 +163,20 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
     // `revision` forces a fresh object so the board snaps back after a refused move.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, revision]);
+
+  // Offer stage: each card shows where its offer stands (from the offers module; scope applies there).
+  const offerCardIds = useMemo(() => {
+    const offerStages = new Set(
+      (data?.stages ?? []).filter((s) => s.kind === 'offer').map((s) => s.id),
+    );
+    return (data?.cards ?? [])
+      .filter((c) => offerStages.has(c.stageId))
+      .map((c) => c.applicationId);
+  }, [data]);
+  const offerStates = trpc.offers.states.useQuery(
+    { applicationIds: offerCardIds },
+    { enabled: offerCardIds.length > 0 && can('offers.offer.read'), retry: false },
+  );
 
   const refresh = useCallback(() => {
     setRevision((n) => n + 1);
@@ -374,6 +395,10 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
                 overlay={overlay}
                 selected={selected.has(card.applicationId)}
                 selecting={selecting}
+                offerStage={
+                  can('offers.offer.read') && stageById.get(card.stageId)?.kind === 'offer'
+                }
+                offerState={offerStates.data?.[card.applicationId]?.state ?? null}
               />
             )}
           />
