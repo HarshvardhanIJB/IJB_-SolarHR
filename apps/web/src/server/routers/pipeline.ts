@@ -81,9 +81,17 @@ const candidateProcedure = authedProcedure.use(({ ctx, next }) => {
 
 const board = router({
   get: authedProcedure
-    .input(z.object({ openingId: id, search: z.string().trim().max(120).optional() }))
+    .input(
+      z.object({
+        openingId: id,
+        search: z.string().trim().max(120).optional(),
+        knockout: z.boolean().optional(),
+      }),
+    )
     .query(({ ctx, input }) =>
-      ctx.scope((s) => getBoard(s, input.openingId, { search: input.search })),
+      ctx.scope((s) =>
+        getBoard(s, input.openingId, { search: input.search, knockout: input.knockout }),
+      ),
     ),
   move: authedProcedure
     .input(moveInputSchema)

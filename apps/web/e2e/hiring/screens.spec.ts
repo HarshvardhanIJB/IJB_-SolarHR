@@ -103,7 +103,14 @@ for (const theme of THEMES) {
         await ready(page);
         await axe(page, `wizard ${step} ${theme}`);
         if (step === 'Budget and timing') {
-          await page.getByLabel(/Highest per year/).fill('900000');
+          // The money field swaps its formatted text for the plain digits when it gets focus (and selects
+          // them a frame later). Typing in the same instant can land in the text that is being swapped
+          // out, and the value then comes out doubled, so the test lets the field settle first.
+          const highest = page.getByLabel(/Highest per year/);
+          await highest.focus();
+          await expect(highest).toHaveValue('900000');
+          await highest.fill('900000');
+          await expect(highest).toHaveValue('900000');
         }
         if (step === 'Why this hire') {
           await page

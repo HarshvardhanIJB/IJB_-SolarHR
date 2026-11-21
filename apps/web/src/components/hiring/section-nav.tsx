@@ -5,22 +5,27 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { SECTION_PATHS } from './hooks';
+import { INTERVIEW_PATHS } from './interviews-hooks';
 import { PIPELINE_PATHS } from './pipeline-hooks';
 
 const items = [
   { id: 'requisitions', href: SECTION_PATHS.requisitions },
   { id: 'openings', href: SECTION_PATHS.openings },
   { id: 'candidates', href: PIPELINE_PATHS.candidates },
+  { id: 'interviews', href: INTERVIEW_PATHS.calendar },
+  { id: 'myInterviews', href: INTERVIEW_PATHS.mine },
   { id: 'pool', href: PIPELINE_PATHS.pool },
   { id: 'jd', href: SECTION_PATHS.jd },
   { id: 'sources', href: SECTION_PATHS.sources },
   { id: 'settings', href: PIPELINE_PATHS.settings },
+  { id: 'interviewSettings', href: INTERVIEW_PATHS.settings },
 ] as const;
 
 /** Links between the hiring screens (one row, scrolls on phones). */
 export function HiringSectionNav() {
   const t = useTranslations('hiring.nav');
   const tp = useTranslations('pipeline.nav');
+  const ti = useTranslations('interviews.nav');
   const pathname = usePathname();
   return (
     <nav
@@ -41,7 +46,11 @@ export function HiringSectionNav() {
           >
             {item.id === 'candidates' || item.id === 'pool' || item.id === 'settings'
               ? tp(item.id)
-              : t(item.id)}
+              : item.id === 'interviews' ||
+                  item.id === 'myInterviews' ||
+                  item.id === 'interviewSettings'
+                ? ti(item.id)
+                : t(item.id)}
           </Link>
         );
       })}

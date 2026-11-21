@@ -29,5 +29,20 @@ export const recruitmentPermissions = definePermissions({
   'recruitment.application.export': 'Export applications and candidates to Excel',
   'recruitment.settings.manage':
     'Switch resume extraction on or off and set the talent pool retention period',
+  // WP-15 interviews, scorecards, screening, checks
+  'recruitment.interview.read': 'View interviews and the interview calendar in scope',
+  'recruitment.interview.manage':
+    'Schedule, reschedule and cancel interviews, set panels and record no-shows in scope',
+  'recruitment.interview.participate':
+    'Take part in interviews you are on the panel of: see the candidate without contact details and give feedback',
+  'recruitment.interview.settings':
+    'Manage interview rounds, scorecard templates, screening questions and how many references are needed',
+  'recruitment.scorecard.read':
+    'See every submitted scorecard of applications in scope (a panel member still sees others only after submitting their own)',
+  'recruitment.decision.propose': 'Propose a hire or no-hire decision for approval in scope',
+  'recruitment.assessment.manage': 'Send assessment links and record results in scope',
+  'recruitment.check.read': 'See references and background checks in scope',
+  'recruitment.check.manage':
+    'Record references, start background checks and record their results in scope',
 });
 export type RecruitmentPermission = keyof typeof recruitmentPermissions;

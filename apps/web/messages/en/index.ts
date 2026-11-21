@@ -7,6 +7,7 @@ import auth from './auth.json';
 import compensation from './compensation.json';
 import documents from './documents.json';
 import hiring from './hiring.json';
+import interviews from './interviews.json';
 import org from './org.json';
 import people from './people.json';
 import pipeline from './pipeline.json';
@@ -21,6 +22,7 @@ const en = {
   compensation,
   documents,
   hiring,
+  interviews,
   org,
   people,
   pipeline,

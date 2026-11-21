@@ -806,9 +806,14 @@
         "verify": "Verify phone",
         "contact": "Your details",
         "experience": "Experience",
+        "questions": "Questions",
         "resume": "Resume",
         "consent": "Consent",
         "review": "Review"
+      },
+      "questions": {
+        "title": "A few questions",
+        "body": "These help us understand how well the role fits. Answer as honestly as you can."
       },
       "contact": {
         "title": "Your details",

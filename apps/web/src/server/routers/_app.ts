@@ -8,6 +8,7 @@ import { documents } from './documents';
 import { health } from './health';
 import { hiring } from './hiring';
 import { imports } from './imports';
+import { interviews } from './interviews';
 import { me } from './me';
 import { notifications } from './notifications';
 import { org } from './org';
@@ -34,6 +35,7 @@ export const appRouter = router({
   careers,
   compensation,
   pipeline,
+  interviews,
   attendance,
 });
 
