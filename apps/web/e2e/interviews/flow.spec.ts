@@ -74,8 +74,9 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   await dialog.getByLabel('Start time').fill('11:00');
   await dialog.getByLabel('Video link').fill('https://meet.example.test/flow-room');
   await dialog.getByRole('combobox', { name: 'Panel' }).click();
-  await page.getByRole('option', { name: /Ishaan Demo-Panelist/ }).click();
-  await page.getByRole('option', { name: /Kabir Demo-Panelist/ }).click();
+  // By the person's id: other setups may have made people with the same name.
+  await page.locator(`[role="option"][data-value="${one.staff.id}"]`).click();
+  await page.locator(`[role="option"][data-value="${two.staff.id}"]`).click();
   await page.keyboard.press('Escape');
   await dialog.getByRole('button', { name: 'Schedule', exact: true }).click();
   await expect(page.getByText('Interview scheduled')).toBeVisible();
