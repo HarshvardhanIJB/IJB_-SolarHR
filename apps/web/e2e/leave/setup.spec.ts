@@ -20,6 +20,7 @@ import {
   createLeaveData,
   recomputeAttendanceDays,
   removeLeaveData,
+  restoreLeaveSeed,
   setLeaveClock,
 } from './support';
 
@@ -49,6 +50,7 @@ setup('remove earlier data, create the people and sign in', async ({ browser, ba
   writeFileSync(ATTENDANCE_CLOCK_FILE, NOW);
   setLeaveClock(NOW);
   await removeLeaveData();
+  await restoreLeaveSeed();
 
   const staff: Record<string, { id: string }> = {};
   for (const [state, name, role, key] of [

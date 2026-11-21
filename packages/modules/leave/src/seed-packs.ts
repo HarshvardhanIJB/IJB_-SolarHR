@@ -54,18 +54,17 @@ export async function ensureLeavePacks(
       .from(leaveTypes)
       .where(eq(leaveTypes.orgId, orgId));
     if (typeRows.length === 0) return; // the demo leave types come first (seed.ts)
-    await repo.saveVersion(
+    // Seed data, so the rules studio's browser-test reset keeps it (it removes only versions made by tests).
+    await repo.saveVersionRow(
       demoPolicyVersion(
         gradeRows.map((g) => g.code),
         typeRows.map((t) => ({
           code: t.code,
           category: t.category,
-          accrues:
-            t.category !== 'comp_off' &&
-            t.category !== 'unpaid' &&
-            ['earned', 'casual', 'sick', 'optional_holiday'].includes(t.category),
+          accrues: ['earned', 'casual', 'sick', 'optional_holiday'].includes(t.category),
         })),
       ),
+      { origin: 'seed' },
     );
     summary.versionsAdded += 1;
   });

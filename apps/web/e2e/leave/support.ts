@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   findOrgIdBySlug,
   getEnv,
@@ -50,6 +52,18 @@ async function orgId(): Promise<string> {
   return findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
 }
 
+/**
+ * Restores permissions, workflows, leave types, the policy and the demo calendar (all idempotent; other
+ * packages' browser tests can reset parts of them), then removes this package's own data.
+ */
+export async function restoreLeaveSeed(): Promise<void> {
+  execFileSync('pnpm', ['--filter', '@solarhr/module-leave', 'seed'], {
+    cwd: join(import.meta.dirname, '../../../..'),
+    env: { ...process.env },
+    stdio: 'pipe',
+  });
+}
+
 /** Sets the server's leave clock to an instant. */
 export function setLeaveClock(iso: string): void {
   writeFileSync(LEAVE_CLOCK_FILE, iso);
@@ -64,7 +78,8 @@ export async function removeLeaveData(): Promise<void> {
   try {
     await c.query('begin');
     await c.query('set local session_replication_role = replica');
-    const mine = `select e.person_id from employments e join positions p on p.id = e.position_id where p.code like 'LVE-%'`;
+    // This package's people: those on its own seats, and any left without one (another package's reset removes seats).
+    const mine = `select e.person_id from employments e join positions p on p.id = e.position_id where p.code like 'LVE-%' union select id from people where full_name like '%Demo-Leave%' and import_ref is null`;
     const requests = `select id from leave_requests where person_id in (${mine})`;
     const cancellations = `select id from leave_cancellations where person_id in (${mine})`;
     const adjustments = `select id from leave_adjustments where person_id in (${mine})`;
@@ -107,9 +122,6 @@ export async function removeLeaveData(): Promise<void> {
       `delete from employments where position_id in (select id from positions where code like 'LVE-%')`,
     );
     await c.query(`delete from people where id in (${mine})`);
-    await c.query(
-      `delete from people where full_name like '%Demo-Leave%' and import_ref is null and id not in (select person_id from employments)`,
-    );
     await c.query(
       `delete from position_versions where position_id in (select id from positions where code like 'LVE-%')`,
     );
