@@ -9,7 +9,7 @@ import {
   restorePipelineData,
   seedDemoCandidates,
 } from './support';
-import { cardOf, stageColumn, tabToCard, tabToControl } from './ui';
+import { cardOf, expectFocusOnCard, stageColumn, tabToCard, tabToControl } from './ui';
 
 /*
  * The board with the keyboard alone: focus a card, Space to pick it up, an arrow key to move it to
@@ -65,6 +65,7 @@ test('pick up, move, drop and cancel a card; select cards and move them in bulk;
   await page.keyboard.press('ArrowRight');
   await expect(live).toContainText('over Interview');
   await page.keyboard.press('Escape');
+  await expectFocusOnCard(page, anita.name);
   await expect(stageColumn(page, 'Screening').getByText(anita.name)).toBeVisible();
   expect(await statusOf(anita.phone)).toBe('screening');
 
