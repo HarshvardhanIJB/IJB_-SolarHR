@@ -311,7 +311,6 @@
     "running": "Balance after this entry: {days, plural, =1 {# day} other {# days}}"
   },
   "explain": {
-    "ruleVersion": "Rule version {id}",
     "accrual_period": "Credit for {from} to {to}, {frequency}.",
     "accrual_base": "{annualDays, plural, =1 {# day} other {# days}} a year for {months, plural, =1 {# month} other {# months}}, for {eligibleDays} of {periodDays} days.",
     "accrual_joined_mid_period": "Joined on {joinDate}, so only {eligibleDays} of {periodDays} days count.",
@@ -328,7 +327,9 @@
     "request_release": "Days from {from} to {to} given back: {days, plural, =1 {# day} other {# days}}.",
     "comp_off_credit": "Earned by working on {workDate}, approved on {grantedOn}. Valid until {expiresOn}.",
     "comp_off_expired": "Expired on {expiresOn}: {days, plural, =1 {# day} other {# days}} unused.",
-    "adjustment_manual": "Manual adjustment approved by HR."
+    "adjustment_manual": "Manual adjustment approved by HR.",
+    "ruleInForce": "{name}, in force since {date}",
+    "ruleUnknown": "The rule in force at the time"
   },
   "rounding": {
     "none": "to the nearest thousandth of a day",

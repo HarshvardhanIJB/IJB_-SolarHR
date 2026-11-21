@@ -79,6 +79,11 @@ describe.skipIf(!gate.available)('leave (database)', () => {
       const credits = ledger.filter((e) => e.kind === 'credit');
       expect(credits).toHaveLength(11);
       expect(credits[0]!.versionIds).toEqual(['leave_policy:demo:1']);
+      // The rule is named in words for the screen: the pack's name and when that version took effect.
+      expect(credits[0]!.rules['leave_policy:demo:1']).toEqual({
+        label: 'Leave policy by grade and leave type',
+        effectiveFrom: '2026-01-01',
+      });
       expect(credits[0]!.explanation.map((x) => x.code)).toEqual(
         expect.arrayContaining(['accrual.period', 'accrual.base']),
       );

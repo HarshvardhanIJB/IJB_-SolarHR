@@ -350,6 +350,7 @@ function LedgerSheet({ balance, onClose }: { balance: BalanceView; onClose: () =
     { retry: false },
   );
   const errorText = useErrorText();
+  const access = useAccess();
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent
@@ -388,7 +389,7 @@ function LedgerSheet({ balance, onClose }: { balance: BalanceView; onClose: () =
                 {entry.explanation.map((step, index) => (
                   <li key={index} className="flex gap-2">
                     <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-text-3" />
-                    <ExplainStep step={step} />
+                    <ExplainStep step={step} rules={entry.rules} showId={access.policy} />
                   </li>
                 ))}
               </ul>
