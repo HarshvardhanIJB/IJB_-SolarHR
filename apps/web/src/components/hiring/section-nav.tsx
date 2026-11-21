@@ -16,6 +16,7 @@ const items = [
   { id: 'myInterviews', href: INTERVIEW_PATHS.mine },
   { id: 'pool', href: PIPELINE_PATHS.pool },
   { id: 'jd', href: SECTION_PATHS.jd },
+  { id: 'offers', href: '/staff/hiring/offers' },
   { id: 'sources', href: SECTION_PATHS.sources },
   { id: 'settings', href: PIPELINE_PATHS.settings },
   { id: 'interviewSettings', href: INTERVIEW_PATHS.settings },
@@ -26,6 +27,7 @@ export function HiringSectionNav() {
   const t = useTranslations('hiring.nav');
   const tp = useTranslations('pipeline.nav');
   const ti = useTranslations('interviews.nav');
+  const to = useTranslations('offers.nav');
   const pathname = usePathname();
   return (
     <nav
@@ -46,11 +48,13 @@ export function HiringSectionNav() {
           >
             {item.id === 'candidates' || item.id === 'pool' || item.id === 'settings'
               ? tp(item.id)
-              : item.id === 'interviews' ||
-                  item.id === 'myInterviews' ||
-                  item.id === 'interviewSettings'
-                ? ti(item.id)
-                : t(item.id)}
+              : item.id === 'offers'
+                ? to('offers')
+                : item.id === 'interviews' ||
+                    item.id === 'myInterviews' ||
+                    item.id === 'interviewSettings'
+                  ? ti(item.id)
+                  : t(item.id)}
           </Link>
         );
       })}

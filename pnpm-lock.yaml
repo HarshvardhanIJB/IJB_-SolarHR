@@ -62,6 +62,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-offers':
+        specifier: workspace:*
+        version: link:../../packages/modules/offers
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
@@ -165,6 +168,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-offers':
+        specifier: workspace:*
+        version: link:../../packages/modules/offers
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
@@ -330,6 +336,37 @@ importers:
       exceljs:
         specifier: 4.4.0
         version: 4.4.0
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/offers:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-recruitment':
+        specifier: workspace:*
+        version: link:../recruitment
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
       tsx:
         specifier: 4.23.15
         version: 4.23.15

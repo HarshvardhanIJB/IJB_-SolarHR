@@ -8,6 +8,7 @@ import compensation from './compensation.json';
 import documents from './documents.json';
 import hiring from './hiring.json';
 import interviews from './interviews.json';
+import offers from './offers.json';
 import leave from './leave.json';
 import org from './org.json';
 import people from './people.json';
@@ -24,6 +25,7 @@ const en = {
   documents,
   hiring,
   interviews,
+  offers,
   leave,
   org,
   people,

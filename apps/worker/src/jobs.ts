@@ -11,6 +11,7 @@ import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
 import { registerAttendanceJobs } from './attendance-jobs';
+import { registerOffersJobs } from './offers-jobs';
 import { registerLeaveJobs } from './leave-jobs';
 
 export const HEALTH_QUEUE = 'health';
@@ -53,6 +54,8 @@ export interface JobDeps {
     resumeExtraction?: string;
     attendanceAutoCheckout?: string;
     attendanceNightly?: string;
+    offersLetters?: string;
+    offersSweep?: string;
     leaveAccrual?: string;
     leaveCompOff?: string;
   } | null;
@@ -70,10 +73,13 @@ export interface JobDeps {
   resumeExtractor?: ResumeExtractor | null;
   /** Also poll for queued resume extractions this often (ms). */
   extractionPollMs?: number;
+  /** Also poll for approved offer letters this often (ms). */
+  offersLetterPollMs?: number;
 }
 
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let extractionTimer: ReturnType<typeof setInterval> | undefined;
+const offersTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 
 /** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
@@ -81,6 +87,8 @@ export function stopJobTimers(): void {
   pollTimer = undefined;
   if (extractionTimer) clearInterval(extractionTimer);
   extractionTimer = undefined;
+  if (offersTimer.current) clearInterval(offersTimer.current);
+  offersTimer.current = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -207,6 +215,17 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   }
 
   await registerAttendanceJobs(boss, { db: deps.db, now, schedules });
+  await registerOffersJobs(
+    boss,
+    {
+      db: deps.db,
+      now,
+      renderer: deps.renderer,
+      letterPollMs: deps.offersLetterPollMs,
+      schedules,
+    },
+    offersTimer,
+  );
   await registerLeaveJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {

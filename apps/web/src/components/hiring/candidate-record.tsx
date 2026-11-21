@@ -34,6 +34,7 @@ import { trpc } from '../../trpc/client';
 import { DocumentViewerPanel, type DocumentReadAdapter, type DocumentSummary } from '../documents';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { ApplicationChecksTab } from './application-checks-tab';
+import { OfferEntry } from '../offers/offer-entry';
 import { ApplicationInterviewsTab } from './application-interviews-tab';
 import { ExtractionPanel } from './extraction-panel';
 import { NoAccess } from './no-access';
@@ -223,6 +224,9 @@ export function CandidateRecord({ id }: { id: string }) {
           ),
           actions: (
             <>
+              {selected && (
+                <OfferEntry applicationId={selected.id} stageKind={summary?.stageKind} />
+              )}
               {data.can.message && (
                 <Button
                   leading={<MessageSquare />}

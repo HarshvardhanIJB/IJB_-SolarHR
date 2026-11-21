@@ -1,0 +1,456 @@
+{
+  "nav": {
+    "offers": "Offers"
+  },
+  "list": {
+    "title": "Offers",
+    "subtitle": "Salary proposals, their approval, and the offers candidates have been sent.",
+    "search": "Search offers",
+    "emptyTitle": "No offers yet",
+    "emptyBody": "When a candidate reaches the offer stage with an approved hire decision, build their proposal from the candidate's record.",
+    "exception": "Exception",
+    "masked": "Hidden",
+    "cols": {
+      "candidate": "Candidate",
+      "grade": "Grade",
+      "state": "State",
+      "version": "Version",
+      "validUntil": "Valid until",
+      "joining": "Joining",
+      "exception": "Exception",
+      "pay": "Annual pay"
+    }
+  },
+  "state": {
+    "draft": "Draft",
+    "pending_approval": "In approval",
+    "rejected": "Rejected",
+    "approved": "Approved",
+    "sent": "Sent",
+    "revision_requested": "Revision asked",
+    "accepted": "Accepted",
+    "declined": "Declined",
+    "expired": "Expired",
+    "withdrawal_pending": "Withdrawal in approval",
+    "withdrawn": "Withdrawn"
+  },
+  "versionStatus": {
+    "draft": "Draft",
+    "pending": "In approval",
+    "approved": "Approved",
+    "returned": "Sent back",
+    "rejected": "Rejected",
+    "superseded": "Replaced"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "notEligible": "This candidate is not ready for an offer: they must be in the offer stage with an approved hire decision.",
+    "notEditable": "This offer can no longer be edited.",
+    "noStructure": "No salary structure applies to this grade on the joining date.",
+    "invalidProposal": "Check the proposal: some values are missing or not valid.",
+    "badDate": "That date is not valid.",
+    "badAmount": "Enter an amount above zero.",
+    "wageRule": "This proposal breaks the wage rule and cannot be submitted.",
+    "cannotSubmit": "This proposal cannot be submitted yet. See the checks.",
+    "notDraft": "Only a draft can be submitted.",
+    "notFound": "That offer was not found.",
+    "notPending": "This is not waiting for approval.",
+    "badTransition": "That is not possible in the offer's current state.",
+    "notApproved": "The offer must be approved first.",
+    "letterNotReady": "The letter is still being prepared.",
+    "noCandidateAccount": "The candidate has no account yet, so the offer cannot be sent. Ask them to sign in with their phone first.",
+    "validityPast": "The validity date has passed. Make a new version with a later date.",
+    "notSent": "The offer has not been sent.",
+    "noLetter": "There is no letter for that version yet.",
+    "reasonRequired": "A reason is needed (at least 5 characters, at most 200).",
+    "invalidResponse": "Please complete the form and try again.",
+    "notOpen": "This offer is no longer open for a reply.",
+    "expired": "This offer has expired.",
+    "notAccepted": "The offer has not been accepted.",
+    "invalidAppointment": "Check the details of the appointment letter.",
+    "invalidSettings": "Check the settings: reminders must come before the validity ends.",
+    "noLegalEntity": "The seat has no legal entity for the letterhead.",
+    "useApproval": "Take the proposal back out of approval first."
+  },
+  "workspace": {
+    "subtitle": "{opening} · {number}",
+    "back": "All offers",
+    "nothing": "There is no offer for this application yet."
+  },
+  "builder": {
+    "notEligible": {
+      "title": "Not ready for an offer"
+    },
+    "noAccount": {
+      "title": "No candidate account yet",
+      "body": "You can build and approve the offer now. To send it, the candidate needs to sign in once with their phone."
+    },
+    "returned": "Sent back for changes",
+    "newVersionHint": "The last version was already submitted, so saving makes a new version. The earlier one stays as it was.",
+    "proposal": "Proposal",
+    "structureLine": "Grade {grade} · structure {structure}",
+    "annualPay": "Annual pay",
+    "annualPayHint": "Fixed pay per year. The monthly breakdown follows the grade's structure.",
+    "perYear": "/ year",
+    "currentPay": "Current pay",
+    "currentPayHint": "What the candidate says they earn now. Kept sealed; used for the comparison only.",
+    "optional": "Optional",
+    "joiningDate": "Joining date",
+    "validUntil": "Offer valid until",
+    "validUntilHint": "The candidate can reply through this date.",
+    "location": "Place of work",
+    "pickLocation": "Choose a location",
+    "exceptionReason": "Reason for the exception",
+    "exceptionHint": "The pay is outside the grade band or the requisition budget. Say why; approvers will read it.",
+    "checks": "Checks",
+    "typeToCheck": "Enter the annual pay and the joining date to see the checks.",
+    "band": "Grade band",
+    "noBand": "This grade has no band on the joining date.",
+    "budget": "Requisition budget",
+    "wageRule": "Wage rule",
+    "wageOk": "Passes the wage rule",
+    "wageFails": "Breaks the wage rule",
+    "probation": "Probation",
+    "notice": "Notice period",
+    "perPolicy": "As per policy",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "cannotSubmit": "Cannot be submitted yet: see the checks.",
+    "readyToSubmit": "Ready to submit for approval.",
+    "checking": "Checking…",
+    "saving": "Saving",
+    "saved": "Draft saved",
+    "submitted": "Sent for approval",
+    "saveDraft": "Save draft",
+    "submit": "Submit for approval",
+    "tiles": {
+      "gross": "Monthly gross",
+      "net": "In hand per month",
+      "cost": "Cost to company per month"
+    },
+    "tabs": {
+      "label": "Proposal views",
+      "breakdown": "Pay breakdown",
+      "letter": "Letter",
+      "compare": "Comparison"
+    },
+    "letterFrame": "Preview of the offer letter"
+  },
+  "checks": {
+    "band": {
+      "none": "No band",
+      "below": "Below the band",
+      "within": "Within the band",
+      "above": "Above the band"
+    },
+    "budget": {
+      "none": "No budget",
+      "below": "Below the budget",
+      "within": "Within the budget",
+      "above": "Over the budget"
+    },
+    "exceptionKind": {
+      "none": "none",
+      "band": "grade band",
+      "budget": "requisition budget",
+      "band+budget": "grade band and requisition budget"
+    }
+  },
+  "problems": {
+    "wage_rule": "The proposal breaks the wage rule.",
+    "exception_reason_required": "Write the reason for the exception (at least 10 characters).",
+    "no_structure": "No salary structure applies to this grade on the joining date.",
+    "no_location": "Choose the place of work.",
+    "joining_in_past": "The joining date is in the past.",
+    "validity_in_past": "The validity date is in the past.",
+    "validity_after_joining": "The offer must be valid on or before the joining date.",
+    "eligibility": {
+      "not_in_offer_stage": "The candidate is not in the offer stage.",
+      "no_approved_decision": "There is no approved hire decision."
+    }
+  },
+  "wage": {
+    "WAGE_ADD_BACK": "Allowances left out of wages ({components}) go above the share the {regime} wage definition allows ({capSharePercent}% of total pay). The excess would count as wages, which this structure does not account for.",
+    "UNCHECKED": "The wage rule could not be checked for this date or place, so the proposal cannot be accepted.",
+    "ENGINE": "The payroll engine could not work out this structure.",
+    "STRUCTURE": "The salary structure has a problem. Ask the compensation team to check it."
+  },
+  "breakdown": {
+    "groups": {
+      "earning": "Earnings",
+      "deduction": "Deductions",
+      "employer": "Employer contributions"
+    },
+    "totals": {
+      "gross": "Gross earnings",
+      "deductions": "Total deductions",
+      "employer": "Total employer contributions",
+      "net": "In hand per month"
+    },
+    "note": "Worked out for a full month under the rules in force on the joining date. Statutory figures follow the rules in force for each payroll month.",
+    "lines": {
+      "pf_employee": "PF (employee)",
+      "pf_employer_total": "PF (employer)",
+      "pf_eps": "Pension (EPS)",
+      "pf_employer_epf": "PF (employer EPF)",
+      "pf_edli": "EDLI",
+      "pf_admin_share": "PF admin charges",
+      "pf_voluntary": "Voluntary PF",
+      "esi_employee": "ESI (employee)",
+      "esi_employer": "ESI (employer)",
+      "pt_employee": "Professional tax",
+      "tds": "Income tax (TDS)",
+      "lwf_employee": "Labour welfare fund (employee)",
+      "lwf_employer": "Labour welfare fund (employer)",
+      "pf_admin": "PF admin charges",
+      "other": "Other statutory item"
+    }
+  },
+  "compare": {
+    "empty": "Enter the annual pay to see the comparison.",
+    "currentPay": "Change from current pay",
+    "noCurrent": "No current pay was entered.",
+    "changeFrom": "against the stated current pay",
+    "peers": "Among people in this grade",
+    "noPermission": "The comparison with people already in the grade needs permission to read pay.",
+    "noPeers": "Nobody in grade {grade} has pay on record yet.",
+    "peersIntro": "{count, plural, one {# person} other {# people}} in grade {grade} have pay on record. Counts by fifth of the band:",
+    "fifth": "Fifth {n}",
+    "proposalHere": "This proposal sits in this fifth.",
+    "outside": "Outside the band: {below} below, {above} above.",
+    "proposalFifth": "This proposal would sit in fifth {n} of the band.",
+    "countsOnly": "Only counts are shown, never anyone's pay."
+  },
+  "reveal": {
+    "title": "Pay of version {version}",
+    "description": "Pay is hidden by default. Showing it is logged with your reason.",
+    "shown": "Shown for this window only. This view has been logged.",
+    "done": "Close",
+    "cancel": "Cancel",
+    "confirm": "Show pay",
+    "annual": "Annual pay",
+    "monthly": "Monthly",
+    "current": "Stated current pay",
+    "change": "Change",
+    "reason": "Reason",
+    "reasonHint": "At least 5 characters. Recorded in the audit log."
+  },
+  "record": {
+    "tabs": {
+      "label": "Offer views",
+      "summary": "Summary",
+      "versions": "Versions",
+      "history": "History"
+    },
+    "summary": "Offer",
+    "versionLine": "Version {version}",
+    "reveal": "Show pay",
+    "annualPay": "Annual pay",
+    "currentPay": "Stated current pay",
+    "joiningDate": "Joining date",
+    "validUntil": "Valid until",
+    "location": "Place of work",
+    "notSet": "Not set",
+    "structure": "Structure",
+    "probation": "Probation",
+    "notice": "Notice period",
+    "perPolicy": "As per policy",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "band": "Grade band",
+    "budget": "Requisition budget",
+    "wageRule": "Wage rule",
+    "wagePassed": "Passed",
+    "wageFailed": "Failed",
+    "exceptionTitle": "Exception: outside the {kind}",
+    "exception": "Exception",
+    "letterReady": "The offer letter is ready.",
+    "letterPreparing": "The offer letter is being prepared…",
+    "letterFailed": "The letter could not be made.",
+    "viewLetter": "View letter",
+    "retryLetter": "Try again",
+    "letterRequeued": "The letter will be made again.",
+    "actions": "Next",
+    "send": "Send to candidate",
+    "sentToast": "Offer sent",
+    "sentNoMessageToast": "Offer sent in the app. No e-mail or text could be sent: copy the link instead.",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
+    "revise": "Revise offer",
+    "takeBack": "Take back from approval",
+    "takenBack": "Taken back. Edit it and submit again.",
+    "waitForLetter": "Waiting for the letter.",
+    "cannotSend": "The offer cannot be sent yet.",
+    "withdraw": "Withdraw offer",
+    "withdrawHint": "The candidate is told in the app. This cannot be undone.",
+    "withdrawConfirm": "Withdraw",
+    "requestWithdrawal": "Ask to withdraw",
+    "requestWithdrawalHint": "The candidate has accepted, so withdrawing needs approval.",
+    "requestWithdrawalConfirm": "Send for approval",
+    "withdrawn": "Offer withdrawn",
+    "withdrawalAsked": "Withdrawal sent for approval",
+    "withdrawalPendingTitle": "Withdrawal waiting for approval",
+    "withdrawalPendingBody": "The candidate's acceptance stands until the withdrawal is approved.",
+    "returnedTitle": "Sent back for changes",
+    "reason": "Reason",
+    "cancel": "Cancel",
+    "optional": "Optional",
+    "issueAppointment": "Issue appointment letter",
+    "appointmentHint": "Joining calls this when the person has joined. The letter takes the agreed terms from the offer.",
+    "appointmentConfirm": "Issue letter",
+    "appointmentQueued": "The appointment letter is being prepared",
+    "appointmentLine": "Appointment letter · {date}",
+    "employeeCode": "Employee code",
+    "reportingTo": "Reporting to",
+    "versionN": "Version {n}",
+    "exceptionBadge": "Exception",
+    "notSubmitted": "Not submitted",
+    "firstVersion": "The first version.",
+    "noChanges": "Nothing changed from the version before."
+  },
+  "changes": {
+    "annualPay": {
+      "up": "Annual pay went up",
+      "down": "Annual pay went down"
+    },
+    "currentPay": {
+      "up": "Stated current pay went up",
+      "down": "Stated current pay went down",
+      "label": "Stated current pay"
+    },
+    "structure": {
+      "label": "Structure"
+    },
+    "joiningDate": {
+      "label": "Joining date"
+    },
+    "validUntil": {
+      "label": "Valid until"
+    },
+    "location": {
+      "label": "Place of work"
+    },
+    "plain": "{field}: {from} → {to}",
+    "exception": "Exception: {from} → {to}"
+  },
+  "events": {
+    "created": "Offer started",
+    "version_created": "New version made",
+    "submitted": "Submitted for approval",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "sent_back": "Sent back for changes",
+    "taken_back": "Taken back from approval",
+    "letter_ready": "Letter ready",
+    "letter_requeued": "Letter queued again",
+    "letter_viewed": "Letter viewed",
+    "sent": "Sent to the candidate",
+    "link_copied": "Link copied",
+    "viewed": "Opened by the candidate",
+    "accepted": "Accepted and signed",
+    "declined": "Declined",
+    "revision_requested": "Candidate asked for a revision",
+    "expired": "Expired",
+    "withdrawn": "Withdrawn",
+    "withdrawal_requested": "Withdrawal requested",
+    "withdrawal_declined": "Withdrawal turned down",
+    "reminder_sent": "Reminder sent",
+    "appointment_requested": "Appointment letter requested",
+    "appointment_ready": "Appointment letter ready",
+    "appointment_viewed": "Appointment letter viewed"
+  },
+  "entry": {
+    "open": "Offer",
+    "prepare": "Prepare offer"
+  },
+  "portal": {
+    "title": "Your offers",
+    "validUntil": "Reply by {date}"
+  },
+  "candidate": {
+    "title": "You have an offer",
+    "titleAccepted": "You accepted the offer",
+    "backToApplications": "My applications",
+    "notFound": "We could not find that offer. Check the link, or sign in with the phone number you applied with.",
+    "joiningDate": "Joining date",
+    "department": "Department",
+    "location": "Place of work",
+    "notSet": "To be confirmed",
+    "probation": "Probation",
+    "notice": "Notice period",
+    "perPolicy": "As per policy",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "validUntil": "Reply by",
+    "pay": "Your pay",
+    "payHint": "Fixed pay before tax, and what reaches you each month.",
+    "annualPay": "Annual fixed pay",
+    "inHand": "About",
+    "perMonth": "in hand each month",
+    "seeBreakdown": "See the monthly breakdown",
+    "readLetter": "Read the offer letter",
+    "openSigned": "Open the signed letter",
+    "accept": "Accept offer",
+    "askChange": "Ask for a change",
+    "decline": "Decline",
+    "cancel": "Cancel",
+    "signTitle": "Sign to accept",
+    "signDescription": "Your signature on this offer is legally binding, like a signature on paper.",
+    "method": "How to sign",
+    "typeName": "Type your name",
+    "drawName": "Draw",
+    "fullName": "Your full name",
+    "typedHint": "As it appears on your documents.",
+    "padLabel": "Signature pad",
+    "padHint": "Sign here",
+    "clearPad": "Clear",
+    "consent": "I have read the offer and agree to sign it electronically. My typed or drawn name is my signature.",
+    "confirmAccept": "Accept and sign",
+    "signedOn": "Signed on {date}",
+    "signed": "Signed",
+    "declinedToast": "You declined the offer",
+    "revisionToast": "Your request was sent. HR will reply.",
+    "revisionTitle": "Ask for a change",
+    "revisionBody": "Tell HR what you would like changed. They may send a new version, which you can read and accept.",
+    "note": "What would you like changed?",
+    "sendRequest": "Send request",
+    "declineTitle": "Decline this offer",
+    "declineBody": "Please tell us why. This cannot be undone.",
+    "reason": "Reason",
+    "confirmDecline": "Decline offer",
+    "state": {
+      "revision_requested": {
+        "title": "Your request was sent",
+        "body": "HR is looking at the change you asked for. If they make a new version, you will see it here."
+      },
+      "declined": {
+        "title": "You declined this offer",
+        "body": "Thank you for letting us know."
+      },
+      "expired": {
+        "title": "This offer has expired",
+        "body": "It was not answered by the date on the offer. Contact HR if you are still interested."
+      },
+      "withdrawn": {
+        "title": "This offer was withdrawn",
+        "body": "The company has withdrawn this offer."
+      }
+    },
+    "stateShort": {
+      "sent": "Waiting for your reply",
+      "accepted": "Accepted",
+      "declined": "Declined",
+      "revision_requested": "Change requested",
+      "expired": "Expired",
+      "withdrawal_pending": "Accepted",
+      "withdrawn": "Withdrawn"
+    }
+  },
+  "approval": {
+    "makerCannotApprove": "You proposed this offer. Someone else has to approve it.",
+    "rejectTitle": "Reject this offer?",
+    "rejectBody": "The offer will not go to the candidate. The person who proposed it is told, and can start a new version.",
+    "sendBackTitle": "Send this offer back?",
+    "sendBackBody": "It returns to draft with your comment. Changing it makes a new version, which comes back for approval."
+  }
+}
