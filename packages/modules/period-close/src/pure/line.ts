@@ -65,7 +65,8 @@ export function confirmerOfSeat(
 export function buildLine(seatList: readonly LineSeat[], persons: readonly LinePerson[]): Line {
   const seats = new Map(seatList.map((s) => [s.positionId, s]));
   const seatOfPerson = new Map<string, string>();
-  for (const seat of seatList) if (seat.holderPersonId) seatOfPerson.set(seat.holderPersonId, seat.positionId);
+  for (const seat of seatList)
+    if (seat.holderPersonId) seatOfPerson.set(seat.holderPersonId, seat.positionId);
 
   const groups = new Map<string, LineGroup>();
   const group = (key: string, managerPersonId: string | null): LineGroup => {
@@ -125,7 +126,9 @@ export function buildLine(seatList: readonly LineSeat[], persons: readonly LineP
       cursor = groups.get(cursor)?.parentKey ?? null;
     }
   }
-  const ordered = [...groups.values()].sort((a, b) => depth(groups, a) - depth(groups, b) || a.key.localeCompare(b.key));
+  const ordered = [...groups.values()].sort(
+    (a, b) => depth(groups, a) - depth(groups, b) || a.key.localeCompare(b.key),
+  );
   return { groups: ordered, groupOf };
 }
 

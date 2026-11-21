@@ -9,12 +9,7 @@ import {
   type Database,
 } from '@solarhr/db';
 import { insertWorkflowVersion } from '@solarhr/core';
-import {
-  ADJUSTMENT_ENTITY,
-  CLOSE_ENTITY,
-  OVERTIME_ENTITY,
-  REOPEN_ENTITY,
-} from './constants';
+import { ADJUSTMENT_ENTITY, CLOSE_ENTITY, OVERTIME_ENTITY, REOPEN_ENTITY } from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { registerPeriodCloseModule } from './register';
 import { ensurePeriodClosePacks } from './seed-packs';

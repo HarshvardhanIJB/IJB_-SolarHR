@@ -17,18 +17,20 @@ import {
 } from '@solarhr/core';
 import { lossOfPay } from '@solarhr/module-leave';
 import { AUDIT } from './constants';
-import { actorPerson, can, namesOf, requirePerson, require_, today as orgDate, trustedSession } from './context';
+import {
+  actorPerson,
+  can,
+  namesOf,
+  requirePerson,
+  require_,
+  today as orgDate,
+  trustedSession,
+} from './context';
 import { now as clockNow } from './clock';
 import { periodCloseEvents } from './events';
 import { periodClosePermissions as p } from './permissions';
 import { getPeriod, materialisePeriods, periodRow, type PeriodRow } from './periods';
-import {
-  HR_GROUP,
-  diffDays,
-  isVerifying,
-  type GroupState,
-  type PeriodStatus,
-} from './pure';
+import { HR_GROUP, diffDays, isVerifying, type GroupState, type PeriodStatus } from './pure';
 import {
   loadPeriodState,
   settleStatusOf,
@@ -105,7 +107,9 @@ export async function recentPeriods(
       });
     }
   }
-  out.sort((a, b) => b.from.localeCompare(a.from) || a.legalEntityId.localeCompare(b.legalEntityId));
+  out.sort(
+    (a, b) => b.from.localeCompare(a.from) || a.legalEntityId.localeCompare(b.legalEntityId),
+  );
   return { today, periods: out };
 }
 
@@ -154,7 +158,14 @@ export interface TeamView {
   period: PeriodListItem;
   today: string;
   /** The caller's own group: null when nobody reports to them. */
-  group: { key: string; state: GroupState; confirmed: number; stale: number; unconfirmed: number; total: number } | null;
+  group: {
+    key: string;
+    state: GroupState;
+    confirmed: number;
+    stale: number;
+    unconfirmed: number;
+    total: number;
+  } | null;
   members: MemberView[];
   /** The level below: groups whose managers report to the caller. */
   below: GroupView[];
@@ -223,7 +234,10 @@ function groupView(
 }
 
 /** Names of users (signers) by user id, through their person record. */
-async function signerNames(t: ScopedSession, userIds: readonly string[]): Promise<Map<string, string>> {
+async function signerNames(
+  t: ScopedSession,
+  userIds: readonly string[],
+): Promise<Map<string, string>> {
   if (userIds.length === 0) return new Map();
   const rows = await t.tx
     .select({ userId: people.userId, name: people.fullName })
@@ -246,7 +260,10 @@ export async function myTeam(
   const state = await loadPeriodState(t, period, at);
   await settleStatusOf(t, state);
   const own = state.line.groups.find((g) => g.key === me.personId) ?? null;
-  const signers = await signerNames(t, [...state.confirmations.values()].map((c) => c.signedBy));
+  const signers = await signerNames(
+    t,
+    [...state.confirmations.values()].map((c) => c.signedBy),
+  );
   const summaryIds = own ? own.members : [];
   const summaries = await summariesFor(t, state, summaryIds, at);
   const issues = await unresolvedFor(t, state, own ? own.members : []);
@@ -366,7 +383,10 @@ export async function lineOverview(
     state,
     state.people.map((x) => x.personId),
   );
-  const signers = await signerNames(t, [...state.confirmations.values()].map((c) => c.signedBy));
+  const signers = await signerNames(
+    t,
+    [...state.confirmations.values()].map((c) => c.signedBy),
+  );
   const groups = state.line.groups.map((g) => {
     return groupView(
       state,
@@ -422,13 +442,13 @@ export interface DayRow {
   issues: Issue[];
 }
 
-async function assertCanSee(
-  s: ScopedSession,
-  state: PeriodState,
-  personId: string,
-): Promise<void> {
+async function assertCanSee(s: ScopedSession, state: PeriodState, personId: string): Promise<void> {
   if (!state.personById.has(personId)) throw new NotFoundError();
-  if (can(s, p['period.verify.line']) || can(s, p['period.verify.behalf']) || can(s, p['period.period.read']))
+  if (
+    can(s, p['period.verify.line']) ||
+    can(s, p['period.verify.behalf']) ||
+    can(s, p['period.period.read'])
+  )
     return;
   if (can(s, p['period.verify.team'])) {
     const me = await requirePerson(s);
@@ -470,25 +490,24 @@ export async function personDays(
   });
   const lopBy = new Map<string, number>();
   for (const d of lop.days) lopBy.set(d.workDate, (lopBy.get(d.workDate) ?? 0) + d.milliDays);
-  for (const r of lop.reversals) lopBy.set(r.originalWorkDate, (lopBy.get(r.originalWorkDate) ?? 0) - r.milliDays);
+  for (const r of lop.reversals)
+    lopBy.set(r.originalWorkDate, (lopBy.get(r.originalWorkDate) ?? 0) - r.milliDays);
   const summaries = await summariesFor(t, state, [input.personId], at);
-  const days = (state.records.get(input.personId) ?? []).map(
-    (r): DayRow => ({
-      date: r.workDate,
-      status: r.status,
-      dayType: r.dayType,
-      holidayLabel: r.holidayLabel,
-      expectedMinutes: r.expectedMinutes,
-      workedMinutes: r.workedMinutes,
-      lateMinutes: r.lateMinutes,
-      earlyMinutes: r.earlyMinutes,
-      firstInAt: r.firstInAt ? r.firstInAt.toISOString() : null,
-      lastOutAt: r.lastOutAt ? r.lastOutAt.toISOString() : null,
-      flags: r.flags,
-      lopMilli: Math.max(0, lopBy.get(r.workDate) ?? 0),
-      issues: issues.filter((i) => i.date === r.workDate),
-    }),
-  );
+  const days = (state.records.get(input.personId) ?? []).map((r): DayRow => ({
+    date: r.workDate,
+    status: r.status,
+    dayType: r.dayType,
+    holidayLabel: r.holidayLabel,
+    expectedMinutes: r.expectedMinutes,
+    workedMinutes: r.workedMinutes,
+    lateMinutes: r.lateMinutes,
+    earlyMinutes: r.earlyMinutes,
+    firstInAt: r.firstInAt ? r.firstInAt.toISOString() : null,
+    lastOutAt: r.lastOutAt ? r.lastOutAt.toISOString() : null,
+    flags: r.flags,
+    lopMilli: Math.max(0, lopBy.get(r.workDate) ?? 0),
+    issues: issues.filter((i) => i.date === r.workDate),
+  }));
   return {
     person: {
       personId: person.personId,
@@ -681,7 +700,8 @@ export async function sendBack(
   )
     throw new AccessDeniedError();
   const note = input.note.trim();
-  if (note.length < 5 || note.length > 500) throw new ValidationError('errors.periodClose.noteLength');
+  if (note.length < 5 || note.length > 500)
+    throw new ValidationError('errors.periodClose.noteLength');
   const period = await periodOf(s, input.periodId);
   if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
   const state = await loadPeriodState(t, period, at);
@@ -713,7 +733,10 @@ export async function sendBack(
     await notify(t, {
       event: periodCloseEvents.sentBack,
       recipients: [recipient],
-      vars: { managerName: me?.fullName ?? 'HR', periodLabel: `${period.fromDate} to ${period.toDate}` },
+      vars: {
+        managerName: me?.fullName ?? 'HR',
+        periodLabel: `${period.fromDate} to ${period.toDate}`,
+      },
       link: { path: '/staff/attendance' },
     });
   }
@@ -727,4 +750,3 @@ export async function personNames(
 ): Promise<Map<string, string>> {
   return namesOf(trustedSession(s), ids);
 }
-

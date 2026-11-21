@@ -6,7 +6,13 @@ import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
 import { periodRow } from './periods';
-import { loadPeriodState, settleStatusOf, unresolvedFor, type Issue, type PeriodState } from './state';
+import {
+  loadPeriodState,
+  settleStatusOf,
+  unresolvedFor,
+  type Issue,
+  type PeriodState,
+} from './state';
 import type { PeriodStatus } from './pure';
 
 /*
@@ -67,7 +73,9 @@ export function evaluateChecks(
     checks.push({ key, blocking, count: items.length, items: items.slice(0, MAX_ITEMS) });
   };
   if (!state.ended) {
-    add('not_ended', true, [{ personId: '', personName: '', date: period.toDate, kind: 'not_ended' }]);
+    add('not_ended', true, [
+      { personId: '', personName: '', date: period.toDate, kind: 'not_ended' },
+    ]);
   }
   add(
     'levels_unsigned',
@@ -122,9 +130,19 @@ export function evaluateChecks(
     state.people.flatMap((x): CheckItem[] => {
       const items: CheckItem[] = [];
       if (x.employedFrom > period.fromDate)
-        items.push({ personId: x.personId, personName: x.fullName, date: x.employedFrom, kind: 'joined' });
+        items.push({
+          personId: x.personId,
+          personName: x.fullName,
+          date: x.employedFrom,
+          kind: 'joined',
+        });
       if (x.employedTo !== null && x.employedTo < period.toDate)
-        items.push({ personId: x.personId, personName: x.fullName, date: x.employedTo, kind: 'left' });
+        items.push({
+          personId: x.personId,
+          personName: x.fullName,
+          date: x.employedTo,
+          kind: 'left',
+        });
       return items;
     }),
   );
@@ -224,4 +242,3 @@ export async function convertRemainingAbsences(
   }
   return result;
 }
-

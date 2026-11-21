@@ -278,4 +278,3 @@ export function registerCloseApprovals(): void {
     onWithdrawn: ({ trusted, request }) => setRequest(trusted, request.entityId, 'withdrawn'),
   });
 }
-

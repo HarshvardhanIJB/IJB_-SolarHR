@@ -75,7 +75,9 @@ const periods = router({
   entities: periodRead.query(({ ctx }) => ctx.scope((s) => periodEntities(s))),
   start: prepare
     .input(z.object({ periodId: id }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => startVerification(s, input, { now: serverNow() }))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => startVerification(s, input, { now: serverNow() })),
+    ),
 });
 
 const team = router({

@@ -43,7 +43,8 @@ export const minDate = (a: string, b: string): string => (a < b ? a : b);
 
 /** Thousandths of a day as an exact decimal string without trailing zeros ("1.5", "12", "0.25"). */
 export function formatDays(milli: number): string {
-  if (!Number.isInteger(milli) || milli < 0) throw new RangeError('days must be a non-negative integer of thousandths');
+  if (!Number.isInteger(milli) || milli < 0)
+    throw new RangeError('days must be a non-negative integer of thousandths');
   const whole = Math.trunc(milli / 1000);
   const frac = milli % 1000;
   if (frac === 0) return String(whole);

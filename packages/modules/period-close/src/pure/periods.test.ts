@@ -37,7 +37,10 @@ describe('period generation', () => {
   });
 
   it('handles February in a common and a leap year', () => {
-    expect(periodContaining([cycle()], '2027-02-10')).toMatchObject({ from: '2027-01-26', to: '2027-02-25' });
+    expect(periodContaining([cycle()], '2027-02-10')).toMatchObject({
+      from: '2027-01-26',
+      to: '2027-02-25',
+    });
     // 26 Feb to 25 Mar: 28 days in a common year, 29 in a leap year.
     const common = periodContaining([cycle()], '2027-03-01')!;
     expect(common).toMatchObject({ from: '2027-02-26', to: '2027-03-25' });
@@ -58,7 +61,9 @@ describe('period generation', () => {
     expect(periodContaining([], '2026-05-31')).toBeNull();
     // The first period starts on the first start day on or after the settings begin.
     expect(periodContaining([cycle({ effectiveFrom: '2026-06-01' })], '2026-06-10')).toBeNull();
-    expect(periodContaining([cycle({ effectiveFrom: '2026-06-01' })], '2026-06-26')?.from).toBe('2026-06-26');
+    expect(periodContaining([cycle({ effectiveFrom: '2026-06-01' })], '2026-06-26')?.from).toBe(
+      '2026-06-26',
+    );
   });
 
   it('lists every period that overlaps a range, with no gap and no overlap', () => {
@@ -69,7 +74,8 @@ describe('period generation', () => {
       ['2026-12-26', '2027-01-25'],
       ['2027-01-26', '2027-02-25'],
     ]);
-    for (let i = 1; i < list.length; i += 1) expect(addDays(list[i - 1]!.to, 1)).toBe(list[i]!.from);
+    for (let i = 1; i < list.length; i += 1)
+      expect(addDays(list[i - 1]!.to, 1)).toBe(list[i]!.from);
   });
 
   it('follows a change of the start day without a gap or an overlap', () => {

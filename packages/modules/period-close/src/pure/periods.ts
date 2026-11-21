@@ -36,8 +36,9 @@ export function settingsFor(
   date: string,
 ): CycleSettings | null {
   return (
-    settings.find((s) => s.effectiveFrom <= date && (s.effectiveTo === null || s.effectiveTo >= date)) ??
-    null
+    settings.find(
+      (s) => s.effectiveFrom <= date && (s.effectiveTo === null || s.effectiveTo >= date),
+    ) ?? null
   );
 }
 

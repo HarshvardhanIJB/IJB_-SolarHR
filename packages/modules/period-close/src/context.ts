@@ -1,11 +1,6 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
-import {
-  AccessDeniedError,
-  NotFoundError,
-  hasPermission,
-  type ScopedSession,
-} from '@solarhr/core';
+import { AccessDeniedError, NotFoundError, hasPermission, type ScopedSession } from '@solarhr/core';
 import { orgTimeZone } from '@solarhr/module-attendance';
 import { orgToday, trustedSession } from '@solarhr/module-leave';
 import { now as clockNow } from './clock';

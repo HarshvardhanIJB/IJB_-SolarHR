@@ -48,11 +48,14 @@ export async function requestLateLossOfPay(
   if (reason.length < 5 || reason.length > 500)
     throw new ValidationError('errors.periodClose.reasonLength');
   if (!isDate(input.workDate)) throw new ValidationError('errors.periodClose.badDate');
-  if (![500, 1000].includes(input.milliDays)) throw new ValidationError('errors.periodClose.badDays');
+  if (![500, 1000].includes(input.milliDays))
+    throw new ValidationError('errors.periodClose.badDays');
   const visible = await s.tx
     .select({ id: people.id })
     .from(people)
-    .where(and(await personCondition(s, p['period.adjustment.request']), eq(people.id, input.personId)));
+    .where(
+      and(await personCondition(s, p['period.adjustment.request']), eq(people.id, input.personId)),
+    );
   if (visible.length === 0) throw new NotFoundError();
   const [closed] = await closedPeriodsOn(t, { personId: input.personId, date: input.workDate });
   if (!closed) throw new ConflictError('errors.periodClose.dayNotClosed');
@@ -62,7 +65,9 @@ export async function requestLateLossOfPay(
     personIds: [input.personId],
   });
   const already =
-    register.days.filter((d) => d.workDate === input.workDate).reduce((n, d) => n + d.milliDays, 0) -
+    register.days
+      .filter((d) => d.workDate === input.workDate)
+      .reduce((n, d) => n + d.milliDays, 0) -
     register.reversals
       .filter((r) => r.originalWorkDate === input.workDate)
       .reduce((n, r) => n + r.milliDays, 0);
@@ -180,7 +185,10 @@ export function registerAdjustmentApproval(): void {
     },
     onRejected: ({ trusted, request }) =>
       trusted
-        .update(adjustmentsResource, request.entityId, { status: 'rejected', decidedAt: new Date() })
+        .update(adjustmentsResource, request.entityId, {
+          status: 'rejected',
+          decidedAt: new Date(),
+        })
         .then(() => undefined),
     onSentBack: ({ trusted, request }) =>
       trusted

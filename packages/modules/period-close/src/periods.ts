@@ -1,10 +1,5 @@
 import { and, asc, desc, eq, gte, lte } from '@solarhr/db/orm';
-import {
-  legalEntities,
-  periodCloseSettings,
-  periodClosePeriods,
-  type Database,
-} from '@solarhr/db';
+import { legalEntities, periodCloseSettings, periodClosePeriods, type Database } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { AUDIT } from './constants';
 import { require_, trustedSession } from './context';
@@ -146,7 +141,9 @@ export async function saveCycleSettings(
     if (input.effectiveFrom <= latest.effectiveFrom)
       throw new ConflictError('errors.periodClose.cycleNotLater');
     if (latest.effectiveTo === null || latest.effectiveTo >= input.effectiveFrom) {
-      await s.update(settingsResource, latest.id, { effectiveTo: addDays(input.effectiveFrom, -1) });
+      await s.update(settingsResource, latest.id, {
+        effectiveTo: addDays(input.effectiveFrom, -1),
+      });
     }
   }
   return s.create(settingsResource, {

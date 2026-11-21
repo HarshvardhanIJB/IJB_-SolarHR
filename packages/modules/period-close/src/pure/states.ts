@@ -12,11 +12,7 @@ export const PERIOD_STATUSES = ['open', 'verification', 'ready', 'closed', 'reop
 export type PeriodStatus = (typeof PERIOD_STATUSES)[number];
 
 export type PeriodEvent =
-  | 'start_verification'
-  | 'all_confirmed'
-  | 'confirmation_lost'
-  | 'close'
-  | 'reopen';
+  'start_verification' | 'all_confirmed' | 'confirmation_lost' | 'close' | 'reopen';
 
 const MOVES: Record<PeriodStatus, Partial<Record<PeriodEvent, PeriodStatus>>> = {
   open: { start_verification: 'verification' },

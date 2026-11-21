@@ -17,6 +17,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { DocumentUpload, type DocumentTypeInfo, type DocumentUploadAdapter } from '../documents';
+import { ClosedBadge, useClosedDays } from '../period-close/closed-mark';
 import { DecisionButtons, useDecidable } from './decision';
 import {
   STATUS_TONE,
@@ -87,6 +88,8 @@ export function RequestSheet({
     ]);
   const last = request.effectiveTo ?? request.toDate;
   const label = `${formatDay(request.fromDate, locale)} – ${formatDay(last, locale)}`;
+  // Days in a closed period are frozen (period close): the screen says so.
+  const closedOn = useClosedDays([request.personId], request.fromDate, last);
 
   const uploadAdapter: DocumentUploadAdapter = useMemo(
     () => ({
@@ -184,7 +187,10 @@ export function RequestSheet({
                   key={day.date}
                   className="flex items-center justify-between gap-3 px-3 py-2 text-callout"
                 >
-                  <span className="num">{formatDayRow(day.date, locale)}</span>
+                  <span className="num flex items-center gap-2">
+                    {formatDayRow(day.date, locale)}
+                    {closedOn(request.personId, day.date) && <ClosedBadge />}
+                  </span>
                   {day.skipped ? (
                     <Badge tone="neutral" icon={false}>
                       {day.skipped === 'holiday'

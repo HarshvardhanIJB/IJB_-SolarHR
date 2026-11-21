@@ -42,7 +42,13 @@ const entityRef = () =>
 
 const list = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(', '));
 
-export const PERIOD_STATUS_VALUES = ['open', 'verification', 'ready', 'closed', 'reopened'] as const;
+export const PERIOD_STATUS_VALUES = [
+  'open',
+  'verification',
+  'ready',
+  'closed',
+  'reopened',
+] as const;
 export const SIGNOFF_KIND_VALUES = ['manager', 'hr', 'hr_on_behalf'] as const;
 export const OVERTIME_STATUS_VALUES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
 export const REQUEST_KIND_VALUES = ['close', 'reopen'] as const;

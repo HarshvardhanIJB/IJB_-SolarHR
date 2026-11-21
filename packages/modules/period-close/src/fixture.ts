@@ -25,15 +25,7 @@ import { zonedMs } from '@solarhr/module-attendance/client';
  *                 └─ (a vacant seat) ─ dev
  */
 
-export const TEAM_KEYS = [
-  'director',
-  'head',
-  'lead',
-  'asha',
-  'bala',
-  'chetan',
-  'dev',
-] as const;
+export const TEAM_KEYS = ['director', 'head', 'lead', 'asha', 'bala', 'chetan', 'dev'] as const;
 export type TeamKey = (typeof TEAM_KEYS)[number];
 
 export interface TeamFixture {
@@ -122,11 +114,7 @@ export async function createTeamFixture(
   });
 
   let n = 0;
-  const seat = async (
-    title: string,
-    grade: string,
-    reportsTo: string | null,
-  ): Promise<string> => {
+  const seat = async (title: string, grade: string, reportsTo: string | null): Promise<string> => {
     n += 1;
     const [position] = await db
       .insert(positions)
@@ -177,7 +165,14 @@ export async function createTeamFixture(
       employmentType: 'permanent',
     });
   }
-  return { prefix, entityId: entity!.id, departmentId: department!.id, seats, persons, names: NAMES };
+  return {
+    prefix,
+    entityId: entity!.id,
+    departmentId: department!.id,
+    seats,
+    persons,
+    names: NAMES,
+  };
 }
 
 const TZ = 'Asia/Kolkata';
@@ -238,7 +233,11 @@ export function workingDays(from: string, to: string, holidays: readonly string[
  * append-only tables refuse deletes otherwise). Only rows of the fixture's own entity, seats and
  * people are touched.
  */
-export async function removeTeamFixture(db: Database, orgId: string, prefix: string): Promise<void> {
+export async function removeTeamFixture(
+  db: Database,
+  orgId: string,
+  prefix: string,
+): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
     const entity = sql`(select id from legal_entities where org_id = ${orgId} and code = ${prefix})`;
@@ -249,10 +248,18 @@ export async function removeTeamFixture(db: Database, orgId: string, prefix: str
     const adjustments = sql`(select id from period_close_adjustments where person_id in ${mine})`;
     const entityIds = sql`(${requests}) union (${overtime}) union (${adjustments})`;
     // Leave, attendance and approvals of these people.
-    await tx.execute(sql`delete from approval_actions where request_id in (select id from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds}))`);
-    await tx.execute(sql`delete from approval_assignments where request_id in (select id from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds}))`);
-    await tx.execute(sql`delete from approval_request_steps where request_id in (select id from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds}))`);
-    await tx.execute(sql`delete from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds})`);
+    await tx.execute(
+      sql`delete from approval_actions where request_id in (select id from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds}))`,
+    );
+    await tx.execute(
+      sql`delete from approval_assignments where request_id in (select id from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds}))`,
+    );
+    await tx.execute(
+      sql`delete from approval_request_steps where request_id in (select id from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds}))`,
+    );
+    await tx.execute(
+      sql`delete from approval_requests where entity_id in (select id from leave_requests where person_id in ${mine}) or entity_id in (select id from attendance_regularisations where person_id in ${mine}) or entity_id in (select id from attendance_holiday_claims where person_id in ${mine}) or entity_id in (${entityIds})`,
+    );
     for (const table of [
       'period_close_snapshot_uses',
       'period_close_snapshot_people',
@@ -296,13 +303,18 @@ export async function removeTeamFixture(db: Database, orgId: string, prefix: str
       await tx.execute(sql`delete from ${sql.raw(table)} where person_id in ${mine}`);
     }
     await tx.execute(sql`delete from leave_requests where person_id in ${mine}`);
-    await tx.execute(sql`delete from employment_details where employment_id in (select id from employments where position_id in ${seats})`);
+    await tx.execute(
+      sql`delete from employment_details where employment_id in (select id from employments where position_id in ${seats})`,
+    );
     await tx.execute(sql`delete from employments where position_id in ${seats}`);
     await tx.execute(sql`delete from person_details where person_id in ${mine}`);
-    await tx.execute(sql`delete from people where full_name like '%Demo-Close' and org_id = ${orgId}`);
+    await tx.execute(
+      sql`delete from people where full_name like '%Demo-Close' and org_id = ${orgId}`,
+    );
     await tx.execute(sql`delete from position_versions where position_id in ${seats}`);
-    await tx.execute(sql`delete from positions where org_id = ${orgId} and code like ${prefix + '-%'}`);
+    await tx.execute(
+      sql`delete from positions where org_id = ${orgId} and code like ${prefix + '-%'}`,
+    );
     await tx.execute(sql`delete from legal_entities where org_id = ${orgId} and code = ${prefix}`);
   });
 }
-

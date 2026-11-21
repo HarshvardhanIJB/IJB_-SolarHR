@@ -8,12 +8,7 @@ import {
   periodCloseSnapshotUses,
   periodCloseSnapshots,
 } from '@solarhr/db';
-import {
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import {
   exportHolidayWorkClaims,
   holidaysFor,
@@ -83,8 +78,10 @@ async function workingDayFlags(
       (state.records.get(person.personId) ?? []).map((r) => [r.workDate, r]),
     );
     const anchor =
-      directory.seatOf(person.personId, person.employedFrom > period.fromDate ? person.employedFrom : period.fromDate) ??
-      directory.seatOf(person.personId, person.employedTo ?? period.toDate);
+      directory.seatOf(
+        person.personId,
+        person.employedFrom > period.fromDate ? person.employedFrom : period.fromDate,
+      ) ?? directory.seatOf(person.personId, person.employedTo ?? period.toDate);
     const list: { date: string; working: boolean }[] = [];
     for (const date of days) {
       const record = byDate.get(date);
@@ -135,7 +132,8 @@ export async function buildSnapshotFigures(
       ),
     );
   const cycle = settings.map(toCycle);
-  const periodStartOf = (date: string): string | null => periodContaining(cycle, date)?.from ?? null;
+  const periodStartOf = (date: string): string | null =>
+    periodContaining(cycle, date)?.from ?? null;
 
   const [lop, adjustments, overtime, claims, working] = await Promise.all([
     lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds: ids }),
@@ -579,7 +577,8 @@ export async function markSnapshotUsed(
   const period = await periodRow(s, input.periodId);
   if (period.status !== 'closed') throw new ConflictError('errors.periodClose.notClosed');
   const version = input.version ?? period.currentVersion;
-  if (version !== period.currentVersion) throw new ConflictError('errors.periodClose.notCurrentVersion');
+  if (version !== period.currentVersion)
+    throw new ConflictError('errors.periodClose.notCurrentVersion');
   const [snapshot] = await t.tx
     .select()
     .from(periodCloseSnapshots)
@@ -622,7 +621,10 @@ export async function snapshotIsUsed(
   const rows = await t.tx
     .select({ id: periodCloseSnapshotUses.id, v: periodCloseSnapshots.version })
     .from(periodCloseSnapshotUses)
-    .innerJoin(periodCloseSnapshots, eq(periodCloseSnapshots.id, periodCloseSnapshotUses.snapshotId))
+    .innerJoin(
+      periodCloseSnapshots,
+      eq(periodCloseSnapshots.id, periodCloseSnapshotUses.snapshotId),
+    )
     .where(
       and(
         eq(periodCloseSnapshotUses.orgId, t.actor.orgId),
@@ -631,4 +633,3 @@ export async function snapshotIsUsed(
     );
   return rows.some((r) => version === undefined || r.v === version);
 }
-

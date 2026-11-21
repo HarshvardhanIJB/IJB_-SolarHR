@@ -11,8 +11,17 @@ import {
 } from './index';
 
 // Test policies are fixtures: the real values live in the seeded company pack.
-const policy = { eligible: true, minMinutes: 30, roundingMinutes: 15, roundingMode: 'down' as const };
-const day = (date: string, worked: number, extra: Partial<OvertimeDayInput> = {}): OvertimeDayInput => ({
+const policy = {
+  eligible: true,
+  minMinutes: 30,
+  roundingMinutes: 15,
+  roundingMode: 'down' as const,
+};
+const day = (
+  date: string,
+  worked: number,
+  extra: Partial<OvertimeDayInput> = {},
+): OvertimeDayInput => ({
   date,
   dayType: 'working',
   expectedMinutes: 480,
@@ -27,7 +36,13 @@ describe('overtime', () => {
       policy,
     );
     expect(r.days).toEqual([
-      { date: '2026-11-03', expectedMinutes: 480, workedMinutes: 560, rawMinutes: 80, countedMinutes: 75 },
+      {
+        date: '2026-11-03',
+        expectedMinutes: 480,
+        workedMinutes: 560,
+        rawMinutes: 80,
+        countedMinutes: 75,
+      },
     ]);
     expect(r.rawMinutes).toBe(80);
     expect(r.countedMinutes).toBe(75);
@@ -66,7 +81,10 @@ describe('overtime', () => {
     expect(roundMinutes(45, 15, 'up')).toBe(45);
     expect(roundMinutes(50, 0, 'up')).toBe(50);
     expect(roundMinutes(50, 1, 'down')).toBe(50);
-    const r = computeOvertime([day('2026-11-02', 530), day('2026-11-03', 530)], { ...policy, roundingMode: 'up' });
+    const r = computeOvertime([day('2026-11-02', 530), day('2026-11-03', 530)], {
+      ...policy,
+      roundingMode: 'up',
+    });
     expect(r.countedMinutes).toBe(120);
   });
 
@@ -78,15 +96,30 @@ describe('overtime', () => {
 
   it('finds the statutory window for a quarter and a year', () => {
     // A year that starts in April (an input, not a constant of this package).
-    expect(limitWindow('2026-11-10', 'quarter', 4)).toEqual({ from: '2026-10-01', to: '2026-12-31' });
-    expect(limitWindow('2027-02-10', 'quarter', 4)).toEqual({ from: '2027-01-01', to: '2027-03-31' });
-    expect(limitWindow('2026-05-10', 'quarter', 4)).toEqual({ from: '2026-04-01', to: '2026-06-30' });
+    expect(limitWindow('2026-11-10', 'quarter', 4)).toEqual({
+      from: '2026-10-01',
+      to: '2026-12-31',
+    });
+    expect(limitWindow('2027-02-10', 'quarter', 4)).toEqual({
+      from: '2027-01-01',
+      to: '2027-03-31',
+    });
+    expect(limitWindow('2026-05-10', 'quarter', 4)).toEqual({
+      from: '2026-04-01',
+      to: '2026-06-30',
+    });
     expect(limitWindow('2027-03-31', 'year', 4)).toEqual({ from: '2026-04-01', to: '2027-03-31' });
     expect(limitWindow('2026-04-01', 'year', 4)).toEqual({ from: '2026-04-01', to: '2027-03-31' });
     expect(limitWindow('2026-12-31', 'year', 1)).toEqual({ from: '2026-01-01', to: '2026-12-31' });
     // A year that starts in July: quarters follow it.
-    expect(limitWindow('2026-08-15', 'quarter', 7)).toEqual({ from: '2026-07-01', to: '2026-09-30' });
-    expect(limitWindow('2026-02-15', 'quarter', 7)).toEqual({ from: '2026-01-01', to: '2026-03-31' });
+    expect(limitWindow('2026-08-15', 'quarter', 7)).toEqual({
+      from: '2026-07-01',
+      to: '2026-09-30',
+    });
+    expect(limitWindow('2026-02-15', 'quarter', 7)).toEqual({
+      from: '2026-01-01',
+      to: '2026-03-31',
+    });
   });
 
   it('flags going over the limit and never flags without one', () => {
@@ -94,7 +127,13 @@ describe('overtime', () => {
     expect(flagOvertimeLimit({ ...base, limitMinutes: 3600, usedMinutes: 3600 }).over).toBe(false);
     expect(flagOvertimeLimit({ ...base, limitMinutes: 3600, usedMinutes: 3601 }).over).toBe(true);
     expect(
-      flagOvertimeLimit({ limitMinutes: null, window: null, windowFrom: null, windowTo: null, usedMinutes: 99999 }).over,
+      flagOvertimeLimit({
+        limitMinutes: null,
+        window: null,
+        windowFrom: null,
+        windowTo: null,
+        usedMinutes: 99999,
+      }).over,
     ).toBe(false);
     expect(
       flagOvertimeLimit({ ...base, window: 'not_seeded', limitMinutes: 10, usedMinutes: 999 }).over,
@@ -144,8 +183,14 @@ describe('payable days', () => {
   it('counts days employed for a joiner and for a leaver, ends included', () => {
     const joiner = computePayableDays(base({ employment: { from: '2026-11-11', to: null } }));
     expect(joiner.daysEmployedMilli).toBe(15_000); // 11..25 Nov
-    expect(joiner).toMatchObject({ joinedInPeriod: true, employedFrom: '2026-11-11', employedTo: '2026-11-25' });
-    const leaver = computePayableDays(base({ employment: { from: '2020-01-01', to: '2026-11-10' } }));
+    expect(joiner).toMatchObject({
+      joinedInPeriod: true,
+      employedFrom: '2026-11-11',
+      employedTo: '2026-11-25',
+    });
+    const leaver = computePayableDays(
+      base({ employment: { from: '2020-01-01', to: '2026-11-10' } }),
+    );
     expect(leaver.daysEmployedMilli).toBe(16_000); // 26 Oct..10 Nov
     expect(leaver).toMatchObject({ leftInPeriod: true, employedTo: '2026-11-10' });
     const both = computePayableDays(base({ employment: { from: '2026-11-01', to: '2026-11-01' } }));
@@ -181,7 +226,9 @@ describe('payable days', () => {
       base({
         lop: {
           entries: [{ id: 'a', workDate: '2026-11-02', milliDays: 1000 }],
-          reversals: [{ id: 'r', originalWorkDate: '2026-11-02', effectiveOn: '2026-11-20', milliDays: 1000 }],
+          reversals: [
+            { id: 'r', originalWorkDate: '2026-11-02', effectiveOn: '2026-11-20', milliDays: 1000 },
+          ],
         },
       }),
     );
@@ -194,13 +241,21 @@ describe('payable days', () => {
       base({
         lop: {
           entries: [{ id: 'a', workDate: '2026-11-02', milliDays: 1000 }],
-          reversals: [{ id: 'r', originalWorkDate: '2026-10-05', effectiveOn: '2026-11-20', milliDays: 500 }],
+          reversals: [
+            { id: 'r', originalWorkDate: '2026-10-05', effectiveOn: '2026-11-20', milliDays: 500 },
+          ],
         },
       }),
     );
     expect(r.lopMilli).toBe(1000);
     expect(r.reversals).toEqual([
-      { periodFrom: '2026-09-26', milliDays: 500, reversalId: 'r', originalWorkDate: '2026-10-05', effectiveOn: '2026-11-20' },
+      {
+        periodFrom: '2026-09-26',
+        milliDays: 500,
+        reversalId: 'r',
+        originalWorkDate: '2026-10-05',
+        effectiveOn: '2026-11-20',
+      },
     ]);
   });
 
@@ -224,22 +279,41 @@ describe('payable days', () => {
     const r = computePayableDays(
       base({
         employment: { from: '2026-11-24', to: null },
-        lop: { entries: [{ id: 'a', workDate: '2026-11-02', milliDays: 1000 }, { id: 'b', workDate: '2026-11-24', milliDays: 1000 }, { id: 'c', workDate: '2026-11-25', milliDays: 1000 }, { id: 'd', workDate: '2026-11-25', milliDays: 500 }], reversals: [] },
+        lop: {
+          entries: [
+            { id: 'a', workDate: '2026-11-02', milliDays: 1000 },
+            { id: 'b', workDate: '2026-11-24', milliDays: 1000 },
+            { id: 'c', workDate: '2026-11-25', milliDays: 1000 },
+            { id: 'd', workDate: '2026-11-25', milliDays: 500 },
+          ],
+          reversals: [],
+        },
         lateLop: [{ id: 'x', workDate: '2020-01-01', milliDays: 500 }],
         periodStartOf: (d) => (d >= '2026-09-26' ? '2026-09-26' : null),
       }),
     );
     expect(r.issues).toEqual(
-      expect.arrayContaining(['lop_outside_employment', 'lop_exceeds_employed_days', 'late_lop_period_unknown']),
+      expect.arrayContaining([
+        'lop_outside_employment',
+        'lop_exceeds_employed_days',
+        'late_lop_period_unknown',
+      ]),
     );
     expect(r.lopMilli).toBe(2000);
     expect(r.paidDaysMilli).toBe(0);
   });
 
   it('counts working days in the period and during employment', () => {
-    const days = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12'].map((date, i) => ({ date, working: i !== 1 }));
+    const days = ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12'].map((date, i) => ({
+      date,
+      working: i !== 1,
+    }));
     const r = computePayableDays(
-      base({ period: { from: '2026-11-09', to: '2026-11-12' }, employment: { from: '2026-11-11', to: null }, workingDays: days }),
+      base({
+        period: { from: '2026-11-09', to: '2026-11-12' },
+        employment: { from: '2026-11-11', to: null },
+        workingDays: days,
+      }),
     );
     expect(r.workingDaysInPeriodMilli).toBe(3000);
     expect(r.workingDaysEmployedMilli).toBe(2000);

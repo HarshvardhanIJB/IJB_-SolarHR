@@ -55,7 +55,10 @@ const chain = [
   seat('s3', 's2', 'p3'),
   seat('s4', 's2', 'p4'),
 ];
-const people = ['p0', 'p1', 'p2', 'p3', 'p4'].map((personId, i) => ({ personId, positionId: `s${i}` }));
+const people = ['p0', 'p1', 'p2', 'p3', 'p4'].map((personId, i) => ({
+  personId,
+  positionId: `s${i}`,
+}));
 
 describe('the verification line', () => {
   it('groups people under the manager above, in a tree that ends at HR', () => {
@@ -88,11 +91,7 @@ describe('the verification line', () => {
   });
 
   it('passes over a filled seat whose holder cannot sign in', () => {
-    const seats = [
-      seat('s0', null, 'p0'),
-      seat('s1', 's0', 'p1', false),
-      seat('s2', 's1', 'p2'),
-    ];
+    const seats = [seat('s0', null, 'p0'), seat('s1', 's0', 'p1', false), seat('s2', 's1', 'p2')];
     const line = buildLine(seats, [{ personId: 'p2', positionId: 's2' }]);
     expect(line.groupOf).toEqual({ p2: 'p0' });
   });
@@ -138,7 +137,12 @@ describe('the verification line', () => {
       ['p0', 'unconfirmed'],
     ]);
     let progress = groupProgress(line, (p) => state.get(p)!);
-    expect(progress.get('p2')).toMatchObject({ state: 'partial', confirmed: 1, unconfirmed: 1, total: 2 });
+    expect(progress.get('p2')).toMatchObject({
+      state: 'partial',
+      confirmed: 1,
+      unconfirmed: 1,
+      total: 2,
+    });
     expect(progress.get('p1')!.state).toBe('waiting');
     expect(progress.get('p1')!.blockedBy).toEqual(['p2']);
     expect(progress.get(HR_GROUP)!.state).toBe('waiting');

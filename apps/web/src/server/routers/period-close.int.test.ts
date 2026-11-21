@@ -118,7 +118,8 @@ describe.skipIf(!gate.available)('period close router permissions (database)', (
       return error instanceof TRPCError ? error.code : String(error);
     }
   };
-  const paths = () => Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('periodClose.'));
+  const paths = () =>
+    Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('periodClose.'));
 
   it('has a permission case for every procedure', () => {
     expect(paths().sort()).toEqual(Object.keys(calls).sort());
@@ -176,10 +177,12 @@ describe.skipIf(!gate.available)('period close router permissions (database)', (
   it('lets HR read periods, settings and the pre-close checks', async () => {
     const hr = as('hradmin');
     expect(Array.isArray(await hr.periodClose.settings.list())).toBe(true);
-    expect(Array.isArray((await hr.periodClose.periods.entities()))).toBe(true);
+    expect(Array.isArray(await hr.periodClose.periods.entities())).toBe(true);
     expect(await code(calls['periodClose.checks.get']!(hr))).toBe('NOT_FOUND');
     expect((await hr.periodClose.periods.recent()).periods.length).toBeGreaterThan(0);
     // An employee has no person-scoped route into another person's days.
-    expect(await code(as('employee').periodClose.team.days({ periodId: ID, personId: ID }))).toBe('FORBIDDEN');
+    expect(await code(as('employee').periodClose.team.days({ periodId: ID, personId: ID }))).toBe(
+      'FORBIDDEN',
+    );
   });
 });

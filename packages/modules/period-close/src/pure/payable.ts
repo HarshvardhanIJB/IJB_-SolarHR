@@ -119,10 +119,17 @@ export function computePayableDays(input: PayableInput): PayableFigures {
     }
     late.push({ periodFrom, milliDays: l.milliDays, adjustmentId: l.id });
   }
-  late.sort((a, b) => a.periodFrom.localeCompare(b.periodFrom) || a.adjustmentId.localeCompare(b.adjustmentId));
-  earlier.sort((a, b) => a.periodFrom.localeCompare(b.periodFrom) || a.reversalId.localeCompare(b.reversalId));
+  late.sort(
+    (a, b) =>
+      a.periodFrom.localeCompare(b.periodFrom) || a.adjustmentId.localeCompare(b.adjustmentId),
+  );
+  earlier.sort(
+    (a, b) => a.periodFrom.localeCompare(b.periodFrom) || a.reversalId.localeCompare(b.reversalId),
+  );
 
-  const working = input.workingDays.filter((d) => d.working && d.date >= period.from && d.date <= period.to);
+  const working = input.workingDays.filter(
+    (d) => d.working && d.date >= period.from && d.date <= period.to,
+  );
   return {
     employedFrom,
     employedTo,
@@ -160,7 +167,8 @@ export function toTimeInput(row: {
   lateLop: readonly { periodFrom: string; milliDays: number }[];
 }): TimeInputShape {
   const perPeriod = new Map<string, number>();
-  for (const l of row.lateLop) perPeriod.set(l.periodFrom, (perPeriod.get(l.periodFrom) ?? 0) + l.milliDays);
+  for (const l of row.lateLop)
+    perPeriod.set(l.periodFrom, (perPeriod.get(l.periodFrom) ?? 0) + l.milliDays);
   return {
     lopDays: formatDays(row.lopMilli),
     workingDays: {

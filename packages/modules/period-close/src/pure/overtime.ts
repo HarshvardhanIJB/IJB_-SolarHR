@@ -45,7 +45,8 @@ export interface OvertimeResult {
 }
 
 export function roundMinutes(minutes: number, step: number, mode: RoundingMode): number {
-  if (!Number.isInteger(minutes) || minutes < 0) throw new RangeError('minutes must be a non-negative integer');
+  if (!Number.isInteger(minutes) || minutes < 0)
+    throw new RangeError('minutes must be a non-negative integer');
   if (step <= 1) return minutes;
   const whole = Math.floor(minutes / step);
   const rest = minutes - whole * step;
@@ -131,7 +132,8 @@ export function flagOvertimeLimit(input: {
   windowTo: string | null;
   usedMinutes: number;
 }): LimitFlag {
-  const limited = input.limitMinutes !== null && input.window !== null && input.window !== 'not_seeded';
+  const limited =
+    input.limitMinutes !== null && input.window !== null && input.window !== 'not_seeded';
   return {
     ...input,
     over: limited ? input.usedMinutes > (input.limitMinutes as number) : false,

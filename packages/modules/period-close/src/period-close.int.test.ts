@@ -8,12 +8,7 @@ import {
   periodCloseSignoffs,
   periodCloseSnapshots,
 } from '@solarhr/db';
-import {
-  AccessDeniedError,
-  approveRequest,
-  withScope,
-  type Actor,
-} from '@solarhr/core';
+import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -149,9 +144,12 @@ describe.skipIf(!gate.available)('period close (database)', () => {
         if (date < start) continue;
         if (key === 'asha' && date === ABSENT_DAY) continue;
         if (key === 'dev' && date === DEV_ABSENT) continue;
-        if (key === 'asha' && date === OT_DAY) await addWorkedDay(db(), t.orgId, fx.persons[key], date, '09:00', '19:15');
-        else if (key === 'bala' && date === SHORT_OT_DAY) await addWorkedDay(db(), t.orgId, fx.persons[key], date, '09:00', '18:20');
-        else if (key === 'lead' && date === OT_DAY) await addWorkedDay(db(), t.orgId, fx.persons[key], date, '09:00', '19:30');
+        if (key === 'asha' && date === OT_DAY)
+          await addWorkedDay(db(), t.orgId, fx.persons[key], date, '09:00', '19:15');
+        else if (key === 'bala' && date === SHORT_OT_DAY)
+          await addWorkedDay(db(), t.orgId, fx.persons[key], date, '09:00', '18:20');
+        else if (key === 'lead' && date === OT_DAY)
+          await addWorkedDay(db(), t.orgId, fx.persons[key], date, '09:00', '19:30');
         else await addWorkedDay(db(), t.orgId, fx.persons[key], date);
       }
     }
@@ -188,9 +186,11 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       expect(group('hr').members.map((m) => m.fullName)).toEqual([fx.names.director]);
       expect(group(fx.persons.director).members.map((m) => m.fullName)).toEqual([fx.names.head]);
       // Dev sits under a vacant supervisor seat: the head confirms dev, beside the lead.
-      expect(group(fx.persons.head).members.map((m) => m.personId).sort()).toEqual(
-        [fx.persons.lead, fx.persons.dev].sort(),
-      );
+      expect(
+        group(fx.persons.head)
+          .members.map((m) => m.personId)
+          .sort(),
+      ).toEqual([fx.persons.lead, fx.persons.dev].sort());
       expect(group(fx.persons.lead).members.map((m) => m.fullName)).toEqual([
         fx.names.asha,
         fx.names.bala,
@@ -205,10 +205,16 @@ describe.skipIf(!gate.available)('period close (database)', () => {
   describe('scope', () => {
     it('shows a manager only their own line', async () => {
       const lead = await as(login.lead, (s) => myTeam(s, { periodId }));
-      expect(lead.members.map((m) => m.fullName)).toEqual([fx.names.asha, fx.names.bala, fx.names.chetan]);
+      expect(lead.members.map((m) => m.fullName)).toEqual([
+        fx.names.asha,
+        fx.names.bala,
+        fx.names.chetan,
+      ]);
       expect(lead.below).toEqual([]);
       const head = await as(login.head, (s) => myTeam(s, { periodId }));
-      expect(head.members.map((m) => m.fullName).sort()).toEqual([fx.names.dev, fx.names.lead].sort());
+      expect(head.members.map((m) => m.fullName).sort()).toEqual(
+        [fx.names.dev, fx.names.lead].sort(),
+      );
       // The level below is visible as a group, not person by person.
       expect(head.below.map((g) => g.managerName)).toEqual([fx.names.lead]);
       // The lead cannot open the days of someone outside their team.
@@ -221,7 +227,9 @@ describe.skipIf(!gate.available)('period close (database)', () => {
     });
 
     it('refuses an employee and lets HR open anyone', async () => {
-      await expect(as(login.asha, (s) => myTeam(s, { periodId }))).rejects.toBeInstanceOf(AccessDeniedError);
+      await expect(as(login.asha, (s) => myTeam(s, { periodId }))).rejects.toBeInstanceOf(
+        AccessDeniedError,
+      );
       await expect(as(login.asha, (s) => lineOverview(s, { periodId }))).rejects.toBeInstanceOf(
         AccessDeniedError,
       );
@@ -237,9 +245,7 @@ describe.skipIf(!gate.available)('period close (database)', () => {
     it('lists the unexplained absence and the counts for each person', async () => {
       const team = await as(login.lead, (s) => myTeam(s, { periodId }));
       const asha = team.members.find((m) => m.personId === fx.persons.asha)!;
-      expect(asha.issues).toEqual([
-        expect.objectContaining({ kind: 'absence', date: ABSENT_DAY }),
-      ]);
+      expect(asha.issues).toEqual([expect.objectContaining({ kind: 'absence', date: ABSENT_DAY })]);
       expect(asha.summary).toMatchObject({ absent: 1, lateMarks: 0 });
       // A Sunday is a weekly off, 2 October is a holiday, the rest are worked days.
       expect(asha.summary.holidays).toBe(1);
@@ -251,15 +257,25 @@ describe.skipIf(!gate.available)('period close (database)', () => {
 
     it('sends someone back to regularise and tells them', async () => {
       await as(login.lead, (s) =>
-        sendBack(s, { periodId, personId: fx.persons.asha, note: 'Please regularise the 14th.', workDate: ABSENT_DAY }),
+        sendBack(s, {
+          periodId,
+          personId: fx.persons.asha,
+          note: 'Please regularise the 14th.',
+          workDate: ABSENT_DAY,
+        }),
       );
       const team = await as(login.lead, (s) => myTeam(s, { periodId }));
       expect(team.members.find((m) => m.personId === fx.persons.asha)!.sentBack).toBe(true);
-      const mine = await db().select().from(notifications).where(eq(notifications.userId, login.asha.userId!));
+      const mine = await db()
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, login.asha.userId!));
       expect(mine.some((n) => n.eventKey === 'period_close.attendance.sent_back')).toBe(true);
       // Nobody sends their own days back.
       await expect(
-        as(login.lead, (s) => sendBack(s, { periodId, personId: fx.persons.lead, note: 'Please check.' })),
+        as(login.lead, (s) =>
+          sendBack(s, { periodId, personId: fx.persons.lead, note: 'Please check.' }),
+        ),
       ).rejects.toThrow();
     });
 
@@ -293,19 +309,34 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       await expect(as(login.head, (s) => signOff(s, { periodId }, { now: NOW }))).rejects.toThrow(
         'errors.periodClose.levelBelowOpen',
       );
-      await expect(as(login.asha, (s) => signOff(s, { periodId }, { now: NOW }))).rejects.toBeInstanceOf(
-        AccessDeniedError,
-      );
+      await expect(
+        as(login.asha, (s) => signOff(s, { periodId }, { now: NOW })),
+      ).rejects.toBeInstanceOf(AccessDeniedError);
     });
 
     it('confirms the lead’s team with a record of who, when and a fingerprint', async () => {
       const result = await as(login.lead, (s) => signOff(s, { periodId }, { now: NOW }));
-      expect(result).toMatchObject({ kind: 'manager', covered: 3, groupKey: fx.persons.lead, status: 'verification' });
-      const rows = await db().select().from(periodCloseSignoffs).where(eq(periodCloseSignoffs.periodId, periodId));
+      expect(result).toMatchObject({
+        kind: 'manager',
+        covered: 3,
+        groupKey: fx.persons.lead,
+        status: 'verification',
+      });
+      const rows = await db()
+        .select()
+        .from(periodCloseSignoffs)
+        .where(eq(periodCloseSignoffs.periodId, periodId));
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ signedBy: login.lead.userId, kind: 'manager', groupKey: fx.persons.lead });
+      expect(rows[0]).toMatchObject({
+        signedBy: login.lead.userId,
+        kind: 'manager',
+        groupKey: fx.persons.lead,
+      });
       const view = await as(hr, (s) => lineOverview(s, { periodId }));
-      expect(view.groups.find((g) => g.key === fx.persons.lead)).toMatchObject({ state: 'confirmed', confirmed: 3 });
+      expect(view.groups.find((g) => g.key === fx.persons.lead)).toMatchObject({
+        state: 'confirmed',
+        confirmed: 3,
+      });
       expect(view.groups.find((g) => g.key === fx.persons.head)!.state).toBe('ready');
       expect(view.stuckAt).toEqual([fx.persons.head]);
       // Nothing left to confirm for the lead.
@@ -328,7 +359,11 @@ describe.skipIf(!gate.available)('period close (database)', () => {
           idempotencyKey: `wpc:${CHANGE_DAY}:late-out`,
         });
       await as(hr, (s) =>
-        recomputeForPeople(s, { personIds: [fx.persons.bala], from: CHANGE_DAY, to: CHANGE_DAY }, { now: NOW }),
+        recomputeForPeople(
+          s,
+          { personIds: [fx.persons.bala], from: CHANGE_DAY, to: CHANGE_DAY },
+          { now: NOW },
+        ),
       );
       const view = await as(hr, (s) => lineOverview(s, { periodId }));
       expect(view.totals).toMatchObject({ confirmed: 2, stale: 1 });
@@ -340,9 +375,9 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       ]);
       expect(view.groups.find((g) => g.key === fx.persons.head)!.state).toBe('waiting');
       const checks = await as(hr, (s) => preCloseChecks(s, { periodId }));
-      expect(checks.checks.find((c) => c.key === 'stale_signoffs')!.items.map((i) => i.personName)).toEqual([
-        fx.names.bala,
-      ]);
+      expect(
+        checks.checks.find((c) => c.key === 'stale_signoffs')!.items.map((i) => i.personName),
+      ).toEqual([fx.names.bala]);
       // The lead confirms only that person again.
       const again = await as(login.lead, (s) => signOff(s, { periodId }, { now: NOW }));
       expect(again.covered).toBe(1);
@@ -358,17 +393,36 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       ).rejects.toThrow('errors.periodClose.reasonLength');
       // Only HR may act for someone else.
       await expect(
-        as(login.lead, (s) => signOff(s, { periodId, groupKey: fx.persons.director, reason: 'Covering for them.' }, { now: NOW })),
+        as(login.lead, (s) =>
+          signOff(
+            s,
+            { periodId, groupKey: fx.persons.director, reason: 'Covering for them.' },
+            { now: NOW },
+          ),
+        ),
       ).rejects.toBeInstanceOf(AccessDeniedError);
       const behalf = await as(hr, (s) =>
-        signOff(s, { periodId, groupKey: fx.persons.director, reason: 'Director on leave.' }, { now: NOW }),
+        signOff(
+          s,
+          { periodId, groupKey: fx.persons.director, reason: 'Director on leave.' },
+          { now: NOW },
+        ),
       );
       expect(behalf).toMatchObject({ kind: 'hr_on_behalf', covered: 1 });
       const [row] = await db()
         .select()
         .from(periodCloseSignoffs)
-        .where(and(eq(periodCloseSignoffs.periodId, periodId), eq(periodCloseSignoffs.kind, 'hr_on_behalf')));
-      expect(row).toMatchObject({ signedBy: hr.userId, reason: 'Director on leave.', groupKey: fx.persons.director });
+        .where(
+          and(
+            eq(periodCloseSignoffs.periodId, periodId),
+            eq(periodCloseSignoffs.kind, 'hr_on_behalf'),
+          ),
+        );
+      expect(row).toMatchObject({
+        signedBy: hr.userId,
+        reason: 'Director on leave.',
+        groupKey: fx.persons.director,
+      });
       // The top of the line falls to HR.
       const top = await as(hr, (s) => signOff(s, { periodId, groupKey: 'hr' }, { now: NOW }));
       expect(top).toMatchObject({ kind: 'hr', covered: 1, status: 'ready' });
@@ -383,15 +437,29 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       const rows = await as(hr, (s) => listOvertime(s, { periodId }));
       const byName = (name: string) => rows.find((r) => r.personName === name)!;
       // Asha: 75 minutes over on one day, rounded down to a quarter of an hour.
-      expect(byName(fx.names.asha)).toMatchObject({ status: 'pending', rawMinutes: 75, countedMinutes: 75, requiresApproval: true });
+      expect(byName(fx.names.asha)).toMatchObject({
+        status: 'pending',
+        rawMinutes: 75,
+        countedMinutes: 75,
+        requiresApproval: true,
+      });
       // Bala: 20 minutes on 7 October are below the minimum; the late check-out on 8 October is 90.
-      expect(byName(fx.names.bala)).toMatchObject({ rawMinutes: 110, countedMinutes: 90, status: 'pending' });
+      expect(byName(fx.names.bala)).toMatchObject({
+        rawMinutes: 110,
+        countedMinutes: 90,
+        status: 'pending',
+      });
       expect(byName(fx.names.bala).days.map((d) => [d.date, d.countedMinutes])).toEqual([
         [SHORT_OT_DAY, 0],
         [CHANGE_DAY, 90],
       ]);
       // The lead's grade does not earn overtime under the demo policy: shown, never counted.
-      expect(byName(fx.names.lead)).toMatchObject({ rawMinutes: 90, countedMinutes: 0, status: 'approved', requiresApproval: false });
+      expect(byName(fx.names.lead)).toMatchObject({
+        rawMinutes: 90,
+        countedMinutes: 0,
+        status: 'approved',
+        requiresApproval: false,
+      });
       expect(byName(fx.names.asha).days).toEqual([
         expect.objectContaining({ date: OT_DAY, rawMinutes: 75, countedMinutes: 75 }),
       ]);
@@ -412,8 +480,12 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       expect(after[0]).toMatchObject({ status: 'approved', countedMinutes: 75 });
       // Close waits for the rest: bala's overtime is still with the manager.
       const checks = await as(hr, (s) => preCloseChecks(s, { periodId }));
-      expect(checks.checks.find((c) => c.key === 'overtime_pending')!.items.map((i) => i.personName)).toEqual([fx.names.bala]);
-      const balaRow = (await as(hr, (s) => listOvertime(s, { periodId, personId: fx.persons.bala })))[0]!;
+      expect(
+        checks.checks.find((c) => c.key === 'overtime_pending')!.items.map((i) => i.personName),
+      ).toEqual([fx.names.bala]);
+      const balaRow = (
+        await as(hr, (s) => listOvertime(s, { periodId, personId: fx.persons.bala }))
+      )[0]!;
       await approve(login.lead, balaRow.id);
     });
   });
@@ -429,7 +501,11 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       ]);
       expect(byKey.levels_unsigned!.count).toBe(0);
       expect(byKey.joined_or_left!.items).toEqual([
-        expect.objectContaining({ personName: fx.names.chetan, kind: 'joined', date: '2026-10-12' }),
+        expect.objectContaining({
+          personName: fx.names.chetan,
+          kind: 'joined',
+          date: '2026-10-12',
+        }),
       ]);
       await expect(as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }))).rejects.toThrow(
         'errors.periodClose.checksFailed',
@@ -483,7 +559,14 @@ describe.skipIf(!gate.available)('period close (database)', () => {
         as(login.bala, (s) =>
           applyForLeave(
             s,
-            { leaveTypeId: casual.id, fromDate: '2026-10-23', toDate: '2026-10-23', startPortion: 'full', endPortion: 'full', reason: 'Family function.' },
+            {
+              leaveTypeId: casual.id,
+              fromDate: '2026-10-23',
+              toDate: '2026-10-23',
+              startPortion: 'full',
+              endPortion: 'full',
+              reason: 'Family function.',
+            },
             { now: NOW },
           ),
         ),
@@ -491,17 +574,23 @@ describe.skipIf(!gate.available)('period close (database)', () => {
     });
 
     it('never recomputes a closed day, even when its inputs change', async () => {
-      await db().insert(attendancePunches).values({
-        orgId: t.orgId,
-        personId: fx.persons.bala,
-        punchedAt: ist('2026-10-09', '22:00'),
-        direction: 'out',
-        kind: 'office',
-        source: 'system',
-        idempotencyKey: 'wpc:2026-10-09:late-out',
-      });
+      await db()
+        .insert(attendancePunches)
+        .values({
+          orgId: t.orgId,
+          personId: fx.persons.bala,
+          punchedAt: ist('2026-10-09', '22:00'),
+          direction: 'out',
+          kind: 'office',
+          source: 'system',
+          idempotencyKey: 'wpc:2026-10-09:late-out',
+        });
       const summary = await as(hr, (s) =>
-        recomputeForPeople(s, { personIds: [fx.persons.bala], from: '2026-10-09', to: '2026-10-09' }, { now: NOW }),
+        recomputeForPeople(
+          s,
+          { personIds: [fx.persons.bala], from: '2026-10-09', to: '2026-10-09' },
+          { now: NOW },
+        ),
       );
       expect(summary.written).toBe(0);
       expect(summary.skipped).toBe(1);
@@ -511,7 +600,11 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       // 26 October onwards is the next period: a correction there is allowed (here: refused only by its own rules).
       await expect(
         as(login.bala, (s) =>
-          requestRegularisation(s, { workDate: '2026-10-27', kind: 'wfh', reason: 'Worked from home that day.' }, { now: NOW }),
+          requestRegularisation(
+            s,
+            { workDate: '2026-10-27', kind: 'wfh', reason: 'Worked from home that day.' },
+            { now: NOW },
+          ),
         ),
       ).resolves.toBeDefined();
     });
@@ -520,7 +613,10 @@ describe.skipIf(!gate.available)('period close (database)', () => {
   describe('payable days', () => {
     it('hands payroll exact figures per person, including a joiner, loss of pay and approved overtime', async () => {
       const result = await as(payroll, (s) => payableDays(s, { periodId }));
-      expect(result).toMatchObject({ version: 1, period: { from: '2026-09-26', to: '2026-10-25', status: 'closed' } });
+      expect(result).toMatchObject({
+        version: 1,
+        period: { from: '2026-09-26', to: '2026-10-25', status: 'closed' },
+      });
       expect(result.people).toHaveLength(7);
       const by = (name: string) => result.people.find((x) => x.personName === name)!;
       const asha = by(fx.names.asha);
@@ -539,21 +635,37 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       });
       // 12 to 25 October: 14 days employed of 30.
       const chetan = by(fx.names.chetan);
-      expect(chetan).toMatchObject({ daysInPeriod: '30', daysEmployed: '14', paidDays: '14', joinedInPeriod: true, employedFrom: '2026-10-12' });
+      expect(chetan).toMatchObject({
+        daysInPeriod: '30',
+        daysEmployed: '14',
+        paidDays: '14',
+        joinedInPeriod: true,
+        employedFrom: '2026-10-12',
+      });
       expect(Number(chetan.workingDaysEmployed)).toBeLessThan(Number(chetan.workingDaysInPeriod));
       // The converted absence is one day of loss of pay.
       const dev = by(fx.names.dev);
-      expect(dev).toMatchObject({ lopDays: '1', paidDays: '29', milli: expect.objectContaining({ lop: 1000 }) });
+      expect(dev).toMatchObject({
+        lopDays: '1',
+        paidDays: '29',
+        milli: expect.objectContaining({ lop: 1000 }),
+      });
       expect(dev.timeInput.lopDays).toBe('1');
       // Rule versions used are recorded (attendance policy, overtime policy).
-      expect(asha.ruleVersionIds).toEqual(expect.arrayContaining(['attendance_policy:demo:1', 'overtime_policy:demo:1']));
+      expect(asha.ruleVersionIds).toEqual(
+        expect.arrayContaining(['attendance_policy:demo:1', 'overtime_policy:demo:1']),
+      );
       // The lead's raw overtime was not counted.
       expect(by(fx.names.lead).overtimeMinutes).toBe(0);
     });
 
     it('is out of reach for people who may not read it, and of people out of scope', async () => {
-      await expect(as(login.lead, (s) => payableDays(s, { periodId }))).rejects.toBeInstanceOf(AccessDeniedError);
-      const only = await as(payroll, (s) => payableDays(s, { periodId, personIds: [fx.persons.dev] }));
+      await expect(as(login.lead, (s) => payableDays(s, { periodId }))).rejects.toBeInstanceOf(
+        AccessDeniedError,
+      );
+      const only = await as(payroll, (s) =>
+        payableDays(s, { periodId, personIds: [fx.persons.dev] }),
+      );
       expect(only.people.map((x) => x.personName)).toEqual([fx.names.dev]);
     });
   });
@@ -561,32 +673,72 @@ describe.skipIf(!gate.available)('period close (database)', () => {
   describe('corrections after close', () => {
     it('arrive as a reversal and as late loss of pay dated in the open period', async () => {
       // Reverse the loss of pay of dev's absence (leave's register: dated today, in the next period).
-      const lop = await as(hr, (s) => lossOfPay(s, { from: DEV_ABSENT, to: DEV_ABSENT, personIds: [fx.persons.dev] }));
-      await as(hr, (s) => reverseLossOfPay(s, { entryId: lop.days[0]!.id, reason: 'Was on approved site work.' }, { now: NOW }));
+      const lop = await as(hr, (s) =>
+        lossOfPay(s, { from: DEV_ABSENT, to: DEV_ABSENT, personIds: [fx.persons.dev] }),
+      );
+      await as(hr, (s) =>
+        reverseLossOfPay(
+          s,
+          { entryId: lop.days[0]!.id, reason: 'Was on approved site work.' },
+          { now: NOW },
+        ),
+      );
       // Loss of pay found late for asha's day in the closed period: raised by HR, approved by another.
       const adjustment = await as(hr, (s) =>
-        requestLateLossOfPay(s, { personId: fx.persons.asha, workDate: '2026-10-07', milliDays: 1000, reason: 'Found absent in the audit.' }, { now: NOW }),
+        requestLateLossOfPay(
+          s,
+          {
+            personId: fx.persons.asha,
+            workDate: '2026-10-07',
+            milliDays: 1000,
+            reason: 'Found absent in the audit.',
+          },
+          { now: NOW },
+        ),
       );
       await expect(approve(hr, adjustment.id)).rejects.toThrow();
       await approve(admin, adjustment.id);
       const list = await as(hr, (s) => listAdjustments(s, { personId: fx.persons.asha }));
-      expect(list[0]).toMatchObject({ status: 'approved', effectiveOn: TODAY, periodFrom: '2026-09-26' });
+      expect(list[0]).toMatchObject({
+        status: 'approved',
+        effectiveOn: TODAY,
+        periodFrom: '2026-09-26',
+      });
       // A day that is not in a closed period is for leave's own conversion, not here.
       await expect(
-        as(hr, (s) => requestLateLossOfPay(s, { personId: fx.persons.asha, workDate: '2026-10-29', milliDays: 1000, reason: 'Not a closed day.' }, { now: NOW })),
+        as(hr, (s) =>
+          requestLateLossOfPay(
+            s,
+            {
+              personId: fx.persons.asha,
+              workDate: '2026-10-29',
+              milliDays: 1000,
+              reason: 'Not a closed day.',
+            },
+            { now: NOW },
+          ),
+        ),
       ).rejects.toThrow('errors.periodClose.dayNotClosed');
 
       const [next] = await as(hr, (s) =>
         periodsFor(s, { legalEntityId: fx.entityId, from: TODAY, to: TODAY }),
       );
       expect(next).toMatchObject({ fromDate: '2026-10-26', toDate: '2026-11-25', status: 'open' });
-      const preview = await as(payroll, (s) => previewPayableDays(s, { periodId: next!.id }, { now: NOW }));
+      const preview = await as(payroll, (s) =>
+        previewPayableDays(s, { periodId: next!.id }, { now: NOW }),
+      );
       const asha = preview.people.find((x) => x.personName === fx.names.asha)!;
-      expect(asha.lateLop).toEqual([expect.objectContaining({ periodFrom: '2026-09-26', days: '1' })]);
+      expect(asha.lateLop).toEqual([
+        expect.objectContaining({ periodFrom: '2026-09-26', days: '1' }),
+      ]);
       expect(asha.timeInput.lateLop).toEqual([{ periodFrom: '2026-09-26', days: '1' }]);
       const dev = preview.people.find((x) => x.personName === fx.names.dev)!;
       expect(dev.earlierReversals).toEqual([
-        expect.objectContaining({ periodFrom: '2026-09-26', days: '1', originalWorkDate: DEV_ABSENT }),
+        expect.objectContaining({
+          periodFrom: '2026-09-26',
+          days: '1',
+          originalWorkDate: DEV_ABSENT,
+        }),
       ]);
       expect(dev.lopDays).toBe('0');
       // The closed period is unchanged.
@@ -597,44 +749,67 @@ describe.skipIf(!gate.available)('period close (database)', () => {
 
   describe('reopening', () => {
     it('needs a reason and a second person, then releases the days and closes again as a new version', async () => {
-      await expect(as(hr, (s) => requestReopen(s, { periodId, reason: 'x' }, { now: NOW }))).rejects.toThrow(
-        'errors.periodClose.reasonLength',
-      );
+      await expect(
+        as(hr, (s) => requestReopen(s, { periodId, reason: 'x' }, { now: NOW })),
+      ).rejects.toThrow('errors.periodClose.reasonLength');
       const request = await as(hr, (s) =>
-        requestReopen(s, { periodId, reason: 'A site punch was missed for the whole team.' }, { now: NOW }),
+        requestReopen(
+          s,
+          { periodId, reason: 'A site punch was missed for the whole team.' },
+          { now: NOW },
+        ),
       );
       await expect(approve(hr, request.id)).rejects.toThrow();
       await approve(admin, request.id);
-      const [reopened] = await as(hr, (s) => periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }));
+      const [reopened] = await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
+      );
       expect(reopened).toMatchObject({ status: 'reopened', currentVersion: 1 });
       // The days are released at once.
       const summary = await as(hr, (s) =>
-        recomputeForPeople(s, { personIds: [fx.persons.bala], from: '2026-10-09', to: '2026-10-09' }, { now: NOW }),
+        recomputeForPeople(
+          s,
+          { personIds: [fx.persons.bala], from: '2026-10-09', to: '2026-10-09' },
+          { now: NOW },
+        ),
       );
       expect(summary.skipped).toBe(0);
       // Bala's 9 October day changed (the late out-punch is now counted): that person is stale, only they.
       const view = await as(hr, (s) => lineOverview(s, { periodId }));
       expect(view.totals).toMatchObject({ stale: 1, confirmed: 6 });
-      expect(view.groups.find((g) => g.key === fx.persons.lead)!.members.find((m) => m.fullName === fx.names.bala)!.state).toBe('stale');
+      expect(
+        view.groups
+          .find((g) => g.key === fx.persons.lead)!
+          .members.find((m) => m.fullName === fx.names.bala)!.state,
+      ).toBe('stale');
       // The lead confirms again, the period is ready, and closes as version 2; version 1 stays.
       await as(login.lead, (s) => signOff(s, { periodId }, { now: NOW }));
       const request2 = await as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }));
       await approve(admin, request2.id);
-      const [again] = await as(hr, (s) => periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }));
+      const [again] = await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
+      );
       expect(again).toMatchObject({ status: 'closed', currentVersion: 2 });
       const v1 = await as(payroll, (s) => payableDays(s, { periodId, version: 1 }));
       const v2 = await as(payroll, (s) => payableDays(s, { periodId }));
       expect(v1.version).toBe(1);
       expect(v2.version).toBe(2);
-      expect(v1.people.find((x) => x.personName === fx.names.bala)!.ruleVersionIds.length).toBeGreaterThan(0);
+      expect(
+        v1.people.find((x) => x.personName === fx.names.bala)!.ruleVersionIds.length,
+      ).toBeGreaterThan(0);
     });
 
     it('keeps snapshots immutable', async () => {
       await expect(
-        db().update(periodCloseSnapshots).set({ personCount: 99 }).where(eq(periodCloseSnapshots.periodId, periodId)),
+        db()
+          .update(periodCloseSnapshots)
+          .set({ personCount: 99 })
+          .where(eq(periodCloseSnapshots.periodId, periodId)),
       ).rejects.toThrow();
       await expect(
-        as(hr, (s) => s.tx.delete(periodCloseSnapshots).where(eq(periodCloseSnapshots.periodId, periodId))),
+        as(hr, (s) =>
+          s.tx.delete(periodCloseSnapshots).where(eq(periodCloseSnapshots.periodId, periodId)),
+        ),
       ).rejects.toThrow();
     });
 
@@ -646,7 +821,9 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       // Repeating the same reference is harmless.
       await as(payroll, (s) => markSnapshotUsed(s, { periodId, reference: 'run-1' }, { now: NOW }));
       await expect(
-        as(hr, (s) => requestReopen(s, { periodId, reason: 'One more correction is needed.' }, { now: NOW })),
+        as(hr, (s) =>
+          requestReopen(s, { periodId, reason: 'One more correction is needed.' }, { now: NOW }),
+        ),
       ).rejects.toThrow('errors.periodClose.snapshotUsed');
       const result = await as(payroll, (s) => payableDays(s, { periodId }));
       expect(result.usedBy.map((u) => u.reference)).toEqual(['run-1']);

@@ -14,12 +14,7 @@ import {
   recomputeDays,
   type DailyRecord,
 } from '@solarhr/module-attendance';
-import {
-  leaveTaken,
-  listLeaveRequests,
-  listLeaveTypes,
-  lossOfPay,
-} from '@solarhr/module-leave';
+import { leaveTaken, listLeaveRequests, listLeaveTypes, lossOfPay } from '@solarhr/module-leave';
 import { loadSummaries, personCondition, peoplePermissions } from '@solarhr/module-people';
 import { positionsAsOf } from '@solarhr/module-org';
 import { AUDIT } from './constants';
@@ -76,12 +71,7 @@ export interface ConfirmationInfo {
 }
 
 export type IssueKind =
-  | 'absence'
-  | 'half_day'
-  | 'regularisation'
-  | 'leave_request'
-  | 'holiday_work'
-  | 'missing_punch';
+  'absence' | 'half_day' | 'regularisation' | 'leave_request' | 'holiday_work' | 'missing_punch';
 
 export interface Issue {
   kind: IssueKind;
@@ -288,7 +278,11 @@ export async function loadPeriodState(
     const c = confirmations.get(person.personId);
     memberState.set(
       person.personId,
-      !c ? 'unconfirmed' : c.fingerprint === fingerprints.get(person.personId) ? 'confirmed' : 'stale',
+      !c
+        ? 'unconfirmed'
+        : c.fingerprint === fingerprints.get(person.personId)
+          ? 'confirmed'
+          : 'stale',
     );
   }
   const progress = groupProgress(line, (id) => memberState.get(id) ?? 'unconfirmed');
@@ -316,10 +310,7 @@ export async function loadPeriodState(
  * Moves the stored status to what is now true (verification becomes ready when everyone is
  * confirmed, ready falls back when a confirmation goes stale). Audited when it changes.
  */
-export async function settleStatusOf(
-  t: ScopedSession,
-  state: PeriodState,
-): Promise<PeriodStatus> {
+export async function settleStatusOf(t: ScopedSession, state: PeriodState): Promise<PeriodStatus> {
   const before = state.period.status as PeriodStatus;
   const after = settleStatus(before, state.allConfirmed);
   if (after === before) return before;
@@ -399,7 +390,8 @@ export async function summariesFor(
     }
     const perType = new Map<string, number>();
     for (const d of taken.days) {
-      if (d.personId === personId) perType.set(d.typeCode, (perType.get(d.typeCode) ?? 0) + d.milliDays);
+      if (d.personId === personId)
+        perType.set(d.typeCode, (perType.get(d.typeCode) ?? 0) + d.milliDays);
     }
     summary.leaveByType = [...perType.entries()]
       .sort(([a], [b]) => a.localeCompare(b))

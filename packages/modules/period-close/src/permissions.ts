@@ -43,7 +43,12 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'period.overtime.read',
     'period.adjustment.read',
   ],
-  director: ['period.cycle.read', 'period.period.read', 'period.verify.line', 'period.overtime.read'],
+  director: [
+    'period.cycle.read',
+    'period.period.read',
+    'period.verify.line',
+    'period.overtime.read',
+  ],
   hiring_manager: [
     'period.verify.team',
     ['period.overtime.read', 'team'],

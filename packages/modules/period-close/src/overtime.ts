@@ -226,7 +226,12 @@ export async function computePeriodOvertime(
     if (before) {
       await t.tx
         .update(periodCloseOvertime)
-        .set({ ...values, status, decidedAt: status === 'approved' ? at : null, updatedAt: new Date() })
+        .set({
+          ...values,
+          status,
+          decidedAt: status === 'approved' ? at : null,
+          updatedAt: new Date(),
+        })
         .where(eq(periodCloseOvertime.id, before.id));
       rowId = before.id;
       summary.updated += 1;
@@ -356,7 +361,10 @@ export async function listOvertime(
       periodTo: periodBy.get(row.periodId)?.toDate ?? '',
       approvalRequestId: requestOf.get(row.id) ?? null,
     }))
-    .sort((a, b) => b.periodFrom.localeCompare(a.periodFrom) || a.personName.localeCompare(b.personName));
+    .sort(
+      (a, b) =>
+        b.periodFrom.localeCompare(a.periodFrom) || a.personName.localeCompare(b.personName),
+    );
 }
 
 /** Declares the approval entity once, at import. */

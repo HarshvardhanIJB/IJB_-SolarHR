@@ -1,0 +1,237 @@
+'use client';
+
+import {
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Dialog,
+  DialogContent,
+  EmptyState,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Skeleton,
+  Stagger,
+  toast,
+} from '@solarhr/ui';
+import { ChevronRight, Settings2 } from 'lucide-react';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { AttendanceSectionNav } from '../attendance/section-nav';
+import { formatDay, useCloseAccess, useErrorText, usePeriodLabel, type SettingsRow } from './hooks';
+import { PeriodStatusBadge } from './period-picker';
+
+/** Attendance periods of each legal entity, newest first, and the cycle they are generated from. */
+export function PeriodsPage() {
+  const t = useTranslations('periodClose.periods');
+  const access = useCloseAccess();
+  const errorText = useErrorText();
+  const label = usePeriodLabel();
+  const locale = useLocale();
+  const periods = trpc.periodClose.periods.recent.useQuery({ monthsBack: 9 }, { retry: false });
+  const settings = trpc.periodClose.settings.list.useQuery(undefined, {
+    enabled: access.periods,
+    retry: false,
+  });
+  const entities = trpc.periodClose.periods.entities.useQuery(undefined, {
+    enabled: access.periods,
+    retry: false,
+  });
+  const [editing, setEditing] = useState<{
+    entityId: string;
+    entityName: string;
+    current: SettingsRow | null;
+  } | null>(null);
+  const noAccess = access.ready && !access.periods;
+  const currentOf = (entityId: string) =>
+    (settings.data ?? []).find((s) => s.legalEntityId === entityId && s.effectiveTo === null) ??
+    null;
+  const entityName = (id: string) => (entities.data ?? []).find((e) => e.id === id)?.name ?? '';
+  const multiple = (entities.data ?? []).length > 1;
+  const list = periods.data?.periods ?? [];
+  return (
+    <Page>
+      <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      <AttendanceSectionNav />
+      {noAccess && (
+        <EmptyState
+          illustration="calendar"
+          title={t('noAccessTitle')}
+          description={t('noAccessText')}
+        />
+      )}
+      {periods.isError && <Banner tone="negative" title={errorText(periods.error)} />}
+      {(periods.isLoading || entities.isLoading) && !noAccess && (
+        <Skeleton className="h-64" rounded="card" />
+      )}
+
+      {!noAccess && (entities.data ?? []).length > 0 && (
+        <section aria-labelledby="cycle-heading" className="mb-8 flex flex-col gap-3">
+          <h2 id="cycle-heading" className="text-title-3">
+            {t('cycleHeading')}
+          </h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {(entities.data ?? []).map((entity) => {
+              const current = currentOf(entity.id);
+              return (
+                <Card key={entity.id} padding="md" data-testid="cycle-card">
+                  <CardHeader
+                    title={entity.name}
+                    subtitle={
+                      current
+                        ? t('cycleText', {
+                            day: current.startDay,
+                            cutOff: current.cutOffDays,
+                            reminders:
+                              current.reminderDays.length > 0
+                                ? current.reminderDays.join(', ')
+                                : t('noReminders'),
+                          })
+                        : t('noCycle')
+                    }
+                    action={
+                      access.cycleManage ? (
+                        <Button
+                          size="sm"
+                          leading={<Settings2 />}
+                          onClick={() =>
+                            setEditing({ entityId: entity.id, entityName: entity.name, current })
+                          }
+                        >
+                          {current ? t('changeCycle') : t('setCycle')}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {!noAccess && periods.data && list.length === 0 && (
+        <EmptyState illustration="calendar" title={t('emptyTitle')} description={t('emptyText')} />
+      )}
+      {list.length > 0 && (
+        <section aria-labelledby="periods-heading" className="flex flex-col gap-3">
+          <h2 id="periods-heading" className="text-title-3">
+            {t('periodsHeading')}
+          </h2>
+          <Stagger as="ul" className="flex flex-col gap-2" itemClassName="list-none">
+            {list.map((p) => (
+              <Card key={p.id} as="li" padding="none" data-testid="period-row">
+                <Link
+                  href={`/staff/attendance/periods/${p.id}`}
+                  className="flex flex-wrap items-center gap-3 rounded-card px-4 py-3 outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-headline">{label(p.from, p.to)}</span>
+                    <span className="block text-callout text-text-2">
+                      {multiple ? `${entityName(p.legalEntityId)} · ` : ''}
+                      {t('cutOff', { date: formatDay(p.cutOffDate, locale) })}
+                    </span>
+                  </span>
+                  <PeriodStatusBadge status={p.status} />
+                  <ChevronRight aria-hidden="true" className="size-4 text-text-3" />
+                </Link>
+              </Card>
+            ))}
+          </Stagger>
+        </section>
+      )}
+      {editing && <CycleDialog {...editing} onClose={() => setEditing(null)} />}
+    </Page>
+  );
+}
+
+function CycleDialog({
+  entityId,
+  entityName,
+  current,
+  onClose,
+}: {
+  entityId: string;
+  entityName: string;
+  current: SettingsRow | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations('periodClose.periods');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [from, setFrom] = useState('');
+  const [startDay, setStartDay] = useState(current ? String(current.startDay) : '');
+  const [cutOff, setCutOff] = useState(current ? String(current.cutOffDays) : '');
+  const [reminders, setReminders] = useState(current ? current.reminderDays.join(', ') : '');
+  const save = trpc.periodClose.settings.save.useMutation({
+    onSuccess: () => {
+      toast({ title: t('savedToast'), tone: 'positive' });
+      void utils.periodClose.invalidate();
+      onClose();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const parsedReminders = reminders
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map(Number);
+  const valid =
+    /^\d{4}-\d{2}-\d{2}$/.test(from) &&
+    Number.isInteger(Number(startDay)) &&
+    startDay !== '' &&
+    cutOff !== '' &&
+    parsedReminders.every((n) => Number.isInteger(n) && n >= 0);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={t('dialogTitle', { name: entityName })}
+        description={t('dialogText')}
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={save.isPending}
+              disabled={!valid}
+              onClick={() =>
+                save.mutate({
+                  legalEntityId: entityId,
+                  effectiveFrom: from,
+                  startDay: Number(startDay),
+                  cutOffDays: Number(cutOff),
+                  reminderDays: parsedReminders,
+                })
+              }
+            >
+              {t('save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('fromLabel')} hint={t('fromHint')}>
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label={t('startDayLabel')} hint={t('startDayHint')}>
+            <Input
+              inputMode="numeric"
+              value={startDay}
+              onChange={(e) => setStartDay(e.target.value)}
+            />
+          </Field>
+          <Field label={t('cutOffLabel')} hint={t('cutOffHint')}>
+            <Input inputMode="numeric" value={cutOff} onChange={(e) => setCutOff(e.target.value)} />
+          </Field>
+          <Field label={t('remindersLabel')} hint={t('remindersHint')}>
+            <Input value={reminders} onChange={(e) => setReminders(e.target.value)} />
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

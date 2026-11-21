@@ -9,6 +9,7 @@ import { useAccess } from './hooks';
 /** Links between the attendance screens, filtered by what the signed-in user may open (one row, scrolls on phones). */
 export function AttendanceSectionNav() {
   const t = useTranslations('attendance.nav');
+  const tc = useTranslations('periodClose.nav');
   const pathname = usePathname();
   const access = useAccess();
   const items = [
@@ -29,6 +30,15 @@ export function AttendanceSectionNav() {
       exact: false,
       show: access.policy || access.rosterRead,
     },
+    // Verification up the line and period close (WP-21).
+    {
+      id: 'verification',
+      href: '/staff/attendance/verification',
+      exact: false,
+      show: access.verifyTeam,
+    },
+    { id: 'periods', href: '/staff/attendance/periods', exact: false, show: access.periods },
+    { id: 'overtime', href: '/staff/attendance/overtime', exact: false, show: access.overtime },
   ].filter((item) => item.show);
   return (
     <nav
@@ -47,7 +57,9 @@ export function AttendanceSectionNav() {
               active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
             )}
           >
-            {t(item.id as 'me')}
+            {item.id === 'verification' || item.id === 'periods' || item.id === 'overtime'
+              ? tc(item.id)
+              : t(item.id as 'me')}
           </Link>
         );
       })}
