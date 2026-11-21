@@ -72,6 +72,7 @@ import {
   withdrawDecision,
   consentMethods,
 } from '@solarhr/module-recruitment';
+import { orgToday } from '@solarhr/module-recruitment';
 import { authedProcedure, router } from '../trpc';
 
 /*
@@ -261,6 +262,10 @@ export const interviews = router({
   checks,
   mine,
   candidate,
+  /** The organisation's date (its own time zone), from the server: screens never work out "today" themselves. */
+  today: authedProcedure.query(({ ctx }) =>
+    ctx.scope(async (s) => ({ today: await orgToday(s.tx, s.actor.orgId) })),
+  ),
   panelOptions: authedProcedure.query(({ ctx }) => ctx.scope((s) => listPanelOptions(s))),
   schedulable: authedProcedure
     .input(z.object({ search: z.string().trim().max(120).optional() }).default({}))

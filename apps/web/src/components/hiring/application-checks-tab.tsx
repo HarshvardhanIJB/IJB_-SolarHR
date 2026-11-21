@@ -20,7 +20,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { todayISO, useInterviewErrorText, type RouterOutputs } from './interviews-hooks';
+import { useInterviewErrorText, useOrgToday, type RouterOutputs } from './interviews-hooks';
 
 type Reference = RouterOutputs['interviews']['checks']['references']['list']['items'][number];
 type Check = RouterOutputs['interviews']['checks']['background']['list']['items'][number];
@@ -191,6 +191,7 @@ function SendAssessmentDialog({
   const tc = useTranslations('interviews.common');
   const errorText = useInterviewErrorText();
   const utils = trpc.useUtils();
+  const today = useOrgToday();
   const [title, setTitle] = useState('');
   const [link, setLink] = useState('');
   const [date, setDate] = useState('');
@@ -262,7 +263,7 @@ function SendAssessmentDialog({
             <Field label={t('deadlineDate')} required>
               <Input
                 type="date"
-                min={todayISO()}
+                {...(today ? { min: today } : {})}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />

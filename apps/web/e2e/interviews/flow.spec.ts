@@ -5,11 +5,11 @@ import { ready, staffSession } from '../hiring/session';
 import {
   closeInterviewDb,
   createCandidateWithApplication,
+  orgDate,
   query,
   restoreInterviewData,
 } from './support';
 import { seedDemoCandidates } from '../pipeline/support';
-import { TODAY } from './env';
 
 /*
  * The story of this package, through the real screens: HR schedules an interview with a
@@ -29,7 +29,6 @@ test.afterAll(async () => {
 
 const CANDIDATE = 'Nikhil Demo-Flow';
 const PHONE = '9000020002';
-const DAY_LABEL = 'Thursday, March 14, 2030';
 const SUMMARY_ONE = 'Strong on site practice; would hire. (first interviewer)';
 const SUMMARY_TWO = 'Careful and clear; agree with a hire. (second interviewer)';
 
@@ -46,7 +45,6 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   const approver = await staffSession(browser, baseURL!, 'Anil Demo-Approver', 'hr_admin');
   const one = await staffSession(browser, baseURL!, 'Ishaan Demo-Panelist', 'interviewer');
   const two = await staffSession(browser, baseURL!, 'Kabir Demo-Panelist', 'employee');
-  for (const s of [hr, approver, one, two]) await s.page.clock.setFixedTime(new Date(TODAY));
 
   // 1. HR schedules from the candidate's record.
   const candidateId = (
@@ -62,8 +60,16 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   const dialog = page.getByRole('dialog', { name: 'Schedule an interview' });
   await dialog.getByRole('combobox', { name: 'Round' }).click();
   await page.getByRole('option', { name: 'Technical interview' }).click();
+  // Three days after the organisation's date (the picker opens on the current month).
+  const day = await orgDate(3);
+  const label = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
   await dialog.getByRole('button', { name: /Date/ }).click();
-  await page.getByRole('button', { name: DAY_LABEL }).click();
+  const dayButton = page.getByRole('button', { name: label });
+  if (!(await dayButton.isVisible()))
+    await page.getByRole('button', { name: 'Next month' }).click();
+  await dayButton.click();
   await dialog.getByLabel('Start time').fill('11:00');
   await dialog.getByLabel('Video link').fill('https://meet.example.test/flow-room');
   await dialog.getByRole('combobox', { name: 'Panel' }).click();
@@ -97,7 +103,8 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   expect(invite.headers()['content-type']).toContain('text/calendar');
   const ics = (await invite.text()).replace(/\r\n /g, '');
   expect(ics).toContain(`UID:${interview.uid}`);
-  expect(ics).toContain('DTSTART:20300314T053000Z');
+  // 11:00 on the organisation's clock is 05:30 UTC.
+  expect(ics).toContain(`DTSTART:${day.replaceAll('-', '')}T053000Z`);
 
   // 2. The candidate sees it and confirms.
   const candidateContext = await browser.newContext({
@@ -107,7 +114,6 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   });
   await signInCandidate(candidateContext, baseURL!, PHONE, { fixedPhone: true });
   const cpage = await candidateContext.newPage();
-  await cpage.clock.setFixedTime(new Date(TODAY));
   await cpage.goto('/candidate/applications');
   const card = cpage.getByTestId('candidate-interview');
   await expect(card).toContainText('11:00 am');
@@ -221,7 +227,6 @@ test('a candidate asks for another time and HR moves the interview (same UID, hi
 }) => {
   test.setTimeout(240_000);
   const hr = await staffSession(browser, baseURL!, 'Hana Demo-Interviews', 'hr_admin');
-  await hr.page.clock.setFixedTime(new Date(TODAY));
   const row = (
     await query<{ id: string; uid: string }>(
       `select i.id, i.uid from interviews i join applications a on a.id = i.application_id where a.full_name = $1`,

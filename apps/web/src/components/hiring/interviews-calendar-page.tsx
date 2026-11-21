@@ -28,8 +28,9 @@ import {
 } from '@solarhr/ui';
 import { CalendarPlus, ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
@@ -42,7 +43,7 @@ import {
   ResponseBadge,
   shortDate,
   StatusBadge,
-  todayISO,
+  useOrgToday,
   useCan,
   useInterviewErrorText,
   type RouterOutputs,
@@ -57,10 +58,13 @@ export function InterviewsCalendarPage() {
   const t = useTranslations('interviews.calendar');
   const { can } = useCan();
   const [view, setView] = useState<'month' | 'week'>('month');
-  // The day comes from the browser's clock after the page has loaded, so the server and the browser never disagree.
-  const [today, setToday] = useState<string | null>(null);
-  useEffect(() => setToday(todayISO()), []);
-  const [picked, setDate] = useState<string | null>(null);
+  // The day is the organisation's, from the server.
+  const today = useOrgToday();
+  // `?date=YYYY-MM-DD` opens the calendar on that day (a link to a day).
+  const linked = useSearchParams().get('date');
+  const [picked, setDate] = useState<string | null>(
+    linked && /^\d{4}-\d{2}-\d{2}$/.test(linked) ? linked : null,
+  );
   const date = picked ?? today ?? '2000-01-01';
   const [open, setOpen] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);

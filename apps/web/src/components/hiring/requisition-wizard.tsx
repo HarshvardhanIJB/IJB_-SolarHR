@@ -29,6 +29,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { SECTION_PATHS, useHiringErrorText, useLookups, type RouterOutputs } from './hooks';
+import { useOrgToday } from './org-today';
 
 type Requisition = RouterOutputs['hiring']['requisitions']['get'];
 
@@ -310,6 +311,7 @@ function DraftForm({ draft }: { draft: Requisition }) {
   const errorText = useHiringErrorText();
   const lookups = useLookups();
   const utils = trpc.useUtils();
+  const today = useOrgToday();
   const staff = trpc.hiring.requisitions.staffChoices.useQuery(undefined, { retry: false });
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -574,7 +576,7 @@ function DraftForm({ draft }: { draft: Requisition }) {
               <DatePicker
                 value={target}
                 onValueChange={setTarget}
-                min={new Date().toISOString().slice(0, 10)}
+                {...(today ? { min: today } : {})}
               />
             </Field>
             <p className="text-callout text-text-2 sm:col-span-2">{t('budget.bandNote')}</p>

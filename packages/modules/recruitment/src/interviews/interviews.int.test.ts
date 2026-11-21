@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { storeDocument } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, businessDate, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -86,7 +86,8 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     string,
     { id: string; candidate: Awaited<ReturnType<typeof createCandidate>> }
   > = {};
-  const day = (offset: number) => addDaysISO(new Date().toISOString().slice(0, 10), offset);
+  // The organisation's date, not the UTC one: the test must pass at any hour.
+  const day = (offset: number) => addDaysISO(businessDate('Asia/Kolkata'), offset);
 
   const as = async <R>(
     who: string | TestStaff | Actor,

@@ -8,7 +8,6 @@ import {
   restoreInterviewData,
   scheduleDemoInterview,
 } from './support';
-import { TODAY } from './env';
 
 /*
  * A scorecard filled in and submitted with the keyboard alone: from the list of interviews to the
@@ -39,7 +38,6 @@ test('a panel member rates, recommends and submits a scorecard with the keyboard
   await restoreInterviewData();
   const person = await createCandidateWithApplication('Omkar Demo-Keyboard', '9000020003');
   const member = await staffSession(browser, baseURL!, 'Ishaan Demo-Panelist', 'interviewer');
-  await member.page.clock.setFixedTime(new Date(TODAY));
   await scheduleDemoInterview(person.applicationId, [member.staff.id], '2030-03-14', '11:00');
   const page = member.page;
 

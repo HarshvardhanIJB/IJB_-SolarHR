@@ -447,3 +447,13 @@ export async function seedFlaggedApplicants(openingId: string): Promise<void> {
     ],
   );
 }
+
+/** The organisation's date `offset` days from today, from the database clock (never the test machine's own zone). */
+export async function orgDate(offset = 0): Promise<string> {
+  return (
+    await query<{ d: string }>(
+      `select to_char((now() at time zone 'Asia/Kolkata')::date + $1::int, 'YYYY-MM-DD') as d`,
+      [offset],
+    )
+  )[0]!.d;
+}

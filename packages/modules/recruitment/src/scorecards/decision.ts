@@ -29,6 +29,7 @@ import {
   userNames,
 } from '../interviews/shared';
 import { moveApplication } from '../pipeline/service';
+import { sessionToday } from '../util';
 import { recruitmentPermissions as p } from '../permissions';
 import { getFeedback } from './service';
 
@@ -230,7 +231,7 @@ export async function proposeDecision(
       proposedBy: userId,
     })
     .returning();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await sessionToday(s);
   const grade = await positionGrade(s.tx, orgId, ctx.positionId, today);
   const request = await submitForApproval(s, {
     entityType: DECISION_ENTITY,

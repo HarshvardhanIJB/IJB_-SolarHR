@@ -11,10 +11,10 @@ export const INTERVIEWS_CANDIDATE_STATE = auth('interviews-candidate.json');
 export { DEMO_SLUG } from '../pipeline/env';
 
 /**
- * The interviews are on fixed days far enough ahead to always be in the future; the browser clock
- * is set to a day before them, so the calendar and the lists read the same on every run.
+ * The demo interviews are on fixed days far enough ahead to always be in the future. The calendar
+ * screens open on `DAYS.today` through the page's `?date=` link, so they read the same on every run
+ * whatever the real date (and hour) is: no screen takes its date from a browser clock.
  */
-export const TODAY = '2030-03-05T10:00:00+05:30';
 export const DAYS = {
   today: '2030-03-05',
   esha: '2030-03-08',

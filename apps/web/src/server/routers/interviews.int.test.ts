@@ -104,6 +104,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'interviews.candidate.list': (c) => c.interviews.candidate.list(),
   'interviews.candidate.respond': (c) =>
     c.interviews.candidate.respond({ interviewId: ID, response: 'confirmed' }),
+  'interviews.today': (c) => c.interviews.today(),
   'interviews.panelOptions': (c) => c.interviews.panelOptions(),
   'interviews.conflicts': (c) =>
     c.interviews.conflicts({
@@ -142,6 +143,8 @@ const candidateOwn = [
 ];
 /** The one list whose permission is panel membership: it returns the caller's own interviews (none here). */
 const ownList = 'interviews.mine.list';
+/** The organisation's date: any signed-in person may ask (it holds no data of anyone). */
+const anyone = ['interviews.today'];
 
 describe.skipIf(!gate.available)('interviews router permissions (database)', () => {
   let t: SeededTestDatabase;
@@ -193,7 +196,7 @@ describe.skipIf(!gate.available)('interviews router permissions (database)', () 
   it('refuses staff who are not in HR and not on the record’s panel (forbidden or not found, never data)', async () => {
     for (const who of ['interviewer', 'employee', 'payroll']) {
       const caller = as(who);
-      for (const path of paths().filter((p) => p !== ownList)) {
+      for (const path of paths().filter((p) => p !== ownList && !anyone.includes(p))) {
         const result = await code(calls[path]!(caller));
         expect(['FORBIDDEN', 'NOT_FOUND'], `${who} ${path}: ${result}`).toContain(result);
       }
@@ -202,9 +205,14 @@ describe.skipIf(!gate.available)('interviews router permissions (database)', () 
     }
   });
 
+  it('tells any signed-in person the organisation’s date, and nobody else', async () => {
+    expect((await as('payroll').interviews.today()).today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect((await as('candidate').interviews.today()).today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
   it('refuses candidates everywhere except their own interviews and the apply questions', async () => {
     const candidate = as('candidate');
-    for (const path of paths().filter((p) => !candidateOwn.includes(p))) {
+    for (const path of paths().filter((p) => !candidateOwn.includes(p) && !anyone.includes(p))) {
       expect(['FORBIDDEN', 'NOT_FOUND'], path).toContain(await code(calls[path]!(candidate)));
     }
     expect(await candidate.interviews.candidate.list()).toEqual([]);

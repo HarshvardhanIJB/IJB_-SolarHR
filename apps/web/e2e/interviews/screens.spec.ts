@@ -11,14 +11,13 @@ import {
   INTERVIEWS_SLUG,
   INTERVIEWS_PANEL_STATE,
   PEOPLE,
-  TODAY,
 } from './env';
 import { applicationIdOf, closeInterviewDb, DEMO, query } from './support';
 
 /*
  * Every interview screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
  * dark, at 1440 px (project `interviews`) and 360 px (project `interviews-phone`). The screens show
- * the demo data the setup made, on fixed days with a fixed browser clock, so they are the same
+ * the demo data the setup made, on fixed days (the calendar opens on one through `?date=`), so they are the same
  * every run. Nothing here changes data.
  */
 
@@ -75,7 +74,7 @@ const interviewOf = async (applicationId: string) =>
     )
   )[0]!.id;
 
-/** A page of another demo person (their saved session), with the same theme and clock. */
+/** A page of another demo person (their saved session), with the same theme. */
 async function asOther(
   browser: Browser,
   baseURL: string,
@@ -92,7 +91,6 @@ async function asOther(
   });
   const page = await context.newPage();
   await setTheme(page, theme as 'light');
-  await page.clock.setFixedTime(new Date(TODAY));
   return { context, page };
 }
 
@@ -100,13 +98,12 @@ for (const theme of THEMES) {
   test.describe(`interview screens (${theme})`, () => {
     test.beforeEach(async ({ page }) => {
       await setTheme(page, theme);
-      await page.clock.setFixedTime(new Date(TODAY));
     });
 
     test('the calendar (month and week), an interview sheet and the schedule dialog', async ({
       page,
     }) => {
-      await page.goto('/staff/hiring/interviews');
+      await page.goto(`/staff/hiring/interviews?date=${DAYS.today}`);
       await expect(page.getByRole('heading', { name: 'Interviews', level: 1 })).toBeVisible();
       await expect(page.getByTestId('interview-agenda').getByText(PEOPLE.candidate)).toBeVisible();
       await check(page, 'calendar-month', theme);

@@ -9,7 +9,6 @@ import {
   restoreInterviewData,
   scheduleDemoInterview,
 } from './support';
-import { TODAY } from './env';
 
 /*
  * Access on the real screens and routes: a panel member sees the candidate's profile but no phone
@@ -33,8 +32,6 @@ test('panel-only access, masked contact details and the invite routes', async ({
   const onPanel = await staffSession(browser, baseURL!, 'Ishaan Demo-Panelist', 'interviewer');
   const notOnPanel = await staffSession(browser, baseURL!, 'Kabir Demo-Panelist', 'employee');
   const executive = await staffSession(browser, baseURL!, 'Hari Demo-Executive', 'hr_executive');
-  for (const s of [onPanel, notOnPanel, executive])
-    await s.page.clock.setFixedTime(new Date(TODAY));
   const interviewId = await scheduleDemoInterview(
     person.applicationId,
     [onPanel.staff.id],

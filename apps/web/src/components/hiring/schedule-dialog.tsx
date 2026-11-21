@@ -18,6 +18,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from './org-today';
 import {
   clock,
   shortDate,
@@ -34,8 +35,6 @@ export interface ScheduleTarget {
   openingId: string;
   label: string;
 }
-
-const todayLocal = () => new Date().toLocaleDateString('en-CA');
 
 /**
  * Schedules an interview (or moves one). Conflicts with other interviews of the panel or the
@@ -62,6 +61,7 @@ export function ScheduleDialog({
   const errorText = useInterviewErrorText();
   const utils = trpc.useUtils();
   const moving = Boolean(interview);
+  const today = useOrgToday();
 
   const apps = trpc.interviews.schedulable.useQuery(
     {},
@@ -272,7 +272,7 @@ export function ScheduleDialog({
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t('date')} required>
               <DatePicker
-                min={todayLocal()}
+                {...(today ? { min: today } : {})}
                 value={date || null}
                 onValueChange={(d) => setDate(d ?? '')}
               />
