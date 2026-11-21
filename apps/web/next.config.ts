@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-offers',
     '@solarhr/module-leave',
     '@solarhr/module-org',
+    '@solarhr/module-period-close',
     '@solarhr/module-people',
     '@solarhr/module-recruitment',
     '@solarhr/module-rules',
