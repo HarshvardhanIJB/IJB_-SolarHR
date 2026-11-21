@@ -228,17 +228,15 @@ export async function seedLeave(
       versionNo: 1,
       status: 'draft',
     });
-    await db
-      .insert(leaveHolidays)
-      .values(
-        DEMO_HOLIDAYS.map((h) => ({
-          orgId,
-          versionId,
-          date: h.date,
-          label: h.label,
-          kind: h.kind,
-        })),
-      );
+    await db.insert(leaveHolidays).values(
+      DEMO_HOLIDAYS.map((h) => ({
+        orgId,
+        versionId,
+        date: h.date,
+        label: h.label,
+        kind: h.kind,
+      })),
+    );
     // The demo calendar is published as seeded data: it did not go through an approval.
     await db
       .update(leaveHolidayCalendarVersions)

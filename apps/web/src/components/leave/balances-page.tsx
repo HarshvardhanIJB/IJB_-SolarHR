@@ -361,7 +361,7 @@ function PolicyTab() {
             {' · '}
             {matrix.verified ? t('verified') : t('unverified')}
             {' · '}
-            <Link className="text-accent hover:underline" href="/staff/settings/rules/leave_policy">
+            <Link className="text-accent underline" href="/staff/settings/rules/leave_policy">
               {t('edit')}
             </Link>
           </p>
@@ -391,7 +391,12 @@ function PolicyTab() {
             />
           </Field>
           {chosen && (
-            <div className="overflow-x-auto rounded-card border border-border">
+            <div
+              className="overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+              role="region"
+              aria-label={chosen.label}
+              tabIndex={0}
+            >
               <table className="w-full text-callout" aria-label={chosen.label}>
                 <thead>
                   <tr className="border-b border-border text-left text-text-2">

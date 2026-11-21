@@ -16,7 +16,7 @@ import { calendarVersionsResource, calendarsResource } from './resources';
 import { leavePermissions as p } from './permissions';
 import { trustedSession } from './person';
 import { createCalendar, saveHolidays, startCalendarChange } from './holidays';
-import { HOLIDAY_SCOPES } from './constants';
+import type { HOLIDAY_SCOPES } from './constants';
 import { isDate } from './pure';
 
 /*

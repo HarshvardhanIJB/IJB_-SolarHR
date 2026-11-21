@@ -28,7 +28,9 @@ describe('leave messages', () => {
     it(`${file.split('/src/')[1]} only uses keys that exist`, () => {
       const source = readFileSync(file, 'utf8');
       const bindings = [
-        ...source.matchAll(/const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g),
+        ...source.matchAll(
+          /const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g,
+        ),
       ].map((m) => ({ at: m.index ?? 0, name: m[1]!, ns: m[2]! }));
       const missing: string[] = [];
       for (const call of source.matchAll(/(?<![\w.])(\w+)\(\s*(['`])([^'`]+)\2/g)) {
@@ -39,7 +41,9 @@ describe('leave messages', () => {
         const dynamic = key.includes('${');
         const path = [
           ...binding.ns.split('.'),
-          ...(dynamic ? key.slice(0, key.indexOf('${')).replace(/\.$/, '').split('.').filter(Boolean) : key.split('.')),
+          ...(dynamic
+            ? key.slice(0, key.indexOf('${')).replace(/\.$/, '').split('.').filter(Boolean)
+            : key.split('.')),
         ];
         if (lookup(path) === undefined) missing.push(`${binding.ns}: ${key}`);
       }
@@ -58,7 +62,9 @@ describe('leave messages', () => {
   it('has an explanation for every code the services write', () => {
     const dir = join(import.meta.dirname, '../../../../../packages/modules/leave/src');
     const sources = [
-      ...['accrual.ts', 'compoff.ts', 'ledger.ts', 'requests.ts'].map((f) => readFileSync(join(dir, f), 'utf8')),
+      ...['accrual.ts', 'compoff.ts', 'ledger.ts', 'requests.ts'].map((f) =>
+        readFileSync(join(dir, f), 'utf8'),
+      ),
       readFileSync(join(dir, 'pure/accrual.ts'), 'utf8'),
     ].join('\n');
     const codes = new Set([...sources.matchAll(/code: '([a-z_]+\.[a-z_]+)'/g)].map((m) => m[1]!));

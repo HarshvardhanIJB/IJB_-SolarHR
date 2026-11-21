@@ -15,7 +15,7 @@ import {
   type DocumentDeps,
 } from '@solarhr/core/documents';
 import { AUDIT, REQUEST_OWNER_TYPE, SUPPORTING_DOCUMENT_TYPE } from './constants';
-import { ownPerson } from './person';
+import { ownPerson, trustedSession } from './person';
 import { requestsResource } from './resources';
 
 /*
@@ -114,7 +114,8 @@ export async function listLeaveDocuments(
   requestId: string,
 ): Promise<LeaveDocumentView[]> {
   const request = await s.get(requestsResource, requestId);
-  const rows = await listDocuments(s, {
+  // Who may see the request was decided by its own scope; the document store is read as the system for it.
+  const rows = await listDocuments(trustedSession(s), {
     ownerEntityType: REQUEST_OWNER_TYPE,
     ownerEntityId: request.id,
   });
@@ -145,6 +146,13 @@ export async function leaveDocumentDownload(
       ),
     );
   if (!row) throw new NotFoundError();
-  await getDocument(s, documentId);
-  return requestDownload(s, documentId, {}, deps);
+  const t = trustedSession(s);
+  await getDocument(t, documentId);
+  await s.audit({
+    action: 'leave.document.download',
+    entityType: AUDIT.document,
+    entityId: request.id,
+    metadata: { documentId },
+  });
+  return requestDownload(t, documentId, {}, deps);
 }

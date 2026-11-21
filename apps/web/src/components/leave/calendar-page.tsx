@@ -270,7 +270,7 @@ export function CalendarPage({ id }: { id: string }) {
         </div>
       )}
       <p className="mt-8 text-caption text-text-2">
-        <Link className="text-accent hover:underline" href="/staff/leave/holidays/import">
+        <Link className="text-accent underline" href="/staff/leave/holidays/import">
           {th('import')}
         </Link>
       </p>

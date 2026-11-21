@@ -79,7 +79,6 @@
     "noPersonText": "Ask HR to link your login to your employee record to see and use leave.",
     "balances": "Balances",
     "noBalances": "No leave balances yet. They appear once leave has accrued for you.",
-    "balanceOpen": "{name}: how this balance was calculated",
     "availableDays": "{days, plural, =1 {# day} other {# days}} available",
     "waiting": "{days, plural, =1 {# day} other {# days}} waiting",
     "expires": "{days, plural, =1 {# day} other {# days}} expire on {date}",

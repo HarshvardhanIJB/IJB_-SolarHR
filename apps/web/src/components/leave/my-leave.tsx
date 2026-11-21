@@ -64,9 +64,12 @@ export function MyLeave() {
     { personId: personId ?? '00000000-0000-4000-8000-000000000000' },
     { enabled: personId !== undefined, retry: false },
   );
+  // The server's own date (the organisation's clock, also the fixed clock of browser tests) decides the year shown.
+  const serverToday = balances.data?.today ?? null;
+  const asOf = serverToday ?? today;
   const holidays = trpc.leave.me.holidays.useQuery(
-    { year: Number(today.slice(0, 4)) },
-    { retry: false },
+    { year: Number(asOf.slice(0, 4)) },
+    { enabled: serverToday !== null, retry: false },
   );
   const [applying, setApplying] = useState<ApplyPreset | null>(null);
   const [explaining, setExplaining] = useState<BalanceView | null>(null);
@@ -138,7 +141,6 @@ export function MyLeave() {
                     <button
                       type="button"
                       onClick={() => setExplaining(b)}
-                      aria-label={t('balanceOpen', { name: b.name })}
                       data-testid={`balance-${b.code}`}
                       className="flex h-full w-full flex-col gap-2 rounded-card border border-border bg-surface p-4 text-left shadow-card outline-none transition-shadow hover:shadow-popover focus-visible:ring-3 focus-visible:ring-accent-soft active:scale-[0.99]"
                     >
@@ -222,7 +224,7 @@ export function MyLeave() {
             data-testid="holidays-section"
           >
             <h2 id="my-holidays" className="text-title-2">
-              {t('holidays', { year: today.slice(0, 4) })}
+              {t('holidays', { year: asOf.slice(0, 4) })}
             </h2>
             {holidays.isLoading ? (
               <SkeletonText lines={3} />
@@ -242,7 +244,7 @@ export function MyLeave() {
                       {h.kind === 'optional' ? (
                         <Button
                           size="sm"
-                          disabled={!access.apply || h.date < today}
+                          disabled={!access.apply || h.date < asOf}
                           onClick={() => {
                             const oh = (balances.data?.balances ?? []).find(
                               (b) => b.category === 'optional_holiday',
@@ -275,7 +277,7 @@ export function MyLeave() {
       {applying && balances.data && (
         <ApplySheet
           types={balances.data.balances}
-          today={today}
+          today={asOf}
           preset={applying}
           onClose={() => setApplying(null)}
         />
@@ -360,7 +362,12 @@ function LedgerSheet({ balance, onClose }: { balance: BalanceView; onClose: () =
         {ledger.data && ledger.data.length === 0 && (
           <p className="text-callout text-text-2">{t('empty')}</p>
         )}
-        <ol className="flex flex-col gap-3" data-testid="ledger">
+        <ol
+          className="flex flex-col gap-3 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+          data-testid="ledger"
+          tabIndex={0}
+          aria-label={t('title', { name: balance.name })}
+        >
           {(ledger.data ?? []).map((entry) => (
             <li key={entry.id} className="rounded-card border border-border p-3">
               <div className="flex items-center justify-between gap-3">

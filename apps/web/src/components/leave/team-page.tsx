@@ -7,6 +7,7 @@ import {
   Calendar,
   Card,
   EmptyState,
+  Field,
   IconButton,
   Input,
   Page,
@@ -97,18 +98,16 @@ export function TeamPage() {
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
           <section aria-labelledby="who-out" className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="who-out" className="text-title-2">
-                {t('whoIsOut')}
-              </h2>
+            <h2 id="who-out" className="text-title-2">
+              {t('whoIsOut')}
+            </h2>
+            <Field label={t('pickDay')}>
               <Input
                 type="date"
-                aria-label={t('pickDay')}
                 value={date}
                 onChange={(e) => e.target.value && setPicked(e.target.value)}
-                className="w-40"
               />
-            </div>
+            </Field>
             {out.isError && <Banner tone="negative" title={errorText(out.error)} />}
             {out.isLoading ? (
               <Skeleton className="h-24 w-full" />

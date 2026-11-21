@@ -53,7 +53,7 @@ import {
   syncCompOffCredits,
   trustedSession,
 } from './index';
-import { addEmployeeLogin, grantRole, seedLeaveForTest } from './testing';
+import { grantRole, seedLeaveForTest } from './testing';
 import { helpers, ist, pin } from './test-support';
 
 /*
@@ -510,15 +510,13 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         h.as(kavita, (s) => saveHolidays(s, { versionId: draft.id, holidays: [] })),
       ).rejects.toMatchObject({ code: 'errors.leave.calendarFrozen' });
       await expect(
-        t.client.db
-          .insert(leaveHolidays)
-          .values({
-            orgId: t.orgId,
-            versionId: draft.id,
-            date: '2026-11-06',
-            label: 'Sneaked in',
-            kind: 'fixed',
-          }),
+        t.client.db.insert(leaveHolidays).values({
+          orgId: t.orgId,
+          versionId: draft.id,
+          date: '2026-11-06',
+          label: 'Sneaked in',
+          kind: 'fixed',
+        }),
       ).rejects.toThrow();
       expect((await h.recordOf(sameerId, '2026-11-05'))!.status).toBe('absent'); // not published yet
 
