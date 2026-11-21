@@ -22,7 +22,16 @@ import { useHiringErrorText } from './hooks';
 type Decision = 'reject' | 'sendBack';
 
 /** The approval trail of a requisition: who has to decide at each step, and who did. */
-export function ApprovalCard({ requestId }: { requestId: string }) {
+/** Words a record other than a requisition says for itself (the default is the requisition's). */
+export interface ApprovalTexts {
+  makerCannotApprove?: string;
+  rejectTitle?: string;
+  rejectBody?: string;
+  sendBackTitle?: string;
+  sendBackBody?: string;
+}
+
+export function ApprovalCard({ requestId, texts }: { requestId: string; texts?: ApprovalTexts }) {
   const t = useTranslations('hiring.approval');
   const errorText = useHiringErrorText();
   const detail = trpc.approvals.request.get.useQuery({ id: requestId }, { retry: false });
@@ -78,7 +87,7 @@ export function ApprovalCard({ requestId }: { requestId: string }) {
       )}
       {open && can.withdraw && !can.decide && (
         <p className="mt-3 text-callout text-text-2" data-testid="maker-cannot-approve">
-          {t('makerCannotApprove')}
+          {texts?.makerCannotApprove ?? t('makerCannotApprove')}
         </p>
       )}
     </Card>
@@ -92,9 +101,11 @@ export function ApprovalCard({ requestId }: { requestId: string }) {
 export function ApprovalDecisionBar({
   requestId,
   onDecided,
+  texts,
 }: {
   requestId: string;
   onDecided: () => void;
+  texts?: ApprovalTexts;
 }) {
   const t = useTranslations('hiring.approval');
   const errorText = useHiringErrorText();
@@ -149,8 +160,16 @@ export function ApprovalDecisionBar({
       </Button>
       <Dialog open={dialog !== null} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent
-          title={dialog === 'reject' ? t('rejectTitle') : t('sendBackTitle')}
-          description={dialog === 'reject' ? t('rejectBody') : t('sendBackBody')}
+          title={
+            dialog === 'reject'
+              ? (texts?.rejectTitle ?? t('rejectTitle'))
+              : (texts?.sendBackTitle ?? t('sendBackTitle'))
+          }
+          description={
+            dialog === 'reject'
+              ? (texts?.rejectBody ?? t('rejectBody'))
+              : (texts?.sendBackBody ?? t('sendBackBody'))
+          }
           size="sm"
           footer={
             <>

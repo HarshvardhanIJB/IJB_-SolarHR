@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
-import { loose, OFFER_PATHS, stateTone } from './hooks';
+import { loose, OFFER_PATHS, stateTone, useApprovalTexts } from './hooks';
 import { OfferRecord } from './offer-record';
 import { ProposalBuilder } from './proposal-builder';
 
@@ -19,6 +19,7 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
   const t = useTranslations('offers.workspace');
   const ts = loose(useTranslations('offers.state'));
   const utils = trpc.useUtils();
+  const approvalTexts = useApprovalTexts();
   const workspace = trpc.offers.draft.workspace.useQuery({ applicationId }, { retry: false });
   const offer = trpc.offers.forApplication.useQuery(
     { applicationId },
@@ -96,6 +97,7 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
           {o.approval && showDecision && (
             <DecisionBar>
               <ApprovalDecisionBar
+                texts={approvalTexts}
                 requestId={o.approval.requestId}
                 onDecided={() => void utils.offers.invalidate()}
               />

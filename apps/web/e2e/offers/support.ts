@@ -36,6 +36,7 @@ import {
   MY_PHONES,
   OFFERS_ENV_FILE,
   OFFERS_REQUISITION,
+  OFFERS_SEAT,
   OFFERS_SLUG,
   type OffersRunEnv,
 } from './env';
@@ -62,6 +63,11 @@ export async function closeOffersDb(): Promise<void> {
 }
 
 const orgId = () => findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
+
+/** Removes everything this package made, the seat included (the last test of the package calls it). */
+export async function removeOffersData(): Promise<void> {
+  await restoreOffersData();
+}
 
 export const actorById = async (userId: string): Promise<Actor> =>
   loadActor(database().db, { orgId: await orgId(), userId });
@@ -111,6 +117,11 @@ export async function restoreOffersData(): Promise<void> {
     await c.query(`delete from candidates where phone = any($1)`, [MY_PHONES]);
     await c.query(`delete from job_openings where slug = $1`, [OFFERS_SLUG]);
     await c.query(`delete from requisitions where number = $1`, [OFFERS_REQUISITION]);
+    await c.query(
+      `delete from position_versions where position_id in (select id from positions where code = $1)`,
+      [OFFERS_SEAT],
+    );
+    await c.query(`delete from positions where code = $1`, [OFFERS_SEAT]);
     await c.query(`delete from notifications where event_key like 'offers.%'`);
     await c.query(
       `update offer_settings set validity_days = 7, reminder_days = '{3,1}' where org_id = (select id from orgs limit 1)`,
@@ -231,19 +242,30 @@ export async function createOffersOpening(
 ): Promise<Omit<OffersRunEnv, 'applications' | 'offers' | 'joiningDate' | 'validUntil'>> {
   const id = await orgId();
   const hr = await actorByEmail('hradmin@demo.solarhr.test');
-  // A vacant, active seat nobody has an open requisition for, taken from the other end of the list
-  // than the interviews package takes its seat from.
+  // A seat of this package's own (code `POS-OFR-E2E`, grade L8, in the Quality department), so the title,
+  // the grade, the band and the structure the screens show are the same alone and in the whole suite.
+  // L8 is a grade no other package's test changes the structure of. The seat is removed again when the
+  // package's last test ends (and at the next setup, if a run was cut short).
+  await query(
+    `insert into positions (org_id, code) values ($1, $2) on conflict (org_id, code) do nothing`,
+    [id, OFFERS_SEAT],
+  );
+  await query(
+    `insert into position_versions (org_id, position_id, effective_from, status, title, department_id, grade_id, legal_entity_id)
+     select $1, p.id, '2024-04-01', 'active', 'Commissioning Engineer', d.id, g.id,
+            (select v.legal_entity_id from position_versions v where v.department_id = d.id and v.legal_entity_id is not null limit 1)
+       from positions p, departments d, grades g
+      where p.org_id = $1 and p.code = $2 and d.org_id = $1 and d.name = 'Quality' and g.org_id = $1 and g.code = 'L8'
+        and not exists (select 1 from position_versions x where x.position_id = p.id)`,
+    [id, OFFERS_SEAT],
+  );
   const seat = (
     await query<{ id: string; code: string; title: string; grade: string }>(
       `select p.id, p.code, v.title, g.code as grade from positions p
          join position_versions v on v.position_id = p.id and v.effective_to is null
          join grades g on g.id = v.grade_id
-        where p.org_id = $1 and v.status = 'active' and p.code <> 'POS-0013'
-          and not exists (select 1 from employments e where e.position_id = p.id and e.end_date is null)
-          and not exists (select 1 from requisitions r where r.position_id = p.id
-                           and r.state in ('draft', 'submitted', 'approved', 'on_hold'))
-        order by p.code asc limit 1`,
-      [id],
+        where p.org_id = $1 and p.code = $2`,
+      [id, OFFERS_SEAT],
     )
   )[0];
   if (!seat) throw new Error('No vacant seat for the offers opening');
@@ -296,10 +318,22 @@ export function runDates() {
   return { joiningDate: addDays(today, 30), validUntil: addDays(today, 14) };
 }
 
-const proposal = (env: Pick<OffersRunEnv, 'joiningDate' | 'validUntil'>, pay: string) => ({
+/** The place of work every service-made proposal names (the first active location, by code). */
+let placeId: string | undefined;
+async function firstLocation(): Promise<string> {
+  placeId ??= (
+    await query<{ id: string }>(
+      `select id from locations where active order by code limit 1` /* AMD-BR, Gujarat: provident fund and professional tax both apply */,
+    )
+  )[0]!.id;
+  return placeId;
+}
+
+const proposal = async (env: Pick<OffersRunEnv, 'joiningDate' | 'validUntil'>, pay: string) => ({
   annualPay: pay,
   joiningDate: env.joiningDate,
   validUntil: env.validUntil,
+  locationId: await firstLocation(),
 });
 
 /** Builds and submits an offer as the HR login; returns the offer id and the approval request. */
@@ -309,7 +343,8 @@ export async function submitOfferAs(
   env: Pick<OffersRunEnv, 'joiningDate' | 'validUntil'>,
   pay: string,
 ): Promise<{ offerId: string; approvalRequestId: string }> {
-  await as(hr, (s) => saveProposal(s, applicationId, proposal(env, pay)));
+  const input = await proposal(env, pay);
+  await as(hr, (s) => saveProposal(s, applicationId, input));
   return as(hr, (s) => submitProposal(s, applicationId));
 }
 
@@ -319,7 +354,8 @@ export async function saveDraftAs(
   env: Pick<OffersRunEnv, 'joiningDate' | 'validUntil'>,
   pay: string,
 ): Promise<string> {
-  return (await as(hr, (s) => saveProposal(s, applicationId, proposal(env, pay)))).offerId;
+  const input = await proposal(env, pay);
+  return (await as(hr, (s) => saveProposal(s, applicationId, input))).offerId;
 }
 
 export const approveAs = (approver: Actor, requestId: string) =>

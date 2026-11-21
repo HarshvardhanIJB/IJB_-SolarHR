@@ -48,6 +48,7 @@ import {
 } from './context';
 import { evaluateProposal, openBreakdown, toStored, type StoredBreakdown } from './compute';
 import { formatAmount } from './format';
+import { lineName } from './line-names';
 import { addEvent, loadOfferRow, openPay, type OfferRow, type VersionRow } from './views';
 import { notifyQuietly, offerEvents } from './notify';
 import { parseInput, type ProposalInput } from './proposals';
@@ -194,7 +195,7 @@ export function buildAnnexure(b: StoredBreakdown): Annexure {
     const lines = b.lines.filter((l) => l.effect === effect && BigInt(l.amount) !== 0n);
     if (lines.length === 0) return;
     row(title, null);
-    for (const line of lines) row(`  ${line.label}`, BigInt(line.amount));
+    for (const line of lines) row(`  ${lineName(line)}`, BigInt(line.amount));
   };
   section('Earnings', 'earning');
   row('Gross earnings', BigInt(b.totals.gross));

@@ -22,7 +22,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard } from '../hiring/approval-card';
-import { loose, stateTone, useOffersError, type OfferVersion, type OfferView } from './hooks';
+import { loose, stateTone, useApprovalTexts, useOffersError, type OfferVersion, type OfferView } from './hooks';
 import { ReasonDialog } from './reason-dialog';
 import { RevealDialog } from './reveal-dialog';
 
@@ -74,6 +74,7 @@ export function OfferRecord({
   const tc = loose(useTranslations('offers.checks'));
   const te = loose(useTranslations('offers.events'));
   const errorText = useOffersError();
+  const approvalTexts = useApprovalTexts();
   const utils = trpc.useUtils();
   const [dialog, setDialog] = useState<'reveal' | 'withdraw' | 'appointment' | null>(null);
   const [revealVersion, setRevealVersion] = useState(offer.currentVersionNo);
@@ -517,7 +518,7 @@ export function OfferRecord({
         </Card>
         {offer.approval && (
           <div data-testid="offer-approval">
-            <ApprovalCard requestId={offer.approval.requestId} />
+            <ApprovalCard requestId={offer.approval.requestId} texts={approvalTexts} />
           </div>
         )}
       </aside>

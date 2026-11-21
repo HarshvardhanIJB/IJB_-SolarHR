@@ -102,7 +102,10 @@ test('HR builds, a second person approves, the letter is made and sent, the cand
   await page.goto(`/staff/hiring/offers/${appId}`);
   await expect(page.getByTestId('offer-builder')).toBeVisible();
   await typeMoney(page, 'annual-pay', rupeesOf(env.goodPay));
-  await typeMoney(page, 'current-pay', '600000');
+  await typeMoney(page, 'current-pay', '300000');
+  // Without a place of work the proposal cannot be submitted; the reason is said.
+  await expect(page.getByTestId('submit-problems')).toContainText('Choose the place of work.');
+  await expect(page.getByTestId('submit-offer')).toBeDisabled();
   await page.getByRole('combobox', { name: 'Place of work' }).click();
   await page.getByRole('option').first().click();
   await expect(page.getByText('Passes the wage rule', { exact: true })).toBeVisible();
@@ -115,6 +118,11 @@ test('HR builds, a second person approves, the letter is made and sent, the cand
   const letter = page.frameLocator('[data-testid="letter-preview"]');
   await expect(letter.getByText('Offer of employment')).toBeVisible();
   await expect(letter.getByText('Annexure A: Salary breakdown')).toBeVisible();
+  // The annexure names every line; no engine key is printed.
+  const letterText = (await letter.locator('body').textContent()) ?? '';
+  expect(letterText).not.toMatch(/payroll\./);
+  expect(letterText).toContain('PF (employee)');
+  expect(letterText).toContain('Professional tax');
   await page.getByRole('tab', { name: 'Comparison' }).click();
   await expect(page.getByTestId('pay-change')).toBeVisible();
   // Counts per fifth of the band when people in the grade have pay on record, never an amount.
@@ -186,6 +194,14 @@ test('HR builds, a second person approves, the letter is made and sent, the cand
   // 6. HR sees it accepted; joining takes the agreed terms from the offer, and nothing sets hired.
   await page.reload();
   await expect(recordState(page)).toHaveAttribute('data-state', 'accepted');
+  // Showing the pay needs a reason; the revealed breakdown names its lines too.
+  await page.getByTestId('reveal-pay').click();
+  await page.getByTestId('reveal-reason').fill('Checking the accepted figure.');
+  await page.getByTestId('reveal-confirm').click();
+  const revealed = page.getByTestId('revealed-breakdown');
+  await expect(revealed).toContainText('PF (employee)');
+  expect((await page.locator('body').textContent()) ?? '').not.toMatch(/payroll\./);
+  await page.keyboard.press('Escape');
   const hrActor = await actorByEmail('hradmin@demo.solarhr.test');
   const terms = await as(hrActor, (s) => offerTermsFor(s, appId));
   expect(terms.annualPay).toBe(env.goodPay);

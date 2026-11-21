@@ -313,6 +313,7 @@ async function evaluateFor(
   const problems = submitProblems({
     wageOk: evaluation.wage.ok,
     hasStructure: evaluation.structure !== null,
+    hasLocation: Boolean(input.locationId),
     flags: evaluation.flags,
     reason: input.exceptionReason,
     joiningDate: input.joiningDate,
@@ -698,6 +699,7 @@ export async function submitProposal(
   const problems = submitProblems({
     wageOk: evaluation.wage.ok,
     hasStructure: evaluation.structure !== null && evaluation.breakdown !== null,
+    hasLocation: version.locationId !== null,
     flags,
     reason: version.exceptionReason,
     joiningDate: version.joiningDate,

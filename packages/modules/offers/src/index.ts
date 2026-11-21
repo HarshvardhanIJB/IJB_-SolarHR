@@ -3,6 +3,7 @@ import './register';
 export * from './permissions';
 export * from './state';
 export * from './format';
+export * from './line-names';
 export * from './context';
 export {
   comparePeers,

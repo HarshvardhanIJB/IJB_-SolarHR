@@ -15,31 +15,29 @@ import { readEnv } from './support';
 const THEMES = ['light', 'dark'] as const;
 const DATE = /\b(\d{1,2} [A-Z][a-z]{2} \d{4}|[A-Z][a-z]{2} \d{1,2}, \d{4})\b/;
 
-/** What changes from run to run: dates, money that follows the seat's band, the seat itself, the approvers. */
+/** What changes from run to run: the days and the application numbers (the seat, its band and the pay are this package's own). */
 function volatile(page: Page): Locator[] {
   return [
     page.getByText(DATE),
-    page.getByTestId('seat-meta'),
     page.getByText(/APP\/\d{2}-\d{2}\/\d+/),
-    page.getByTestId('annual-pay'),
     page.getByRole('button', { name: DATE }),
-    page.getByTestId('band-bar'),
-    page.getByTestId('offer-tiles'),
-    page.getByTestId('offer-breakdown'),
-    page.getByTestId('offer-approval'),
-    page.getByTestId('offer-annual'),
-    page.getByTestId('offer-net'),
-    page.getByTestId('offer-checks').getByText(/₹/),
   ];
+}
+
+/** No engine key (`payroll.line.…`) is on the page, hidden parts included. */
+async function noEngineKeys(page: Page) {
+  expect(await page.evaluate(() => document.body.textContent ?? '')).not.toMatch(/payroll\./);
 }
 
 async function check(page: Page, name: string, theme: string) {
   await ready(page);
   await expectNoAxeViolations(page, `${name} ${theme}`);
-  // The approval panel lists every possible approver by name, so its height grows with the people in
-  // the database: it is given a fixed height (its text is asserted separately, the box is masked).
-  await page.addStyleTag({
-    content: '[data-testid="offer-approval"]{height:220px;overflow:hidden}',
+  // The approval panel lists every possible approver by name, which grows with the people in the
+  // database: each name list reads "Approver" in the picture (the steps and their states stay as they are).
+  await page.evaluate(() => {
+    document
+      .querySelectorAll('[data-testid="offer-approval"] p.font-medium')
+      .forEach((p) => (p.textContent = 'Approver'));
   });
   // The page's bars are fixed to the window: a window as tall as the page keeps them at the foot of
   // the page in the full-page picture instead of over its middle.
@@ -105,6 +103,11 @@ for (const theme of THEMES) {
       await expect(page.getByText('Passes the wage rule')).toBeVisible();
       await expect(page.getByTestId('band-bar')).toBeVisible();
       await expect(page.getByTestId('net-pay')).toBeVisible();
+      // The lines are named, not keyed.
+      const lines = page.getByTestId('offer-breakdown');
+      await expect(lines).toContainText('PF (employee)');
+      await expect(lines).toContainText('Professional tax');
+      await noEngineKeys(page);
       await check(page, 'builder', theme);
     });
 
@@ -148,6 +151,12 @@ for (const theme of THEMES) {
         page.getByRole('heading', { name: 'You have an offer', level: 1 }),
       ).toBeVisible();
       await expect(page.getByTestId('accept-offer')).toBeVisible();
+      await noEngineKeys(page);
+      await page.getByText('See the monthly breakdown').click();
+      await expect(page.getByTestId('candidate-breakdown')).toContainText('PF (employee)');
+      await expect(page.getByTestId('candidate-breakdown')).toContainText('Professional tax');
+      await noEngineKeys(page);
+      await page.getByText('See the monthly breakdown').click();
       await check(page, 'candidate-offer', theme);
       await context.close();
     });

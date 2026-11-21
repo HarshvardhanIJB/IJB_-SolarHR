@@ -19,6 +19,8 @@ export const PEOPLE = {
 /** This package's own opening (the other packages' tests never apply to it). */
 export const OFFERS_SLUG = 'offers-demo-opening';
 export const OFFERS_REQUISITION = 'REQ/E2E-OFR/0001';
+/** The seat of this package's own. */
+export const OFFERS_SEAT = 'POS-OFR-E2E';
 
 export interface DemoCandidate {
   key: string;

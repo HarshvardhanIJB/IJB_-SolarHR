@@ -1,5 +1,7 @@
 {
-  "nav": { "offers": "Offers" },
+  "nav": {
+    "offers": "Offers"
+  },
   "list": {
     "title": "Offers",
     "subtitle": "Salary proposals, their approval, and the offers candidates have been sent.",
@@ -76,7 +78,9 @@
     "nothing": "There is no offer for this application yet."
   },
   "builder": {
-    "notEligible": { "title": "Not ready for an offer" },
+    "notEligible": {
+      "title": "Not ready for an offer"
+    },
     "noAccount": {
       "title": "No candidate account yet",
       "body": "You can build and approve the offer now. To send it, the candidate needs to sign in once with their phone."
@@ -156,6 +160,7 @@
     "wage_rule": "The proposal breaks the wage rule.",
     "exception_reason_required": "Write the reason for the exception (at least 10 characters).",
     "no_structure": "No salary structure applies to this grade on the joining date.",
+    "no_location": "Choose the place of work.",
     "joining_in_past": "The joining date is in the past.",
     "validity_in_past": "The validity date is in the past.",
     "validity_after_joining": "The offer must be valid on or before the joining date.",
@@ -182,7 +187,24 @@
       "employer": "Total employer contributions",
       "net": "In hand per month"
     },
-    "note": "Worked out for a full month under the rules in force on the joining date. Statutory figures follow the rules in force for each payroll month."
+    "note": "Worked out for a full month under the rules in force on the joining date. Statutory figures follow the rules in force for each payroll month.",
+    "lines": {
+      "pf_employee": "PF (employee)",
+      "pf_employer_total": "PF (employer)",
+      "pf_eps": "Pension (EPS)",
+      "pf_employer_epf": "PF (employer EPF)",
+      "pf_edli": "EDLI",
+      "pf_admin_share": "PF admin charges",
+      "pf_voluntary": "Voluntary PF",
+      "esi_employee": "ESI (employee)",
+      "esi_employer": "ESI (employer)",
+      "pt_employee": "Professional tax",
+      "tds": "Income tax (TDS)",
+      "lwf_employee": "Labour welfare fund (employee)",
+      "lwf_employer": "Labour welfare fund (employer)",
+      "pf_admin": "PF admin charges",
+      "other": "Other statutory item"
+    }
   },
   "compare": {
     "empty": "Enter the annual pay to see the comparison.",
@@ -287,16 +309,27 @@
     "noChanges": "Nothing changed from the version before."
   },
   "changes": {
-    "annualPay": { "up": "Annual pay went up", "down": "Annual pay went down" },
+    "annualPay": {
+      "up": "Annual pay went up",
+      "down": "Annual pay went down"
+    },
     "currentPay": {
       "up": "Stated current pay went up",
       "down": "Stated current pay went down",
       "label": "Stated current pay"
     },
-    "structure": { "label": "Structure" },
-    "joiningDate": { "label": "Joining date" },
-    "validUntil": { "label": "Valid until" },
-    "location": { "label": "Place of work" },
+    "structure": {
+      "label": "Structure"
+    },
+    "joiningDate": {
+      "label": "Joining date"
+    },
+    "validUntil": {
+      "label": "Valid until"
+    },
+    "location": {
+      "label": "Place of work"
+    },
     "plain": "{field}: {from} → {to}",
     "exception": "Exception: {from} → {to}"
   },
@@ -326,8 +359,14 @@
     "appointment_ready": "Appointment letter ready",
     "appointment_viewed": "Appointment letter viewed"
   },
-  "entry": { "open": "Offer", "prepare": "Prepare offer" },
-  "portal": { "title": "Your offers", "validUntil": "Reply by {date}" },
+  "entry": {
+    "open": "Offer",
+    "prepare": "Prepare offer"
+  },
+  "portal": {
+    "title": "Your offers",
+    "validUntil": "Reply by {date}"
+  },
   "candidate": {
     "title": "You have an offer",
     "titleAccepted": "You accepted the offer",
@@ -384,7 +423,10 @@
         "title": "Your request was sent",
         "body": "HR is looking at the change you asked for. If they make a new version, you will see it here."
       },
-      "declined": { "title": "You declined this offer", "body": "Thank you for letting us know." },
+      "declined": {
+        "title": "You declined this offer",
+        "body": "Thank you for letting us know."
+      },
       "expired": {
         "title": "This offer has expired",
         "body": "It was not answered by the date on the offer. Contact HR if you are still interested."
@@ -403,5 +445,12 @@
       "withdrawal_pending": "Accepted",
       "withdrawn": "Withdrawn"
     }
+  },
+  "approval": {
+    "makerCannotApprove": "You proposed this offer. Someone else has to approve it.",
+    "rejectTitle": "Reject this offer?",
+    "rejectBody": "The offer will not go to the candidate. The person who proposed it is told, and can start a new version.",
+    "sendBackTitle": "Send this offer back?",
+    "sendBackBody": "It returns to draft with your comment. Changing it makes a new version, which comes back for approval."
   }
 }

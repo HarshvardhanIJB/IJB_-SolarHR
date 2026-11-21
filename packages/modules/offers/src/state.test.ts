@@ -110,6 +110,7 @@ describe('band and budget exceptions', () => {
   const base = {
     wageOk: true,
     hasStructure: true,
+    hasLocation: true,
     flags: { bandException: false, budgetException: false },
     reason: null,
     joiningDate: '2030-06-03',
@@ -129,6 +130,13 @@ describe('band and budget exceptions', () => {
         reason: 'A long enough reason for the exception.',
       }),
     ).toEqual(['wage_rule']);
+  });
+  it('wants the place of work to submit, and says so alongside the other problems', () => {
+    expect(submitProblems({ ...base, hasLocation: false })).toEqual(['no_location']);
+    expect(submitProblems({ ...base, hasLocation: false, wageOk: false })).toEqual([
+      'no_location',
+      'wage_rule',
+    ]);
   });
   it('lets an exception through only with a written reason', () => {
     const flags = { bandException: true, budgetException: true };

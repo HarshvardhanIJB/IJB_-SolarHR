@@ -11,6 +11,7 @@ import {
   type LetterFacts,
 } from './letter';
 import type { StoredBreakdown } from './compute';
+import { lineKeyOf, lineName, NEUTRAL_LINE_NAME } from './line-names';
 
 const breakdown: StoredBreakdown = {
   date: '2030-06-03',
@@ -130,5 +131,48 @@ describe('the annexure', () => {
     expect(labels.some((l) => l.includes('Nothing here'))).toBe(false);
     // The section headings carry no amount.
     expect(monthly[row('Earnings')]).toBe('');
+  });
+});
+
+describe('names of engine lines in the annexure', () => {
+  const engine: StoredBreakdown = {
+    ...breakdown,
+    lines: [
+      ...breakdown.lines,
+      {
+        code: 'deduction.pt',
+        label: 'payroll.line.pt.employee',
+        section: 'statutory',
+        effect: 'deduction',
+        amount: '20000',
+      },
+      {
+        code: 'employer.eps',
+        label: 'payroll.line.pf.eps',
+        section: 'statutory',
+        effect: 'employer',
+        amount: '125000',
+      },
+      {
+        code: 'employer.new',
+        label: 'payroll.line.something.new',
+        section: 'statutory',
+        effect: 'employer',
+        amount: '1000',
+      },
+    ],
+  };
+  it('prints names, never the keys, and reads a line with no name as neutral text', () => {
+    const a = buildAnnexure(engine);
+    expect(a.labels).not.toContain('payroll.');
+    expect(a.labels).toContain('Professional tax');
+    expect(a.labels).toContain('Pension (EPS)');
+    expect(a.labels).toContain(NEUTRAL_LINE_NAME);
+  });
+  it('maps every key the way the screens do', () => {
+    expect(lineKeyOf('payroll.line.pf.employer_epf')).toBe('pf_employer_epf');
+    expect(lineKeyOf('Basic')).toBeNull();
+    expect(lineName({ code: 'x', label: 'Basic' })).toBe('Basic');
+    expect(lineName({ code: 'x', label: 'payroll.line.pf.employee' })).toBe('PF (employee)');
   });
 });

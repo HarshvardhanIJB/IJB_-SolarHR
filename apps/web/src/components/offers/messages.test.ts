@@ -57,6 +57,19 @@ describe('offers messages', () => {
     });
   }
 
+  it('names every engine line the letters name, with the same words', async () => {
+    const { LINE_NAMES, NEUTRAL_LINE_NAME } = await import('@solarhr/module-offers/client');
+    expect(
+      Object.keys(en.breakdown.lines)
+        .filter((k) => k !== 'other')
+        .sort(),
+    ).toEqual(Object.keys(LINE_NAMES).sort());
+    for (const [key, name] of Object.entries(LINE_NAMES)) {
+      expect((en.breakdown.lines as Record<string, string>)[key], key).toBe(name);
+    }
+    expect(en.breakdown.lines.other).toBe(NEUTRAL_LINE_NAME);
+  });
+
   it('has English text for every state and event the module knows', async () => {
     const { OFFER_STATES } = await import('@solarhr/module-offers/client');
     for (const state of OFFER_STATES) {

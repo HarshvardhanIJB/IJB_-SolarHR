@@ -172,6 +172,7 @@ export type SubmitProblem =
   | 'wage_rule'
   | 'exception_reason_required'
   | 'no_structure'
+  | 'no_location'
   | 'joining_in_past'
   | 'validity_in_past'
   | 'validity_after_joining';
@@ -183,6 +184,8 @@ export type SubmitProblem =
 export function submitProblems(input: {
   wageOk: boolean;
   hasStructure: boolean;
+  /** The place of work is chosen: the letter, the statutory state and the candidate's page need it. */
+  hasLocation: boolean;
   flags: ExceptionFlags;
   reason: string | null | undefined;
   joiningDate: string;
@@ -191,6 +194,7 @@ export function submitProblems(input: {
 }): SubmitProblem[] {
   const problems: SubmitProblem[] = [];
   if (!input.hasStructure) problems.push('no_structure');
+  if (!input.hasLocation) problems.push('no_location');
   if (!input.wageOk) problems.push('wage_rule');
   const reason = (input.reason ?? '').trim();
   if (

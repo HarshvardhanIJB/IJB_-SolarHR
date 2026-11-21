@@ -60,6 +60,18 @@ export function useOffersError() {
   );
 }
 
+/** The words the shared approval card says about an offer (it speaks of requisitions by default). */
+export function useApprovalTexts() {
+  const t = useTranslations('offers.approval');
+  return {
+    makerCannotApprove: t('makerCannotApprove'),
+    rejectTitle: t('rejectTitle'),
+    rejectBody: t('rejectBody'),
+    sendBackTitle: t('sendBackTitle'),
+    sendBackBody: t('sendBackBody'),
+  };
+}
+
 /** Rupees from a paise string (the transport carries money as text). */
 export function rupees(paise: string | null | undefined): string {
   if (paise === null || paise === undefined || paise === '') return '—';

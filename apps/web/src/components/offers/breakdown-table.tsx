@@ -1,7 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { rupees } from './hooks';
+import { lineKeyOf } from '@solarhr/module-offers/client';
+import { loose, rupees } from './hooks';
 
 export interface BreakdownLines {
   lines: {
@@ -23,6 +24,13 @@ const GROUPS = [
 /** The worked monthly breakdown as the payroll engine produced it: earnings, deductions, employer cost. */
 export function BreakdownTable({ data, testId }: { data: BreakdownLines; testId?: string }) {
   const t = useTranslations('offers.breakdown');
+  const tl = loose(useTranslations('offers.breakdown.lines'));
+  /** A structure's own label as it is; an engine line by its key; a line with no name as neutral text, never the key. */
+  const nameOf = (line: { label: string }) => {
+    const key = lineKeyOf(line.label);
+    if (key === null) return line.label;
+    return tl.has(key) ? tl(key) : tl('other');
+  };
   return (
     <div className="flex flex-col gap-5" data-testid={testId ?? 'offer-breakdown'}>
       {GROUPS.map((group) => {
@@ -42,7 +50,7 @@ export function BreakdownTable({ data, testId }: { data: BreakdownLines; testId?
                   className="flex items-baseline justify-between gap-3 px-3 py-2"
                   data-testid={`line-${line.code}`}
                 >
-                  <span className="min-w-0 truncate">{line.label}</span>
+                  <span className="min-w-0 truncate">{nameOf(line)}</span>
                   <span className="num shrink-0">{rupees(line.amount)}</span>
                 </li>
               ))}

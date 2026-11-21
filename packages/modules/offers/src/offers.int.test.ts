@@ -63,6 +63,7 @@ import {
 } from './index';
 import { addDays } from './state';
 import { seedOffersForTest } from './testing';
+import { LINE_NAMES, lineKeyOf, lineName } from './line-names';
 import { pdfText } from './pdf-text';
 
 registerOrgModule();
@@ -101,6 +102,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
   let approver: TestStaff;
   let director: TestStaff;
   let reader: TestStaff;
+  let locationId: string;
   const apps: Record<
     string,
     { id: string; candidate: Awaited<ReturnType<typeof createCandidate>> }
@@ -178,6 +180,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     annualPay,
     joiningDate: JOIN,
     validUntil: VALID,
+    locationId,
     ...extra,
   });
 
@@ -221,6 +224,12 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     await seedCompensationForTest(t);
     await seedOffersForTest(t);
     storage = await createTestObjectStore();
+    locationId = (
+      await q<{ id: string }>(
+        `select id from locations where org_id = $1 and active order by code limit 1`,
+        [t.orgId],
+      )
+    )[0]!.id;
     renderer = createChromiumPdfRenderer();
     maker = await createStaffWithRole(t, { name: 'Hana Demo-Maker', roleKey: 'hr_executive' });
     approver = await createStaffWithRole(t, { name: 'Anil Demo-Approver', roleKey: 'hr_admin' });
@@ -282,6 +291,12 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(ev.structure?.code).toBe('STD');
     expect(ev.terms.probationMonths).not.toBeNull();
     expect(ev.breakdown!.lines.length).toBeGreaterThan(3);
+    // Every engine line this structure produces has a name, so no key reaches a screen or a letter.
+    for (const line of ev.breakdown!.lines) {
+      const key = lineKeyOf(line.label);
+      if (key !== null) expect(LINE_NAMES[key], line.label).toBeTruthy();
+      expect(lineName(line)).not.toContain('payroll.');
+    }
     // The engine rounds each month by its rounding rule: twelve months stay within a rupee a month of the annual figure.
     const gap = BigInt(INSIDE) - BigInt(ev.breakdown!.totals.gross) * 12n;
     expect(gap >= -1200n && gap <= 1200n).toBe(true);
@@ -364,6 +379,18 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       [id],
     );
     expect(open).toHaveLength(0);
+  });
+
+  it('wants the place of work before a proposal can be submitted, but saves a draft without it', async () => {
+    const id = apps.senior!.id;
+    const saved = await as(maker, (s) => saveProposal(s, id, input(INSIDE, { locationId: null })));
+    expect(saved.problems).toContain('no_location');
+    const error = (await errorOf(as(maker, (s) => submitProposal(s, id)))) as OfferSubmitError;
+    expect(error.problems).toEqual(['no_location']);
+    // Choosing it makes the same draft ready; it is submitted later by the routing test.
+    const again = await as(maker, (s) => saveProposal(s, id, input()));
+    expect(again.problems).toEqual([]);
+    expect(again.newVersion).toBe(false);
   });
 
   it('needs a reason to submit an exception', async () => {
@@ -512,6 +539,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(text).toContain('7,00,000');
     expect(text).toContain('Annexure A');
     expect(text).toContain('Net monthly pay');
+    // The annexure names every line; no engine key is printed.
+    expect(text).not.toContain('payroll.');
+    expect(text).toContain('PF (employee)');
   });
 
   it('sends the offer through the message service and gives a link to copy; only the letter-ready offer can be sent', async () => {
