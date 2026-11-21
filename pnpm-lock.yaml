@@ -294,6 +294,34 @@ importers:
         specifier: 4.23.15
         version: 4.23.15
 
+  packages/modules/offers:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-recruitment':
+        specifier: workspace:*
+        version: link:../recruitment
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
   packages/modules/org:
     dependencies:
       '@solarhr/core':
