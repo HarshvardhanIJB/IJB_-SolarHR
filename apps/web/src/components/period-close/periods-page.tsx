@@ -12,12 +12,14 @@ import {
   Input,
   Page,
   PageHeader,
+  Select,
   Skeleton,
   Stagger,
   toast,
 } from '@solarhr/ui';
 import { ChevronRight, Settings2 } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -51,13 +53,37 @@ export function PeriodsPage() {
     (settings.data ?? []).find((s) => s.legalEntityId === entityId && s.effectiveTo === null) ??
     null;
   const entityName = (id: string) => (entities.data ?? []).find((e) => e.id === id)?.name ?? '';
-  const multiple = (entities.data ?? []).length > 1;
+  const sortedEntities = [...(entities.data ?? [])].sort((x, y) => x.name.localeCompare(y.name));
+  const multiple = sortedEntities.length > 1;
+  // The legal entity shown is remembered in the address (`?entity=`; `all` for every entity). Until one is
+  // chosen: the only entity, or else the first the person can see.
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const wanted = params.get('entity');
+  const chosen =
+    wanted === 'all' && multiple
+      ? 'all'
+      : (sortedEntities.find((e) => e.id === wanted)?.id ?? sortedEntities[0]?.id ?? 'all');
+  const choose = (value: string) =>
+    router.replace(`${pathname}?entity=${value}`, { scroll: false });
+  const [showAll, setShowAll] = useState(false);
   // Newest first; periods of the same dates in the order of their legal entities' names (never by id).
-  const list = [...(periods.data?.periods ?? [])].sort(
-    (a, b) =>
-      b.from.localeCompare(a.from) ||
-      entityName(a.legalEntityId).localeCompare(entityName(b.legalEntityId)),
-  );
+  const everyPeriod = [...(periods.data?.periods ?? [])]
+    .filter((p) => chosen === 'all' || p.legalEntityId === chosen)
+    .sort(
+      (a, b) =>
+        b.from.localeCompare(a.from) ||
+        entityName(a.legalEntityId).localeCompare(entityName(b.legalEntityId)),
+    );
+  // Only the latest periods first; the rest on request.
+  const LATEST = 6;
+  const list = showAll ? everyPeriod : everyPeriod.slice(0, LATEST);
+  const hidden = everyPeriod.length - list.length;
+  const reminderWords = (days: readonly number[]) =>
+    new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(
+      [...days].sort((x, y) => y - x).map((n) => t('reminderItem', { n })),
+    );
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
@@ -74,47 +100,67 @@ export function PeriodsPage() {
         <Skeleton className="h-64" rounded="card" />
       )}
 
+      {!noAccess && multiple && (
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <span id="entity-filter-label" className="text-callout text-text-2">
+            {t('entityFilter')}
+          </span>
+          <Select
+            className="w-full sm:w-72"
+            aria-label={t('entityFilter')}
+            value={chosen}
+            onValueChange={(v) => {
+              setShowAll(false);
+              choose(v);
+            }}
+            options={[
+              ...sortedEntities.map((e) => ({ value: e.id, label: e.name })),
+              { value: 'all', label: t('allEntities') },
+            ]}
+          />
+        </div>
+      )}
+
       {!noAccess && (entities.data ?? []).length > 0 && (
         <section aria-labelledby="cycle-heading" className="mb-8 flex flex-col gap-3">
           <h2 id="cycle-heading" className="text-title-3">
             {t('cycleHeading')}
           </h2>
           <div className="grid gap-3 md:grid-cols-2">
-            {(entities.data ?? []).map((entity) => {
-              const current = currentOf(entity.id);
-              return (
-                <Card key={entity.id} padding="md" data-testid="cycle-card">
-                  <CardHeader
-                    title={entity.name}
-                    subtitle={
-                      current
-                        ? t('cycleText', {
-                            day: current.startDay,
-                            cutOff: current.cutOffDays,
-                            reminders:
+            {sortedEntities
+              .filter((e) => chosen === 'all' || e.id === chosen)
+              .map((entity) => {
+                const current = currentOf(entity.id);
+                return (
+                  <Card key={entity.id} padding="md" data-testid="cycle-card">
+                    <CardHeader
+                      title={entity.name}
+                      subtitle={
+                        current
+                          ? `${t('cycleText', { day: current.startDay, cutOff: current.cutOffDays })} ${
                               current.reminderDays.length > 0
-                                ? current.reminderDays.join(', ')
-                                : t('noReminders'),
-                          })
-                        : t('noCycle')
-                    }
-                    action={
-                      access.cycleManage ? (
-                        <Button
-                          size="sm"
-                          leading={<Settings2 />}
-                          onClick={() =>
-                            setEditing({ entityId: entity.id, entityName: entity.name, current })
-                          }
-                        >
-                          {current ? t('changeCycle') : t('setCycle')}
-                        </Button>
-                      ) : undefined
-                    }
-                  />
-                </Card>
-              );
-            })}
+                                ? t('remindersText', { list: reminderWords(current.reminderDays) })
+                                : t('noReminders')
+                            }`
+                          : t('noCycle')
+                      }
+                      action={
+                        access.cycleManage ? (
+                          <Button
+                            size="sm"
+                            leading={<Settings2 />}
+                            onClick={() =>
+                              setEditing({ entityId: entity.id, entityName: entity.name, current })
+                            }
+                          >
+                            {current ? t('changeCycle') : t('setCycle')}
+                          </Button>
+                        ) : undefined
+                      }
+                    />
+                  </Card>
+                );
+              })}
           </div>
         </section>
       )}
@@ -137,7 +183,7 @@ export function PeriodsPage() {
                   <span className="min-w-0 flex-1">
                     <span className="block text-headline">{label(p.from, p.to)}</span>
                     <span className="block text-callout text-text-2">
-                      {multiple ? `${entityName(p.legalEntityId)} · ` : ''}
+                      {chosen === 'all' && multiple ? `${entityName(p.legalEntityId)} · ` : ''}
                       {t('cutOff', { date: formatDay(p.cutOffDate, locale) })}
                     </span>
                   </span>
@@ -147,6 +193,18 @@ export function PeriodsPage() {
               </Card>
             ))}
           </Stagger>
+          {(hidden > 0 || (showAll && everyPeriod.length > LATEST)) && (
+            <div>
+              <Button
+                size="sm"
+                aria-expanded={showAll}
+                onClick={() => setShowAll((v) => !v)}
+                data-testid="show-earlier"
+              >
+                {showAll ? t('showLatest') : t('showEarlier', { count: hidden })}
+              </Button>
+            </div>
+          )}
         </section>
       )}
       {editing && <CycleDialog {...editing} onClose={() => setEditing(null)} />}

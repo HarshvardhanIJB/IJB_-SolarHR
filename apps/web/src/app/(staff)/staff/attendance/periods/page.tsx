@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import { Suspense } from 'react';
 import { PeriodsPage } from '../../../../../components/period-close/periods-page';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -8,5 +9,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function Page() {
-  return <PeriodsPage />;
+  return (
+    <Suspense>
+      <PeriodsPage />
+    </Suspense>
+  );
 }
