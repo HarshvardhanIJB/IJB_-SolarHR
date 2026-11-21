@@ -84,7 +84,8 @@ export async function formNotes(access: CaseAccess): Promise<Record<string, stri
     .select({ key: onboardingItems.key, meta: onboardingItems.draftMeta })
     .from(onboardingItems)
     .where(eq(onboardingItems.caseId, access.row.id));
-  const meta = (key: string) => (items.find((i) => i.key === key)?.meta ?? {}) as Record<string, string | null>;
+  const meta = (key: string) =>
+    (items.find((i) => i.key === key)?.meta ?? {}) as Record<string, string | null>;
   return {
     relativeName: meta('pf_declaration').relativeName ?? null,
     relativeRelation: meta('pf_declaration').relativeRelation ?? null,
@@ -109,14 +110,25 @@ export async function formSource(access: CaseAccess): Promise<FormSource> {
     .select()
     .from(personAddresses)
     .where(
-      and(eq(personAddresses.orgId, org), eq(personAddresses.personId, personId), isNull(personAddresses.effectiveTo)),
+      and(
+        eq(personAddresses.orgId, org),
+        eq(personAddresses.personId, personId),
+        isNull(personAddresses.effectiveTo),
+      ),
     );
-  const place = addresses.find((a) => a.kind === 'permanent') ?? addresses.find((a) => a.kind === 'current');
+  const place =
+    addresses.find((a) => a.kind === 'permanent') ?? addresses.find((a) => a.kind === 'current');
   const notes = await formNotes(access);
   const [pf] = await access.s.tx
     .select()
     .from(personPfHistory)
-    .where(and(eq(personPfHistory.orgId, org), eq(personPfHistory.personId, personId), isNull(personPfHistory.effectiveTo)));
+    .where(
+      and(
+        eq(personPfHistory.orgId, org),
+        eq(personPfHistory.personId, personId),
+        isNull(personPfHistory.effectiveTo),
+      ),
+    );
   const [passport] = await access.s.tx
     .select()
     .from(personIdentityDocuments)
@@ -131,7 +143,9 @@ export async function formSource(access: CaseAccess): Promise<FormSource> {
   const nomineeRows = await access.s.tx
     .select()
     .from(nominees)
-    .where(and(eq(nominees.orgId, org), eq(nominees.personId, personId), isNull(nominees.effectiveTo)))
+    .where(
+      and(eq(nominees.orgId, org), eq(nominees.personId, personId), isNull(nominees.effectiveTo)),
+    )
     .orderBy(asc(nominees.createdAt));
   const members = await access.s.tx
     .select()
@@ -187,7 +201,10 @@ export async function formSource(access: CaseAccess): Promise<FormSource> {
       ? {
           previousMember: pf.previousMember,
           previousAccount: pf.previousAccountEnc
-            ? await cipher.decrypt(pf.previousAccountEnc, { orgId: org, purpose: PF_ACCOUNT_PURPOSE })
+            ? await cipher.decrypt(pf.previousAccountEnc, {
+                orgId: org,
+                purpose: PF_ACCOUNT_PURPOSE,
+              })
             : null,
           previousEstablishment: pf.previousEstablishment,
           dateOfLeaving: pf.dateOfLeaving,
@@ -199,7 +216,10 @@ export async function formSource(access: CaseAccess): Promise<FormSource> {
       : null,
     passport: passport
       ? {
-          number: await cipher.decrypt(passport.numberEnc, { orgId: org, purpose: IDENTITY_DOC_PURPOSE }),
+          number: await cipher.decrypt(passport.numberEnc, {
+            orgId: org,
+            purpose: IDENTITY_DOC_PURPOSE,
+          }),
           expiryDate: passport.expiryDate,
         }
       : null,
@@ -219,7 +239,8 @@ export async function currentFormData(
 ): Promise<{ data: MergeData; hash: string }> {
   const source = await formSource(access);
   const data = buildFormData(kind, source);
-  const { signedOn: _ignored, ...stable } = data;
+  const stable: MergeData = { ...data };
+  delete stable.signedOn;
   return { data, hash: fingerprint(stable) };
 }
 
@@ -261,7 +282,11 @@ export async function formStatus(access: CaseAccess, kind: FormKind): Promise<Fo
 }
 
 /** Supersedes a form (the data changed): a pending signing request is cancelled. */
-export async function supersedeForm(access: CaseAccess, form: FormRow, reason: string): Promise<void> {
+export async function supersedeForm(
+  access: CaseAccess,
+  form: FormRow,
+  reason: string,
+): Promise<void> {
   await access.s.tx
     .update(onboardingForms)
     .set({ superseded: true })
@@ -293,11 +318,21 @@ export async function refreshForms(access: CaseAccess): Promise<void> {
     const [item] = await access.s.tx
       .select()
       .from(onboardingItems)
-      .where(and(eq(onboardingItems.caseId, access.row.id), eq(onboardingItems.key, FORM_ITEM_KEYS[kind])));
+      .where(
+        and(
+          eq(onboardingItems.caseId, access.row.id),
+          eq(onboardingItems.key, FORM_ITEM_KEYS[kind]),
+        ),
+      );
     if (item && item.status === 'submitted') {
       await moveItem(access, item, { action: 'save', detail: { reason: 'form_stale' } });
     }
-    await addEvent(access.s, { caseId: access.row.id, itemId: item?.id ?? null, kind: 'form_stale', detail: { kind } });
+    await addEvent(access.s, {
+      caseId: access.row.id,
+      itemId: item?.id ?? null,
+      kind: 'form_stale',
+      detail: { kind },
+    });
   }
 }
 
@@ -314,4 +349,9 @@ export const familyOptions = async (access: CaseAccess) =>
         ),
       )
       .orderBy(asc(familyMembers.createdAt))
-  ).map((m) => ({ id: m.id, fullName: m.fullName, relation: m.relation, dateOfBirth: m.dateOfBirth }));
+  ).map((m) => ({
+    id: m.id,
+    fullName: m.fullName,
+    relation: m.relation,
+    dateOfBirth: m.dateOfBirth,
+  }));

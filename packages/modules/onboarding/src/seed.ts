@@ -50,7 +50,11 @@ const PDF = 'application/pdf';
 const IMAGES = ['image/jpeg', 'image/png', 'image/webp'];
 const MB = 1024 * 1024;
 
-const when = (fact: Condition['fact'], op: Condition['op'], value: Condition['value']): Condition => ({
+const when = (
+  fact: Condition['fact'],
+  op: Condition['op'],
+  value: Condition['value'],
+): Condition => ({
   fact,
   op,
   value,
@@ -64,6 +68,7 @@ interface DemoDocument {
   type: string;
   kinds: ('pdf' | 'image')[];
   mandatory: boolean;
+  relatesTo?: string;
   original?: boolean;
   toFollow?: boolean;
   conditions?: Condition[];
@@ -81,6 +86,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'pan_card',
+    relatesTo: 'identity',
     label: 'PAN card',
     hint: 'A clear copy of the front of your card. We need it for tax.',
     category: 'identity',
@@ -90,6 +96,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'aadhaar_card',
+    relatesTo: 'identity',
     label: 'Aadhaar card',
     hint: 'A clear copy of your Aadhaar. We keep it only for the purpose you agree to.',
     category: 'identity',
@@ -99,6 +106,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'address_proof',
+    relatesTo: 'address',
     label: 'Proof of your current address',
     hint: 'A recent utility bill, rent agreement or similar showing where you live now.',
     category: 'identity',
@@ -109,6 +117,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'bank_proof',
+    relatesTo: 'bank',
     label: 'Cancelled cheque or first page of your passbook',
     hint: 'Shows your name, account number and the branch code, so your salary reaches the right account.',
     category: 'statutory',
@@ -118,6 +127,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'highest_qualification',
+    relatesTo: 'education',
     label: 'Certificate of your highest qualification',
     hint: 'The degree or diploma certificate. HR will ask to see the original on your first day.',
     category: 'education',
@@ -129,6 +139,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'relieving_letter',
+    relatesTo: 'experience',
     label: 'Relieving letter from your last employer',
     hint: 'Shows you have left your last job in good standing.',
     category: 'employment',
@@ -140,6 +151,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'recent_payslips',
+    relatesTo: 'experience',
     label: 'Your last three payslips',
     hint: 'From your last employer. Optional, but it helps us set up your pay correctly.',
     category: 'employment',
@@ -150,6 +162,7 @@ export const DEMO_CHECKLIST: DemoDocument[] = [
   },
   {
     key: 'previous_income_statement',
+    relatesTo: 'tax',
     label: 'Income and tax statement from your last employer',
     hint: 'You are joining part-way through the financial year, so we need what you have already earned and paid this year.',
     category: 'statutory',
@@ -200,12 +213,42 @@ const WORDINGS = [
 ];
 
 const TAX_HEADS = [
-  { key: 'savings', label: 'Savings and insurance investments', hint: 'Provident fund, life insurance premium, tax-saving deposits and similar.', regimes: ['old'] },
-  { key: 'medical_insurance', label: 'Medical insurance premium', hint: 'For yourself, your family and your parents.', regimes: ['old'] },
-  { key: 'housing_loan_interest', label: 'Interest on a housing loan', hint: 'On the home you live in.', regimes: ['old'] },
-  { key: 'rent', label: 'Rent you pay', hint: 'The rent you pay in a year, if you do not own the house you live in.', regimes: ['old'] },
-  { key: 'education_loan_interest', label: 'Interest on an education loan', hint: 'On a loan taken for your own or your family’s study.', regimes: ['old'] },
-  { key: 'pension_contribution', label: 'Pension contribution (employer scheme)', hint: 'If you put money into a notified pension scheme through the company.', regimes: ['old', 'new'] },
+  {
+    key: 'savings',
+    label: 'Savings and insurance investments',
+    hint: 'Provident fund, life insurance premium, tax-saving deposits and similar.',
+    regimes: ['old'],
+  },
+  {
+    key: 'medical_insurance',
+    label: 'Medical insurance premium',
+    hint: 'For yourself, your family and your parents.',
+    regimes: ['old'],
+  },
+  {
+    key: 'housing_loan_interest',
+    label: 'Interest on a housing loan',
+    hint: 'On the home you live in.',
+    regimes: ['old'],
+  },
+  {
+    key: 'rent',
+    label: 'Rent you pay',
+    hint: 'The rent you pay in a year, if you do not own the house you live in.',
+    regimes: ['old'],
+  },
+  {
+    key: 'education_loan_interest',
+    label: 'Interest on an education loan',
+    hint: 'On a loan taken for your own or your family’s study.',
+    regimes: ['old'],
+  },
+  {
+    key: 'pension_contribution',
+    label: 'Pension contribution (employer scheme)',
+    hint: 'If you put money into a notified pension scheme through the company.',
+    regimes: ['old', 'new'],
+  },
 ];
 
 const INSURANCE_RULES = [
@@ -234,7 +277,12 @@ export async function seedOnboardingReference(
     for (const permission of list) {
       const inserted = await tx
         .insert(rolePermissions)
-        .values({ id: demoId(`role-permission:${roleKey}:${permission}`), orgId, roleId: role.id, permission })
+        .values({
+          id: demoId(`role-permission:${roleKey}:${permission}`),
+          orgId,
+          roleId: role.id,
+          permission,
+        })
         .onConflictDoNothing()
         .returning({ id: rolePermissions.id });
       permissions += inserted.length;
@@ -267,6 +315,7 @@ export async function seedOnboardingReference(
         label: doc.label,
         hint: doc.hint,
         category: doc.category,
+        relatesTo: doc.relatesTo ?? null,
         mandatory: doc.mandatory,
         documentTypeKey: doc.type,
         fileKinds: doc.kinds,
@@ -284,7 +333,13 @@ export async function seedOnboardingReference(
   for (const w of WORDINGS) {
     await tx
       .insert(onboardingWordings)
-      .values({ id: demoId(`wording:${w.kind}:v1`), orgId, version: '2024-1', effectiveFrom: FROM, ...w })
+      .values({
+        id: demoId(`wording:${w.kind}:v1`),
+        orgId,
+        version: '2024-1',
+        effectiveFrom: FROM,
+        ...w,
+      })
       .onConflictDoNothing();
   }
   let sort = 0;
@@ -292,7 +347,13 @@ export async function seedOnboardingReference(
     sort += 10;
     await tx
       .insert(onboardingTaxHeads)
-      .values({ id: demoId(`tax-head:${head.key}`), orgId, sortOrder: sort, effectiveFrom: FROM, ...head })
+      .values({
+        id: demoId(`tax-head:${head.key}`),
+        orgId,
+        sortOrder: sort,
+        effectiveFrom: FROM,
+        ...head,
+      })
       .onConflictDoNothing();
   }
   for (const rule of INSURANCE_RULES) {
@@ -303,12 +364,42 @@ export async function seedOnboardingReference(
   }
 
   const types = [
-    { key: DOCUMENT_TYPES.identity, name: 'Onboarding: identity and address documents', sensitive: true, media: [PDF, ...IMAGES] },
-    { key: DOCUMENT_TYPES.education, name: 'Onboarding: education documents', sensitive: false, media: [PDF, ...IMAGES] },
-    { key: DOCUMENT_TYPES.employment, name: 'Onboarding: earlier employment documents', sensitive: false, media: [PDF, ...IMAGES] },
-    { key: DOCUMENT_TYPES.other, name: 'Onboarding: other documents', sensitive: false, media: [PDF, ...IMAGES] },
-    { key: DOCUMENT_TYPES.signedForm, name: 'Onboarding: form signed on paper', sensitive: true, media: [PDF, ...IMAGES] },
-    { key: DOCUMENT_TYPES.generatedForm, name: 'Onboarding: statutory declaration', sensitive: true, media: [PDF] },
+    {
+      key: DOCUMENT_TYPES.identity,
+      name: 'Onboarding: identity and address documents',
+      sensitive: true,
+      media: [PDF, ...IMAGES],
+    },
+    {
+      key: DOCUMENT_TYPES.education,
+      name: 'Onboarding: education documents',
+      sensitive: false,
+      media: [PDF, ...IMAGES],
+    },
+    {
+      key: DOCUMENT_TYPES.employment,
+      name: 'Onboarding: earlier employment documents',
+      sensitive: false,
+      media: [PDF, ...IMAGES],
+    },
+    {
+      key: DOCUMENT_TYPES.other,
+      name: 'Onboarding: other documents',
+      sensitive: false,
+      media: [PDF, ...IMAGES],
+    },
+    {
+      key: DOCUMENT_TYPES.signedForm,
+      name: 'Onboarding: form signed on paper',
+      sensitive: true,
+      media: [PDF, ...IMAGES],
+    },
+    {
+      key: DOCUMENT_TYPES.generatedForm,
+      name: 'Onboarding: statutory declaration',
+      sensitive: true,
+      media: [PDF],
+    },
   ];
   for (const type of types) {
     await tx
@@ -348,7 +439,9 @@ export async function seedOnboardingReference(
     const [existing] = await tx
       .select({ id: documentTemplateVersions.id })
       .from(documentTemplateVersions)
-      .where(and(eq(documentTemplateVersions.orgId, orgId), eq(documentTemplateVersions.id, versionId)));
+      .where(
+        and(eq(documentTemplateVersions.orgId, orgId), eq(documentTemplateVersions.id, versionId)),
+      );
     if (!existing) {
       await tx.insert(documentTemplateVersions).values({
         id: versionId,

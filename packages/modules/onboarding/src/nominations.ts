@@ -19,12 +19,7 @@ export function shareTotal(nominees: readonly { shareBp: number }[]): number {
 }
 
 export type NominationProblem =
-  | 'none'
-  | 'total'
-  | 'share'
-  | 'name'
-  | 'minor_without_guardian'
-  | 'minor_needs_date';
+  'none' | 'total' | 'share' | 'name' | 'minor_without_guardian' | 'minor_needs_date';
 
 /** Equal shares that total exactly 100 %: the remainder goes to the first nominees, one basis point each. */
 export function splitEvenly(count: number): number[] {

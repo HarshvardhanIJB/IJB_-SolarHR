@@ -35,19 +35,21 @@ export {
   type FormOutcome,
   type SignFormInput,
 } from './forms-service';
-export { FORM_FIELDS, FORM_BODIES, FORM_TITLES, buildFormData, formDate, type FormSource } from './forms';
+export {
+  FORM_FIELDS,
+  FORM_BODIES,
+  FORM_TITLES,
+  buildFormData,
+  formDate,
+  type FormSource,
+} from './forms';
 export { mediaTypesFor, type ItemDocument, type UploadTypeInfo } from './files';
 export { runFollowSweep, type FollowSweepResult } from './reminders';
 export { insuranceElection, joiningTaxDeclaration, type InsuranceElection } from './exports';
 export type { JoiningTaxDeclaration, TaxView, ConsentView } from './sections-misc';
 export type { IdentityView, BankView } from './sections-sealed';
 export { onboardingEvents } from './notify';
-export {
-  consentsInput,
-  taxInput,
-  insuranceInput,
-  taxRegimesAt,
-} from './sections-misc';
+export { consentsInput, taxInput, insuranceInput, taxRegimesAt } from './sections-misc';
 export { identityInput, bankDraftInput } from './sections-sealed';
 export {
   addressInput,

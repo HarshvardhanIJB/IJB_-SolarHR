@@ -56,7 +56,7 @@ export const personalInput = z.strictObject({
   personalEmail: optional(z.string().trim().max(200)),
   alternatePhone: optional(z.string().trim().max(20)),
   /** Whether this is the person's first job (the checklist and the earlier-employment step follow). */
-  firstJob: z.boolean(),
+  firstJob: z.boolean().nullable().optional(),
 });
 
 const personal: SectionModule = {
@@ -92,10 +92,12 @@ const personal: SectionModule = {
       ...details,
       dateOfMarriage: married ? (details.dateOfMarriage ?? null) : null,
     });
-    await access.s.tx
-      .update(onboardingCases)
-      .set({ firstJob, updatedBy: access.userId })
-      .where(eq(onboardingCases.id, access.row.id));
+    if (firstJob !== null && firstJob !== undefined) {
+      await access.s.tx
+        .update(onboardingCases)
+        .set({ firstJob, updatedBy: access.userId })
+        .where(eq(onboardingCases.id, access.row.id));
+    }
     // The answer decides which documents and sections apply: add the ones that now do.
     const [fresh] = await access.s.tx
       .select()
@@ -163,16 +165,26 @@ const address: SectionModule = {
       current,
       permanent,
       sameAsCurrent:
-        current !== null && permanent !== null && JSON.stringify(current) === JSON.stringify(permanent),
+        current !== null &&
+        permanent !== null &&
+        JSON.stringify(current) === JSON.stringify(permanent),
     };
   },
   async save(access, raw) {
     const input = addressInput.parse(raw);
     const from = await sessionToday(access.s);
-    await setAddress(access.writer, own(access), { ...input.current, kind: 'current', effectiveFrom: from });
+    await setAddress(access.writer, own(access), {
+      ...input.current,
+      kind: 'current',
+      effectiveFrom: from,
+    });
     const permanent = input.sameAsCurrent ? input.current : input.permanent;
     if (!permanent) throw new ValidationError('errors.onboarding.permanentAddress');
-    await setAddress(access.writer, own(access), { ...permanent, kind: 'permanent', effectiveFrom: from });
+    await setAddress(access.writer, own(access), {
+      ...permanent,
+      kind: 'permanent',
+      effectiveFrom: from,
+    });
     await markSaved(access, 'address');
   },
   async problems(access) {
@@ -244,7 +256,12 @@ const emergency: SectionModule = {
   async save(access, raw) {
     const input = emergencyInput.parse(raw);
     const existing = (await this.read(access)) as { rows: { id: string }[] };
-    await syncList(access, 'emergency', existing.rows.map((r) => r.id), input.rows);
+    await syncList(
+      access,
+      'emergency',
+      existing.rows.map((r) => r.id),
+      input.rows,
+    );
     await markSaved(access, 'emergency');
   },
   async problems(access) {
@@ -294,7 +311,12 @@ const family: SectionModule = {
   async save(access, raw) {
     const input = familyInput.parse(raw);
     const existing = (await this.read(access)) as { rows: { id: string }[] };
-    await syncList(access, 'family', existing.rows.map((r) => r.id), input.rows);
+    await syncList(
+      access,
+      'family',
+      existing.rows.map((r) => r.id),
+      input.rows,
+    );
     await markSaved(access, 'family');
   },
   // A person with no family to list can still send the step: an empty list is an answer.
@@ -354,7 +376,12 @@ const education: SectionModule = {
   async save(access, raw) {
     const input = educationInput.parse(raw);
     const existing = (await this.read(access)) as { rows: { id: string }[] };
-    await syncList(access, 'education', existing.rows.map((r) => r.id), input.rows);
+    await syncList(
+      access,
+      'education',
+      existing.rows.map((r) => r.id),
+      input.rows,
+    );
     await markSaved(access, 'education');
   },
   async problems(access) {
@@ -404,7 +431,12 @@ const experience: SectionModule = {
   async save(access, raw) {
     const input = experienceInput.parse(raw);
     const existing = (await this.read(access)) as { rows: { id: string }[] };
-    await syncList(access, 'experience', existing.rows.map((r) => r.id), input.rows);
+    await syncList(
+      access,
+      'experience',
+      existing.rows.map((r) => r.id),
+      input.rows,
+    );
     await markSaved(access, 'experience');
   },
   async problems(access) {

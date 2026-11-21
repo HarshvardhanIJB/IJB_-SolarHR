@@ -7,11 +7,7 @@ import {
   onboardingTax,
   onboardingWordings,
 } from '@solarhr/db';
-import {
-  getFieldCipher,
-  ValidationError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { getFieldCipher, ValidationError, type ScopedSession } from '@solarhr/core';
 import { loadRuleBook } from '@solarhr/module-rules';
 import { TAX_HEADS_PURPOSE, TAX_PREVIOUS_PURPOSE, type WordingKind } from './permissions';
 import { sessionToday, trustedSession, type CaseAccess } from './context';
@@ -25,7 +21,10 @@ const orgOf = (access: CaseAccess) => access.s.actor.orgId;
 
 // -------------------------------------------------------------------------------------- consents
 
-const CONSENT_KINDS = ['background_verification', 'data_protection'] as const satisfies readonly WordingKind[];
+const CONSENT_KINDS = [
+  'background_verification',
+  'data_protection',
+] as const satisfies readonly WordingKind[];
 
 export const consentsInput = z.strictObject({
   accept: z.array(z.enum(CONSENT_KINDS)).max(2),
@@ -51,7 +50,12 @@ async function consentViews(access: CaseAccess): Promise<ConsentView[]> {
     const wording = row?.wording ?? (await wordingAsOf(access.s.tx, orgOf(access), kind, today));
     out.push({
       kind,
-      wording: { id: wording.id, version: wording.version, title: wording.title, body: wording.body },
+      wording: {
+        id: wording.id,
+        version: wording.version,
+        title: wording.title,
+        body: wording.body,
+      },
       accepted: row ? { at: row.consent.acceptedAt.toISOString(), via: row.consent.via } : null,
     });
   }
@@ -100,8 +104,7 @@ export async function taxRegimesAt(
   try {
     const resolution = book.resolve('income_tax', { date, scope: { country: COUNTRY } });
     const field = book.pack('income_tax').fields.find((f) => f.name === 'default_regime') as
-      | { options?: readonly string[] }
-      | undefined;
+      { options?: readonly string[] } | undefined;
     const options = [...(field?.options ?? [])];
     if (options.length === 0) return null;
     return { options, defaultRegime: resolution.text('default_regime') };
@@ -127,7 +130,11 @@ export const taxInput = z.strictObject({
     .optional(),
 });
 
-async function openJson<T>(access: CaseAccess, enc: string | null, purpose: string): Promise<T | null> {
+async function openJson<T>(
+  access: CaseAccess,
+  enc: string | null,
+  purpose: string,
+): Promise<T | null> {
   if (!enc) return null;
   return JSON.parse(await getFieldCipher().decrypt(enc, { orgId: orgOf(access), purpose })) as T;
 }
@@ -148,21 +155,34 @@ export interface TaxView {
   }[];
   joinsMidYear: boolean;
   hasPreviousEmployer: boolean | null;
-  previous: { employerName: string | null; income: string | null; taxDeducted: string | null; declared: boolean } | null;
+  previous: {
+    employerName: string | null;
+    income: string | null;
+    taxDeducted: string | null;
+    declared: boolean;
+  } | null;
   /** The amounts are shown to the person themselves only: HR sees that they are there, masked. */
   amountsVisible: boolean;
 }
 
-async function taxView(access: CaseAccess): Promise<TaxView> {
+async function taxView(access: CaseAccess, withAmounts = false): Promise<TaxView> {
   const today = await sessionToday(access.s);
   const [row] = await access.s.tx
     .select()
     .from(onboardingTax)
     .where(eq(onboardingTax.caseId, access.row.id));
-  const rules = (await taxRegimesAt(access.s, today)) ?? (await taxRegimesAt(access.s, access.row.joiningDate));
-  const visible = access.via === 'candidate';
-  const declaredHeads = (await openJson<Record<string, string>>(access, row?.headsEnc ?? null, TAX_HEADS_PURPOSE)) ?? {};
-  const previous = await openJson<{ income: string; taxDeducted: string }>(access, row?.previousEnc ?? null, TAX_PREVIOUS_PURPOSE);
+  const rules =
+    (await taxRegimesAt(access.s, today)) ?? (await taxRegimesAt(access.s, access.row.joiningDate));
+  // The amounts go to the candidate themselves, and only through `readTaxAmounts` (a call that carries no amount in a URL).
+  const visible = withAmounts && access.via === 'candidate';
+  const declaredHeads =
+    (await openJson<Record<string, string>>(access, row?.headsEnc ?? null, TAX_HEADS_PURPOSE)) ??
+    {};
+  const previous = await openJson<{ income: string; taxDeducted: string }>(
+    access,
+    row?.previousEnc ?? null,
+    TAX_PREVIOUS_PURPOSE,
+  );
   const heads = await taxHeadsAsOf(access.s.tx, orgOf(access), today);
   return {
     asOf: today,
@@ -179,27 +199,34 @@ async function taxView(access: CaseAccess): Promise<TaxView> {
     })),
     joinsMidYear: (access.row.facts as { joinsMidYear?: boolean }).joinsMidYear === true,
     hasPreviousEmployer: row?.hasPreviousEmployer ?? null,
-    previous:
-      row?.hasPreviousEmployer
-        ? {
-            employerName: row.previousEmployerName,
-            income: visible ? (previous?.income ?? null) : null,
-            taxDeducted: visible ? (previous?.taxDeducted ?? null) : null,
-            declared: previous !== null,
-          }
-        : null,
+    previous: row?.hasPreviousEmployer
+      ? {
+          employerName: row.previousEmployerName,
+          income: visible ? (previous?.income ?? null) : null,
+          taxDeducted: visible ? (previous?.taxDeducted ?? null) : null,
+          declared: previous !== null,
+        }
+      : null,
     amountsVisible: visible,
   };
 }
 
+/** The tax section with the amounts the candidate declared, for the candidate's own form. */
+export function readTaxAmounts(access: CaseAccess): Promise<TaxView> {
+  return taxView(access, true);
+}
+
 const tax: SectionModule = {
-  read: taxView,
+  read: (access) => taxView(access, false),
   async save(access, raw) {
     const input = taxInput.parse(raw);
     const today = await sessionToday(access.s);
-    const rules = (await taxRegimesAt(access.s, today)) ?? (await taxRegimesAt(access.s, access.row.joiningDate));
+    const rules =
+      (await taxRegimesAt(access.s, today)) ??
+      (await taxRegimesAt(access.s, access.row.joiningDate));
     if (!rules) throw new ValidationError('errors.onboarding.noTaxRules');
-    if (!rules.options.includes(input.regime)) throw new ValidationError('errors.onboarding.badRegime');
+    if (!rules.options.includes(input.regime))
+      throw new ValidationError('errors.onboarding.badRegime');
     const heads = await taxHeadsAsOf(access.s.tx, orgOf(access), today);
     const known = new Map(heads.map((h) => [h.key, h]));
     const clean: Record<string, string> = {};
@@ -208,17 +235,22 @@ const tax: SectionModule = {
       const head = known.get(key);
       if (!head) throw new ValidationError('errors.onboarding.badHead');
       // A head the chosen regime does not allow cannot be claimed under it.
-      if (!head.regimes.includes(input.regime)) throw new ValidationError('errors.onboarding.headNotInRegime');
+      if (!head.regimes.includes(input.regime))
+        throw new ValidationError('errors.onboarding.headNotInRegime');
       clean[key] = value;
     }
     const midYear = (access.row.facts as { joinsMidYear?: boolean }).joinsMidYear === true;
     const previous = midYear && input.hasPreviousEmployer ? input.previous : null;
-    if (midYear && input.hasPreviousEmployer && !previous) throw new ValidationError('errors.onboarding.previousIncome');
+    if (midYear && input.hasPreviousEmployer && !previous)
+      throw new ValidationError('errors.onboarding.previousIncome');
     const cipher = getFieldCipher();
     const values = {
       regime: input.regime,
       regimeAsOf: today,
-      headsEnc: await cipher.encrypt(JSON.stringify(clean), { orgId: orgOf(access), purpose: TAX_HEADS_PURPOSE }),
+      headsEnc: await cipher.encrypt(JSON.stringify(clean), {
+        orgId: orgOf(access),
+        purpose: TAX_HEADS_PURPOSE,
+      }),
       hasPreviousEmployer: midYear ? (input.hasPreviousEmployer ?? null) : null,
       previousEmployerName: previous?.employerName ?? null,
       previousEnc: previous
@@ -233,11 +265,17 @@ const tax: SectionModule = {
       .select({ id: onboardingTax.id })
       .from(onboardingTax)
       .where(eq(onboardingTax.caseId, access.row.id));
-    if (existing) await access.s.tx.update(onboardingTax).set(values).where(eq(onboardingTax.id, existing.id));
+    if (existing)
+      await access.s.tx.update(onboardingTax).set(values).where(eq(onboardingTax.id, existing.id));
     else
       await access.s.tx
         .insert(onboardingTax)
-        .values({ ...values, orgId: orgOf(access), caseId: access.row.id, createdBy: access.userId });
+        .values({
+          ...values,
+          orgId: orgOf(access),
+          caseId: access.row.id,
+          createdBy: access.userId,
+        });
     await markSaved(access, 'tax');
   },
   async problems(access) {
@@ -274,7 +312,12 @@ async function familyOf(access: CaseAccess): Promise<CoverMember[]> {
       ),
     )
     .orderBy(asc(familyMembers.createdAt));
-  return rows.map((r) => ({ id: r.id, relation: r.relation, fullName: r.fullName, dateOfBirth: r.dateOfBirth }));
+  return rows.map((r) => ({
+    id: r.id,
+    relation: r.relation,
+    fullName: r.fullName,
+    dateOfBirth: r.dateOfBirth,
+  }));
 }
 
 export interface InsuranceView {
@@ -325,7 +368,8 @@ const insurance: SectionModule = {
       if (!member) throw new ValidationError('errors.onboarding.badDependant');
       return member;
     });
-    if (coverProblems(selected, rules, today).length > 0) throw new ValidationError('errors.onboarding.coverNotAllowed');
+    if (coverProblems(selected, rules, today).length > 0)
+      throw new ValidationError('errors.onboarding.coverNotAllowed');
     let nomineeName = input.nomineeName ?? null;
     let nomineeRelation = input.nomineeRelation ?? null;
     if (input.nomineeFamilyId) {
@@ -346,11 +390,20 @@ const insurance: SectionModule = {
       .select({ id: onboardingInsurance.id })
       .from(onboardingInsurance)
       .where(eq(onboardingInsurance.caseId, access.row.id));
-    if (existing) await access.s.tx.update(onboardingInsurance).set(values).where(eq(onboardingInsurance.id, existing.id));
+    if (existing)
+      await access.s.tx
+        .update(onboardingInsurance)
+        .set(values)
+        .where(eq(onboardingInsurance.id, existing.id));
     else
       await access.s.tx
         .insert(onboardingInsurance)
-        .values({ ...values, orgId: orgOf(access), caseId: access.row.id, createdBy: access.userId });
+        .values({
+          ...values,
+          orgId: orgOf(access),
+          caseId: access.row.id,
+          createdBy: access.userId,
+        });
     await markSaved(access, 'insurance');
   },
   async problems(access) {

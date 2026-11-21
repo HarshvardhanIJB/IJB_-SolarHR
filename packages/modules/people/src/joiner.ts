@@ -372,7 +372,10 @@ export interface JoinerData {
   pensionMembers: (typeof personNominationMembers.$inferSelect)[];
   esiMembers: (typeof personNominationMembers.$inferSelect)[];
   references: (typeof personReferences.$inferSelect)[];
-  declarations: Record<'health' | 'legal', { hasItems: boolean; details: string | null; declaredOn: string } | null>;
+  declarations: Record<
+    'health' | 'legal',
+    { hasItems: boolean; details: string | null; declaredOn: string } | null
+  >;
 }
 
 /**
@@ -431,7 +434,9 @@ export async function readJoinerData(s: ScopedSession, personId: string): Promis
     .orderBy(desc(personDeclarations.declaredOn), desc(personDeclarations.createdAt));
   const latest = (kind: 'health' | 'legal') => {
     const row = declared.find((d) => d.kind === kind);
-    return row ? { hasItems: row.hasItems, details: row.details, declaredOn: row.declaredOn } : null;
+    return row
+      ? { hasItems: row.hasItems, details: row.details, declaredOn: row.declaredOn }
+      : null;
   };
   return {
     identityDocuments: docs.map((d) => ({

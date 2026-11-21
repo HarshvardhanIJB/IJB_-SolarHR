@@ -13,6 +13,7 @@ import { conditionSchema, parseConditions, type Condition } from './applicabilit
 import { AUDIT, onboardingPermissions as p, WORDING_KINDS, type WordingKind } from './permissions';
 import { requirePermission, requireStaff, sessionToday } from './context';
 import { addDays } from './state';
+import { SECTION_KEYS } from './steps';
 
 /*
  * What HR can change without a release (ONB-02): the checklist, the wording of consents, the heads
@@ -42,7 +43,10 @@ export const settingsInput = z.strictObject({
 export type SettingsInput = z.input<typeof settingsInput>;
 
 export async function loadSettings(ex: Executor, orgId: string): Promise<SettingsRow> {
-  const [row] = await ex.select().from(onboardingSettings).where(eq(onboardingSettings.orgId, orgId));
+  const [row] = await ex
+    .select()
+    .from(onboardingSettings)
+    .where(eq(onboardingSettings.orgId, orgId));
   if (!row) throw new NotFoundError('errors.onboarding.noSettings');
   return row;
 }
@@ -93,6 +97,7 @@ export const checklistItemInput = z.strictObject({
   label: z.string().trim().min(2).max(120),
   hint: z.string().trim().max(300).default(''),
   category: z.enum(['identity', 'education', 'employment', 'statutory', 'other']).default('other'),
+  relatesTo: z.enum(SECTION_KEYS).nullable().default(null),
   mandatory: z.boolean(),
   documentTypeKey: z.string().trim().min(2).max(60),
   fileKinds: z.array(z.enum(FILE_KINDS)).min(1).max(2),
@@ -126,14 +131,16 @@ export async function checklistAsOf(
     .orderBy(asc(onboardingChecklistItems.sortOrder), asc(onboardingChecklistItems.label));
 }
 
+export type ChecklistEntry = Omit<ChecklistRow, 'conditions'> & { conditions: Condition[] };
+
 export interface ChecklistOverview {
   today: string;
   /** In force today. */
-  current: (ChecklistRow & { conditions: Condition[] })[];
+  current: ChecklistEntry[];
   /** Starting later than today. */
-  upcoming: (ChecklistRow & { conditions: Condition[] })[];
+  upcoming: ChecklistEntry[];
   /** Closed before today (the history of what the checklist was). */
-  past: (ChecklistRow & { conditions: Condition[] })[];
+  past: ChecklistEntry[];
 }
 
 export async function readChecklist(s: ScopedSession): Promise<ChecklistOverview> {
@@ -195,6 +202,7 @@ export async function saveChecklistItem(s: ScopedSession, raw: ChecklistItemInpu
     label: input.label,
     hint: input.hint,
     category: input.category,
+    relatesTo: input.relatesTo,
     mandatory: input.mandatory,
     documentTypeKey: input.documentTypeKey,
     fileKinds: input.fileKinds,
@@ -282,7 +290,10 @@ export async function retireChecklistItem(
 
 export const wordingInput = z.strictObject({
   kind: z.enum(WORDING_KINDS),
-  version: z.string().trim().regex(/^[A-Za-z0-9._-]{1,20}$/, 'errors.onboarding.invalidWording'),
+  version: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._-]{1,20}$/, 'errors.onboarding.invalidWording'),
   title: z.string().trim().min(3).max(120),
   body: z.string().trim().min(20).max(6000),
   effectiveFrom: isoDate,
@@ -368,7 +379,11 @@ export async function addWording(s: ScopedSession, raw: WordingInput): Promise<{
 
 // ----------------------------------------------------------------------------- tax heads, cover
 
-export async function taxHeadsAsOf(ex: Executor, orgId: string, date: string): Promise<TaxHeadRow[]> {
+export async function taxHeadsAsOf(
+  ex: Executor,
+  orgId: string,
+  date: string,
+): Promise<TaxHeadRow[]> {
   return ex
     .select()
     .from(onboardingTaxHeads)
@@ -404,7 +419,10 @@ export async function insuranceRulesAsOf(
 }
 
 export const taxHeadInput = z.strictObject({
-  key: z.string().trim().regex(/^[a-z][a-z0-9_]{1,40}$/, 'errors.onboarding.badKey'),
+  key: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9_]{1,40}$/, 'errors.onboarding.badKey'),
   label: z.string().trim().min(2).max(120),
   hint: z.string().trim().max(300).default(''),
   regimes: z.array(z.string().trim().min(2).max(20)).min(1).max(5),
@@ -455,7 +473,10 @@ export async function saveTaxHead(s: ScopedSession, raw: TaxHeadInput): Promise<
 }
 
 export const insuranceRuleInput = z.strictObject({
-  relation: z.string().trim().regex(/^[a-z][a-z_ ]{1,30}$/, 'errors.onboarding.badKey'),
+  relation: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z_ ]{1,30}$/, 'errors.onboarding.badKey'),
   label: z.string().trim().min(2).max(80),
   maxAgeYears: z.number().int().min(1).max(120).nullable().default(null),
   maxCount: z.number().int().min(1).max(20).nullable().default(null),

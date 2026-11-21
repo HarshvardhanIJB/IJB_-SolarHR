@@ -99,7 +99,10 @@ export interface SectionFacts {
 }
 
 /** Whether a section is part of a case with these facts (`unknown` waits for the candidate's answer). */
-export function sectionApplies(def: SectionDef, facts: SectionFacts): 'applies' | 'not' | 'unknown' {
+export function sectionApplies(
+  def: SectionDef,
+  facts: SectionFacts,
+): 'applies' | 'not' | 'unknown' {
   if (def.when === 'esi') return facts.esiApplies ? 'applies' : 'not';
   if (def.when === 'experienced') {
     if (facts.firstJob === null) return 'unknown';
@@ -111,21 +114,25 @@ export function sectionApplies(def: SectionDef, facts: SectionFacts): 'applies' 
 export type StepStatus = 'not_started' | 'in_progress' | 'submitted' | 'done' | 'needs_attention';
 
 /** One step's status from the statuses of its items: sent-back items need attention first. */
-export function stepStatus(items: readonly { status: ItemState; mandatory: boolean }[]): StepStatus {
+export function stepStatus(
+  items: readonly { status: ItemState; mandatory: boolean }[],
+): StepStatus {
   const counted = items.filter((i) => i.mandatory || i.status !== 'not_started');
   if (counted.length === 0) return 'done';
   if (counted.some((i) => i.status === 'rejected')) return 'needs_attention';
   if (counted.every((i) => i.status === 'accepted' || i.status === 'to_follow')) return 'done';
-  if (counted.every((i) => i.status === 'submitted' || i.status === 'accepted' || i.status === 'to_follow'))
+  if (
+    counted.every(
+      (i) => i.status === 'submitted' || i.status === 'accepted' || i.status === 'to_follow',
+    )
+  )
     return 'submitted';
   if (counted.every((i) => i.status === 'not_started')) return 'not_started';
   return 'in_progress';
 }
 
 /** Where a candidate should land: the first step that still needs them (sent-back first), else the review. */
-export function firstOpenStep(
-  steps: readonly { key: StepKey; status: StepStatus }[],
-): StepKey {
+export function firstOpenStep(steps: readonly { key: StepKey; status: StepStatus }[]): StepKey {
   const attention = steps.find((s) => s.status === 'needs_attention');
   if (attention) return attention.key;
   const open = steps.find(

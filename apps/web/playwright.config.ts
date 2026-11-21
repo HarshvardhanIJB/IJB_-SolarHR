@@ -12,6 +12,7 @@ import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
 import { LEAVE_CLOCK_FILE } from './e2e/leave/env';
 import { OFFERS_HR_STATE } from './e2e/offers/env';
+import { ONB_HR_STATE } from './e2e/onboarding/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -730,6 +731,70 @@ export default defineConfig({
       name: 'offers-keyboard',
       testMatch: /offers\/keyboard\.spec\.ts/,
       dependencies: ['offers-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Candidate portal and verification desk (WP-17). Need the database: DATABASE_URL points at an e2e
+    // database. `onboarding-setup` makes this package's own opening, candidates with accepted offers (the
+    // cases open by the hook) and two HR logins; the screen checks run first (1440 and 360 px), then the
+    // main flow, then the keyboard-only check, one after another. E2E_ONBOARDING_ONLY=true skips the other
+    // packages' projects before it (it uses none of their data).
+    {
+      name: 'onboarding-setup',
+      testMatch: /onboarding\/setup\.spec\.ts/,
+      // Runs after every onboarding project, passed or not: the package's seat, cases and people are removed again.
+      teardown: 'onboarding-cleanup',
+      dependencies: process.env.E2E_ONBOARDING_ONLY ? [] : ['offers-keyboard'],
+    },
+    { name: 'onboarding-cleanup', testMatch: /onboarding\/cleanup\.spec\.ts/ },
+    {
+      name: 'onboarding',
+      testMatch: /onboarding\/screens\.spec\.ts/,
+      dependencies: ['onboarding-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: ONB_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'onboarding-phone',
+      testMatch: /onboarding\/screens\.spec\.ts/,
+      dependencies: ['onboarding-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: ONB_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'onboarding-flow',
+      testMatch: /onboarding\/flow\.spec\.ts/,
+      dependencies: ['onboarding', 'onboarding-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'onboarding-keyboard',
+      testMatch: /onboarding\/keyboard\.spec\.ts/,
+      dependencies: ['onboarding-flow'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

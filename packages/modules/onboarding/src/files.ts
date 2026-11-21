@@ -20,6 +20,7 @@ import {
   getDocumentTypeByKey,
   requestDownload,
   requestUpload,
+  listDocumentOwnerTypes,
   registerDocumentOwner,
   type DocumentDeps,
 } from '@solarhr/core/documents';
@@ -43,8 +44,13 @@ const MEDIA = {
 } as const;
 
 /** The media types a checklist item accepts: its kinds, within what the document type allows. */
-export function mediaTypesFor(fileKinds: readonly string[] | null, typeAllowed: readonly string[]): string[] {
-  const wanted = (fileKinds ?? ['pdf', 'image']).flatMap((k) => (MEDIA as Record<string, readonly string[]>)[k] ?? []);
+export function mediaTypesFor(
+  fileKinds: readonly string[] | null,
+  typeAllowed: readonly string[],
+): string[] {
+  const wanted = (fileKinds ?? ['pdf', 'image']).flatMap(
+    (k) => (MEDIA as Record<string, readonly string[]>)[k] ?? [],
+  );
   return wanted.filter((m) => typeAllowed.includes(m));
 }
 
@@ -138,9 +144,17 @@ export async function completeItemUpload(
 ) {
   const item = await documentItem(access, key, true);
   const [intent] = await access.s.tx
-    .select({ ownerId: documentUploadIntents.ownerEntityId, ownerType: documentUploadIntents.ownerEntityType })
+    .select({
+      ownerId: documentUploadIntents.ownerEntityId,
+      ownerType: documentUploadIntents.ownerEntityType,
+    })
     .from(documentUploadIntents)
-    .where(and(eq(documentUploadIntents.orgId, access.s.actor.orgId), eq(documentUploadIntents.id, intentId)));
+    .where(
+      and(
+        eq(documentUploadIntents.orgId, access.s.actor.orgId),
+        eq(documentUploadIntents.id, intentId),
+      ),
+    );
   if (!intent || intent.ownerId !== access.row.id || intent.ownerType !== CASE_OWNER_TYPE)
     throw new NotFoundError();
   const result = await completeUpload(access.writer, intentId, deps);
@@ -211,7 +225,12 @@ export async function itemDocumentLink(
   const [link] = await access.s.tx
     .select({ id: onboardingItemDocuments.id })
     .from(onboardingItemDocuments)
-    .where(and(eq(onboardingItemDocuments.itemId, item.id), eq(onboardingItemDocuments.documentId, documentId)));
+    .where(
+      and(
+        eq(onboardingItemDocuments.itemId, item.id),
+        eq(onboardingItemDocuments.documentId, documentId),
+      ),
+    );
   if (!link) throw new NotFoundError();
   const result = await requestDownload(access.writer, documentId, {}, deps);
   return { url: result.url, fileName: result.fileName, mediaType: result.version.mediaType };
@@ -261,6 +280,8 @@ export async function recordOriginalSeen(access: CaseAccess, key: string): Promi
  * who owns it or staff who manage cases in scope.
  */
 export function registerCaseOwner(): void {
+  // The module can be loaded twice by a bundler (two route bundles); the owner is registered once.
+  if (listDocumentOwnerTypes().includes(CASE_OWNER_TYPE)) return;
   registerDocumentOwner(CASE_OWNER_TYPE, async (s: ScopedSession, caseId: string) => {
     const mine = s.actor.userType === 'candidate' && s.actor.userId;
     const conditions = [eq(onboardingCases.orgId, s.actor.orgId), eq(onboardingCases.id, caseId)];
@@ -278,8 +299,10 @@ export function registerCaseOwner(): void {
       .from(onboardingCases)
       .where(and(...conditions));
     if (!row) return null;
-    return { legalEntityId: row.legalEntityId, departmentId: row.departmentId, subjectUserId: row.userId };
+    return {
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+      subjectUserId: row.userId,
+    };
   });
 }
-
-

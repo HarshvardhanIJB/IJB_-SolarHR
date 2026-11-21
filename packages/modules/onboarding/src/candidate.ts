@@ -1,5 +1,11 @@
 import { and, desc, eq } from '@solarhr/db/orm';
-import { onboardingConsents, onboardingWordings, orgs, type Database, type FormKind } from '@solarhr/db';
+import {
+  onboardingConsents,
+  onboardingWordings,
+  orgs,
+  type Database,
+  type FormKind,
+} from '@solarhr/db';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import type { DocumentDeps } from '@solarhr/core/documents';
 import { candidateAccess, type CaseAccess } from './context';
@@ -14,15 +20,10 @@ import {
   requestItemUpload,
   uploadTypeFor,
 } from './files';
-import {
-  formLink,
-  prepareForm,
-  previewForm,
-  signForm,
-  type SignFormInput,
-} from './forms-service';
+import { formLink, prepareForm, previewForm, signForm, type SignFormInput } from './forms-service';
 import { getItem, IncompleteError, moveItem } from './items';
 import { readSection, saveSection, submitSection, isSectionKey } from './sections';
+import { readTaxAmounts } from './sections-misc';
 import { firstOpenStep, STEPS, stepStatus, type StepKey, type StepStatus } from './steps';
 import { daysToJoining, type CaseState, type ItemState } from './state';
 import { sessionToday } from './context';
@@ -46,6 +47,8 @@ export interface ItemSummary {
   toFollowDue: string | null;
   returnReason: string | null;
   enteredVia: string | null;
+  /** The section of data this document proves (checklist data). */
+  relatesTo: string | null;
 }
 
 export interface StepSummary {
@@ -84,6 +87,7 @@ export const itemSummary = (i: ItemRow): ItemSummary => ({
   toFollowDue: i.toFollowDue,
   returnReason: i.returnReason,
   enteredVia: i.enteredVia,
+  relatesTo: i.relatesTo,
 });
 
 export async function buildSteps(items: ItemRow[]): Promise<StepSummary[]> {
@@ -91,7 +95,9 @@ export async function buildSteps(items: ItemRow[]): Promise<StepSummary[]> {
     const mine = items.filter((i) => i.step === key);
     return {
       key,
-      status: stepStatus(mine.map((i) => ({ status: i.status as ItemState, mandatory: i.mandatory }))),
+      status: stepStatus(
+        mine.map((i) => ({ status: i.status as ItemState, mandatory: i.mandatory })),
+      ),
       items: mine.map(itemSummary),
     };
   });
@@ -137,8 +143,15 @@ async function caseView(access: CaseAccess): Promise<CandidateCaseView> {
   };
 }
 
-const own = <R>(db: Database, actor: Actor, work: (access: CaseAccess) => Promise<R>, lock = false) =>
-  withScope(db, actor, async (s: ScopedSession) => work(await candidateAccess(s, undefined, { lock })));
+const own = <R>(
+  db: Database,
+  actor: Actor,
+  work: (access: CaseAccess) => Promise<R>,
+  lock = false,
+) =>
+  withScope(db, actor, async (s: ScopedSession) =>
+    work(await candidateAccess(s, undefined, { lock })),
+  );
 
 /** The candidate's case with its steps and progress, or null when they have none. */
 export async function getMyCase(db: Database, actor: Actor): Promise<CandidateCaseView | null> {
@@ -174,7 +187,9 @@ export const submitMyItem = (db: Database, actor: Actor, key: string) =>
       if (item.kind === 'document') {
         const problems = await documentProblems(access, key);
         if (problems.length > 0) throw new IncompleteError(problems);
-        return { status: await moveItem(access, await getItem(access, key, true), { action: 'submit' }) };
+        return {
+          status: await moveItem(access, await getItem(access, key, true), { action: 'submit' }),
+        };
       }
       if (!isSectionKey(key)) throw new NotFoundError();
       return { status: await submitSection(access, key) };
@@ -235,8 +250,12 @@ export const signMyForm = (
   input: SignFormInput,
   deps: DocumentDeps = {},
 ) => own(db, actor, (access) => signForm(access, kind, input, deps), true);
-export const getMyFormLink = (db: Database, actor: Actor, kind: FormKind, deps: DocumentDeps = {}) =>
-  own(db, actor, (access) => formLink(access, kind, deps));
+export const getMyFormLink = (
+  db: Database,
+  actor: Actor,
+  kind: FormKind,
+  deps: DocumentDeps = {},
+) => own(db, actor, (access) => formLink(access, kind, deps));
 
 /** The wording of one consent as the candidate agreed to it (read again at any time). */
 export const getMyAgreement = (db: Database, actor: Actor, kind: string) =>
@@ -259,3 +278,7 @@ export const getMyAgreement = (db: Database, actor: Actor, kind: string) =>
   });
 
 export { FORM_ITEM_KEYS };
+
+/** The tax section with the amounts the candidate declared (a mutation at the router: no amount in a URL). */
+export const getMyTaxAmounts = (db: Database, actor: Actor) =>
+  own(db, actor, (access) => readTaxAmounts(access));

@@ -1,5 +1,11 @@
 import { and, eq } from '@solarhr/db/orm';
-import { familyMembers, onboardingCases, onboardingInsurance, onboardingItems, onboardingTax } from '@solarhr/db';
+import {
+  familyMembers,
+  onboardingCases,
+  onboardingInsurance,
+  onboardingItems,
+  onboardingTax,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   getFieldCipher,
@@ -56,15 +62,22 @@ export async function joiningTaxDeclaration(
     action: 'reveal',
     entityType: 'onboarding.tax',
     entityId: row.id,
-    metadata: { field: 'taxDeclaration', reason: options.reason ?? 'Joining tax declaration read for tax set-up' },
+    metadata: {
+      field: 'taxDeclaration',
+      reason: options.reason ?? 'Joining tax declaration read for tax set-up',
+    },
   });
   const cipher = getFieldCipher();
   const orgId = s.actor.orgId;
   const heads = tax.headsEnc
-    ? (JSON.parse(await cipher.decrypt(tax.headsEnc, { orgId, purpose: TAX_HEADS_PURPOSE })) as Record<string, string>)
+    ? (JSON.parse(
+        await cipher.decrypt(tax.headsEnc, { orgId, purpose: TAX_HEADS_PURPOSE }),
+      ) as Record<string, string>)
     : {};
   const previous = tax.previousEnc
-    ? (JSON.parse(await cipher.decrypt(tax.previousEnc, { orgId, purpose: TAX_PREVIOUS_PURPOSE })) as {
+    ? (JSON.parse(
+        await cipher.decrypt(tax.previousEnc, { orgId, purpose: TAX_PREVIOUS_PURPOSE }),
+      ) as {
         income: string;
         taxDeducted: string;
       })
@@ -91,7 +104,12 @@ export interface InsuranceElection {
   personId: string;
   caseId: string;
   coverSelf: boolean;
-  covered: { familyMemberId: string; fullName: string; relation: string; dateOfBirth: string | null }[];
+  covered: {
+    familyMemberId: string;
+    fullName: string;
+    relation: string;
+    dateOfBirth: string | null;
+  }[];
   nominee: { name: string | null; relation: string | null };
   /** HR has accepted the election. */
   accepted: boolean;
@@ -104,7 +122,10 @@ export async function insuranceElection(
 ): Promise<InsuranceElection | null> {
   const row = await caseOfPerson(s, personId);
   if (!row) return null;
-  const [choice] = await s.tx.select().from(onboardingInsurance).where(eq(onboardingInsurance.caseId, row.id));
+  const [choice] = await s.tx
+    .select()
+    .from(onboardingInsurance)
+    .where(eq(onboardingInsurance.caseId, row.id));
   if (!choice) return null;
   const family = await s.tx
     .select()
@@ -117,7 +138,12 @@ export async function insuranceElection(
     covered: choice.coveredFamilyIds
       .map((id) => family.find((f) => f.id === id))
       .filter((f): f is (typeof family)[number] => Boolean(f))
-      .map((f) => ({ familyMemberId: f.id, fullName: f.fullName, relation: f.relation, dateOfBirth: f.dateOfBirth })),
+      .map((f) => ({
+        familyMemberId: f.id,
+        fullName: f.fullName,
+        relation: f.relation,
+        dateOfBirth: f.dateOfBirth,
+      })),
     nominee: { name: choice.nomineeName, relation: choice.nomineeRelation },
     accepted: (await itemStatus(s, row.id, 'insurance')) === 'accepted',
   };

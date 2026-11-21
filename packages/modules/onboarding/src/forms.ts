@@ -292,7 +292,9 @@ const nomineeColumns = (list: FormNominee[]): MergeData => ({
   nomineeShares: lines(list.map((n) => shareText(n.shareBp))),
   nomineeGuardians: lines(
     list.map((n) =>
-      n.guardianName ? `${n.guardianName}${n.guardianRelation ? ` (${n.guardianRelation})` : ''}` : '—',
+      n.guardianName
+        ? `${n.guardianName}${n.guardianRelation ? ` (${n.guardianRelation})` : ''}`
+        : '—',
     ),
   ),
 });

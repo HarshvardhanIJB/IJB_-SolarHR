@@ -240,7 +240,10 @@ export const pfHistoryInput = z
     country: optionalText(60),
     effectiveFrom: isoDate,
   })
-  .refine((value) => !value.internationalWorker || !!value.country, 'errors.people.countryRequired');
+  .refine(
+    (value) => !value.internationalWorker || !!value.country,
+    'errors.people.countryRequired',
+  );
 export type PfHistoryInput = z.infer<typeof pfHistoryInput>;
 
 export const nominationMemberInput = z.object({

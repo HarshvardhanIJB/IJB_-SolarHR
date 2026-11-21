@@ -10,7 +10,12 @@ import { systemActor, withScope } from '@solarhr/core';
 import { orgToday } from './context';
 import { loadSettings } from './settings';
 import { remindersDue } from './state';
-import { notifyQuietly, onboardingEvents as events, caseLinkForCandidate, caseLinkForStaff } from './notify';
+import {
+  notifyQuietly,
+  onboardingEvents as events,
+  caseLinkForCandidate,
+  caseLinkForStaff,
+} from './notify';
 import { orgsName, staffWithPermission } from './people-lookup';
 import { onboardingPermissions as p } from './permissions';
 
@@ -55,7 +60,11 @@ export async function runFollowSweep(
         ),
       );
     const due = remindersDue(
-      open.map((o) => ({ itemId: o.item.id, status: 'to_follow' as const, toFollowDue: o.item.toFollowDue })),
+      open.map((o) => ({
+        itemId: o.item.id,
+        status: 'to_follow' as const,
+        toFollowDue: o.item.toFollowDue,
+      })),
       today,
       leads,
     );
@@ -70,7 +79,9 @@ export async function runFollowSweep(
               .onConflictDoNothing()
               .returning({ id: onboardingReminders.id });
             if (claimed.length === 0) continue;
-            const candidateName = String((row.facts as { candidateName?: string }).candidateName ?? '');
+            const candidateName = String(
+              (row.facts as { candidateName?: string }).candidateName ?? '',
+            );
             if (audience === 'candidate') {
               await notifyQuietly(
                 s,
@@ -102,4 +113,3 @@ export async function runFollowSweep(
   }
   return result;
 }
-

@@ -65,6 +65,9 @@ importers:
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
+      '@solarhr/module-onboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/onboarding
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
@@ -171,6 +174,9 @@ importers:
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
+      '@solarhr/module-onboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/onboarding
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment

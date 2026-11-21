@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FULL_SHARE, ageOn, isMinor, nominationProblems, shareTotal, shareText, splitEvenly } from './nominations';
+import {
+  FULL_SHARE,
+  ageOn,
+  isMinor,
+  nominationProblems,
+  shareTotal,
+  shareText,
+  splitEvenly,
+} from './nominations';
 
 const nominee = (shareBp: number, extra: Record<string, unknown> = {}) => ({
   fullName: 'Asha Demo',
@@ -22,7 +30,13 @@ describe('nomination shares', () => {
 
   it('accepts shares that total 100 %', () => {
     expect(nominationProblems([nominee(6000), nominee(4000)], '2026-12-01', 18)).toEqual([]);
-    expect(nominationProblems(splitEvenly(3).map((s) => nominee(s)), '2026-12-01', 18)).toEqual([]);
+    expect(
+      nominationProblems(
+        splitEvenly(3).map((s) => nominee(s)),
+        '2026-12-01',
+        18,
+      ),
+    ).toEqual([]);
   });
 
   it('refuses shares that do not total 100 %', () => {

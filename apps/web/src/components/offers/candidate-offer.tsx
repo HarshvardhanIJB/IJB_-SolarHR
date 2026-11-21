@@ -25,6 +25,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { OnboardingEntry } from '../onboarding/candidate-entry';
 import { BreakdownTable } from './breakdown-table';
 import { loose, useOffersError } from './hooks';
 import { SignaturePad, type SignaturePadHandle } from './signature-pad';
@@ -171,6 +172,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
           </dl>
         </div>
       </section>
+
+      {accepted && <OnboardingEntry compact />}
 
       {o.state !== 'sent' && !accepted && (
         <Banner

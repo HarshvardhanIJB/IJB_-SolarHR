@@ -79,9 +79,7 @@ const counts = (item: ItemLike) => item.mandatory || item.status !== 'not_starte
 export function candidateIsDone(items: readonly ItemLike[]): boolean {
   return items
     .filter(counts)
-    .every(
-      (i) => i.status === 'submitted' || i.status === 'accepted' || i.status === 'to_follow',
-    );
+    .every((i) => i.status === 'submitted' || i.status === 'accepted' || i.status === 'to_follow');
 }
 
 /** The case status that the items say it should have (a cancelled case stays cancelled). */

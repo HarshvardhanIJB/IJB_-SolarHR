@@ -34,7 +34,13 @@ import {
   FORM_TEMPLATES,
 } from './permissions';
 import { addEvent, orgToday, trustedSession, type CaseAccess } from './context';
-import { currentFormData, formStatus, latestForm, supersedeForm, type FormStatus } from './form-state';
+import {
+  currentFormData,
+  formStatus,
+  latestForm,
+  supersedeForm,
+  type FormStatus,
+} from './form-state';
 import { FORM_ITEM_KEYS, FORM_TITLES } from './forms';
 import { getItem, IncompleteError, markSaved } from './items';
 import { listItemDocuments } from './files';
@@ -79,7 +85,12 @@ export async function prepareForm(access: CaseAccess, kind: FormKind): Promise<F
         purpose: FORM_DATA_PURPOSE,
       }),
     });
-    await addEvent(access.s, { caseId: access.row.id, itemId: item.id, kind: 'form_prepared', detail: { kind } });
+    await addEvent(access.s, {
+      caseId: access.row.id,
+      itemId: item.id,
+      kind: 'form_prepared',
+      detail: { kind },
+    });
     await access.s.audit({
       action: 'onboarding.form.prepare',
       entityType: AUDIT.form,
@@ -171,7 +182,9 @@ export async function signForm(
       requestId: form.signingRequestId,
       method: input.method,
       ...(input.typedName ? { typedName: input.typedName } : {}),
-      ...(input.drawnPng ? { drawnPng: Uint8Array.from(Buffer.from(input.drawnPng, 'base64')) } : {}),
+      ...(input.drawnPng
+        ? { drawnPng: Uint8Array.from(Buffer.from(input.drawnPng, 'base64')) }
+        : {}),
       consentAccepted: true,
     },
     deps,
@@ -277,7 +290,11 @@ export const FORM_MAX_ATTEMPTS = 3;
 export type FormOutcome = 'ready' | 'failed' | 'retry' | 'skipped';
 
 /** Makes the PDF of one form and opens its signing request. Safe to call twice: the claim is atomic. */
-export async function processForm(db: Database, formId: string, deps: FormDeps): Promise<FormOutcome> {
+export async function processForm(
+  db: Database,
+  formId: string,
+  deps: FormDeps,
+): Promise<FormOutcome> {
   const [claimed] = await db
     .update(onboardingForms)
     .set({ renderState: 'rendering', renderAttempts: sql`${onboardingForms.renderAttempts} + 1` })
@@ -287,7 +304,10 @@ export async function processForm(db: Database, formId: string, deps: FormDeps):
   const orgId = claimed.orgId;
   try {
     await withScope(db, systemActor(orgId), async (s) => {
-      const [row] = await s.tx.select().from(onboardingCases).where(eq(onboardingCases.id, claimed.caseId));
+      const [row] = await s.tx
+        .select()
+        .from(onboardingCases)
+        .where(eq(onboardingCases.id, claimed.caseId));
       if (!row || !row.legalEntityId) throw new NotFoundError('errors.onboarding.noLegalEntity');
       const data = JSON.parse(
         await getFieldCipher().decrypt(claimed.dataEnc, { orgId, purpose: FORM_DATA_PURPOSE }),
@@ -326,7 +346,11 @@ export async function processForm(db: Database, formId: string, deps: FormDeps):
       );
       await s.tx
         .update(onboardingForms)
-        .set({ renderState: 'ready', documentId: generated.documentId, signingRequestId: request.id })
+        .set({
+          renderState: 'ready',
+          documentId: generated.documentId,
+          signingRequestId: request.id,
+        })
         .where(eq(onboardingForms.id, claimed.id));
       await addEvent(s, {
         caseId: row.id,
@@ -376,4 +400,3 @@ export async function runFormSweep(
   }
   return result;
 }
-

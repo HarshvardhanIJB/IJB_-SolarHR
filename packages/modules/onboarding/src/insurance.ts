@@ -36,7 +36,8 @@ export function memberEligibility(
   if (!rule) return { eligible: false, reason: 'relation' };
   if (rule.maxAgeYears !== null) {
     if (!member.dateOfBirth) return { eligible: false, reason: 'unknown_age' };
-    if (ageOn(member.dateOfBirth, date) > rule.maxAgeYears) return { eligible: false, reason: 'age' };
+    if (ageOn(member.dateOfBirth, date) > rule.maxAgeYears)
+      return { eligible: false, reason: 'age' };
   }
   return { eligible: true, reason: null };
 }

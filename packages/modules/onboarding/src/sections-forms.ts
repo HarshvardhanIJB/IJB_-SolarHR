@@ -106,12 +106,17 @@ const pfDeclaration: SectionModule = {
       pf: source.pf
         ? {
             ...source.pf,
-            previousAccountLast4: source.pf.previousAccount ? source.pf.previousAccount.slice(-4) : null,
+            previousAccountLast4: source.pf.previousAccount
+              ? source.pf.previousAccount.slice(-4)
+              : null,
             previousAccount: null,
           }
         : null,
       passport: source.passport
-        ? { masked: `••••${source.passport.number.slice(-4)}`, expiryDate: source.passport.expiryDate }
+        ? {
+            masked: `••••${source.passport.number.slice(-4)}`,
+            expiryDate: source.passport.expiryDate,
+          }
         : null,
       uanOnFile: source.uan !== null,
       family: await familyOptions(access),
@@ -171,6 +176,7 @@ const pfNomination: SectionModule = {
     return {
       nominees: source.pfNominees,
       pension: source.pensionMembers,
+      minorAgeYears: (await loadSettings(access.s.tx, orgOf(access))).minorAgeYears,
       family: await familyOptions(access),
       form: await formStatus(access, 'pf_nomination'),
     };
@@ -214,6 +220,7 @@ const gratuityNomination: SectionModule = {
     const source = await formSource(access);
     return {
       nominees: source.gratuityNominees,
+      minorAgeYears: (await loadSettings(access.s.tx, orgOf(access))).minorAgeYears,
       family: await familyOptions(access),
       form: await formStatus(access, 'gratuity_nomination'),
     };
@@ -288,4 +295,3 @@ export const formSections: Record<FormKind, SectionModule> = {
 export async function dataProblems(access: CaseAccess, kind: FormKind): Promise<string[]> {
   return (await formSections[kind].problems(access)).filter((p) => p !== 'formNotSigned');
 }
-

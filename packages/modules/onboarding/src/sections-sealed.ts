@@ -129,8 +129,18 @@ export interface IdentityNumber {
 
 export interface IdentityView {
   numbers: Record<IdentifierKind, IdentityNumber | null>;
-  passport: { masked: string; expiryDate: string | null; issuingCountry: string | null; state: 'draft' | 'saved' } | null;
-  drivingLicence: { masked: string; expiryDate: string | null; issuingCountry: string | null; state: 'draft' | 'saved' } | null;
+  passport: {
+    masked: string;
+    expiryDate: string | null;
+    issuingCountry: string | null;
+    state: 'draft' | 'saved';
+  } | null;
+  drivingLicence: {
+    masked: string;
+    expiryDate: string | null;
+    issuingCountry: string | null;
+    state: 'draft' | 'saved';
+  } | null;
   aadhaarConsent: boolean;
   wording: { id: string; version: string; title: string; body: string };
 }
@@ -148,7 +158,9 @@ async function identityView(access: CaseAccess): Promise<IdentityView> {
   const numbers = {} as IdentityView['numbers'];
   for (const kind of NUMBER_KINDS) {
     const draftLast4 = typeof meta[kind] === 'string' ? (meta[kind] as string) : null;
-    const row = rows.find((r) => r.kind === kind && (r.status === 'pending' || r.status === 'active'));
+    const row = rows.find(
+      (r) => r.kind === kind && (r.status === 'pending' || r.status === 'active'),
+    );
     numbers[kind] = draftLast4
       ? { masked: maskSensitive(kind, draftLast4), state: 'draft', recordId: null }
       : row
@@ -170,7 +182,8 @@ async function identityView(access: CaseAccess): Promise<IdentityView> {
       ),
     );
   const doc = (kind: 'passport' | 'driving_licence', metaKey: string) => {
-    const d = meta[metaKey] as { last4: string; expiryDate: string; issuingCountry: string | null } | undefined;
+    const d = meta[metaKey] as
+      { last4: string; expiryDate: string; issuingCountry: string | null } | undefined;
     if (d)
       return {
         masked: `••••${d.last4}`,
@@ -294,12 +307,17 @@ const identity: SectionModule = {
             eq(personIdentifiers.status, 'pending'),
           ),
         );
-      await withdrawPending(access, IDENTIFIER_CHANGE, pending.map((r) => r.id));
+      await withdrawPending(
+        access,
+        IDENTIFIER_CHANGE,
+        pending.map((r) => r.id),
+      );
       try {
         await proposeIdentifier(access.writer, own(access), { kind, value, effectiveFrom: today });
       } catch (error) {
         // The same number is already in force: nothing to approve.
-        if (!(error instanceof ValidationError && error.code === 'errors.people.sameValue')) throw error;
+        if (!(error instanceof ValidationError && error.code === 'errors.people.sameValue'))
+          throw error;
       }
     }
     for (const [key, kind] of [
@@ -448,11 +466,16 @@ const bank: SectionModule = {
           eq(personBankAccounts.status, 'pending'),
         ),
       );
-    await withdrawPending(access, BANK_CHANGE, pending.map((r) => r.id));
+    await withdrawPending(
+      access,
+      BANK_CHANGE,
+      pending.map((r) => r.id),
+    );
     try {
       await proposeBankAccount(access.writer, own(access), { ...draft, effectiveFrom: today });
     } catch (error) {
-      if (!(error instanceof ValidationError && error.code === 'errors.people.sameValue')) throw error;
+      if (!(error instanceof ValidationError && error.code === 'errors.people.sameValue'))
+        throw error;
     }
     await access.s.tx
       .update(onboardingItems)

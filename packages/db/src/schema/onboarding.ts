@@ -100,6 +100,8 @@ export const onboardingChecklistItems = pgTable(
     /** Why the company asks for it, in the candidate's words. */
     hint: text('hint').notNull().default(''),
     category: text('category').notNull().default('other'),
+    /** The section of data this document proves (for example `identity`): the desk shows them side by side. */
+    relatesTo: text('relates_to'),
     mandatory: boolean('mandatory').notNull().default(true),
     /** Document type of the document store the upload is filed under. */
     documentTypeKey: text('document_type_key').notNull(),
@@ -269,6 +271,7 @@ export const onboardingItems = pgTable(
     hint: text('hint').notNull().default(''),
     checklistItemId: uuid('checklist_item_id').references(() => onboardingChecklistItems.id),
     documentTypeKey: text('document_type_key'),
+    relatesTo: text('relates_to'),
     fileKinds: text('file_kinds').array(),
     status: text('status').notNull().default('not_started'),
     mandatory: boolean('mandatory').notNull().default(true),
@@ -448,7 +451,10 @@ export const onboardingInsurance = pgTable(
     caseId: uuid('case_id')
       .notNull()
       .references(() => onboardingCases.id, { onDelete: 'cascade' }),
-    coveredFamilyIds: uuid('covered_family_ids').array().notNull().default(sql`'{}'::uuid[]`),
+    coveredFamilyIds: uuid('covered_family_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     coverSelf: boolean('cover_self').notNull().default(true),
     nomineeFamilyId: uuid('nominee_family_id'),
     nomineeName: text('nominee_name'),

@@ -51,7 +51,14 @@ import {
 import { formLink, prepareForm, previewForm, recordPaperForm } from './forms-service';
 import { formStatus, latestForm, supersedeForm } from './form-state';
 import { getItem, moveItem } from './items';
-import { readSection, saveSection, submitSection, isFormSection, isSectionKey, type SectionView } from './sections';
+import {
+  readSection,
+  saveSection,
+  submitSection,
+  isFormSection,
+  isSectionKey,
+  type SectionView,
+} from './sections';
 import { itemSummary, buildSteps, type ItemSummary, type StepSummary } from './candidate';
 import { notifyQuietly, onboardingEvents as events, caseLinkForCandidate } from './notify';
 import { orgsName } from './people-lookup';
@@ -223,25 +230,43 @@ async function sealedApprovals(access: CaseAccess, key: string): Promise<SealedA
           await access.s.tx
             .select()
             .from(personIdentifiers)
-            .where(and(eq(personIdentifiers.orgId, orgId), eq(personIdentifiers.personId, personId)))
+            .where(
+              and(eq(personIdentifiers.orgId, orgId), eq(personIdentifiers.personId, personId)),
+            )
             .orderBy(desc(personIdentifiers.createdAt))
         )
           .filter((r) => r.status === 'pending' || r.status === 'active')
-          .map((r) => ({ id: r.id, kind: r.kind as string, last4: r.valueLast4, status: r.status as string }))
+          .map((r) => ({
+            id: r.id,
+            kind: r.kind as string,
+            last4: r.valueLast4,
+            status: r.status as string,
+          }))
       : key === 'bank'
         ? (
             await access.s.tx
               .select()
               .from(personBankAccounts)
-              .where(and(eq(personBankAccounts.orgId, orgId), eq(personBankAccounts.personId, personId)))
+              .where(
+                and(eq(personBankAccounts.orgId, orgId), eq(personBankAccounts.personId, personId)),
+              )
               .orderBy(desc(personBankAccounts.createdAt))
           )
             .filter((r) => r.status === 'pending' || r.status === 'active')
-            .map((r) => ({ id: r.id, kind: 'bank_account', last4: r.accountLast4, status: r.status as string }))
+            .map((r) => ({
+              id: r.id,
+              kind: 'bank_account',
+              last4: r.accountLast4,
+              status: r.status as string,
+            }))
         : [];
   if (rows.length === 0) return [];
   const requests = await access.s.tx
-    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId, status: approvalRequests.status })
+    .select({
+      id: approvalRequests.id,
+      entityId: approvalRequests.entityId,
+      status: approvalRequests.status,
+    })
     .from(approvalRequests)
     .where(
       and(
@@ -286,7 +311,11 @@ export interface DeskItemDetail {
 }
 
 /** One item with the entered data (masked), its documents and, for sealed items, the pending approvals. */
-export async function getItemDetail(s: ScopedSession, caseId: string, key: string): Promise<DeskItemDetail> {
+export async function getItemDetail(
+  s: ScopedSession,
+  caseId: string,
+  key: string,
+): Promise<DeskItemDetail> {
   const access = await staffAccess(s, caseId, p['onboarding.case.read']);
   const item = await getItem(access, key);
   const canDocs = hasPermission(s.actor, p['onboarding.document.read']);
@@ -294,7 +323,10 @@ export async function getItemDetail(s: ScopedSession, caseId: string, key: strin
   const isForm = item.kind === 'section' && isFormSection(key);
   return {
     section: item.kind === 'section' && isSectionKey(key) ? await readSection(access, key) : null,
-    files: canDocs && (isDoc || isForm) ? await listItemDocuments(delegatedAccess(access, true), key).catch(() => []) : [],
+    files:
+      canDocs && (isDoc || isForm)
+        ? await listItemDocuments(delegatedAccess(access, true), key).catch(() => [])
+        : [],
     fileType: isDoc ? await uploadTypeFor(access, key).catch(() => null) : null,
     approvals: key === 'identity' || key === 'bank' ? await sealedApprovals(access, key) : [],
     form: isForm ? await formStatus(access, key as FormKind) : null,
@@ -302,7 +334,10 @@ export async function getItemDetail(s: ScopedSession, caseId: string, key: strin
 }
 
 /** The same access with the viewer treated as HR for file listing (files of a form item are HR-only). */
-const delegatedAccess = (access: CaseAccess, _hr: boolean): CaseAccess => ({ ...access, via: 'hr' });
+const delegatedAccess = (access: CaseAccess, _hr: boolean): CaseAccess => ({
+  ...access,
+  via: 'hr',
+});
 
 // ------------------------------------------------------------------------------------ deciding
 
@@ -345,7 +380,8 @@ export async function decideItem(
   }
   if (input.decision === 'reject' && item.kind === 'section' && isFormSection(key)) {
     const form = await latestForm(access, key as FormKind);
-    if (form) await supersedeForm(access, form, 'Sent back by HR: the form is made and signed again.');
+    if (form)
+      await supersedeForm(access, form, 'Sent back by HR: the form is made and signed again.');
   }
   const status = await moveItem(access, item, { action: input.decision, reason });
   if (input.decision === 'reject') {
@@ -413,7 +449,11 @@ export async function reopen(
     reason,
     detail: { keys: done },
   });
-  await auditCase(s, caseId, 'onboarding.case.reopen', { scope: input.scope, key: input.key ?? null, items: done.length });
+  await auditCase(s, caseId, 'onboarding.case.reopen', {
+    scope: input.scope,
+    key: input.key ?? null,
+    items: done.length,
+  });
   await recomputeCase(s, caseId);
   await notifyQuietly(
     trustedSession(s),
@@ -450,7 +490,12 @@ export async function assistedSubmit(s: ScopedSession, caseId: string, key: stri
   if (item.kind === 'document') {
     const files = await listItemDocuments(access, key);
     if (files.length === 0) throw new IncompleteError(['noFile']);
-    return { status: await moveItem(access, await getItem(access, key, true), { action: 'submit', forceReview: true }) };
+    return {
+      status: await moveItem(access, await getItem(access, key, true), {
+        action: 'submit',
+        forceReview: true,
+      }),
+    };
   }
   if (!isSectionKey(key)) throw new NotFoundError();
   return { status: await submitSection(access, key) };
@@ -509,10 +554,20 @@ export async function deskDocumentLink(
   deps: DocumentDeps = {},
 ) {
   const access = await staffAccess(s, caseId, p['onboarding.document.read']);
-  return itemDocumentLink(isFormSection(key) ? { ...access, via: 'hr' } : access, key, documentId, deps);
+  return itemDocumentLink(
+    isFormSection(key) ? { ...access, via: 'hr' } : access,
+    key,
+    documentId,
+    deps,
+  );
 }
 
-export async function deskFormLink(s: ScopedSession, caseId: string, kind: FormKind, deps: DocumentDeps = {}) {
+export async function deskFormLink(
+  s: ScopedSession,
+  caseId: string,
+  kind: FormKind,
+  deps: DocumentDeps = {},
+) {
   const access = await staffAccess(s, caseId, p['onboarding.document.read']);
   return formLink(access, kind, deps);
 }
@@ -539,12 +594,14 @@ export async function revealSealed(
     .select({ id: personIdentifiers.id })
     .from(personIdentifiers)
     .where(and(eq(personIdentifiers.personId, personId), eq(personIdentifiers.id, input.recordId)));
-  if (identifier) return { value: await revealIdentifier(session, personId, input.recordId, reason) };
+  if (identifier)
+    return { value: await revealIdentifier(session, personId, input.recordId, reason) };
   const [bank] = await s.tx
     .select({ id: personBankAccounts.id })
     .from(personBankAccounts)
-    .where(and(eq(personBankAccounts.personId, personId), eq(personBankAccounts.id, input.recordId)));
+    .where(
+      and(eq(personBankAccounts.personId, personId), eq(personBankAccounts.id, input.recordId)),
+    );
   if (!bank) throw new NotFoundError();
   return { value: await revealBankAccount(session, personId, input.recordId, reason) };
 }
-

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildFormData, fingerprint, formDate, FORM_FIELDS, FORM_BODIES, type FormKind, type FormSource } from './forms';
+import {
+  buildFormData,
+  fingerprint,
+  formDate,
+  FORM_FIELDS,
+  FORM_BODIES,
+  type FormKind,
+  type FormSource,
+} from './forms';
 
 const source: FormSource = {
   person: {
@@ -28,14 +36,51 @@ const source: FormSource = {
   },
   passport: null,
   pfNominees: [
-    { fullName: 'Ravi Demo-Joiner', relation: 'father', dateOfBirth: '1960-01-01', shareBp: 6000, guardianName: null, guardianRelation: null },
-    { fullName: 'Mini Demo-Joiner', relation: 'child', dateOfBirth: '2020-05-05', shareBp: 4000, guardianName: 'Ravi Demo-Joiner', guardianRelation: 'father' },
+    {
+      fullName: 'Ravi Demo-Joiner',
+      relation: 'father',
+      dateOfBirth: '1960-01-01',
+      shareBp: 6000,
+      guardianName: null,
+      guardianRelation: null,
+    },
+    {
+      fullName: 'Mini Demo-Joiner',
+      relation: 'child',
+      dateOfBirth: '2020-05-05',
+      shareBp: 4000,
+      guardianName: 'Ravi Demo-Joiner',
+      guardianRelation: 'father',
+    },
   ],
   gratuityNominees: [
-    { fullName: 'Ravi Demo-Joiner', relation: 'father', dateOfBirth: null, shareBp: 10000, guardianName: null, guardianRelation: null },
+    {
+      fullName: 'Ravi Demo-Joiner',
+      relation: 'father',
+      dateOfBirth: null,
+      shareBp: 10000,
+      guardianName: null,
+      guardianRelation: null,
+    },
   ],
-  pensionMembers: [{ fullName: 'Ravi Demo-Joiner', relation: 'father', dateOfBirth: '1960-01-01', residingWithMember: null, residence: null }],
-  esiMembers: [{ fullName: 'Mini Demo-Joiner', relation: 'child', dateOfBirth: '2020-05-05', residingWithMember: true, residence: 'Pune' }],
+  pensionMembers: [
+    {
+      fullName: 'Ravi Demo-Joiner',
+      relation: 'father',
+      dateOfBirth: '1960-01-01',
+      residingWithMember: null,
+      residence: null,
+    },
+  ],
+  esiMembers: [
+    {
+      fullName: 'Mini Demo-Joiner',
+      relation: 'child',
+      dateOfBirth: '2020-05-05',
+      residingWithMember: true,
+      residence: 'Pune',
+    },
+  ],
   previousEmployer: null,
   signedOn: '2026-12-01',
 };
@@ -52,7 +97,8 @@ describe('statutory form data', () => {
     for (const kind of kinds) {
       const data = buildFormData(kind, source);
       expect(Object.keys(data).sort(), kind).toEqual(FORM_FIELDS[kind].map((f) => f.key).sort());
-      for (const [key, value] of Object.entries(data)) expect(value, `${kind}.${key}`).not.toBeUndefined();
+      for (const [key, value] of Object.entries(data))
+        expect(value, `${kind}.${key}`).not.toBeUndefined();
     }
   });
 
@@ -75,7 +121,10 @@ describe('statutory form data', () => {
   });
 
   it('keeps passport details out of a form for someone who is not an international worker', () => {
-    const data = buildFormData('pf_declaration', { ...source, passport: { number: 'Z1234567', expiryDate: '2030-01-01' } });
+    const data = buildFormData('pf_declaration', {
+      ...source,
+      passport: { number: 'Z1234567', expiryDate: '2030-01-01' },
+    });
     expect(data.passportNumber).toBe('—');
     const intl = buildFormData('pf_declaration', {
       ...source,

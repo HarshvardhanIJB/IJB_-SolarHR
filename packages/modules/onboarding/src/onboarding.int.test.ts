@@ -2,12 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createChromiumPdfRenderer, type ChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { storeDocument } from '@solarhr/core/documents';
-import {
-  approveRequest,
-  businessDate,
-  withScope,
-  type Actor,
-} from '@solarhr/core';
+import { approveRequest, businessDate, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -29,11 +24,21 @@ import {
   seedRecruitmentForTest,
   type TestStaff,
 } from '@solarhr/module-recruitment/testing';
-import { acceptOffer, runLetterSweep, saveProposal, sendOffer, submitProposal } from '@solarhr/module-offers';
+import {
+  acceptOffer,
+  runLetterSweep,
+  saveProposal,
+  sendOffer,
+  submitProposal,
+} from '@solarhr/module-offers';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import {
+  assistedCompleteUpload,
+  assistedRecordPaperForm,
+  assistedRequestUpload,
   assistedSave,
   assistedSubmit,
+  refreshChecklist,
   cancelCase,
   completeMyUpload,
   decideItem,
@@ -42,6 +47,7 @@ import {
   getMyDocumentItem,
   getMyFormLink,
   getMyAgreement,
+  getMyTaxAmounts,
   insuranceElection,
   joiningTaxDeclaration,
   markMyToFollow,
@@ -86,7 +92,7 @@ const SLUG = 'quality-engineer-ahmedabad-demo';
 const TODAY = businessDate('Asia/Kolkata');
 const JOIN = addDays(TODAY, 30);
 const VALID = addDays(TODAY, 14);
-const INSIDE = (70_000_000n).toString();
+const INSIDE = 70_000_000n.toString();
 
 describe.skipIf(!gate.available)('onboarding (database)', () => {
   let t: SeededTestDatabase;
@@ -97,10 +103,16 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
   let hr: TestStaff;
   let hr2: TestStaff;
   let locationId: string;
-  const apps: Record<string, { id: string; candidate: Awaited<ReturnType<typeof createCandidate>>; offerId?: string }> = {};
+  const apps: Record<
+    string,
+    { id: string; candidate: Awaited<ReturnType<typeof createCandidate>>; offerId?: string }
+  > = {};
   const deps = () => ({ store: storage.store });
 
-  const as = async <R>(who: string | TestStaff | Actor, work: Parameters<typeof withScope<R>>[2]) => {
+  const as = async <R>(
+    who: string | TestStaff | Actor,
+    work: Parameters<typeof withScope<R>>[2],
+  ) => {
     const actor =
       typeof who === 'string' ? await t.actor(who) : 'actor' in who ? await who.actor() : who;
     return withScope(t.client.db, actor, work);
@@ -157,13 +169,18 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
         where a.id = $1`,
       [id, t.userId('hradmin')],
     );
-    await as('hradmin', (s) => moveApplication(s, { applicationId: id, toKind: 'offer' }, { via: 'service' }));
+    await as('hradmin', (s) =>
+      moveApplication(s, { applicationId: id, toKind: 'offer' }, { via: 'service' }),
+    );
     return id;
   };
 
   const approveFully = async (requestId: string) => {
     for (let i = 0; i < 6; i++) {
-      const rows = await q<{ status: string }>(`select status from approval_requests where id = $1`, [requestId]);
+      const rows = await q<{ status: string }>(
+        `select status from approval_requests where id = $1`,
+        [requestId],
+      );
       if (rows[0]!.status === 'approved') return;
       try {
         await as(approver, (s) => approveRequest(s, requestId));
@@ -177,7 +194,12 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
   const acceptedOffer = async (key: string, options: { esi?: boolean } = {}) => {
     const appId = apps[key]!.id;
     await as(maker, (s) =>
-      saveProposal(s, appId, { annualPay: INSIDE, joiningDate: JOIN, validUntil: VALID, locationId }),
+      saveProposal(s, appId, {
+        annualPay: INSIDE,
+        joiningDate: JOIN,
+        validUntil: VALID,
+        locationId,
+      }),
     );
     const { approvalRequestId, offerId } = await as(maker, (s) => submitProposal(s, appId));
     await approveFully(approvalRequestId);
@@ -193,9 +215,20 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
         [offerId],
       );
       const cipher = getFieldCipher();
-      const stored = JSON.parse(await cipher.decrypt(row!.enc, { orgId: t.orgId, purpose: BREAKDOWN_PURPOSE }));
-      stored.lines.push({ code: 'esi.employee', label: 'payroll.line.esi.employee', section: 'statutory', effect: 'deduction', amount: '15000' });
-      const enc = await cipher.encrypt(JSON.stringify(stored), { orgId: t.orgId, purpose: BREAKDOWN_PURPOSE });
+      const stored = JSON.parse(
+        await cipher.decrypt(row!.enc, { orgId: t.orgId, purpose: BREAKDOWN_PURPOSE }),
+      );
+      stored.lines.push({
+        code: 'esi.employee',
+        label: 'payroll.line.esi.employee',
+        section: 'statutory',
+        effect: 'deduction',
+        amount: '15000',
+      });
+      const enc = await cipher.encrypt(JSON.stringify(stored), {
+        orgId: t.orgId,
+        purpose: BREAKDOWN_PURPOSE,
+      });
       await q(`alter table offer_versions disable trigger offer_versions_guard`);
       await q(`update offer_versions set breakdown_enc = $2 where id = $1`, [row!.id, enc]);
       await q(`alter table offer_versions enable trigger offer_versions_guard`);
@@ -210,8 +243,11 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     return offerId;
   };
 
-  const caseIdOf = async (key: string) => {
-    const rows = await q<{ id: string }>(`select id from onboarding_cases where application_id = $1`, [apps[key]!.id]);
+  const caseIdOf = async (key: string): Promise<string | null> => {
+    const rows = await q<{ id: string }>(
+      `select id from onboarding_cases where application_id = $1`,
+      [apps[key]!.id],
+    );
     return rows[0]?.id ?? null;
   };
 
@@ -222,10 +258,15 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     await seedOffersForTest(t);
     await seedOnboardingForTest(t);
     // The financial year starts the month after joining, so the joiner always joins part-way through one.
-    await q(`update onboarding_settings set fy_start_month = $1`, [(Number(JOIN.slice(5, 7)) % 12) + 1]);
+    await q(`update onboarding_settings set fy_start_month = $1`, [
+      (Number(JOIN.slice(5, 7)) % 12) + 1,
+    ]);
     storage = await createTestObjectStore();
     locationId = (
-      await q<{ id: string }>(`select id from locations where org_id = $1 and active order by code limit 1`, [t.orgId])
+      await q<{ id: string }>(
+        `select id from locations where org_id = $1 and active order by code limit 1`,
+        [t.orgId],
+      )
     )[0]!.id;
     renderer = createChromiumPdfRenderer();
     maker = await createStaffWithRole(t, { name: 'Hana Demo-Maker', roleKey: 'hr_executive' });
@@ -248,7 +289,10 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
   it('opens a case when the offer is accepted, with the facts of the offer and a person with no employment', async () => {
     const id = await caseIdOf('main');
     expect(id).not.toBeNull();
-    const [row] = await q<Record<string, unknown>>(`select *, joining_date::text as jd, due_date::text as dd from onboarding_cases where id = $1`, [id]);
+    const [row] = await q<Record<string, unknown>>(
+      `select *, joining_date::text as jd, due_date::text as dd from onboarding_cases where id = $1`,
+      [id],
+    );
     expect(row!.status).toBe('open');
     expect(row!.jd).toBe(JOIN);
     expect(row!.dd).toBe(addDays(JOIN, -3));
@@ -258,10 +302,15 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(facts.joinsMidYear).toBe(true);
     const employments = await q(`select 1 from employments where person_id = $1`, [row!.person_id]);
     expect(employments).toHaveLength(0);
-    const [person] = await q<{ user_id: string | null; full_name: string }>(`select user_id, full_name from people where id = $1`, [row!.person_id]);
+    const [person] = await q<{ user_id: string | null; full_name: string }>(
+      `select user_id, full_name from people where id = $1`,
+      [row!.person_id],
+    );
     expect(person!.user_id).toBeNull();
     // The sections that apply are there; those that wait for an answer are not yet.
-    const keys = (await q<{ key: string }>(`select key from onboarding_items where case_id = $1`, [id])).map((r) => r.key);
+    const keys = (
+      await q<{ key: string }>(`select key from onboarding_items where case_id = $1`, [id])
+    ).map((r) => r.key);
     expect(keys).toContain('personal');
     expect(keys).toContain('doc:pan_card');
     expect(keys).not.toContain('experience');
@@ -271,23 +320,36 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
 
   it('asks for the ESI declaration only when ESI applies to the offered pay', async () => {
     const withEsi = await caseIdOf('esi');
-    const keys = (await q<{ key: string }>(`select key from onboarding_items where case_id = $1`, [withEsi])).map((r) => r.key);
+    const keys = (
+      await q<{ key: string }>(`select key from onboarding_items where case_id = $1`, [withEsi])
+    ).map((r) => r.key);
     expect(keys).toContain('esi_declaration');
     expect(keys).toContain('doc:insurance_card');
     const view = await getMyCase(t.client.db, await cand('esi'));
-    expect(view!.steps.find((s) => s.key === 'statutory')!.items.map((i) => i.key)).toContain('esi_declaration');
+    expect(view!.steps.find((s) => s.key === 'statutory')!.items.map((i) => i.key)).toContain(
+      'esi_declaration',
+    );
     const plain = await getMyCase(t.client.db, await cand('main'));
-    expect(plain!.steps.find((s) => s.key === 'statutory')!.items.map((i) => i.key)).not.toContain('esi_declaration');
+    expect(plain!.steps.find((s) => s.key === 'statutory')!.items.map((i) => i.key)).not.toContain(
+      'esi_declaration',
+    );
   });
 
   it('keeps a person with no employment out of the directory, the search and the palette list', async () => {
-    const [row] = await q<{ person_id: string }>(`select person_id from onboarding_cases where application_id = $1`, [apps.main!.id]);
+    const [row] = await q<{ person_id: string }>(
+      `select person_id from onboarding_cases where application_id = $1`,
+      [apps.main!.id],
+    );
     const personId = row!.person_id;
     for (const who of ['hradmin', 'admin']) {
       const directory = await as(who, (s) => listDirectory(s, {}));
       expect(directory.some((p) => p.personId === personId)).toBe(false);
-      expect((await as(who, (s) => searchPeople(s, 'Joiner0', 20))).some((p) => p.personId === personId)).toBe(false);
-      expect((await as(who, (s) => peopleNames(s))).some((p) => p.personId === personId)).toBe(false);
+      expect(
+        (await as(who, (s) => searchPeople(s, 'Joiner0', 20))).some((p) => p.personId === personId),
+      ).toBe(false);
+      expect((await as(who, (s) => peopleNames(s))).some((p) => p.personId === personId)).toBe(
+        false,
+      );
     }
     // Other people without a position are still listed: only a record made before joining is held back.
     const [pre] = await q(`select 1 from person_pre_joining where person_id = $1`, [personId]);
@@ -296,7 +358,11 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
 
   it('lets HR see the queue, soonest joining first', async () => {
     const { cases } = await as(hr, (s) => listCases(s, {}));
-    const mine = cases.filter((c) => ['Joiner0 Demo-Onboard', 'Joiner1 Demo-Onboard', 'Joiner2 Demo-Onboard'].includes(c.candidateName));
+    const mine = cases.filter((c) =>
+      ['Joiner0 Demo-Onboard', 'Joiner1 Demo-Onboard', 'Joiner2 Demo-Onboard'].includes(
+        c.candidateName,
+      ),
+    );
     expect(mine).toHaveLength(3);
     expect(mine[0]!.waitingOn).toBe('candidate');
     expect(mine[0]!.daysToJoining).toBe(30);
@@ -333,8 +399,12 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       nationality: 'Indian',
       firstJob: false,
     });
-    expect((await getMySection(t.client.db, actor, 'personal')).problems).toEqual(['dateOfMarriage']);
-    expect(await codeOf(submitMyItem(t.client.db, actor, 'personal'))).toBe('errors.onboarding.incomplete');
+    expect((await getMySection(t.client.db, actor, 'personal')).problems).toEqual([
+      'dateOfMarriage',
+    ]);
+    expect(await codeOf(submitMyItem(t.client.db, actor, 'personal'))).toBe(
+      'errors.onboarding.incomplete',
+    );
   });
 
   const identityDraft = (seed: number, consent = true) => ({
@@ -347,10 +417,14 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
   it('holds identity numbers as a sealed draft, shows them masked, and refuses Aadhaar without its consent', async () => {
     const actor = await cand('main');
     expect(
-      await codeOf(saveMySection(t.client.db, actor, 'identity', { aadhaar: aadhaar(11), pan: pan(11) })),
+      await codeOf(
+        saveMySection(t.client.db, actor, 'identity', { aadhaar: aadhaar(11), pan: pan(11) }),
+      ),
     ).toBe('errors.onboarding.aadhaarConsent');
     expect(
-      await codeOf(saveMySection(t.client.db, actor, 'identity', { pan: 'NOTAPAN', aadhaarConsent: true })),
+      await codeOf(
+        saveMySection(t.client.db, actor, 'identity', { pan: 'NOTAPAN', aadhaarConsent: true }),
+      ),
     ).toBe('errors.onboarding.invalid.pan');
     await saveMySection(t.client.db, actor, 'identity', identityDraft(11));
     const view = (await getMySection(t.client.db, actor, 'identity')).data as {
@@ -371,8 +445,13 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(JSON.stringify(item!.draft_meta)).not.toContain(aadhaar(11));
     expect(JSON.stringify(item!.draft_meta)).not.toContain(pan(11));
     // Nothing reaches the people record, or an approver's inbox, before the item is sent.
-    const [personRow] = await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]);
-    expect(await q(`select 1 from person_identifiers where person_id = $1`, [personRow!.person_id])).toHaveLength(0);
+    const [personRow] = await q<{ person_id: string }>(
+      `select person_id from onboarding_cases where id = $1`,
+      [caseId],
+    );
+    expect(
+      await q(`select 1 from person_identifiers where person_id = $1`, [personRow!.person_id]),
+    ).toHaveLength(0);
     // The consent is recorded with the wording version and the time.
     const [consent] = await q<{ version: string; accepted_at: Date }>(
       `select w.version, c.accepted_at from onboarding_consents c join onboarding_wordings w on w.id = c.wording_id where c.case_id = $1 and c.kind = 'aadhaar'`,
@@ -392,13 +471,24 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       accountType: 'savings',
       accountNumber: account(11),
     });
-    expect(await codeOf(saveMySection(t.client.db, actor, 'bank', {
-      accountHolderName: 'X Demo', bankName: 'Demo Bank', ifsc: 'BADCODE', accountNumber: account(12),
-    }))).toBe('errors.people.badIfsc');
+    expect(
+      await codeOf(
+        saveMySection(t.client.db, actor, 'bank', {
+          accountHolderName: 'X Demo',
+          bankName: 'Demo Bank',
+          ifsc: 'BADCODE',
+          accountNumber: account(12),
+        }),
+      ),
+    ).toBe('errors.people.badIfsc');
     expect((await submitMyItem(t.client.db, actor, 'identity')).status).toBe('submitted');
     expect((await submitMyItem(t.client.db, actor, 'bank')).status).toBe('submitted');
     const caseId = (await caseIdOf('main'))!;
-    const [{ person_id: personId }] = await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]);
+    const personId = (
+      await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [
+        caseId,
+      ])
+    )[0]!.person_id;
     const ids = await q<{ kind: string; status: string; value_enc: string; value_last4: string }>(
       `select kind, status, value_enc, value_last4 from person_identifiers where person_id = $1 order by kind`,
       [personId],
@@ -426,9 +516,14 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       expect(a.title).not.toContain(pan(11));
     }
     // Nothing sensitive in the audit log or in any notification.
-    const audit = JSON.stringify(await q(`select metadata, before, after from audit_log where org_id = $1`, [t.orgId]));
-    for (const value of [pan(11), aadhaar(11), account(11), uan(11)]) expect(audit).not.toContain(value);
-    const notes = JSON.stringify(await q(`select title, body from notifications where org_id = $1`, [t.orgId]));
+    const audit = JSON.stringify(
+      await q(`select metadata, before, after from audit_log where org_id = $1`, [t.orgId]),
+    );
+    for (const value of [pan(11), aadhaar(11), account(11), uan(11)])
+      expect(audit).not.toContain(value);
+    const notes = JSON.stringify(
+      await q(`select title, body from notifications where org_id = $1`, [t.orgId]),
+    );
     for (const value of [pan(11), aadhaar(11), account(11)]) expect(notes).not.toContain(value);
   });
 
@@ -437,29 +532,49 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     const mine = await getMyCase(t.client.db, other);
     expect(mine!.caseId).not.toBe(await caseIdOf('main'));
     // The sections are always the caller's own: the other candidate reads their own (empty) data.
-    const theirPersonal = (await getMySection(t.client.db, other, 'personal')).data as { dateOfBirth: string | null };
+    const theirPersonal = (await getMySection(t.client.db, other, 'personal')).data as {
+      dateOfBirth: string | null;
+    };
     expect(theirPersonal.dateOfBirth).toBeNull();
     // A staff account is not a candidate.
     expect(await codeOf(getMyCase(t.client.db, await t.actor('hradmin')))).toBeDefined();
     // A person with no login has no case.
     const nobody = await createCandidate(t, 'Nobody Demo-Onboard');
     expect(await getMyCase(t.client.db, await nobody.actor())).toBeNull();
-    expect(await codeOf(saveMySection(t.client.db, await nobody.actor(), 'personal', { firstJob: true }))).toBe('errors.core.notFound');
+    expect(
+      await codeOf(
+        saveMySection(t.client.db, await nobody.actor(), 'personal', { firstJob: true }),
+      ),
+    ).toBe('errors.core.notFound');
   });
 
   // ── the rest of the candidate's steps ────────────────────────────────────────────────────────
 
   const putFile = async (intentId: string, bytes: Buffer, mediaType: string) => {
-    const [intent] = await q<{ storage_key: string }>(`select storage_key from document_upload_intents where id = $1`, [intentId]);
+    const [intent] = await q<{ storage_key: string }>(
+      `select storage_key from document_upload_intents where id = $1`,
+      [intentId],
+    );
     await storage.store.put(intent!.storage_key, bytes, { contentType: mediaType });
   };
   const upload = async (actor: Actor, key: string, mediaType = 'application/pdf') => {
     const bytes = mediaType === 'application/pdf' ? tinyPdf() : tinyPng();
-    const ticket = await requestMyUpload(t.client.db, actor, key, { fileName: `${key.replace(':', '-')}.${mediaType === 'application/pdf' ? 'pdf' : 'png'}`, mediaType, sizeBytes: bytes.length }, deps());
+    const ticket = await requestMyUpload(
+      t.client.db,
+      actor,
+      key,
+      {
+        fileName: `${key.replace(':', '-')}.${mediaType === 'application/pdf' ? 'pdf' : 'png'}`,
+        mediaType,
+        sizeBytes: bytes.length,
+      },
+      deps(),
+    );
     await putFile(ticket.intentId, bytes, mediaType);
     return completeMyUpload(t.client.db, actor, key, ticket.intentId, deps());
   };
-  const save = (actor: Actor, key: string, data: unknown) => saveMySection(t.client.db, actor, key, data);
+  const save = (actor: Actor, key: string, data: unknown) =>
+    saveMySection(t.client.db, actor, key, data);
   const send = (actor: Actor, key: string) => submitMyItem(t.client.db, actor, key);
   const personalData = (extra: Record<string, unknown> = {}) => ({
     dateOfBirth: '1995-04-12',
@@ -479,12 +594,28 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(type.type.allowedMediaTypes).toContain('application/pdf');
     // An item that takes images only refuses a PDF, before anything is sent.
     expect(
-      await codeOf(requestMyUpload(t.client.db, actor, 'doc:photograph', { fileName: 'p.pdf', mediaType: 'application/pdf', sizeBytes: 100 }, deps())),
+      await codeOf(
+        requestMyUpload(
+          t.client.db,
+          actor,
+          'doc:photograph',
+          { fileName: 'p.pdf', mediaType: 'application/pdf', sizeBytes: 100 },
+          deps(),
+        ),
+      ),
     ).toBe('errors.documents.mediaTypeNotSupported');
     // A PNG sent as a PDF is caught when the object is checked.
-    const ticket = await requestMyUpload(t.client.db, actor, 'doc:pan_card', { fileName: 'pan.pdf', mediaType: 'application/pdf', sizeBytes: tinyPng().length }, deps());
+    const ticket = await requestMyUpload(
+      t.client.db,
+      actor,
+      'doc:pan_card',
+      { fileName: 'pan.pdf', mediaType: 'application/pdf', sizeBytes: tinyPng().length },
+      deps(),
+    );
     await putFile(ticket.intentId, tinyPng(), 'application/pdf');
-    expect(await codeOf(completeMyUpload(t.client.db, actor, 'doc:pan_card', ticket.intentId, deps()))).toBe('errors.documents.contentMismatch');
+    expect(
+      await codeOf(completeMyUpload(t.client.db, actor, 'doc:pan_card', ticket.intentId, deps())),
+    ).toBe('errors.documents.contentMismatch');
     await upload(actor, 'doc:pan_card');
     await upload(actor, 'doc:aadhaar_card');
     await upload(actor, 'doc:photograph', 'image/png');
@@ -494,7 +625,12 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     await upload(actor, 'doc:previous_income_statement');
     expect((await send(actor, 'doc:pan_card')).status).toBe('submitted');
     // The file belongs to the case, about the candidate, in the case's entity and department.
-    const [doc] = await q<{ owner_entity_type: string; owner_entity_id: string; subject_user_id: string; legal_entity_id: string | null }>(
+    const [doc] = await q<{
+      owner_entity_type: string;
+      owner_entity_id: string;
+      subject_user_id: string;
+      legal_entity_id: string | null;
+    }>(
       `select d.owner_entity_type, d.owner_entity_id, d.subject_user_id, d.legal_entity_id from onboarding_item_documents l join documents d on d.id = l.document_id join onboarding_items i on i.id = l.item_id where i.case_id = $1 and i.key = 'doc:pan_card'`,
       [caseId],
     );
@@ -502,7 +638,9 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(doc!.owner_entity_id).toBe(caseId);
     expect(doc!.subject_user_id).toBe(apps.main!.candidate.id);
     // "To follow" is only for items the checklist allows it for.
-    expect(await codeOf(markMyToFollow(t.client.db, actor, 'doc:pan_card'))).toBe('errors.onboarding.toFollowNotAllowed');
+    expect(await codeOf(markMyToFollow(t.client.db, actor, 'doc:pan_card'))).toBe(
+      'errors.onboarding.toFollowNotAllowed',
+    );
     const promised = await markMyToFollow(t.client.db, actor, 'doc:highest_qualification');
     expect(promised.dueDate).toBe(addDays(JOIN, 30));
     const [item] = await q<{ status: string; to_follow_due: string }>(
@@ -516,27 +654,87 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       [caseId],
     );
     const { getMyDocumentLink } = await import('./index');
-    expect(await codeOf(getMyDocumentLink(t.client.db, await cand('other'), 'doc:pan_card', link!.document_id, deps()))).toBeDefined();
+    expect(
+      await codeOf(
+        getMyDocumentLink(
+          t.client.db,
+          await cand('other'),
+          'doc:pan_card',
+          link!.document_id,
+          deps(),
+        ),
+      ),
+    ).toBeDefined();
     // The platform's own routes refuse it too: identity documents are read by the candidate and permitted staff only.
     const { getDocument, requestDownload } = await import('@solarhr/core/documents');
-    expect(await codeOf(withScope(t.client.db, await cand('other'), (s) => getDocument(s, link!.document_id)))).toBeDefined();
-    expect(await codeOf(withScope(t.client.db, await cand('other'), (s) => requestDownload(s, link!.document_id, {}, deps())))).toBeDefined();
+    expect(
+      await codeOf(
+        withScope(t.client.db, await cand('other'), (s) => getDocument(s, link!.document_id)),
+      ),
+    ).toBeDefined();
+    expect(
+      await codeOf(
+        withScope(t.client.db, await cand('other'), (s) =>
+          requestDownload(s, link!.document_id, {}, deps()),
+        ),
+      ),
+    ).toBeDefined();
   });
 
   const fillRecord = async () => {
     const actor = await cand('main');
     await save(actor, 'personal', personalData());
-    await save(actor, 'address', { current: { line1: '12 Demo Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' }, sameAsCurrent: true });
-    await save(actor, 'emergency', { rows: [{ fullName: 'Ravi Demo-Onboard', relation: 'father', phone: '9000011111', priority: 1 }] });
-    await save(actor, 'family', {
+    await save(actor, 'address', {
+      current: { line1: '12 Demo Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' },
+      sameAsCurrent: true,
+    });
+    await save(actor, 'emergency', {
       rows: [
-        { relation: 'father', fullName: 'Ravi Demo-Onboard', dateOfBirth: '1960-01-01', isDependent: false },
-        { relation: 'spouse', fullName: 'Asha Demo-Onboard', dateOfBirth: '1996-03-09', isDependent: true },
-        { relation: 'child', fullName: 'Mini Demo-Onboard', dateOfBirth: '2020-05-05', isDependent: true },
+        { fullName: 'Ravi Demo-Onboard', relation: 'father', phone: '9000011111', priority: 1 },
       ],
     });
-    await save(actor, 'education', { rows: [{ level: 'graduate', qualification: 'B.E. Electrical', institution: 'Demo Institute', yearOfPassing: 2017 }] });
-    await save(actor, 'experience', { rows: [{ employer: 'Earlier Works Demo', designation: 'Technician', fromDate: '2017-07-01', toDate: '2026-06-30' }] });
+    await save(actor, 'family', {
+      rows: [
+        {
+          relation: 'father',
+          fullName: 'Ravi Demo-Onboard',
+          dateOfBirth: '1960-01-01',
+          isDependent: false,
+        },
+        {
+          relation: 'spouse',
+          fullName: 'Asha Demo-Onboard',
+          dateOfBirth: '1996-03-09',
+          isDependent: true,
+        },
+        {
+          relation: 'child',
+          fullName: 'Mini Demo-Onboard',
+          dateOfBirth: '2020-05-05',
+          isDependent: true,
+        },
+      ],
+    });
+    await save(actor, 'education', {
+      rows: [
+        {
+          level: 'graduate',
+          qualification: 'B.E. Electrical',
+          institution: 'Demo Institute',
+          yearOfPassing: 2017,
+        },
+      ],
+    });
+    await save(actor, 'experience', {
+      rows: [
+        {
+          employer: 'Earlier Works Demo',
+          designation: 'Technician',
+          fromDate: '2017-07-01',
+          toDate: '2026-06-30',
+        },
+      ],
+    });
     await save(actor, 'references', {
       rows: [
         { fullName: 'Kavya Demo-Ref', relationship: 'Former manager', phone: '9000022222' },
@@ -549,15 +747,35 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
 
   it('saves every plain section and lists what is missing before a step can be sent', async () => {
     const actor = await cand('main');
-    expect((await getMySection(t.client.db, actor, 'references')).problems).toEqual(['twoReferences']);
+    expect((await getMySection(t.client.db, actor, 'references')).problems).toEqual([
+      'twoReferences',
+    ]);
     await fillRecord();
-    for (const key of ['personal', 'address', 'emergency', 'family', 'education', 'experience', 'references', 'declarations', 'consents']) {
+    for (const key of [
+      'personal',
+      'address',
+      'emergency',
+      'family',
+      'education',
+      'experience',
+      'references',
+      'declarations',
+      'consents',
+    ]) {
       expect((await getMySection(t.client.db, actor, key)).problems, key).toEqual([]);
     }
     expect((await send(actor, 'personal')).status).toBe('submitted');
     // A recorded item that HR does not decide is accepted when the candidate sends it.
     expect((await send(actor, 'consents')).status).toBe('accepted');
-    for (const key of ['address', 'emergency', 'family', 'education', 'experience', 'references', 'declarations']) {
+    for (const key of [
+      'address',
+      'emergency',
+      'family',
+      'education',
+      'experience',
+      'references',
+      'declarations',
+    ]) {
       expect((await send(actor, key)).status, key).toBe('submitted');
     }
     // What they agreed to can be read again, as it was worded then.
@@ -567,37 +785,90 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     // A later wording does not change what they agreed to.
     await as(approver, async (s) => {
       const { addWording } = await import('./index');
-      await addWording(s, { kind: 'background_verification', version: '2025-1', title: 'New wording', body: 'A new and different wording of the consent for tests.', effectiveFrom: addDays(TODAY, 1) });
+      await addWording(s, {
+        kind: 'background_verification',
+        version: '2025-1',
+        title: 'New wording',
+        body: 'A new and different wording of the consent for tests.',
+        effectiveFrom: addDays(TODAY, 1),
+      });
     });
-    expect((await getMyAgreement(t.client.db, actor, 'background_verification')).version).toBe('2024-1');
+    expect((await getMyAgreement(t.client.db, actor, 'background_verification')).version).toBe(
+      '2024-1',
+    );
   });
 
   it('refuses a nomination whose shares do not total 100 %, or a minor without a guardian, and holds the rest as data', async () => {
     const actor = await cand('main');
-    const nominee = (name: string, relation: string, dob: string, shareBp: number, extra: Record<string, unknown> = {}) => ({
-      fullName: name, relation, dateOfBirth: dob, shareBp, ...extra,
+    const nominee = (
+      name: string,
+      relation: string,
+      dob: string,
+      shareBp: number,
+      extra: Record<string, unknown> = {},
+    ) => ({
+      fullName: name,
+      relation,
+      dateOfBirth: dob,
+      shareBp,
+      ...extra,
     });
     expect(
-      await codeOf(save(actor, 'gratuity_nomination', { nominees: [nominee('Ravi Demo-Onboard', 'father', '1960-01-01', 6000), nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 3999)] })),
+      await codeOf(
+        save(actor, 'gratuity_nomination', {
+          nominees: [
+            nominee('Ravi Demo-Onboard', 'father', '1960-01-01', 6000),
+            nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 3999),
+          ],
+        }),
+      ),
     ).toBe('errors.onboarding.nomination_total');
     expect(
-      await codeOf(save(actor, 'gratuity_nomination', { nominees: [nominee('Mini Demo-Onboard', 'child', '2020-05-05', 10000)] })),
+      await codeOf(
+        save(actor, 'gratuity_nomination', {
+          nominees: [nominee('Mini Demo-Onboard', 'child', '2020-05-05', 10000)],
+        }),
+      ),
     ).toBe('errors.onboarding.nomination_minor_without_guardian');
     await save(actor, 'gratuity_nomination', {
-      nominees: [nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 6667), nominee('Mini Demo-Onboard', 'child', '2020-05-05', 3333, { guardianName: 'Asha Demo-Onboard', guardianRelation: 'mother' })],
+      nominees: [
+        nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 6667),
+        nominee('Mini Demo-Onboard', 'child', '2020-05-05', 3333, {
+          guardianName: 'Asha Demo-Onboard',
+          guardianRelation: 'mother',
+        }),
+      ],
     });
     await save(actor, 'pf_nomination', {
-      nominees: [nominee('Ravi Demo-Onboard', 'father', '1960-01-01', 5000), nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 5000)],
+      nominees: [
+        nominee('Ravi Demo-Onboard', 'father', '1960-01-01', 5000),
+        nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 5000),
+      ],
       pension: [{ fullName: 'Asha Demo-Onboard', relation: 'spouse', dateOfBirth: '1996-03-09' }],
     });
-    const [{ person_id: personId }] = await q<{ person_id: string }>(`select person_id from onboarding_cases where application_id = $1`, [apps.main!.id]);
-    const rows = await q<{ nomination_type: string; share_bp: number; guardian_name: string | null }>(
+    const personId = (
+      await q<{ person_id: string }>(
+        `select person_id from onboarding_cases where application_id = $1`,
+        [apps.main!.id],
+      )
+    )[0]!.person_id;
+    const rows = await q<{
+      nomination_type: string;
+      share_bp: number;
+      guardian_name: string | null;
+    }>(
       `select nomination_type, share_bp, guardian_name from person_nominees where person_id = $1 and effective_to is null order by nomination_type, share_bp`,
       [personId],
     );
-    expect(rows.filter((r) => r.nomination_type === 'gratuity').reduce((n, r) => n + r.share_bp, 0)).toBe(10000);
+    expect(
+      rows.filter((r) => r.nomination_type === 'gratuity').reduce((n, r) => n + r.share_bp, 0),
+    ).toBe(10000);
     expect(rows.find((r) => r.share_bp === 3333)!.guardian_name).toBe('Asha Demo-Onboard');
-    expect(await q(`select 1 from person_nomination_members where person_id = $1 and kind = 'pension'`, [personId])).toHaveLength(1);
+    expect(
+      await q(`select 1 from person_nomination_members where person_id = $1 and kind = 'pension'`, [
+        personId,
+      ]),
+    ).toHaveLength(1);
   });
 
   it('makes each declaration from the record, previews it, has the candidate sign it, and asks again when the data changes', async () => {
@@ -613,7 +884,9 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       internationalWorker: false,
     });
     // An item with a form cannot be sent without signing it.
-    expect((await getMySection(t.client.db, actor, 'pf_declaration')).problems).toEqual(['formNotSigned']);
+    expect((await getMySection(t.client.db, actor, 'pf_declaration')).problems).toEqual([
+      'formNotSigned',
+    ]);
     const preview = await previewMyForm(t.client.db, actor, 'pf_declaration');
     expect(preview.html).toContain('Provident fund declaration');
     expect(preview.html).toContain('Joiner0 Demo-Onboard');
@@ -621,13 +894,29 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     const first = await prepareMyForm(t.client.db, actor, 'pf_declaration');
     expect(first.renderState).toBe('queued');
     // Signing waits for the worker to make the PDF.
-    expect(await codeOf(signMyForm(t.client.db, actor, 'pf_declaration', { method: 'typed', typedName: 'Joiner0 Demo-Onboard', consentAccepted: true }, deps()))).toBe('errors.onboarding.formNotReady');
+    expect(
+      await codeOf(
+        signMyForm(
+          t.client.db,
+          actor,
+          'pf_declaration',
+          { method: 'typed', typedName: 'Joiner0 Demo-Onboard', consentAccepted: true },
+          deps(),
+        ),
+      ),
+    ).toBe('errors.onboarding.formNotReady');
     expect((await runFormSweep(t.client.db, { renderer, ...deps() })).ready).toBe(1);
     // Asking again with the same data reuses the form.
     const again = await prepareMyForm(t.client.db, actor, 'pf_declaration');
     expect(again.id).toBe(first.id);
     expect(again.renderState).toBe('ready');
-    const signed = await signMyForm(t.client.db, actor, 'pf_declaration', { method: 'typed', typedName: 'Joiner0 Demo-Onboard', consentAccepted: true }, deps());
+    const signed = await signMyForm(
+      t.client.db,
+      actor,
+      'pf_declaration',
+      { method: 'typed', typedName: 'Joiner0 Demo-Onboard', consentAccepted: true },
+      deps(),
+    );
     expect(signed.signedAt).toBeTruthy();
     const [sig] = await q<{ signer_user_id: string }>(
       `select s.signer_user_id from signatures s join onboarding_forms f on f.signing_request_id = s.request_id where f.id = $1`,
@@ -637,38 +926,63 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect((await getMySection(t.client.db, actor, 'pf_declaration')).status).toBe('submitted');
     expect((await getMyFormLink(t.client.db, actor, 'pf_declaration', deps())).url).toBeTruthy();
     // The data changes after signing: the signature no longer covers it, and the form is made again.
-    await save(actor, 'address', { current: { line1: '14 Demo Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' }, sameAsCurrent: true });
-    const after = (await getMySection(t.client.db, actor, 'pf_declaration')).data as { form: { stale: boolean } };
+    await save(actor, 'address', {
+      current: { line1: '14 Demo Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' },
+      sameAsCurrent: true,
+    });
+    const after = (await getMySection(t.client.db, actor, 'pf_declaration')).data as {
+      form: { stale: boolean };
+    };
     expect(after.form).toBeDefined();
     const status = await getMySection(t.client.db, actor, 'pf_declaration');
     expect(status.status).toBe('in_progress');
     expect(status.problems).toEqual(['formNotSigned']);
-    const [oldForm] = await q<{ superseded: boolean }>(`select superseded from onboarding_forms where id = $1`, [first.id]);
+    const [oldForm] = await q<{ superseded: boolean }>(
+      `select superseded from onboarding_forms where id = $1`,
+      [first.id],
+    );
     expect(oldForm!.superseded).toBe(true);
     // A form is signed only by the candidate it belongs to.
-    expect(await codeOf(prepareMyForm(t.client.db, await cand('other'), 'pf_declaration'))).toBe('errors.onboarding.incomplete');
+    expect(await codeOf(prepareMyForm(t.client.db, await cand('other'), 'pf_declaration'))).toBe(
+      'errors.onboarding.incomplete',
+    );
     // Sign everything again, plus the other two forms.
     for (const kind of ['pf_declaration', 'pf_nomination', 'gratuity_nomination'] as const) {
       await prepareMyForm(t.client.db, actor, kind);
     }
     await runFormSweep(t.client.db, { renderer, ...deps() });
     for (const kind of ['pf_declaration', 'pf_nomination', 'gratuity_nomination'] as const) {
-      await signMyForm(t.client.db, actor, kind, { method: 'typed', typedName: 'Joiner0 Demo-Onboard', consentAccepted: true }, deps());
+      await signMyForm(
+        t.client.db,
+        actor,
+        kind,
+        { method: 'typed', typedName: 'Joiner0 Demo-Onboard', consentAccepted: true },
+        deps(),
+      );
       expect((await getMySection(t.client.db, actor, kind)).status).toBe('submitted');
     }
-    const keys = (await getMyCase(t.client.db, actor))!.steps.flatMap((s) => s.items.map((i) => i.key));
+    const keys = (await getMyCase(t.client.db, actor))!.steps.flatMap((s) =>
+      s.items.map((i) => i.key),
+    );
     expect(keys).not.toContain('esi_declaration');
   });
 
   it('keeps tax amounts sealed, masked for HR, and hands them to the tax package only with a reveal that is logged', async () => {
     const actor = await cand('main');
-    expect(await codeOf(save(actor, 'tax', { regime: 'nonsense', heads: {} }))).toBe('errors.onboarding.badRegime');
-    const view0 = (await getMySection(t.client.db, actor, 'tax')).data as { regimes: string[]; defaultRegime: string };
+    expect(await codeOf(save(actor, 'tax', { regime: 'nonsense', heads: {} }))).toBe(
+      'errors.onboarding.badRegime',
+    );
+    const view0 = (await getMySection(t.client.db, actor, 'tax')).data as {
+      regimes: string[];
+      defaultRegime: string;
+    };
     expect(view0.regimes.length).toBeGreaterThan(0);
     const other = view0.regimes.find((r) => r !== view0.defaultRegime) ?? view0.defaultRegime;
     // A head the chosen regime does not allow is refused.
     expect(
-      await codeOf(save(actor, 'tax', { regime: view0.defaultRegime, heads: { rent: '15000000' } })),
+      await codeOf(
+        save(actor, 'tax', { regime: view0.defaultRegime, heads: { rent: '15000000' } }),
+      ),
     ).toBeDefined();
     void other;
     await save(actor, 'tax', {
@@ -677,34 +991,65 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       hasPreviousEmployer: true,
       previous: { employerName: 'Earlier Works Demo', income: '30000000', taxDeducted: '2500000' },
     });
-    const own = (await getMySection(t.client.db, actor, 'tax')).data as { heads: { key: string; paise: string | null }[]; previous: { income: string } | null };
+    // A section read carries no amounts; the person's own figures come through a separate call.
+    expect(JSON.stringify((await getMySection(t.client.db, actor, 'tax')).data)).not.toContain('15000000');
+    const own = (await getMyTaxAmounts(t.client.db, actor)) as unknown as {
+      heads: { key: string; paise: string | null }[];
+      previous: { income: string } | null;
+    };
     expect(own.heads.find((h) => h.key === 'savings')!.paise).toBe('15000000');
     expect(own.previous!.income).toBe('30000000');
     const caseId = (await caseIdOf('main'))!;
-    const [row] = await q<{ heads_enc: string; previous_enc: string }>(`select heads_enc, previous_enc from onboarding_tax where case_id = $1`, [caseId]);
+    const [row] = await q<{ heads_enc: string; previous_enc: string }>(
+      `select heads_enc, previous_enc from onboarding_tax where case_id = $1`,
+      [caseId],
+    );
     expect(row!.heads_enc).not.toContain('15000000');
     expect(row!.previous_enc).not.toContain('30000000');
     // HR sees that figures exist, not the figures.
     const desk = await as(hr, (s) => getItemDetail(s, caseId, 'tax'));
-    const hrView = desk.section!.data as { heads: { key: string; paise: string | null; declared: boolean }[]; amountsVisible: boolean };
+    const hrView = desk.section!.data as {
+      heads: { key: string; paise: string | null; declared: boolean }[];
+      amountsVisible: boolean;
+    };
     expect(hrView.amountsVisible).toBe(false);
-    expect(hrView.heads.find((h) => h.key === 'savings')).toMatchObject({ paise: null, declared: true });
+    expect(hrView.heads.find((h) => h.key === 'savings')).toMatchObject({
+      paise: null,
+      declared: true,
+    });
     expect(JSON.stringify(desk)).not.toContain('15000000');
     expect((await send(actor, 'tax')).status).toBe('submitted');
-    const [{ person_id: personId }] = await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]);
+    const personId = (
+      await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [
+        caseId,
+      ])
+    )[0]!.person_id;
     // Reading the amounts needs the salary reveal permission; every read is audited first.
-    expect(await codeOf(as(hr, (s) => joiningTaxDeclaration(s, personId)))).toBe('errors.core.accessDenied');
+    expect(await codeOf(as(hr, (s) => joiningTaxDeclaration(s, personId)))).toBe(
+      'errors.core.accessDenied',
+    );
     // Someone who may read cases and reveal pay gets the figures, as bigint paise, and the read is on record first.
-    await q(`insert into roles (org_id, key, name) values ($1, 'tax_reader', 'Tax reader (test)')`, [t.orgId]);
+    await q(
+      `insert into roles (org_id, key, name) values ($1, 'tax_reader', 'Tax reader (test)')`,
+      [t.orgId],
+    );
     await q(
       `insert into role_permissions (org_id, role_id, permission) select $1, id, p from roles, unnest(array['onboarding.case.read','sensitive.salary.reveal']) as p where key = 'tax_reader' and org_id = $1`,
       [t.orgId],
     );
-    const taxReader = await createStaffWithRole(t, { name: 'Tara Demo-Tax', roleKey: 'tax_reader' });
-    const declared = await as(taxReader, (s) => joiningTaxDeclaration(s, personId, { reason: 'Setting up tax for the joiner.' }));
+    const taxReader = await createStaffWithRole(t, {
+      name: 'Tara Demo-Tax',
+      roleKey: 'tax_reader',
+    });
+    const declared = await as(taxReader, (s) =>
+      joiningTaxDeclaration(s, personId, { reason: 'Setting up tax for the joiner.' }),
+    );
     expect(declared!.regime).toBe('old');
     expect(declared!.heads.savings).toBe(15000000n);
-    expect(declared!.previousEmployer).toMatchObject({ incomePaise: 30000000n, taxDeductedPaise: 2500000n });
+    expect(declared!.previousEmployer).toMatchObject({
+      incomePaise: 30000000n,
+      taxDeductedPaise: 2500000n,
+    });
     expect(declared!.joinsMidYear).toBe(true);
     const reveals = await q<{ metadata: { reason: string } }>(
       `select metadata from audit_log where action = 'reveal' and entity_type = 'onboarding.tax' and actor_user_id = $1`,
@@ -716,20 +1061,47 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
 
   it('records the insurance choice from the family already entered, within who the rules allow', async () => {
     const actor = await cand('main');
-    const family = ((await getMySection(t.client.db, actor, 'insurance')).data as { members: { id: string; relation: string; eligible: boolean }[] }).members;
+    const family = (
+      (await getMySection(t.client.db, actor, 'insurance')).data as {
+        members: { id: string; relation: string; eligible: boolean }[];
+      }
+    ).members;
     expect(family.find((m) => m.relation === 'father')!.eligible).toBe(true);
     expect(family.find((m) => m.relation === 'spouse')!.eligible).toBe(true);
     const spouse = family.find((m) => m.relation === 'spouse')!.id;
     const child = family.find((m) => m.relation === 'child')!.id;
     await as(approver, async (s) => {
       const { saveInsuranceRule } = await import('./index');
-      await saveInsuranceRule(s, { relation: 'father', label: 'Father', maxAgeYears: 50, maxCount: 1, effectiveFrom: TODAY });
+      await saveInsuranceRule(s, {
+        relation: 'father',
+        label: 'Father',
+        maxAgeYears: 50,
+        maxCount: 1,
+        effectiveFrom: TODAY,
+      });
     });
     const father = family.find((m) => m.relation === 'father')!.id;
-    expect(await codeOf(save(actor, 'insurance', { coverSelf: true, coveredFamilyIds: [father], nomineeFamilyId: spouse }))).toBe('errors.onboarding.coverNotAllowed');
-    await save(actor, 'insurance', { coverSelf: true, coveredFamilyIds: [spouse, child], nomineeFamilyId: spouse });
+    expect(
+      await codeOf(
+        save(actor, 'insurance', {
+          coverSelf: true,
+          coveredFamilyIds: [father],
+          nomineeFamilyId: spouse,
+        }),
+      ),
+    ).toBe('errors.onboarding.coverNotAllowed');
+    await save(actor, 'insurance', {
+      coverSelf: true,
+      coveredFamilyIds: [spouse, child],
+      nomineeFamilyId: spouse,
+    });
     expect((await send(actor, 'insurance')).status).toBe('submitted');
-    const [{ person_id: personId }] = await q<{ person_id: string }>(`select person_id from onboarding_cases where application_id = $1`, [apps.main!.id]);
+    const personId = (
+      await q<{ person_id: string }>(
+        `select person_id from onboarding_cases where application_id = $1`,
+        [apps.main!.id],
+      )
+    )[0]!.person_id;
     const election = await as(hr, (s) => insuranceElection(s, personId));
     expect(election!.covered.map((c) => c.relation).sort()).toEqual(['child', 'spouse']);
     expect(election!.nominee.name).toBe('Asha Demo-Onboard');
@@ -757,10 +1129,23 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
   it('accepts and sends back with a reason; the candidate fixes only that item and sends it again', async () => {
     const caseId = (await caseIdOf('main'))!;
     const actor = await cand('main');
-    expect((await as(hr, (s) => decideItem(s, caseId, 'personal', { decision: 'accept' }))).status).toBe('accepted');
+    expect(
+      (await as(hr, (s) => decideItem(s, caseId, 'personal', { decision: 'accept' }))).status,
+    ).toBe('accepted');
     // A reason is needed to send something back.
-    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'doc:pan_card', { decision: 'reject' })))).toBe('errors.onboarding.reasonRequired');
-    expect((await as(hr, (s) => decideItem(s, caseId, 'doc:pan_card', { decision: 'reject', reason: 'The photo of the card is blurred.' }))).status).toBe('rejected');
+    expect(
+      await codeOf(as(hr, (s) => decideItem(s, caseId, 'doc:pan_card', { decision: 'reject' }))),
+    ).toBe('errors.onboarding.reasonRequired');
+    expect(
+      (
+        await as(hr, (s) =>
+          decideItem(s, caseId, 'doc:pan_card', {
+            decision: 'reject',
+            reason: 'The photo of the card is blurred.',
+          }),
+        )
+      ).status,
+    ).toBe('rejected');
     const returned = await getMySection(t.client.db, actor, 'personal');
     expect(returned.status).toBe('accepted');
     const view = await getMyCase(t.client.db, actor);
@@ -769,7 +1154,9 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(pan.returnReason).toBe('The photo of the card is blurred.');
     expect(view!.nextStep).toBe('documents');
     // An accepted item is locked.
-    expect(await codeOf(save(actor, 'personal', personalData({ nationality: 'Other' })))).toBe('errors.onboarding.itemLocked');
+    expect(await codeOf(save(actor, 'personal', personalData({ nationality: 'Other' })))).toBe(
+      'errors.onboarding.itemLocked',
+    );
     // A rejected item cannot be sent unchanged.
     expect(await codeOf(send(actor, 'doc:pan_card'))).toBe('errors.onboarding.itemNotOpen');
     await upload(actor, 'doc:pan_card');
@@ -777,13 +1164,17 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     const files = (await getMyDocumentItem(t.client.db, actor, 'doc:pan_card')).files;
     expect(files).toHaveLength(2); // the first upload and the one that replaced it
     expect(files.filter((f) => f.current)).toHaveLength(1);
-    expect((await as(hr, (s) => decideItem(s, caseId, 'doc:pan_card', { decision: 'accept' }))).status).toBe('accepted');
+    expect(
+      (await as(hr, (s) => decideItem(s, caseId, 'doc:pan_card', { decision: 'accept' }))).status,
+    ).toBe('accepted');
     const history = await q<{ kind: string; reason: string | null }>(
       `select e.kind, e.reason from onboarding_events e join onboarding_items i on i.id = e.item_id where i.case_id = $1 and i.key = 'doc:pan_card' order by e.created_at`,
       [caseId],
     );
     expect(history.map((h) => h.kind)).toContain('rejected');
-    expect(history.find((h) => h.kind === 'rejected')!.reason).toBe('The photo of the card is blurred.');
+    expect(history.find((h) => h.kind === 'rejected')!.reason).toBe(
+      'The photo of the card is blurred.',
+    );
     // Every decision is in the audit log with the person who made it.
     const audits = await q<{ action: string; actor_id: string }>(
       `select action, actor_user_id as actor_id from audit_log where entity_type = 'onboarding.item' and action in ('onboarding.item.accepted','onboarding.item.rejected')`,
@@ -798,91 +1189,223 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     // The qualification was promised for later; the candidate now uploads it, and HR must see the original.
     await upload(actor, 'doc:highest_qualification');
     expect((await send(actor, 'doc:highest_qualification')).status).toBe('submitted');
-    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'doc:highest_qualification', { decision: 'accept' })))).toBe('errors.onboarding.originalNotSeen');
+    expect(
+      await codeOf(
+        as(hr, (s) => decideItem(s, caseId, 'doc:highest_qualification', { decision: 'accept' })),
+      ),
+    ).toBe('errors.onboarding.originalNotSeen');
     await as(hr, (s) => markOriginalSeen(s, caseId, 'doc:highest_qualification'));
-    expect((await as(hr, (s) => decideItem(s, caseId, 'doc:highest_qualification', { decision: 'accept' }))).status).toBe('accepted');
+    expect(
+      (
+        await as(hr, (s) =>
+          decideItem(s, caseId, 'doc:highest_qualification', { decision: 'accept' }),
+        )
+      ).status,
+    ).toBe('accepted');
     // "Original seen" is only for items that ask for it.
-    expect(await codeOf(as(hr, (s) => markOriginalSeen(s, caseId, 'doc:pan_card')))).toBe('errors.onboarding.originalNotAsked');
+    expect(await codeOf(as(hr, (s) => markOriginalSeen(s, caseId, 'doc:pan_card')))).toBe(
+      'errors.onboarding.originalNotAsked',
+    );
   });
 
   it('decides identity numbers and bank accounts through the people approval: an approver who is not the maker', async () => {
     const caseId = (await caseIdOf('main'))!;
     const detail = await as(hr, (s) => getItemDetail(s, caseId, 'identity'));
     expect(detail.approvals.map((a) => a.kind).sort()).toEqual(['aadhaar', 'pan', 'uan']);
-    expect(detail.approvals.every((a) => a.state === 'pending' && /^••••/.test(a.masked))).toBe(true);
+    expect(detail.approvals.every((a) => a.state === 'pending' && /^••••/.test(a.masked))).toBe(
+      true,
+    );
     // The executive is no approver of this workflow: the engine refuses, the item stays as it is.
-    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'identity', { decision: 'accept' })))).toBe('errors.approvals.notAnApprover');
-    expect((await getMySection(t.client.db, await cand('main'), 'identity')).status).toBe('submitted');
+    expect(
+      await codeOf(as(hr, (s) => decideItem(s, caseId, 'identity', { decision: 'accept' }))),
+    ).toBe('errors.approvals.notAnApprover');
+    expect((await getMySection(t.client.db, await cand('main'), 'identity')).status).toBe(
+      'submitted',
+    );
     // The full number is shown only on request, with a reason, under the viewer's own reveal permission.
-    expect(await codeOf(as('employee', (s) => revealSealed(s, caseId, { recordId: detail.approvals[0]!.recordId, reason: 'Comparing with the card.' })))).toBeDefined();
-    expect(await codeOf(as('hradmin', (s) => revealSealed(s, caseId, { recordId: detail.approvals[0]!.recordId, reason: 'x' })))).toBe('errors.onboarding.reasonRequired');
+    expect(
+      await codeOf(
+        as('employee', (s) =>
+          revealSealed(s, caseId, {
+            recordId: detail.approvals[0]!.recordId,
+            reason: 'Comparing with the card.',
+          }),
+        ),
+      ),
+    ).toBeDefined();
+    expect(
+      await codeOf(
+        as('hradmin', (s) =>
+          revealSealed(s, caseId, { recordId: detail.approvals[0]!.recordId, reason: 'x' }),
+        ),
+      ),
+    ).toBe('errors.onboarding.reasonRequired');
     const panRecord = detail.approvals.find((a) => a.kind === 'pan')!;
-    const revealed = await as('hradmin', (s) => revealSealed(s, caseId, { recordId: panRecord.recordId, reason: 'Comparing with the card.' }));
+    const revealed = await as('hradmin', (s) =>
+      revealSealed(s, caseId, { recordId: panRecord.recordId, reason: 'Comparing with the card.' }),
+    );
     expect(revealed.value).toBe(pan(11));
-    const [log] = await q<{ metadata: Record<string, string> }>(`select metadata from audit_log where action = 'reveal' and entity_id = (select person_id::text from onboarding_cases where id = $1)`, [caseId]);
+    const [log] = await q<{ metadata: Record<string, string> }>(
+      `select metadata from audit_log where action = 'reveal' and entity_id = (select person_id::text from onboarding_cases where id = $1)`,
+      [caseId],
+    );
     expect(log!.metadata.reason).toBe('Comparing with the card.');
     expect(JSON.stringify(log)).not.toContain(pan(11));
     // A second person, who is an approver, decides both items.
-    expect((await as(hr2, (s) => decideItem(s, caseId, 'identity', { decision: 'accept' }))).status).toBe('accepted');
-    expect((await as(hr2, (s) => decideItem(s, caseId, 'bank', { decision: 'accept' }))).status).toBe('accepted');
-    const [personRow] = await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]);
-    const ids = await q<{ status: string }>(`select status from person_identifiers where person_id = $1`, [personRow!.person_id]);
+    expect(
+      (await as(hr2, (s) => decideItem(s, caseId, 'identity', { decision: 'accept' }))).status,
+    ).toBe('accepted');
+    expect(
+      (await as(hr2, (s) => decideItem(s, caseId, 'bank', { decision: 'accept' }))).status,
+    ).toBe('accepted');
+    const [personRow] = await q<{ person_id: string }>(
+      `select person_id from onboarding_cases where id = $1`,
+      [caseId],
+    );
+    const ids = await q<{ status: string }>(
+      `select status from person_identifiers where person_id = $1`,
+      [personRow!.person_id],
+    );
     expect(ids.every((r) => r.status === 'active')).toBe(true);
-    expect((await q<{ status: string }>(`select status from person_bank_accounts where person_id = $1`, [personRow!.person_id]))[0]!.status).toBe('active');
+    expect(
+      (
+        await q<{ status: string }>(
+          `select status from person_bank_accounts where person_id = $1`,
+          [personRow!.person_id],
+        )
+      )[0]!.status,
+    ).toBe('active');
   });
 
   it('sends a rejected sealed item back through the approval, and the candidate enters it again', async () => {
     const caseId = (await caseIdOf('other'))!;
     const actor = await cand('other');
-    await save(actor, 'personal', personalData({ firstJob: true, maritalStatus: 'single', dateOfMarriage: null }));
+    await save(
+      actor,
+      'personal',
+      personalData({ firstJob: true, maritalStatus: 'single', dateOfMarriage: null }),
+    );
     await save(actor, 'identity', { aadhaar: aadhaar(21), pan: pan(21), aadhaarConsent: true });
     await send(actor, 'identity');
-    expect((await as(hr2, (s) => decideItem(s, caseId, 'identity', { decision: 'reject', reason: 'The PAN does not match the card.' }))).status).toBe('rejected');
-    const [{ person_id: personId }] = await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]);
-    expect((await q<{ status: string }>(`select status from person_identifiers where person_id = $1`, [personId])).every((r) => r.status === 'rejected')).toBe(true);
-    const view = (await getMySection(t.client.db, actor, 'identity')).data as { numbers: Record<string, unknown> };
+    expect(
+      (
+        await as(hr2, (s) =>
+          decideItem(s, caseId, 'identity', {
+            decision: 'reject',
+            reason: 'The PAN does not match the card.',
+          }),
+        )
+      ).status,
+    ).toBe('rejected');
+    const personId = (
+      await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [
+        caseId,
+      ])
+    )[0]!.person_id;
+    expect(
+      (
+        await q<{ status: string }>(`select status from person_identifiers where person_id = $1`, [
+          personId,
+        ])
+      ).every((r) => r.status === 'rejected'),
+    ).toBe(true);
+    const view = (await getMySection(t.client.db, actor, 'identity')).data as {
+      numbers: Record<string, unknown>;
+    };
     expect(view.numbers.pan).toBeNull();
     await save(actor, 'identity', { aadhaar: aadhaar(21), pan: pan(22), aadhaarConsent: true });
     expect((await send(actor, 'identity')).status).toBe('submitted');
-    expect((await as(hr2, (s) => decideItem(s, caseId, 'identity', { decision: 'accept' }))).status).toBe('accepted');
-    const rows = await q<{ status: string; kind: string }>(`select status, kind from person_identifiers where person_id = $1 and status = 'active'`, [personId]);
+    expect(
+      (await as(hr2, (s) => decideItem(s, caseId, 'identity', { decision: 'accept' }))).status,
+    ).toBe('accepted');
+    const rows = await q<{ status: string; kind: string }>(
+      `select status, kind from person_identifiers where person_id = $1 and status = 'active'`,
+      [personId],
+    );
     expect(rows.map((r) => r.kind).sort()).toEqual(['aadhaar', 'pan']);
   });
 
   it('refuses an item to the person who entered it: HR filling for the candidate needs a different person to accept', async () => {
     const caseId = (await caseIdOf('other'))!;
-    await as(hr, (s) => assistedSave(s, caseId, 'address', { current: { line1: '5 Assisted Road', city: 'Pune', stateCode: 'MH', pincode: '411002' }, sameAsCurrent: true }));
+    await as(hr, (s) =>
+      assistedSave(s, caseId, 'address', {
+        current: { line1: '5 Assisted Road', city: 'Pune', stateCode: 'MH', pincode: '411002' },
+        sameAsCurrent: true,
+      }),
+    );
     expect((await as(hr, (s) => assistedSubmit(s, caseId, 'address'))).status).toBe('submitted');
-    const [item] = await q<{ entered_by: string; entered_via: string }>(`select entered_by, entered_via from onboarding_items where case_id = $1 and key = 'address'`, [caseId]);
+    const [item] = await q<{ entered_by: string; entered_via: string }>(
+      `select entered_by, entered_via from onboarding_items where case_id = $1 and key = 'address'`,
+      [caseId],
+    );
     expect(item).toEqual({ entered_by: hr.id, entered_via: 'hr' });
     const view = await as(hr, (s) => getCaseView(s, caseId));
-    expect(view.items.find((i) => i.key === 'address')).toMatchObject({ mine: true, canDecide: false, enteredVia: 'hr' });
-    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'address', { decision: 'accept' })))).toBe('errors.onboarding.makerCannotAccept');
-    expect((await as(hr2, (s) => decideItem(s, caseId, 'address', { decision: 'accept' }))).status).toBe('accepted');
+    expect(view.items.find((i) => i.key === 'address')).toMatchObject({
+      mine: true,
+      canDecide: false,
+      enteredVia: 'hr',
+    });
+    expect(
+      await codeOf(as(hr, (s) => decideItem(s, caseId, 'address', { decision: 'accept' }))),
+    ).toBe('errors.onboarding.makerCannotAccept');
+    expect(
+      (await as(hr2, (s) => decideItem(s, caseId, 'address', { decision: 'accept' }))).status,
+    ).toBe('accepted');
     // The audit trail names HR as the one who entered it.
-    expect((await q(`select 1 from audit_log where action = 'onboarding.case.assisted_save' and actor_user_id = $1`, [hr.id])).length).toBeGreaterThan(0);
+    expect(
+      (
+        await q(
+          `select 1 from audit_log where action = 'onboarding.case.assisted_save' and actor_user_id = $1`,
+          [hr.id],
+        )
+      ).length,
+    ).toBeGreaterThan(0);
     // A consent HR records on the candidate's behalf is not accepted by the same person either.
-    await as(hr, (s) => assistedSave(s, caseId, 'consents', { accept: ['background_verification', 'data_protection'] }));
+    await as(hr, (s) =>
+      assistedSave(s, caseId, 'consents', {
+        accept: ['background_verification', 'data_protection'],
+      }),
+    );
     expect((await as(hr, (s) => assistedSubmit(s, caseId, 'consents'))).status).toBe('submitted');
-    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'consents', { decision: 'accept' })))).toBe('errors.onboarding.makerCannotAccept');
+    expect(
+      await codeOf(as(hr, (s) => decideItem(s, caseId, 'consents', { decision: 'accept' }))),
+    ).toBe('errors.onboarding.makerCannotAccept');
   });
 
   it('reopens a step with a reason and the candidate is told; the step returns to them', async () => {
     const caseId = (await caseIdOf('main'))!;
     const actor = await cand('main');
-    expect(await codeOf(as(hr, (s) => reopen(s, caseId, { scope: 'step', key: 'contact', reason: '' })))).toBe('errors.onboarding.reasonRequired');
-    const result = await as(hr, (s) => reopen(s, caseId, { scope: 'step', key: 'contact', reason: 'Please confirm the new address.' }));
+    expect(
+      await codeOf(as(hr, (s) => reopen(s, caseId, { scope: 'step', key: 'contact', reason: '' }))),
+    ).toBe('errors.onboarding.reasonRequired');
+    const result = await as(hr, (s) =>
+      reopen(s, caseId, {
+        scope: 'step',
+        key: 'contact',
+        reason: 'Please confirm the new address.',
+      }),
+    );
     expect(result.reopened.sort()).toEqual(['address', 'emergency']);
     const view = await getMyCase(t.client.db, actor);
     expect(view!.reopenReason).toBe('Please confirm the new address.');
     expect(view!.steps.find((st) => st.key === 'contact')!.status).toBe('needs_attention');
     expect(view!.nextStep).toBe('contact');
-    const note = await q<{ title: string; body: string }>(`select n.title, n.body from notifications n where n.user_id = $1 and n.event_key = 'onboarding.case.reopened'`, [apps.main!.candidate.id]);
+    const note = await q<{ title: string; body: string }>(
+      `select n.title, n.body from notifications n where n.user_id = $1 and n.event_key = 'onboarding.case.reopened'`,
+      [apps.main!.candidate.id],
+    );
     expect(note).toHaveLength(1);
     expect(note[0]!.body).not.toContain('Please confirm');
     // The candidate fixes and sends only those.
-    await save(actor, 'address', { current: { line1: '14 Demo Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' }, sameAsCurrent: true });
-    await save(actor, 'emergency', { rows: [{ fullName: 'Ravi Demo-Onboard', relation: 'father', phone: '9000011111', priority: 1 }] });
+    await save(actor, 'address', {
+      current: { line1: '14 Demo Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' },
+      sameAsCurrent: true,
+    });
+    await save(actor, 'emergency', {
+      rows: [
+        { fullName: 'Ravi Demo-Onboard', relation: 'father', phone: '9000011111', priority: 1 },
+      ],
+    });
     await send(actor, 'address');
     await send(actor, 'emergency');
     expect((await getMyCase(t.client.db, actor))!.status).toBe('open');
@@ -896,31 +1419,53 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       fired.push(event);
     });
     // Send what is still waiting on the candidate (the last documents), then accept everything.
-    for (const key of ['doc:aadhaar_card', 'doc:photograph', 'doc:bank_proof', 'doc:address_proof', 'doc:relieving_letter', 'doc:previous_income_statement']) {
+    for (const key of [
+      'doc:aadhaar_card',
+      'doc:photograph',
+      'doc:bank_proof',
+      'doc:address_proof',
+      'doc:relieving_letter',
+      'doc:previous_income_statement',
+    ]) {
       await send(actor, key);
     }
     let view = await as(hr, (s) => getCaseView(s, caseId));
-    const left = view.items.filter((i) => i.mandatory && i.status === 'not_started').map((i) => i.key);
+    const left = view.items
+      .filter((i) => i.mandatory && i.status === 'not_started')
+      .map((i) => i.key);
     expect(left).toEqual([]);
     expect(view.summary.status).toBe('in_review');
-    expect((await as(hr, (s) => listCases(s, { waitingOn: 'hr' }))).cases.some((c) => c.caseId === caseId)).toBe(true);
+    expect(
+      (await as(hr, (s) => listCases(s, { waitingOn: 'hr' }))).cases.some(
+        (c) => c.caseId === caseId,
+      ),
+    ).toBe(true);
     expect((await as(hr, (s) => onboardingStatusFor(s, apps.main!.id)))!.verified).toBe(false);
     for (let round = 0; round < 3; round++) {
       view = await as(hr, (s) => getCaseView(s, caseId));
       const waiting = view.items.filter((i) => i.status === 'submitted');
       if (waiting.length === 0) break;
       for (const item of waiting) {
-        await as(hr2, (s) => decideItem(s, caseId, item.key, { decision: 'accept' })).catch(async (error) => {
-          // An original must be seen first.
-          if ((error as { code?: string }).code === 'errors.onboarding.originalNotSeen') {
-            await as(hr2, (s) => markOriginalSeen(s, caseId, item.key));
-            await as(hr2, (s) => decideItem(s, caseId, item.key, { decision: 'accept' }));
-          } else throw error;
-        });
+        await as(hr2, (s) => decideItem(s, caseId, item.key, { decision: 'accept' })).catch(
+          async (error) => {
+            // An original must be seen first.
+            if ((error as { code?: string }).code === 'errors.onboarding.originalNotSeen') {
+              await as(hr2, (s) => markOriginalSeen(s, caseId, item.key));
+              await as(hr2, (s) => decideItem(s, caseId, item.key, { decision: 'accept' }));
+            } else throw error;
+          },
+        );
       }
     }
     view = await as(hr, (s) => getCaseView(s, caseId));
-    expect(view.items.filter((i) => i.status !== 'accepted' && i.status !== 'to_follow' && (i.mandatory || i.status !== 'not_started'))).toEqual([]);
+    expect(
+      view.items.filter(
+        (i) =>
+          i.status !== 'accepted' &&
+          i.status !== 'to_follow' &&
+          (i.mandatory || i.status !== 'not_started'),
+      ),
+    ).toEqual([]);
     expect(view.summary.status).toBe('verified');
     expect(fired).toHaveLength(1);
     expect(fired[0]!.applicationId).toBe(apps.main!.id);
@@ -928,15 +1473,142 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(status!.verified).toBe(true);
     expect(status!.personId).toBe(fired[0]!.personId);
     expect(status!.itemsAccepted).toBeGreaterThan(10);
-    const verifiedAudit = await q(`select 1 from audit_log where action = 'onboarding.case.status' and entity_id = $1 and after->>'status' = 'verified'`, [caseId]);
+    const verifiedAudit = await q(
+      `select 1 from audit_log where action = 'onboarding.case.status' and entity_id = $1 and after->>'status' = 'verified'`,
+      [caseId],
+    );
     expect(verifiedAudit).toHaveLength(1);
     // A reopened item takes the case out of "verified" again, and verifying twice fires the hook twice (once each time).
-    await as(hr, (s) => reopen(s, caseId, { scope: 'item', key: 'personal', reason: 'Date of birth needs a second look.' }));
+    await as(hr, (s) =>
+      reopen(s, caseId, {
+        scope: 'item',
+        key: 'personal',
+        reason: 'Date of birth needs a second look.',
+      }),
+    );
     expect((await as(hr, (s) => onboardingStatusFor(s, apps.main!.id)))!.verified).toBe(false);
     void startCase;
     void cancelCase;
     void runFollowSweep;
     void saveChecklistItem;
     void previewMyForm;
+  });
+
+  // ── reminders, the checklist as data, by-hand start, paper forms, scope ──────────────────────
+
+  const at = (date: string, hour = 5) => new Date(`${date}T${String(hour).padStart(2, '0')}:00:00Z`);
+
+  it('reminds the candidate and HR before a promised document is due, once per lead time, however often it runs', async () => {
+    const actor = await cand('esi');
+    const due = (await markMyToFollow(t.client.db, actor, 'doc:highest_qualification')).dueDate;
+    expect(due).toBe(addDays(JOIN, 30));
+    const reminders = async () => (await q(`select 1 from onboarding_reminders`)).length;
+    const notes = async () => (await q(`select 1 from notifications where event_key like 'onboarding.follow.%'`)).length;
+    // Too early: nothing.
+    expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -10)) })).reminded).toBe(0);
+    // Three days before: the candidate and HR, once.
+    const first = await runFollowSweep(t.client.db, { now: at(addDays(due, -3)) });
+    expect(first.reminded).toBe(2);
+    const sent = await notes();
+    expect(sent).toBeGreaterThanOrEqual(2);
+    expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -3), 14) })).reminded).toBe(0);
+    expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -2)) })).reminded).toBe(0);
+    expect(await notes()).toBe(sent);
+    // The day before: the next lead, once.
+    expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -1)) })).reminded).toBe(2);
+    expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -1), 20) })).reminded).toBe(0);
+    expect(await reminders()).toBe(4);
+    const body = JSON.stringify(await q(`select title, body from notifications where event_key like 'onboarding.follow.%'`));
+    expect(body).toContain('Certificate of your highest qualification');
+    // Once the document is in, nothing more is sent.
+    await upload(actor, 'doc:highest_qualification');
+    await send(actor, 'doc:highest_qualification');
+    expect((await runFollowSweep(t.client.db, { now: at(due) })).reminded).toBe(0);
+  });
+
+  it('keeps the checklist as data: a change starts on a date, an open case keeps its items until HR refreshes it', async () => {
+    const caseId = (await caseIdOf('esi'))!;
+    const item = {
+      key: 'e2e_grade_proof', label: 'A grade-specific paper', hint: 'Only for one grade.', category: 'other' as const, relatesTo: null,
+      mandatory: true, documentTypeKey: 'onboarding_other', fileKinds: ['pdf' as const], originalRequired: false, toFollowAllowed: true,
+      conditions: [{ fact: 'gradeCode' as const, op: 'eq' as const, value: 'L6' }], sortOrder: 5,
+    };
+    // Starting in the future: not asked yet.
+    await as(approver, (s) => saveChecklistItem(s, { ...item, effectiveFrom: addDays(TODAY, 20) }));
+    expect(await as(hr, (s) => refreshChecklist(s, caseId))).toEqual({ added: 0 });
+    // A condition that does not hold for this case (another grade) adds nothing, a true one adds the item.
+    await as(approver, (s) => saveChecklistItem(s, { ...item, effectiveFrom: addDays(TODAY, 20), conditions: [{ fact: 'gradeCode', op: 'eq', value: 'L1' }] }));
+    await as(approver, (s) => saveChecklistItem(s, { ...item, key: 'e2e_grade_ok', label: 'Another paper', effectiveFrom: TODAY }));
+    expect(await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [caseId])).toHaveLength(0);
+    expect(await as(hr, (s) => refreshChecklist(s, caseId))).toEqual({ added: 1 });
+    expect(await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [caseId])).toHaveLength(1);
+    // The case of someone else, opened earlier, has not got it until it is refreshed.
+    const otherCase = (await caseIdOf('other'))!;
+    expect(await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [otherCase])).toHaveLength(0);
+    // A change closes the row in force the day before and opens a new one.
+    await as(approver, (s) => saveChecklistItem(s, { ...item, key: 'e2e_grade_ok', label: 'Another paper, renamed', effectiveFrom: addDays(TODAY, 5) }));
+    const rows = await q<{ label: string; effective_from: string; effective_to: string | null }>(
+      `select label, effective_from::text, effective_to::text from onboarding_checklist_items where key = 'e2e_grade_ok' order by effective_from`,
+    );
+    expect(rows).toEqual([
+      { label: 'Another paper', effective_from: TODAY, effective_to: addDays(TODAY, 4) },
+      { label: 'Another paper, renamed', effective_from: addDays(TODAY, 5), effective_to: null },
+    ]);
+    // The executive may read the checklist but not change it.
+    expect(await codeOf(as(hr, (s) => saveChecklistItem(s, { ...item, effectiveFrom: TODAY })))).toBe('errors.core.accessDenied');
+  });
+
+  it('starts a case by hand for an accepted offer that has none, reuses the person, and can close it', async () => {
+    const appId = apps.other!.id;
+    const before = (await q<{ person_id: string }>(`select person_id from onboarding_cases where application_id = $1`, [appId]))[0]!.person_id;
+    await q(`delete from onboarding_cases where application_id = $1`, [appId]);
+    expect(await caseIdOf('other')).toBeNull();
+    expect(await codeOf(as('employee', (s) => startCase(s, appId)))).toBeDefined();
+    const started = await as(hr, (s) => startCase(s, appId));
+    expect(started.created).toBe(true);
+    const row = (await q<{ person_id: string; opened_by: string }>(`select person_id, opened_by from onboarding_cases where application_id = $1`, [appId]))[0]!;
+    expect(row).toEqual({ person_id: before, opened_by: 'hr' });
+    expect((await as(hr, (s) => startCase(s, appId))).created).toBe(false);
+    // An application whose offer is not accepted has no case to start.
+    const draftApp = await readyApp('late', 'Late Demo-Onboard');
+    expect(await codeOf(as(hr, (s) => startCase(s, draftApp)))).toBe('errors.onboarding.offerNotAccepted');
+    await as(hr, (s) => cancelCase(s, started.caseId, 'The offer was withdrawn by mutual agreement.'));
+    expect((await q<{ status: string }>(`select status from onboarding_cases where id = $1`, [started.caseId]))[0]!.status).toBe('cancelled');
+    // A closed case is not the candidate's any more.
+    expect(await getMyCase(t.client.db, await cand('other'))).toBeNull();
+  });
+
+  it('files a form signed on paper at HR’s hands, marked as entered by HR and waiting for a different person', async () => {
+    const caseId = (await caseIdOf('esi'))!;
+    await as(hr, (s) => assistedSave(s, caseId, 'personal', { dateOfBirth: '1993-05-05', gender: 'male', maritalStatus: 'single', nationality: 'Indian', firstJob: true }));
+    await as(hr, (s) => assistedSave(s, caseId, 'gratuity_nomination', { nominees: [{ fullName: 'Ravi Demo-Paper', relation: 'father', dateOfBirth: '1960-01-01', shareBp: 10000 }] }));
+    // Without the scan there is nothing to record.
+    expect(await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination')))).toBe('errors.onboarding.noPaperForm');
+    const ticket = await as(hr, (s) => assistedRequestUpload(s, caseId, 'gratuity_nomination', { fileName: 'form.pdf', mediaType: 'application/pdf', sizeBytes: tinyPdf().length }, deps()));
+    await putFile(ticket.intentId, tinyPdf(), 'application/pdf');
+    await as(hr, (s) => assistedCompleteUpload(s, caseId, 'gratuity_nomination', ticket.intentId, deps()));
+    await as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'));
+    const [form] = await q<{ sign_state: string; paper_recorded_by: string }>(`select sign_state, paper_recorded_by from onboarding_forms where case_id = $1 and kind = 'gratuity_nomination' and not superseded`, [caseId]);
+    expect(form).toEqual({ sign_state: 'paper', paper_recorded_by: hr.id });
+    const [item] = await q<{ status: string; entered_via: string }>(`select status, entered_via from onboarding_items where case_id = $1 and key = 'gratuity_nomination'`, [caseId]);
+    expect(item).toEqual({ status: 'submitted', entered_via: 'hr' });
+    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'gratuity_nomination', { decision: 'accept' })))).toBe('errors.onboarding.makerCannotAccept');
+    expect((await as(hr2, (s) => decideItem(s, caseId, 'gratuity_nomination', { decision: 'accept' }))).status).toBe('accepted');
+    expect((await q(`select 1 from audit_log where action = 'onboarding.form.paper' and actor_user_id = $1`, [hr.id])).length).toBe(1);
+  });
+
+  it('keeps cases out of the sight of staff whose scope does not cover them', async () => {
+    const caseDepartment = (await q<{ department_id: string }>(`select department_id from onboarding_cases limit 1`))[0]!.department_id;
+    const [other] = await q<{ code: string }>(`select code from departments where org_id = $1 and id <> $2 and active order by code limit 1`, [t.orgId, caseDepartment]);
+    const outsider = await createStaffWithRole(t, { name: 'Omar Demo-Outside', roleKey: 'hr_executive', scope: { department: other!.code } });
+    expect((await as(outsider, (s) => listCases(s, {}))).cases).toEqual([]);
+    const caseId = (await caseIdOf('esi'))!;
+    expect(await codeOf(as(outsider, (s) => getCaseView(s, caseId)))).toBe('errors.core.notFound');
+    expect(await codeOf(as(outsider, (s) => decideItem(s, caseId, 'personal', { decision: 'accept' })))).toBe('errors.core.notFound');
+    expect(await as(outsider, (s) => onboardingStatusFor(s, apps.esi!.id))).toBeNull();
+    // And the person of a case is outside their people directory too.
+    const { listDirectory } = await import('@solarhr/module-people');
+    const personId = (await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]))[0]!.person_id;
+    expect((await as(outsider, (s) => listDirectory(s, {}))).some((r) => r.personId === personId)).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
 import {
   applications,
   locations,
+  people,
   offers,
   offerVersions,
   onboardingCases,
@@ -39,8 +40,13 @@ import {
   staffAccess,
   trustedSession,
 } from './context';
-import { notifyQuietly, onboardingEvents as events, caseLinkForCandidate, caseLinkForStaff } from './notify';
-import { AUDIT, onboardingPermissions as p } from './permissions';
+import {
+  notifyQuietly,
+  onboardingEvents as events,
+  caseLinkForCandidate,
+  caseLinkForStaff,
+} from './notify';
+import { onboardingPermissions as p } from './permissions';
 import { checklistAsOf, loadSettings } from './settings';
 import { sectionApplies, SECTIONS, type SectionFacts } from './steps';
 import {
@@ -78,10 +84,7 @@ export interface OnboardingVerified {
   candidateId: string;
   verifiedAt: string;
 }
-export type OnboardingVerifiedHook = (
-  s: ScopedSession,
-  event: OnboardingVerified,
-) => Promise<void>;
+export type OnboardingVerifiedHook = (s: ScopedSession, event: OnboardingVerified) => Promise<void>;
 
 const verifiedHooks: OnboardingVerifiedHook[] = [];
 
@@ -103,10 +106,7 @@ export const caseFacts = (row: CaseRow): Facts => ({
 
 // ------------------------------------------------------------------------------------- opening
 
-async function esiFromOffer(
-  s: ScopedSession,
-  versionId: string,
-): Promise<boolean> {
+async function esiFromOffer(s: ScopedSession, versionId: string): Promise<boolean> {
   const [version] = await s.tx
     .select({ enc: offerVersions.breakdownEnc })
     .from(offerVersions)
@@ -142,9 +142,7 @@ export async function openCase(
   const [existing] = await s.tx
     .select({ id: onboardingCases.id })
     .from(onboardingCases)
-    .where(
-      and(eq(onboardingCases.orgId, orgId), eq(onboardingCases.applicationId, applicationId)),
-    );
+    .where(and(eq(onboardingCases.orgId, orgId), eq(onboardingCases.applicationId, applicationId)));
   if (existing) return { caseId: existing.id, created: false };
 
   const terms: OfferTerms = await offerTermsFor(trusted, applicationId);
@@ -168,11 +166,18 @@ export async function openCase(
 
   // The person record: no employment yet. Position, person and employment stay separate records.
   const phone = normalizeIndianMobile(app?.phone ?? null);
-  const person = await createPerson(trusted, {
-    fullName: terms.candidateName || app?.name || 'New joiner',
-    phone,
-    importRef: `onboarding:${applicationId}`,
-  });
+  // A person made by an earlier attempt for this application (a case removed by hand) is reused, never doubled.
+  const [earlier] = await s.tx
+    .select()
+    .from(people)
+    .where(and(eq(people.orgId, orgId), eq(people.importRef, `onboarding:${applicationId}`)));
+  const person =
+    earlier ??
+    (await createPerson(trusted, {
+      fullName: terms.candidateName || app?.name || 'New joiner',
+      phone,
+      importRef: `onboarding:${applicationId}`,
+    }));
   await markPreJoining(trusted, person.id);
   if (app?.email) {
     // A malformed address is not worth stopping the case for: the candidate gives it again.
@@ -292,6 +297,7 @@ export async function syncItems(s: ScopedSession, row: CaseRow, today: string): 
       label: item.label,
       hint: item.hint,
       checklistItemId: item.id,
+      relatesTo: item.relatesTo,
       documentTypeKey: item.documentTypeKey,
       fileKinds: item.fileKinds,
       mandatory: item.mandatory,
@@ -350,7 +356,14 @@ export async function recomputeCase(s: ScopedSession, caseId: string): Promise<C
     })
     .where(eq(onboardingCases.id, caseId));
   await addEvent(s, { caseId, kind: `status_${to}`, detail: { from } });
-  await auditCase(s, caseId, 'onboarding.case.status', { from, to }, { status: from }, { status: to });
+  await auditCase(
+    s,
+    caseId,
+    'onboarding.case.status',
+    { from, to },
+    { status: from },
+    { status: to },
+  );
   const trusted = trustedSession(s);
   const name = String((row.facts as unknown as CaseFacts).candidateName ?? '');
   if (to === 'in_review') {
@@ -440,19 +453,18 @@ function summarise(row: CaseRow, items: ItemRow[], today: string): CaseSummary {
     overdue: state !== 'verified' && state !== 'cancelled' && isOverdue(row.dueDate, today),
     counts,
     assistedOpen: items.filter((i) => i.enteredVia === 'hr' && i.status === 'submitted').length,
-    followOverdue: items.filter(
-      (i) => i.status === 'to_follow' && isOverdue(i.toFollowDue, today),
-    ).length,
+    followOverdue: items.filter((i) => i.status === 'to_follow' && isOverdue(i.toFollowDue, today))
+      .length,
     openedBy: row.openedBy,
     esiApplies: facts.esiApplies === true,
   };
 }
 
 export interface CaseFilter {
-  status?: CaseState[];
-  waitingOn?: WaitingOn;
-  search?: string;
-  overdueOnly?: boolean;
+  status?: CaseState[] | undefined;
+  waitingOn?: WaitingOn | undefined;
+  search?: string | undefined;
+  overdueOnly?: boolean | undefined;
 }
 
 /** The desk's queue: cases in scope, soonest joining first. */
@@ -591,12 +603,16 @@ export async function startCase(s: ScopedSession, applicationId: string): Promis
     .select({ state: offers.state })
     .from(offers)
     .where(eq(offers.applicationId, applicationId));
-  if (!offer || offer.state !== 'accepted') throw new ConflictError('errors.onboarding.offerNotAccepted');
+  if (!offer || offer.state !== 'accepted')
+    throw new ConflictError('errors.onboarding.offerNotAccepted');
   return openCase(s, applicationId, 'hr');
 }
 
 /** Adds the items that became applicable (a changed checklist, a changed answer). HR only. */
-export async function refreshChecklist(s: ScopedSession, caseId: string): Promise<{ added: number }> {
+export async function refreshChecklist(
+  s: ScopedSession,
+  caseId: string,
+): Promise<{ added: number }> {
   const access = await staffAccess(s, caseId, p['onboarding.case.manage'], { lock: true });
   const today = await sessionToday(s);
   const added = await syncItems(s, access.row, today);
@@ -612,7 +628,8 @@ export async function refreshChecklist(s: ScopedSession, caseId: string): Promis
 export async function cancelCase(s: ScopedSession, caseId: string, reason: string): Promise<void> {
   const access = await staffAccess(s, caseId, p['onboarding.case.manage'], { lock: true });
   const text = reason.trim();
-  if (text.length < 5 || text.length > 300) throw new ValidationError('errors.onboarding.reasonRequired');
+  if (text.length < 5 || text.length > 300)
+    throw new ValidationError('errors.onboarding.reasonRequired');
   if (access.row.status === 'cancelled') return;
   await s.tx
     .update(onboardingCases)
@@ -628,4 +645,3 @@ export async function cancelCase(s: ScopedSession, caseId: string, reason: strin
     { status: 'cancelled' },
   );
 }
-

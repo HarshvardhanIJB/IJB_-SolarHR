@@ -27,6 +27,7 @@ async function main(): Promise<void> {
     resumeExtractor: extraction.apiKey ? createClaudeResumeExtractor(extraction) : null,
     extractionPollMs: 5_000,
     offersLetterPollMs: 5_000,
+    onboardingFormPollMs: 5_000,
   });
   console.info(
     '[worker] ready: pg-boss started; health, approvals, notification, document, e-sign and PDF jobs registered',

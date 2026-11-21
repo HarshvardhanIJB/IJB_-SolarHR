@@ -40,7 +40,10 @@ export const conditionSchema = z.strictObject({
 export type Condition = z.infer<typeof conditionSchema>;
 
 export function parseConditions(raw: unknown): Condition[] {
-  const parsed = z.array(conditionSchema).max(12).safeParse(raw ?? []);
+  const parsed = z
+    .array(conditionSchema)
+    .max(12)
+    .safeParse(raw ?? []);
   return parsed.success ? parsed.data : [];
 }
 
@@ -97,8 +100,6 @@ export function joinsMidYear(joiningDate: string, fyStartMonth: number): boolean
  * Whether ESI applies to the offered pay, from the engine's own breakdown of that pay: the lines
  * the `esi` rule pack produced. Coverage is the pack's decision, never a ceiling written here.
  */
-export function esiAppliesFromLines(
-  lines: readonly { code: string; amount: string }[],
-): boolean {
+export function esiAppliesFromLines(lines: readonly { code: string; amount: string }[]): boolean {
   return lines.some((l) => /^esi\./.test(l.code) && BigInt(l.amount) > 0n);
 }

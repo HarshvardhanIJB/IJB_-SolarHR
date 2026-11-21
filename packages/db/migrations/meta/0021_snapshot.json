@@ -1,5 +1,5 @@
 {
-  "id": "ad46f9b5-bef2-436f-8806-fda0320f21f4",
+  "id": "67dc6d97-d685-4285-85ff-01716a107fe2",
   "prevId": "daa90c46-de80-4309-9a29-9a4ca0ecc653",
   "version": "7",
   "dialect": "postgresql",
@@ -27714,6 +27714,12 @@
           "notNull": true,
           "default": "'other'"
         },
+        "relates_to": {
+          "name": "relates_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "mandatory": {
           "name": "mandatory",
           "type": "boolean",
@@ -28890,6 +28896,12 @@
         },
         "document_type_key": {
           "name": "document_type_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "relates_to": {
+          "name": "relates_to",
           "type": "text",
           "primaryKey": false,
           "notNull": false

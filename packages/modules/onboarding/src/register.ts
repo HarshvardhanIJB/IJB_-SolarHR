@@ -16,7 +16,11 @@ registerCaseOwner();
 registerOfferAcceptedHook(async (s, event) => {
   try {
     await s.tx.transaction((inner) =>
-      openCase(new ScopedSession(inner, s.actor, getFieldCipher()), event.applicationId, 'offer_accepted'),
+      openCase(
+        new ScopedSession(inner, s.actor, getFieldCipher()),
+        event.applicationId,
+        'offer_accepted',
+      ),
     );
   } catch (error) {
     console.warn(`[onboarding] could not open a case after acceptance: ${(error as Error).name}`);

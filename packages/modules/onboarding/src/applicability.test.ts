@@ -18,19 +18,30 @@ describe('applicability', () => {
 
   it('checks each operator', () => {
     const facts = { gradeRank: 5, stateCode: 'MH', firstJob: true, postingKind: 'site' } as const;
-    expect(applicability([cond({ fact: 'gradeRank', op: 'gte', value: 5 })], facts)).toBe('applies');
+    expect(applicability([cond({ fact: 'gradeRank', op: 'gte', value: 5 })], facts)).toBe(
+      'applies',
+    );
     expect(applicability([cond({ fact: 'gradeRank', op: 'lte', value: 4 })], facts)).toBe('not');
-    expect(applicability([cond({ fact: 'stateCode', op: 'in', value: ['MH', 'GJ'] })], facts)).toBe('applies');
-    expect(applicability([cond({ fact: 'stateCode', op: 'not_in', value: ['MH'] })], facts)).toBe('not');
+    expect(applicability([cond({ fact: 'stateCode', op: 'in', value: ['MH', 'GJ'] })], facts)).toBe(
+      'applies',
+    );
+    expect(applicability([cond({ fact: 'stateCode', op: 'not_in', value: ['MH'] })], facts)).toBe(
+      'not',
+    );
     expect(applicability([cond({ fact: 'firstJob', op: 'eq', value: false })], facts)).toBe('not');
-    expect(applicability([cond({ fact: 'postingKind', op: 'neq', value: 'office' })], facts)).toBe('applies');
+    expect(applicability([cond({ fact: 'postingKind', op: 'neq', value: 'office' })], facts)).toBe(
+      'applies',
+    );
   });
 
   it('needs every condition to hold', () => {
     const facts = { gradeRank: 5, stateCode: 'GJ' } as const;
     expect(
       applicability(
-        [cond({ fact: 'gradeRank', op: 'gte', value: 5 }), cond({ fact: 'stateCode', op: 'eq', value: 'MH' })],
+        [
+          cond({ fact: 'gradeRank', op: 'gte', value: 5 }),
+          cond({ fact: 'stateCode', op: 'eq', value: 'MH' }),
+        ],
         facts,
       ),
     ).toBe('not');
@@ -40,7 +51,9 @@ describe('applicability', () => {
     const first = cond({ fact: 'firstJob', op: 'eq', value: false });
     expect(applicability([first], {})).toBe('unknown');
     expect(applicability([first], { firstJob: null })).toBe('unknown');
-    expect(applicability([first, cond({ fact: 'gradeRank', op: 'lte', value: 1 })], { gradeRank: 9 })).toBe('not');
+    expect(
+      applicability([first, cond({ fact: 'gradeRank', op: 'lte', value: 1 })], { gradeRank: 9 }),
+    ).toBe('not');
   });
 
   it('drops malformed conditions instead of trusting them', () => {
@@ -75,22 +88,45 @@ describe('sections and steps', () => {
   const def = (key: string) => SECTIONS.find((s) => s.key === key)!;
 
   it('adds the ESI declaration only when ESI applies', () => {
-    expect(sectionApplies(def('esi_declaration'), { esiApplies: false, firstJob: false })).toBe('not');
-    expect(sectionApplies(def('esi_declaration'), { esiApplies: true, firstJob: false })).toBe('applies');
+    expect(sectionApplies(def('esi_declaration'), { esiApplies: false, firstJob: false })).toBe(
+      'not',
+    );
+    expect(sectionApplies(def('esi_declaration'), { esiApplies: true, firstJob: false })).toBe(
+      'applies',
+    );
   });
 
   it('asks for earlier employment only from someone who has had a job', () => {
-    expect(sectionApplies(def('experience'), { esiApplies: false, firstJob: null })).toBe('unknown');
+    expect(sectionApplies(def('experience'), { esiApplies: false, firstJob: null })).toBe(
+      'unknown',
+    );
     expect(sectionApplies(def('experience'), { esiApplies: false, firstJob: true })).toBe('not');
-    expect(sectionApplies(def('experience'), { esiApplies: false, firstJob: false })).toBe('applies');
+    expect(sectionApplies(def('experience'), { esiApplies: false, firstJob: false })).toBe(
+      'applies',
+    );
   });
 
   it('shows a step by its items and lands the candidate on what needs them', () => {
     expect(stepStatus([])).toBe('done');
     expect(stepStatus([{ status: 'not_started', mandatory: true }])).toBe('not_started');
-    expect(stepStatus([{ status: 'accepted', mandatory: true }, { status: 'rejected', mandatory: true }])).toBe('needs_attention');
-    expect(stepStatus([{ status: 'submitted', mandatory: true }, { status: 'accepted', mandatory: true }])).toBe('submitted');
-    expect(stepStatus([{ status: 'in_progress', mandatory: true }, { status: 'accepted', mandatory: true }])).toBe('in_progress');
+    expect(
+      stepStatus([
+        { status: 'accepted', mandatory: true },
+        { status: 'rejected', mandatory: true },
+      ]),
+    ).toBe('needs_attention');
+    expect(
+      stepStatus([
+        { status: 'submitted', mandatory: true },
+        { status: 'accepted', mandatory: true },
+      ]),
+    ).toBe('submitted');
+    expect(
+      stepStatus([
+        { status: 'in_progress', mandatory: true },
+        { status: 'accepted', mandatory: true },
+      ]),
+    ).toBe('in_progress');
     expect(
       firstOpenStep([
         { key: 'about', status: 'done' },

@@ -12,6 +12,7 @@ import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
 import { registerAttendanceJobs } from './attendance-jobs';
 import { registerOffersJobs } from './offers-jobs';
+import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerLeaveJobs } from './leave-jobs';
 
 export const HEALTH_QUEUE = 'health';
@@ -56,6 +57,8 @@ export interface JobDeps {
     attendanceNightly?: string;
     offersLetters?: string;
     offersSweep?: string;
+    onboardingForms?: string;
+    onboardingFollow?: string;
     leaveAccrual?: string;
     leaveCompOff?: string;
   } | null;
@@ -75,11 +78,13 @@ export interface JobDeps {
   extractionPollMs?: number;
   /** Also poll for approved offer letters this often (ms). */
   offersLetterPollMs?: number;
+  onboardingFormPollMs?: number;
 }
 
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let extractionTimer: ReturnType<typeof setInterval> | undefined;
 const offersTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
+const onboardingTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 
 /** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
@@ -89,6 +94,8 @@ export function stopJobTimers(): void {
   extractionTimer = undefined;
   if (offersTimer.current) clearInterval(offersTimer.current);
   offersTimer.current = undefined;
+  if (onboardingTimer.current) clearInterval(onboardingTimer.current);
+  onboardingTimer.current = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -225,6 +232,17 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
       schedules,
     },
     offersTimer,
+  );
+  await registerOnboardingJobs(
+    boss,
+    {
+      db: deps.db,
+      now,
+      renderer: deps.renderer,
+      formPollMs: deps.onboardingFormPollMs,
+      schedules,
+    },
+    onboardingTimer,
   );
   await registerLeaveJobs(boss, { db: deps.db, now, schedules });
 

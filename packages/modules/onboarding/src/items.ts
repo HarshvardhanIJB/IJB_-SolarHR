@@ -51,11 +51,7 @@ const EVENT_FOR: Record<ItemAction, string> = {
 };
 
 /** Moves an item to the status an action leads to, or refuses. Returns the new status. */
-export async function moveItem(
-  access: CaseAccess,
-  item: ItemRow,
-  move: Move,
-): Promise<ItemState> {
+export async function moveItem(access: CaseAccess, item: ItemRow, move: Move): Promise<ItemState> {
   const from = item.status as ItemState;
   const to = nextItemState(from, move.action, {
     needsReview: item.needsReview || move.forceReview === true,
@@ -68,15 +64,14 @@ export async function moveItem(
   }
   const s = access.s;
   const now = new Date();
-  const entering = move.action === 'save' || move.action === 'submit' || move.action === 'to_follow';
+  const entering =
+    move.action === 'save' || move.action === 'submit' || move.action === 'to_follow';
   const deciding = move.action === 'accept' || move.action === 'reject';
   await s.tx
     .update(onboardingItems)
     .set({
       status: to,
-      ...(entering
-        ? { enteredBy: access.userId, enteredVia: access.via }
-        : {}),
+      ...(entering ? { enteredBy: access.userId, enteredVia: access.via } : {}),
       ...(move.action === 'submit' ? { submittedAt: now, returnReason: null } : {}),
       ...(deciding ? { decidedBy: access.userId, decidedAt: now } : {}),
       ...(move.action === 'reject' || move.action === 'reopen'
