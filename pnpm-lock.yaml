@@ -59,6 +59,9 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../../packages/modules/compensation
+      '@solarhr/module-offers':
+        specifier: workspace:*
+        version: link:../../packages/modules/offers
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
@@ -159,6 +162,9 @@ importers:
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
+      '@solarhr/module-offers':
+        specifier: workspace:*
+        version: link:../../packages/modules/offers
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment

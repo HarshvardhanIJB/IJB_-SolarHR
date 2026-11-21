@@ -11,6 +11,7 @@ import { imports } from './imports';
 import { interviews } from './interviews';
 import { me } from './me';
 import { notifications } from './notifications';
+import { offers } from './offers';
 import { org } from './org';
 import { peopleRouter } from './people';
 import { pipeline } from './pipeline';
@@ -37,6 +38,7 @@ export const appRouter = router({
   pipeline,
   interviews,
   attendance,
+  offers,
 });
 
 export type AppRouter = typeof appRouter;

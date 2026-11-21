@@ -22,6 +22,7 @@
     "@solarhr/db": "workspace:*",
     "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-offers": "workspace:*",
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-people": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
