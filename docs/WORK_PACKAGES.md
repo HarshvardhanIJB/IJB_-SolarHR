@@ -37,10 +37,10 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 20 | Attendance | S | 05, 12 | ATT-01, 03..05, 08, 12 | Punch on web and phone produces daily records per rules | review |
-| 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | todo |
+| 20 | Attendance | S | 05, 12 | ATT-01, 03..05, 08, 12 | Punch on web and phone produces daily records per rules | done |
+| 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | ready |
 | 22 | Leave and holidays | S | 02, 05, 12 | LVE-01..05, 08 | Accrual by rule; holiday work creates comp-off; loss of pay reaches period close | ready |
-| 23 | Timesheets and productivity | S | 20 | ATT-10, 11 | Time logged to projects, approved, reported | todo |
+| 23 | Timesheets and productivity | S | 20 | ATT-10, 11 | Time logged to projects, approved, reported | ready |
 | 24 | Home, team and organisation spaces, approvals inbox | S | 20, 22 | ESS-01..05 | Each role lands on a useful home; inbox approves across modules | todo |
 
 ## Phase 3 — Pay and comply
