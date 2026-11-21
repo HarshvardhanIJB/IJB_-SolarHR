@@ -31,7 +31,14 @@ import { now as clockNow } from './clock';
 import { periodCloseEvents } from './events';
 import { periodClosePermissions as p } from './permissions';
 import { getPeriod, materialisePeriods, periodRow, type PeriodRow } from './periods';
-import { HR_GROUP, diffDays, isVerifying, type GroupState, type PeriodStatus } from './pure';
+import {
+  HR_GROUP,
+  diffDays,
+  isVerifying,
+  maxDate,
+  type GroupState,
+  type PeriodStatus,
+} from './pure';
 import {
   loadPeriodState,
   settleStatusOf,
@@ -498,7 +505,7 @@ export async function personDays(
   const issues = await unresolvedFor(t, state, [input.personId]);
   const lop = await lossOfPay(t, {
     from: period.fromDate,
-    to: period.toDate,
+    to: maxDate(period.toDate, state.today),
     personIds: [input.personId],
   });
   const lopBy = new Map<string, number>();

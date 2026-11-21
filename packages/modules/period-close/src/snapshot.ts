@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   people,
   periodCloseAdjustments,
   periodCloseOvertime,
+  periodClosePeriods,
   periodCloseSettings,
   periodCloseSnapshotPeople,
   periodCloseSnapshotUses,
@@ -27,6 +28,7 @@ import {
   computePayableDays,
   eachDate,
   formatDays,
+  maxDate,
   periodContaining,
   toTimeInput,
   type PayableFigures,
@@ -104,6 +106,46 @@ async function workingDayFlags(
   return out;
 }
 
+/**
+ * Corrections of loss of pay that the current snapshot of another closed period already carries, netted
+ * into it or listed in it as an earlier reversal. A period never counts them again (a reopened period's
+ * old version is not current, and the period itself is left out, so a second close recounts its own).
+ */
+async function carriedElsewhere(
+  t: ScopedSession,
+  periodId: string,
+  personIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const rows = await t.tx
+    .select({
+      netted: periodCloseSnapshotPeople.nettedReversalIds,
+      earlier: periodCloseSnapshotPeople.reversals,
+    })
+    .from(periodCloseSnapshotPeople)
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseSnapshotPeople.periodId))
+    .innerJoin(
+      periodCloseSnapshots,
+      and(
+        eq(periodCloseSnapshots.id, periodCloseSnapshotPeople.snapshotId),
+        eq(periodCloseSnapshots.version, periodClosePeriods.currentVersion),
+      ),
+    )
+    .where(
+      and(
+        eq(periodCloseSnapshotPeople.orgId, t.actor.orgId),
+        eq(periodClosePeriods.status, 'closed'),
+        ne(periodClosePeriods.id, periodId),
+        inArray(periodCloseSnapshotPeople.personId, [...personIds]),
+      ),
+    );
+  const out = new Set<string>();
+  for (const row of rows) {
+    for (const id of row.netted) out.add(id);
+    for (const r of row.earlier) out.add(r.reversalId);
+  }
+  return out;
+}
+
 export interface BuiltPerson {
   personId: string;
   legalEntityId: string;
@@ -136,7 +178,13 @@ export async function buildSnapshotFigures(
     periodContaining(cycle, date)?.from ?? null;
 
   const [lop, adjustments, overtime, claims, working] = await Promise.all([
-    lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds: ids }),
+    // Every correction since the period began, up to today: one made after the last day but before the
+    // close still belongs to this period when its day does.
+    lossOfPay(t, {
+      from: period.fromDate,
+      to: maxDate(period.toDate, state.today),
+      personIds: ids,
+    }),
     t.tx
       .select()
       .from(periodCloseAdjustments)
@@ -164,6 +212,7 @@ export async function buildSnapshotFigures(
     workingDayFlags(t, state),
   ]);
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
+  const carried = await carriedElsewhere(t, period.id, ids);
   const out: BuiltPerson[] = [];
   for (const person of state.people) {
     const id = person.personId;
@@ -184,6 +233,7 @@ export async function buildSnapshotFigures(
             milliDays: r.milliDays,
           })),
       },
+      carriedElsewhere: carried,
       lateLop: adjustments
         .filter((a) => a.personId === id)
         .map((a) => ({ id: a.id, workDate: a.workDate, milliDays: a.milliDays })),
@@ -258,6 +308,7 @@ export async function writeSnapshot(
         workingDaysEmployedMilli: b.figures.workingDaysEmployedMilli,
         paidDaysMilli: b.figures.paidDaysMilli,
         lopMilli: b.figures.lopMilli,
+        nettedReversalIds: b.figures.nettedReversalIds,
         lateLop: b.figures.lateLop,
         reversals: b.figures.reversals,
         overtimeMinutes: b.overtimeMinutes,

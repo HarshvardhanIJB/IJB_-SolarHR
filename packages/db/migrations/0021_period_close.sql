@@ -175,6 +175,7 @@ CREATE TABLE "period_close_snapshot_people" (
 	"lop_milli" integer NOT NULL,
 	"late_lop" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"reversals" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"netted_reversal_ids" text[] DEFAULT '{}'::text[] NOT NULL,
 	"overtime_minutes" integer DEFAULT 0 NOT NULL,
 	"holiday_work" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"rule_version_ids" text[] DEFAULT '{}'::text[] NOT NULL,

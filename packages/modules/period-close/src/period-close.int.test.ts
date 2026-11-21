@@ -774,9 +774,19 @@ describe.skipIf(!gate.available)('period close (database)', () => {
         ),
       );
       expect(summary.skipped).toBe(0);
-      // Bala's 9 October day changed (the late out-punch is now counted): that person is stale, only they.
+      // The reversal of dev's loss of pay (made after the close, before the reopen) now belongs to this
+      // period too: the absence is unexplained again, so the day is regularised before the second close.
+      await addWorkedDay(db(), t.orgId, fx.persons.dev, DEV_ABSENT);
+      await as(hr, (s) =>
+        recomputeForPeople(
+          s,
+          { personIds: [fx.persons.dev], from: DEV_ABSENT, to: DEV_ABSENT },
+          { now: NOW },
+        ),
+      );
+      // Bala's 9 October day changed (the late out-punch is now counted), and dev's day: only they are stale.
       const view = await as(hr, (s) => lineOverview(s, { periodId }));
-      expect(view.totals).toMatchObject({ stale: 1, confirmed: 6 });
+      expect(view.totals).toMatchObject({ stale: 2, confirmed: 5 });
       expect(
         view.groups
           .find((g) => g.key === fx.persons.lead)!
@@ -784,6 +794,7 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       ).toBe('stale');
       // The lead confirms again, the period is ready, and closes as version 2; version 1 stays.
       await as(login.lead, (s) => signOff(s, { periodId }, { now: NOW }));
+      await as(login.head, (s) => signOff(s, { periodId }, { now: NOW }));
       const request2 = await as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }));
       await approve(admin, request2.id);
       const [again] = await as(hr, (s) =>

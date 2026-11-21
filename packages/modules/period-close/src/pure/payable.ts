@@ -34,7 +34,16 @@ export interface PayableInput {
   employment: { from: string; to: string | null };
   /** Days that are working days for the person (their roster), over the period; employed ones are counted from it. */
   workingDays: readonly { date: string; working: boolean }[];
+  /**
+   * Loss of pay as the leave register has it now: entries for days of the period and every correction
+   * made since the period began, whenever it was made (up to today). The calculation sorts them.
+   */
   lop: { entries: readonly LopEntry[]; reversals: readonly LopReversal[] };
+  /**
+   * Corrections another period's current snapshot already carries (netted into it, or listed in it as
+   * an earlier reversal). They are not counted again here.
+   */
+  carriedElsewhere?: ReadonlySet<string>;
   lateLop: readonly LateLop[];
   /** First day of the period a date belongs to (the period list lookup); null when unknown. */
   periodStartOf: (date: string) => string | null;
@@ -49,8 +58,13 @@ export interface PayableFigures {
   daysEmployedMilli: number;
   workingDaysInPeriodMilli: number;
   workingDaysEmployedMilli: number;
-  /** Loss of pay for days of this period, net of corrections made inside it. */
+  /**
+   * Loss of pay for days of this period, net of every correction of those days that exists when the
+   * figures are made, including one made after the last day but before the close.
+   */
   lopMilli: number;
+  /** Ids of the corrections netted into `lopMilli`: the snapshot records them so no later period counts them again. */
+  nettedReversalIds: string[];
   paidDaysMilli: number;
   lateLop: { periodFrom: string; milliDays: number; adjustmentId: string }[];
   reversals: {
@@ -83,11 +97,16 @@ export function computePayableDays(input: PayableInput): PayableFigures {
     gross += entry.milliDays;
   }
   let reversedInside = 0;
+  const netted: string[] = [];
   const earlier: PayableFigures['reversals'] = [];
   for (const r of input.lop.reversals) {
+    if (input.carriedElsewhere?.has(r.id)) continue;
     if (r.originalWorkDate >= period.from && r.originalWorkDate <= period.to) {
       reversedInside += r.milliDays;
+      netted.push(r.id);
     } else if (r.originalWorkDate < period.from) {
+      // Taken back for an earlier period: it arrives in the period it was made in.
+      if (r.effectiveOn < period.from || r.effectiveOn > period.to) continue;
       const periodFrom = input.periodStartOf(r.originalWorkDate);
       if (periodFrom === null) {
         issues.push('reversal_period_unknown');
@@ -100,9 +119,8 @@ export function computePayableDays(input: PayableInput): PayableFigures {
         originalWorkDate: r.originalWorkDate,
         effectiveOn: r.effectiveOn,
       });
-    } else {
-      issues.push('reversal_after_period');
     }
+    // A correction of a later period's day belongs to that period.
   }
   let lop = Math.max(0, gross - reversedInside);
   const employedMilli = employedDays * MILLI_PER_DAY;
@@ -141,6 +159,7 @@ export function computePayableDays(input: PayableInput): PayableFigures {
     workingDaysInPeriodMilli: working.length * MILLI_PER_DAY,
     workingDaysEmployedMilli: working.filter((d) => inEmployment(d.date)).length * MILLI_PER_DAY,
     lopMilli: lop,
+    nettedReversalIds: netted.sort(),
     paidDaysMilli: employedMilli - lop,
     lateLop: late,
     reversals: earlier,

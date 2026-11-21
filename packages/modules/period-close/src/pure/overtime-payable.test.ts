@@ -236,6 +236,62 @@ describe('payable days', () => {
     expect(r.reversals).toEqual([]);
   });
 
+  it('nets a correction made after the last day but before the close into the same period', () => {
+    const r = computePayableDays(
+      base({
+        lop: {
+          entries: [{ id: 'a', workDate: '2026-11-02', milliDays: 1000 }],
+          // Dated 28 Nov: after the period ended (25 Nov), before it closes.
+          reversals: [
+            { id: 'r', originalWorkDate: '2026-11-02', effectiveOn: '2026-11-28', milliDays: 1000 },
+          ],
+        },
+      }),
+    );
+    expect(r.lopMilli).toBe(0);
+    expect(r.paidDaysMilli).toBe(31_000);
+    expect(r.nettedReversalIds).toEqual(['r']);
+    expect(r.reversals).toEqual([]);
+  });
+
+  it('counts a correction of an earlier period only in the period it was made in, and only once', () => {
+    const reversal = {
+      id: 'r',
+      originalWorkDate: '2026-10-05',
+      effectiveOn: '2026-11-20',
+      milliDays: 500,
+    };
+    // Made in this period: listed as an earlier reversal.
+    expect(
+      computePayableDays(base({ lop: { entries: [], reversals: [reversal] } })).reversals,
+    ).toHaveLength(1);
+    // Made after this period: it belongs to the next one.
+    expect(
+      computePayableDays(
+        base({ lop: { entries: [], reversals: [{ ...reversal, effectiveOn: '2026-11-28' }] } }),
+      ).reversals,
+    ).toEqual([]);
+    // The earlier period's snapshot netted it already: not listed again, nor netted twice.
+    const carried = new Set(['r']);
+    const again = computePayableDays(
+      base({ lop: { entries: [], reversals: [reversal] }, carriedElsewhere: carried }),
+    );
+    expect(again.reversals).toEqual([]);
+    expect(again.nettedReversalIds).toEqual([]);
+    const same = computePayableDays(
+      base({
+        lop: {
+          entries: [{ id: 'a', workDate: '2026-11-02', milliDays: 1000 }],
+          reversals: [
+            { id: 'r', originalWorkDate: '2026-11-02', effectiveOn: '2026-11-20', milliDays: 1000 },
+          ],
+        },
+        carriedElsewhere: carried,
+      }),
+    );
+    expect(same.lopMilli).toBe(1000);
+  });
+
   it('keeps a correction for an earlier period as its own dated entry, not as negative loss of pay', () => {
     const r = computePayableDays(
       base({

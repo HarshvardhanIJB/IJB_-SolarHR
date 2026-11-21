@@ -1,5 +1,5 @@
 {
-  "id": "83d23a3f-efce-43e7-a77c-86ba3c10334f",
+  "id": "d2b769fe-781f-4853-93e5-99f7c3579a88",
   "prevId": "daa90c46-de80-4309-9a29-9a4ca0ecc653",
   "version": "7",
   "dialect": "postgresql",
@@ -27976,6 +27976,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "netted_reversal_ids": {
+          "name": "netted_reversal_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "overtime_minutes": {
           "name": "overtime_minutes",

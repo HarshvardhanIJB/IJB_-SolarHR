@@ -400,6 +400,11 @@ export const periodCloseSnapshotPeople = pgTable(
       >()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    /** Corrections of loss of pay for days of this period that were made after its last day and are netted into `lopMilli`. */
+    nettedReversalIds: text('netted_reversal_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     overtimeMinutes: integer('overtime_minutes').notNull().default(0),
     /** [{ claimId, workDate, dayKind, workedMinutes, policyVersionIds }] */
     holidayWork: jsonb('holiday_work')
