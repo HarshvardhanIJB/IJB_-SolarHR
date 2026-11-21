@@ -366,7 +366,7 @@ export function ProposalBuilder({
 
         <div className="flex min-w-0 flex-col gap-4">
           {ev?.breakdown && (
-            <div className="grid gap-3 sm:grid-cols-3" aria-busy={stale}>
+            <div className="grid gap-3 sm:grid-cols-3" aria-busy={stale} data-testid="offer-tiles">
               <StatTile
                 label={t('tiles.gross')}
                 value={BigInt(ev.breakdown.totals.gross)}
@@ -428,7 +428,10 @@ export function ProposalBuilder({
       </div>
 
       <DecisionBar>
-        <span className="min-w-0 flex-1 truncate text-callout text-text-2" role="status">
+        <span
+          className="min-w-0 flex-1 truncate text-callout text-text-2 max-sm:sr-only"
+          role="status"
+        >
           {stale ? t('checking') : problems.length > 0 ? t('cannotSubmit') : t('readyToSubmit')}
         </span>
         <Button

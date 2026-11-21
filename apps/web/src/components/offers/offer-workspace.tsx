@@ -69,8 +69,10 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
         leading={<Avatar name={ws.application.candidateName} size="xl" />}
         meta={
           <>
-            <Badge>{ws.seat.gradeCode}</Badge>
-            <span className="text-callout text-text-2">{ws.seat.title}</span>
+            <span className="flex items-center gap-2" data-testid="seat-meta">
+              <Badge>{ws.seat.gradeCode}</Badge>
+              <span className="text-callout text-text-2">{ws.seat.title}</span>
+            </span>
             {o && <Badge tone={stateTone[o.state]}>{ts(o.state)}</Badge>}
           </>
         }

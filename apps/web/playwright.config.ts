@@ -10,6 +10,7 @@ import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
 import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
 import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
+import { OFFERS_CANDIDATE_STATE, OFFERS_HR_STATE } from './e2e/offers/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -600,6 +601,67 @@ export default defineConfig({
       name: 'interviews-safety',
       testMatch: /interviews\/safety\.spec\.ts/,
       dependencies: ['interviews-keyboard'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Offers (WP-16). Need the database: DATABASE_URL points at an e2e database, E2E_PORT=3300.
+    // `offers-setup` makes this package's own opening, candidates and three offers (a draft, one in
+    // approval, one sent) through the services and signs in the HR administrator and a candidate. The
+    // screen checks (1440 and 360 px) change nothing; the flows that change data each run in a project
+    // of their own, one after another. `E2E_OFFERS_ONLY=true` skips the projects before it.
+    {
+      name: 'offers-setup',
+      testMatch: /offers\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_OFFERS_ONLY ? [] : ['interviews-safety'],
+    },
+    {
+      name: 'offers',
+      testMatch: /offers\/screens\.spec\.ts/,
+      dependencies: ['offers-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: OFFERS_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'offers-phone',
+      testMatch: /offers\/screens\.spec\.ts/,
+      dependencies: ['offers-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: OFFERS_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'offers-flow',
+      testMatch: /offers\/flow\.spec\.ts/,
+      dependencies: ['offers', 'offers-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'offers-keyboard',
+      testMatch: /offers\/keyboard\.spec\.ts/,
+      dependencies: ['offers-flow'],
+      fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
