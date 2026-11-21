@@ -9,6 +9,8 @@ import {
   createOpening,
   createRequisition,
   enterApplication,
+  listRejectionReasons,
+  moveApplication,
   proposeDecision,
   recordBackgroundConsent,
   recordReferenceOutcome,
@@ -21,14 +23,15 @@ import {
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
 import {
-  applicationIdOf,
-  closePipelineDb,
-  DEMO,
-  demoOpeningId,
-  query,
-  restorePipelineData,
-} from '../pipeline/support';
-import { CANDIDATE_PHONE, CLEAR, DAYS, FLAGGED, INTERVIEWS_SLUG, PEOPLE } from './env';
+  CANDIDATE_PHONE,
+  CLEAR,
+  DAYS,
+  FLAGGED,
+  INTERVIEWS_SLUG,
+  MY_PHONES,
+  PEOPLE,
+  PERSONS,
+} from './env';
 
 /*
  * Database helpers for the interview browser tests (the e2e database only): a clean start, the
@@ -39,12 +42,20 @@ import { CANDIDATE_PHONE, CLEAR, DAYS, FLAGGED, INTERVIEWS_SLUG, PEOPLE } from '
 let client: ReturnType<typeof createDb> | undefined;
 const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
 
-export { query, applicationIdOf, DEMO, demoOpeningId };
+/** Reads with this package's own connection. */
+export async function query<T extends Record<string, unknown>>(
+  sql: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  return (await database().pool.query<T>(sql, params)).rows;
+}
+export const applicationIdOf = async (phone: string): Promise<string> =>
+  (await query<{ id: string }>(`select id from applications where phone = $1`, [`+91${phone}`]))[0]!
+    .id;
 
 export async function closeInterviewDb(): Promise<void> {
   await client?.close();
   client = undefined;
-  await closePipelineDb();
 }
 
 const orgId = () => findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
@@ -62,14 +73,37 @@ const actorById = async (userId: string): Promise<Actor> =>
   loadActor(database().db, { orgId: await orgId(), userId });
 export const hrAdminActor = () => actorByEmail('hradmin@demo.solarhr.test');
 
-/** Everything earlier runs added, on top of the pipeline restore (candidates and applications go with it). */
-export async function restoreInterviewData(): Promise<void> {
-  // Applications (and with them interviews, scorecards, decisions, references, checks and assessments) go first.
-  await restorePipelineData();
+/**
+ * Removes what earlier runs of this package made, and only that: its applications (found by its own
+ * phone numbers and its own opening), their candidates, its opening and requisition, and the rows of
+ * its own tables. Rows of other packages (their logins, seats, openings, applications) are never
+ * touched, so this setup can run beside another package's. Then makes the opening again.
+ */
+export async function restoreInterviewData(): Promise<string> {
   const { pool } = database();
   const c = await pool.connect();
   try {
     await c.query('begin');
+    const apps = `select id from applications where phone = any($1) or opening_id in (select id from job_openings where slug = $2)`;
+    const people = `select id from candidates where phone = any($1)`;
+    await c.query(
+      `delete from candidate_messages where application_id in (${apps}) or candidate_id in (${people})`,
+      [MY_PHONES, INTERVIEWS_SLUG],
+    );
+    await c.query(`delete from applications where id in (${apps})`, [MY_PHONES, INTERVIEWS_SLUG]);
+    await c.query(
+      `delete from candidate_duplicates where candidate_a_id in (${people}) or candidate_b_id in (${people})`,
+      [MY_PHONES],
+    );
+    await c.query(`delete from candidate_notes where candidate_id in (${people})`, [MY_PHONES]);
+    await c.query(`delete from candidate_tag_links where candidate_id in (${people})`, [MY_PHONES]);
+    await c.query(
+      `delete from candidate_merges where from_candidate_id in (${people}) or into_candidate_id in (${people})`,
+      [MY_PHONES],
+    );
+    await c.query(`delete from candidates where phone = any($1)`, [MY_PHONES]);
+    await c.query(`delete from job_openings where slug = $1`, [INTERVIEWS_SLUG]);
+    await c.query(`delete from requisitions where number = 'REQ/E2E-INT/0001'`);
     await c.query(
       `delete from interview_rounds where opening_id is not null or created_by is not null`,
     );
@@ -95,23 +129,16 @@ export async function restoreInterviewData(): Promise<void> {
   } finally {
     c.release();
   }
+  return createInterviewOpening();
 }
 
 const pdf = () =>
   Buffer.concat([Buffer.from('%PDF-1.4\n% invented resume for tests\n'), Buffer.alloc(64, 32)]);
 
-/** The candidate account and its own application, made as the careers page would. */
-export async function createCandidateWithApplication(
-  name: string = PEOPLE.candidate,
-  phone: string = CANDIDATE_PHONE,
-): Promise<{ applicationId: string; userId: string }> {
-  const { db, pool } = database();
+/** A candidate login (verified phone), as phone sign-in makes it. */
+export async function createCandidateAccount(name: string, phone: string): Promise<string> {
+  const { pool } = database();
   const id = await orgId();
-  const slug = (
-    await query<{ slug: string }>(
-      `select slug from job_openings where slug = 'quality-engineer-ahmedabad-demo'`,
-    )
-  )[0]!.slug;
   const { rows } = await pool.query<{ id: string }>(
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate')
@@ -130,6 +157,17 @@ export async function createCandidateWithApplication(
       and not exists (select 1 from role_assignments x where x.user_id = $2)`,
     [id, userId],
   );
+  return userId;
+}
+
+/** The candidate account and its own application, made as the careers page would. */
+export async function createCandidateWithApplication(
+  name: string = PEOPLE.candidate,
+  phone: string = CANDIDATE_PHONE,
+): Promise<{ applicationId: string; userId: string }> {
+  const { db } = database();
+  const id = await orgId();
+  const userId = await createCandidateAccount(name, phone);
   const actor = await loadActor(db, { orgId: id, userId });
   const resume = await withScope(db, actor, async (s) => {
     const { document } = await storeDocument(s, {
@@ -145,7 +183,7 @@ export async function createCandidateWithApplication(
     return document.id;
   });
   const result = await submitApplication(db, actor, {
-    slug,
+    slug: INTERVIEWS_SLUG,
     fullName: name,
     email: `cand-${phone}@example.test`,
     totalExperienceYears: 5,
@@ -168,6 +206,42 @@ export interface DemoPeople {
 
 const hr = async <R>(work: Parameters<typeof withScope<R>>[2]) =>
   withScope(database().db, await hrAdminActor(), work);
+
+/** The seven demo people on the interviews opening, in their stages (made through the services). */
+export async function seedDemoPeople(openingId: string): Promise<void> {
+  const reason = (await hr((s) => listRejectionReasons(s)))[0]!;
+  for (const person of Object.values(PERSONS)) {
+    await hr((s) =>
+      enterApplication(s, {
+        openingId,
+        fullName: person.name,
+        phone: person.phone,
+        email: person.email,
+        totalExperienceYears: person.experience,
+        currentLocation: person.location,
+        noticePeriodDays: 30,
+        solarExperience: person.solar !== null,
+        solarExperienceYears: person.solar,
+        experienceSummary: 'Invented summary for the demo.',
+        sourceKey: 'walk_in',
+        consentMethod: 'verbal',
+        consentConfirmed: true,
+      }),
+    );
+    if (person.stage !== 'new') {
+      const applicationId = await applicationIdOf(person.phone);
+      await hr((s) =>
+        moveApplication(s, {
+          applicationId,
+          toKind: person.stage,
+          ...(person.stage === 'rejected'
+            ? { reasonId: reason.id, note: 'Not enough hands-on experience' }
+            : {}),
+        }),
+      );
+    }
+  }
+}
 
 /** Scorecard ratings for the five seeded competencies. */
 export const ratings = (rating: number, note: string) =>
@@ -204,7 +278,7 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
     panel,
   });
   // Chitra (screening): a phone screening, one interviewer.
-  const chitra = await applicationIdOf(DEMO[2]!.phone);
+  const chitra = await applicationIdOf(PERSONS.chitra!.phone);
   await sched(chitra, {
     roundName: 'Screening call',
     date: DAYS.chitra,
@@ -214,7 +288,7 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
     panel: [{ userId: people.panel1, isLead: true }],
   });
   // Esha: Final interview with both scorecards in, then a decision proposed.
-  const esha = await applicationIdOf(DEMO[4]!.phone);
+  const esha = await applicationIdOf(PERSONS.esha!.phone);
   await sched(esha, {
     roundName: 'Final interview',
     date: DAYS.esha,
@@ -258,7 +332,7 @@ export async function seedInterviewDemo(people: DemoPeople): Promise<void> {
   );
 
   // Anita (new): a reference, an assessment, consent and a background check.
-  const anita = await applicationIdOf(DEMO[0]!.phone);
+  const anita = await applicationIdOf(PERSONS.anita!.phone);
   const ref = await hr((s) =>
     addReference(s, {
       applicationId: anita,
@@ -327,11 +401,16 @@ export async function scheduleDemoInterview(
 export async function createInterviewOpening(): Promise<string> {
   const { pool } = database();
   const id = await orgId();
+  // A vacant, active seat nobody has an open requisition for (the demo's own seat is left alone).
   const seat = (
-    await pool.query<{ id: string }>(
-      `select p.id from positions p
-        where p.org_id = $1 and p.code = 'POS-0010'
-          and not exists (select 1 from employments e where e.position_id = p.id and e.end_date is null)`,
+    await pool.query<{ id: string; code: string }>(
+      `select p.id, p.code from positions p
+         join position_versions v on v.position_id = p.id and v.effective_to is null
+        where p.org_id = $1 and v.status = 'active' and p.code <> 'POS-0013'
+          and not exists (select 1 from employments e where e.position_id = p.id and e.end_date is null)
+          and not exists (select 1 from requisitions r where r.position_id = p.id
+                           and r.state in ('draft', 'submitted', 'approved', 'on_hold'))
+        order by p.code desc limit 1`,
       [id],
     )
   ).rows[0];
@@ -365,6 +444,30 @@ export async function createInterviewOpening(): Promise<string> {
   return opening.id;
 }
 
+/** The two demo screening questions of the interviews opening (the first is required; both can flag). */
+export async function saveDemoQuestions(openingId: string): Promise<void> {
+  await hr((s) =>
+    saveScreeningQuestions(s, {
+      openingId,
+      questions: [
+        {
+          text: 'Do you hold a valid driving licence?',
+          kind: 'yes_no',
+          required: true,
+          knockout: { accept: ['yes'] },
+        },
+        {
+          text: 'How often can you travel to sites?',
+          kind: 'choice',
+          options: ['Never', 'Sometimes', 'Often'],
+          required: false,
+          knockout: { accept: ['Sometimes', 'Often'] },
+        },
+      ],
+    } as never),
+  );
+}
+
 /** Two applicants on the interviews opening: one who does not meet a requirement, one who does. */
 export async function seedFlaggedApplicants(openingId: string): Promise<void> {
   const enter = (fullName: string, phone: string) =>
@@ -387,26 +490,7 @@ export async function seedFlaggedApplicants(openingId: string): Promise<void> {
     );
   await enter(FLAGGED.name, FLAGGED.phone);
   await enter(CLEAR.name, CLEAR.phone);
-  await hr((s) =>
-    saveScreeningQuestions(s, {
-      openingId,
-      questions: [
-        {
-          text: 'Do you hold a valid driving licence?',
-          kind: 'yes_no',
-          required: true,
-          knockout: { accept: ['yes'] },
-        },
-        {
-          text: 'How often can you travel to sites?',
-          kind: 'choice',
-          options: ['Never', 'Sometimes', 'Often'],
-          required: false,
-          knockout: { accept: ['Sometimes', 'Often'] },
-        },
-      ],
-    } as never),
-  );
+  await saveDemoQuestions(openingId);
   const keys = (
     await query<{ key: string }>(
       `select key from screening_questions where opening_id = $1 order by position`,

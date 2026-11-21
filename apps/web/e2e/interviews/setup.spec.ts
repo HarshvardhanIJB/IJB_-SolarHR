@@ -3,7 +3,6 @@ import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { signInCandidate } from '../hiring/candidate';
-import { seedDemoCandidates } from '../pipeline/support';
 import {
   CANDIDATE_PHONE,
   INTERVIEWS_CANDIDATE_STATE,
@@ -13,8 +12,8 @@ import {
 } from './env';
 import {
   closeInterviewDb,
-  createInterviewOpening,
   restoreInterviewData,
+  seedDemoPeople,
   seedFlaggedApplicants,
   seedInterviewDemo,
 } from './support';
@@ -33,8 +32,8 @@ const own = (baseURL: string) => {
 
 setup('restore the demo data, make the interviews and sign in', async ({ browser, baseURL }) => {
   setup.setTimeout(420_000);
-  await restoreInterviewData();
-  await seedDemoCandidates();
+  const openingId = await restoreInterviewData();
+  await seedDemoPeople(openingId);
 
   const hrContext = await browser.newContext(own(baseURL!));
   await signInAs(hrContext, baseURL!, PEOPLE.hr, ['hr_admin']);
@@ -51,7 +50,7 @@ setup('restore the demo data, make the interviews and sign in', async ({ browser
   await approver.close();
 
   await seedInterviewDemo({ panel1: panel1.id, panel2: panel2.id });
-  await seedFlaggedApplicants(await createInterviewOpening());
+  await seedFlaggedApplicants(openingId);
   await closeInterviewDb();
 
   const candidateContext = await browser.newContext(own(baseURL!));

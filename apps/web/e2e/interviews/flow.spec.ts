@@ -3,14 +3,16 @@ import { expect, test } from '@playwright/test';
 import { closeHiringDb } from '../hiring/support';
 import { signInCandidate } from '../hiring/candidate';
 import { ready, staffSession } from '../hiring/session';
+import { INTERVIEWS_SLUG } from './env';
 import {
   closeInterviewDb,
+  createCandidateAccount,
+  saveDemoQuestions,
   createCandidateWithApplication,
   orgDate,
   query,
   restoreInterviewData,
 } from './support';
-import { seedDemoCandidates } from '../pipeline/support';
 
 /*
  * The story of this package, through the real screens: HR schedules an interview with a
@@ -39,7 +41,6 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
 }) => {
   test.setTimeout(300_000);
   await restoreInterviewData();
-  await seedDemoCandidates();
   const nikhil = await createCandidateWithApplication(CANDIDATE, PHONE);
 
   const hr = await staffSession(browser, baseURL!, 'Hana Demo-Interviews', 'hr_admin');
@@ -262,4 +263,55 @@ test('a candidate asks for another time and HR moves the interview (same UID, hi
   )[0]!;
   expect(after).toMatchObject({ uid: row.uid, sequence: 1, candidate_response: 'pending' });
   await hr.context.close();
+});
+
+test('the apply wizard asks the opening’s questions, and a required one cannot be skipped', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const opening = (
+    await query<{ id: string }>(`select id from job_openings where slug = $1`, [INTERVIEWS_SLUG])
+  )[0]!.id;
+  await saveDemoQuestions(opening);
+  await createCandidateAccount('Tara Demo-Wizard', '9000020006');
+  const context = await browser.newContext({
+    baseURL: baseURL!,
+    viewport: { width: 1000, height: 900 },
+    reducedMotion: 'reduce',
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.${randomBytes(1)[0]}.${randomBytes(1)[0]}.${(randomBytes(1)[0]! % 250) + 1}`,
+    },
+  });
+  await signInCandidate(context, baseURL!, '9000020006', { fixedPhone: true });
+  const page = await context.newPage();
+  await page.goto(`/careers/${INTERVIEWS_SLUG}/apply`);
+  await expect(page.getByRole('heading', { name: 'Your details' })).toBeVisible();
+  await page.getByLabel('Full name').fill('Tara Demo-Wizard');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Your experience' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Yes' }).click();
+  await page.getByLabel('Total experience (years)').fill('6');
+  await page.getByLabel('Where do you live now?').fill('Pune');
+  await page.getByLabel('Notice period (days)').fill('30');
+  await page.getByLabel('How many years in solar EPC?').fill('2');
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  // The opening's own questions come next; the knock-out criteria are not in the page.
+  await expect(page.getByRole('heading', { name: 'A few questions' })).toBeVisible();
+  const step = page.getByTestId('screening-step');
+  await expect(step).toContainText('Do you hold a valid driving licence?');
+  await expect(step).toContainText('How often can you travel to sites?');
+  await expect(page.locator('body')).not.toContainText('knock');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Please answer this question.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'A few questions' })).toBeVisible();
+  await step
+    .getByRole('radiogroup', { name: 'Do you hold a valid driving licence?' })
+    .getByRole('radio', { name: 'No' })
+    .click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  // Answering "No" is allowed: it only flags the application. The wizard moves on.
+  await expect(page.getByRole('heading', { name: 'Your resume' })).toBeVisible();
+  await context.close();
 });
