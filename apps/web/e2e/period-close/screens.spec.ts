@@ -8,7 +8,15 @@ import {
   test,
   type Page,
 } from '../auth/fixtures';
-import { EMPLOYEE_STATE, HEAD_STATE, HR_STATE, IDS_FILE, LEAD_STATE, PEOPLE } from './env';
+import {
+  CHAIN_LEVELS,
+  EMPLOYEE_STATE,
+  HEAD_STATE,
+  HR_STATE,
+  IDS_FILE,
+  LEAD_STATE,
+  PEOPLE,
+} from './env';
 import { expectNoRawKeys } from './helpers';
 import { closeCloseDb } from './support';
 
@@ -24,7 +32,7 @@ test.afterAll(async () => {
   await closeCloseDb();
 });
 
-const ids = (): { periodId: string; previousId: string; nextId: string } =>
+const ids = (): { periodId: string; previousId: string; nextId: string; deepPeriodId: string } =>
   JSON.parse(readFileSync(IDS_FILE, 'utf8'));
 
 interface Screen {
@@ -74,6 +82,35 @@ const screens: Screen[] = [
       await expect(page.getByTestId('line-hero')).toBeVisible();
       await expect(page.getByTestId('line-node')).toHaveCount(4);
       await expect(page.getByTestId('cutoff')).toContainText('Due in 2 days');
+    },
+  },
+  {
+    // A line six managers deep: every card keeps its width on a phone and no button leaves its card.
+    name: 'line-deep',
+    state: HR_STATE,
+    path: () => `/staff/attendance/periods/${ids().deepPeriodId}`,
+    prepare: async (page) => {
+      await expect(page.getByTestId('line-node')).toHaveCount(CHAIN_LEVELS + 1);
+      const wide = await page.evaluate(() => {
+        const out: string[] = [];
+        for (const button of document.querySelectorAll('[data-testid="confirm-for"]')) {
+          const card = button.closest('.rounded-card');
+          if (!card) continue;
+          const b = button.getBoundingClientRect();
+          const c = card.getBoundingClientRect();
+          if (b.right > c.right + 0.5 || b.left < c.left - 0.5 || c.right > window.innerWidth + 0.5)
+            out.push(`${button.textContent} ${Math.round(b.right)} > ${Math.round(c.right)}`);
+        }
+        return out;
+      });
+      expect(wide, 'buttons outside their card').toEqual([]);
+      // Every card is at least as wide as the middle of the screen: depth never squeezes it.
+      const narrow = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-testid="line-node"] .rounded-card')]
+          .filter((c) => c.getBoundingClientRect().width < Math.min(260, window.innerWidth * 0.7))
+          .map((c) => Math.round(c.getBoundingClientRect().width)),
+      );
+      if (page.viewportSize()!.width < 640) expect(narrow, 'squeezed cards').toEqual([]);
     },
   },
   {

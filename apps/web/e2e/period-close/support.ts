@@ -9,7 +9,8 @@ import {
   withScope,
   type Actor,
 } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createDb, roleAssignments, roles, users } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import {
@@ -29,6 +30,7 @@ import {
 } from '@solarhr/module-period-close';
 import {
   addWorkedDay,
+  createChainFixture,
   createTeamFixture,
   removeTeamFixture,
   workingDays,
@@ -39,6 +41,8 @@ import { LEAVE_CLOCK_FILE } from '../leave/env';
 import {
   ATTENDANCE_CLOCK_BACKUP,
   CLOSE_CLOCK_FILE,
+  CHAIN_LEVELS,
+  CHAIN_PREFIX,
   DAYS,
   LEAVE_CLOCK_BACKUP,
   NOW,
@@ -118,7 +122,9 @@ export function restoreCloseSeed(): void {
 
 /** Removes everything this package made, by its prefix (the append-only tables included: owner, triggers off). */
 export async function removeCloseData(): Promise<void> {
-  await removeTeamFixture(database().db, await orgId(), PREFIX);
+  const org = await orgId();
+  await removeTeamFixture(database().db, org, CHAIN_PREFIX);
+  await removeTeamFixture(database().db, org, PREFIX);
 }
 
 export interface CloseLogins {
@@ -136,6 +142,8 @@ export interface CloseIds {
   periodId: string;
   previousId: string;
   nextId: string;
+  /** The period of the deep line (its own legal entity). */
+  deepPeriodId: string;
 }
 
 /**
@@ -176,9 +184,40 @@ export async function createCloseData(logins: CloseLogins): Promise<CloseIds> {
   await withScope(db, hr, (s) =>
     computePeriodOvertime(s, { periodId: byFrom(PERIOD.from) }, { now: new Date(NOW) }),
   );
+  // A line six managers deep in an entity of its own, for the phone screen; managers get logins so they count as confirmers.
+  const chain = await createChainFixture(db, org, { prefix: CHAIN_PREFIX, levels: CHAIN_LEVELS });
+  for (const manager of chain.managers) {
+    const [role] = await db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(and(eq(roles.orgId, org), eq(roles.key, 'hiring_manager')));
+    const id = crypto.randomUUID();
+    await db.insert(users).values({
+      id,
+      orgId: org,
+      name: manager.name,
+      email: `${id.slice(0, 8)}@demo.solarhr.test`,
+      emailVerified: true,
+      phoneNumber: `+91900008${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`,
+      phoneNumberVerified: true,
+      userType: 'staff',
+    });
+    await db.insert(roleAssignments).values({
+      orgId: org,
+      userId: id,
+      roleId: role!.id,
+      scopeType: 'all',
+      effectiveFrom: '2024-04-01',
+    });
+    await pool.query(`update people set user_id = $1 where id = $2`, [id, manager.personId]);
+  }
+  const deep = await withScope(db, hr, (s) =>
+    periodsFor(s, { legalEntityId: chain.entityId, from: PERIOD.from, to: PERIOD.from }),
+  );
   return {
     fixture,
     logins,
+    deepPeriodId: deep[0]!.id,
     periodId: byFrom(PERIOD.from),
     previousId: byFrom('2031-05-26'),
     nextId: byFrom('2031-07-26'),

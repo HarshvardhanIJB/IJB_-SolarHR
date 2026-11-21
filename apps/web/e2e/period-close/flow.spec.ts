@@ -47,6 +47,7 @@ const stored = (): CloseIds & { persons: Record<string, string> } => {
     periodId: raw.periodId,
     previousId: raw.previousId,
     nextId: raw.nextId,
+    deepPeriodId: raw.deepPeriodId,
     persons: raw.persons,
   };
 };

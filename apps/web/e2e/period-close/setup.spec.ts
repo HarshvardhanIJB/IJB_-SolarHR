@@ -69,6 +69,7 @@ setup('remove earlier data, create the team and sign in', async ({ browser, base
     JSON.stringify({
       periodId: ids.periodId,
       previousId: ids.previousId,
+      deepPeriodId: ids.deepPeriodId,
       nextId: ids.nextId,
       entityId: ids.fixture.entityId,
       persons: ids.fixture.persons,

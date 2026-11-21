@@ -7,10 +7,12 @@ export {
   TEAM_KEYS,
   TEST_PERIOD,
   addWorkedDay,
+  createChainFixture,
   createTeamFixture,
   removeTeamFixture,
   teamNames,
   workingDays,
+  type ChainFixture,
   type TeamFixture,
   type TeamKey,
 } from './fixture';

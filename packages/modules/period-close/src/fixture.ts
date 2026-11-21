@@ -306,15 +306,136 @@ export async function removeTeamFixture(
     await tx.execute(
       sql`delete from employment_details where employment_id in (select id from employments where position_id in ${seats})`,
     );
-    await tx.execute(sql`delete from employments where position_id in ${seats}`);
-    await tx.execute(sql`delete from person_details where person_id in ${mine}`);
-    await tx.execute(
-      sql`delete from people where full_name like '%Demo-Close' and org_id = ${orgId}`,
+    const gone = await tx.execute<{ person_id: string }>(
+      sql`delete from employments where position_id in ${seats} returning person_id`,
     );
+    const ids = gone.rows.map((r) => r.person_id);
+    if (ids.length > 0) {
+      const list = sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+      await tx.execute(sql`delete from person_details where person_id in (${list})`);
+      await tx.execute(sql`delete from people where id in (${list})`);
+    }
     await tx.execute(sql`delete from position_versions where position_id in ${seats}`);
     await tx.execute(
       sql`delete from positions where org_id = ${orgId} and code like ${prefix + '-%'}`,
     );
     await tx.execute(sql`delete from legal_entities where org_id = ${orgId} and code = ${prefix}`);
   });
+}
+
+export interface ChainFixture {
+  prefix: string;
+  entityId: string;
+  /** Managers from the top down: each confirms the next (and the last confirms the employee). */
+  managers: { personId: string; name: string }[];
+  employee: { personId: string; name: string };
+}
+
+const CHAIN_NAMES = [
+  'Ira Kulkarni',
+  'Jai Bhatt',
+  'Kiran Das',
+  'Leela Nair',
+  'Manav Joshi',
+  'Neha Reddy',
+  'Omar Sheikh',
+  'Pia Verma',
+];
+
+/**
+ * A reporting line `levels` managers deep (each with a login-ready person) above one employee, in a legal
+ * entity of its own with the demo cycle: for screens that must survive a deep organisation. Names end in
+ * "Demo-Close" so `removeTeamFixture` finds them.
+ */
+export async function createChainFixture(
+  db: Database,
+  orgId: string,
+  options: { prefix: string; levels: number; grade?: string },
+): Promise<ChainFixture> {
+  const { prefix, levels } = options;
+  const [department] = await db
+    .select({ id: departments.id })
+    .from(departments)
+    .where(eq(departments.orgId, orgId))
+    .orderBy(departments.code)
+    .limit(1);
+  const [location] = await db
+    .select({ id: locations.id, stateCode: locations.stateCode })
+    .from(locations)
+    .where(and(eq(locations.orgId, orgId), sql`${locations.stateCode} is not null`))
+    .orderBy(locations.code)
+    .limit(1);
+  const [grade] = await db
+    .select({ id: grades.id })
+    .from(grades)
+    .where(and(eq(grades.orgId, orgId), eq(grades.code, options.grade ?? 'L4')));
+  const [entity] = await db
+    .insert(legalEntities)
+    .values({
+      orgId,
+      code: prefix,
+      legalName: `${prefix} Demo Close Chain Private Limited`,
+      addressLine1: '2 Demo Road',
+      city: 'Pune',
+      stateCode: location!.stateCode ?? 'MH',
+      pincode: '411001',
+    })
+    .returning({ id: legalEntities.id });
+  await db.insert(periodCloseSettings).values({
+    orgId,
+    legalEntityId: entity!.id,
+    effectiveFrom: '2026-01-26',
+    startDay: 26,
+    cutOffDays: 5,
+    reminderDays: [3, 1, 0],
+  });
+  let parent: string | null = null;
+  const people_: { personId: string; name: string }[] = [];
+  for (let i = 0; i <= levels; i += 1) {
+    const name =
+      i < levels ? `${CHAIN_NAMES[i % CHAIN_NAMES.length]} Demo-Close` : 'Quinn Rao Demo-Close';
+    const [position] = await db
+      .insert(positions)
+      .values({ orgId, code: `${prefix}-${String(i + 1).padStart(4, '0')}` })
+      .returning({ id: positions.id });
+    await db.insert(positionVersions).values({
+      orgId,
+      positionId: position!.id,
+      effectiveFrom: '2020-01-01',
+      status: 'active',
+      title: i < levels ? `Level ${i + 1} manager` : 'Technician',
+      departmentId: department!.id,
+      gradeId: grade!.id,
+      legalEntityId: entity!.id,
+      locationId: location!.id,
+      reportsToPositionId: parent,
+      changeReason: 'Demo close chain',
+    });
+    const [person] = await db
+      .insert(people)
+      .values({ orgId, fullName: name })
+      .returning({ id: people.id });
+    const [employment] = await db
+      .insert(employments)
+      .values({ orgId, personId: person!.id, positionId: position!.id, startDate: '2020-01-01' })
+      .returning({ id: employments.id });
+    await db.insert(employmentDetails).values({
+      orgId,
+      employmentId: employment!.id,
+      employeeCode: `${prefix}${String(i + 1).padStart(3, '0')}`,
+      dateOfJoining: '2020-01-01',
+      employmentType: 'permanent',
+    });
+    people_.push({ personId: person!.id, name });
+    parent = position!.id;
+  }
+  return {
+    prefix,
+    entityId: entity!.id,
+    managers: people_.slice(0, levels),
+    employee: people_[levels]!,
+  };
 }

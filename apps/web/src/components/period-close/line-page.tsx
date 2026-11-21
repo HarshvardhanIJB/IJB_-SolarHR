@@ -241,6 +241,11 @@ function Node({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-headline">{name}</p>
+                {depth > 0 && (
+                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-caption text-text-2 sm:hidden">
+                    {t('level', { n: depth })}
+                  </span>
+                )}
                 <Badge
                   tone={GROUP_TONE[group.state]}
                   icon={group.state === 'empty' ? false : undefined}
@@ -318,15 +323,21 @@ function Node({
           )}
           {canAct && (
             <div className="mt-3">
-              <Button size="sm" onClick={() => setActing(true)} data-testid="confirm-for">
+              <Button
+                size="sm"
+                className="max-sm:h-auto max-sm:min-h-8 max-sm:w-full max-sm:whitespace-normal max-sm:py-1.5"
+                onClick={() => setActing(true)}
+                data-testid="confirm-for"
+              >
                 {isHr ? t('confirmHr') : t('confirmFor', { name })}
               </Button>
             </div>
           )}
         </Card>
       </FadeRise>
+      {/* The staircase is for wide screens; on a phone every card keeps the full width and a level label says how deep it is. */}
       {children.length > 0 && (
-        <ul className="ml-3 mt-3 flex flex-col gap-3 border-l border-border pl-4 sm:ml-6 sm:pl-6">
+        <ul className="mt-3 flex flex-col gap-3 sm:ml-6 sm:border-l sm:border-border sm:pl-6">
           {children.map((child) => (
             <Node
               key={child.key}

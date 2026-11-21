@@ -164,6 +164,7 @@
     "emptyTitle": "Nobody in this period",
     "emptyText": "Nobody was employed at this legal entity in the period.",
     "hr": "HR",
+    "level": "Level {n}",
     "nodeLabel": "{name}'s team",
     "issues": "{count, plural, one {# item unresolved} other {# items unresolved}}",
     "confirmedForThem": "Confirmed by HR for them on {date}.",

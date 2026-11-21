@@ -73,3 +73,7 @@ export const PEOPLE = {
   chetan: 'Chetan Iyer Demo-Close',
   dev: 'Dev Anand Demo-Close',
 } as const;
+
+/** A second legal entity with a reporting line this many managers deep (the line screen must survive depth on a phone). */
+export const CHAIN_PREFIX = 'WPD';
+export const CHAIN_LEVELS = 6;
