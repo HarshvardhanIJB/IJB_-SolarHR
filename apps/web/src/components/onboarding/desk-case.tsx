@@ -240,7 +240,11 @@ function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
         </Banner>
       )}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-        <nav aria-label={t('itemsLabel')} className="flex min-w-0 flex-col gap-4" data-testid="item-list">
+        <nav
+          aria-label={t('itemsLabel')}
+          className="flex min-w-0 flex-col gap-4"
+          data-testid="item-list"
+        >
           {grouped.map((g) => (
             <section key={g.step} className="flex flex-col gap-1">
               <h2 className="px-1 text-caption font-medium uppercase tracking-wide text-text-2">

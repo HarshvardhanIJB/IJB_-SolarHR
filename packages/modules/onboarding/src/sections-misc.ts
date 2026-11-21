@@ -268,14 +268,12 @@ const tax: SectionModule = {
     if (existing)
       await access.s.tx.update(onboardingTax).set(values).where(eq(onboardingTax.id, existing.id));
     else
-      await access.s.tx
-        .insert(onboardingTax)
-        .values({
-          ...values,
-          orgId: orgOf(access),
-          caseId: access.row.id,
-          createdBy: access.userId,
-        });
+      await access.s.tx.insert(onboardingTax).values({
+        ...values,
+        orgId: orgOf(access),
+        caseId: access.row.id,
+        createdBy: access.userId,
+      });
     await markSaved(access, 'tax');
   },
   async problems(access) {
@@ -396,14 +394,12 @@ const insurance: SectionModule = {
         .set(values)
         .where(eq(onboardingInsurance.id, existing.id));
     else
-      await access.s.tx
-        .insert(onboardingInsurance)
-        .values({
-          ...values,
-          orgId: orgOf(access),
-          caseId: access.row.id,
-          createdBy: access.userId,
-        });
+      await access.s.tx.insert(onboardingInsurance).values({
+        ...values,
+        orgId: orgOf(access),
+        caseId: access.row.id,
+        createdBy: access.userId,
+      });
     await markSaved(access, 'insurance');
   },
   async problems(access) {

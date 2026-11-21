@@ -992,7 +992,9 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       previous: { employerName: 'Earlier Works Demo', income: '30000000', taxDeducted: '2500000' },
     });
     // A section read carries no amounts; the person's own figures come through a separate call.
-    expect(JSON.stringify((await getMySection(t.client.db, actor, 'tax')).data)).not.toContain('15000000');
+    expect(JSON.stringify((await getMySection(t.client.db, actor, 'tax')).data)).not.toContain(
+      '15000000',
+    );
     const own = (await getMyTaxAmounts(t.client.db, actor)) as unknown as {
       heads: { key: string; paise: string | null }[];
       previous: { income: string } | null;
@@ -1496,14 +1498,16 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
 
   // ── reminders, the checklist as data, by-hand start, paper forms, scope ──────────────────────
 
-  const at = (date: string, hour = 5) => new Date(`${date}T${String(hour).padStart(2, '0')}:00:00Z`);
+  const at = (date: string, hour = 5) =>
+    new Date(`${date}T${String(hour).padStart(2, '0')}:00:00Z`);
 
   it('reminds the candidate and HR before a promised document is due, once per lead time, however often it runs', async () => {
     const actor = await cand('esi');
     const due = (await markMyToFollow(t.client.db, actor, 'doc:highest_qualification')).dueDate;
     expect(due).toBe(addDays(JOIN, 30));
     const reminders = async () => (await q(`select 1 from onboarding_reminders`)).length;
-    const notes = async () => (await q(`select 1 from notifications where event_key like 'onboarding.follow.%'`)).length;
+    const notes = async () =>
+      (await q(`select 1 from notifications where event_key like 'onboarding.follow.%'`)).length;
     // Too early: nothing.
     expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -10)) })).reminded).toBe(0);
     // Three days before: the candidate and HR, once.
@@ -1518,7 +1522,9 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -1)) })).reminded).toBe(2);
     expect((await runFollowSweep(t.client.db, { now: at(addDays(due, -1), 20) })).reminded).toBe(0);
     expect(await reminders()).toBe(4);
-    const body = JSON.stringify(await q(`select title, body from notifications where event_key like 'onboarding.follow.%'`));
+    const body = JSON.stringify(
+      await q(`select title, body from notifications where event_key like 'onboarding.follow.%'`),
+    );
     expect(body).toContain('Certificate of your highest qualification');
     // Once the document is in, nothing more is sent.
     await upload(actor, 'doc:highest_qualification');
@@ -1529,24 +1535,65 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
   it('keeps the checklist as data: a change starts on a date, an open case keeps its items until HR refreshes it', async () => {
     const caseId = (await caseIdOf('esi'))!;
     const item = {
-      key: 'e2e_grade_proof', label: 'A grade-specific paper', hint: 'Only for one grade.', category: 'other' as const, relatesTo: null,
-      mandatory: true, documentTypeKey: 'onboarding_other', fileKinds: ['pdf' as const], originalRequired: false, toFollowAllowed: true,
-      conditions: [{ fact: 'gradeCode' as const, op: 'eq' as const, value: 'L6' }], sortOrder: 5,
+      key: 'e2e_grade_proof',
+      label: 'A grade-specific paper',
+      hint: 'Only for one grade.',
+      category: 'other' as const,
+      relatesTo: null,
+      mandatory: true,
+      documentTypeKey: 'onboarding_other',
+      fileKinds: ['pdf' as const],
+      originalRequired: false,
+      toFollowAllowed: true,
+      conditions: [{ fact: 'gradeCode' as const, op: 'eq' as const, value: 'L6' }],
+      sortOrder: 5,
     };
     // Starting in the future: not asked yet.
     await as(approver, (s) => saveChecklistItem(s, { ...item, effectiveFrom: addDays(TODAY, 20) }));
     expect(await as(hr, (s) => refreshChecklist(s, caseId))).toEqual({ added: 0 });
     // A condition that does not hold for this case (another grade) adds nothing, a true one adds the item.
-    await as(approver, (s) => saveChecklistItem(s, { ...item, effectiveFrom: addDays(TODAY, 20), conditions: [{ fact: 'gradeCode', op: 'eq', value: 'L1' }] }));
-    await as(approver, (s) => saveChecklistItem(s, { ...item, key: 'e2e_grade_ok', label: 'Another paper', effectiveFrom: TODAY }));
-    expect(await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [caseId])).toHaveLength(0);
+    await as(approver, (s) =>
+      saveChecklistItem(s, {
+        ...item,
+        effectiveFrom: addDays(TODAY, 20),
+        conditions: [{ fact: 'gradeCode', op: 'eq', value: 'L1' }],
+      }),
+    );
+    await as(approver, (s) =>
+      saveChecklistItem(s, {
+        ...item,
+        key: 'e2e_grade_ok',
+        label: 'Another paper',
+        effectiveFrom: TODAY,
+      }),
+    );
+    expect(
+      await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [
+        caseId,
+      ]),
+    ).toHaveLength(0);
     expect(await as(hr, (s) => refreshChecklist(s, caseId))).toEqual({ added: 1 });
-    expect(await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [caseId])).toHaveLength(1);
+    expect(
+      await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [
+        caseId,
+      ]),
+    ).toHaveLength(1);
     // The case of someone else, opened earlier, has not got it until it is refreshed.
     const otherCase = (await caseIdOf('other'))!;
-    expect(await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [otherCase])).toHaveLength(0);
+    expect(
+      await q(`select 1 from onboarding_items where case_id = $1 and key = 'doc:e2e_grade_ok'`, [
+        otherCase,
+      ]),
+    ).toHaveLength(0);
     // A change closes the row in force the day before and opens a new one.
-    await as(approver, (s) => saveChecklistItem(s, { ...item, key: 'e2e_grade_ok', label: 'Another paper, renamed', effectiveFrom: addDays(TODAY, 5) }));
+    await as(approver, (s) =>
+      saveChecklistItem(s, {
+        ...item,
+        key: 'e2e_grade_ok',
+        label: 'Another paper, renamed',
+        effectiveFrom: addDays(TODAY, 5),
+      }),
+    );
     const rows = await q<{ label: string; effective_from: string; effective_to: string | null }>(
       `select label, effective_from::text, effective_to::text from onboarding_checklist_items where key = 'e2e_grade_ok' order by effective_from`,
     );
@@ -1555,60 +1602,150 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       { label: 'Another paper, renamed', effective_from: addDays(TODAY, 5), effective_to: null },
     ]);
     // The executive may read the checklist but not change it.
-    expect(await codeOf(as(hr, (s) => saveChecklistItem(s, { ...item, effectiveFrom: TODAY })))).toBe('errors.core.accessDenied');
+    expect(
+      await codeOf(as(hr, (s) => saveChecklistItem(s, { ...item, effectiveFrom: TODAY }))),
+    ).toBe('errors.core.accessDenied');
   });
 
   it('starts a case by hand for an accepted offer that has none, reuses the person, and can close it', async () => {
     const appId = apps.other!.id;
-    const before = (await q<{ person_id: string }>(`select person_id from onboarding_cases where application_id = $1`, [appId]))[0]!.person_id;
+    const before = (
+      await q<{ person_id: string }>(
+        `select person_id from onboarding_cases where application_id = $1`,
+        [appId],
+      )
+    )[0]!.person_id;
     await q(`delete from onboarding_cases where application_id = $1`, [appId]);
     expect(await caseIdOf('other')).toBeNull();
     expect(await codeOf(as('employee', (s) => startCase(s, appId)))).toBeDefined();
     const started = await as(hr, (s) => startCase(s, appId));
     expect(started.created).toBe(true);
-    const row = (await q<{ person_id: string; opened_by: string }>(`select person_id, opened_by from onboarding_cases where application_id = $1`, [appId]))[0]!;
+    const row = (
+      await q<{ person_id: string; opened_by: string }>(
+        `select person_id, opened_by from onboarding_cases where application_id = $1`,
+        [appId],
+      )
+    )[0]!;
     expect(row).toEqual({ person_id: before, opened_by: 'hr' });
     expect((await as(hr, (s) => startCase(s, appId))).created).toBe(false);
     // An application whose offer is not accepted has no case to start.
     const draftApp = await readyApp('late', 'Late Demo-Onboard');
-    expect(await codeOf(as(hr, (s) => startCase(s, draftApp)))).toBe('errors.onboarding.offerNotAccepted');
-    await as(hr, (s) => cancelCase(s, started.caseId, 'The offer was withdrawn by mutual agreement.'));
-    expect((await q<{ status: string }>(`select status from onboarding_cases where id = $1`, [started.caseId]))[0]!.status).toBe('cancelled');
+    expect(await codeOf(as(hr, (s) => startCase(s, draftApp)))).toBe(
+      'errors.onboarding.offerNotAccepted',
+    );
+    await as(hr, (s) =>
+      cancelCase(s, started.caseId, 'The offer was withdrawn by mutual agreement.'),
+    );
+    expect(
+      (
+        await q<{ status: string }>(`select status from onboarding_cases where id = $1`, [
+          started.caseId,
+        ])
+      )[0]!.status,
+    ).toBe('cancelled');
     // A closed case is not the candidate's any more.
     expect(await getMyCase(t.client.db, await cand('other'))).toBeNull();
   });
 
   it('files a form signed on paper at HR’s hands, marked as entered by HR and waiting for a different person', async () => {
     const caseId = (await caseIdOf('esi'))!;
-    await as(hr, (s) => assistedSave(s, caseId, 'personal', { dateOfBirth: '1993-05-05', gender: 'male', maritalStatus: 'single', nationality: 'Indian', firstJob: true }));
-    await as(hr, (s) => assistedSave(s, caseId, 'gratuity_nomination', { nominees: [{ fullName: 'Ravi Demo-Paper', relation: 'father', dateOfBirth: '1960-01-01', shareBp: 10000 }] }));
+    await as(hr, (s) =>
+      assistedSave(s, caseId, 'personal', {
+        dateOfBirth: '1993-05-05',
+        gender: 'male',
+        maritalStatus: 'single',
+        nationality: 'Indian',
+        firstJob: true,
+      }),
+    );
+    await as(hr, (s) =>
+      assistedSave(s, caseId, 'gratuity_nomination', {
+        nominees: [
+          {
+            fullName: 'Ravi Demo-Paper',
+            relation: 'father',
+            dateOfBirth: '1960-01-01',
+            shareBp: 10000,
+          },
+        ],
+      }),
+    );
     // Without the scan there is nothing to record.
-    expect(await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination')))).toBe('errors.onboarding.noPaperForm');
-    const ticket = await as(hr, (s) => assistedRequestUpload(s, caseId, 'gratuity_nomination', { fileName: 'form.pdf', mediaType: 'application/pdf', sizeBytes: tinyPdf().length }, deps()));
+    expect(
+      await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'))),
+    ).toBe('errors.onboarding.noPaperForm');
+    const ticket = await as(hr, (s) =>
+      assistedRequestUpload(
+        s,
+        caseId,
+        'gratuity_nomination',
+        { fileName: 'form.pdf', mediaType: 'application/pdf', sizeBytes: tinyPdf().length },
+        deps(),
+      ),
+    );
     await putFile(ticket.intentId, tinyPdf(), 'application/pdf');
-    await as(hr, (s) => assistedCompleteUpload(s, caseId, 'gratuity_nomination', ticket.intentId, deps()));
+    await as(hr, (s) =>
+      assistedCompleteUpload(s, caseId, 'gratuity_nomination', ticket.intentId, deps()),
+    );
     await as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'));
-    const [form] = await q<{ sign_state: string; paper_recorded_by: string }>(`select sign_state, paper_recorded_by from onboarding_forms where case_id = $1 and kind = 'gratuity_nomination' and not superseded`, [caseId]);
+    const [form] = await q<{ sign_state: string; paper_recorded_by: string }>(
+      `select sign_state, paper_recorded_by from onboarding_forms where case_id = $1 and kind = 'gratuity_nomination' and not superseded`,
+      [caseId],
+    );
     expect(form).toEqual({ sign_state: 'paper', paper_recorded_by: hr.id });
-    const [item] = await q<{ status: string; entered_via: string }>(`select status, entered_via from onboarding_items where case_id = $1 and key = 'gratuity_nomination'`, [caseId]);
+    const [item] = await q<{ status: string; entered_via: string }>(
+      `select status, entered_via from onboarding_items where case_id = $1 and key = 'gratuity_nomination'`,
+      [caseId],
+    );
     expect(item).toEqual({ status: 'submitted', entered_via: 'hr' });
-    expect(await codeOf(as(hr, (s) => decideItem(s, caseId, 'gratuity_nomination', { decision: 'accept' })))).toBe('errors.onboarding.makerCannotAccept');
-    expect((await as(hr2, (s) => decideItem(s, caseId, 'gratuity_nomination', { decision: 'accept' }))).status).toBe('accepted');
-    expect((await q(`select 1 from audit_log where action = 'onboarding.form.paper' and actor_user_id = $1`, [hr.id])).length).toBe(1);
+    expect(
+      await codeOf(
+        as(hr, (s) => decideItem(s, caseId, 'gratuity_nomination', { decision: 'accept' })),
+      ),
+    ).toBe('errors.onboarding.makerCannotAccept');
+    expect(
+      (await as(hr2, (s) => decideItem(s, caseId, 'gratuity_nomination', { decision: 'accept' })))
+        .status,
+    ).toBe('accepted');
+    expect(
+      (
+        await q(
+          `select 1 from audit_log where action = 'onboarding.form.paper' and actor_user_id = $1`,
+          [hr.id],
+        )
+      ).length,
+    ).toBe(1);
   });
 
   it('keeps cases out of the sight of staff whose scope does not cover them', async () => {
-    const caseDepartment = (await q<{ department_id: string }>(`select department_id from onboarding_cases limit 1`))[0]!.department_id;
-    const [other] = await q<{ code: string }>(`select code from departments where org_id = $1 and id <> $2 and active order by code limit 1`, [t.orgId, caseDepartment]);
-    const outsider = await createStaffWithRole(t, { name: 'Omar Demo-Outside', roleKey: 'hr_executive', scope: { department: other!.code } });
+    const caseDepartment = (
+      await q<{ department_id: string }>(`select department_id from onboarding_cases limit 1`)
+    )[0]!.department_id;
+    const [other] = await q<{ code: string }>(
+      `select code from departments where org_id = $1 and id <> $2 and active order by code limit 1`,
+      [t.orgId, caseDepartment],
+    );
+    const outsider = await createStaffWithRole(t, {
+      name: 'Omar Demo-Outside',
+      roleKey: 'hr_executive',
+      scope: { department: other!.code },
+    });
     expect((await as(outsider, (s) => listCases(s, {}))).cases).toEqual([]);
     const caseId = (await caseIdOf('esi'))!;
     expect(await codeOf(as(outsider, (s) => getCaseView(s, caseId)))).toBe('errors.core.notFound');
-    expect(await codeOf(as(outsider, (s) => decideItem(s, caseId, 'personal', { decision: 'accept' })))).toBe('errors.core.notFound');
+    expect(
+      await codeOf(as(outsider, (s) => decideItem(s, caseId, 'personal', { decision: 'accept' }))),
+    ).toBe('errors.core.notFound');
     expect(await as(outsider, (s) => onboardingStatusFor(s, apps.esi!.id))).toBeNull();
     // And the person of a case is outside their people directory too.
     const { listDirectory } = await import('@solarhr/module-people');
-    const personId = (await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [caseId]))[0]!.person_id;
-    expect((await as(outsider, (s) => listDirectory(s, {}))).some((r) => r.personId === personId)).toBe(false);
+    const personId = (
+      await q<{ person_id: string }>(`select person_id from onboarding_cases where id = $1`, [
+        caseId,
+      ])
+    )[0]!.person_id;
+    expect(
+      (await as(outsider, (s) => listDirectory(s, {}))).some((r) => r.personId === personId),
+    ).toBe(false);
   });
 });

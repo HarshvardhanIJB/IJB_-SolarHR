@@ -55,10 +55,10 @@ export function HiringSectionNav() {
                 : item.id === 'onboarding'
                   ? tob('onboarding')
                   : item.id === 'interviews' ||
-                    item.id === 'myInterviews' ||
-                    item.id === 'interviewSettings'
-                  ? ti(item.id)
-                  : t(item.id)}
+                      item.id === 'myInterviews' ||
+                      item.id === 'interviewSettings'
+                    ? ti(item.id)
+                    : t(item.id)}
           </Link>
         );
       })}
