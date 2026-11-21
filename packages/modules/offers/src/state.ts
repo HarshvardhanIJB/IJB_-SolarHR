@@ -60,9 +60,10 @@ const transitions: Record<OfferAction, { from: OfferState[]; to: OfferState }> =
   expire: { from: ['sent', 'revision_requested'], to: 'expired' },
   // A changed proposal is a new version: it starts again as a draft.
   new_version: { from: ['rejected', 'revision_requested', 'expired'], to: 'draft' },
-  // Withdrawing needs no approval until the candidate has accepted.
+  // Withdrawing needs no approval until the candidate has accepted. A proposal in approval is taken
+  // back first (it returns to draft), then withdrawn.
   withdraw: {
-    from: ['draft', 'pending_approval', 'rejected', 'approved', 'sent', 'revision_requested', 'expired'],
+    from: ['draft', 'rejected', 'approved', 'sent', 'revision_requested', 'expired'],
     to: 'withdrawn',
   },
   request_withdrawal: { from: ['accepted'], to: 'withdrawal_pending' },

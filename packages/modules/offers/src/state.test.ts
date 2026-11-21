@@ -41,6 +41,7 @@ describe('offer states and transitions', () => {
     expect(canTransition('declined', 'withdraw')).toBe(false);
     expect(canTransition('withdrawn', 'new_version')).toBe(false);
     expect(canTransition('accepted', 'withdraw')).toBe(false);
+    expect(canTransition('pending_approval', 'withdraw')).toBe(false);
   });
 
   it('keeps a closed offer closed', () => {
@@ -65,7 +66,10 @@ describe('offer states and transitions', () => {
 
   it('every action leads somewhere from at least one state', () => {
     for (const action of OFFER_ACTIONS) {
-      expect(OFFER_STATES.some((s) => canTransition(s, action)), action).toBe(true);
+      expect(
+        OFFER_STATES.some((s) => canTransition(s, action)),
+        action,
+      ).toBe(true);
     }
   });
 });
@@ -137,10 +141,9 @@ describe('band and budget exceptions', () => {
     ).toEqual([]);
   });
   it('checks the dates against the organisation date it is given', () => {
-    expect(submitProblems({ ...base, joiningDate: '2030-04-30', validUntil: '2030-04-29' })).toEqual([
-      'joining_in_past',
-      'validity_in_past',
-    ]);
+    expect(
+      submitProblems({ ...base, joiningDate: '2030-04-30', validUntil: '2030-04-29' }),
+    ).toEqual(['joining_in_past', 'validity_in_past']);
     expect(submitProblems({ ...base, validUntil: '2030-06-04' })).toEqual([
       'validity_after_joining',
     ]);
@@ -200,26 +203,50 @@ describe('expiry and reminders', () => {
   });
   const leads = [3, 1];
   it('sends nothing before the first lead time', () => {
-    expect(remindersDue({ validUntil: '2030-05-20', today: '2030-05-10', leads, handled: [] })).toEqual({
+    expect(
+      remindersDue({ validUntil: '2030-05-20', today: '2030-05-10', leads, handled: [] }),
+    ).toEqual({
       send: null,
       handle: [],
     });
   });
   it('sends the reminder when a lead time is reached, once', () => {
-    const first = remindersDue({ validUntil: '2030-05-20', today: '2030-05-17', leads, handled: [] });
+    const first = remindersDue({
+      validUntil: '2030-05-20',
+      today: '2030-05-17',
+      leads,
+      handled: [],
+    });
     expect(first).toEqual({ send: 3, handle: [3] });
-    const again = remindersDue({ validUntil: '2030-05-20', today: '2030-05-17', leads, handled: [3] });
+    const again = remindersDue({
+      validUntil: '2030-05-20',
+      today: '2030-05-17',
+      leads,
+      handled: [3],
+    });
     expect(again).toEqual({ send: null, handle: [] });
-    const later = remindersDue({ validUntil: '2030-05-20', today: '2030-05-19', leads, handled: [3] });
+    const later = remindersDue({
+      validUntil: '2030-05-20',
+      today: '2030-05-19',
+      leads,
+      handled: [3],
+    });
     expect(later).toEqual({ send: 1, handle: [1] });
   });
   it('a late run sends one reminder and marks the skipped one handled', () => {
-    const plan = remindersDue({ validUntil: '2030-05-20', today: '2030-05-20', leads, handled: [] });
+    const plan = remindersDue({
+      validUntil: '2030-05-20',
+      today: '2030-05-20',
+      leads,
+      handled: [],
+    });
     expect(plan.send).toBe(1);
     expect(plan.handle.sort()).toEqual([1, 3]);
   });
   it('sends none once expired', () => {
-    expect(remindersDue({ validUntil: '2030-05-20', today: '2030-05-21', leads, handled: [] })).toEqual({
+    expect(
+      remindersDue({ validUntil: '2030-05-20', today: '2030-05-21', leads, handled: [] }),
+    ).toEqual({
       send: null,
       handle: [],
     });

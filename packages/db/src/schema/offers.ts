@@ -240,10 +240,7 @@ export const offerReminders = pgTable(
     handledOn: date('handled_on').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    uniqueIndex('offer_reminders_uq').on(t.versionId, t.leadDays),
-    orgIsolation(t.orgId),
-  ],
+  (t) => [uniqueIndex('offer_reminders_uq').on(t.versionId, t.leadDays), orgIsolation(t.orgId)],
 );
 
 /** Offer settings of the organisation: how long an offer stays open and when reminders go. */
