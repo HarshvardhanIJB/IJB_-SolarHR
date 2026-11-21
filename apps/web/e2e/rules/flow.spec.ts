@@ -1,6 +1,6 @@
 import { expect, expectNoAxeViolations, settle, test } from '../auth/fixtures';
 import { newSession } from '../org/session';
-import { callApi, pickDate, workbook, XLSX_TYPE } from './helpers';
+import { callApi, pickDate, waitUntilOpaque, workbook, XLSX_TYPE } from './helpers';
 
 /*
  * The main flow of the rules studio, with two people: a professional-tax slab table for Karnataka
@@ -38,6 +38,8 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
     await expect(page.getByText('Fix these first, then upload again')).toBeVisible();
     await expect(page.getByText('Row 3, column value').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create the draft' })).toBeDisabled();
+    // The step is still fading in for a moment: measure contrast only once it is fully opaque.
+    await waitUntilOpaque(page.getByText('Fix these first, then upload again'));
     await expectNoAxeViolations(page, 'upload errors');
 
     // --- a clean sheet: rupees on the sheet
