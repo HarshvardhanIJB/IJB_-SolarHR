@@ -100,7 +100,9 @@ const screens: Screen[] = [
     path: () => `/staff/attendance/periods/${ids().periodId}/register`,
     prepare: async (page) => {
       await expect(page.getByText('Preview, not final')).toBeVisible();
-      await expect(page.getByTestId('register').getByRole('row', { name: new RegExp(PEOPLE.chetan) })).toBeVisible();
+      await expect(
+        page.getByTestId('register').getByRole('row', { name: new RegExp(PEOPLE.chetan) }),
+      ).toBeVisible();
     },
   },
   {
@@ -119,7 +121,9 @@ const screens: Screen[] = [
       const row = page.getByTestId('overtime-row').filter({ hasText: PEOPLE.asha });
       await row.getByRole('button', { name: 'Details' }).click();
       await expect(page.getByTestId('overtime-days')).toBeVisible();
-      await expect(page.getByRole('dialog').getByRole('button', { name: /^Approve/ })).toBeVisible();
+      await expect(
+        page.getByRole('dialog').getByRole('button', { name: /^Approve/ }),
+      ).toBeVisible();
     },
   },
   {

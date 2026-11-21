@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   approveRequest,
   findOrgIdBySlug,
@@ -80,7 +82,8 @@ export function pinClocks(iso = NOW): void {
     [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
     [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
   ] as const) {
-    if (!existsSync(backup)) writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
+    if (!existsSync(backup))
+      writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
     writeFileSync(file, iso);
   }
   writeFileSync(CLOSE_CLOCK_FILE, iso);
@@ -96,6 +99,20 @@ export function restoreClocks(): void {
       const before = readFileSync(backup, 'utf8');
       if (before) writeFileSync(file, before);
     }
+  }
+}
+
+/**
+ * Restores permissions, workflows and the overtime policy (and attendance's) that other packages' browser
+ * tests can reset (the rules tests clear every policy version). All idempotent.
+ */
+export function restoreCloseSeed(): void {
+  for (const pkg of ['@solarhr/module-attendance', '@solarhr/module-period-close']) {
+    execFileSync('pnpm', ['--filter', pkg, 'seed'], {
+      cwd: join(import.meta.dirname, '../../../..'),
+      env: { ...process.env },
+      stdio: 'pipe',
+    });
   }
 }
 
@@ -131,12 +148,12 @@ export async function createCloseData(logins: CloseLogins): Promise<CloseIds> {
   const org = await orgId();
   const fixture = await createTeamFixture(db, org, { prefix: PREFIX, joinerStart: DAYS.joined });
   for (const key of ['director', 'head', 'lead', 'asha'] as const) {
-    await pool.query(`update people set user_id = $1 where id = $2`, [logins[key], fixture.persons[key]]);
+    await pool.query(`update people set user_id = $1 where id = $2`, [
+      logins[key],
+      fixture.persons[key],
+    ]);
   }
-  const days = [
-    ...workingDays('2031-05-26', '2031-06-25'),
-    ...workingDays(PERIOD.from, PERIOD.to),
-  ];
+  const days = [...workingDays('2031-05-26', '2031-06-25'), ...workingDays(PERIOD.from, PERIOD.to)];
   for (const key of ['director', 'head', 'lead', 'asha', 'bala', 'dev', 'chetan'] as const) {
     const start = key === 'chetan' ? DAYS.joined : '2020-01-01';
     for (const date of days) {
@@ -185,7 +202,9 @@ async function approvalOf(entityId: string): Promise<string> {
 export async function approveAs(userId: string, entityId: string): Promise<void> {
   const actor = await actorOf(userId);
   const id = await approvalOf(entityId);
-  await withScope(database().db, actor, (s) => approveRequest(s, id, { comment: null }, { now: new Date(NOW) }));
+  await withScope(database().db, actor, (s) =>
+    approveRequest(s, id, { comment: null }, { now: new Date(NOW) }),
+  );
 }
 
 /** Asha asks for the absent day to be corrected (a missed punch) and her lead approves it. */
@@ -275,7 +294,11 @@ export async function correctAfterClose(ids: CloseIds): Promise<void> {
   );
   await approveAs(ids.logins.hr2, adjustment.id);
   const register = await withScope(db, hr, (s) =>
-    lossOfPay(s, { from: DAYS.devAbsent, to: DAYS.devAbsent, personIds: [ids.fixture.persons.dev] }),
+    lossOfPay(s, {
+      from: DAYS.devAbsent,
+      to: DAYS.devAbsent,
+      personIds: [ids.fixture.persons.dev],
+    }),
   );
   await withScope(db, hr, (s) =>
     reverseLossOfPay(
@@ -295,7 +318,9 @@ export async function readNextPeriod(ids: CloseIds) {
 }
 
 /** Whether a closed day of a person is refused to the day sheet's own correction (database view of the lock). */
-export async function periodStatus(periodId: string): Promise<{ status: string; currentVersion: number }> {
+export async function periodStatus(
+  periodId: string,
+): Promise<{ status: string; currentVersion: number }> {
   const { rows } = await database().pool.query<{ status: string; current_version: number }>(
     `select status, current_version from period_close_periods where id = $1`,
     [periodId],

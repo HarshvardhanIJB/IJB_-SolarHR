@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '../auth/fixtures';
+import { expect, test, type Page } from '../auth/fixtures';
 import {
   DAYS,
   EMPLOYEE_STATE,
@@ -51,10 +51,13 @@ const stored = (): CloseIds & { persons: Record<string, string> } => {
   };
 };
 
-const card = (page: import('@playwright/test').Page, name: string) =>
+const card = (page: Page, name: string) =>
   page.getByTestId('member-card').filter({ hasText: name });
 
-test('the lead sees an unexplained absence and sends the person back', async ({ browser, baseURL }) => {
+test('the lead sees an unexplained absence and sends the person back', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(180_000);
   const { context, page } = await session(browser, baseURL!, LEAD_STATE);
   await open(page, '/staff/attendance/verification');
@@ -89,7 +92,10 @@ test('the employee regularises it and the lead confirms the team', async ({ brow
   await context.close();
 });
 
-test('the head sees the level below confirmed and confirms in turn', async ({ browser, baseURL }) => {
+test('the head sees the level below confirmed and confirms in turn', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(180_000);
   const { context, page } = await session(browser, baseURL!, HEAD_STATE);
   await open(page, '/staff/attendance/verification');
@@ -101,7 +107,10 @@ test('the head sees the level below confirmed and confirms in turn', async ({ br
   await context.close();
 });
 
-test('HR confirms for the absent director and for the top of the line', async ({ browser, baseURL }) => {
+test('HR confirms for the absent director and for the top of the line', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(180_000);
   const ids = stored();
   const { context, page } = await session(browser, baseURL!, HR_STATE);
@@ -134,19 +143,20 @@ test('HR turns the remaining absence into loss of pay and the manager approves o
   const row = lead.page.getByTestId('overtime-row').filter({ hasText: PEOPLE.asha });
   await expect(row).toContainText('1h 15m counted');
   await row.getByRole('button', { name: 'Details' }).click();
-  await lead.page.getByRole('dialog').getByRole('button', { name: /^Approve/ }).click();
-  await expect(lead.page.getByTestId('overtime-row').filter({ hasText: PEOPLE.asha })).toHaveAttribute(
-    'data-status',
-    'approved',
-  );
+  await lead.page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Approve/ })
+    .click();
+  await expect(
+    lead.page.getByTestId('overtime-row').filter({ hasText: PEOPLE.asha }),
+  ).toHaveAttribute('data-status', 'approved');
   await lead.context.close();
 
   const { context, page } = await session(browser, baseURL!, HR_STATE);
   await open(page, `/staff/attendance/periods/${ids.periodId}/close`);
-  await expect(page.getByTestId('check').filter({ has: page.getByText('Absences nothing explains') })).toHaveAttribute(
-    'data-count',
-    '1',
-  );
+  await expect(
+    page.getByTestId('check').filter({ has: page.getByText('Absences nothing explains') }),
+  ).toHaveAttribute('data-count', '1');
   await expect(page.getByTestId('prepare-close')).toBeDisabled();
   await page.getByTestId('convert-absences').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Turn into loss of pay' }).click();
@@ -161,10 +171,15 @@ test('HR prepares the close and a second person approves it', async ({ browser, 
   const hr = await session(browser, baseURL!, HR_STATE);
   await open(hr.page, `/staff/attendance/periods/${ids.periodId}/close`);
   await hr.page.getByTestId('prepare-close').click();
-  await hr.page.getByRole('alertdialog').getByRole('button', { name: 'Prepare', exact: true }).click();
+  await hr.page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Prepare', exact: true })
+    .click();
   await expect(hr.page.getByTestId('close-request')).toBeVisible();
   // The person who prepared it cannot approve it.
-  await expect(hr.page.getByText('You prepared this close, so someone else has to approve it.')).toBeVisible();
+  await expect(
+    hr.page.getByText('You prepared this close, so someone else has to approve it.'),
+  ).toBeVisible();
   await hr.context.close();
 
   const second = await session(browser, baseURL!, HR2_STATE);
@@ -204,7 +219,11 @@ test('payable days are exact for everyone, including the joiner, loss of pay and
   await context.close();
 
   const dev = await readPayable(ids, ids.persons.dev!);
-  expect(dev.people[0]).toMatchObject({ lopDays: '1', paidDays: '29', timeInput: { lopDays: '1' } });
+  expect(dev.people[0]).toMatchObject({
+    lopDays: '1',
+    paidDays: '29',
+    timeInput: { lopDays: '1' },
+  });
   const chetan = await readPayable(ids, ids.persons.chetan!);
   expect(chetan.people[0]).toMatchObject({ daysEmployed: '14', joinedInPeriod: true });
   expect(DAYS.joined).toBe(chetan.people[0]!.employedFrom);
@@ -222,7 +241,11 @@ test('a correction made afterwards is late loss of pay and a reversal in the nex
   expect(asha.lateLop).toEqual([expect.objectContaining({ periodFrom: '2031-06-26', days: '1' })]);
   const dev = next.people.find((p) => p.personName === PEOPLE.dev)!;
   expect(dev.earlierReversals).toEqual([
-    expect.objectContaining({ periodFrom: '2031-06-26', days: '1', originalWorkDate: DAYS.devAbsent }),
+    expect.objectContaining({
+      periodFrom: '2031-06-26',
+      days: '1',
+      originalWorkDate: DAYS.devAbsent,
+    }),
   ]);
   // The closed period is untouched.
   expect((await readPayable(ids, ids.persons.dev!)).people[0]!.lopDays).toBe('1');
@@ -231,7 +254,10 @@ test('a correction made afterwards is late loss of pay and a reversal in the nex
   await open(page, `/staff/attendance/periods/${ids.nextId}/register`);
   const table = page.getByTestId('register');
   const cell = (name: string, n: number) =>
-    table.getByRole('row', { name: new RegExp(name) }).getByRole('cell').nth(n);
+    table
+      .getByRole('row', { name: new RegExp(name) })
+      .getByRole('cell')
+      .nth(n);
   await expect(page.getByText('Preview, not final')).toBeVisible();
   await expect(cell(PEOPLE.asha, 4)).toHaveText('1');
   await expect(cell(PEOPLE.dev, 5)).toHaveText('1');

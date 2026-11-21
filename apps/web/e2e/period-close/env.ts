@@ -21,7 +21,11 @@ export const CLOSE_CLOCK_FILE =
   join(tmpdir(), `solarhr-e2e-close-clock-${process.env.E2E_PORT ?? 3100}.txt`);
 
 /** Where this package remembers what the attendance and leave clock files held before. */
-export const ATTENDANCE_CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'attendance-clock.backup');
+export const ATTENDANCE_CLOCK_BACKUP = join(
+  import.meta.dirname,
+  '.auth',
+  'attendance-clock.backup',
+);
 export const LEAVE_CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'leave-clock.backup');
 
 /** The time every screen and the story are shot at: Monday 28 July 2031, 10:00 in India. */

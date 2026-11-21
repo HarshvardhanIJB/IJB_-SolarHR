@@ -54,7 +54,7 @@
   },
   "verification": {
     "title": "Confirm attendance",
-    "subtitle": "Your team's attendance for a period, before it goes to payroll.",
+    "subtitle": "Your team's attendance for a period, before payroll uses it.",
     "noAccessTitle": "Nothing to confirm",
     "noAccessText": "Confirming attendance is for people who manage a team. Ask HR if you think you should see this.",
     "noPeriodsTitle": "No periods yet",
@@ -190,7 +190,7 @@
     "title": "Checks and close",
     "back": "Periods",
     "closedTitle": "This period is closed",
-    "closedText": "The days are frozen and the payable days are ready for payroll. Anything found later arrives as a dated adjustment in the open period.",
+    "closedText": "The days are frozen and the payable days are ready for the payroll run. Anything found later arrives as a dated adjustment in the open period.",
     "readyTitle": "Ready to close",
     "readyText": "Every level is confirmed and every check is clear. Prepare the close; another person approves it.",
     "blockedTitle": "{count, plural, one {# thing needs attention before the close} other {# things need attention before the close}}",

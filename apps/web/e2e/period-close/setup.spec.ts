@@ -14,7 +14,13 @@ import {
   LEAD_STATE,
   PEOPLE,
 } from './env';
-import { closeCloseDb, createCloseData, pinClocks, removeCloseData } from './support';
+import {
+  closeCloseDb,
+  createCloseData,
+  pinClocks,
+  removeCloseData,
+  restoreCloseSeed,
+} from './support';
 
 /**
  * Starts the period-close browser tests from nothing of this package's: removes what an earlier run
@@ -33,6 +39,7 @@ setup('remove earlier data, create the team and sign in', async ({ browser, base
   mkdirSync(dirname(HR_STATE), { recursive: true });
   pinClocks();
   await removeCloseData();
+  restoreCloseSeed();
 
   const staff: Record<string, { id: string }> = {};
   for (const [state, name, role, key] of [
