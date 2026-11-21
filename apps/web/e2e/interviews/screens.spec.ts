@@ -11,8 +11,9 @@ import {
   INTERVIEWS_SLUG,
   INTERVIEWS_PANEL_STATE,
   PEOPLE,
+  PERSONS,
 } from './env';
-import { applicationIdOf, closeInterviewDb, DEMO, query } from './support';
+import { applicationIdOf, closeInterviewDb, query } from './support';
 
 /*
  * Every interview screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -140,7 +141,7 @@ for (const theme of THEMES) {
     test('a candidate record: interviews with the consolidated feedback and the decision, then checks', async ({
       page,
     }) => {
-      const esha = await candidateOf(DEMO[4]!.phone);
+      const esha = await candidateOf(PERSONS.esha!.phone);
       await page.goto(`/staff/hiring/candidates/${esha.candidate_id}`);
       await page.getByRole('tab', { name: 'Interviews' }).click();
       await expect(page.getByTestId('feedback-panel')).toContainText('Different views');
@@ -162,7 +163,7 @@ for (const theme of THEMES) {
       });
       await check(page, 'record-interviews', theme);
 
-      const anita = await candidateOf(DEMO[0]!.phone);
+      const anita = await candidateOf(PERSONS.anita!.phone);
       await page.goto(`/staff/hiring/candidates/${anita.candidate_id}`);
       await page.getByRole('tab', { name: 'Checks' }).click();
       await expect(page.getByTestId('references')).toContainText('Ravi Demo-Referee');
@@ -252,7 +253,7 @@ for (const theme of THEMES) {
       await expect(page.getByTestId('panel-candidate')).not.toContainText('example.test');
       await check(page, 'workspace-scorecard', theme);
 
-      const esha = await applicationIdOf(DEMO[4]!.phone);
+      const esha = await applicationIdOf(PERSONS.esha!.phone);
       await page.goto(`/staff/hiring/my-interviews/${await interviewOf(esha)}`);
       await expect(page.getByTestId('feedback-panel')).toContainText('Different views');
       await check(page, 'workspace-feedback', theme);
