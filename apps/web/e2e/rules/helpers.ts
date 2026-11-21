@@ -46,3 +46,19 @@ export async function callApi(page: Page, procedure: string, input: unknown) {
     { procedure, input },
   );
 }
+
+/**
+ * Waits until the element and every ancestor are fully opaque. A wizard step fades in when it
+ * changes (a 150 ms fade even with reduced motion); an accessibility check run during the fade
+ * measures text at partial opacity and reports contrast problems that are not there.
+ */
+export async function waitUntilOpaque(locator: Locator) {
+  const handle = await locator.elementHandle();
+  if (!handle) throw new Error('waitUntilOpaque: element not found');
+  await locator.page().waitForFunction((el) => {
+    for (let n: Element | null = el as Element; n; n = n.parentElement) {
+      if (Number.parseFloat(getComputedStyle(n).opacity) < 1) return false;
+    }
+    return true;
+  }, handle);
+}
