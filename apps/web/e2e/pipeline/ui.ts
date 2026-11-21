@@ -107,3 +107,23 @@ export async function tabToControl(page: Page, name: string, max = 20) {
   }
   throw new Error(`Tab never reached ${name}`);
 }
+
+/**
+ * The card has the focus again. After a cancelled drag the drag library gives the keyboard focus back
+ * to the card (it is the same element; after a drop into another column it is a new one and nothing is restored) about one frame later, whatever the user did in between; a key sequence that
+ * moves focus in that frame loses it. Waiting for this is how a person's pause between keys is modelled.
+ */
+export async function expectFocusOnCard(page: Page, name: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            document.activeElement?.closest(
+              '[aria-roledescription="sortable"]',
+            ) as HTMLElement | null
+          )?.innerText ?? '',
+      ),
+    )
+    .toContain(name);
+}
