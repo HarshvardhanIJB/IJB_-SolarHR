@@ -168,7 +168,18 @@ export async function createCandidateWithApplication(
   const { db } = database();
   const id = await orgId();
   const userId = await createCandidateAccount(name, phone);
-  const actor = await loadActor(db, { orgId: id, userId });
+  // The apply limits count per login and per address. This login is reused by every run, so its own
+  // counter is cleared (this one key only), and the call comes from an address of its own.
+  await database().pool.query(`delete from rate_limits where org_id = $1 and key = $2`, [
+    id,
+    `careers-apply:user:${userId}`,
+  ]);
+  const actor = {
+    ...(await loadActor(db, { orgId: id, userId })),
+    request: {
+      ipAddress: `10.${randomBytes(1)[0]}.${randomBytes(1)[0]}.${(randomBytes(1)[0]! % 250) + 1}`,
+    },
+  };
   const resume = await withScope(db, actor, async (s) => {
     const { document } = await storeDocument(s, {
       typeKey: 'resume',
@@ -436,6 +447,8 @@ export async function createInterviewOpening(): Promise<string> {
   await pool.query(
     `update job_openings
         set slug = $2, status = 'published', published_at = now(), closes_on = '2031-12-31',
+            public_title = 'Quality Inspector', location_label = 'Ahmedabad Branch',
+            department_id = (select id from departments where org_id = job_openings.org_id and name = 'Quality'),
             summary = 'An invented opening for the interview tests.',
             jd_summary = 'An invented opening for the interview tests.'
       where id = $1`,
