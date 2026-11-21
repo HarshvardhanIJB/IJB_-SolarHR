@@ -16,3 +16,4 @@ export {
   type JobDeps,
 } from './jobs';
 export { ATTENDANCE_AUTO_CHECKOUT_QUEUE, ATTENDANCE_NIGHTLY_QUEUE } from './attendance-jobs';
+export { LEAVE_ACCRUAL_QUEUE, LEAVE_COMP_OFF_QUEUE } from './leave-jobs';

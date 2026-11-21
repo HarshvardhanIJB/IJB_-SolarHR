@@ -466,7 +466,7 @@ export async function applyForLeave(
 /** Extends leave: a linked new request that starts where the earlier one ends. Needs `leave.request.create`. */
 export async function extendLeave(
   s: ScopedSession,
-  input: { requestId: string; toDate: string; endPortion?: Portion; reason: string },
+  input: { requestId: string; toDate: string; endPortion?: Portion | undefined; reason: string },
   options: { now?: Date } = {},
 ): Promise<LeaveRequestRow> {
   const original = await s.get(requestsResource, input.requestId);

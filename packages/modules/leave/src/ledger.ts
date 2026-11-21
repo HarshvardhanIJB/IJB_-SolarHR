@@ -21,7 +21,7 @@ import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, requireVisiblePerson, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
-import { adjustmentsResource } from './resources';
+import { adjustmentsResource, ledgerResource } from './resources';
 import {
   availableMilli,
   creditRemainders,
@@ -447,3 +447,62 @@ export function registerAdjustmentApproval(): void {
   });
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Everyone's balances, for the balances screen
+
+export interface BalanceOverview {
+  asOf: string;
+  types: { id: string; code: string; name: string; category: string }[];
+  rows: { personId: string; personName: string; balances: Record<string, number> }[];
+}
+
+/**
+ * The balance of every leave type for the people the caller may see (the sum of each person's
+ * ledger). People with no ledger entries are absent. Needs `leave.balance.read`.
+ */
+export async function balancesOverview(
+  s: ScopedSession,
+  input: { asOf: string },
+): Promise<BalanceOverview> {
+  const scope = await s.where(ledgerResource, p['leave.balance.read']);
+  const sums = await s.tx
+    .select({
+      personId: leaveLedgerEntries.personId,
+      typeId: leaveLedgerEntries.leaveTypeId,
+      milli: sql<number>`sum(${leaveLedgerEntries.milliDays})::int`,
+    })
+    .from(leaveLedgerEntries)
+    .where(scope)
+    .groupBy(leaveLedgerEntries.personId, leaveLedgerEntries.leaveTypeId);
+  const t = trustedSession(s);
+  const types = (await listLeaveTypes(t, { asOf: input.asOf })).filter(
+    (x) => x.category !== 'unpaid' && x.version,
+  );
+  if (sums.length === 0) {
+    return {
+      asOf: input.asOf,
+      types: types.map((x) => ({ id: x.id, code: x.code, name: x.name, category: x.category })),
+      rows: [],
+    };
+  }
+  const names = await t.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(sums.map((r) => r.personId))])));
+  const rows = new Map<string, BalanceOverview['rows'][number]>();
+  for (const row of sums) {
+    const have = rows.get(row.personId) ?? {
+      personId: row.personId,
+      personName: names.find((n) => n.id === row.personId)?.name ?? '',
+      balances: {},
+    };
+    have.balances[row.typeId] = row.milli;
+    rows.set(row.personId, have);
+  }
+  return {
+    asOf: input.asOf,
+    types: types.map((x) => ({ id: x.id, code: x.code, name: x.name, category: x.category })),
+    rows: [...rows.values()].sort((a, b) => a.personName.localeCompare(b.personName)),
+  };
+}
