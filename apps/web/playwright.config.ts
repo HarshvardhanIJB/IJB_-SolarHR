@@ -12,6 +12,7 @@ import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
 import { LEAVE_CLOCK_FILE } from './e2e/leave/env';
 import { OFFERS_HR_STATE } from './e2e/offers/env';
+import { CLOSE_CLOCK_FILE } from './e2e/period-close/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -738,6 +739,73 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Period close (WP-21). Need the database: DATABASE_URL points at an e2e database, E2E_PORT=3300.
+    // `close-setup` makes this package's own legal entity, three-level team and worked days for 26 June to
+    // 25 July 2031, signs in two HR administrators (one prepares the close, the other approves it), three
+    // managers and an employee, and fixes the servers' clocks (period close, attendance, leave) on Monday
+    // 28 July 2031. The screen checks (1440 and 360 px) change nothing; the story closes the period and
+    // the keyboard path uses the period before it. `close-cleanup` (teardown) puts the clocks back and
+    // removes the team. `E2E_CLOSE_ONLY=true` skips the projects before it.
+    {
+      name: 'close-setup',
+      testMatch: /period-close\/setup\.spec\.ts/,
+      teardown: 'close-cleanup',
+      dependencies: process.env.E2E_CLOSE_ONLY ? [] : ['offers-keyboard'],
+    },
+    { name: 'close-cleanup', testMatch: /period-close\/cleanup\.spec\.ts/ },
+    {
+      name: 'close',
+      testMatch: /period-close\/screens\.spec\.ts/,
+      dependencies: ['close-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'close-phone',
+      testMatch: /period-close\/screens\.spec\.ts/,
+      dependencies: ['close-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      // Own project: it changes the data the screen checks read, so it runs after them.
+      name: 'close-flow',
+      testMatch: /period-close\/flow\.spec\.ts/,
+      dependencies: ['close', 'close-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'close-keyboard',
+      testMatch: /period-close\/keyboard\.spec\.ts/,
+      dependencies: ['close-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
   ],
   webServer: {
     command: `pnpm exec next dev --port ${port}`,
@@ -755,6 +823,8 @@ export default defineConfig({
       ATTENDANCE_TEST_CLOCK_FILE: ATTENDANCE_CLOCK_FILE,
       // Leave browser tests tell the server what time it is for leave (ignored in production).
       LEAVE_TEST_CLOCK_FILE: LEAVE_CLOCK_FILE,
+      // Period-close browser tests tell the server what time it is for verification and close (ignored in production).
+      CLOSE_TEST_CLOCK_FILE: CLOSE_CLOCK_FILE,
       // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
       // extractor in the test process; the web server never calls the service.
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

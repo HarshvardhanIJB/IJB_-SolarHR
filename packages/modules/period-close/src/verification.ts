@@ -16,6 +16,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { lossOfPay } from '@solarhr/module-leave';
+import { loadSummaries, personCondition } from '@solarhr/module-people';
 import { AUDIT } from './constants';
 import {
   actorPerson,
@@ -85,10 +86,22 @@ export async function recentPeriods(
   const at = options.now ?? clockNow();
   const today = await orgDate(s, at);
   const back = Math.min(24, Math.max(1, input.monthsBack ?? 6));
-  const entities = await t.tx
+  const cycles = await t.tx
     .selectDistinct({ id: periodCloseSettings.legalEntityId })
     .from(periodCloseSettings)
     .where(eq(periodCloseSettings.orgId, s.actor.orgId));
+  let entities = cycles;
+  if (!can(s, p['period.period.read']) && !can(s, p['period.verify.line'])) {
+    // A manager or an employee sees the periods of the legal entities their own line works in.
+    const own = new Set<string>();
+    for (const permission of [p['period.overtime.read'], 'attendance.record.read']) {
+      if (!can(s, permission)) continue;
+      for (const x of await loadSummaries(t, await personCondition(s, permission))) {
+        if (x.legalEntityId) own.add(x.legalEntityId);
+      }
+    }
+    entities = cycles.filter((c) => own.has(c.id));
+  }
   const out: PeriodListItem[] = [];
   const startDate = new Date(`${today}T00:00:00Z`);
   startDate.setUTCMonth(startDate.getUTCMonth() - back);

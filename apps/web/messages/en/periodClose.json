@@ -115,6 +115,7 @@
   },
   "days": {
     "title": "Days",
+    "listLabel": "Days of the period",
     "cancel": "Cancel",
     "counts": "{present} present · {leave} on leave · {absent} absent · {half} half days",
     "lossOfPay": "Loss of pay",

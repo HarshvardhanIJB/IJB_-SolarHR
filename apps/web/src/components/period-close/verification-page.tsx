@@ -194,7 +194,7 @@ function TeamBody({ data, periodId }: { data: TeamView; periodId: string }) {
             {data.below.map((g) => (
               <FadeRise key={g.key}>
                 <Card padding="md" data-testid="below-group">
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <ProgressRing
                       value={g.total === 0 ? 0 : g.confirmed / g.total}
                       size={48}
@@ -202,7 +202,7 @@ function TeamBody({ data, periodId }: { data: TeamView; periodId: string }) {
                       label={t('progressLabel', { name: g.managerName ?? '' })}
                       tone={g.state === 'confirmed' ? 'positive' : 'accent'}
                     />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-40 flex-1">
                       <p className="truncate text-headline">{g.managerName}</p>
                       <p className="num text-callout text-text-2">
                         {t('confirmedOf', { done: g.confirmed, total: g.total })}
@@ -268,7 +268,6 @@ function MemberCard({ member, onOpen }: { member: MemberView; onOpen: () => void
   ];
   return (
     <Card
-      as="li"
       padding="md"
       data-testid="member-card"
       data-state={member.state}
@@ -276,7 +275,7 @@ function MemberCard({ member, onOpen }: { member: MemberView; onOpen: () => void
     >
       <div className="flex flex-wrap items-start gap-3">
         <Avatar name={member.fullName} size="lg" decorative />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-56 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-headline">{member.fullName}</p>
             <Badge tone={MEMBER_TONE[member.state]}>{t(`member.${member.state}`)}</Badge>

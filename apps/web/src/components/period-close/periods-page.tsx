@@ -52,7 +52,12 @@ export function PeriodsPage() {
     null;
   const entityName = (id: string) => (entities.data ?? []).find((e) => e.id === id)?.name ?? '';
   const multiple = (entities.data ?? []).length > 1;
-  const list = periods.data?.periods ?? [];
+  // Newest first; periods of the same dates in the order of their legal entities' names (never by id).
+  const list = [...(periods.data?.periods ?? [])].sort(
+    (a, b) =>
+      b.from.localeCompare(a.from) ||
+      entityName(a.legalEntityId).localeCompare(entityName(b.legalEntityId)),
+  );
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
@@ -124,7 +129,7 @@ export function PeriodsPage() {
           </h2>
           <Stagger as="ul" className="flex flex-col gap-2" itemClassName="list-none">
             {list.map((p) => (
-              <Card key={p.id} as="li" padding="none" data-testid="period-row">
+              <Card key={p.id} padding="none" data-testid="period-row">
                 <Link
                   href={`/staff/attendance/periods/${p.id}`}
                   className="flex flex-wrap items-center gap-3 rounded-card px-4 py-3 outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent"

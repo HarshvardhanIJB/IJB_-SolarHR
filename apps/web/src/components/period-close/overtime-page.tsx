@@ -126,7 +126,6 @@ function OvertimeCard({ row, onOpen }: { row: OvertimeRow; onOpen: () => void })
   const stat = row.statutory;
   return (
     <Card
-      as="li"
       padding="md"
       data-testid="overtime-row"
       data-name={row.personName}

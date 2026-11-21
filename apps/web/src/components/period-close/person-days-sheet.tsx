@@ -105,52 +105,62 @@ export function PersonDaysSheet({
                 />
               </Field>
             )}
-            <ul
-              className="divide-y divide-border rounded-card border border-border bg-surface"
-              data-testid="person-days"
+            {/* Focusable, so the keyboard can scroll the sheet when nothing in it takes focus. */}
+            <div
+              role="region"
+              aria-label={t('listLabel')}
+              tabIndex={0}
+              className="rounded-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
             >
-              {data.data.days.map((day) => (
-                <li
-                  key={day.date}
-                  className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-callout"
-                  data-testid="person-day"
-                  data-date={day.date}
-                >
-                  <span className="num w-24 shrink-0 text-text-2">
-                    {formatDay(day.date, locale)}
-                  </span>
-                  <span className="w-24 shrink-0">
-                    <Badge tone={STATUS_TONE[day.status as keyof typeof STATUS_TONE] ?? 'neutral'}>
-                      {ts(day.status as never)}
-                    </Badge>
-                  </span>
-                  <span className="num min-w-24 text-text-2">
-                    {day.firstInAt && day.lastOutAt
-                      ? `${formatClock(day.firstInAt, zone)} – ${formatClock(day.lastOutAt, zone)}`
-                      : (day.holidayLabel ?? '')}
-                  </span>
-                  <span className="num text-text-2">
-                    {day.workedMinutes > 0 ? formatMinutes(day.workedMinutes) : ''}
-                  </span>
-                  <span className="flex flex-wrap gap-1">
-                    {day.flags
-                      .filter((f) => tf.has(f as never))
-                      .slice(0, 3)
-                      .map((f) => (
-                        <Badge key={f} tone="neutral" icon={false}>
-                          {tf(f as never)}
+              <ul
+                className="divide-y divide-border rounded-card border border-border bg-surface"
+                data-testid="person-days"
+              >
+                {data.data.days.map((day) => (
+                  <li
+                    key={day.date}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-callout"
+                    data-testid="person-day"
+                    data-date={day.date}
+                  >
+                    <span className="num w-24 shrink-0 text-text-2">
+                      {formatDay(day.date, locale)}
+                    </span>
+                    <span className="w-24 shrink-0">
+                      <Badge
+                        tone={STATUS_TONE[day.status as keyof typeof STATUS_TONE] ?? 'neutral'}
+                      >
+                        {ts(day.status as never)}
+                      </Badge>
+                    </span>
+                    <span className="num min-w-24 text-text-2">
+                      {day.firstInAt && day.lastOutAt
+                        ? `${formatClock(day.firstInAt, zone)} – ${formatClock(day.lastOutAt, zone)}`
+                        : (day.holidayLabel ?? '')}
+                    </span>
+                    <span className="num text-text-2">
+                      {day.workedMinutes > 0 ? formatMinutes(day.workedMinutes) : ''}
+                    </span>
+                    <span className="flex flex-wrap gap-1">
+                      {day.flags
+                        .filter((f) => tf.has(f as never))
+                        .slice(0, 3)
+                        .map((f) => (
+                          <Badge key={f} tone="neutral" icon={false}>
+                            {tf(f as never)}
+                          </Badge>
+                        ))}
+                      {day.lopMilli > 0 && <Badge tone="warning">{t('lossOfPay')}</Badge>}
+                      {day.issues.map((i) => (
+                        <Badge key={`${i.kind}-${i.refId ?? ''}`} tone="negative">
+                          {t(`issue.${i.kind}`)}
                         </Badge>
                       ))}
-                    {day.lopMilli > 0 && <Badge tone="warning">{t('lossOfPay')}</Badge>}
-                    {day.issues.map((i) => (
-                      <Badge key={`${i.kind}-${i.refId ?? ''}`} tone="negative">
-                        {t(`issue.${i.kind}`)}
-                      </Badge>
-                    ))}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         )}
       </SheetContent>
