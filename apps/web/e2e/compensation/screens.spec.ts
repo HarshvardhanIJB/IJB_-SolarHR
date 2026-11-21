@@ -8,7 +8,6 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { closeCompDb, personIdBySeat, query } from './db';
-import { pinOrgToday } from './support';
 
 /*
  * Every compensation screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -22,8 +21,6 @@ test.afterAll(async () => {
 });
 
 const FIXED_TIME = new Date('2026-11-20T10:00:00+05:30');
-/** The organisation's date the screens show (the server's real date is pinned for the baselines). */
-const ORG_TODAY = '2026-11-20';
 
 interface Screen {
   name: string;
@@ -161,13 +158,22 @@ for (const theme of ['light', 'dark'] as const) {
     test(`${screen.name} (${theme})`, async ({ page }, info) => {
       test.setTimeout(120_000);
       await page.clock.setFixedTime(FIXED_TIME);
-      await pinOrgToday(page, ORG_TODAY);
       await setTheme(page, theme);
       await page.goto(await screen.path());
       await screen.prepare(page);
       await settle(page);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true });
+      // The organisation's date comes from the server and moves every day: the date fields and the
+      // sentence naming the month are masked so the baselines do not depend on the day.
+      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
+        fullPage: true,
+        mask: [
+          page.locator(
+            'main button[aria-haspopup="dialog"], [role="dialog"] button[aria-haspopup="dialog"]',
+          ),
+          page.getByText(/^Month \d{4}-\d{2}-\d{2} to /),
+        ],
+      });
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );
@@ -179,7 +185,6 @@ for (const theme of ['light', 'dark'] as const) {
 test('the compensation screens log no console errors', async ({ page }) => {
   test.setTimeout(180_000);
   await page.clock.setFixedTime(FIXED_TIME);
-  await pinOrgToday(page, ORG_TODAY);
   const errors = collectErrors(page);
   for (const screen of screens.slice(0, 9)) {
     await page.goto(await screen.path());

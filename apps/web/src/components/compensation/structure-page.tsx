@@ -89,7 +89,6 @@ export function StructurePage({ structureId }: { structureId: string }) {
   const latest =
     versions.find((v) => v.status === 'active' || v.status === 'superseded') ?? versions[0];
   const startDraft = () => {
-    if (!orgToday) return;
     newVersion.mutate({
       structureId,
       draft: {
@@ -117,7 +116,6 @@ export function StructurePage({ structureId }: { structureId: string }) {
               variant="primary"
               leading={<Plus />}
               loading={newVersion.isPending}
-              disabled={!orgToday}
               onClick={startDraft}
             >
               {versions.length === 0 ? t('firstVersion') : t('newVersion')}

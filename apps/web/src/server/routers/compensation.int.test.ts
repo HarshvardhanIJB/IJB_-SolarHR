@@ -74,12 +74,7 @@ describe.skipIf(!gate.available)('compensation tRPC (database)', () => {
         expect(['FORBIDDEN', 'UNAUTHORIZED'], `${key} ${path}`).toContain(code);
       }
     for (const path of procedures().filter(
-      (p) =>
-        ![
-          'compensation.policy.matrix',
-          'compensation.policy.grades',
-          'compensation.today',
-        ].includes(p),
+      (p) => !['compensation.policy.matrix', 'compensation.policy.grades'].includes(p),
     ))
       expect(await call(as('manager'), path), `manager ${path}`).toBe('FORBIDDEN');
   });

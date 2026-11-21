@@ -30,24 +30,3 @@ export async function pickOption(page: Page, comboboxName: string, option: strin
   await page.getByRole('combobox', { name: comboboxName, exact: true }).click();
   await page.getByRole('option', { name: option }).first().click();
 }
-
-/**
- * Pins the organisation's date the screens receive from the server (`compensation.today`), so
- * baselines do not depend on the day they are taken. The answer is patched into the real
- * response, so the request and the loading path are unchanged.
- */
-export async function pinOrgToday(page: Page, date: string) {
-  await page.route('**/api/trpc/**', async (route) => {
-    const path = decodeURIComponent(
-      new URL(route.request().url()).pathname.split('/api/trpc/')[1] ?? '',
-    );
-    const names = path.split(',');
-    if (!names.includes('compensation.today')) return route.fallback();
-    const response = await route.fetch();
-    const body = (await response.json()) as unknown[];
-    names.forEach((name, index) => {
-      if (name === 'compensation.today') body[index] = { result: { data: date } };
-    });
-    return route.fulfill({ response, json: body });
-  });
-}

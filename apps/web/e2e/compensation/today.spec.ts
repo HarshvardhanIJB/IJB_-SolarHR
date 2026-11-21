@@ -1,6 +1,6 @@
 import { collectErrors, expect, test } from '../auth/fixtures';
 import { MAKER_STATE } from './env';
-import { closeCompDb, structureIdByCode } from './db';
+import { closeCompDb, orgTodayFromDb, personIdBySeat, structureIdByCode } from './db';
 import { sessionFrom } from './support';
 
 /*
@@ -40,10 +40,7 @@ for (const [timezoneId, utcTime] of [
   }) => {
     test.setTimeout(120_000);
     const { page, context } = await sessionFrom(browser, baseURL!, MAKER_STATE, { timezoneId });
-    const answer = await page.request.get(
-      `/api/trpc/compensation.today?batch=1&input=${encodeURIComponent('{}')}`,
-    );
-    const orgToday = ((await answer.json()) as { result: { data: string } }[])[0]!.result.data;
+    const orgToday = await orgTodayFromDb();
     expect(orgToday).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     // An instant that is the day before the organisation's date in this browser's own zone.
@@ -74,3 +71,32 @@ for (const [timezoneId, utcTime] of [
     await context.close();
   });
 }
+
+/** The date is there on the first render and the form cannot be sent early or keep a stale alert. */
+test('the pay form has its date from the first render and its notice follows the inputs', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const { page, context } = await sessionFrom(browser, baseURL!, MAKER_STATE);
+  const errors = collectErrors(page);
+  await page.goto(`/staff/people/${await personIdBySeat('POS-0011')}`);
+  await page.getByRole('tab', { name: 'Pay', exact: true }).click();
+  await page.getByRole('button', { name: 'Assign pay' }).click();
+  const dialog = page.getByRole('dialog');
+  // No waiting for an answer: the organisation's date is already in the field.
+  await expect(
+    dialog.locator('button', { hasText: shown(await orgTodayFromDb()) }).first(),
+  ).toBeVisible({
+    timeout: 1_000,
+  });
+  // Sending with the amount empty is refused with a notice...
+  await dialog.getByRole('button', { name: 'Send for approval' }).click();
+  const notice = dialog.getByText('Enter the annual pay and the date.');
+  await expect(notice).toBeVisible();
+  // ...which goes as soon as the inputs it complains about are valid.
+  await dialog.getByLabel('Annual pay', { exact: true }).last().fill('600000');
+  await expect(notice).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await context.close();
+});
