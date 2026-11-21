@@ -78,16 +78,10 @@ export async function restoreInterviewData(): Promise<void> {
     await c.query(
       `update hiring_check_settings set references_required = 0 where opening_id is null`,
     );
-    await c.query(`delete from rate_limits`);
     await c.query(`update interview_rounds set active = true`);
     await c.query(`delete from scorecard_template_targets`);
     await c.query(`delete from scorecard_templates where created_by is not null`);
     await c.query(`update scorecard_templates set active = true`);
-    // Logins that earlier browser runs made stay in the database but no longer count as approvers or
-    // panel members, so the approval trail on the screens is the same every run.
-    await c.query(
-      `update users set status = 'disabled' where user_type = 'staff' and (email like 'rec-%@demo.solarhr.test' or email like 'org-e2e-%@demo.solarhr.test')`,
-    );
     await c.query(
       `delete from notifications where event_key like 'recruitment.interview.%' or event_key like 'recruitment.decision.%'`,
     );

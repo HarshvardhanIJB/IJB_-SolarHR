@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { closeHiringDb } from '../hiring/support';
 import { signInCandidate } from '../hiring/candidate';
@@ -111,6 +112,9 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
     baseURL: baseURL!,
     viewport: { width: 1000, height: 900 },
     reducedMotion: 'reduce',
+    extraHTTPHeaders: {
+      'x-forwarded-for': `10.${randomBytes(1)[0]}.${randomBytes(1)[0]}.${(randomBytes(1)[0]! % 250) + 1}`,
+    },
   });
   await signInCandidate(candidateContext, baseURL!, PHONE, { fixedPhone: true });
   const cpage = await candidateContext.newPage();

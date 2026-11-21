@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { closeHiringDb } from '../hiring/support';
 import { signInCandidate } from '../hiring/candidate';
@@ -15,6 +16,12 @@ import {
  * or e-mail; someone who is not on the panel gets nothing; calendar invites are only for the
  * panel, HR in scope and the candidate herself; the settings are for HR administrators.
  */
+
+/** Its own client address, so the sign-ins here share no rate-limit bucket with anything else. */
+const address = () => {
+  const [a, b, c] = randomBytes(3);
+  return `10.${a}.${b}.${(c! % 250) + 1}`;
+};
 
 test.afterAll(async () => {
   await closeInterviewDb();
@@ -89,14 +96,20 @@ test('panel-only access, masked contact details and the invite routes', async ({
   expect((await onPanel.page.request.get(`/api/interviews/not-an-id/invite.ics`)).status()).toBe(
     404,
   );
-  const anonymous = await browser.newContext({ baseURL: baseURL! });
+  const anonymous = await browser.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: { 'x-forwarded-for': address() },
+  });
   expect((await anonymous.request.get(`/api/interviews/${interviewId}/invite.ics`)).status()).toBe(
     401,
   );
   await anonymous.close();
 
   // The candidate may download her own invite and nobody else's; staff are refused on the candidate route.
-  const context = await browser.newContext({ baseURL: baseURL! });
+  const context = await browser.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: { 'x-forwarded-for': address() },
+  });
   await signInCandidate(context, baseURL!, '9000020004', { fixedPhone: true });
   expect(
     (await context.request.get(`/api/candidate/interviews/${interviewId}/invite.ics`)).status(),
