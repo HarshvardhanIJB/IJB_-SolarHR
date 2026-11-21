@@ -17,7 +17,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ALLOWANCE_KEYS, PER_DAY_ALLOWANCES } from '@solarhr/module-compensation/client';
 import { trpc } from '../../trpc/client';
-import { todayISO, useCompError } from './hooks';
+import { useCompError, useDefaultDate } from './hooks';
 
 /**
  * Request an allowance above the grade's entitlement. With `employmentId` the person is fixed
@@ -44,9 +44,12 @@ export function ExceptionSheet({
   const [key, setKey] = useState<string>('conveyance');
   const [amount, setAmount] = useState<bigint | null>(null);
   const [reason, setReason] = useState('');
-  const [from, setFrom] = useState<string | null>(todayISO());
+  const [from, setFrom] = useDefaultDate();
   const [to, setTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const target = employmentId ?? who;
+  const incomplete = !target || !amount || !from || !to;
   const request = trpc.compensation.exceptions.request.useMutation({
     onSuccess: () => {
       toast({ title: t('requested'), tone: 'positive' });
@@ -57,11 +60,8 @@ export function ExceptionSheet({
   });
   const submit = () => {
     setError(null);
-    const target = employmentId ?? who;
-    if (!target || !amount || !from || !to) {
-      setError(t('incomplete'));
-      return;
-    }
+    setAttempted(true);
+    if (!target || !amount || !from || !to) return;
     request.mutate({
       employmentId: target,
       exception: {
@@ -148,6 +148,7 @@ export function ExceptionSheet({
               onChange={(e) => setReason(e.target.value)}
             />
           </Field>
+          {attempted && incomplete && <Banner tone="negative" title={t('incomplete')} />}
           {error && <Banner tone="negative" title={error} />}
         </form>
       </SheetContent>

@@ -4,10 +4,12 @@ import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
 import { TRPCClientError } from '@trpc/client';
 import { formatMoney } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { AppRouter } from '../../server/routers/_app';
 
-export { todayISO, useCan } from '../org/hooks';
+import { useOrgToday } from '../org-today';
+
+export { useCan } from '../org/hooks';
 
 export type CompOutputs = inferRouterOutputs<AppRouter>['compensation'];
 export type CompInputs = inferRouterInputs<AppRouter>['compensation'];
@@ -74,3 +76,14 @@ export type LooseT = {
   has: (key: string) => boolean;
 };
 export const loose = (t: unknown): LooseT => t as LooseT;
+
+export { useOrgToday } from '../org-today';
+
+/**
+ * A date field that starts on the organisation's date (known on the first render, server and
+ * browser alike) and then belongs to the user: it stays whatever they pick, including cleared.
+ */
+export function useDefaultDate(): [string | null, (date: string | null) => void] {
+  const today = useOrgToday();
+  return useState<string | null>(today);
+}

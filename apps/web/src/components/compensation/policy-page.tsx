@@ -16,12 +16,19 @@ import {
 import { FileUp, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ALLOWANCE_KEYS, POLICY_PACK_KEYS } from '@solarhr/module-compensation/client';
 import { trpc } from '../../trpc/client';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
-import { rupees, studioPath, studioUploadPath, todayISO, useCan, type PolicyMatrix } from './hooks';
+import {
+  rupees,
+  studioPath,
+  studioUploadPath,
+  useCan,
+  useDefaultDate,
+  type PolicyMatrix,
+} from './hooks';
 
 type Row = PolicyMatrix['rows'][number];
 const helper = createDataTableColumns<Row>();
@@ -30,8 +37,11 @@ const helper = createDataTableColumns<Row>();
 export function PolicyPage() {
   const t = useTranslations('compensation.policy');
   const { can } = useCan();
-  const [asOf, setAsOf] = useState<string>(todayISO());
-  const matrix = trpc.compensation.policy.matrix.useQuery({ asOf }, { retry: false });
+  const [asOf, setAsOf] = useDefaultDate();
+  const matrix = trpc.compensation.policy.matrix.useQuery(
+    { asOf: asOf ?? '' },
+    { retry: false, enabled: asOf !== null },
+  );
 
   const columns = useMemo(() => {
     const money = (get: (r: Row) => string | null, id: string, header: string) =>
@@ -103,7 +113,7 @@ export function PolicyPage() {
         subtitle: t('subtitle'),
         actions: (
           <Field label={t('asOf')} inline>
-            <DatePicker value={asOf} onValueChange={(d) => d && setAsOf(d)} />
+            <DatePicker value={asOf} onValueChange={setAsOf} />
           </Field>
         ),
       }}
@@ -111,7 +121,7 @@ export function PolicyPage() {
         <div className="flex flex-col gap-4">
           <CompensationSectionNav />
           {noBand && (
-            <Banner tone="warning" title={t('noPolicyTitle', { date: asOf })}>
+            <Banner tone="warning" title={t('noPolicyTitle', { date: asOf ?? '' })}>
               {t('noPolicyBody')}
             </Banner>
           )}

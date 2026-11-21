@@ -163,7 +163,17 @@ for (const theme of ['light', 'dark'] as const) {
       await screen.prepare(page);
       await settle(page);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true });
+      // The organisation's date comes from the server and moves every day: the date fields and the
+      // sentence naming the month are masked so the baselines do not depend on the day.
+      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
+        fullPage: true,
+        mask: [
+          page.locator(
+            'main button[aria-haspopup="dialog"], [role="dialog"] button[aria-haspopup="dialog"]',
+          ),
+          page.getByText(/^Month \d{4}-\d{2}-\d{2} to /),
+        ],
+      });
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,
       );

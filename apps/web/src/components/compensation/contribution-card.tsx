@@ -23,7 +23,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalPanel } from '../org/approval-panel';
-import { rupees, todayISO, useCompError, type ContributionOverview } from './hooks';
+import { rupees, useCompError, useDefaultDate, type ContributionOverview } from './hooks';
 
 type View = NonNullable<ContributionOverview['current']>;
 
@@ -132,7 +132,7 @@ function ContributionSheet({
   const errorText = useCompError();
   const utils = trpc.useUtils();
   const states = trpc.compensation.structures.states.useQuery(undefined, { retry: false });
-  const [from, setFrom] = useState<string | null>(todayISO());
+  const [from, setFrom] = useDefaultDate();
   const [pfMember, setPfMember] = useState(base?.pfMember ?? true);
   const [restrict, setRestrict] = useState(base?.pfRestrictToCeiling ?? true);
   const [eps, setEps] = useState(base?.pfEpsMember ?? true);
