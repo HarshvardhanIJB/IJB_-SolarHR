@@ -194,6 +194,9 @@ for (const theme of THEMES) {
       const main = page.getByRole('main');
       await expect(main).toContainText(CANDIDATES.screens!.name);
       await expect(main).toContainText(CANDIDATES.keyboard!.name);
+      // In the whole suite other packages' accepted offers have cases too: the picture shows this package's joiners only.
+      await page.getByPlaceholder('Search joiners').fill('Demo-Joiner');
+      await expect(main).not.toContainText('Demo-Offer');
       await check(page, 'queue', theme);
     });
 
