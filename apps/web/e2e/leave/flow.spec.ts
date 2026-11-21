@@ -82,6 +82,14 @@ async function closeSheet(page: Page) {
   throw new Error('The sheet did not close with Escape');
 }
 
+/** Opens one request of the requests table by its person and type (the table row, not the first row of that person). */
+function requestRow(page: Page, person: string, type: string) {
+  return page.getByRole('row').filter({ hasText: person }).filter({ hasText: type }).first();
+}
+async function openRequest(page: Page, person: string, type: string) {
+  await requestRow(page, person, type).click();
+}
+
 /** Applies for leave in the apply sheet: the type, the dates, the last day's part and a reason. */
 async function apply(
   page: Page,
@@ -156,20 +164,11 @@ test('balances with their rule, two and a half days around a holiday, approval, 
 
   await test.step('the manager approves; the person who asked cannot', async () => {
     await open(manager, '/staff/leave/requests');
-    await manager
-      .getByRole('button', {
-        name: new RegExp(`${PEOPLE.employee}.*Earned leave|Earned leave.*${PEOPLE.employee}`),
-      })
-      .locator('visible=true')
-      .first()
-      .click()
-      .catch(async () => {
-        await manager.getByText(PEOPLE.employee).locator('visible=true').first().click();
-      });
+    await openRequest(manager, PEOPLE.employee, 'Earned leave');
     const dialog = manager.getByRole('dialog');
     await expect(dialog.getByTestId('request-days')).toContainText('Holiday');
     await dialog.getByRole('button', { name: /^Approve/ }).click();
-    await expect(manager.getByText('Approved').first()).toBeVisible();
+    await expect(requestRow(manager, PEOPLE.employee, 'Earned leave')).toContainText('Approved');
 
     // The employee's own view of a request offers no decision.
     await employee.reload();
@@ -202,7 +201,10 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     });
     await open(employee, '/staff/attendance');
     await expect(employee.getByRole('grid', { name: /March 2030/ })).toBeVisible();
-    await expect(employee.locator(`[data-day="${DAYS.from}"]`)).toContainText(/leave/i);
+    // The employee opens the Monday: the day sheet says it was leave. The holiday carries its name.
+    await employee.locator(`[data-day="${DAYS.from}"] button`).first().click();
+    await expect(employee.getByRole('dialog').getByText('On leave').first()).toBeVisible();
+    await closeSheet(employee);
     await expect(employee.locator(`[data-day="${DAYS.holiday}"]`)).toContainText(
       HOLIDAY_NAME.split(' ')[0]!,
     );
@@ -213,9 +215,11 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     await open(employee, '/staff/leave');
     const tile = employee.getByTestId('balance-CO');
     await expect(tile).toContainText('1');
-    await expect(tile).toContainText('13 May 2030');
+    await expect(tile).toContainText('May 13, 2030');
     await tile.click();
-    await expect(employee.getByTestId('ledger').getByText(/Valid until 13 May 2030/)).toBeVisible();
+    await expect(
+      employee.getByTestId('ledger').getByText(/Valid until May 13, 2030/),
+    ).toBeVisible();
     await closeSheet(employee);
   });
 
@@ -231,12 +235,12 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     await sheet.getByTestId('send-leave').click();
     await expect(employee.getByText('Request sent to your manager')).toBeVisible();
     await open(manager, '/staff/leave/requests');
-    await manager.getByText(PEOPLE.employee).locator('visible=true').first().click();
+    await openRequest(manager, PEOPLE.employee, 'Unpaid leave');
     await manager
       .getByRole('dialog')
       .getByRole('button', { name: /^Approve/ })
       .click();
-    await expect(manager.getByText('Approved').first()).toBeVisible();
+    await expect(requestRow(manager, PEOPLE.employee, 'Unpaid leave')).toContainText('Approved');
 
     await open(hr, '/staff/leave/loss-of-pay');
     await hr.getByLabel('Month').fill('2030-03');

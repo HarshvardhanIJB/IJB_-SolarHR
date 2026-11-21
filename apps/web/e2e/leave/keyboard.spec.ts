@@ -30,6 +30,21 @@ async function tabTo(page: Page, selector: string, limit = 80) {
   throw new Error(`Never reached ${selector} with Tab`);
 }
 
+/** Presses Tab until the focused element matches the selector and its text contains `text`. */
+async function tabToText(page: Page, selector: string, text: string, limit = 80) {
+  for (let i = 0; i < limit; i += 1) {
+    const found = await page.evaluate(
+      ([s, t]) =>
+        (document.activeElement?.matches(s!) ?? false) &&
+        (document.activeElement?.textContent ?? '').includes(t!),
+      [selector, text],
+    );
+    if (found) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error(`Never reached ${selector} containing "${text}" with Tab`);
+}
+
 test('apply for leave and withdraw it with the keyboard only', async ({ page }) => {
   test.setTimeout(180_000);
   setLeaveClock('2030-03-14T06:00:00.000Z');
@@ -51,10 +66,8 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
     'Casual leave',
   );
 
-  // Dates are typed into the date fields (month, day, year).
+  // The date is typed into the date field (day, month, year); the last day follows it.
   await tabTo(page, 'input[type="date"]');
-  await page.keyboard.type('20032030');
-  await tabTo(page, 'input[type="date"]:not([value="2030-03-20"])');
   await page.keyboard.type('20032030');
   await expect(page.getByTestId('leave-total')).toHaveText('Total: 1 day');
 
@@ -65,7 +78,7 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
   await expect(page.getByText('Request sent to your manager')).toBeVisible();
 
   // Open the new request from the list and withdraw it.
-  await tabTo(page, '[data-testid="upcoming-requests"] button');
+  await tabToText(page, '[data-testid="upcoming-requests"] button', 'Mar 20, 2030');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog').getByText('Keyboard only request')).toBeVisible();
   await tabTo(page, '[data-testid="withdraw-leave"]');
