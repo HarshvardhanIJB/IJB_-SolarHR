@@ -10,7 +10,7 @@ import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
 import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
 import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
-import { OFFERS_CANDIDATE_STATE, OFFERS_HR_STATE } from './e2e/offers/env';
+import { OFFERS_HR_STATE } from './e2e/offers/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 

@@ -96,7 +96,9 @@ const draft = router({
     ),
   submit: authedProcedure
     .input(z.object({ applicationId: id }))
-    .mutation(({ ctx, input }) => surface(ctx.scope((s) => submitProposal(s, input.applicationId)))),
+    .mutation(({ ctx, input }) =>
+      surface(ctx.scope((s) => submitProposal(s, input.applicationId))),
+    ),
 });
 
 const appointment = router({

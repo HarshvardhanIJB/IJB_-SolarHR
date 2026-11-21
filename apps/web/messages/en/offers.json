@@ -119,8 +119,17 @@
     "submitted": "Sent for approval",
     "saveDraft": "Save draft",
     "submit": "Submit for approval",
-    "tiles": { "gross": "Monthly gross", "net": "In hand per month", "cost": "Cost to company per month" },
-    "tabs": { "label": "Proposal views", "breakdown": "Pay breakdown", "letter": "Letter", "compare": "Comparison" },
+    "tiles": {
+      "gross": "Monthly gross",
+      "net": "In hand per month",
+      "cost": "Cost to company per month"
+    },
+    "tabs": {
+      "label": "Proposal views",
+      "breakdown": "Pay breakdown",
+      "letter": "Letter",
+      "compare": "Comparison"
+    },
     "letterFrame": "Preview of the offer letter"
   },
   "checks": {
@@ -162,7 +171,11 @@
     "STRUCTURE": "The salary structure has a problem. Ask the compensation team to check it."
   },
   "breakdown": {
-    "groups": { "earning": "Earnings", "deduction": "Deductions", "employer": "Employer contributions" },
+    "groups": {
+      "earning": "Earnings",
+      "deduction": "Deductions",
+      "employer": "Employer contributions"
+    },
     "totals": {
       "gross": "Gross earnings",
       "deductions": "Total deductions",
@@ -201,7 +214,12 @@
     "reasonHint": "At least 5 characters. Recorded in the audit log."
   },
   "record": {
-    "tabs": { "label": "Offer views", "summary": "Summary", "versions": "Versions", "history": "History" },
+    "tabs": {
+      "label": "Offer views",
+      "summary": "Summary",
+      "versions": "Versions",
+      "history": "History"
+    },
     "summary": "Offer",
     "versionLine": "Version {version}",
     "reveal": "Show pay",
@@ -270,7 +288,11 @@
   },
   "changes": {
     "annualPay": { "up": "Annual pay went up", "down": "Annual pay went down" },
-    "currentPay": { "up": "Stated current pay went up", "down": "Stated current pay went down", "label": "Stated current pay" },
+    "currentPay": {
+      "up": "Stated current pay went up",
+      "down": "Stated current pay went down",
+      "label": "Stated current pay"
+    },
     "structure": { "label": "Structure" },
     "joiningDate": { "label": "Joining date" },
     "validUntil": { "label": "Valid until" },
@@ -363,8 +385,14 @@
         "body": "HR is looking at the change you asked for. If they make a new version, you will see it here."
       },
       "declined": { "title": "You declined this offer", "body": "Thank you for letting us know." },
-      "expired": { "title": "This offer has expired", "body": "It was not answered by the date on the offer. Contact HR if you are still interested." },
-      "withdrawn": { "title": "This offer was withdrawn", "body": "The company has withdrawn this offer." }
+      "expired": {
+        "title": "This offer has expired",
+        "body": "It was not answered by the date on the offer. Contact HR if you are still interested."
+      },
+      "withdrawn": {
+        "title": "This offer was withdrawn",
+        "body": "The company has withdrawn this offer."
+      }
     },
     "stateShort": {
       "sent": "Waiting for your reply",
