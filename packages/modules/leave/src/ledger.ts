@@ -6,6 +6,8 @@ import {
   leaveRequests,
   leaveTypes,
   people,
+  rulePacks,
+  ruleVersions,
 } from '@solarhr/db';
 import {
   ConflictError,
@@ -244,6 +246,8 @@ export interface LedgerEntryView {
   sourceId: string | null;
   explanation: ExplanationStep[];
   versionIds: string[];
+  /** The rule versions named above, in words: the pack's name and when that version took effect. */
+  rules: Record<string, { label: string; effectiveFrom: string } | null>;
 }
 
 /** The ledger of one person and leave type, newest first, with the explanation of each entry. */
@@ -252,7 +256,32 @@ export async function ledgerFor(
   input: { personId: string; leaveTypeId: string },
 ): Promise<LedgerEntryView[]> {
   await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
-  const rows = await ledgerLines(trustedSession(s), input.personId, input.leaveTypeId);
+  const t = trustedSession(s);
+  const rows = await ledgerLines(t, input.personId, input.leaveTypeId);
+  const wanted = [
+    ...new Set(
+      rows.flatMap(({ row }) => [
+        ...row.versionIds,
+        ...row.explanation.flatMap((x) => x.versionIds),
+      ]),
+    ),
+  ];
+  const resolved = new Map<string, { label: string; effectiveFrom: string }>();
+  if (wanted.length > 0) {
+    const found = await t.tx
+      .select({
+        key: ruleVersions.versionKey,
+        from: ruleVersions.effectiveFrom,
+        label: rulePacks.label,
+      })
+      .from(ruleVersions)
+      .innerJoin(
+        rulePacks,
+        and(eq(rulePacks.orgId, ruleVersions.orgId), eq(rulePacks.key, ruleVersions.packKey)),
+      )
+      .where(and(eq(ruleVersions.orgId, s.actor.orgId), inArray(ruleVersions.versionKey, wanted)));
+    for (const f of found) resolved.set(f.key, { label: f.label, effectiveFrom: f.from });
+  }
   let running = 0;
   const views = rows.map(({ row }) => {
     running += row.milliDays;
@@ -267,6 +296,11 @@ export async function ledgerFor(
       sourceId: row.sourceId,
       explanation: row.explanation,
       versionIds: row.versionIds,
+      rules: Object.fromEntries(
+        [...new Set([...row.versionIds, ...row.explanation.flatMap((x) => x.versionIds)])].map(
+          (id) => [id, resolved.get(id) ?? null],
+        ),
+      ),
     };
   });
   return views.reverse();

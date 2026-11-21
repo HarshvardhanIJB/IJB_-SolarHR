@@ -54,7 +54,10 @@ const screens: Screen[] = [
       await page.getByTestId('balance-EL').click();
       await expect(page.getByTestId('ledger')).toBeVisible();
       await expect(
-        page.getByTestId('ledger').getByText('Rule version leave_policy:demo:1').first(),
+        page
+          .getByTestId('ledger')
+          .getByText(/Leave policy by grade and leave type, in force since Jan 1, 2026/)
+          .first(),
       ).toBeVisible();
     },
   },
