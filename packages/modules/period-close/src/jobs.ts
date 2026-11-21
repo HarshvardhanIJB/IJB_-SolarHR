@@ -13,7 +13,8 @@ import { addDays, diffDays } from './pure';
  * reminder at each interval the settings name (days before the cut-off, 0 = the day itself). One row
  * per period, manager and interval makes a second run add nothing; a run that comes late sends one
  * reminder for the most urgent interval it missed. Managers waiting on the level below are not
- * reminded yet: the line shows who holds them up.
+ * reminded yet: the line shows who holds them up. Reminders stop once the period is further past its
+ * cut-off than the largest interval was before it.
  */
 
 export interface ReminderResult {
@@ -47,7 +48,11 @@ async function remindOrg(db: Database, orgId: string, now: Date): Promise<number
         if (period.status === 'closed' || today <= period.toDate) continue;
         const inForce = cycle.find((c) => c.id === period.settingsId) ?? cycle[cycle.length - 1]!;
         const daysToCutOff = diffDays(today, period.cutOffDate);
-        const due = dueIntervals(toCycle(inForce).reminderDays, daysToCutOff);
+        const intervals = toCycle(inForce).reminderDays;
+        // Reminders run from the first interval until as long after the cut-off as that interval was
+        // before it; a period overdue for longer is left to the line view (nobody is nagged for ever).
+        if (intervals.length === 0 || daysToCutOff < -Math.max(...intervals)) continue;
+        const due = dueIntervals(intervals, daysToCutOff);
         if (due.length === 0) continue;
         const state: PeriodState = await loadPeriodState(t, period, now);
         for (const group of state.line.groups) {

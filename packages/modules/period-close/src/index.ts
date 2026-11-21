@@ -6,7 +6,7 @@ export * from './permissions';
 export * from './packs';
 export * from './policy';
 export * from './resources';
-export * from './clock';
+export { now as periodCloseNow, setPeriodCloseClockOverride } from './clock';
 export * from './events';
 export * from './fingerprint';
 export {

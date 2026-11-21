@@ -1,11 +1,13 @@
 import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import {
+  people,
   periodClosePeriods,
   periodCloseSnapshotPeople,
   periodCloseSnapshots,
 } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import { registerPeriodLock } from '@solarhr/module-attendance';
+import { attendancePermissions, registerPeriodLock } from '@solarhr/module-attendance';
+import { personCondition } from '@solarhr/module-people';
 
 /*
  * The period lock. Attendance calls it for every punch, correction, recompute and (through leave)
@@ -80,14 +82,25 @@ export function registerPeriodCloseLock(): void {
 }
 
 /**
- * The days of the given people between two dates that lie in a closed period, for the attendance and
- * leave screens that show a "closed" marker. Reads as the caller: only people they may already see.
+ * The closed periods that overlap two dates for the given people, for the attendance and leave
+ * screens that show a "closed" marker. Only people the caller may already see in attendance (their
+ * own, their team's, or wider) are answered; anyone else is simply absent.
  */
 export async function closedDays(
   s: ScopedSession,
   input: { personIds: readonly string[]; from: string; to: string },
 ): Promise<{ personId: string; from: string; to: string }[]> {
   if (input.personIds.length === 0) return [];
+  const visible = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(
+      and(
+        await personCondition(s, attendancePermissions['attendance.record.read']),
+        inArray(people.id, [...input.personIds]),
+      ),
+    );
+  if (visible.length === 0) return [];
   const rows = await s.tx
     .select({
       personId: periodCloseSnapshotPeople.personId,
@@ -107,7 +120,10 @@ export async function closedDays(
       and(
         eq(periodCloseSnapshotPeople.orgId, s.actor.orgId),
         eq(periodClosePeriods.status, 'closed'),
-        inArray(periodCloseSnapshotPeople.personId, [...input.personIds]),
+        inArray(
+          periodCloseSnapshotPeople.personId,
+          visible.map((v) => v.id),
+        ),
         lte(periodClosePeriods.fromDate, input.to),
         gte(periodClosePeriods.toDate, input.from),
       ),

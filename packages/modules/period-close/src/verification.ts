@@ -537,13 +537,8 @@ export async function signOff(
   const t = trustedSession(s);
   // HR may hold no person record; a manager always does.
   const me = await actorPerson(s);
-  const period = await periodOf(s, input.periodId);
-  if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
-  const state = await loadPeriodState(t, period, at);
-  if (!state.ended) throw new ConflictError('errors.periodClose.notEnded');
   const key = input.groupKey ?? me?.personId;
-  if (!key) throw new NotFoundError('errors.periodClose.noPerson');
-  // The right to act comes first: an employee is refused, not told the group does not exist.
+  // The right to act comes first: an employee is refused, not told the period does not exist.
   let kind: SignOffResult['kind'];
   if (me && key === me.personId) {
     require_(s, p['period.verify.team']);
@@ -555,6 +550,11 @@ export async function signOff(
     require_(s, p['period.verify.behalf']);
     kind = 'hr_on_behalf';
   }
+  if (!key) throw new NotFoundError('errors.periodClose.noPerson');
+  const period = await periodOf(s, input.periodId);
+  if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
+  const state = await loadPeriodState(t, period, at);
+  if (!state.ended) throw new ConflictError('errors.periodClose.notEnded');
   const group = state.line.groups.find((g) => g.key === key);
   if (!group) throw new NotFoundError();
   const reason = (input.reason ?? '').trim();
@@ -673,6 +673,13 @@ export async function sendBack(
 ): Promise<{ id: string }> {
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
+  if (
+    !can(s, p['period.verify.team']) &&
+    !can(s, p['period.verify.line']) &&
+    !can(s, p['period.verify.behalf']) &&
+    !can(s, p['period.period.read'])
+  )
+    throw new AccessDeniedError();
   const note = input.note.trim();
   if (note.length < 5 || note.length > 500) throw new ValidationError('errors.periodClose.noteLength');
   const period = await periodOf(s, input.periodId);
