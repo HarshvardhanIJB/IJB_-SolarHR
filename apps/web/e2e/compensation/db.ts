@@ -108,3 +108,14 @@ export async function draftVersionIdOf(code: string): Promise<string> {
   );
   return rows[0]!.id;
 }
+
+/** The organisation's date, worked out from its own time zone (what the server hands the screens). */
+export async function orgTodayFromDb(): Promise<string> {
+  const rows = await query<{ timezone: string }>(`select timezone from orgs limit 1`);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: rows[0]!.timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}

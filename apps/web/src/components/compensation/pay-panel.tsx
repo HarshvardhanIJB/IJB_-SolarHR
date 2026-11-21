@@ -33,7 +33,7 @@ import { ReportView } from './report-view';
 import {
   STATUS_TONE,
   rupees,
-  todayISO,
+  useDefaultDate,
   useCompError,
   type PayOverview,
   type Report,
@@ -265,10 +265,14 @@ function ProposeSheet({
   const errorText = useCompError();
   const utils = trpc.useUtils();
   const [amount, setAmount] = useState<bigint | null>(null);
-  const [from, setFrom] = useState<string | null>(todayISO());
+  const [from, setFrom] = useDefaultDate();
   const [reason, setReason] = useState<string>(hasCurrent ? 'revision' : 'joining');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // The "enter the amount and the date" notice follows the inputs: it appears after a submit
+  // attempt and goes as soon as they are filled in.
+  const [attempted, setAttempted] = useState(false);
+  const incomplete = !amount || !from;
   const [refusal, setRefusal] = useState<Report | null>(null);
   const propose = trpc.compensation.pay.propose.useMutation({
     onSuccess: (r) => {
@@ -285,10 +289,8 @@ function ProposeSheet({
   const submit = () => {
     setError(null);
     setRefusal(null);
-    if (!amount || !from) {
-      setError(t('incomplete'));
-      return;
-    }
+    setAttempted(true);
+    if (!amount || !from) return;
     propose.mutate({
       employmentId,
       assignment: {
@@ -355,6 +357,7 @@ function ProposeSheet({
               onChange={(e) => setNote(e.target.value)}
             />
           </Field>
+          {attempted && incomplete && <Banner tone="negative" title={t('incomplete')} />}
           {error && <Banner tone="negative" title={error} />}
           {refusal && (
             <div className="flex flex-col gap-2">

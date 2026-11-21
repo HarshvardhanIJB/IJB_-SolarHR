@@ -2,10 +2,16 @@ import type { Browser, Page } from '@playwright/test';
 import { hydrated } from '../auth/fixtures';
 
 /** A signed-in browser session from a saved state; every navigation waits for hydration. */
-export async function sessionFrom(browser: Browser, baseURL: string, storageState: string) {
+export async function sessionFrom(
+  browser: Browser,
+  baseURL: string,
+  storageState: string,
+  options: { timezoneId?: string } = {},
+) {
   const context = await browser.newContext({
     baseURL,
     storageState,
+    ...(options.timezoneId ? { timezoneId: options.timezoneId } : {}),
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
   });

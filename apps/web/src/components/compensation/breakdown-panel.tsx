@@ -16,7 +16,7 @@ import { useTranslations } from 'next-intl';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { IssueList } from './issue-list';
-import { loose, rupees, todayISO, type CompInputs, type Preview } from './hooks';
+import { loose, rupees, useDefaultDate, type CompInputs, type Preview } from './hooks';
 
 type Component = CompInputs['structures']['preview']['components'][number];
 
@@ -81,7 +81,7 @@ export function BreakdownPanel({
   const baseLabel = (key: string) => (tbase.has(key) ? tbase(key) : key.replace(/_/g, ' '));
   const [grade, setGrade] = useState(defaultGrade);
   const [annual, setAnnual] = useState<bigint | null>(defaultAnnualPaise);
-  const [date, setDate] = useState<string>(todayISO());
+  const [date, setDate] = useDefaultDate();
   const [state, setState] = useState<string>('');
   const [zone, setZone] = useState('');
   const [skill, setSkill] = useState('');
@@ -96,11 +96,15 @@ export function BreakdownPanel({
     components,
     annualPay: annual ? annual.toString() : '',
     gradeCode: grade,
-    date,
+    ...(date ? { date } : {}),
     state: state || null,
     minimumWage: zone && skill ? { zone, skill } : null,
   });
-  const ready = input.components.length > 0 && /^\d+$/.test(input.annualPay) && !!input.gradeCode;
+  const ready =
+    input.components.length > 0 &&
+    /^\d+$/.test(input.annualPay) &&
+    !!input.gradeCode &&
+    !!input.date;
   const preview = trpc.compensation.structures.preview.useQuery(input, {
     enabled: ready,
     retry: false,
@@ -130,7 +134,7 @@ export function BreakdownPanel({
             <MoneyInput value={annual} onValueChange={setAnnual} aria-label={t('annualPay')} />
           </Field>
           <Field label={t('date')}>
-            <DatePicker value={date} onValueChange={(d) => d && setDate(d)} />
+            <DatePicker value={date} onValueChange={setDate} />
           </Field>
           <Field label={t('state')} optionalLabel={t('optional')}>
             <Select
