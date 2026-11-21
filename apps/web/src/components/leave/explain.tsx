@@ -14,7 +14,17 @@ type Step = {
  * dates and thousandths of days that are shown as dates and days. The rule versions the step read
  * are listed under it, so a balance can be traced to the policy that produced it.
  */
-export function ExplainStep({ step }: { step: Step }) {
+export function ExplainStep({
+  step,
+  rules,
+  showId = false,
+}: {
+  step: Step;
+  /** The rule versions of the entry in words (resolved on the server). */
+  rules: Record<string, { label: string; effectiveFrom: string } | null>;
+  /** Holders of `leave.policy.read` may see the version id as a tooltip. */
+  showId?: boolean;
+}) {
   const t = useTranslations('leave.explain');
   const tr = useTranslations('leave.rounding');
   const locale = useLocale();
@@ -39,8 +49,21 @@ export function ExplainStep({ step }: { step: Step }) {
     <span className="flex flex-col gap-0.5">
       <span>{t.has(key as never) ? t(key as never, params as never) : step.code}</span>
       {step.versionIds.length > 0 && (
-        <span className="num text-caption text-text-2">
-          {t('ruleVersion', { id: step.versionIds.join(', ') })}
+        <span
+          className="text-caption text-text-2"
+          title={showId ? step.versionIds.join(', ') : undefined}
+        >
+          {step.versionIds
+            .map((id) => {
+              const rule = rules[id];
+              return rule
+                ? t('ruleInForce', {
+                    name: rule.label,
+                    date: formatDay(rule.effectiveFrom, locale, 'full'),
+                  })
+                : t('ruleUnknown');
+            })
+            .join(' · ')}
         </span>
       )}
     </span>

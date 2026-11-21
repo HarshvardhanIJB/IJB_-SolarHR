@@ -137,7 +137,9 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     await expect(employee.getByTestId('balance-days-CL')).toHaveText(daysText('7.5'));
     await employee.getByTestId('balance-EL').click();
     const ledger = employee.getByTestId('ledger');
-    await expect(ledger.getByText('Rule version leave_policy:demo:1').first()).toBeVisible();
+    await expect(
+      ledger.getByText(/Leave policy by grade and leave type, in force since Jan 1, 2026/).first(),
+    ).toBeVisible();
     await expect(ledger.getByText('Earned').first())
       .not.toBeVisible()
       .catch(() => undefined);
