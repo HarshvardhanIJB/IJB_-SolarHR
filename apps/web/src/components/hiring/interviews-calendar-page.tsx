@@ -65,7 +65,7 @@ export function InterviewsCalendarPage() {
   const [picked, setDate] = useState<string | null>(
     linked && /^\d{4}-\d{2}-\d{2}$/.test(linked) ? linked : null,
   );
-  const date = picked ?? today ?? '2000-01-01';
+  const date = picked ?? today;
   const [open, setOpen] = useState<string | null>(null);
   const [scheduling, setScheduling] = useState(false);
 
@@ -73,7 +73,6 @@ export function InterviewsCalendarPage() {
   const range = useMemo(() => ({ from: addDays(date, -40), to: addDays(date, 40) }), [date]);
   const list = trpc.interviews.list.useQuery(range, {
     retry: false,
-    enabled: today !== null,
     placeholderData: (prev) => prev,
   });
 
@@ -137,7 +136,7 @@ export function InterviewsCalendarPage() {
             icon={<ChevronLeft />}
             onClick={() => shift(-1)}
           />
-          <Button size="sm" disabled={!today} onClick={() => setDate(today)}>
+          <Button size="sm" onClick={() => setDate(today)}>
             {t('today')}
           </Button>
           <IconButton
@@ -162,7 +161,7 @@ export function InterviewsCalendarPage() {
         <Calendar
           view={view}
           date={date}
-          {...(today ? { today } : {})}
+          today={today}
           events={events}
           onEventOpen={(e) => setOpen(e.id)}
           label={t('label')}

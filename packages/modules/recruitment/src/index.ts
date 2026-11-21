@@ -5,7 +5,6 @@ import { registerPipelineHooks } from './pipeline/register';
 import { registerRequisitionApproval } from './requisitions/service';
 
 export * from './permissions';
-export { orgToday } from './util';
 export * from './resources';
 export * from './requisitions/state';
 export * from './requisitions/band';

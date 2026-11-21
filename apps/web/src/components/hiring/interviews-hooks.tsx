@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback, type ReactNode } from 'react';
 
 export { useCan, type RouterOutputs } from './hooks';
-export { useOrgToday } from './org-today';
+export { useOrgToday } from '../org-today';
 
 /** Where the interview screens live. */
 export const INTERVIEW_PATHS = {

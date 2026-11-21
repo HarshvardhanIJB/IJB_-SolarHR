@@ -18,7 +18,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useOrgToday } from './org-today';
+import { useOrgToday } from '../org-today';
 import {
   clock,
   shortDate,
@@ -272,7 +272,7 @@ export function ScheduleDialog({
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t('date')} required>
               <DatePicker
-                {...(today ? { min: today } : {})}
+                min={today}
                 value={date || null}
                 onValueChange={(d) => setDate(d ?? '')}
               />

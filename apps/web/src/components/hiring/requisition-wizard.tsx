@@ -29,7 +29,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { SECTION_PATHS, useHiringErrorText, useLookups, type RouterOutputs } from './hooks';
-import { useOrgToday } from './org-today';
+import { useOrgToday } from '../org-today';
 
 type Requisition = RouterOutputs['hiring']['requisitions']['get'];
 
@@ -573,11 +573,7 @@ function DraftForm({ draft }: { draft: Requisition }) {
                 ? { error: err('budget', 'targetRequired')! }
                 : {})}
             >
-              <DatePicker
-                value={target}
-                onValueChange={setTarget}
-                {...(today ? { min: today } : {})}
-              />
+              <DatePicker value={target} onValueChange={setTarget} min={today} />
             </Field>
             <p className="text-callout text-text-2 sm:col-span-2">{t('budget.bandNote')}</p>
           </div>

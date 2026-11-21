@@ -263,7 +263,7 @@ function SendAssessmentDialog({
             <Field label={t('deadlineDate')} required>
               <Input
                 type="date"
-                {...(today ? { min: today } : {})}
+                min={today}
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
               />
