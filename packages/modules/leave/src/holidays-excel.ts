@@ -1,6 +1,17 @@
 import { and, asc, eq } from '@solarhr/db/orm';
-import { leaveHolidayCalendarVersions, leaveHolidayCalendars, leaveHolidays, legalEntities, locations } from '@solarhr/db';
-import { defineImportSpec, type CellValue, type ParsedRow, type RowIssue } from '@solarhr/core/excel';
+import {
+  leaveHolidayCalendarVersions,
+  leaveHolidayCalendars,
+  leaveHolidays,
+  legalEntities,
+  locations,
+} from '@solarhr/db';
+import {
+  defineImportSpec,
+  type CellValue,
+  type ParsedRow,
+  type RowIssue,
+} from '@solarhr/core/excel';
 import { calendarVersionsResource, calendarsResource } from './resources';
 import { leavePermissions as p } from './permissions';
 import { trustedSession } from './person';
@@ -23,12 +34,27 @@ export interface HolidayImportSummary {
 
 const APPLIES = ['All', 'Legal entity', 'State', 'Location'] as const;
 const scopeOf = (value: CellValue): (typeof HOLIDAY_SCOPES)[number] => {
-  const text = String(value ?? 'All').trim().toLowerCase();
-  return text === 'legal entity' ? 'legal_entity' : text === 'state' ? 'state' : text === 'location' ? 'location' : 'all';
+  const text = String(value ?? 'All')
+    .trim()
+    .toLowerCase();
+  return text === 'legal entity'
+    ? 'legal_entity'
+    : text === 'state'
+      ? 'state'
+      : text === 'location'
+        ? 'location'
+        : 'all';
 };
 const kindOf = (value: CellValue): 'fixed' | 'optional' =>
-  String(value ?? '').trim().toLowerCase() === 'optional' ? 'optional' : 'fixed';
-const codeOf = (value: CellValue): string => String(value ?? '').trim().toUpperCase();
+  String(value ?? '')
+    .trim()
+    .toLowerCase() === 'optional'
+    ? 'optional'
+    : 'fixed';
+const codeOf = (value: CellValue): string =>
+  String(value ?? '')
+    .trim()
+    .toUpperCase();
 
 export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
   key: 'leave.holidays',
@@ -95,12 +121,30 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
     const issues: RowIssue[] = [];
     const t = trustedSession(s);
     const error = (row: ParsedRow, column: string, message: string) =>
-      issues.push({ severity: 'error', row: row.rowNumber, column, code: 'excel.row.custom', message });
+      issues.push({
+        severity: 'error',
+        row: row.rowNumber,
+        column,
+        code: 'excel.row.custom',
+        message,
+      });
     const [entities, places, existing, versions] = await Promise.all([
-      t.tx.select({ id: legalEntities.id, code: legalEntities.code }).from(legalEntities).where(eq(legalEntities.orgId, s.actor.orgId)),
-      t.tx.select({ id: locations.id, code: locations.code }).from(locations).where(eq(locations.orgId, s.actor.orgId)),
-      t.tx.select().from(leaveHolidayCalendars).where(eq(leaveHolidayCalendars.orgId, s.actor.orgId)),
-      t.tx.select().from(leaveHolidayCalendarVersions).where(eq(leaveHolidayCalendarVersions.orgId, s.actor.orgId)),
+      t.tx
+        .select({ id: legalEntities.id, code: legalEntities.code })
+        .from(legalEntities)
+        .where(eq(legalEntities.orgId, s.actor.orgId)),
+      t.tx
+        .select({ id: locations.id, code: locations.code })
+        .from(locations)
+        .where(eq(locations.orgId, s.actor.orgId)),
+      t.tx
+        .select()
+        .from(leaveHolidayCalendars)
+        .where(eq(leaveHolidayCalendars.orgId, s.actor.orgId)),
+      t.tx
+        .select()
+        .from(leaveHolidayCalendarVersions)
+        .where(eq(leaveHolidayCalendarVersions.orgId, s.actor.orgId)),
     ]);
     const entityCodes = new Set(entities.map((e) => e.code.toUpperCase()));
     const locationCodes = new Set(places.map((l) => l.code.toUpperCase()));
@@ -110,9 +154,12 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
       const code = codeOf(row.values.code);
       if (scope === 'all' && code) error(row, 'code', 'Leave the code empty for All.');
       if (scope !== 'all' && !code) error(row, 'code', 'A code is needed here.');
-      if (scope === 'legal_entity' && code && !entityCodes.has(code)) error(row, 'code', `No legal entity has the code ${code}.`);
-      if (scope === 'location' && code && !locationCodes.has(code)) error(row, 'code', `No location has the code ${code}.`);
-      if (scope === 'state' && code && !/^[A-Z]{2}$/.test(code)) error(row, 'code', 'Use the two-letter state code.');
+      if (scope === 'legal_entity' && code && !entityCodes.has(code))
+        error(row, 'code', `No legal entity has the code ${code}.`);
+      if (scope === 'location' && code && !locationCodes.has(code))
+        error(row, 'code', `No location has the code ${code}.`);
+      if (scope === 'state' && code && !/^[A-Z]{2}$/.test(code))
+        error(row, 'code', 'Use the two-letter state code.');
       const dateKey = `${row.values.year}|${scope}|${code}|${row.values.date}`;
       const first = seen.get(dateKey);
       if (first !== undefined) error(row, 'date', `This date is already used in row ${first}.`);
@@ -123,13 +170,21 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
           ? null
           : scope === 'state'
             ? code
-            : ((scope === 'legal_entity' ? entities : places).find((x) => x.code.toUpperCase() === code)?.id ?? null);
+            : ((scope === 'legal_entity' ? entities : places).find(
+                (x) => x.code.toUpperCase() === code,
+              )?.id ?? null);
       const calendar = existing.find(
-        (c) => c.year === Number(row.values.year) && c.scopeType === scope && (c.scopeRef ?? null) === ref,
+        (c) =>
+          c.year === Number(row.values.year) &&
+          c.scopeType === scope &&
+          (c.scopeRef ?? null) === ref,
       );
       if (calendar) {
-        const pending = versions.find((v) => v.calendarId === calendar.id && v.status === 'pending');
-        if (pending) error(row, 'year', 'This calendar already has a version waiting for approval.');
+        const pending = versions.find(
+          (v) => v.calendarId === calendar.id && v.status === 'pending',
+        );
+        if (pending)
+          error(row, 'year', 'This calendar already has a version waiting for approval.');
       }
     }
     return issues;
@@ -138,10 +193,24 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
   async commit({ s }, rows): Promise<HolidayImportSummary> {
     const t = trustedSession(s);
     const [entities, places] = await Promise.all([
-      t.tx.select({ id: legalEntities.id, code: legalEntities.code }).from(legalEntities).where(eq(legalEntities.orgId, s.actor.orgId)),
-      t.tx.select({ id: locations.id, code: locations.code }).from(locations).where(eq(locations.orgId, s.actor.orgId)),
+      t.tx
+        .select({ id: legalEntities.id, code: legalEntities.code })
+        .from(legalEntities)
+        .where(eq(legalEntities.orgId, s.actor.orgId)),
+      t.tx
+        .select({ id: locations.id, code: locations.code })
+        .from(locations)
+        .where(eq(locations.orgId, s.actor.orgId)),
     ]);
-    const groups = new Map<string, { year: number; scope: (typeof HOLIDAY_SCOPES)[number]; ref: string | null; rows: ParsedRow[] }>();
+    const groups = new Map<
+      string,
+      {
+        year: number;
+        scope: (typeof HOLIDAY_SCOPES)[number];
+        ref: string | null;
+        rows: ParsedRow[];
+      }
+    >();
     for (const row of rows) {
       const scope = scopeOf(row.values.appliesTo);
       const code = codeOf(row.values.code);
@@ -150,7 +219,9 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
           ? null
           : scope === 'state'
             ? code
-            : ((scope === 'legal_entity' ? entities : places).find((x) => x.code.toUpperCase() === code)?.id ?? null);
+            : ((scope === 'legal_entity' ? entities : places).find(
+                (x) => x.code.toUpperCase() === code,
+              )?.id ?? null);
       const year = Number(row.values.year);
       const key = `${year}|${scope}|${ref ?? ''}`;
       const group = groups.get(key) ?? { year, scope, ref, rows: [] };
@@ -177,7 +248,10 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
         summary.created += 1;
       }
       let [version] = await s.list(calendarVersionsResource, {
-        where: and(eq(leaveHolidayCalendarVersions.calendarId, calendar.id), eq(leaveHolidayCalendarVersions.status, 'draft')),
+        where: and(
+          eq(leaveHolidayCalendarVersions.calendarId, calendar.id),
+          eq(leaveHolidayCalendarVersions.status, 'draft'),
+        ),
       });
       if (!version) {
         version = await startCalendarChange(s, calendar.id);
@@ -199,8 +273,14 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
   async exportRows({ s }) {
     const t = trustedSession(s);
     const [entities, places] = await Promise.all([
-      t.tx.select({ id: legalEntities.id, code: legalEntities.code }).from(legalEntities).where(eq(legalEntities.orgId, s.actor.orgId)),
-      t.tx.select({ id: locations.id, code: locations.code }).from(locations).where(eq(locations.orgId, s.actor.orgId)),
+      t.tx
+        .select({ id: legalEntities.id, code: legalEntities.code })
+        .from(legalEntities)
+        .where(eq(legalEntities.orgId, s.actor.orgId)),
+      t.tx
+        .select({ id: locations.id, code: locations.code })
+        .from(locations)
+        .where(eq(locations.orgId, s.actor.orgId)),
     ]);
     const rows = await t.tx
       .select({
@@ -212,9 +292,20 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
         kind: leaveHolidays.kind,
       })
       .from(leaveHolidays)
-      .innerJoin(leaveHolidayCalendarVersions, eq(leaveHolidayCalendarVersions.id, leaveHolidays.versionId))
-      .innerJoin(leaveHolidayCalendars, eq(leaveHolidayCalendars.id, leaveHolidayCalendarVersions.calendarId))
-      .where(and(eq(leaveHolidays.orgId, s.actor.orgId), eq(leaveHolidayCalendarVersions.status, 'published')))
+      .innerJoin(
+        leaveHolidayCalendarVersions,
+        eq(leaveHolidayCalendarVersions.id, leaveHolidays.versionId),
+      )
+      .innerJoin(
+        leaveHolidayCalendars,
+        eq(leaveHolidayCalendars.id, leaveHolidayCalendarVersions.calendarId),
+      )
+      .where(
+        and(
+          eq(leaveHolidays.orgId, s.actor.orgId),
+          eq(leaveHolidayCalendarVersions.status, 'published'),
+        ),
+      )
       .orderBy(asc(leaveHolidayCalendars.year), asc(leaveHolidays.date));
     const codeOfRef = (scope: string, ref: string | null) =>
       scope === 'state'
@@ -222,7 +313,14 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
         : ((scope === 'legal_entity' ? entities : places).find((x) => x.id === ref)?.code ?? '');
     return rows.map((r) => ({
       year: r.year,
-      appliesTo: r.scopeType === 'all' ? 'All' : r.scopeType === 'legal_entity' ? 'Legal entity' : r.scopeType === 'state' ? 'State' : 'Location',
+      appliesTo:
+        r.scopeType === 'all'
+          ? 'All'
+          : r.scopeType === 'legal_entity'
+            ? 'Legal entity'
+            : r.scopeType === 'state'
+              ? 'State'
+              : 'Location',
       code: codeOfRef(r.scopeType, r.scopeRef),
       date: r.date,
       name: r.label,

@@ -119,7 +119,10 @@ export const leaveTypeVersions = pgTable(
       'leave_type_versions_dates_ck',
       sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
     ),
-    check('leave_type_versions_doc_ck', sql`${t.documentAfterDays} is null or ${t.documentAfterDays} >= 0`),
+    check(
+      'leave_type_versions_doc_ck',
+      sql`${t.documentAfterDays} is null or ${t.documentAfterDays} >= 0`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -155,7 +158,10 @@ export const leaveHolidayCalendars = pgTable(
       t.scopeType,
       sql`coalesce(${t.scopeRef}, '')`,
     ),
-    check('leave_holiday_calendars_scope_ck', sql`${t.scopeType} in (${list(HOLIDAY_SCOPE_VALUES)})`),
+    check(
+      'leave_holiday_calendars_scope_ck',
+      sql`${t.scopeType} in (${list(HOLIDAY_SCOPE_VALUES)})`,
+    ),
     check(
       'leave_holiday_calendars_ref_ck',
       sql`(${t.scopeType} = 'all' and ${t.scopeRef} is null) or (${t.scopeType} <> 'all' and ${t.scopeRef} is not null)`,
@@ -189,7 +195,10 @@ export const leaveHolidayCalendarVersions = pgTable(
     uniqueIndex('leave_holiday_calendar_versions_open_uq')
       .on(t.calendarId)
       .where(sql`${t.status} in ('draft', 'pending')`),
-    check('leave_holiday_calendar_versions_status_ck', sql`${t.status} in (${list(CALENDAR_STATUS_VALUES)})`),
+    check(
+      'leave_holiday_calendar_versions_status_ck',
+      sql`${t.status} in (${list(CALENDAR_STATUS_VALUES)})`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -252,7 +261,13 @@ export const leaveLedgerEntries = pgTable(
     sourceId: uuid('source_id'),
     idempotencyKey: text('idempotency_key').notNull(),
     explanation: jsonb('explanation')
-      .$type<{ code: string; params: Record<string, string | number | boolean | null>; versionIds: string[] }[]>()
+      .$type<
+        {
+          code: string;
+          params: Record<string, string | number | boolean | null>;
+          versionIds: string[];
+        }[]
+      >()
       .notNull()
       .default(sql`'[]'::jsonb`),
     versionIds: text('version_ids')
@@ -271,7 +286,10 @@ export const leaveLedgerEntries = pgTable(
       .on(t.orgId, t.expiresOn)
       .where(sql`${t.expiresOn} is not null`),
     check('leave_ledger_entries_kind_ck', sql`${t.kind} in (${list(LEDGER_KIND_VALUES)})`),
-    check('leave_ledger_entries_source_ck', sql`${t.sourceType} in (${list(LEDGER_SOURCE_VALUES)})`),
+    check(
+      'leave_ledger_entries_source_ck',
+      sql`${t.sourceType} in (${list(LEDGER_SOURCE_VALUES)})`,
+    ),
     check(
       'leave_ledger_entries_sign_ck',
       sql`(${t.kind} = 'credit' and ${t.milliDays} > 0)
@@ -303,7 +321,15 @@ export const leaveRequests = pgTable(
     milliDays: integer('milli_days').notNull(),
     /** Per calendar day: what was counted and what was skipped, as shown to the employee. */
     breakdown: jsonb('breakdown')
-      .$type<{ date: string; portion: string; milliDays: number; skipped: string | null; label: string | null }[]>()
+      .$type<
+        {
+          date: string;
+          portion: string;
+          milliDays: number;
+          skipped: string | null;
+          label: string | null;
+        }[]
+      >()
       .notNull()
       .default(sql`'[]'::jsonb`),
     reason: text('reason').notNull(),
@@ -358,7 +384,9 @@ export const leaveCancellations = pgTable(
   },
   (t) => [
     index('leave_cancellations_request_idx').on(t.orgId, t.requestId),
-    uniqueIndex('leave_cancellations_open_uq').on(t.requestId).where(sql`${t.status} = 'pending'`),
+    uniqueIndex('leave_cancellations_open_uq')
+      .on(t.requestId)
+      .where(sql`${t.status} = 'pending'`),
     check('leave_cancellations_status_ck', sql`${t.status} in (${list(DECISION_STATUS_VALUES)})`),
     orgIsolation(t.orgId),
   ],

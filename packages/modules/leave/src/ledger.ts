@@ -168,7 +168,10 @@ export async function balancesFor(
   const book = await policyBook(t);
   const all = await ledgerLines(t, input.personId);
   const pending = await t.tx
-    .select({ typeId: leaveRequests.leaveTypeId, milli: sql<number>`sum(${leaveRequests.milliDays})::int` })
+    .select({
+      typeId: leaveRequests.leaveTypeId,
+      milli: sql<number>`sum(${leaveRequests.milliDays})::int`,
+    })
     .from(leaveRequests)
     .where(
       and(
@@ -290,8 +293,13 @@ export async function requestAdjustment(
 ): Promise<AdjustmentRow> {
   const at = options.now ?? clockNow();
   const reason = input.reason.trim();
-  if (reason.length < 5 || reason.length > 500) throw new ValidationError('errors.leave.reasonLength');
-  if (!Number.isInteger(input.milliDays) || input.milliDays === 0 || Math.abs(input.milliDays) > 365_000) {
+  if (reason.length < 5 || reason.length > 500)
+    throw new ValidationError('errors.leave.reasonLength');
+  if (
+    !Number.isInteger(input.milliDays) ||
+    input.milliDays === 0 ||
+    Math.abs(input.milliDays) > 365_000
+  ) {
     throw new ValidationError('errors.leave.badAdjustment');
   }
   const t = trustedSession(s);
@@ -309,7 +317,10 @@ export async function requestAdjustment(
       throw new ConflictError('errors.leave.adjustmentBelowZero');
     }
   }
-  const seat = (await loadDirectory(t, [input.personId], today, today)).seatOf(input.personId, today);
+  const seat = (await loadDirectory(t, [input.personId], today, today)).seatOf(
+    input.personId,
+    today,
+  );
   const row = await s.create(adjustmentsResource, {
     personId: input.personId,
     leaveTypeId: input.leaveTypeId,
@@ -358,7 +369,6 @@ export async function listAdjustments(
   return decorate(s, rows, ADJUSTMENT_ENTITY);
 }
 
-
 /** Adds the person's name, the type's name and the approval request to open to rows of one approval entity. */
 async function decorate<R extends { id: string; personId: string; leaveTypeId: string }>(
   s: ScopedSession,
@@ -371,11 +381,21 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
     t.tx
       .select({ id: people.id, name: people.fullName })
       .from(people)
-      .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(rows.map((r) => r.personId))]))),
+      .where(
+        and(
+          eq(people.orgId, s.actor.orgId),
+          inArray(people.id, [...new Set(rows.map((r) => r.personId))]),
+        ),
+      ),
     t.tx
       .select({ id: leaveTypes.id, name: leaveTypes.name })
       .from(leaveTypes)
-      .where(and(eq(leaveTypes.orgId, s.actor.orgId), inArray(leaveTypes.id, [...new Set(rows.map((r) => r.leaveTypeId))]))),
+      .where(
+        and(
+          eq(leaveTypes.orgId, s.actor.orgId),
+          inArray(leaveTypes.id, [...new Set(rows.map((r) => r.leaveTypeId))]),
+        ),
+      ),
     t.tx
       .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
       .from(approvalRequests)
@@ -383,7 +403,10 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
         and(
           eq(approvalRequests.orgId, s.actor.orgId),
           eq(approvalRequests.entityType, entityType),
-          inArray(approvalRequests.entityId, rows.map((r) => r.id)),
+          inArray(
+            approvalRequests.entityId,
+            rows.map((r) => r.id),
+          ),
         ),
       )
       .orderBy(asc(approvalRequests.createdAt)),
@@ -410,16 +433,26 @@ export function registerAdjustmentApproval(): void {
       const [row] = await trusted.tx
         .select()
         .from(leaveAdjustments)
-        .where(and(eq(leaveAdjustments.orgId, trusted.actor.orgId), eq(leaveAdjustments.id, request.entityId)));
+        .where(
+          and(
+            eq(leaveAdjustments.orgId, trusted.actor.orgId),
+            eq(leaveAdjustments.id, request.entityId),
+          ),
+        );
       if (!row) throw new ValidationError('errors.leave.notFound');
       const today = await orgToday(trusted);
       if (row.milliDays < 0) {
-        const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map((x) => x.line);
+        const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map(
+          (x) => x.line,
+        );
         if (availableMilli(lines, today) + row.milliDays < 0) {
           throw new ConflictError('errors.leave.adjustmentBelowZero');
         }
       }
-      await trusted.update(adjustmentsResource, row.id, { status: 'approved', decidedAt: new Date() });
+      await trusted.update(adjustmentsResource, row.id, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
       await postLedgerEntry(trusted, {
         personId: row.personId,
         leaveTypeId: row.leaveTypeId,
@@ -429,24 +462,31 @@ export function registerAdjustmentApproval(): void {
         sourceType: 'adjustment',
         sourceId: row.id,
         idempotencyKey: `adjustment:${row.id}`,
-        explanation: [{ code: 'adjustment.manual', params: { milliDays: row.milliDays }, versionIds: [] }],
+        explanation: [
+          { code: 'adjustment.manual', params: { milliDays: row.milliDays }, versionIds: [] },
+        ],
         legalEntityId: row.legalEntityId,
         departmentId: row.departmentId,
         createdBy: session.actor.userId,
       });
     },
     onRejected: async ({ trusted, request }) => {
-      await trusted.update(adjustmentsResource, request.entityId, { status: 'rejected', decidedAt: new Date() });
+      await trusted.update(adjustmentsResource, request.entityId, {
+        status: 'rejected',
+        decidedAt: new Date(),
+      });
     },
     onSentBack: async ({ trusted, request }) => {
       await trusted.update(adjustmentsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {
-      await trusted.update(adjustmentsResource, request.entityId, { status: 'withdrawn', decidedAt: new Date() });
+      await trusted.update(adjustmentsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
     },
   });
 }
-
 
 // ---------------------------------------------------------------------------------------------
 // Everyone's balances, for the balances screen
@@ -489,7 +529,12 @@ export async function balancesOverview(
   const names = await t.tx
     .select({ id: people.id, name: people.fullName })
     .from(people)
-    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(sums.map((r) => r.personId))])));
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        inArray(people.id, [...new Set(sums.map((r) => r.personId))]),
+      ),
+    );
   const rows = new Map<string, BalanceOverview['rows'][number]>();
   for (const row of sums) {
     const have = rows.get(row.personId) ?? {

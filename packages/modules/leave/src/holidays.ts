@@ -63,10 +63,7 @@ const SPECIFICITY: Record<string, number> = { location: 3, state: 2, legal_entit
  * Fixed holidays that apply at a place between two dates, from the published versions. Read with the
  * caller's transaction as derived data: attendance calls this while computing days for anyone.
  */
-export async function holidaysAt(
-  s: ScopedSession,
-  query: HolidayQuery,
-): Promise<HolidayEntry[]> {
+export async function holidaysAt(s: ScopedSession, query: HolidayQuery): Promise<HolidayEntry[]> {
   const place = [sql`${leaveHolidayCalendars.scopeType} = 'all'`];
   if (query.legalEntityId)
     place.push(
@@ -87,8 +84,14 @@ export async function holidaysAt(
       scopeType: leaveHolidayCalendars.scopeType,
     })
     .from(leaveHolidays)
-    .innerJoin(leaveHolidayCalendarVersions, eq(leaveHolidayCalendarVersions.id, leaveHolidays.versionId))
-    .innerJoin(leaveHolidayCalendars, eq(leaveHolidayCalendars.id, leaveHolidayCalendarVersions.calendarId))
+    .innerJoin(
+      leaveHolidayCalendarVersions,
+      eq(leaveHolidayCalendarVersions.id, leaveHolidays.versionId),
+    )
+    .innerJoin(
+      leaveHolidayCalendars,
+      eq(leaveHolidayCalendars.id, leaveHolidayCalendarVersions.calendarId),
+    )
     .where(
       and(
         eq(leaveHolidays.orgId, s.actor.orgId),
@@ -129,7 +132,10 @@ async function scopeLabels(s: ScopedSession): Promise<Map<string, string>> {
       .select({ id: legalEntities.id, name: legalEntities.legalName })
       .from(legalEntities)
       .where(eq(legalEntities.orgId, s.actor.orgId)),
-    t.tx.select({ id: locations.id, name: locations.name }).from(locations).where(eq(locations.orgId, s.actor.orgId)),
+    t.tx
+      .select({ id: locations.id, name: locations.name })
+      .from(locations)
+      .where(eq(locations.orgId, s.actor.orgId)),
   ]);
   return new Map([...entities, ...places].map((x) => [x.id, x.name]));
 }
@@ -194,7 +200,11 @@ export async function listCalendars(
             : (labels.get(calendar.scopeRef ?? '') ?? ''),
       published: published ? { ...published, holidayCount: countOf.get(published.id) ?? 0 } : null,
       open: open
-        ? { ...open, holidayCount: countOf.get(open.id) ?? 0, approvalRequestId: requestOf.get(open.id) ?? null }
+        ? {
+            ...open,
+            holidayCount: countOf.get(open.id) ?? 0,
+            approvalRequestId: requestOf.get(open.id) ?? null,
+          }
         : null,
       versions: mine.length,
     };
@@ -219,7 +229,10 @@ export async function getCalendar(s: ScopedSession, id: string): Promise<Calenda
     : [];
   return {
     calendar,
-    holidays: versionIds.map((versionId) => ({ versionId, items: items.filter((h) => h.versionId === versionId) })),
+    holidays: versionIds.map((versionId) => ({
+      versionId,
+      items: items.filter((h) => h.versionId === versionId),
+    })),
   };
 }
 
@@ -253,9 +266,13 @@ async function checkScopeRef(s: ScopedSession, scopeType: HolidayScope, scopeRef
 }
 
 /** Creates a calendar for a year with an empty draft. Needs `leave.holiday.manage`. */
-export async function createCalendar(s: ScopedSession, input: CreateCalendarInput): Promise<CalendarView> {
+export async function createCalendar(
+  s: ScopedSession,
+  input: CreateCalendarInput,
+): Promise<CalendarView> {
   const name = input.name.trim();
-  if (name.length < 2 || name.length > 80) throw new ValidationError('errors.leave.badCalendarName');
+  if (name.length < 2 || name.length > 80)
+    throw new ValidationError('errors.leave.badCalendarName');
   if (!Number.isInteger(input.year) || input.year < 2000 || input.year > 2100) {
     throw new ValidationError('errors.leave.badYear');
   }
@@ -282,12 +299,19 @@ export async function createCalendar(s: ScopedSession, input: CreateCalendarInpu
     scopeType: input.scopeType,
     scopeRef: input.scopeRef,
   });
-  await s.create(calendarVersionsResource, { calendarId: calendar.id, versionNo: 1, status: 'draft' });
+  await s.create(calendarVersionsResource, {
+    calendarId: calendar.id,
+    versionNo: 1,
+    status: 'draft',
+  });
   return (await listCalendars(s)).find((c) => c.id === calendar.id)!;
 }
 
 /** Starts a draft of a published calendar (a copy of its holidays) so a change can be proposed. */
-export async function startCalendarChange(s: ScopedSession, calendarId: string): Promise<CalendarVersionRow> {
+export async function startCalendarChange(
+  s: ScopedSession,
+  calendarId: string,
+): Promise<CalendarVersionRow> {
   const calendar = (await listCalendars(s)).find((c) => c.id === calendarId);
   if (!calendar) throw new NotFoundError();
   if (calendar.open) throw new ConflictError('errors.leave.calendarHasOpenVersion');
@@ -297,9 +321,16 @@ export async function startCalendarChange(s: ScopedSession, calendarId: string):
     status: 'draft',
   });
   if (calendar.published) {
-    const current = await s.list(holidaysResource, { where: eq(leaveHolidays.versionId, calendar.published.id) });
+    const current = await s.list(holidaysResource, {
+      where: eq(leaveHolidays.versionId, calendar.published.id),
+    });
     for (const h of current) {
-      await s.create(holidaysResource, { versionId: draft.id, date: h.date, label: h.label, kind: h.kind });
+      await s.create(holidaysResource, {
+        versionId: draft.id,
+        date: h.date,
+        label: h.label,
+        kind: h.kind,
+      });
     }
   }
   return draft;
@@ -308,9 +339,11 @@ export async function startCalendarChange(s: ScopedSession, calendarId: string):
 function checkHolidays(year: number, holidays: readonly HolidayInput[]): void {
   const seen = new Set<string>();
   for (const h of holidays) {
-    if (!isDate(h.date) || Number(h.date.slice(0, 4)) !== year) throw new ValidationError('errors.leave.holidayDate');
+    if (!isDate(h.date) || Number(h.date.slice(0, 4)) !== year)
+      throw new ValidationError('errors.leave.holidayDate');
     const label = h.label.trim();
-    if (label.length < 2 || label.length > 80) throw new ValidationError('errors.leave.holidayLabel');
+    if (label.length < 2 || label.length > 80)
+      throw new ValidationError('errors.leave.holidayLabel');
     if (!HOLIDAY_KINDS.includes(h.kind)) throw new ValidationError('errors.leave.holidayKind');
     if (seen.has(h.date)) throw new ValidationError('errors.leave.holidayDuplicate');
     seen.add(h.date);
@@ -403,8 +436,10 @@ export async function peopleAtScope(
     lte(positionVersions.effectiveFrom, date),
     or(isNull(positionVersions.effectiveTo), gte(positionVersions.effectiveTo, date)),
   ];
-  if (scope.scopeType === 'legal_entity') conditions.push(eq(positionVersions.legalEntityId, scope.scopeRef!));
-  if (scope.scopeType === 'location') conditions.push(eq(positionVersions.locationId, scope.scopeRef!));
+  if (scope.scopeType === 'legal_entity')
+    conditions.push(eq(positionVersions.legalEntityId, scope.scopeRef!));
+  if (scope.scopeType === 'location')
+    conditions.push(eq(positionVersions.locationId, scope.scopeRef!));
   if (scope.scopeType === 'state') conditions.push(eq(locations.stateCode, scope.scopeRef!));
   const rows = await t.tx
     .selectDistinct({ id: employments.personId })
@@ -426,8 +461,14 @@ export async function publishVersion(
   const [version] = await trusted.tx
     .select()
     .from(leaveHolidayCalendarVersions)
-    .where(and(eq(leaveHolidayCalendarVersions.orgId, trusted.actor.orgId), eq(leaveHolidayCalendarVersions.id, versionId)));
-  if (!version || version.status !== 'pending') throw new ConflictError('errors.leave.calendarNotPending');
+    .where(
+      and(
+        eq(leaveHolidayCalendarVersions.orgId, trusted.actor.orgId),
+        eq(leaveHolidayCalendarVersions.id, versionId),
+      ),
+    );
+  if (!version || version.status !== 'pending')
+    throw new ConflictError('errors.leave.calendarNotPending');
   const [calendar] = await trusted.tx
     .select()
     .from(leaveHolidayCalendars)
@@ -442,11 +483,18 @@ export async function publishVersion(
       ),
     );
   const load = (id: string) =>
-    trusted.tx.select().from(leaveHolidays).where(and(eq(leaveHolidays.orgId, trusted.actor.orgId), eq(leaveHolidays.versionId, id)));
+    trusted.tx
+      .select()
+      .from(leaveHolidays)
+      .where(and(eq(leaveHolidays.orgId, trusted.actor.orgId), eq(leaveHolidays.versionId, id)));
   const before = previous ? await load(previous.id) : [];
   const after = await load(version.id);
-  if (previous) await trusted.update(calendarVersionsResource, previous.id, { status: 'superseded' });
-  await trusted.update(calendarVersionsResource, version.id, { status: 'published', publishedAt: new Date() });
+  if (previous)
+    await trusted.update(calendarVersionsResource, previous.id, { status: 'superseded' });
+  await trusted.update(calendarVersionsResource, version.id, {
+    status: 'published',
+    publishedAt: new Date(),
+  });
 
   const was = new Set(before.map(key));
   const is = new Set(after.map(key));
@@ -458,7 +506,12 @@ export async function publishVersion(
   for (const date of changedDates) {
     const ids = await peopleAtScope(trusted, calendar!, date);
     for (const id of ids) people.add(id);
-    await recomputeAttendance(trusted, { personIds: ids, from: date, to: date, ...(options.now ? { now: options.now } : {}) });
+    await recomputeAttendance(trusted, {
+      personIds: ids,
+      from: date,
+      to: date,
+      ...(options.now ? { now: options.now } : {}),
+    });
   }
   await trusted.audit({
     action: 'leave.holiday.publish',
@@ -512,11 +565,17 @@ export async function holidaysOfPerson(
   if (!seat) return [];
   const place = [sql`${leaveHolidayCalendars.scopeType} = 'all'`];
   if (seat.legalEntityId)
-    place.push(sql`(${leaveHolidayCalendars.scopeType} = 'legal_entity' and ${leaveHolidayCalendars.scopeRef} = ${seat.legalEntityId})`);
+    place.push(
+      sql`(${leaveHolidayCalendars.scopeType} = 'legal_entity' and ${leaveHolidayCalendars.scopeRef} = ${seat.legalEntityId})`,
+    );
   if (seat.stateCode)
-    place.push(sql`(${leaveHolidayCalendars.scopeType} = 'state' and ${leaveHolidayCalendars.scopeRef} = ${seat.stateCode})`);
+    place.push(
+      sql`(${leaveHolidayCalendars.scopeType} = 'state' and ${leaveHolidayCalendars.scopeRef} = ${seat.stateCode})`,
+    );
   if (seat.locationId)
-    place.push(sql`(${leaveHolidayCalendars.scopeType} = 'location' and ${leaveHolidayCalendars.scopeRef} = ${seat.locationId})`);
+    place.push(
+      sql`(${leaveHolidayCalendars.scopeType} = 'location' and ${leaveHolidayCalendars.scopeRef} = ${seat.locationId})`,
+    );
   const rows = await t.tx
     .select({
       id: leaveHolidays.id,
@@ -526,8 +585,14 @@ export async function holidaysOfPerson(
       calendarName: leaveHolidayCalendars.name,
     })
     .from(leaveHolidays)
-    .innerJoin(leaveHolidayCalendarVersions, eq(leaveHolidayCalendarVersions.id, leaveHolidays.versionId))
-    .innerJoin(leaveHolidayCalendars, eq(leaveHolidayCalendars.id, leaveHolidayCalendarVersions.calendarId))
+    .innerJoin(
+      leaveHolidayCalendarVersions,
+      eq(leaveHolidayCalendarVersions.id, leaveHolidays.versionId),
+    )
+    .innerJoin(
+      leaveHolidayCalendars,
+      eq(leaveHolidayCalendars.id, leaveHolidayCalendarVersions.calendarId),
+    )
     .where(
       and(
         eq(leaveHolidays.orgId, s.actor.orgId),
@@ -539,4 +604,3 @@ export async function holidaysOfPerson(
     .orderBy(asc(leaveHolidays.date));
   return rows.map((r) => ({ ...r, kind: r.kind as HolidayKind }));
 }
-

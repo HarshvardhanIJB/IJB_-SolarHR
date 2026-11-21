@@ -57,7 +57,14 @@ export async function ensureLeavePacks(
     await repo.saveVersion(
       demoPolicyVersion(
         gradeRows.map((g) => g.code),
-        typeRows.map((t) => ({ code: t.code, category: t.category, accrues: t.category !== 'comp_off' && t.category !== 'unpaid' && ['earned', 'casual', 'sick', 'optional_holiday'].includes(t.category) })),
+        typeRows.map((t) => ({
+          code: t.code,
+          category: t.category,
+          accrues:
+            t.category !== 'comp_off' &&
+            t.category !== 'unpaid' &&
+            ['earned', 'casual', 'sick', 'optional_holiday'].includes(t.category),
+        })),
       ),
     );
     summary.versionsAdded += 1;

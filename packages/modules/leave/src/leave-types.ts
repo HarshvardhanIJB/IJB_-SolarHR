@@ -52,7 +52,10 @@ export async function getLeaveType(
 }
 
 /** Every version of a type, newest first (for the type's history). */
-export async function leaveTypeHistory(s: ScopedSession, id: string): Promise<LeaveTypeVersionRow[]> {
+export async function leaveTypeHistory(
+  s: ScopedSession,
+  id: string,
+): Promise<LeaveTypeVersionRow[]> {
   await s.get(typesResource, id);
   return s.list(typeVersionsResource, {
     where: eq(leaveTypeVersions.leaveTypeId, id),
@@ -92,12 +95,18 @@ export async function saveLeaveType(
   const name = input.name.trim();
   if (!CODE.test(code)) throw new ValidationError('errors.leave.badTypeCode');
   if (name.length < 2 || name.length > 80) throw new ValidationError('errors.leave.badTypeName');
-  if (!LEAVE_CATEGORIES.includes(input.category)) throw new ValidationError('errors.leave.badCategory');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom)) throw new ValidationError('errors.leave.badDate');
-  if (input.documentAfterDays !== null && (!Number.isInteger(input.documentAfterDays) || input.documentAfterDays < 0)) {
+  if (!LEAVE_CATEGORIES.includes(input.category))
+    throw new ValidationError('errors.leave.badCategory');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
+    throw new ValidationError('errors.leave.badDate');
+  if (
+    input.documentAfterDays !== null &&
+    (!Number.isInteger(input.documentAfterDays) || input.documentAfterDays < 0)
+  ) {
     throw new ValidationError('errors.leave.badDocumentDays');
   }
-  if (input.category === 'unpaid' && input.paid) throw new ValidationError('errors.leave.unpaidMustBeUnpaid');
+  if (input.category === 'unpaid' && input.paid)
+    throw new ValidationError('errors.leave.unpaidMustBeUnpaid');
 
   let type: LeaveTypeRow;
   if (input.id) {
@@ -151,7 +160,9 @@ export async function saveLeaveType(
         throw new ValidationError('errors.leave.versionNotLater');
       }
       if (last.effectiveTo === null) {
-        await s.update(typeVersionsResource, last.id, { effectiveTo: addDays(input.effectiveFrom, -1) });
+        await s.update(typeVersionsResource, last.id, {
+          effectiveTo: addDays(input.effectiveFrom, -1),
+        });
       }
     }
     await s.create(typeVersionsResource, {

@@ -19,7 +19,9 @@ const client = createDb(env.DATABASE_URL, { max: 2 });
 try {
   const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
   const summary = await seedLeave(client.db, orgId);
-  console.info(`Leave: ${summary.permissions} role permissions added, ${summary.types} demo leave types made.`);
+  console.info(
+    `Leave: ${summary.permissions} role permissions added, ${summary.types} demo leave types made.`,
+  );
 } finally {
   await client.close();
 }

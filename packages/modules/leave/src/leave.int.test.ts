@@ -2,7 +2,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { and, eq } from '@solarhr/db/orm';
 import { auditLog, leaveLedgerEntries, leaveRequests } from '@solarhr/db';
 import type { Actor } from '@solarhr/core';
-import { databaseTestGate, createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 import { resetSeams } from '@solarhr/module-attendance';
 import {
   applyForLeave,
@@ -53,7 +57,9 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     registerLeaveSeams();
     // Everything below is as of Friday 6 November 2026, unless a test moves it.
     pin(() => ist('2026-11-06', '10:00'));
-    await h.as(kavita, (s) => runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: ist('2026-11-06', '10:00') }));
+    await h.as(kavita, (s) =>
+      runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: ist('2026-11-06', '10:00') }),
+    );
   }, 240_000);
   afterAll(() => {
     pin(null);
@@ -66,18 +72,30 @@ describe.skipIf(!gate.available)('leave (database)', () => {
 
   describe('accrual and the ledger', () => {
     it('credits each month by the policy, with the rule version that produced it', async () => {
-      const ledger = await h.as(sameer, async (s) => ledgerFor(s, { personId: sameerId, leaveTypeId: await h.typeId('EL') }));
+      const ledger = await h.as(sameer, async (s) =>
+        ledgerFor(s, { personId: sameerId, leaveTypeId: await h.typeId('EL') }),
+      );
       // January to November: eleven monthly credits of 18 days a year (1.5 a month) for a mid grade.
       const credits = ledger.filter((e) => e.kind === 'credit');
       expect(credits).toHaveLength(11);
       expect(credits[0]!.versionIds).toEqual(['leave_policy:demo:1']);
-      expect(credits[0]!.explanation.map((x) => x.code)).toEqual(expect.arrayContaining(['accrual.period', 'accrual.base']));
-      expect(credits.every((e) => e.explanation.every((x) => Array.isArray(x.versionIds)))).toBe(true);
+      expect(credits[0]!.explanation.map((x) => x.code)).toEqual(
+        expect.arrayContaining(['accrual.period', 'accrual.base']),
+      );
+      expect(credits.every((e) => e.explanation.every((x) => Array.isArray(x.versionIds)))).toBe(
+        true,
+      );
     });
 
     it('is idempotent: a second run, or a late one, adds nothing', async () => {
       const before = await t.client.db.select().from(leaveLedgerEntries);
-      const again = await h.as(kavita, (s) => runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: ist('2026-11-06', '10:00') }));
+      const again = await h.as(kavita, (s) =>
+        runAccrual(
+          s,
+          { from: '2026-01-01', to: '2026-11-06' },
+          { now: ist('2026-11-06', '10:00') },
+        ),
+      );
       expect(again.credited).toBe(0);
       const after = await t.client.db.select().from(leaveLedgerEntries);
       expect(after.length).toBe(before.length);
@@ -86,18 +104,30 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     it('is append-only: the application role cannot change or delete an entry, nor can the owner', async () => {
       const [entry] = await t.client.db.select().from(leaveLedgerEntries).limit(1);
       await expect(
-        h.as(kavita, (s) => s.tx.update(leaveLedgerEntries).set({ milliDays: 1 }).where(eq(leaveLedgerEntries.id, entry!.id))),
+        h.as(kavita, (s) =>
+          s.tx
+            .update(leaveLedgerEntries)
+            .set({ milliDays: 1 })
+            .where(eq(leaveLedgerEntries.id, entry!.id)),
+        ),
       ).rejects.toThrow();
       await expect(
-        h.as(kavita, (s) => s.tx.delete(leaveLedgerEntries).where(eq(leaveLedgerEntries.id, entry!.id))),
+        h.as(kavita, (s) =>
+          s.tx.delete(leaveLedgerEntries).where(eq(leaveLedgerEntries.id, entry!.id)),
+        ),
       ).rejects.toThrow();
       await expect(
-        t.client.db.update(leaveLedgerEntries).set({ milliDays: 1 }).where(eq(leaveLedgerEntries.id, entry!.id)),
+        t.client.db
+          .update(leaveLedgerEntries)
+          .set({ milliDays: 1 })
+          .where(eq(leaveLedgerEntries.id, entry!.id)),
       ).rejects.toThrow();
     });
 
     it('shows balances by type with what is available, pending and accrued this year', async () => {
-      const balances = await h.as(sameer, (s) => balancesFor(s, { personId: sameerId, asOf: '2026-11-06' }));
+      const balances = await h.as(sameer, (s) =>
+        balancesFor(s, { personId: sameerId, asOf: '2026-11-06' }),
+      );
       const el = balances.find((b) => b.code === 'EL')!;
       expect(el.eligible).toBe(true);
       expect(el.balanceMilli).toBe(el.accruedYearMilli);
@@ -122,7 +152,10 @@ describe.skipIf(!gate.available)('leave (database)', () => {
       const preview = await h.as(sameer, (s) => previewLeave(s, input));
       expect(preview.ok).toBe(true);
       expect(preview.totalMilli).toBe(2500);
-      expect(preview.days.find((d) => d.date === '2026-11-11')).toMatchObject({ skipped: 'holiday', label: 'Demo Foundation Day' });
+      expect(preview.days.find((d) => d.date === '2026-11-11')).toMatchObject({
+        skipped: 'holiday',
+        label: 'Demo Foundation Day',
+      });
       const row = await h.as(sameer, (s) => applyForLeave(s, input));
       requestId = row.id;
       expect(row.milliDays).toBe(2500);
@@ -131,19 +164,34 @@ describe.skipIf(!gate.available)('leave (database)', () => {
 
     it('does not move the balance until it is approved', async () => {
       const before = await h.balanceOf(sameerId, 'EL');
-      const balances = await h.as(sameer, (s) => balancesFor(s, { personId: sameerId, asOf: '2026-11-06' }));
+      const balances = await h.as(sameer, (s) =>
+        balancesFor(s, { personId: sameerId, asOf: '2026-11-06' }),
+      );
       expect(balances.find((b) => b.code === 'EL')!.pendingMilli).toBe(2500);
       expect(balances.find((b) => b.code === 'EL')!.balanceMilli).toBe(before);
     });
 
     it('refuses an overlapping request but lets the other half of a day be used', async () => {
-      const base = { leaveTypeId: await h.typeId('CL'), startPortion: 'full' as const, endPortion: 'full' as const, reason: 'Overlap test' };
+      const base = {
+        leaveTypeId: await h.typeId('CL'),
+        startPortion: 'full' as const,
+        endPortion: 'full' as const,
+        reason: 'Overlap test',
+      };
       await expect(
-        h.as(sameer, (s) => applyForLeave(s, { ...base, fromDate: '2026-11-10', toDate: '2026-11-10' })),
+        h.as(sameer, (s) =>
+          applyForLeave(s, { ...base, fromDate: '2026-11-10', toDate: '2026-11-10' }),
+        ),
       ).rejects.toMatchObject({ code: 'errors.leave.overlap' });
       // Thursday the 12th is leave in the first half only: the second half is free.
       const second = await h.as(sameer, (s) =>
-        applyForLeave(s, { ...base, fromDate: '2026-11-12', toDate: '2026-11-12', startPortion: 'second_half', endPortion: 'second_half' }),
+        applyForLeave(s, {
+          ...base,
+          fromDate: '2026-11-12',
+          toDate: '2026-11-12',
+          startPortion: 'second_half',
+          endPortion: 'second_half',
+        }),
       );
       expect(second.milliDays).toBe(500);
       await h.as(sameer, (s) => cancelLeave(s, { requestId: second.id }));
@@ -158,19 +206,31 @@ describe.skipIf(!gate.available)('leave (database)', () => {
       await h.approve(farhan, requestId, ist('2026-11-06', '11:00'));
       expect(approval.id).toBeTruthy();
       expect(await h.balanceOf(sameerId, 'EL')).toBe(before - 2500);
-      const [row] = await t.client.db.select().from(leaveRequests).where(eq(leaveRequests.id, requestId));
+      const [row] = await t.client.db
+        .select()
+        .from(leaveRequests)
+        .where(eq(leaveRequests.id, requestId));
       expect(row!.status).toBe('approved');
       const [debit] = await t.client.db
         .select()
         .from(leaveLedgerEntries)
-        .where(and(eq(leaveLedgerEntries.sourceId, requestId), eq(leaveLedgerEntries.kind, 'debit')));
+        .where(
+          and(eq(leaveLedgerEntries.sourceId, requestId), eq(leaveLedgerEntries.kind, 'debit')),
+        );
       expect(debit!.milliDays).toBe(-2500);
     });
 
     it('shows the days as on leave in attendance once they come, and the holiday as a holiday', async () => {
       pin(() => ist('2026-11-13', '10:00'));
       const { recomputeDays } = await import('@solarhr/module-attendance');
-      await h.as(kavita, (s) => recomputeDays(s, { personIds: [sameerId], from: '2026-11-09', to: '2026-11-13', now: ist('2026-11-13', '10:00') }));
+      await h.as(kavita, (s) =>
+        recomputeDays(s, {
+          personIds: [sameerId],
+          from: '2026-11-09',
+          to: '2026-11-13',
+          now: ist('2026-11-13', '10:00'),
+        }),
+      );
       expect((await h.recordOf(sameerId, '2026-11-09'))!.status).toBe('on_leave');
       expect((await h.recordOf(sameerId, '2026-11-10'))!.status).toBe('on_leave');
       expect((await h.recordOf(sameerId, '2026-11-11'))!.status).toBe('holiday');
@@ -211,16 +271,28 @@ describe.skipIf(!gate.available)('leave (database)', () => {
             ...over,
           } as Parameters<typeof applyForLeave>[1]),
         );
-      await expect(apply({ fromDate: '2026-11-17', toDate: '2026-11-20' })).rejects.toMatchObject({ code: 'errors.leave.tooLong' });
-      await expect(apply({ fromDate: '2026-10-20', toDate: '2026-10-20' })).rejects.toMatchObject({ code: 'errors.leave.tooLate' });
-      await expect(apply({ leaveTypeId: await h.typeId('CO') })).rejects.toMatchObject({ code: 'errors.leave.insufficient' });
+      await expect(apply({ fromDate: '2026-11-17', toDate: '2026-11-20' })).rejects.toMatchObject({
+        code: 'errors.leave.tooLong',
+      });
+      await expect(apply({ fromDate: '2026-10-20', toDate: '2026-10-20' })).rejects.toMatchObject({
+        code: 'errors.leave.tooLate',
+      });
+      await expect(apply({ leaveTypeId: await h.typeId('CO') })).rejects.toMatchObject({
+        code: 'errors.leave.insufficient',
+      });
+      await expect(apply({ leaveTypeId: await h.typeId('ML') })).rejects.toMatchObject({
+        code: 'errors.leave.notEligible',
+      });
       await expect(
-        apply({ leaveTypeId: await h.typeId('ML') }),
-      ).rejects.toMatchObject({ code: 'errors.leave.notEligible' });
-      await expect(
-        apply({ leaveTypeId: await h.typeId('CO'), startPortion: 'first_half', endPortion: 'first_half' }),
+        apply({
+          leaveTypeId: await h.typeId('CO'),
+          startPortion: 'first_half',
+          endPortion: 'first_half',
+        }),
       ).rejects.toMatchObject({ code: 'errors.leave.halfDaysNotAllowed' });
-      await expect(apply({ fromDate: '2026-11-22', toDate: '2026-11-22' })).rejects.toMatchObject({ code: 'errors.leave.nothingToCount' }); // a Sunday
+      await expect(apply({ fromDate: '2026-11-22', toDate: '2026-11-22' })).rejects.toMatchObject({
+        code: 'errors.leave.nothingToCount',
+      }); // a Sunday
     });
 
     it('asks for a document once a request is longer than the type allows, and approval waits for it', async () => {
@@ -236,7 +308,9 @@ describe.skipIf(!gate.available)('leave (database)', () => {
         }),
       );
       expect(row.documentRequired).toBe(true);
-      await expect(h.approve(farhan, row.id, ist('2026-11-06', '13:00'))).rejects.toMatchObject({ code: 'errors.leave.documentRequired' });
+      await expect(h.approve(farhan, row.id, ist('2026-11-06', '13:00'))).rejects.toMatchObject({
+        code: 'errors.leave.documentRequired',
+      });
       await h.as(sameer, (s) => cancelLeave(s, { requestId: row.id }));
     });
   });
@@ -245,14 +319,24 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     it('cancelling before the start is the employee’s own action: balance returns and an audit entry is written', async () => {
       const casual = await h.typeId('CL');
       const row = await h.as(sameer, (s) =>
-        applyForLeave(s, { leaveTypeId: casual, fromDate: '2026-12-14', toDate: '2026-12-15', startPortion: 'full', endPortion: 'full', reason: 'Trip' }),
+        applyForLeave(s, {
+          leaveTypeId: casual,
+          fromDate: '2026-12-14',
+          toDate: '2026-12-15',
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'Trip',
+        }),
       );
       await h.approve(farhan, row.id, ist('2026-11-06', '14:00'));
       const taken = await h.balanceOf(sameerId, 'CL');
       const cancelled = await h.as(sameer, (s) => cancelLeave(s, { requestId: row.id }));
       expect(cancelled.status).toBe('cancelled');
       expect(await h.balanceOf(sameerId, 'CL')).toBe(taken + 2000);
-      const audits = await t.client.db.select().from(auditLog).where(and(eq(auditLog.entityId, row.id), eq(auditLog.action, 'leave.request.cancel')));
+      const audits = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, row.id), eq(auditLog.action, 'leave.request.cancel')));
       expect(audits).toHaveLength(1);
       // Another person's request is not theirs to cancel.
       await expect(h.as(lakshmi, (s) => cancelLeave(s, { requestId: row.id }))).rejects.toThrow();
@@ -260,7 +344,14 @@ describe.skipIf(!gate.available)('leave (database)', () => {
 
     it('withdraws a request that is still waiting', async () => {
       const row = await h.as(sameer, async (s) =>
-        applyForLeave(s, { leaveTypeId: await h.typeId('EL'), fromDate: '2026-12-21', toDate: '2026-12-21', startPortion: 'full', endPortion: 'full', reason: 'Waiting one' }),
+        applyForLeave(s, {
+          leaveTypeId: await h.typeId('EL'),
+          fromDate: '2026-12-21',
+          toDate: '2026-12-21',
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'Waiting one',
+        }),
       );
       const withdrawn = await h.as(sameer, (s) => cancelLeave(s, { requestId: row.id }));
       expect(withdrawn.status).toBe('withdrawn');
@@ -269,10 +360,19 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     it('extends as a linked new request that starts after the first', async () => {
       const el = await h.typeId('EL');
       const first = await h.as(sameer, (s) =>
-        applyForLeave(s, { leaveTypeId: el, fromDate: '2026-12-07', toDate: '2026-12-08', startPortion: 'full', endPortion: 'full', reason: 'Start of break' }),
+        applyForLeave(s, {
+          leaveTypeId: el,
+          fromDate: '2026-12-07',
+          toDate: '2026-12-08',
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'Start of break',
+        }),
       );
       await h.approve(farhan, first.id, ist('2026-11-06', '15:00'));
-      const next = await h.as(sameer, (s) => extendLeave(s, { requestId: first.id, toDate: '2026-12-10', reason: 'Need a bit more' }));
+      const next = await h.as(sameer, (s) =>
+        extendLeave(s, { requestId: first.id, toDate: '2026-12-10', reason: 'Need a bit more' }),
+      );
       expect(next.extendsRequestId).toBe(first.id);
       expect(next.fromDate).toBe('2026-12-09');
       expect(next.milliDays).toBe(2000);
@@ -284,18 +384,42 @@ describe.skipIf(!gate.available)('leave (database)', () => {
       const casual = await h.typeId('CL');
       pin(() => ist('2026-11-16', '09:00'));
       const row = await h.as(sameer, (s) =>
-        applyForLeave(s, { leaveTypeId: casual, fromDate: '2026-11-16', toDate: '2026-11-18', startPortion: 'full', endPortion: 'full', reason: 'Short break' }, { now: ist('2026-11-16', '09:00') }),
+        applyForLeave(
+          s,
+          {
+            leaveTypeId: casual,
+            fromDate: '2026-11-16',
+            toDate: '2026-11-18',
+            startPortion: 'full',
+            endPortion: 'full',
+            reason: 'Short break',
+          },
+          { now: ist('2026-11-16', '09:00') },
+        ),
       );
       await h.approve(farhan, row.id, ist('2026-11-16', '09:30'));
       pin(() => ist('2026-11-17', '09:00'));
-      await expect(h.as(sameer, (s) => cancelLeave(s, { requestId: row.id }, { now: ist('2026-11-17', '09:00') }))).rejects.toMatchObject({
+      await expect(
+        h.as(sameer, (s) =>
+          cancelLeave(s, { requestId: row.id }, { now: ist('2026-11-17', '09:00') }),
+        ),
+      ).rejects.toMatchObject({
         code: 'errors.leave.startedNeedsApproval',
       });
       const taken = await h.balanceOf(sameerId, 'CL');
-      const early = await h.as(sameer, (s) => requestEarlyEnd(s, { requestId: row.id, cancelFrom: '2026-11-18', reason: 'Back sooner' }, { now: ist('2026-11-17', '09:00') }));
+      const early = await h.as(sameer, (s) =>
+        requestEarlyEnd(
+          s,
+          { requestId: row.id, cancelFrom: '2026-11-18', reason: 'Back sooner' },
+          { now: ist('2026-11-17', '09:00') },
+        ),
+      );
       await expect(h.approve(sameer, early.id, ist('2026-11-17', '10:00'))).rejects.toThrow();
       await h.approve(farhan, early.id, ist('2026-11-17', '10:00'));
-      const [after] = await t.client.db.select().from(leaveRequests).where(eq(leaveRequests.id, row.id));
+      const [after] = await t.client.db
+        .select()
+        .from(leaveRequests)
+        .where(eq(leaveRequests.id, row.id));
       expect(after!.effectiveTo).toBe('2026-11-17');
       expect(after!.status).toBe('approved');
       expect(await h.balanceOf(sameerId, 'CL')).toBe(taken + 1000);
@@ -315,15 +439,24 @@ describe.skipIf(!gate.available)('leave (database)', () => {
     });
 
     it('refuses balances of someone outside the caller’s scope', async () => {
-      await expect(h.as(lakshmi, (s) => balancesFor(s, { personId: sameerId, asOf: '2026-11-06' }))).rejects.toMatchObject({ code: 'errors.core.notFound' });
-      expect((await h.as(farhan, (s) => balancesFor(s, { personId: sameerId, asOf: '2026-11-06' }))).length).toBeGreaterThan(0);
+      await expect(
+        h.as(lakshmi, (s) => balancesFor(s, { personId: sameerId, asOf: '2026-11-06' })),
+      ).rejects.toMatchObject({ code: 'errors.core.notFound' });
+      expect(
+        (await h.as(farhan, (s) => balancesFor(s, { personId: sameerId, asOf: '2026-11-06' })))
+          .length,
+      ).toBeGreaterThan(0);
     });
 
     it('lists who is out on a day for a manager, and nothing for someone with no team', async () => {
       const out = await h.as(farhan, (s) => whoIsOut(s, '2026-11-09'));
       expect(out.out.map((o) => o.personId)).toContain(sameerId);
-      const calendar = await h.as(farhan, (s) => teamCalendar(s, { from: '2026-11-01', to: '2026-11-30' }));
-      expect(calendar.entries.some((e) => e.personId === sameerId && e.status === 'approved')).toBe(true);
+      const calendar = await h.as(farhan, (s) =>
+        teamCalendar(s, { from: '2026-11-01', to: '2026-11-30' }),
+      );
+      expect(calendar.entries.some((e) => e.personId === sameerId && e.status === 'approved')).toBe(
+        true,
+      );
       expect((await h.as(lakshmi, (s) => whoIsOut(s, '2026-11-09'))).out).toHaveLength(0);
     });
   });

@@ -42,12 +42,20 @@ const demoId = (name: string) => {
   ].join('-');
 };
 
-type Step = { name: string; approver: { kind: 'resolver' | 'role'; ref: string }; fallback: string };
+type Step = {
+  name: string;
+  approver: { kind: 'resolver' | 'role'; ref: string };
+  fallback: string;
+};
 const WORKFLOWS: { entityType: string; name: string; step: Step }[] = [
   {
     entityType: CANCELLATION_ENTITY,
     name: 'End leave early (reporting manager)',
-    step: { name: 'Reporting manager', approver: { kind: 'resolver', ref: 'reporting_manager' }, fallback: 'hr_admin' },
+    step: {
+      name: 'Reporting manager',
+      approver: { kind: 'resolver', ref: 'reporting_manager' },
+      fallback: 'hr_admin',
+    },
   },
   {
     entityType: ADJUSTMENT_ENTITY,
@@ -188,12 +196,25 @@ export async function seedLeave(
   const calendarId = demoId('calendar:all:2026');
   await db
     .insert(leaveHolidayCalendars)
-    .values({ id: calendarId, orgId, year: 2026, name: 'Demo company holidays 2026', scopeType: 'all', scopeRef: null })
+    .values({
+      id: calendarId,
+      orgId,
+      year: 2026,
+      name: 'Demo company holidays 2026',
+      scopeType: 'all',
+      scopeRef: null,
+    })
     .onConflictDoNothing();
   const [calendar] = await db
     .select({ id: leaveHolidayCalendars.id })
     .from(leaveHolidayCalendars)
-    .where(and(eq(leaveHolidayCalendars.orgId, orgId), eq(leaveHolidayCalendars.year, 2026), eq(leaveHolidayCalendars.scopeType, 'all')));
+    .where(
+      and(
+        eq(leaveHolidayCalendars.orgId, orgId),
+        eq(leaveHolidayCalendars.year, 2026),
+        eq(leaveHolidayCalendars.scopeType, 'all'),
+      ),
+    );
   const versionId = demoId('calendar:all:2026:v1');
   const [haveVersion] = await db
     .select({ id: leaveHolidayCalendarVersions.id })
@@ -207,11 +228,22 @@ export async function seedLeave(
       versionNo: 1,
       status: 'draft',
     });
-    await db.insert(leaveHolidays).values(
-      DEMO_HOLIDAYS.map((h) => ({ orgId, versionId, date: h.date, label: h.label, kind: h.kind })),
-    );
+    await db
+      .insert(leaveHolidays)
+      .values(
+        DEMO_HOLIDAYS.map((h) => ({
+          orgId,
+          versionId,
+          date: h.date,
+          label: h.label,
+          kind: h.kind,
+        })),
+      );
     // The demo calendar is published as seeded data: it did not go through an approval.
-    await db.update(leaveHolidayCalendarVersions).set({ status: 'pending' }).where(eq(leaveHolidayCalendarVersions.id, versionId));
+    await db
+      .update(leaveHolidayCalendarVersions)
+      .set({ status: 'pending' })
+      .where(eq(leaveHolidayCalendarVersions.id, versionId));
     await db
       .update(leaveHolidayCalendarVersions)
       .set({ status: 'published', publishedAt: new Date('2026-01-01T00:00:00+05:30') })

@@ -15,6 +15,7 @@ export interface CalendarEntry {
   personId: string;
   personName: string;
   typeCode: string;
+  typeCategory: string;
   typeName: string;
   status: 'pending' | 'approved';
   fromDate: string;
@@ -35,15 +36,25 @@ export async function teamCalendar(
   s: ScopedSession,
   input: { from: string; to: string },
 ): Promise<TeamCalendar> {
-  if (!isDate(input.from) || !isDate(input.to) || input.to < input.from || daysBetween(input.from, input.to) > 120) {
+  if (
+    !isDate(input.from) ||
+    !isDate(input.to) ||
+    input.to < input.from ||
+    daysBetween(input.from, input.to) > 120
+  ) {
     throw new RangeError('errors.leave.badRange');
   }
-  const rows = await listLeaveRequests(s, { status: ['approved', 'pending'], from: input.from, to: input.to });
+  const rows = await listLeaveRequests(s, {
+    status: ['approved', 'pending'],
+    from: input.from,
+    to: input.to,
+  });
   const entries = rows.map((r) => ({
     requestId: r.id,
     personId: r.personId,
     personName: r.personName,
     typeCode: r.typeCode,
+    typeCategory: r.typeCategory,
     typeName: r.typeName,
     status: r.status as 'pending' | 'approved',
     fromDate: r.fromDate,
@@ -55,7 +66,8 @@ export async function teamCalendar(
   try {
     const { personId } = await ownPerson(s);
     const years = [...new Set([input.from.slice(0, 4), input.to.slice(0, 4)])];
-    for (const year of years) holidays.push(...(await holidaysOfPerson(s, { personId, year: Number(year) })));
+    for (const year of years)
+      holidays.push(...(await holidaysOfPerson(s, { personId, year: Number(year) })));
     holidays = holidays.filter((h) => h.date >= input.from && h.date <= input.to);
   } catch {
     // A login with no person (a system or admin user) sees no holiday background.
@@ -65,7 +77,13 @@ export async function teamCalendar(
 
 export interface OutToday {
   date: string;
-  out: { personId: string; personName: string; typeName: string; portion: Portion | 'full'; status: 'approved' }[];
+  out: {
+    personId: string;
+    personName: string;
+    typeName: string;
+    portion: Portion | 'full';
+    status: 'approved';
+  }[];
   /** Waiting for a decision that covers the day. */
   waiting: number;
 }
@@ -88,8 +106,13 @@ export async function whoIsOut(s: ScopedSession, date: string): Promise<OutToday
           : date === e.toDate
             ? e.endPortion
             : 'full';
-    out.push({ personId: e.personId, personName: e.personName, typeName: e.typeName, portion, status: 'approved' });
+    out.push({
+      personId: e.personId,
+      personName: e.personName,
+      typeName: e.typeName,
+      portion,
+      status: 'approved',
+    });
   }
   return { date, out, waiting };
 }
-

@@ -1,11 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import { leaveLossOfPay, leaveRequests, leaveTypeVersions, leaveTypes, people } from '@solarhr/db';
 import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
-import {
-  assertPeriodOpen,
-  dailyRecords,
-  loadDirectory,
-} from '@solarhr/module-attendance';
+import { assertPeriodOpen, dailyRecords, loadDirectory } from '@solarhr/module-attendance';
 import { AUDIT } from './constants';
 import { leavePermissions as p } from './permissions';
 import { orgToday, requireVisiblePerson, trustedSession } from './person';
@@ -25,7 +21,10 @@ const RANGE_MAX_DAYS = 400;
 
 function checkRange(from: string, to: string): void {
   if (!isDate(from) || !isDate(to) || to < from) throw new RangeError('errors.leave.badRange');
-  if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 > RANGE_MAX_DAYS) {
+  if (
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 >
+    RANGE_MAX_DAYS
+  ) {
     throw new RangeError('errors.leave.rangeTooLong');
   }
 }
@@ -68,7 +67,12 @@ export async function recordLeaveLossOfPay(
         action: 'leave.loss_of_pay.entry',
         entityType: AUDIT.lossOfPay,
         entityId: inserted[0].id,
-        after: { personId: request.personId, workDate: day.date, milliDays: day.milliDays, source: 'unpaid_leave' },
+        after: {
+          personId: request.personId,
+          workDate: day.date,
+          milliDays: day.milliDays,
+          source: 'unpaid_leave',
+        },
       });
     }
   }
@@ -78,7 +82,13 @@ export async function recordLeaveLossOfPay(
 /** Reverses the not yet reversed loss-of-pay entries of a request from a date on, dated `effectiveOn`. */
 export async function reverseRequestLossOfPay(
   t: ScopedSession,
-  input: { requestId: string; fromDate: string; effectiveOn: string; createdBy: string | null; reason: string },
+  input: {
+    requestId: string;
+    fromDate: string;
+    effectiveOn: string;
+    createdBy: string | null;
+    reason: string;
+  },
 ): Promise<number> {
   const entries = await t.tx
     .select()
@@ -93,7 +103,8 @@ export async function reverseRequestLossOfPay(
     );
   let reversed = 0;
   for (const entry of entries) {
-    if (await insertReversal(t, entry, input.effectiveOn, input.createdBy, input.reason)) reversed += 1;
+    if (await insertReversal(t, entry, input.effectiveOn, input.createdBy, input.reason))
+      reversed += 1;
   }
   return reversed;
 }
@@ -141,16 +152,25 @@ export async function convertAbsenceToLossOfPay(
   options: { now?: Date } = {},
 ): Promise<LossOfPayRow> {
   const reason = input.reason.trim();
-  if (reason.length < 5 || reason.length > 500) throw new ValidationError('errors.leave.reasonLength');
+  if (reason.length < 5 || reason.length > 500)
+    throw new ValidationError('errors.leave.reasonLength');
   if (!isDate(input.date)) throw new ValidationError('errors.leave.badDate');
   await requireVisiblePerson(s, input.personId, p['leave.lop.manage']);
   const t = trustedSession(s);
   const today = await orgToday(s, options.now);
   if (input.date > today) throw new ValidationError('errors.leave.badDate');
   await assertPeriodOpen(t, { personId: input.personId, date: input.date });
-  const [record] = await dailyRecords(t, { personIds: [input.personId], from: input.date, to: input.date });
+  const [record] = await dailyRecords(t, {
+    personIds: [input.personId],
+    from: input.date,
+    to: input.date,
+  });
   const milli =
-    record?.status === 'absent' ? MILLI_PER_DAY : record?.status === 'half_day' ? MILLI_PER_HALF : 0;
+    record?.status === 'absent'
+      ? MILLI_PER_DAY
+      : record?.status === 'half_day'
+        ? MILLI_PER_HALF
+        : 0;
   if (milli === 0) throw new ConflictError('errors.leave.notAbsent');
   const existing = await t.tx
     .select()
@@ -162,9 +182,15 @@ export async function convertAbsenceToLossOfPay(
         eq(leaveLossOfPay.workDate, input.date),
       ),
     );
-  const net = existing.reduce((sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays), 0);
+  const net = existing.reduce(
+    (sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays),
+    0,
+  );
   if (net > 0) throw new ConflictError('errors.leave.alreadyLossOfPay');
-  const seat = (await loadDirectory(t, [input.personId], input.date, input.date)).seatOf(input.personId, input.date);
+  const seat = (await loadDirectory(t, [input.personId], input.date, input.date)).seatOf(
+    input.personId,
+    input.date,
+  );
   const [row] = await t.tx
     .insert(leaveLossOfPay)
     .values({
@@ -200,7 +226,8 @@ export async function reverseLossOfPay(
   options: { now?: Date } = {},
 ): Promise<LossOfPayRow> {
   const reason = input.reason.trim();
-  if (reason.length < 5 || reason.length > 500) throw new ValidationError('errors.leave.reasonLength');
+  if (reason.length < 5 || reason.length > 500)
+    throw new ValidationError('errors.leave.reasonLength');
   const entry = await s.get(lossOfPayResource, input.entryId);
   if (entry.kind !== 'entry') throw new ValidationError('errors.leave.notAnEntry');
   await requireVisiblePerson(s, entry.personId, p['leave.lop.manage']);
@@ -247,7 +274,12 @@ export async function lossOfPayRegister(
   const names = await t.tx
     .select({ id: people.id, name: people.fullName })
     .from(people)
-    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(rows.map((r) => r.personId))])));
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        inArray(people.id, [...new Set(rows.map((r) => r.personId))]),
+      ),
+    );
   const reversals = await t.tx
     .select({ id: leaveLossOfPay.id, reverses: leaveLossOfPay.reversesId })
     .from(leaveLossOfPay)
@@ -307,7 +339,9 @@ export async function lossOfPay(
 ): Promise<LossOfPayExport> {
   checkRange(input.from, input.to);
   const scope = await s.where(lossOfPayResource, p['leave.export.read']);
-  const people_ = input.personIds?.length ? inArray(leaveLossOfPay.personId, [...input.personIds]) : undefined;
+  const people_ = input.personIds?.length
+    ? inArray(leaveLossOfPay.personId, [...input.personIds])
+    : undefined;
   const rows = await s.tx
     .select()
     .from(leaveLossOfPay)
@@ -319,7 +353,11 @@ export async function lossOfPay(
         lte(leaveLossOfPay.effectiveOn, input.to),
       ),
     )
-    .orderBy(asc(leaveLossOfPay.personId), asc(leaveLossOfPay.workDate), asc(leaveLossOfPay.createdAt));
+    .orderBy(
+      asc(leaveLossOfPay.personId),
+      asc(leaveLossOfPay.workDate),
+      asc(leaveLossOfPay.createdAt),
+    );
   const days = rows
     .filter((r) => r.kind === 'entry')
     .map((r) => ({
@@ -340,7 +378,10 @@ export async function lossOfPay(
       effectiveOn: r.effectiveOn,
       milliDays: r.milliDays,
     }));
-  const totals = new Map<string, { personId: string; daysMilli: number; reversalsMilli: number; netMilli: number }>();
+  const totals = new Map<
+    string,
+    { personId: string; daysMilli: number; reversalsMilli: number; netMilli: number }
+  >();
   const row = (personId: string) => {
     const have = totals.get(personId) ?? { personId, daysMilli: 0, reversalsMilli: 0, netMilli: 0 };
     totals.set(personId, have);
@@ -349,15 +390,33 @@ export async function lossOfPay(
   for (const d of days) row(d.personId).daysMilli += d.milliDays;
   for (const r of reversals) row(r.personId).reversalsMilli += r.milliDays;
   for (const t of totals.values()) t.netMilli = t.daysMilli - t.reversalsMilli;
-  return { period: { from: input.from, to: input.to }, days, reversals, totals: [...totals.values()] };
+  return {
+    period: { from: input.from, to: input.to },
+    days,
+    reversals,
+    totals: [...totals.values()],
+  };
 }
 
 export interface LeaveTakenExport {
   period: { from: string; to: string };
   /** One row per person, leave type and day of approved leave (a half day is 500). */
-  days: { personId: string; date: string; leaveTypeId: string; typeCode: string; paid: boolean; milliDays: number }[];
+  days: {
+    personId: string;
+    date: string;
+    leaveTypeId: string;
+    typeCode: string;
+    paid: boolean;
+    milliDays: number;
+  }[];
   /** Per person and leave type. */
-  totals: { personId: string; leaveTypeId: string; typeCode: string; paid: boolean; milliDays: number }[];
+  totals: {
+    personId: string;
+    leaveTypeId: string;
+    typeCode: string;
+    paid: boolean;
+    milliDays: number;
+  }[];
 }
 
 /**

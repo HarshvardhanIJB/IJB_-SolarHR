@@ -13,7 +13,8 @@ export const leavePermissions = definePermissions({
   'leave.holiday.manage': 'Draft, upload and submit holiday calendars for publishing',
   'leave.type.read': 'See leave types',
   'leave.type.manage': 'Create and change leave types',
-  'leave.policy.read': 'See the leave policy by grade and how it compares with the statutory minimum',
+  'leave.policy.read':
+    'See the leave policy by grade and how it compares with the statutory minimum',
   'leave.adjustment.request': 'Ask for a manual change to a leave balance',
   'leave.adjustment.read': 'See balance adjustments in scope',
   'leave.accrual.run': 'Run leave accrual and the compensatory-off sync by hand',

@@ -86,7 +86,11 @@ export interface LeaveApplication {
   extendsRequestId?: string | null | undefined;
 }
 
-type Problem = { code: string; kind: 'validation' | 'conflict'; params?: Record<string, number | string> };
+type Problem = {
+  code: string;
+  kind: 'validation' | 'conflict';
+  params?: Record<string, number | string>;
+};
 
 export interface Evaluation {
   problems: Problem[];
@@ -111,7 +115,8 @@ const conflict = (code: string, params?: Problem['params']): Problem => ({
   ...(params ? { params } : {}),
 });
 
-const effectiveEnd = (r: Pick<LeaveRequestRow, 'toDate' | 'effectiveTo'>) => r.effectiveTo ?? r.toDate;
+const effectiveEnd = (r: Pick<LeaveRequestRow, 'toDate' | 'effectiveTo'>) =>
+  r.effectiveTo ?? r.toDate;
 
 /**
  * Everything a request needs checked, as a list of problems plus the count and balance, so a screen
@@ -185,7 +190,12 @@ export async function evaluateLeave(
   const facts = (await personFacts(t, [personId], from)).get(personId);
   const directory = await loadDirectory(t, [personId], from, to);
   const seat = directory.seatOf(personId, from);
-  if (!facts || !seat || (facts.joinDate && facts.joinDate > from) || (facts.exitDate && facts.exitDate < to)) {
+  if (
+    !facts ||
+    !seat ||
+    (facts.joinDate && facts.joinDate > from) ||
+    (facts.exitDate && facts.exitDate < to)
+  ) {
     out.problems.push(validation('notEmployed'));
     return out;
   }
@@ -206,10 +216,7 @@ export async function evaluateLeave(
   if (!policy.eligible && !out.problems.some((x) => x.code === 'errors.leave.notEligible')) {
     out.problems.push(validation('notEligible'));
   }
-  if (
-    (input.startPortion !== 'full' || input.endPortion !== 'full') &&
-    !version.halfDaysAllowed
-  ) {
+  if ((input.startPortion !== 'full' || input.endPortion !== 'full') && !version.halfDaysAllowed) {
     out.problems.push(validation('halfDaysNotAllowed'));
   }
   if (!options.atApproval && from < addDays(options.today, -policy.backdateDays)) {
@@ -220,7 +227,10 @@ export async function evaluateLeave(
   const dates: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   const holidayLabels = new Map<string, string>();
-  const placeKeys = new Map<string, { legalEntityId: string | null; locationId: string | null; stateCode: string | null }>();
+  const placeKeys = new Map<
+    string,
+    { legalEntityId: string | null; locationId: string | null; stateCode: string | null }
+  >();
   for (const date of dates) {
     const at = directory.seatOf(personId, date);
     if (!at) {
@@ -243,9 +253,9 @@ export async function evaluateLeave(
     return offDays ? isWeeklyOff(date, offDays) : false;
   };
   if (type.category === 'optional_holiday') {
-    const optional = (await holidaysOfPerson(t, { personId, year: Number(from.slice(0, 4)) })).filter(
-      (h) => h.kind === 'optional',
-    );
+    const optional = (
+      await holidaysOfPerson(t, { personId, year: Number(from.slice(0, 4)) })
+    ).filter((h) => h.kind === 'optional');
     if (from !== to || !optional.some((h) => h.date === from)) {
       out.problems.push(validation('notOptionalHoliday'));
     }
@@ -292,7 +302,12 @@ export async function evaluateLeave(
     const cut = other.effectiveTo !== null;
     if (
       requestsOverlap(
-        { fromDate: from, toDate: to, startPortion: input.startPortion, endPortion: input.endPortion },
+        {
+          fromDate: from,
+          toDate: to,
+          startPortion: input.startPortion,
+          endPortion: input.endPortion,
+        },
         {
           fromDate: other.fromDate,
           toDate: effectiveEnd(other),
@@ -384,7 +399,9 @@ const REASON_MAX = 500;
 
 /** One request at a time per person, so two applications cannot both pass the overlap check. */
 async function lockPerson(s: ScopedSession, personId: string): Promise<void> {
-  await s.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${'leave:' + personId}, 0))`);
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:' + personId}, 0))`,
+  );
 }
 
 /** Applies for leave as the signed-in person; the reporting manager decides. Needs `leave.request.create`. */
@@ -407,7 +424,9 @@ export async function applyForLeave(
     const [original] = await t.tx
       .select()
       .from(leaveRequests)
-      .where(and(eq(leaveRequests.orgId, s.actor.orgId), eq(leaveRequests.id, input.extendsRequestId)));
+      .where(
+        and(eq(leaveRequests.orgId, s.actor.orgId), eq(leaveRequests.id, input.extendsRequestId)),
+      );
     if (
       !original ||
       original.personId !== personId ||
@@ -492,9 +511,13 @@ export async function extendLeave(
 // ---------------------------------------------------------------------------------------------
 // Cancelling
 
-async function approvalOf(s: ScopedSession, entityType: string, entityId: string): Promise<string | null> {
-  const [row] = await trustedSession(s).tx
-    .select({ id: approvalRequests.id })
+async function approvalOf(
+  s: ScopedSession,
+  entityType: string,
+  entityId: string,
+): Promise<string | null> {
+  const [row] = await trustedSession(s)
+    .tx.select({ id: approvalRequests.id })
     .from(approvalRequests)
     .where(
       and(
@@ -543,7 +566,11 @@ async function releaseDays(
         sourceId: request.id,
         idempotencyKey: input.key,
         explanation: [
-          { code: 'request.release', params: { from: input.fromDate, to: effectiveEnd(request), milliDays: released }, versionIds: [] },
+          {
+            code: 'request.release',
+            params: { from: input.fromDate, to: effectiveEnd(request), milliDays: released },
+            versionIds: [],
+          },
         ],
         legalEntityId: request.legalEntityId,
         departmentId: request.departmentId,
@@ -600,7 +627,13 @@ export async function cancelLeave(
   if (today >= row.fromDate) throw new ConflictError('errors.leave.startedNeedsApproval');
   await assertOpenDays(t, row, row.fromDate);
   const updated = await s.update(requestsResource, row.id, { status: 'cancelled' });
-  await releaseDays(t, row, { fromDate: row.fromDate, key: `release:${row.id}`, today, actorUserId: s.actor.userId, now: at });
+  await releaseDays(t, row, {
+    fromDate: row.fromDate,
+    key: `release:${row.id}`,
+    today,
+    actorUserId: s.actor.userId,
+    now: at,
+  });
   await s.audit({
     action: 'leave.request.cancel',
     entityType: AUDIT.request,
@@ -613,7 +646,11 @@ export async function cancelLeave(
 
 async function assertOpenDays(t: ScopedSession, row: LeaveRequestRow, from: string): Promise<void> {
   for (const d of row.breakdown) {
-    if (d.milliDays > 0 && d.date >= from && (await isPeriodLocked(t, { personId: row.personId, date: d.date }))) {
+    if (
+      d.milliDays > 0 &&
+      d.date >= from &&
+      (await isPeriodLocked(t, { personId: row.personId, date: d.date }))
+    ) {
       throw new ConflictError('errors.leave.periodClosed');
     }
   }
@@ -631,10 +668,15 @@ export async function requestEarlyEnd(
   if (row.personId !== personId) throw new NotFoundError();
   const today = await orgToday(s, at);
   const reason = input.reason.trim();
-  if (reason.length < REASON_MIN || reason.length > REASON_MAX) throw new ValidationError('errors.leave.reasonLength');
+  if (reason.length < REASON_MIN || reason.length > REASON_MAX)
+    throw new ValidationError('errors.leave.reasonLength');
   if (row.status !== 'approved') throw new ConflictError('errors.leave.notCancellable');
   if (today < row.fromDate) throw new ConflictError('errors.leave.notStarted');
-  if (!isDate(input.cancelFrom) || input.cancelFrom < today || input.cancelFrom > effectiveEnd(row)) {
+  if (
+    !isDate(input.cancelFrom) ||
+    input.cancelFrom < today ||
+    input.cancelFrom > effectiveEnd(row)
+  ) {
     throw new ValidationError('errors.leave.badCancelDate');
   }
   await assertOpenDays(trustedSession(s), row, input.cancelFrom);
@@ -672,8 +714,11 @@ export interface LeaveRequestView extends LeaveRequestRow {
   personName: string;
   typeName: string;
   typeCode: string;
+  typeCategory: string;
   paid: boolean;
   approvalRequestId: string | null;
+  /** Where the leave is relative to the organisation's date: not started, under way, or over. */
+  phase: 'upcoming' | 'started' | 'past';
   /** An approved request with an early end waiting for a decision. */
   pendingCancellation: { id: string; cancelFrom: string; approvalRequestId: string | null } | null;
   documentCount: number;
@@ -681,7 +726,12 @@ export interface LeaveRequestView extends LeaveRequestRow {
 
 export async function listLeaveRequests(
   s: ScopedSession,
-  filter: { status?: LeaveRequestRow['status'][]; from?: string; to?: string; personId?: string } = {},
+  filter: {
+    status?: LeaveRequestRow['status'][];
+    from?: string;
+    to?: string;
+    personId?: string;
+  } = {},
 ): Promise<LeaveRequestView[]> {
   const rows = await s.list(requestsResource, {
     where: and(
@@ -698,7 +748,7 @@ export async function listLeaveRequests(
   const decorated = await decorateWithApproval(s, rows, REQUEST_ENTITY);
   const [codes, versions, cancellations, docs] = await Promise.all([
     t.tx
-      .select({ id: leaveTypes.id, code: leaveTypes.code })
+      .select({ id: leaveTypes.id, code: leaveTypes.code, category: leaveTypes.category })
       .from(leaveTypes)
       .where(eq(leaveTypes.orgId, s.actor.orgId)),
     t.tx
@@ -712,7 +762,10 @@ export async function listLeaveRequests(
         and(
           eq(leaveCancellations.orgId, s.actor.orgId),
           eq(leaveCancellations.status, 'pending'),
-          inArray(leaveCancellations.requestId, rows.map((r) => r.id)),
+          inArray(
+            leaveCancellations.requestId,
+            rows.map((r) => r.id),
+          ),
         ),
       ),
     t.tx
@@ -722,26 +775,43 @@ export async function listLeaveRequests(
         and(
           eq(documentsTable.orgId, s.actor.orgId),
           eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
-          inArray(documentsTable.ownerEntityId, rows.map((r) => r.id)),
+          inArray(
+            documentsTable.ownerEntityId,
+            rows.map((r) => r.id),
+          ),
         ),
       )
       .groupBy(documentsTable.ownerEntityId),
   ]);
   const codeOf = new Map(codes.map((c) => [c.id, c.code]));
+  const categoryOf = new Map(codes.map((c) => [c.id, c.category]));
   const paidOf = new Map(versions.map((v) => [v.id, v.paid]));
   const docOf = new Map(docs.map((d) => [d.ownerId, d.n]));
+  const today = await orgToday(s);
   const cancelApprovals = new Map<string, string | null>();
-  for (const c of cancellations) cancelApprovals.set(c.id, await approvalOf(s, CANCELLATION_ENTITY, c.id));
+  for (const c of cancellations)
+    cancelApprovals.set(c.id, await approvalOf(s, CANCELLATION_ENTITY, c.id));
   return decorated.map((row) => {
     const pending = cancellations.find((c) => c.requestId === row.id);
     return {
       ...row,
       typeCode: codeOf.get(row.leaveTypeId) ?? '',
+      typeCategory: categoryOf.get(row.leaveTypeId) ?? 'custom',
       paid: paidOf.get(row.leaveTypeVersionId) ?? true,
       pendingCancellation: pending
-        ? { id: pending.id, cancelFrom: pending.cancelFrom, approvalRequestId: cancelApprovals.get(pending.id) ?? null }
+        ? {
+            id: pending.id,
+            cancelFrom: pending.cancelFrom,
+            approvalRequestId: cancelApprovals.get(pending.id) ?? null,
+          }
         : null,
       documentCount: docOf.get(row.id) ?? 0,
+      phase:
+        effectiveEnd(row) < today
+          ? ('past' as const)
+          : row.fromDate <= today
+            ? ('started' as const)
+            : ('upcoming' as const),
     };
   });
 }
@@ -778,7 +848,8 @@ export async function leaveProvider(
   for (const row of rows) {
     const last = row.effectiveTo ?? row.toDate;
     for (const day of row.breakdown) {
-      if (day.milliDays <= 0 || day.date < query.from || day.date > query.to || day.date > last) continue;
+      if (day.milliDays <= 0 || day.date < query.from || day.date > query.to || day.date > last)
+        continue;
       const key = `${row.personId}|${day.date}`;
       const have = out.get(key);
       // Two half days of different leave on one day make a full day.
@@ -844,7 +915,10 @@ export function registerRequestApprovals(): void {
         .select()
         .from(leaveTypeVersions)
         .where(eq(leaveTypeVersions.id, row.leaveTypeVersionId));
-      const [type] = await trusted.tx.select().from(leaveTypes).where(eq(leaveTypes.id, row.leaveTypeId));
+      const [type] = await trusted.tx
+        .select()
+        .from(leaveTypes)
+        .where(eq(leaveTypes.id, row.leaveTypeId));
       const directory = await loadDirectory(trusted, [row.personId], row.fromDate, row.fromDate);
       const seat = directory.seatOf(row.personId, row.fromDate);
       const policy = readLeavePolicy(await policyBook(trusted), {
@@ -853,7 +927,10 @@ export function registerRequestApprovals(): void {
         date: row.fromDate,
       });
       for (const d of row.breakdown) {
-        if (d.milliDays > 0 && (await isPeriodLocked(trusted, { personId: row.personId, date: d.date }))) {
+        if (
+          d.milliDays > 0 &&
+          (await isPeriodLocked(trusted, { personId: row.personId, date: d.date }))
+        ) {
           throw new ConflictError('errors.leave.periodClosed');
         }
       }
@@ -872,7 +949,10 @@ export function registerRequestApprovals(): void {
       }
       const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map((x) => x.line);
       const tracked =
-        lines.length > 0 || version!.accrues || type!.category === 'comp_off' || (policy?.balanceCheck ?? false);
+        lines.length > 0 ||
+        version!.accrues ||
+        type!.category === 'comp_off' ||
+        (policy?.balanceCheck ?? false);
       if (policy?.balanceCheck) {
         const check = checkBalance({
           mode: 'block',
@@ -894,7 +974,11 @@ export function registerRequestApprovals(): void {
           sourceId: row.id,
           idempotencyKey: `request:${row.id}`,
           explanation: [
-            { code: 'request.debit', params: { from: row.fromDate, to: row.toDate, milliDays: row.milliDays }, versionIds: row.policyVersionIds },
+            {
+              code: 'request.debit',
+              params: { from: row.fromDate, to: row.toDate, milliDays: row.milliDays },
+              versionIds: row.policyVersionIds,
+            },
           ],
           versionIds: row.policyVersionIds,
           legalEntityId: row.legalEntityId,
@@ -903,7 +987,11 @@ export function registerRequestApprovals(): void {
         });
       }
       if (!version!.paid) await recordLeaveLossOfPay(trusted, row, session.actor.userId);
-      await recomputeAttendance(trusted, { personIds: [row.personId], from: row.fromDate, to: row.toDate });
+      await recomputeAttendance(trusted, {
+        personIds: [row.personId],
+        from: row.fromDate,
+        to: row.toDate,
+      });
       await notifyPerson(trusted, row.personId, 'approved', row.fromDate, row.toDate);
     },
     onRejected: async ({ trusted, request }) => {
@@ -915,7 +1003,10 @@ export function registerRequestApprovals(): void {
       await trusted.update(requestsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {
-      await trusted.update(requestsResource, request.entityId, { status: 'withdrawn', decidedAt: new Date() });
+      await trusted.update(requestsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
     },
   });
 
@@ -926,7 +1017,12 @@ export function registerRequestApprovals(): void {
       const [cancellation] = await trusted.tx
         .select()
         .from(leaveCancellations)
-        .where(and(eq(leaveCancellations.orgId, trusted.actor.orgId), eq(leaveCancellations.id, request.entityId)))
+        .where(
+          and(
+            eq(leaveCancellations.orgId, trusted.actor.orgId),
+            eq(leaveCancellations.id, request.entityId),
+          ),
+        )
         .for('update');
       if (!cancellation) throw new ValidationError('errors.leave.notFound');
       const row = await lockRequest(trusted, cancellation.requestId);
@@ -935,14 +1031,20 @@ export function registerRequestApprovals(): void {
       const today = await orgToday(trusted);
       const whole = cancellation.cancelFrom <= row.fromDate;
       if (whole) await trusted.update(requestsResource, row.id, { status: 'cancelled' });
-      else await trusted.update(requestsResource, row.id, { effectiveTo: addDays(cancellation.cancelFrom, -1) });
+      else
+        await trusted.update(requestsResource, row.id, {
+          effectiveTo: addDays(cancellation.cancelFrom, -1),
+        });
       const released = await releaseDays(trusted, row, {
         fromDate: cancellation.cancelFrom,
         key: `release:${cancellation.id}`,
         today,
         actorUserId: session.actor.userId,
       });
-      await trusted.update(cancellationsResource, cancellation.id, { status: 'approved', decidedAt: new Date() });
+      await trusted.update(cancellationsResource, cancellation.id, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
       await trusted.audit({
         action: 'leave.request.end_early',
         entityType: AUDIT.request,
@@ -952,14 +1054,19 @@ export function registerRequestApprovals(): void {
       await notifyPerson(trusted, row.personId, 'ended early', cancellation.cancelFrom, row.toDate);
     },
     onRejected: async ({ trusted, request }) => {
-      await trusted.update(cancellationsResource, request.entityId, { status: 'rejected', decidedAt: new Date() });
+      await trusted.update(cancellationsResource, request.entityId, {
+        status: 'rejected',
+        decidedAt: new Date(),
+      });
     },
     onSentBack: async ({ trusted, request }) => {
       await trusted.update(cancellationsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {
-      await trusted.update(cancellationsResource, request.entityId, { status: 'withdrawn', decidedAt: new Date() });
+      await trusted.update(cancellationsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
     },
   });
 }
-

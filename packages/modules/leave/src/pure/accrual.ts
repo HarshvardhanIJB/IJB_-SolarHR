@@ -16,7 +16,13 @@ export const FREQUENCIES = ['monthly', 'quarterly', 'yearly'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 export const PRORATIONS = ['daily', 'full_period_only'] as const;
 export type Proration = (typeof PRORATIONS)[number];
-export const ROUNDINGS = ['none', 'nearest_half', 'down_half', 'nearest_whole', 'down_whole'] as const;
+export const ROUNDINGS = [
+  'none',
+  'nearest_half',
+  'down_half',
+  'nearest_whole',
+  'down_whole',
+] as const;
 export type Rounding = (typeof ROUNDINGS)[number];
 
 export interface AccrualPeriod {
@@ -39,7 +45,11 @@ export function periodOf(frequency: Frequency, date: string): AccrualPeriod {
 }
 
 /** Every period of a frequency that starts between two dates (both included). */
-export function periodsStartingBetween(frequency: Frequency, from: string, to: string): AccrualPeriod[] {
+export function periodsStartingBetween(
+  frequency: Frequency,
+  from: string,
+  to: string,
+): AccrualPeriod[] {
   const out: AccrualPeriod[] = [];
   let cursor = periodOf(frequency, from);
   if (cursor.from < from) cursor = periodOf(frequency, addDays(cursor.to, 1));
@@ -116,7 +126,11 @@ export function accrueForPeriod(input: AccrualInput): AccrualResult {
   const empty = (): AccrualResult => ({ milli: 0, explanation, versionIds: [...versionIds] });
 
   if (input.segments.length === 0) {
-    explanation.push({ code: 'accrual.no_policy', params: { from: period.from, to: period.to }, versionIds: [] });
+    explanation.push({
+      code: 'accrual.no_policy',
+      params: { from: period.from, to: period.to },
+      versionIds: [],
+    });
     return empty();
   }
   const employedFrom = maxDate(joinDate, period.from);
@@ -142,11 +156,16 @@ export function accrueForPeriod(input: AccrualInput): AccrualResult {
     lastSegment = segment;
     for (const id of segment.versionIds) versionIds.add(id);
     if (!segment.eligible) {
-      explanation.push({ code: 'accrual.not_eligible', params: { from, to }, versionIds: segment.versionIds });
+      explanation.push({
+        code: 'accrual.not_eligible',
+        params: { from, to },
+        versionIds: segment.versionIds,
+      });
       continue;
     }
     const eligibleFrom = addDays(joinDate, segment.minServiceDays);
-    if (eligibleFrom > from) waitingUntil = waitingUntil && waitingUntil > eligibleFrom ? waitingUntil : eligibleFrom;
+    if (eligibleFrom > from)
+      waitingUntil = waitingUntil && waitingUntil > eligibleFrom ? waitingUntil : eligibleFrom;
     const start = maxDate(maxDate(from, employedFrom), eligibleFrom);
     const end = minDate(to, employedTo);
     const eligibleDays = start <= end ? daysBetween(start, end) + 1 : 0;
@@ -198,7 +217,7 @@ export function accrueForPeriod(input: AccrualInput): AccrualResult {
   if (milli !== Number(exact) && lastSegment.rounding !== 'none') {
     explanation.push({
       code: 'accrual.rounded',
-      params: { rounding: lastSegment.rounding, from: Number(exact), to: milli },
+      params: { rounding: lastSegment.rounding, fromMilli: Number(exact), toMilli: milli },
       versionIds: lastSegment.versionIds,
     });
   }
@@ -208,7 +227,11 @@ export function accrueForPeriod(input: AccrualInput): AccrualResult {
     if (milli > room) {
       explanation.push({
         code: 'accrual.capped',
-        params: { capMilli: lastSegment.capMilli, balanceMilli: input.balanceMilli, creditedMilli: room },
+        params: {
+          capMilli: lastSegment.capMilli,
+          balanceMilli: input.balanceMilli,
+          creditedMilli: room,
+        },
         versionIds: lastSegment.versionIds,
       });
       milli = room;

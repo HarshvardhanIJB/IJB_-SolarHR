@@ -1,5 +1,10 @@
 import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, attendanceDailyRecords, leaveLedgerEntries, leaveTypes } from '@solarhr/db';
+import {
+  approvalRequests,
+  attendanceDailyRecords,
+  leaveLedgerEntries,
+  leaveTypes,
+} from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { setClockOverride } from '@solarhr/module-attendance';
@@ -37,7 +42,9 @@ export function helpers(t: SeededTestDatabase) {
     const rows = await t.client.db
       .select()
       .from(leaveLedgerEntries)
-      .where(and(eq(leaveLedgerEntries.personId, personId), eq(leaveLedgerEntries.leaveTypeId, id)));
+      .where(
+        and(eq(leaveLedgerEntries.personId, personId), eq(leaveLedgerEntries.leaveTypeId, id)),
+      );
     return sumBalance(
       rows.map((r) => ({
         id: r.id,
@@ -53,7 +60,12 @@ export function helpers(t: SeededTestDatabase) {
     const [row] = await t.client.db
       .select()
       .from(attendanceDailyRecords)
-      .where(and(eq(attendanceDailyRecords.personId, personId), eq(attendanceDailyRecords.workDate, date)));
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, personId),
+          eq(attendanceDailyRecords.workDate, date),
+        ),
+      );
     return row;
   };
   return { as, typeId, approvalOf, approve, balanceOf, recordOf };

@@ -1,6 +1,11 @@
 import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import { employments, leaveLedgerEntries } from '@solarhr/db';
-import { AccessDeniedError, ValidationError, hasPermission, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ValidationError,
+  hasPermission,
+  type ScopedSession,
+} from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
@@ -9,7 +14,14 @@ import { ledgerLines, postLedgerEntry } from './ledger';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, trustedSession } from './person';
 import { accrualSegments, policyBook, readLeavePolicy } from './policy';
-import { accrueForPeriod, addDays, isDate, maxDate, periodsStartingBetween, sumBalance } from './pure';
+import {
+  accrueForPeriod,
+  addDays,
+  isDate,
+  maxDate,
+  periodsStartingBetween,
+  sumBalance,
+} from './pure';
 
 /*
  * Leave accrual (LVE-03). For every person and every leave type that accrues, each period (month,

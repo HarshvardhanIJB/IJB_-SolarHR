@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
 import { orgs } from '@solarhr/db';
-import { databaseTestGate, createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 import { grantRole, seedLeaveForTest } from '@solarhr/module-leave/testing';
 import { runAccrual } from '@solarhr/module-leave';
 import { withScope } from '@solarhr/core';
@@ -23,12 +27,27 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.me.ledger': (c) => c.leave.me.ledger({ leaveTypeId: ID }),
   'leave.me.holidays': (c) => c.leave.me.holidays({ year: 2026 }),
   'leave.me.preview': (c) =>
-    c.leave.me.preview({ leaveTypeId: ID, fromDate: DAY, toDate: DAY, startPortion: 'full', endPortion: 'full' }),
+    c.leave.me.preview({
+      leaveTypeId: ID,
+      fromDate: DAY,
+      toDate: DAY,
+      startPortion: 'full',
+      endPortion: 'full',
+    }),
   'leave.me.submit': (c) =>
-    c.leave.me.submit({ leaveTypeId: ID, fromDate: DAY, toDate: DAY, startPortion: 'full', endPortion: 'full', reason: 'Router test' }),
+    c.leave.me.submit({
+      leaveTypeId: ID,
+      fromDate: DAY,
+      toDate: DAY,
+      startPortion: 'full',
+      endPortion: 'full',
+      reason: 'Router test',
+    }),
   'leave.me.cancel': (c) => c.leave.me.cancel({ requestId: ID }),
-  'leave.me.extend': (c) => c.leave.me.extend({ requestId: ID, toDate: DAY, reason: 'Router test' }),
-  'leave.me.earlyEnd': (c) => c.leave.me.earlyEnd({ requestId: ID, cancelFrom: DAY, reason: 'Router test' }),
+  'leave.me.extend': (c) =>
+    c.leave.me.extend({ requestId: ID, toDate: DAY, reason: 'Router test' }),
+  'leave.me.earlyEnd': (c) =>
+    c.leave.me.earlyEnd({ requestId: ID, cancelFrom: DAY, reason: 'Router test' }),
   'leave.requests.list': (c) => c.leave.requests.list(),
   'leave.team.calendar': (c) => c.leave.team.calendar({ from: DAY, to: '2026-11-30' }),
   'leave.team.whoIsOut': (c) => c.leave.team.whoIsOut({ date: DAY }),
@@ -53,7 +72,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.calendars.create': (c) =>
     c.leave.calendars.create({ year: 2031, name: 'Router test', scopeType: 'all', scopeRef: null }),
   'leave.calendars.startChange': (c) => c.leave.calendars.startChange({ calendarId: ID }),
-  'leave.calendars.saveHolidays': (c) => c.leave.calendars.saveHolidays({ versionId: ID, holidays: [] }),
+  'leave.calendars.saveHolidays': (c) =>
+    c.leave.calendars.saveHolidays({ versionId: ID, holidays: [] }),
   'leave.calendars.submit': (c) => c.leave.calendars.submit({ versionId: ID }),
   'leave.policy.get': (c) => c.leave.policy.get(),
   'leave.balances.person': (c) => c.leave.balances.person({ personId: ID }),
@@ -61,17 +81,31 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.balances.overview': (c) => c.leave.balances.overview(),
   'leave.adjustments.list': (c) => c.leave.adjustments.list(),
   'leave.adjustments.request': (c) =>
-    c.leave.adjustments.request({ personId: ID, leaveTypeId: ID, milliDays: 1000, reason: 'Router test' }),
+    c.leave.adjustments.request({
+      personId: ID,
+      leaveTypeId: ID,
+      milliDays: 1000,
+      reason: 'Router test',
+    }),
   'leave.lop.register': (c) => c.leave.lop.register({ from: '2026-11-01', to: '2026-11-30' }),
-  'leave.lop.convert': (c) => c.leave.lop.convert({ personId: ID, date: DAY, reason: 'Router test' }),
+  'leave.lop.convert': (c) =>
+    c.leave.lop.convert({ personId: ID, date: DAY, reason: 'Router test' }),
   'leave.lop.reverse': (c) => c.leave.lop.reverse({ entryId: ID, reason: 'Router test' }),
-  'leave.export.lossOfPay': (c) => c.leave.export.lossOfPay({ from: '2026-11-01', to: '2026-11-30' }),
-  'leave.export.leaveTaken': (c) => c.leave.export.leaveTaken({ from: '2026-11-01', to: '2026-11-30' }),
+  'leave.export.lossOfPay': (c) =>
+    c.leave.export.lossOfPay({ from: '2026-11-01', to: '2026-11-30' }),
+  'leave.export.leaveTaken': (c) =>
+    c.leave.export.leaveTaken({ from: '2026-11-01', to: '2026-11-30' }),
   'leave.jobs.accrual': (c) => c.leave.jobs.accrual({ from: '2026-11-01', to: '2026-11-30' }),
   'leave.jobs.compOff': (c) => c.leave.jobs.compOff({ from: '2026-11-01', to: '2026-11-30' }),
   'leave.documents.list': (c) => c.leave.documents.list({ requestId: ID }),
   'leave.documents.requestUpload': (c) =>
-    c.leave.documents.requestUpload({ requestId: ID, title: 'Certificate', fileName: 'a.pdf', mediaType: 'application/pdf', sizeBytes: 1000 }),
+    c.leave.documents.requestUpload({
+      requestId: ID,
+      title: 'Certificate',
+      fileName: 'a.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 1000,
+    }),
   'leave.documents.complete': (c) => c.leave.documents.complete({ requestId: ID, intentId: ID }),
   'leave.documents.download': (c) => c.leave.documents.download({ requestId: ID, documentId: ID }),
 };
@@ -193,7 +227,11 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
     expect((await hr.leave.calendars.list({ year: 2026 })).length).toBeGreaterThan(0);
 
     await withScope(t.client.db, await t.actor('hradmin'), (s) =>
-      runAccrual(s, { from: '2026-01-01', to: '2026-03-31' }, { now: new Date('2026-03-31T10:00:00+05:30') }),
+      runAccrual(
+        s,
+        { from: '2026-01-01', to: '2026-03-31' },
+        { now: new Date('2026-03-31T10:00:00+05:30') },
+      ),
     );
     const employee = as('employee');
     const mine = await employee.leave.me.balances();
@@ -201,6 +239,8 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
     // Another person's balances are "not found" for an employee, and visible to their manager.
     const other = t.id('person:POS-0007');
     expect(await code(employee.leave.balances.person({ personId: other }))).toBe('NOT_FOUND');
-    expect((await as('manager').leave.balances.person({ personId: t.id('person:POS-0005') })).length).toBeGreaterThan(0);
+    expect(
+      (await as('manager').leave.balances.person({ personId: t.id('person:POS-0005') })).length,
+    ).toBeGreaterThan(0);
   });
 });

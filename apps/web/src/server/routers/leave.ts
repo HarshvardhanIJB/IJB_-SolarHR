@@ -104,17 +104,20 @@ const me = router({
     ctx.scope(async (s) => {
       const today = await orgToday(s, serverNow());
       const { personId, fullName } = await ownPerson(s);
-      return { today, personId, fullName, balances: await balancesFor(s, { personId, asOf: today }) };
+      return {
+        today,
+        personId,
+        fullName,
+        balances: await balancesFor(s, { personId, asOf: today }),
+      };
     }),
   ),
-  ledger: balanceRead
-    .input(z.object({ leaveTypeId: id }))
-    .query(({ ctx, input }) =>
-      ctx.scope(async (s) => {
-        const { personId } = await ownPerson(s);
-        return ledgerFor(s, { personId, leaveTypeId: input.leaveTypeId });
-      }),
-    ),
+  ledger: balanceRead.input(z.object({ leaveTypeId: id })).query(({ ctx, input }) =>
+    ctx.scope(async (s) => {
+      const { personId } = await ownPerson(s);
+      return ledgerFor(s, { personId, leaveTypeId: input.leaveTypeId });
+    }),
+  ),
   holidays: holidayRead
     .input(z.object({ year: z.number().int().min(2000).max(2100) }))
     .query(({ ctx, input }) =>
@@ -136,12 +139,19 @@ const me = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => cancelLeave(s, input, { now: serverNow() }))),
   extend: requestCreate
     .input(
-      z.object({ requestId: id, toDate: date, endPortion: portion.optional(), reason: z.string().max(600) }),
+      z.object({
+        requestId: id,
+        toDate: date,
+        endPortion: portion.optional(),
+        reason: z.string().max(600),
+      }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => extendLeave(s, input, { now: serverNow() }))),
   earlyEnd: requestCreate
     .input(z.object({ requestId: id, cancelFrom: date, reason: z.string().max(600) }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => requestEarlyEnd(s, input, { now: serverNow() }))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => requestEarlyEnd(s, input, { now: serverNow() })),
+    ),
 });
 
 const requests = router({
@@ -190,7 +200,9 @@ const typeInput = z.object({
   documentAfterDays: z.number().int().min(0).max(365).nullable(),
   accrues: z.boolean(),
   eligibleGender: z.enum(['female', 'male']).nullable(),
-  eligibleEmploymentTypes: z.array(z.enum(['permanent', 'fixed_term', 'probation', 'trainee', 'consultant'])).max(8),
+  eligibleEmploymentTypes: z
+    .array(z.enum(['permanent', 'fixed_term', 'probation', 'trainee', 'consultant']))
+    .max(8),
 });
 
 const types = router({
@@ -218,13 +230,21 @@ const calendars = router({
     .query(({ ctx, input }) =>
       ctx.scope((s) => listCalendars(s, input.year ? { year: input.year } : {})),
     ),
-  get: holidayRead.input(z.object({ id })).query(({ ctx, input }) => ctx.scope((s) => getCalendar(s, input.id))),
+  get: holidayRead
+    .input(z.object({ id }))
+    .query(({ ctx, input }) => ctx.scope((s) => getCalendar(s, input.id))),
   places: holidayManage.query(({ ctx }) =>
     ctx.scope(async (s) => {
       const t = trustedSession(s);
       const [entities, places] = await Promise.all([
-        t.tx.select({ id: legalEntities.id, name: legalEntities.legalName }).from(legalEntities).where(eq(legalEntities.orgId, s.actor.orgId)),
-        t.tx.select({ id: locations.id, name: locations.name, stateCode: locations.stateCode }).from(locations).where(eq(locations.orgId, s.actor.orgId)),
+        t.tx
+          .select({ id: legalEntities.id, name: legalEntities.legalName })
+          .from(legalEntities)
+          .where(eq(legalEntities.orgId, s.actor.orgId)),
+        t.tx
+          .select({ id: locations.id, name: locations.name, stateCode: locations.stateCode })
+          .from(locations)
+          .where(eq(locations.orgId, s.actor.orgId)),
       ]);
       return { entities, locations: places };
     }),
@@ -254,7 +274,9 @@ const calendars = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => saveHolidays(s, input))),
   submit: holidayManage
     .input(z.object({ versionId: id }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => submitCalendar(s, input.versionId, { now: serverNow() }))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => submitCalendar(s, input.versionId, { now: serverNow() })),
+    ),
 });
 
 const policy = router({
@@ -283,14 +305,22 @@ const policy = router({
         .map((x) => x.state)
         .filter((x): x is string => !!x)
         .flatMap((state) =>
-          statutoryShortfalls(book, { date: asOf, stateCode: state, grades: gradeCodes, types: typeRows }).map(
-            (f) => ({ ...f, stateCode: state }),
-          ),
+          statutoryShortfalls(book, {
+            date: asOf,
+            stateCode: state,
+            grades: gradeCodes,
+            types: typeRows,
+          }).map((f) => ({ ...f, stateCode: state })),
         );
       return {
         asOf,
         types: typeRows,
-        matrix: readPolicyMatrix(book, asOf, gradeCodes, typeRows.map((x) => x.code)),
+        matrix: readPolicyMatrix(
+          book,
+          asOf,
+          gradeCodes,
+          typeRows.map((x) => x.code),
+        ),
         shortfalls,
       };
     }),
@@ -328,7 +358,9 @@ const adjustments = router({
         reason: z.string().max(600),
       }),
     )
-    .mutation(({ ctx, input }) => ctx.scope((s) => requestAdjustment(s, input, { now: serverNow() }))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => requestAdjustment(s, input, { now: serverNow() })),
+    ),
 });
 
 const lop = router({
@@ -350,7 +382,9 @@ const lop = router({
     ),
   reverse: permissionProcedure('leave.lop.manage')
     .input(z.object({ entryId: id, reason: z.string().max(600) }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => reverseLossOfPay(s, input, { now: serverNow() }))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => reverseLossOfPay(s, input, { now: serverNow() })),
+    ),
 });
 
 const exportRoutes = router({
@@ -385,7 +419,11 @@ const jobs = router({
       ctx.scope((s) =>
         runAccrual(
           s,
-          { from: input.from, to: input.to, ...(input.personIds ? { personIds: input.personIds } : {}) },
+          {
+            from: input.from,
+            to: input.to,
+            ...(input.personIds ? { personIds: input.personIds } : {}),
+          },
           { now: serverNow() },
         ),
       ),
@@ -411,7 +449,11 @@ const documents = router({
         title: z.string().trim().min(1).max(120),
         fileName: z.string().trim().min(1).max(200),
         mediaType: z.string().max(100),
-        sizeBytes: z.number().int().min(1).max(5 * 1024 * 1024),
+        sizeBytes: z
+          .number()
+          .int()
+          .min(1)
+          .max(5 * 1024 * 1024),
       }),
     )
     .mutation(({ ctx, input }) => {
@@ -453,4 +495,3 @@ export const leave = router({
   jobs,
   documents,
 });
-

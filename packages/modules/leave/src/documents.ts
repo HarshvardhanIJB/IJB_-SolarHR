@@ -85,7 +85,9 @@ export async function completeLeaveUpload(
       ownerType: documentUploadIntents.ownerEntityType,
     })
     .from(documentUploadIntents)
-    .where(and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)));
+    .where(
+      and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)),
+    );
   if (!intent || intent.ownerEntityId !== request.id || intent.ownerType !== REQUEST_OWNER_TYPE) {
     throw new NotFoundError();
   }
@@ -112,7 +114,10 @@ export async function listLeaveDocuments(
   requestId: string,
 ): Promise<LeaveDocumentView[]> {
   const request = await s.get(requestsResource, requestId);
-  const rows = await listDocuments(s, { ownerEntityType: REQUEST_OWNER_TYPE, ownerEntityId: request.id });
+  const rows = await listDocuments(s, {
+    ownerEntityType: REQUEST_OWNER_TYPE,
+    ownerEntityId: request.id,
+  });
   return rows.map(({ document }) => ({
     id: document.id,
     title: document.title,
@@ -143,4 +148,3 @@ export async function leaveDocumentDownload(
   await getDocument(s, documentId);
   return requestDownload(s, documentId, {}, deps);
 }
-

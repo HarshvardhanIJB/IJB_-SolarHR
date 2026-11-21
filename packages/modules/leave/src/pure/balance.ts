@@ -34,12 +34,14 @@ export interface CreditRemainder {
  */
 export function creditRemainders(lines: readonly LedgerLine[]): CreditRemainder[] {
   const credits = lines
-    .filter((l) => (l.kind === 'credit' || (l.kind === 'adjustment' && l.milliDays > 0)))
+    .filter((l) => l.kind === 'credit' || (l.kind === 'adjustment' && l.milliDays > 0))
     .map((l) => ({ line: l, left: l.milliDays }))
     .sort((a, b) => {
       const ea = a.line.expiresOn ?? '9999-12-31';
       const eb = b.line.expiresOn ?? '9999-12-31';
-      return ea === eb ? a.line.effectiveOn.localeCompare(b.line.effectiveOn) : ea.localeCompare(eb);
+      return ea === eb
+        ? a.line.effectiveOn.localeCompare(b.line.effectiveOn)
+        : ea.localeCompare(eb);
     });
   for (const expiry of lines.filter((l) => l.kind === 'expiry' && l.sourceId)) {
     const target = credits.find((c) => c.line.id === expiry.sourceId);
@@ -56,7 +58,11 @@ export function creditRemainders(lines: readonly LedgerLine[]): CreditRemainder[
   }
   return credits
     .filter((c) => c.line.expiresOn !== null)
-    .map((c) => ({ id: c.line.id, expiresOn: c.line.expiresOn!, remainingMilli: Math.max(0, c.left) }));
+    .map((c) => ({
+      id: c.line.id,
+      expiresOn: c.line.expiresOn!,
+      remainingMilli: Math.max(0, c.left),
+    }));
 }
 
 /** What may be used on a date: the balance without credits that are past their expiry and not yet expired by the job. */

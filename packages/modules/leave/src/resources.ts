@@ -52,7 +52,12 @@ const holidayWrite = p['leave.holiday.manage'];
 export const calendarsResource = defineResource({
   type: AUDIT.calendar,
   table: leaveHolidayCalendars,
-  permissions: { read: holidayRead, create: holidayWrite, update: holidayWrite, delete: holidayWrite },
+  permissions: {
+    read: holidayRead,
+    create: holidayWrite,
+    update: holidayWrite,
+    delete: holidayWrite,
+  },
   scope: {},
   orgWideRead: true,
 });
@@ -60,7 +65,12 @@ export const calendarsResource = defineResource({
 export const calendarVersionsResource = defineResource({
   type: AUDIT.calendar,
   table: leaveHolidayCalendarVersions,
-  permissions: { read: holidayRead, create: holidayWrite, update: holidayWrite, delete: holidayWrite },
+  permissions: {
+    read: holidayRead,
+    create: holidayWrite,
+    update: holidayWrite,
+    delete: holidayWrite,
+  },
   scope: {},
   orgWideRead: true,
 });
@@ -68,7 +78,12 @@ export const calendarVersionsResource = defineResource({
 export const holidaysResource = defineResource({
   type: AUDIT.holiday,
   table: leaveHolidays,
-  permissions: { read: holidayRead, create: holidayWrite, update: holidayWrite, delete: holidayWrite },
+  permissions: {
+    read: holidayRead,
+    create: holidayWrite,
+    update: holidayWrite,
+    delete: holidayWrite,
+  },
   scope: {},
   orgWideRead: true,
 });

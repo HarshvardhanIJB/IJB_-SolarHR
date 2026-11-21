@@ -45,7 +45,9 @@ export async function syncCompOffCredits(
   const t = trustedSession(s);
   const today = await orgToday(s, options.now ?? clockNow());
   const summary: CompOffSyncSummary = { claims: 0, credited: 0, alreadyCredited: 0, skipped: 0 };
-  const type = (await listLeaveTypes(t, { asOf: today })).find((x) => x.category === 'comp_off' && x.version);
+  const type = (await listLeaveTypes(t, { asOf: today })).find(
+    (x) => x.category === 'comp_off' && x.version,
+  );
   if (!type) return summary;
   const exported = await exportHolidayWorkClaims(t, input);
   summary.claims = exported.compOffCredits.length;
@@ -66,7 +68,8 @@ export async function syncCompOffCredits(
       summary.skipped += 1;
       continue;
     }
-    const expiresOn = policy.compOffValidityDays > 0 ? addDays(grantedOn, policy.compOffValidityDays) : null;
+    const expiresOn =
+      policy.compOffValidityDays > 0 ? addDays(grantedOn, policy.compOffValidityDays) : null;
     const posted = await postLedgerEntry(t, {
       personId: credit.personId,
       leaveTypeId: type.id,
@@ -139,13 +142,23 @@ export async function runCompOffExpiry(
   const today = await orgToday(s, options.now ?? clockNow());
   const summary: CompOffExpirySummary = { expired: 0, noticesSent: 0 };
   const holders = await t.tx
-    .selectDistinct({ personId: leaveLedgerEntries.personId, typeId: leaveLedgerEntries.leaveTypeId })
+    .selectDistinct({
+      personId: leaveLedgerEntries.personId,
+      typeId: leaveLedgerEntries.leaveTypeId,
+    })
     .from(leaveLedgerEntries)
-    .where(and(eq(leaveLedgerEntries.orgId, s.actor.orgId), isNotNull(leaveLedgerEntries.expiresOn)));
+    .where(
+      and(eq(leaveLedgerEntries.orgId, s.actor.orgId), isNotNull(leaveLedgerEntries.expiresOn)),
+    );
   if (holders.length === 0) return summary;
   const types = await listLeaveTypes(t, { asOf: today });
   const book = await policyBook(t);
-  const directory = await loadDirectory(t, [...new Set(holders.map((h) => h.personId))], today, today);
+  const directory = await loadDirectory(
+    t,
+    [...new Set(holders.map((h) => h.personId))],
+    today,
+    today,
+  );
   for (const holder of holders) {
     const type = types.find((x) => x.id === holder.typeId);
     if (!type) continue;
@@ -165,7 +178,11 @@ export async function runCompOffExpiry(
           sourceId: credit.id,
           idempotencyKey: `expiry:${credit.id}`,
           explanation: [
-            { code: 'comp_off.expired', params: { expiresOn: remainder.expiresOn, milliDays: remainder.remainingMilli }, versionIds: credit.versionIds },
+            {
+              code: 'comp_off.expired',
+              params: { expiresOn: remainder.expiresOn, milliDays: remainder.remainingMilli },
+              versionIds: credit.versionIds,
+            },
           ],
           versionIds: credit.versionIds,
           legalEntityId: credit.legalEntityId,
@@ -174,21 +191,42 @@ export async function runCompOffExpiry(
         });
         if (!posted.duplicate) {
           summary.expired += 1;
-          await tell(t, holder.personId, leaveEvents.compOffExpired, remainder.expiresOn, remainder.remainingMilli);
+          await tell(
+            t,
+            holder.personId,
+            leaveEvents.compOffExpired,
+            remainder.expiresOn,
+            remainder.remainingMilli,
+          );
         }
         continue;
       }
       const seat = directory.seatOf(holder.personId, today);
-      const policy = readLeavePolicy(book, { gradeCode: seat?.gradeCode ?? null, typeCode: type.code, date: today });
+      const policy = readLeavePolicy(book, {
+        gradeCode: seat?.gradeCode ?? null,
+        typeCode: type.code,
+        date: today,
+      });
       const notice = policy?.compOffNoticeDays ?? 0;
       if (notice > 0 && daysBetween(today, remainder.expiresOn) <= notice) {
         const [noted] = await t.tx
           .insert(leaveCreditNotices)
-          .values({ orgId: s.actor.orgId, creditEntryId: credit.id, personId: holder.personId, noticeOn: today })
+          .values({
+            orgId: s.actor.orgId,
+            creditEntryId: credit.id,
+            personId: holder.personId,
+            noticeOn: today,
+          })
           .onConflictDoNothing()
           .returning({ id: leaveCreditNotices.id });
         if (noted) {
-          await tell(t, holder.personId, leaveEvents.compOffExpiring, remainder.expiresOn, remainder.remainingMilli);
+          await tell(
+            t,
+            holder.personId,
+            leaveEvents.compOffExpiring,
+            remainder.expiresOn,
+            remainder.remainingMilli,
+          );
           summary.noticesSent += 1;
           await t.audit({
             action: 'leave.comp_off.notice',

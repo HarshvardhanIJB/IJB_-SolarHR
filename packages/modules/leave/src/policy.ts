@@ -270,7 +270,9 @@ export function statutoryShortfalls(
   const minimum = (category: 'earned' | 'casual' | 'sick'): number | null => {
     try {
       if (category === 'casual' || category === 'sick') {
-        const value = statutory.count(category === 'casual' ? 'casual_leave_days' : 'sick_leave_days');
+        const value = statutory.count(
+          category === 'casual' ? 'casual_leave_days' : 'sick_leave_days',
+        );
         return Number((value.n * 1000n) / value.d);
       }
       const spec = statutory.formula('annual_earned_leave');
@@ -297,7 +299,8 @@ export function statutoryShortfalls(
     }
   };
   for (const type of input.types) {
-    if (type.category !== 'earned' && type.category !== 'casual' && type.category !== 'sick') continue;
+    if (type.category !== 'earned' && type.category !== 'casual' && type.category !== 'sick')
+      continue;
     const statutoryMilli = minimum(type.category);
     if (statutoryMilli === null || statutoryMilli <= 0) continue;
     for (const gradeCode of input.grades) {
