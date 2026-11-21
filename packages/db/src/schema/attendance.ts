@@ -1,0 +1,432 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { id, makers, orgIsolation, timestamps } from './_shared';
+import { orgs } from './org';
+import { locations } from './org';
+import { people } from './org-structure';
+
+/*
+ * Attendance (WP-20). Punches and day markers are append-only (migration guards): a correction is
+ * a new row with source `regularisation`, never an edit. Daily records are derived: a pure function
+ * turns punches, shift, roster and policy into the stored row, which is rewritten whenever an input
+ * changes (and not at all when the inputs hash is unchanged). Shifts and weekly-off patterns are
+ * definitions with effective-dated versions; roster assignments are effective-dated and never overlap.
+ * Policy numbers (grace, thresholds, capture rules) are rule-pack data, not columns.
+ */
+
+const orgRef = () =>
+  uuid('org_id')
+    .notNull()
+    .references(() => orgs.id);
+
+const personRef = () =>
+  uuid('person_id')
+    .notNull()
+    .references(() => people.id);
+
+const HHMM = `'^([01][0-9]|2[0-3]):[0-5][0-9]$'`;
+
+/** A shift definition (identity). Its times live in effective-dated versions. */
+export const attendanceShifts = pgTable(
+  'attendance_shifts',
+  {
+    id: id(),
+    orgId: orgRef(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    active: boolean('active').notNull().default(true),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [unique('attendance_shifts_org_code_uq').on(t.orgId, t.code), orgIsolation(t.orgId)],
+);
+
+/** Start, end and breaks of a shift from a date. End at or before start means the shift crosses midnight. */
+export const attendanceShiftVersions = pgTable(
+  'attendance_shift_versions',
+  {
+    id: id(),
+    orgId: orgRef(),
+    shiftId: uuid('shift_id')
+      .notNull()
+      .references(() => attendanceShifts.id),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    startTime: text('start_time').notNull(),
+    endTime: text('end_time').notNull(),
+    /** [{ start: 'HH:MM', end: 'HH:MM', paid: boolean }] */
+    breaks: jsonb('breaks')
+      .$type<{ start: string; end: string; paid: boolean }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('attendance_shift_versions_shift_idx').on(t.orgId, t.shiftId, t.effectiveFrom),
+    check('attendance_shift_versions_start_ck', sql`${t.startTime} ~ ${sql.raw(HHMM)}`),
+    check('attendance_shift_versions_end_ck', sql`${t.endTime} ~ ${sql.raw(HHMM)}`),
+    check(
+      'attendance_shift_versions_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** A weekly-off pattern (identity). The off days live in effective-dated versions. */
+export const attendanceWeekPatterns = pgTable(
+  'attendance_week_patterns',
+  {
+    id: id(),
+    orgId: orgRef(),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    active: boolean('active').notNull().default(true),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_week_patterns_org_code_uq').on(t.orgId, t.code),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const attendanceWeekPatternVersions = pgTable(
+  'attendance_week_pattern_versions',
+  {
+    id: id(),
+    orgId: orgRef(),
+    patternId: uuid('pattern_id')
+      .notNull()
+      .references(() => attendanceWeekPatterns.id),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    /** [{ weekday: 0 (Sunday) .. 6, weeks: null (every week) | [1..5] (which weeks of the month) }] */
+    offDays: jsonb('off_days')
+      .$type<{ weekday: number; weeks: number[] | null }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('attendance_week_pattern_versions_idx').on(t.orgId, t.patternId, t.effectiveFrom),
+    check(
+      'attendance_week_pattern_versions_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const ROSTER_TARGET_VALUES = ['person', 'team', 'location', 'grade', 'default'] as const;
+
+/**
+ * Who works which shift and weekly-off pattern, from a date. `person`: a person; `team`: everyone
+ * below a seat in the reporting line; `location` / `grade`: a default for a work location / grade;
+ * `default`: the organisation's fallback. The most specific applies; two assignments to the same
+ * target never cover the same day (migration guard).
+ */
+export const attendanceRosterAssignments = pgTable(
+  'attendance_roster_assignments',
+  {
+    id: id(),
+    orgId: orgRef(),
+    targetType: text('target_type').notNull(),
+    /** person id, position id (team), location id or grade id; null for the default. */
+    targetId: uuid('target_id'),
+    shiftId: uuid('shift_id')
+      .notNull()
+      .references(() => attendanceShifts.id),
+    weekPatternId: uuid('week_pattern_id')
+      .notNull()
+      .references(() => attendanceWeekPatterns.id),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    note: text('note'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('attendance_roster_target_idx').on(t.orgId, t.targetType, t.targetId, t.effectiveFrom),
+    check(
+      'attendance_roster_target_ck',
+      sql`${t.targetType} in ('person', 'team', 'location', 'grade', 'default') and ((${t.targetType} = 'default') = (${t.targetId} is null))`,
+    ),
+    check(
+      'attendance_roster_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Boundary of a work location for the optional location check on a punch. */
+export const attendanceLocations = pgTable(
+  'attendance_locations',
+  {
+    id: id(),
+    orgId: orgRef(),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => locations.id),
+    centreLat: doublePrecision('centre_lat').notNull(),
+    centreLng: doublePrecision('centre_lng').notNull(),
+    radiusM: integer('radius_m').notNull(),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_locations_org_location_uq').on(t.orgId, t.locationId),
+    check('attendance_locations_lat_ck', sql`${t.centreLat} between -90 and 90`),
+    check('attendance_locations_lng_ck', sql`${t.centreLng} between -180 and 180`),
+    check('attendance_locations_radius_ck', sql`${t.radiusM} > 0`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const PUNCH_DIRECTION_VALUES = ['in', 'out'] as const;
+export const PUNCH_KIND_VALUES = ['office', 'wfh', 'on_duty'] as const;
+export const PUNCH_SOURCE_VALUES = ['web', 'phone', 'regularisation', 'system'] as const;
+export const LOCATION_STATUS_VALUES = [
+  'not_checked',
+  'inside',
+  'outside',
+  'no_boundary',
+  'unavailable',
+] as const;
+
+/**
+ * One punch. Append-only: the server's time is authoritative, the client's own clock is kept beside
+ * it, and the idempotency key makes a retry return the first punch. Coordinates are not stored: the
+ * location check keeps its result, the distance from the boundary centre and the reported accuracy.
+ */
+export const attendancePunches = pgTable(
+  'attendance_punches',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    punchedAt: timestamp('punched_at', { withTimezone: true }).notNull(),
+    clientTime: timestamp('client_time', { withTimezone: true }),
+    direction: text('direction').notNull(),
+    kind: text('kind').notNull().default('office'),
+    source: text('source').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    regularisationId: uuid('regularisation_id'),
+    selfieDocumentId: uuid('selfie_document_id'),
+    locationStatus: text('location_status').notNull().default('not_checked'),
+    locationDistanceM: integer('location_distance_m'),
+    locationAccuracyM: integer('location_accuracy_m'),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('attendance_punches_idem_uq').on(t.orgId, t.personId, t.idempotencyKey),
+    index('attendance_punches_person_time_idx').on(t.orgId, t.personId, t.punchedAt),
+    check('attendance_punches_direction_ck', sql`${t.direction} in ('in', 'out')`),
+    check('attendance_punches_kind_ck', sql`${t.kind} in ('office', 'wfh', 'on_duty')`),
+    check(
+      'attendance_punches_source_ck',
+      sql`${t.source} in ('web', 'phone', 'regularisation', 'system')`,
+    ),
+    check(
+      'attendance_punches_location_ck',
+      sql`${t.locationStatus} in ('not_checked', 'inside', 'outside', 'no_boundary', 'unavailable')`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** A whole-day marker (work from home or on duty) added by an approved regularisation. Append-only. */
+export const attendanceDayMarkers = pgTable(
+  'attendance_day_markers',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    workDate: date('work_date').notNull(),
+    kind: text('kind').notNull(),
+    source: text('source').notNull().default('regularisation'),
+    regularisationId: uuid('regularisation_id'),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('attendance_day_markers_person_day_uq').on(t.orgId, t.personId, t.workDate),
+    check('attendance_day_markers_kind_ck', sql`${t.kind} in ('wfh', 'on_duty')`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const DAY_STATUS_VALUES = [
+  'present',
+  'half_day',
+  'absent',
+  'weekly_off',
+  'holiday',
+  'on_leave',
+  'work_from_home',
+  'on_duty',
+] as const;
+const STATUS_LIST = DAY_STATUS_VALUES.map((v) => `'${v}'`).join(', ');
+
+/** The stored result of the day engine for one person and day. One row per person and day. */
+export const attendanceDailyRecords = pgTable(
+  'attendance_daily_records',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    workDate: date('work_date').notNull(),
+    /** Scope columns, copied from the seat in force on the day. */
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    gradeCode: text('grade_code'),
+    status: text('status').notNull(),
+    dayType: text('day_type').notNull(),
+    holidayLabel: text('holiday_label'),
+    shiftCode: text('shift_code'),
+    shiftVersionId: uuid('shift_version_id'),
+    expectedMinutes: integer('expected_minutes').notNull().default(0),
+    workedMinutes: integer('worked_minutes').notNull().default(0),
+    lateMinutes: integer('late_minutes').notNull().default(0),
+    earlyMinutes: integer('early_minutes').notNull().default(0),
+    firstInAt: timestamp('first_in_at', { withTimezone: true }),
+    lastOutAt: timestamp('last_out_at', { withTimezone: true }),
+    /** Set while a check-in has no check-out and automatic check-out applies: the worker acts at this time. */
+    autoCheckoutAt: timestamp('auto_checkout_at', { withTimezone: true }),
+    flags: text('flags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /** [{ code, params, versionIds }]: each rule applied, in order. */
+    explanation: jsonb('explanation')
+      .$type<
+        { code: string; params: Record<string, string | number | boolean>; versionIds: string[] }[]
+      >()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Rule versions used (policy and statutory), for pins and audit. */
+    versionIds: text('version_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    inputHash: text('input_hash').notNull(),
+    computedAt: timestamp('computed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('attendance_daily_records_person_day_uq').on(t.orgId, t.personId, t.workDate),
+    index('attendance_daily_records_date_idx').on(t.orgId, t.workDate),
+    index('attendance_daily_records_auto_idx')
+      .on(t.orgId, t.autoCheckoutAt)
+      .where(sql`${t.autoCheckoutAt} is not null`),
+    check('attendance_daily_records_status_ck', sql`${t.status} in (${sql.raw(STATUS_LIST)})`),
+    check(
+      'attendance_daily_records_day_type_ck',
+      sql`${t.dayType} in ('working', 'weekly_off', 'holiday')`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const REGULARISATION_KIND_VALUES = ['missed_punch', 'wrong_time', 'wfh', 'on_duty'] as const;
+export const REQUEST_STATUS_VALUES = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+  'sent_back',
+] as const;
+
+/** An employee's request to correct a day. Decided through the approval engine. */
+export const attendanceRegularisations = pgTable(
+  'attendance_regularisations',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    workDate: date('work_date').notNull(),
+    kind: text('kind').notNull(),
+    /** Requested punch times (missed punch / wrong time); null for whole-day requests. */
+    requestedIn: timestamp('requested_in', { withTimezone: true }),
+    requestedOut: timestamp('requested_out', { withTimezone: true }),
+    reason: text('reason').notNull(),
+    /** Scope columns, copied from the seat when the request is made. */
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    status: text('status').notNull().default('pending'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('attendance_regularisations_person_idx').on(t.orgId, t.personId, t.workDate),
+    index('attendance_regularisations_status_idx').on(t.orgId, t.status),
+    check(
+      'attendance_regularisations_kind_ck',
+      sql`${t.kind} in ('missed_punch', 'wrong_time', 'wfh', 'on_duty')`,
+    ),
+    check(
+      'attendance_regularisations_status_ck',
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
+    ),
+    uniqueIndex('attendance_regularisations_open_uq')
+      .on(t.orgId, t.personId, t.workDate)
+      .where(sql`${t.status} = 'pending'`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** A claim raised when someone worked a holiday or weekly off: compensatory day off or extra pay. */
+export const attendanceHolidayClaims = pgTable(
+  'attendance_holiday_claims',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    workDate: date('work_date').notNull(),
+    dayKind: text('day_kind').notNull(),
+    holidayLabel: text('holiday_label'),
+    workedMinutes: integer('worked_minutes').notNull(),
+    /** What the grade's policy gives: a compensatory day off or extra pay. */
+    outcome: text('outcome').notNull(),
+    policyVersionIds: text('policy_version_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    gradeCode: text('grade_code'),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    status: text('status').notNull().default('pending'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_holiday_claims_person_day_uq').on(t.orgId, t.personId, t.workDate),
+    index('attendance_holiday_claims_status_idx').on(t.orgId, t.status, t.workDate),
+    check('attendance_holiday_claims_kind_ck', sql`${t.dayKind} in ('holiday', 'weekly_off')`),
+    check('attendance_holiday_claims_outcome_ck', sql`${t.outcome} in ('comp_off', 'extra_pay')`),
+    check(
+      'attendance_holiday_claims_status_ck',
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);

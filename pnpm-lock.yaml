@@ -53,6 +53,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../../packages/modules/attendance
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../../packages/modules/compensation
@@ -153,6 +156,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../../packages/modules/attendance
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
@@ -225,6 +231,34 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/modules/attendance:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/modules/compensation:
     dependencies:

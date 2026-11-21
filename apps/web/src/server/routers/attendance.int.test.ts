@@ -1,0 +1,210 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TRPCError } from '@trpc/server';
+import { orgs } from '@solarhr/db';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { grantRole, seedAttendanceForTest } from '@solarhr/module-attendance/testing';
+import { createCallerFactory, type Context, type SessionUser } from '../trpc';
+import { appRouter } from './_app';
+
+const createCaller = createCallerFactory(appRouter);
+const gate = await databaseTestGate();
+
+type Caller = ReturnType<typeof createCaller>;
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const DAY = '2026-11-16';
+
+/** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
+const calls: Record<string, (c: Caller) => Promise<unknown>> = {
+  'attendance.clock': (c) => c.attendance.clock(),
+  'attendance.me.status': (c) => c.attendance.me.status(),
+  'attendance.me.punch': (c) =>
+    c.attendance.me.punch({ idempotencyKey: 'router-test-key-1', source: 'web' }),
+  'attendance.me.consent': (c) =>
+    c.attendance.me.consent({ text: 'I agree to the selfie notice shown to me.' }),
+  'attendance.me.month': (c) => c.attendance.me.month({ month: '2026-11' }),
+  'attendance.day.get': (c) => c.attendance.day.get({ personId: ID, date: DAY }),
+  'attendance.selfie.view': (c) => c.attendance.selfie.view({ punchId: ID }),
+  'attendance.team.grid': (c) => c.attendance.team.grid({ from: DAY, to: '2026-11-19' }),
+  'attendance.regularisations.request': (c) =>
+    c.attendance.regularisations.request({
+      workDate: DAY,
+      kind: 'wfh',
+      reason: 'Router test request',
+    }),
+  'attendance.regularisations.list': (c) => c.attendance.regularisations.list(),
+  'attendance.claims.list': (c) =>
+    c.attendance.claims.list({ from: '2026-11-01', to: '2026-11-30' }),
+  'attendance.claims.export': (c) =>
+    c.attendance.claims.export({ from: '2026-11-01', to: '2026-11-30' }),
+  'attendance.shifts.list': (c) => c.attendance.shifts.list(),
+  'attendance.shifts.save': (c) =>
+    c.attendance.shifts.save({
+      code: 'TST',
+      name: 'Router test',
+      effectiveFrom: DAY,
+      startTime: '09:00',
+      endTime: '17:00',
+      breaks: [],
+    }),
+  'attendance.shifts.setActive': (c) => c.attendance.shifts.setActive({ id: ID, active: false }),
+  'attendance.patterns.list': (c) => c.attendance.patterns.list(),
+  'attendance.patterns.save': (c) =>
+    c.attendance.patterns.save({
+      code: 'TST',
+      name: 'Router test',
+      effectiveFrom: DAY,
+      offDays: [],
+    }),
+  'attendance.roster.list': (c) => c.attendance.roster.list(),
+  'attendance.roster.targets': (c) => c.attendance.roster.targets(),
+  'attendance.roster.assign': (c) =>
+    c.attendance.roster.assign({
+      targetType: 'default',
+      targetId: null,
+      shiftId: ID,
+      weekPatternId: ID,
+      effectiveFrom: DAY,
+    }),
+  'attendance.roster.end': (c) => c.attendance.roster.end({ id: ID, effectiveTo: DAY }),
+  'attendance.boundaries.list': (c) => c.attendance.boundaries.list(),
+  'attendance.boundaries.save': (c) =>
+    c.attendance.boundaries.save({
+      locationId: ID,
+      centreLat: 18.5,
+      centreLng: 73.8,
+      radiusM: 100,
+    }),
+  'attendance.policy.get': (c) => c.attendance.policy.get(),
+  'attendance.recompute.run': (c) =>
+    c.attendance.recompute.run({ personIds: [ID], from: DAY, to: DAY }),
+};
+
+/** Procedures an employee (own attendance only) may call; every other one must be refused. */
+const employeeMay = new Set([
+  'attendance.clock',
+  'attendance.me.status',
+  'attendance.me.punch',
+  'attendance.me.consent',
+  'attendance.me.month',
+  'attendance.day.get',
+  'attendance.regularisations.request',
+  'attendance.regularisations.list',
+  'attendance.claims.list',
+]);
+
+describe.skipIf(!gate.available)('attendance router permissions (database)', () => {
+  let t: SeededTestDatabase;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await t.client.db.update(orgs).set({ requireStaffMfa: false });
+    await seedAttendanceForTest(t);
+    await grantRole(t, 'employee', 'employee');
+    await grantRole(t, 'manager', 'hiring_manager');
+  }, 180_000);
+  afterAll(() => t?.drop());
+
+  const contextFor = (session: SessionUser | null): Context => ({
+    pingDb: () => t.client.ping(),
+    getDb: () => t.client.db,
+    getSessionUser: async () => session,
+    request: { requestId: 'test-request', ipAddress: '10.1.1.1' },
+  });
+  const as = (key: string) =>
+    createCaller(
+      contextFor({
+        userId: t.userId(key),
+        orgId: t.orgId,
+        userType: key === 'candidate' ? 'candidate' : 'staff',
+        twoFactorEnabled: true,
+      }),
+    );
+  const code = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+      return 'OK';
+    } catch (error) {
+      return error instanceof TRPCError ? error.code : String(error);
+    }
+  };
+  const paths = () =>
+    Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('attendance.'));
+
+  it('has a permission case for every procedure', () => {
+    expect(paths().sort()).toEqual(Object.keys(calls).sort());
+  });
+
+  it('refuses signed-out callers on every procedure', async () => {
+    const signedOut = createCaller(contextFor(null));
+    for (const path of paths()) {
+      expect(await code(calls[path]!(signedOut)), path).toBe('UNAUTHORIZED');
+    }
+  });
+
+  it('refuses a candidate everywhere', async () => {
+    const candidate = as('candidate');
+    for (const path of paths()) {
+      expect(await code(calls[path]!(candidate)), path).toBe('FORBIDDEN');
+    }
+  });
+
+  it('refuses an employee on every procedure outside their own attendance', async () => {
+    const employee = as('employee');
+    for (const path of paths().filter((p) => !employeeMay.has(p))) {
+      expect(await code(calls[path]!(employee)), path).toBe('FORBIDDEN');
+    }
+  });
+
+  it('refuses roster, location, export and recompute to a manager with team scope', async () => {
+    const manager = as('manager');
+    for (const path of [
+      'attendance.shifts.save',
+      'attendance.shifts.setActive',
+      'attendance.patterns.save',
+      'attendance.roster.targets',
+      'attendance.roster.assign',
+      'attendance.roster.end',
+      'attendance.boundaries.save',
+      'attendance.claims.export',
+      'attendance.recompute.run',
+      'attendance.selfie.view',
+    ]) {
+      expect(await code(calls[path]!(manager)), path).toBe('FORBIDDEN');
+    }
+  });
+
+  it('lets HR and a manager use the screens’ read procedures, and keeps the team view off self-only roles', async () => {
+    const hr = as('hradmin');
+    expect((await hr.attendance.shifts.list()).length).toBeGreaterThan(0);
+    expect((await hr.attendance.patterns.list()).length).toBeGreaterThan(0);
+    expect((await hr.attendance.policy.get()).matrix?.fields.length).toBeGreaterThan(10);
+    expect((await hr.attendance.boundaries.list()).length).toBeGreaterThan(0);
+    const manager = as('manager');
+    const grid = await manager.attendance.team.grid({ from: DAY, to: '2026-11-19' });
+    expect(grid.people.length).toBeGreaterThan(0);
+    expect(await code(as('employee').attendance.team.grid({ from: DAY, to: '2026-11-19' }))).toBe(
+      'FORBIDDEN',
+    );
+  });
+
+  it('punches for the signed-in person only, and a retried key returns the first punch', async () => {
+    const employee = as('employee');
+    const first = await employee.attendance.me.punch({
+      idempotencyKey: 'router-punch-0001',
+      source: 'phone',
+    });
+    const again = await employee.attendance.me.punch({
+      idempotencyKey: 'router-punch-0001',
+      source: 'phone',
+    });
+    expect(again.punchId).toBe(first.punchId);
+    expect(again.duplicate).toBe(true);
+    const status = await employee.attendance.me.status();
+    expect(status.punches).toHaveLength(1);
+  });
+});

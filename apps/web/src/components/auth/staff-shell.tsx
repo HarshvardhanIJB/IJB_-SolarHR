@@ -4,6 +4,7 @@ import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
 import {
   Briefcase,
   Building2,
+  Clock,
   Home,
   Scale,
   ShieldCheck,
@@ -38,6 +39,7 @@ export function StaffShell({
   const th = useTranslations('hiring.nav');
   const tcomp = useTranslations('compensation.nav');
   const tpl = useTranslations('pipeline.nav');
+  const ta = useTranslations('attendance.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -64,6 +66,7 @@ export function StaffShell({
           href: '/staff/organisation',
           icon: <Building2 />,
         },
+        { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         {
           id: 'rules',
           label: `${tr('settings')}: ${tr('rules')}`,
@@ -134,6 +137,20 @@ export function StaffShell({
       label: tpl(id),
       group: th('hiring'),
       icon: <Briefcase />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['me', '/staff/attendance'],
+    ['team', '/staff/attendance/team'],
+    ['requests', '/staff/attendance/regularisations'],
+    ['claims', '/staff/attendance/holiday-work'],
+  ] as const) {
+    commands.push({
+      id: `attendance-${id}`,
+      label: ta(id),
+      group: ta('attendance'),
+      icon: <Clock />,
       onRun: () => router.push(href),
     });
   }
