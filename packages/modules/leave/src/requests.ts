@@ -1,0 +1,1072 @@
+import { and, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  documents as documentsTable,
+  leaveCancellations,
+  leaveLedgerEntries,
+  leaveRequests,
+  leaveTypeVersions,
+  leaveTypes,
+  people,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  DomainError,
+  NotFoundError,
+  ValidationError,
+  defineApprovalEntity,
+  hasPermission,
+  notify,
+  submitForApproval,
+  withdrawRequest,
+  type ScopedSession,
+} from '@solarhr/core';
+import {
+  isPeriodLocked,
+  isWeeklyOff,
+  loadDirectory,
+  type HolidayEntry,
+  type LeaveEntry,
+} from '@solarhr/module-attendance';
+import {
+  AUDIT,
+  CANCELLATION_ENTITY,
+  MAX_RANGE_DAYS,
+  REQUEST_ENTITY,
+  REQUEST_OWNER_TYPE,
+} from './constants';
+import { now as clockNow } from './clock';
+import { leaveEvents } from './events';
+import { holidaysAt, holidaysOfPerson } from './holidays';
+import { decorateWithApproval, ledgerLines, postLedgerEntry } from './ledger';
+import { typeIneligibility, type LeaveTypeVersionRow } from './leave-types';
+import { recordLeaveLossOfPay, reverseRequestLossOfPay } from './lop';
+import { leavePermissions as p } from './permissions';
+import { orgToday, ownPerson, personFacts, trustedSession } from './person';
+import { policyBook, readLeavePolicy, type LeavePolicy } from './policy';
+import {
+  availableMilli,
+  checkBalance,
+  countLeaveDays,
+  isDate,
+  requestsOverlap,
+  validatePortions,
+  type BalanceCheck,
+  type CountedDay,
+  type DayCountResult,
+  type Portion,
+  PORTIONS,
+  addDays,
+  daysBetween,
+} from './pure';
+import { recomputeAttendance } from './recompute';
+import { cancellationsResource, requestsResource } from './resources';
+
+/*
+ * Applying for leave (LVE-04). A request is for a type, a date range and a portion of the first and
+ * last day. The days it counts come from one function that skips weekly offs and holidays as the
+ * policy says; overlaps are refused; the balance is checked as policy says. The reporting manager
+ * decides through the approval engine and the maker cannot approve. Approval debits the ledger, adds
+ * loss-of-pay entries for unpaid leave and recomputes the affected attendance days. Cancelling before
+ * the leave starts is the employee's own action; after it has started it needs approval.
+ */
+
+export type LeaveRequestRow = typeof leaveRequests.$inferSelect;
+export type CancellationRow = typeof leaveCancellations.$inferSelect;
+
+export interface LeaveApplication {
+  leaveTypeId: string;
+  fromDate: string;
+  toDate: string;
+  startPortion: Portion;
+  endPortion: Portion;
+  reason: string;
+  /** The request this one extends. */
+  extendsRequestId?: string | null | undefined;
+}
+
+type Problem = {
+  code: string;
+  kind: 'validation' | 'conflict';
+  params?: Record<string, number | string>;
+};
+
+export interface Evaluation {
+  problems: Problem[];
+  count: DayCountResult | null;
+  documentRequired: boolean;
+  documentAfterDays: number | null;
+  paid: boolean | null;
+  balance: { availableMilli: number; pendingMilli: number; check: BalanceCheck } | null;
+  policyVersionIds: string[];
+  seat: { legalEntityId: string | null; departmentId: string | null } | null;
+  typeVersion: LeaveTypeVersionRow | null;
+}
+
+const validation = (code: string, params?: Problem['params']): Problem => ({
+  code: `errors.leave.${code}`,
+  kind: 'validation',
+  ...(params ? { params } : {}),
+});
+const conflict = (code: string, params?: Problem['params']): Problem => ({
+  code: `errors.leave.${code}`,
+  kind: 'conflict',
+  ...(params ? { params } : {}),
+});
+
+const effectiveEnd = (r: Pick<LeaveRequestRow, 'toDate' | 'effectiveTo'>) =>
+  r.effectiveTo ?? r.toDate;
+
+/**
+ * Everything a request needs checked, as a list of problems plus the count and balance, so a screen
+ * can show the preview even when the request cannot be made. Reads as the system (the caller's right
+ * to ask about this person was checked by the caller).
+ */
+export async function evaluateLeave(
+  t: ScopedSession,
+  personId: string,
+  input: LeaveApplication,
+  options: { today: string; excludeRequestId?: string; atApproval?: boolean },
+): Promise<Evaluation> {
+  const out: Evaluation = {
+    problems: [],
+    count: null,
+    documentRequired: false,
+    documentAfterDays: null,
+    paid: null,
+    balance: null,
+    policyVersionIds: [],
+    seat: null,
+    typeVersion: null,
+  };
+  const { from, to } = { from: input.fromDate, to: input.toDate };
+  if (!isDate(from) || !isDate(to)) {
+    out.problems.push(validation('badDate'));
+    return out;
+  }
+  if (!PORTIONS.includes(input.startPortion) || !PORTIONS.includes(input.endPortion)) {
+    out.problems.push(validation('badPortions'));
+    return out;
+  }
+  const portionProblem = validatePortions(from, to, input.startPortion, input.endPortion);
+  if (portionProblem) {
+    out.problems.push(validation(portionProblem));
+    return out;
+  }
+  if (daysBetween(from, to) + 1 > MAX_RANGE_DAYS) {
+    out.problems.push(validation('rangeTooLong'));
+    return out;
+  }
+
+  const [type] = await t.tx
+    .select()
+    .from(leaveTypes)
+    .where(and(eq(leaveTypes.orgId, t.actor.orgId), eq(leaveTypes.id, input.leaveTypeId)));
+  if (!type || !type.active) {
+    out.problems.push(validation('unknownType'));
+    return out;
+  }
+  const [version] = await t.tx
+    .select()
+    .from(leaveTypeVersions)
+    .where(
+      and(
+        eq(leaveTypeVersions.orgId, t.actor.orgId),
+        eq(leaveTypeVersions.leaveTypeId, type.id),
+        lte(leaveTypeVersions.effectiveFrom, from),
+      ),
+    )
+    .orderBy(desc(leaveTypeVersions.effectiveFrom))
+    .limit(1);
+  if (!version || (version.effectiveTo !== null && version.effectiveTo < from)) {
+    out.problems.push(validation('typeNotInForce'));
+    return out;
+  }
+  out.typeVersion = version;
+  out.paid = version.paid;
+  out.documentAfterDays = version.documentAfterDays;
+
+  const facts = (await personFacts(t, [personId], from)).get(personId);
+  const directory = await loadDirectory(t, [personId], from, to);
+  const seat = directory.seatOf(personId, from);
+  if (
+    !facts ||
+    !seat ||
+    (facts.joinDate && facts.joinDate > from) ||
+    (facts.exitDate && facts.exitDate < to)
+  ) {
+    out.problems.push(validation('notEmployed'));
+    return out;
+  }
+  out.seat = { legalEntityId: seat.legalEntityId, departmentId: seat.departmentId };
+  if (typeIneligibility(version, facts)) out.problems.push(validation('notEligible'));
+
+  const book = await policyBook(t);
+  const policy: LeavePolicy | null = readLeavePolicy(book, {
+    gradeCode: seat.gradeCode,
+    typeCode: type.code,
+    date: from,
+  });
+  if (!policy) {
+    out.problems.push(validation('noPolicy'));
+    return out;
+  }
+  out.policyVersionIds = policy.versionIds;
+  if (!policy.eligible && !out.problems.some((x) => x.code === 'errors.leave.notEligible')) {
+    out.problems.push(validation('notEligible'));
+  }
+  if ((input.startPortion !== 'full' || input.endPortion !== 'full') && !version.halfDaysAllowed) {
+    out.problems.push(validation('halfDaysNotAllowed'));
+  }
+  if (!options.atApproval && from < addDays(options.today, -policy.backdateDays)) {
+    out.problems.push(validation('tooLate', { days: policy.backdateDays }));
+  }
+
+  // Count the days: weekly offs from the roster, holidays from the published calendars at the place of work.
+  const dates: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+  const holidayLabels = new Map<string, string>();
+  const placeKeys = new Map<
+    string,
+    { legalEntityId: string | null; locationId: string | null; stateCode: string | null }
+  >();
+  for (const date of dates) {
+    const at = directory.seatOf(personId, date);
+    if (!at) {
+      out.problems.push(validation('notEmployed'));
+      return out;
+    }
+    placeKeys.set(`${at.legalEntityId}|${at.locationId}|${at.stateCode}`, {
+      legalEntityId: at.legalEntityId,
+      locationId: at.locationId,
+      stateCode: at.stateCode,
+    });
+  }
+  for (const place of placeKeys.values()) {
+    const found: readonly HolidayEntry[] = await holidaysAt(t, { from, to, ...place });
+    for (const h of found) holidayLabels.set(h.date, h.label);
+  }
+  const weeklyOff = (date: string): boolean => {
+    const at = directory.seatOf(personId, date);
+    const offDays = at ? directory.rosterOf(personId, at, date).offDays : null;
+    return offDays ? isWeeklyOff(date, offDays) : false;
+  };
+  if (type.category === 'optional_holiday') {
+    const optional = (
+      await holidaysOfPerson(t, { personId, year: Number(from.slice(0, 4)) })
+    ).filter((h) => h.kind === 'optional');
+    if (from !== to || !optional.some((h) => h.date === from)) {
+      out.problems.push(validation('notOptionalHoliday'));
+    }
+  }
+  let count: DayCountResult;
+  try {
+    count = countLeaveDays({
+      from,
+      to,
+      startPortion: input.startPortion,
+      endPortion: input.endPortion,
+      isWeeklyOff: weeklyOff,
+      holidayOn: (date) => holidayLabels.get(date) ?? null,
+      rules: { skipWeeklyOffs: policy.skipWeeklyOffs, skipHolidays: policy.skipHolidays },
+    });
+  } catch {
+    out.problems.push(validation('badPortions'));
+    return out;
+  }
+  out.count = count;
+  if (count.totalMilli === 0) out.problems.push(validation('nothingToCount'));
+  if (policy.maxConsecutiveMilli > 0 && count.totalMilli > policy.maxConsecutiveMilli) {
+    out.problems.push(validation('tooLong', { days: policy.maxConsecutiveMilli / 1000 }));
+  }
+  if (version.documentAfterDays !== null && count.totalMilli > version.documentAfterDays * 1000) {
+    out.documentRequired = true;
+  }
+
+  // Overlap with the person's other requests that are waiting or approved.
+  const others = await t.tx
+    .select()
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        eq(leaveRequests.personId, personId),
+        inArray(leaveRequests.status, ['pending', 'approved']),
+        lte(leaveRequests.fromDate, to),
+        gte(leaveRequests.toDate, from),
+        options.excludeRequestId ? ne(leaveRequests.id, options.excludeRequestId) : undefined,
+      ),
+    );
+  for (const other of others) {
+    const cut = other.effectiveTo !== null;
+    if (
+      requestsOverlap(
+        {
+          fromDate: from,
+          toDate: to,
+          startPortion: input.startPortion,
+          endPortion: input.endPortion,
+        },
+        {
+          fromDate: other.fromDate,
+          toDate: effectiveEnd(other),
+          startPortion: other.startPortion as Portion,
+          endPortion: cut ? 'full' : (other.endPortion as Portion),
+        },
+      )
+    ) {
+      out.problems.push(conflict('overlap'));
+      break;
+    }
+  }
+
+  // Balance, as the policy says.
+  const lines = (await ledgerLines(t, personId, type.id)).map((x) => x.line);
+  const pending = await t.tx
+    .select({ milli: sql<number>`coalesce(sum(${leaveRequests.milliDays}), 0)::int` })
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        eq(leaveRequests.personId, personId),
+        eq(leaveRequests.leaveTypeId, type.id),
+        eq(leaveRequests.status, 'pending'),
+        options.excludeRequestId ? ne(leaveRequests.id, options.excludeRequestId) : undefined,
+      ),
+    );
+  const available = availableMilli(lines, from);
+  const check = checkBalance({
+    mode: policy.balanceCheck ? 'block' : 'none',
+    availableMilli: available,
+    pendingMilli: pending[0]?.milli ?? 0,
+    requestedMilli: count.totalMilli,
+  });
+  out.balance = { availableMilli: available, pendingMilli: pending[0]?.milli ?? 0, check };
+  if (!check.ok) out.problems.push(conflict('insufficient', { shortMilli: check.shortMilli }));
+
+  // A closed period is never changed.
+  for (const day of count.days) {
+    if (day.milliDays > 0 && (await isPeriodLocked(t, { personId, date: day.date }))) {
+      out.problems.push(conflict('periodClosed'));
+      break;
+    }
+  }
+  return out;
+}
+
+function throwFirst(problems: Problem[]): never {
+  const first = problems[0]!;
+  const error = first.kind === 'conflict' ? ConflictError : ValidationError;
+  throw new error(first.code);
+}
+
+export interface LeavePreview {
+  ok: boolean;
+  problems: { code: string; params: Record<string, number | string> }[];
+  days: CountedDay[];
+  totalMilli: number;
+  spanDays: number;
+  documentRequired: boolean;
+  availableMilli: number | null;
+  pendingMilli: number | null;
+}
+
+/** What a request would count and whether it can be made, for the form, without saving anything. Needs `leave.request.create`. */
+export async function previewLeave(
+  s: ScopedSession,
+  input: LeaveApplication,
+  options: { now?: Date } = {},
+): Promise<LeavePreview> {
+  if (!hasPermission(s.actor, p['leave.request.create'])) throw new AccessDeniedError();
+  const { personId } = await ownPerson(s);
+  const t = trustedSession(s);
+  const result = await evaluateLeave(t, personId, input, { today: await orgToday(s, options.now) });
+  return {
+    ok: result.problems.length === 0,
+    problems: result.problems.map((x) => ({ code: x.code, params: x.params ?? {} })),
+    days: result.count?.days ?? [],
+    totalMilli: result.count?.totalMilli ?? 0,
+    spanDays: result.count?.spanDays ?? 0,
+    documentRequired: result.documentRequired,
+    availableMilli: result.balance?.availableMilli ?? null,
+    pendingMilli: result.balance?.pendingMilli ?? null,
+  };
+}
+
+const REASON_MIN = 3;
+const REASON_MAX = 500;
+
+/** One request at a time per person, so two applications cannot both pass the overlap check. */
+async function lockPerson(s: ScopedSession, personId: string): Promise<void> {
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:' + personId}, 0))`,
+  );
+}
+
+/** Applies for leave as the signed-in person; the reporting manager decides. Needs `leave.request.create`. */
+export async function applyForLeave(
+  s: ScopedSession,
+  input: LeaveApplication,
+  options: { now?: Date } = {},
+): Promise<LeaveRequestRow> {
+  if (!hasPermission(s.actor, p['leave.request.create'])) throw new AccessDeniedError();
+  const at = options.now ?? clockNow();
+  const { personId } = await ownPerson(s);
+  const reason = input.reason.trim();
+  if (reason.length < REASON_MIN || reason.length > REASON_MAX) {
+    throw new ValidationError('errors.leave.reasonLength');
+  }
+  await lockPerson(s, personId);
+  const t = trustedSession(s);
+  const today = await orgToday(s, at);
+  if (input.extendsRequestId) {
+    const [original] = await t.tx
+      .select()
+      .from(leaveRequests)
+      .where(
+        and(eq(leaveRequests.orgId, s.actor.orgId), eq(leaveRequests.id, input.extendsRequestId)),
+      );
+    if (
+      !original ||
+      original.personId !== personId ||
+      original.leaveTypeId !== input.leaveTypeId ||
+      !['pending', 'approved'].includes(original.status)
+    ) {
+      throw new ValidationError('errors.leave.cannotExtend');
+    }
+  }
+  const result = await evaluateLeave(t, personId, input, { today });
+  if (result.problems.length > 0) throwFirst(result.problems);
+  const count = result.count!;
+  const row = await s.create(requestsResource, {
+    personId,
+    leaveTypeId: input.leaveTypeId,
+    leaveTypeVersionId: result.typeVersion!.id,
+    fromDate: input.fromDate,
+    toDate: input.toDate,
+    startPortion: input.startPortion,
+    endPortion: input.endPortion,
+    milliDays: count.totalMilli,
+    breakdown: count.days.map((d) => ({
+      date: d.date,
+      portion: d.portion,
+      milliDays: d.milliDays,
+      skipped: d.skipped,
+      label: d.label,
+    })),
+    reason,
+    status: 'pending',
+    extendsRequestId: input.extendsRequestId ?? null,
+    documentRequired: result.documentRequired,
+    policyVersionIds: result.policyVersionIds,
+    legalEntityId: result.seat!.legalEntityId,
+    departmentId: result.seat!.departmentId,
+  });
+  await submitForApproval(
+    s,
+    {
+      entityType: REQUEST_ENTITY,
+      entityId: row.id,
+      makerId: s.actor.userId!,
+      title: `Leave, ${input.fromDate} to ${input.toDate}`,
+      facts: {
+        subjectId: personId,
+        ...(result.seat!.legalEntityId ? { legalEntityId: result.seat!.legalEntityId } : {}),
+        ...(result.seat!.departmentId ? { departmentId: result.seat!.departmentId } : {}),
+        days: count.totalMilli / 1000,
+      },
+    },
+    { now: at },
+  );
+  return row;
+}
+
+/** Extends leave: a linked new request that starts where the earlier one ends. Needs `leave.request.create`. */
+export async function extendLeave(
+  s: ScopedSession,
+  input: { requestId: string; toDate: string; endPortion?: Portion | undefined; reason: string },
+  options: { now?: Date } = {},
+): Promise<LeaveRequestRow> {
+  const original = await s.get(requestsResource, input.requestId);
+  const { personId } = await ownPerson(s);
+  if (original.personId !== personId) throw new NotFoundError();
+  const endsInFirstHalf = original.endPortion === 'first_half' && original.effectiveTo === null;
+  const fromDate = endsInFirstHalf ? original.toDate : addDays(effectiveEnd(original), 1);
+  return applyForLeave(
+    s,
+    {
+      leaveTypeId: original.leaveTypeId,
+      fromDate,
+      toDate: input.toDate,
+      startPortion: endsInFirstHalf ? 'second_half' : 'full',
+      endPortion: input.endPortion ?? 'full',
+      reason: input.reason,
+      extendsRequestId: original.id,
+    },
+    options,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cancelling
+
+async function approvalOf(
+  s: ScopedSession,
+  entityType: string,
+  entityId: string,
+): Promise<string | null> {
+  const [row] = await trustedSession(s)
+    .tx.select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, entityType),
+        eq(approvalRequests.entityId, entityId),
+      ),
+    )
+    .orderBy(desc(approvalRequests.createdAt))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * Releases the days of a request from a date on: gives them back to the balance, reverses loss of pay
+ * and recomputes attendance. Used for a cancellation before the start and for ending leave early.
+ */
+async function releaseDays(
+  t: ScopedSession,
+  request: LeaveRequestRow,
+  input: { fromDate: string; key: string; today: string; actorUserId: string | null; now?: Date },
+): Promise<number> {
+  const released = request.breakdown
+    .filter((d) => d.date >= input.fromDate && d.date <= effectiveEnd(request))
+    .reduce((sum, d) => sum + d.milliDays, 0);
+  if (released > 0) {
+    const [debit] = await t.tx
+      .select()
+      .from(leaveLedgerEntries)
+      .where(
+        and(
+          eq(leaveLedgerEntries.orgId, t.actor.orgId),
+          eq(leaveLedgerEntries.sourceType, 'request'),
+          eq(leaveLedgerEntries.sourceId, request.id),
+          eq(leaveLedgerEntries.kind, 'debit'),
+        ),
+      );
+    if (debit) {
+      await postLedgerEntry(t, {
+        personId: request.personId,
+        leaveTypeId: request.leaveTypeId,
+        kind: 'adjustment',
+        milliDays: released,
+        effectiveOn: input.today,
+        sourceType: 'request_release',
+        sourceId: request.id,
+        idempotencyKey: input.key,
+        explanation: [
+          {
+            code: 'request.release',
+            params: { from: input.fromDate, to: effectiveEnd(request), milliDays: released },
+            versionIds: [],
+          },
+        ],
+        legalEntityId: request.legalEntityId,
+        departmentId: request.departmentId,
+        createdBy: input.actorUserId,
+      });
+    }
+    await reverseRequestLossOfPay(t, {
+      requestId: request.id,
+      fromDate: input.fromDate,
+      effectiveOn: input.today,
+      createdBy: input.actorUserId,
+      reason: 'Leave cancelled',
+    });
+  }
+  await recomputeAttendance(t, {
+    personIds: [request.personId],
+    from: input.fromDate,
+    to: effectiveEnd(request),
+    ...(input.now ? { now: input.now } : {}),
+  });
+  return released;
+}
+
+/**
+ * Cancels the signed-in person's leave. A request still waiting is withdrawn; approved leave that has
+ * not started is cancelled at once (their own action, audited); leave that has started needs
+ * `requestEarlyEnd`, which a manager approves.
+ */
+export async function cancelLeave(
+  s: ScopedSession,
+  input: { requestId: string; reason?: string | undefined },
+  options: { now?: Date } = {},
+): Promise<LeaveRequestRow> {
+  const at = options.now ?? clockNow();
+  const { personId } = await ownPerson(s);
+  const row = await s.get(requestsResource, input.requestId);
+  if (row.personId !== personId) throw new NotFoundError();
+  await lockPerson(s, personId);
+  const today = await orgToday(s, at);
+  const t = trustedSession(s);
+  if (row.status === 'pending' || row.status === 'sent_back') {
+    const approvalId = await approvalOf(s, REQUEST_ENTITY, row.id);
+    if (!approvalId) throw new ConflictError('errors.leave.notCancellable');
+    await withdrawRequest(s, approvalId, { comment: input.reason ?? null }, { now: at });
+    await s.audit({
+      action: 'leave.request.cancel',
+      entityType: AUDIT.request,
+      entityId: row.id,
+      after: { status: 'withdrawn' },
+    });
+    return s.get(requestsResource, row.id);
+  }
+  if (row.status !== 'approved') throw new ConflictError('errors.leave.notCancellable');
+  if (today >= row.fromDate) throw new ConflictError('errors.leave.startedNeedsApproval');
+  await assertOpenDays(t, row, row.fromDate);
+  const updated = await s.update(requestsResource, row.id, { status: 'cancelled' });
+  await releaseDays(t, row, {
+    fromDate: row.fromDate,
+    key: `release:${row.id}`,
+    today,
+    actorUserId: s.actor.userId,
+    now: at,
+  });
+  await s.audit({
+    action: 'leave.request.cancel',
+    entityType: AUDIT.request,
+    entityId: row.id,
+    after: { status: 'cancelled', by: 'employee' },
+    metadata: { personId },
+  });
+  return updated;
+}
+
+async function assertOpenDays(t: ScopedSession, row: LeaveRequestRow, from: string): Promise<void> {
+  for (const d of row.breakdown) {
+    if (
+      d.milliDays > 0 &&
+      d.date >= from &&
+      (await isPeriodLocked(t, { personId: row.personId, date: d.date }))
+    ) {
+      throw new ConflictError('errors.leave.periodClosed');
+    }
+  }
+}
+
+/** Asks for leave that has started to end early: days from `cancelFrom` are released once a manager approves. */
+export async function requestEarlyEnd(
+  s: ScopedSession,
+  input: { requestId: string; cancelFrom: string; reason: string },
+  options: { now?: Date } = {},
+): Promise<CancellationRow> {
+  const at = options.now ?? clockNow();
+  const { personId } = await ownPerson(s);
+  const row = await s.get(requestsResource, input.requestId);
+  if (row.personId !== personId) throw new NotFoundError();
+  const today = await orgToday(s, at);
+  const reason = input.reason.trim();
+  if (reason.length < REASON_MIN || reason.length > REASON_MAX)
+    throw new ValidationError('errors.leave.reasonLength');
+  if (row.status !== 'approved') throw new ConflictError('errors.leave.notCancellable');
+  if (today < row.fromDate) throw new ConflictError('errors.leave.notStarted');
+  if (
+    !isDate(input.cancelFrom) ||
+    input.cancelFrom < today ||
+    input.cancelFrom > effectiveEnd(row)
+  ) {
+    throw new ValidationError('errors.leave.badCancelDate');
+  }
+  await assertOpenDays(trustedSession(s), row, input.cancelFrom);
+  const cancellation = await s.create(cancellationsResource, {
+    requestId: row.id,
+    personId,
+    cancelFrom: input.cancelFrom,
+    reason,
+    status: 'pending',
+    legalEntityId: row.legalEntityId,
+    departmentId: row.departmentId,
+  });
+  await submitForApproval(
+    s,
+    {
+      entityType: CANCELLATION_ENTITY,
+      entityId: cancellation.id,
+      makerId: s.actor.userId!,
+      title: `End leave early, ${input.cancelFrom}`,
+      facts: {
+        subjectId: personId,
+        ...(row.legalEntityId ? { legalEntityId: row.legalEntityId } : {}),
+        ...(row.departmentId ? { departmentId: row.departmentId } : {}),
+      },
+    },
+    { now: at },
+  );
+  return cancellation;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading requests
+
+export interface LeaveRequestView extends LeaveRequestRow {
+  personName: string;
+  typeName: string;
+  typeCode: string;
+  typeCategory: string;
+  paid: boolean;
+  approvalRequestId: string | null;
+  /** Where the leave is relative to the organisation's date: not started, under way, or over. */
+  phase: 'upcoming' | 'started' | 'past';
+  /** An approved request with an early end waiting for a decision. */
+  pendingCancellation: { id: string; cancelFrom: string; approvalRequestId: string | null } | null;
+  documentCount: number;
+}
+
+export async function listLeaveRequests(
+  s: ScopedSession,
+  filter: {
+    status?: LeaveRequestRow['status'][];
+    from?: string;
+    to?: string;
+    personId?: string;
+  } = {},
+): Promise<LeaveRequestView[]> {
+  const rows = await s.list(requestsResource, {
+    where: and(
+      filter.status ? inArray(leaveRequests.status, filter.status) : undefined,
+      filter.from ? gte(leaveRequests.toDate, filter.from) : undefined,
+      filter.to ? lte(leaveRequests.fromDate, filter.to) : undefined,
+      filter.personId ? eq(leaveRequests.personId, filter.personId) : undefined,
+    ),
+    orderBy: [desc(leaveRequests.fromDate), desc(leaveRequests.createdAt)],
+    limit: 1000,
+  });
+  if (rows.length === 0) return [];
+  const t = trustedSession(s);
+  const decorated = await decorateWithApproval(s, rows, REQUEST_ENTITY);
+  const [codes, versions, cancellations, docs] = await Promise.all([
+    t.tx
+      .select({ id: leaveTypes.id, code: leaveTypes.code, category: leaveTypes.category })
+      .from(leaveTypes)
+      .where(eq(leaveTypes.orgId, s.actor.orgId)),
+    t.tx
+      .select({ id: leaveTypeVersions.id, paid: leaveTypeVersions.paid })
+      .from(leaveTypeVersions)
+      .where(eq(leaveTypeVersions.orgId, s.actor.orgId)),
+    t.tx
+      .select()
+      .from(leaveCancellations)
+      .where(
+        and(
+          eq(leaveCancellations.orgId, s.actor.orgId),
+          eq(leaveCancellations.status, 'pending'),
+          inArray(
+            leaveCancellations.requestId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      ),
+    t.tx
+      .select({ ownerId: documentsTable.ownerEntityId, n: sql<number>`count(*)::int` })
+      .from(documentsTable)
+      .where(
+        and(
+          eq(documentsTable.orgId, s.actor.orgId),
+          eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
+          inArray(
+            documentsTable.ownerEntityId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .groupBy(documentsTable.ownerEntityId),
+  ]);
+  const codeOf = new Map(codes.map((c) => [c.id, c.code]));
+  const categoryOf = new Map(codes.map((c) => [c.id, c.category]));
+  const paidOf = new Map(versions.map((v) => [v.id, v.paid]));
+  const docOf = new Map(docs.map((d) => [d.ownerId, d.n]));
+  const today = await orgToday(s);
+  const cancelApprovals = new Map<string, string | null>();
+  for (const c of cancellations)
+    cancelApprovals.set(c.id, await approvalOf(s, CANCELLATION_ENTITY, c.id));
+  return decorated.map((row) => {
+    const pending = cancellations.find((c) => c.requestId === row.id);
+    return {
+      ...row,
+      typeCode: codeOf.get(row.leaveTypeId) ?? '',
+      typeCategory: categoryOf.get(row.leaveTypeId) ?? 'custom',
+      paid: paidOf.get(row.leaveTypeVersionId) ?? true,
+      pendingCancellation: pending
+        ? {
+            id: pending.id,
+            cancelFrom: pending.cancelFrom,
+            approvalRequestId: cancelApprovals.get(pending.id) ?? null,
+          }
+        : null,
+      documentCount: docOf.get(row.id) ?? 0,
+      phase:
+        effectiveEnd(row) < today
+          ? ('past' as const)
+          : row.fromDate <= today
+            ? ('started' as const)
+            : ('upcoming' as const),
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// What attendance reads
+
+/** The leave provider registered with attendance: approved leave, one entry per counted day. */
+export async function leaveProvider(
+  s: ScopedSession,
+  query: { personIds: readonly string[]; from: string; to: string },
+): Promise<LeaveEntry[]> {
+  if (query.personIds.length === 0) return [];
+  const rows = await s.tx
+    .select({
+      personId: leaveRequests.personId,
+      breakdown: leaveRequests.breakdown,
+      effectiveTo: leaveRequests.effectiveTo,
+      toDate: leaveRequests.toDate,
+      typeName: leaveTypes.name,
+    })
+    .from(leaveRequests)
+    .innerJoin(leaveTypes, eq(leaveTypes.id, leaveRequests.leaveTypeId))
+    .where(
+      and(
+        eq(leaveRequests.orgId, s.actor.orgId),
+        eq(leaveRequests.status, 'approved'),
+        inArray(leaveRequests.personId, [...query.personIds]),
+        lte(leaveRequests.fromDate, query.to),
+        gte(leaveRequests.toDate, query.from),
+      ),
+    );
+  const out = new Map<string, LeaveEntry>();
+  for (const row of rows) {
+    const last = row.effectiveTo ?? row.toDate;
+    for (const day of row.breakdown) {
+      if (day.milliDays <= 0 || day.date < query.from || day.date > query.to || day.date > last)
+        continue;
+      const key = `${row.personId}|${day.date}`;
+      const have = out.get(key);
+      // Two half days of different leave on one day make a full day.
+      out.set(key, {
+        personId: row.personId,
+        date: day.date,
+        portion: have ? 'full' : (day.portion as LeaveEntry['portion']),
+        label: have ? `${have.label}, ${row.typeName}` : row.typeName,
+      });
+    }
+  }
+  return [...out.values()];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Approval
+
+async function notifyPerson(
+  t: ScopedSession,
+  personId: string,
+  outcome: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const [person] = await t.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, t.actor.orgId), eq(people.id, personId)));
+  if (!person?.userId) return;
+  try {
+    await notify(t, {
+      event: leaveEvents.decided,
+      recipients: [person.userId],
+      vars: { outcome, from, to },
+      link: { path: '/staff/leave' },
+    });
+  } catch (error) {
+    // A notification problem never undoes a decision.
+    if (!(error instanceof DomainError)) throw error;
+  }
+}
+
+async function lockRequest(t: ScopedSession, id: string): Promise<LeaveRequestRow> {
+  const [row] = await t.tx
+    .select()
+    .from(leaveRequests)
+    .where(and(eq(leaveRequests.orgId, t.actor.orgId), eq(leaveRequests.id, id)))
+    .for('update');
+  if (!row) throw new ValidationError('errors.leave.notFound');
+  return row;
+}
+
+/** Declares the request and cancellation approval entities once, at import. */
+export function registerRequestApprovals(): void {
+  defineApprovalEntity({
+    entityType: REQUEST_ENTITY,
+    readPermission: p['leave.request.read'],
+    onApproved: async ({ session, trusted, request }) => {
+      const row = await lockRequest(trusted, request.entityId);
+      if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
+      // The decision may come days after the request: check again what could have changed.
+      const [version] = await trusted.tx
+        .select()
+        .from(leaveTypeVersions)
+        .where(eq(leaveTypeVersions.id, row.leaveTypeVersionId));
+      const [type] = await trusted.tx
+        .select()
+        .from(leaveTypes)
+        .where(eq(leaveTypes.id, row.leaveTypeId));
+      const directory = await loadDirectory(trusted, [row.personId], row.fromDate, row.fromDate);
+      const seat = directory.seatOf(row.personId, row.fromDate);
+      const policy = readLeavePolicy(await policyBook(trusted), {
+        gradeCode: seat?.gradeCode ?? null,
+        typeCode: type!.code,
+        date: row.fromDate,
+      });
+      for (const d of row.breakdown) {
+        if (
+          d.milliDays > 0 &&
+          (await isPeriodLocked(trusted, { personId: row.personId, date: d.date }))
+        ) {
+          throw new ConflictError('errors.leave.periodClosed');
+        }
+      }
+      if (row.documentRequired) {
+        const [{ n } = { n: 0 }] = await trusted.tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(documentsTable)
+          .where(
+            and(
+              eq(documentsTable.orgId, trusted.actor.orgId),
+              eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
+              eq(documentsTable.ownerEntityId, row.id),
+            ),
+          );
+        if (n === 0) throw new ValidationError('errors.leave.documentRequired');
+      }
+      const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map((x) => x.line);
+      const tracked =
+        lines.length > 0 ||
+        version!.accrues ||
+        type!.category === 'comp_off' ||
+        (policy?.balanceCheck ?? false);
+      if (policy?.balanceCheck) {
+        const check = checkBalance({
+          mode: 'block',
+          availableMilli: availableMilli(lines, row.fromDate),
+          pendingMilli: 0,
+          requestedMilli: row.milliDays,
+        });
+        if (!check.ok) throw new ConflictError('errors.leave.insufficient');
+      }
+      await trusted.update(requestsResource, row.id, { status: 'approved', decidedAt: new Date() });
+      if (tracked && row.milliDays > 0) {
+        await postLedgerEntry(trusted, {
+          personId: row.personId,
+          leaveTypeId: row.leaveTypeId,
+          kind: 'debit',
+          milliDays: -row.milliDays,
+          effectiveOn: row.fromDate,
+          sourceType: 'request',
+          sourceId: row.id,
+          idempotencyKey: `request:${row.id}`,
+          explanation: [
+            {
+              code: 'request.debit',
+              params: { from: row.fromDate, to: row.toDate, milliDays: row.milliDays },
+              versionIds: row.policyVersionIds,
+            },
+          ],
+          versionIds: row.policyVersionIds,
+          legalEntityId: row.legalEntityId,
+          departmentId: row.departmentId,
+          createdBy: session.actor.userId,
+        });
+      }
+      if (!version!.paid) await recordLeaveLossOfPay(trusted, row, session.actor.userId);
+      await recomputeAttendance(trusted, {
+        personIds: [row.personId],
+        from: row.fromDate,
+        to: row.toDate,
+      });
+      await notifyPerson(trusted, row.personId, 'approved', row.fromDate, row.toDate);
+    },
+    onRejected: async ({ trusted, request }) => {
+      const row = await lockRequest(trusted, request.entityId);
+      await trusted.update(requestsResource, row.id, { status: 'rejected', decidedAt: new Date() });
+      await notifyPerson(trusted, row.personId, 'rejected', row.fromDate, row.toDate);
+    },
+    onSentBack: async ({ trusted, request }) => {
+      await trusted.update(requestsResource, request.entityId, { status: 'sent_back' });
+    },
+    onWithdrawn: async ({ trusted, request }) => {
+      await trusted.update(requestsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
+    },
+  });
+
+  defineApprovalEntity({
+    entityType: CANCELLATION_ENTITY,
+    readPermission: p['leave.request.read'],
+    onApproved: async ({ session, trusted, request }) => {
+      const [cancellation] = await trusted.tx
+        .select()
+        .from(leaveCancellations)
+        .where(
+          and(
+            eq(leaveCancellations.orgId, trusted.actor.orgId),
+            eq(leaveCancellations.id, request.entityId),
+          ),
+        )
+        .for('update');
+      if (!cancellation) throw new ValidationError('errors.leave.notFound');
+      const row = await lockRequest(trusted, cancellation.requestId);
+      if (row.status !== 'approved') throw new ConflictError('errors.leave.notCancellable');
+      await assertOpenDays(trusted, row, cancellation.cancelFrom);
+      const today = await orgToday(trusted);
+      const whole = cancellation.cancelFrom <= row.fromDate;
+      if (whole) await trusted.update(requestsResource, row.id, { status: 'cancelled' });
+      else
+        await trusted.update(requestsResource, row.id, {
+          effectiveTo: addDays(cancellation.cancelFrom, -1),
+        });
+      const released = await releaseDays(trusted, row, {
+        fromDate: cancellation.cancelFrom,
+        key: `release:${cancellation.id}`,
+        today,
+        actorUserId: session.actor.userId,
+      });
+      await trusted.update(cancellationsResource, cancellation.id, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
+      await trusted.audit({
+        action: 'leave.request.end_early',
+        entityType: AUDIT.request,
+        entityId: row.id,
+        after: { cancelFrom: cancellation.cancelFrom, releasedMilli: released },
+      });
+      await notifyPerson(trusted, row.personId, 'ended early', cancellation.cancelFrom, row.toDate);
+    },
+    onRejected: async ({ trusted, request }) => {
+      await trusted.update(cancellationsResource, request.entityId, {
+        status: 'rejected',
+        decidedAt: new Date(),
+      });
+    },
+    onSentBack: async ({ trusted, request }) => {
+      await trusted.update(cancellationsResource, request.entityId, { status: 'sent_back' });
+    },
+    onWithdrawn: async ({ trusted, request }) => {
+      await trusted.update(cancellationsResource, request.entityId, {
+        status: 'withdrawn',
+        decidedAt: new Date(),
+      });
+    },
+  });
+}

@@ -1,0 +1,62 @@
+/*
+ * Plain constants safe to import from browser code (no database, no server modules).
+ */
+export const POLICY_PACK = 'leave_policy';
+export const COUNTRY = 'IN';
+/** Lookup dimensions of every field of the policy pack: grade code, then leave type code. */
+export const GRADE_DIMENSION = 'grade';
+export const TYPE_DIMENSION = 'leave_type';
+
+/** Approval entity types. */
+export const REQUEST_ENTITY = 'leave.request';
+export const CANCELLATION_ENTITY = 'leave.cancellation';
+export const ADJUSTMENT_ENTITY = 'leave.adjustment';
+export const CALENDAR_ENTITY = 'leave.holiday_calendar';
+
+/** Audit entity types. */
+export const AUDIT = {
+  type: 'leave.type',
+  calendar: 'leave.holiday_calendar',
+  holiday: 'leave.holiday',
+  ledger: 'leave.ledger',
+  request: 'leave.request',
+  cancellation: 'leave.cancellation',
+  adjustment: 'leave.adjustment',
+  lossOfPay: 'leave.loss_of_pay',
+  document: 'leave.document',
+} as const;
+
+export const REQUEST_OWNER_TYPE = 'leave.request';
+export const SUPPORTING_DOCUMENT_TYPE = 'leave_supporting_document';
+
+export const LEAVE_CATEGORIES = [
+  'earned',
+  'casual',
+  'sick',
+  'comp_off',
+  'unpaid',
+  'maternity',
+  'paternity',
+  'bereavement',
+  'optional_holiday',
+  'custom',
+] as const;
+export type LeaveCategory = (typeof LEAVE_CATEGORIES)[number];
+
+export const HOLIDAY_SCOPES = ['all', 'legal_entity', 'state', 'location'] as const;
+export type HolidayScope = (typeof HOLIDAY_SCOPES)[number];
+export const HOLIDAY_KINDS = ['fixed', 'optional'] as const;
+export type HolidayKind = (typeof HOLIDAY_KINDS)[number];
+
+export const LEAVE_REQUEST_STATUSES = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+  'sent_back',
+  'cancelled',
+] as const;
+export type LeaveRequestStatus = (typeof LEAVE_REQUEST_STATUSES)[number];
+
+/** Longest range the calendars and exports read in one call (days). */
+export const MAX_RANGE_DAYS = 400;

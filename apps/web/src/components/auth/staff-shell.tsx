@@ -4,6 +4,7 @@ import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
 import {
   Briefcase,
   Building2,
+  CalendarCheck,
   Clock,
   Home,
   Scale,
@@ -40,6 +41,7 @@ export function StaffShell({
   const tcomp = useTranslations('compensation.nav');
   const tpl = useTranslations('pipeline.nav');
   const ta = useTranslations('attendance.nav');
+  const tl = useTranslations('leave.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -67,6 +69,7 @@ export function StaffShell({
           icon: <Building2 />,
         },
         { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
+        { id: 'leave', label: tl('leave'), href: '/staff/leave', icon: <CalendarCheck /> },
         {
           id: 'rules',
           label: `${tr('settings')}: ${tr('rules')}`,
@@ -151,6 +154,20 @@ export function StaffShell({
       label: ta(id),
       group: ta('attendance'),
       icon: <Clock />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['me', '/staff/leave'],
+    ['team', '/staff/leave/team'],
+    ['requests', '/staff/leave/requests'],
+    ['holidays', '/staff/leave/holidays'],
+  ] as const) {
+    commands.push({
+      id: `leave-${id}`,
+      label: tl(id),
+      group: tl('leave'),
+      icon: <CalendarCheck />,
       onRun: () => router.push(href),
     });
   }
