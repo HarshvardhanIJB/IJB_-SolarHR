@@ -9,6 +9,7 @@ import documents from './documents.json';
 import hiring from './hiring.json';
 import interviews from './interviews.json';
 import offers from './offers.json';
+import leave from './leave.json';
 import org from './org.json';
 import people from './people.json';
 import pipeline from './pipeline.json';
@@ -25,6 +26,7 @@ const en = {
   hiring,
   interviews,
   offers,
+  leave,
   org,
   people,
   pipeline,

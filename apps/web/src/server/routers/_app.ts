@@ -9,6 +9,7 @@ import { health } from './health';
 import { hiring } from './hiring';
 import { imports } from './imports';
 import { interviews } from './interviews';
+import { leave } from './leave';
 import { me } from './me';
 import { notifications } from './notifications';
 import { offers } from './offers';
@@ -39,6 +40,7 @@ export const appRouter = router({
   interviews,
   attendance,
   offers,
+  leave,
 });
 
 export type AppRouter = typeof appRouter;

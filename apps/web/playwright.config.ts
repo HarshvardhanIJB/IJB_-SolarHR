@@ -10,6 +10,7 @@ import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
 import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
 import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
+import { LEAVE_CLOCK_FILE } from './e2e/leave/env';
 import { OFFERS_HR_STATE } from './e2e/offers/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
@@ -608,6 +609,71 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Leave and holidays (WP-22). Need the database: DATABASE_URL points at an e2e database.
+    // `leave-setup` removes what an earlier run made (this package's own seats, people and calendar),
+    // creates a manager, two employees, a published 2030 calendar and their accrued leave, fixes the
+    // server's leave and attendance clocks on 14 March 2030 and signs in two HR administrators, a manager
+    // and an employee. The screen checks run first (1440 and 360), then the story, then the keyboard path
+    // (each its own project: they change the data). In the whole suite the setup waits for the attendance
+    // projects, whose setup clears attendance records; E2E_LEAVE_ONLY=true runs these projects alone.
+    {
+      name: 'leave-setup',
+      testMatch: /leave\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_LEAVE_ONLY ? [] : ['attendance-keyboard'],
+    },
+    {
+      name: 'leave',
+      testMatch: /leave\/screens\.spec\.ts/,
+      dependencies: ['leave-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'leave-phone',
+      testMatch: /leave\/screens\.spec\.ts/,
+      dependencies: ['leave-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      // Own project: it changes the data the screen checks read, so it runs after them.
+      name: 'leave-flow',
+      testMatch: /leave\/flow\.spec\.ts/,
+      dependencies: ['leave', 'leave-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'leave-keyboard',
+      testMatch: /leave\/keyboard\.spec\.ts/,
+      dependencies: ['leave-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Offers (WP-16). Need the database: DATABASE_URL points at an e2e database, E2E_PORT=3300.
     // `offers-setup` makes this package's own opening, candidates and three offers (a draft, one in
     // approval, one sent) through the services and signs in the HR administrator and a candidate. The
@@ -616,7 +682,7 @@ export default defineConfig({
     {
       name: 'offers-setup',
       testMatch: /offers\/setup\.spec\.ts/,
-      dependencies: process.env.E2E_OFFERS_ONLY ? [] : ['interviews-safety'],
+      dependencies: process.env.E2E_OFFERS_ONLY ? [] : ['leave-keyboard'],
     },
     {
       name: 'offers',
@@ -684,6 +750,8 @@ export default defineConfig({
       SOLARHR_E2E_OTP_FILE: OTP_FILE,
       // Attendance browser tests tell the server what time it is (ignored in production).
       ATTENDANCE_TEST_CLOCK_FILE: ATTENDANCE_CLOCK_FILE,
+      // Leave browser tests tell the server what time it is for leave (ignored in production).
+      LEAVE_TEST_CLOCK_FILE: LEAVE_CLOCK_FILE,
       // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
       // extractor in the test process; the web server never calls the service.
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

@@ -138,8 +138,15 @@
     {
       "idx": 19,
       "version": "7",
-      "when": 1795252255302,
-      "tag": "0019_offers",
+      "when": 1795252604794,
+      "tag": "0019_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795264081306,
+      "tag": "0020_offers",
       "breakpoints": true
     }
   ]

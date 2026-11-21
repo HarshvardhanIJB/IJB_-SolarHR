@@ -45,4 +45,5 @@ apps/web/e2e/org/.auth/
 apps/web/e2e/rules/.auth/
 apps/web/e2e/people/.auth/
 apps/web/e2e/attendance/.auth/
+apps/web/e2e/leave/.auth/
 apps/web/e2e/compensation/.auth/

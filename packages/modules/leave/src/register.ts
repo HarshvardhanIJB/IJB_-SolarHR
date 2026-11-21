@@ -1,0 +1,16 @@
+import '@solarhr/module-org';
+import '@solarhr/module-people';
+import { registerAdjustmentApproval } from './ledger';
+import { registerCalendarApproval } from './holidays';
+import { registerRequestApprovals } from './requests';
+import { registerLeaveSeams } from './seams';
+import { holidayImportSpec } from './holidays-excel';
+
+/** Declares the approval entities and the attendance seams of this module (idempotent). */
+export function registerLeaveModule(): void {
+  registerRequestApprovals();
+  registerAdjustmentApproval();
+  registerCalendarApproval();
+  registerLeaveSeams();
+  void holidayImportSpec;
+}
