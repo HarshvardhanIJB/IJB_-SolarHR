@@ -1,0 +1,448 @@
+import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  leaveAdjustments,
+  leaveLedgerEntries,
+  leaveRequests,
+  leaveTypes,
+  people,
+} from '@solarhr/db';
+import {
+  ConflictError,
+  ValidationError,
+  defineApprovalEntity,
+  submitForApproval,
+  type ScopedSession,
+} from '@solarhr/core';
+import { loadDirectory, now as clockNow } from '@solarhr/module-attendance';
+import { AUDIT, ADJUSTMENT_ENTITY } from './constants';
+import { listLeaveTypes, typeIneligibility } from './leave-types';
+import { leavePermissions as p } from './permissions';
+import { orgToday, personFacts, requireVisiblePerson, trustedSession } from './person';
+import { policyBook, readLeavePolicy } from './policy';
+import { adjustmentsResource } from './resources';
+import {
+  availableMilli,
+  creditRemainders,
+  sumBalance,
+  type CreditRemainder,
+  type ExplanationStep,
+  type LedgerLine,
+} from './pure';
+
+/*
+ * The balance ledger (LVE-03). Entries are only ever added (a trigger refuses edits and deletes); a
+ * balance is their sum. Every entry carries the explanation and the rule version ids that produced
+ * it, and writes an audit row. Manual adjustments are decided through the approval engine.
+ */
+
+export type LedgerRow = typeof leaveLedgerEntries.$inferSelect;
+
+export interface NewLedgerEntry {
+  personId: string;
+  leaveTypeId: string;
+  kind: LedgerRow['kind'];
+  milliDays: number;
+  effectiveOn: string;
+  expiresOn?: string | null;
+  sourceType: LedgerRow['sourceType'];
+  sourceId?: string | null;
+  idempotencyKey: string;
+  explanation: ExplanationStep[];
+  versionIds?: readonly string[];
+  legalEntityId: string | null;
+  departmentId: string | null;
+  createdBy: string | null;
+}
+
+/** Adds one entry; a repeated idempotency key adds nothing and returns `duplicate`. Takes the trusted session. */
+export async function postLedgerEntry(
+  t: ScopedSession,
+  entry: NewLedgerEntry,
+): Promise<{ id: string | null; duplicate: boolean }> {
+  const [row] = await t.tx
+    .insert(leaveLedgerEntries)
+    .values({
+      orgId: t.actor.orgId,
+      personId: entry.personId,
+      leaveTypeId: entry.leaveTypeId,
+      kind: entry.kind,
+      milliDays: entry.milliDays,
+      effectiveOn: entry.effectiveOn,
+      expiresOn: entry.expiresOn ?? null,
+      sourceType: entry.sourceType,
+      sourceId: entry.sourceId ?? null,
+      idempotencyKey: entry.idempotencyKey,
+      explanation: entry.explanation,
+      versionIds: [...(entry.versionIds ?? [])],
+      legalEntityId: entry.legalEntityId,
+      departmentId: entry.departmentId,
+      createdBy: entry.createdBy,
+    })
+    .onConflictDoNothing({ target: [leaveLedgerEntries.orgId, leaveLedgerEntries.idempotencyKey] })
+    .returning({ id: leaveLedgerEntries.id });
+  if (!row) return { id: null, duplicate: true };
+  await t.audit({
+    action: `leave.ledger.${entry.kind}`,
+    entityType: AUDIT.ledger,
+    entityId: row.id,
+    after: {
+      personId: entry.personId,
+      leaveTypeId: entry.leaveTypeId,
+      milliDays: entry.milliDays,
+      sourceType: entry.sourceType,
+      effectiveOn: entry.effectiveOn,
+    },
+  });
+  return { id: row.id, duplicate: false };
+}
+
+const toLine = (row: LedgerRow): LedgerLine => ({
+  id: row.id,
+  kind: row.kind as LedgerLine['kind'],
+  milliDays: row.milliDays,
+  effectiveOn: row.effectiveOn,
+  expiresOn: row.expiresOn,
+  sourceId: row.sourceId,
+});
+
+/** The ledger lines of a person (optionally one type), read by the trusted session after the caller's scope was checked. */
+export async function ledgerLines(
+  t: ScopedSession,
+  personId: string,
+  leaveTypeId?: string,
+): Promise<{ row: LedgerRow; line: LedgerLine }[]> {
+  const rows = await t.tx
+    .select()
+    .from(leaveLedgerEntries)
+    .where(
+      and(
+        eq(leaveLedgerEntries.orgId, t.actor.orgId),
+        eq(leaveLedgerEntries.personId, personId),
+        leaveTypeId ? eq(leaveLedgerEntries.leaveTypeId, leaveTypeId) : undefined,
+      ),
+    )
+    .orderBy(asc(leaveLedgerEntries.effectiveOn), asc(leaveLedgerEntries.createdAt));
+  return rows.map((row) => ({ row, line: toLine(row) }));
+}
+
+export interface BalanceView {
+  leaveTypeId: string;
+  code: string;
+  name: string;
+  category: string;
+  paid: boolean;
+  halfDaysAllowed: boolean;
+  accrues: boolean;
+  documentAfterDays: number | null;
+  /** The balance is tracked in the ledger (the policy checks it, it accrues, or it was credited). */
+  tracked: boolean;
+  /** The person may apply for this type on `asOf`. */
+  eligible: boolean;
+  ineligibleReason: 'gender' | 'employmentType' | 'policy' | 'noPolicy' | null;
+  balanceMilli: number;
+  availableMilli: number;
+  pendingMilli: number;
+  accruedYearMilli: number;
+  takenYearMilli: number;
+  /** Credits that lapse and still have days left, soonest first. */
+  expiring: CreditRemainder[];
+}
+
+/**
+ * Balances of one person by leave type as of a date: the sum of the ledger, what is available (not
+ * past an expiry), what waits for approval, and what was accrued and taken in the calendar year.
+ * Needs `leave.balance.read` for the person.
+ */
+export async function balancesFor(
+  s: ScopedSession,
+  input: { personId: string; asOf: string },
+): Promise<BalanceView[]> {
+  await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
+  const t = trustedSession(s);
+  const types = await listLeaveTypes(t, { asOf: input.asOf });
+  const facts = (await personFacts(t, [input.personId], input.asOf)).get(input.personId);
+  const directory = await loadDirectory(t, [input.personId], input.asOf, input.asOf);
+  const seat = directory.seatOf(input.personId, input.asOf);
+  const book = await policyBook(t);
+  const all = await ledgerLines(t, input.personId);
+  const pending = await t.tx
+    .select({ typeId: leaveRequests.leaveTypeId, milli: sql<number>`sum(${leaveRequests.milliDays})::int` })
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, s.actor.orgId),
+        eq(leaveRequests.personId, input.personId),
+        eq(leaveRequests.status, 'pending'),
+      ),
+    )
+    .groupBy(leaveRequests.leaveTypeId);
+  const year = input.asOf.slice(0, 4);
+  const out: BalanceView[] = [];
+  for (const type of types) {
+    const version = type.version;
+    if (!version) continue;
+    const mine = all.filter((x) => x.row.leaveTypeId === type.id);
+    const lines = mine.map((x) => x.line);
+    const policy = readLeavePolicy(book, {
+      gradeCode: seat?.gradeCode ?? null,
+      typeCode: type.code,
+      date: input.asOf,
+    });
+    let reason: BalanceView['ineligibleReason'] = facts
+      ? typeIneligibility(version, facts)
+      : 'employmentType';
+    if (!reason && !policy) reason = 'noPolicy';
+    if (!reason && policy && !policy.eligible) reason = 'policy';
+    const inYear = mine.filter((x) => x.row.effectiveOn.startsWith(year));
+    out.push({
+      leaveTypeId: type.id,
+      code: type.code,
+      name: type.name,
+      category: type.category,
+      paid: version.paid,
+      halfDaysAllowed: version.halfDaysAllowed,
+      accrues: version.accrues,
+      documentAfterDays: version.documentAfterDays,
+      tracked:
+        lines.length > 0 ||
+        version.accrues ||
+        type.category === 'comp_off' ||
+        (policy?.balanceCheck ?? false),
+      eligible: reason === null,
+      ineligibleReason: reason,
+      balanceMilli: sumBalance(lines),
+      availableMilli: availableMilli(lines, input.asOf),
+      pendingMilli: pending.find((r) => r.typeId === type.id)?.milli ?? 0,
+      accruedYearMilli: inYear
+        .filter((x) => x.row.kind === 'credit')
+        .reduce((sum, x) => sum + x.row.milliDays, 0),
+      takenYearMilli: -inYear
+        .filter((x) => x.row.kind === 'debit')
+        .reduce((sum, x) => sum + x.row.milliDays, 0),
+      expiring: creditRemainders(lines)
+        .filter((c) => c.remainingMilli > 0 && c.expiresOn >= input.asOf)
+        .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)),
+    });
+  }
+  return out;
+}
+
+export interface LedgerEntryView {
+  id: string;
+  kind: LedgerRow['kind'];
+  milliDays: number;
+  /** The balance after this entry (entries in date order). */
+  runningMilli: number;
+  effectiveOn: string;
+  expiresOn: string | null;
+  sourceType: LedgerRow['sourceType'];
+  sourceId: string | null;
+  explanation: ExplanationStep[];
+  versionIds: string[];
+}
+
+/** The ledger of one person and leave type, newest first, with the explanation of each entry. */
+export async function ledgerFor(
+  s: ScopedSession,
+  input: { personId: string; leaveTypeId: string },
+): Promise<LedgerEntryView[]> {
+  await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
+  const rows = await ledgerLines(trustedSession(s), input.personId, input.leaveTypeId);
+  let running = 0;
+  const views = rows.map(({ row }) => {
+    running += row.milliDays;
+    return {
+      id: row.id,
+      kind: row.kind,
+      milliDays: row.milliDays,
+      runningMilli: running,
+      effectiveOn: row.effectiveOn,
+      expiresOn: row.expiresOn,
+      sourceType: row.sourceType,
+      sourceId: row.sourceId,
+      explanation: row.explanation,
+      versionIds: row.versionIds,
+    };
+  });
+  return views.reverse();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Manual adjustments
+
+export type AdjustmentRow = typeof leaveAdjustments.$inferSelect;
+
+export interface AdjustmentRequest {
+  personId: string;
+  leaveTypeId: string;
+  /** Thousandths of a day, positive or negative. */
+  milliDays: number;
+  reason: string;
+}
+
+/** Asks for a manual change to a balance. Needs `leave.adjustment.request`; another person approves. */
+export async function requestAdjustment(
+  s: ScopedSession,
+  input: AdjustmentRequest,
+  options: { now?: Date } = {},
+): Promise<AdjustmentRow> {
+  const at = options.now ?? clockNow();
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 500) throw new ValidationError('errors.leave.reasonLength');
+  if (!Number.isInteger(input.milliDays) || input.milliDays === 0 || Math.abs(input.milliDays) > 365_000) {
+    throw new ValidationError('errors.leave.badAdjustment');
+  }
+  const t = trustedSession(s);
+  await requireVisiblePerson(s, input.personId, p['leave.adjustment.request']);
+  const [type] = await t.tx
+    .select({ id: leaveTypes.id, category: leaveTypes.category })
+    .from(leaveTypes)
+    .where(and(eq(leaveTypes.orgId, s.actor.orgId), eq(leaveTypes.id, input.leaveTypeId)));
+  if (!type) throw new ValidationError('errors.leave.unknownType');
+  if (type.category === 'unpaid') throw new ValidationError('errors.leave.noBalanceForType');
+  const today = await orgToday(s, at);
+  if (input.milliDays < 0) {
+    const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
+    if (availableMilli(lines, today) + input.milliDays < 0) {
+      throw new ConflictError('errors.leave.adjustmentBelowZero');
+    }
+  }
+  const seat = (await loadDirectory(t, [input.personId], today, today)).seatOf(input.personId, today);
+  const row = await s.create(adjustmentsResource, {
+    personId: input.personId,
+    leaveTypeId: input.leaveTypeId,
+    milliDays: input.milliDays,
+    reason,
+    legalEntityId: seat?.legalEntityId ?? null,
+    departmentId: seat?.departmentId ?? null,
+    status: 'pending',
+  });
+  await submitForApproval(
+    s,
+    {
+      entityType: ADJUSTMENT_ENTITY,
+      entityId: row.id,
+      makerId: s.actor.userId!,
+      title: 'Leave balance adjustment',
+      facts: {
+        subjectId: input.personId,
+        ...(seat?.legalEntityId ? { legalEntityId: seat.legalEntityId } : {}),
+        ...(seat?.departmentId ? { departmentId: seat.departmentId } : {}),
+      },
+    },
+    { now: at },
+  );
+  return row;
+}
+
+export interface AdjustmentView extends AdjustmentRow {
+  personName: string;
+  typeName: string;
+  approvalRequestId: string | null;
+}
+
+export async function listAdjustments(
+  s: ScopedSession,
+  filter: { status?: AdjustmentRow['status'][]; personId?: string } = {},
+): Promise<AdjustmentView[]> {
+  const rows = await s.list(adjustmentsResource, {
+    where: and(
+      filter.status ? inArray(leaveAdjustments.status, filter.status) : undefined,
+      filter.personId ? eq(leaveAdjustments.personId, filter.personId) : undefined,
+    ),
+    orderBy: [desc(leaveAdjustments.createdAt)],
+    limit: 500,
+  });
+  return decorate(s, rows, ADJUSTMENT_ENTITY);
+}
+
+
+/** Adds the person's name, the type's name and the approval request to open to rows of one approval entity. */
+async function decorate<R extends { id: string; personId: string; leaveTypeId: string }>(
+  s: ScopedSession,
+  rows: R[],
+  entityType: string,
+): Promise<(R & { personName: string; typeName: string; approvalRequestId: string | null })[]> {
+  if (rows.length === 0) return [];
+  const t = trustedSession(s);
+  const [names, types, requests] = await Promise.all([
+    t.tx
+      .select({ id: people.id, name: people.fullName })
+      .from(people)
+      .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(rows.map((r) => r.personId))]))),
+    t.tx
+      .select({ id: leaveTypes.id, name: leaveTypes.name })
+      .from(leaveTypes)
+      .where(and(eq(leaveTypes.orgId, s.actor.orgId), inArray(leaveTypes.id, [...new Set(rows.map((r) => r.leaveTypeId))]))),
+    t.tx
+      .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.entityType, entityType),
+          inArray(approvalRequests.entityId, rows.map((r) => r.id)),
+        ),
+      )
+      .orderBy(asc(approvalRequests.createdAt)),
+  ]);
+  const nameOf = new Map(names.map((n) => [n.id, n.name]));
+  const typeOf = new Map(types.map((n) => [n.id, n.name]));
+  const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
+  return rows.map((row) => ({
+    ...row,
+    personName: nameOf.get(row.personId) ?? '',
+    typeName: typeOf.get(row.leaveTypeId) ?? '',
+    approvalRequestId: requestOf.get(row.id) ?? null,
+  }));
+}
+
+export { decorate as decorateWithApproval };
+
+/** Declares the adjustment approval entity once, at import. */
+export function registerAdjustmentApproval(): void {
+  defineApprovalEntity({
+    entityType: ADJUSTMENT_ENTITY,
+    readPermission: p['leave.adjustment.read'],
+    onApproved: async ({ session, trusted, request }) => {
+      const [row] = await trusted.tx
+        .select()
+        .from(leaveAdjustments)
+        .where(and(eq(leaveAdjustments.orgId, trusted.actor.orgId), eq(leaveAdjustments.id, request.entityId)));
+      if (!row) throw new ValidationError('errors.leave.notFound');
+      const today = await orgToday(trusted);
+      if (row.milliDays < 0) {
+        const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map((x) => x.line);
+        if (availableMilli(lines, today) + row.milliDays < 0) {
+          throw new ConflictError('errors.leave.adjustmentBelowZero');
+        }
+      }
+      await trusted.update(adjustmentsResource, row.id, { status: 'approved', decidedAt: new Date() });
+      await postLedgerEntry(trusted, {
+        personId: row.personId,
+        leaveTypeId: row.leaveTypeId,
+        kind: 'adjustment',
+        milliDays: row.milliDays,
+        effectiveOn: today,
+        sourceType: 'adjustment',
+        sourceId: row.id,
+        idempotencyKey: `adjustment:${row.id}`,
+        explanation: [{ code: 'adjustment.manual', params: { milliDays: row.milliDays }, versionIds: [] }],
+        legalEntityId: row.legalEntityId,
+        departmentId: row.departmentId,
+        createdBy: session.actor.userId,
+      });
+    },
+    onRejected: async ({ trusted, request }) => {
+      await trusted.update(adjustmentsResource, request.entityId, { status: 'rejected', decidedAt: new Date() });
+    },
+    onSentBack: async ({ trusted, request }) => {
+      await trusted.update(adjustmentsResource, request.entityId, { status: 'sent_back' });
+    },
+    onWithdrawn: async ({ trusted, request }) => {
+      await trusted.update(adjustmentsResource, request.entityId, { status: 'withdrawn', decidedAt: new Date() });
+    },
+  });
+}
+

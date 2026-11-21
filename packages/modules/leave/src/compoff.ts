@@ -1,0 +1,203 @@
+import { and, eq, isNotNull } from '@solarhr/db/orm';
+import { leaveCreditNotices, leaveLedgerEntries, people } from '@solarhr/db';
+import {
+  AccessDeniedError,
+  DomainError,
+  ValidationError,
+  hasPermission,
+  notify,
+  type ScopedSession,
+} from '@solarhr/core';
+import { exportHolidayWorkClaims, loadDirectory, now as clockNow } from '@solarhr/module-attendance';
+import { AUDIT } from './constants';
+import { leaveEvents } from './events';
+import { listLeaveTypes } from './leave-types';
+import { ledgerLines, postLedgerEntry } from './ledger';
+import { leavePermissions as p } from './permissions';
+import { orgToday, trustedSession } from './person';
+import { policyBook, readLeavePolicy } from './policy';
+import { addDays, creditRemainders, daysBetween, formatDays, isDate, MILLI_PER_DAY } from './pure';
+
+/*
+ * Compensatory off (LVE-05). Approved holiday-work claims whose outcome is a compensatory day off
+ * (attendance's `exportHolidayWorkClaims`) become one credit each in the compensatory-off ledger,
+ * once per claim, with an expiry from policy counted from the day the claim was approved. A job
+ * tells the employee before the days lapse and then expires what is unused.
+ */
+
+export interface CompOffSyncSummary {
+  claims: number;
+  credited: number;
+  alreadyCredited: number;
+  skipped: number;
+}
+
+export async function syncCompOffCredits(
+  s: ScopedSession,
+  input: { from: string; to: string },
+  options: { now?: Date } = {},
+): Promise<CompOffSyncSummary> {
+  if (!hasPermission(s.actor, p['leave.accrual.run'])) throw new AccessDeniedError();
+  if (!isDate(input.from) || !isDate(input.to) || input.to < input.from) {
+    throw new ValidationError('errors.leave.badRange');
+  }
+  const t = trustedSession(s);
+  const today = await orgToday(s, options.now ?? clockNow());
+  const summary: CompOffSyncSummary = { claims: 0, credited: 0, alreadyCredited: 0, skipped: 0 };
+  const type = (await listLeaveTypes(t, { asOf: today })).find((x) => x.category === 'comp_off' && x.version);
+  if (!type) return summary;
+  const exported = await exportHolidayWorkClaims(t, input);
+  summary.claims = exported.compOffCredits.length;
+  if (summary.claims === 0) return summary;
+  const book = await policyBook(t);
+  const ids = [...new Set(exported.compOffCredits.map((c) => c.personId))];
+  const dates = exported.compOffCredits.map((c) => c.workDate).sort();
+  const directory = await loadDirectory(t, ids, dates[0]!, dates[dates.length - 1]!);
+  for (const credit of exported.compOffCredits) {
+    const grantedOn = credit.grantedOn ?? credit.workDate;
+    const seat = directory.seatOf(credit.personId, credit.workDate);
+    const policy = readLeavePolicy(book, {
+      gradeCode: seat?.gradeCode ?? null,
+      typeCode: type.code,
+      date: grantedOn,
+    });
+    if (!policy) {
+      summary.skipped += 1;
+      continue;
+    }
+    const expiresOn = policy.compOffValidityDays > 0 ? addDays(grantedOn, policy.compOffValidityDays) : null;
+    const posted = await postLedgerEntry(t, {
+      personId: credit.personId,
+      leaveTypeId: type.id,
+      kind: 'credit',
+      milliDays: MILLI_PER_DAY,
+      effectiveOn: grantedOn,
+      expiresOn,
+      sourceType: 'comp_off',
+      sourceId: credit.claimId,
+      idempotencyKey: `comp_off:${credit.claimId}`,
+      explanation: [
+        {
+          code: 'comp_off.credit',
+          params: { workDate: credit.workDate, dayKind: credit.dayKind, grantedOn, expiresOn },
+          versionIds: policy.versionIds,
+        },
+      ],
+      versionIds: policy.versionIds,
+      legalEntityId: seat?.legalEntityId ?? null,
+      departmentId: seat?.departmentId ?? null,
+      createdBy: null,
+    });
+    if (posted.duplicate) summary.alreadyCredited += 1;
+    else summary.credited += 1;
+  }
+  return summary;
+}
+
+export interface CompOffExpirySummary {
+  expired: number;
+  noticesSent: number;
+}
+
+async function tell(
+  t: ScopedSession,
+  personId: string,
+  event: typeof leaveEvents.compOffExpiring | typeof leaveEvents.compOffExpired,
+  expiresOn: string,
+  milli: number,
+): Promise<boolean> {
+  const [person] = await t.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, t.actor.orgId), eq(people.id, personId)));
+  if (!person?.userId) return false;
+  try {
+    await notify(t, {
+      event,
+      recipients: [person.userId],
+      vars: { expiresOn, days: formatDays(milli) },
+      link: { path: '/staff/leave' },
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof DomainError) return false;
+    throw error;
+  }
+}
+
+/**
+ * Tells people their compensatory days are about to lapse (once per credit, `comp_off_notice_days`
+ * ahead, from policy) and expires what is unused once the expiry date has passed. Idempotent.
+ */
+export async function runCompOffExpiry(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<CompOffExpirySummary> {
+  if (!hasPermission(s.actor, p['leave.accrual.run'])) throw new AccessDeniedError();
+  const t = trustedSession(s);
+  const today = await orgToday(s, options.now ?? clockNow());
+  const summary: CompOffExpirySummary = { expired: 0, noticesSent: 0 };
+  const holders = await t.tx
+    .selectDistinct({ personId: leaveLedgerEntries.personId, typeId: leaveLedgerEntries.leaveTypeId })
+    .from(leaveLedgerEntries)
+    .where(and(eq(leaveLedgerEntries.orgId, s.actor.orgId), isNotNull(leaveLedgerEntries.expiresOn)));
+  if (holders.length === 0) return summary;
+  const types = await listLeaveTypes(t, { asOf: today });
+  const book = await policyBook(t);
+  const directory = await loadDirectory(t, [...new Set(holders.map((h) => h.personId))], today, today);
+  for (const holder of holders) {
+    const type = types.find((x) => x.id === holder.typeId);
+    if (!type) continue;
+    const rows = await ledgerLines(t, holder.personId, holder.typeId);
+    const credits = new Map(rows.map((r) => [r.row.id, r.row]));
+    for (const remainder of creditRemainders(rows.map((r) => r.line))) {
+      if (remainder.remainingMilli <= 0) continue;
+      const credit = credits.get(remainder.id)!;
+      if (remainder.expiresOn < today) {
+        const posted = await postLedgerEntry(t, {
+          personId: holder.personId,
+          leaveTypeId: holder.typeId,
+          kind: 'expiry',
+          milliDays: -remainder.remainingMilli,
+          effectiveOn: addDays(remainder.expiresOn, 1),
+          sourceType: 'expiry',
+          sourceId: credit.id,
+          idempotencyKey: `expiry:${credit.id}`,
+          explanation: [
+            { code: 'comp_off.expired', params: { expiresOn: remainder.expiresOn, milliDays: remainder.remainingMilli }, versionIds: credit.versionIds },
+          ],
+          versionIds: credit.versionIds,
+          legalEntityId: credit.legalEntityId,
+          departmentId: credit.departmentId,
+          createdBy: null,
+        });
+        if (!posted.duplicate) {
+          summary.expired += 1;
+          await tell(t, holder.personId, leaveEvents.compOffExpired, remainder.expiresOn, remainder.remainingMilli);
+        }
+        continue;
+      }
+      const seat = directory.seatOf(holder.personId, today);
+      const policy = readLeavePolicy(book, { gradeCode: seat?.gradeCode ?? null, typeCode: type.code, date: today });
+      const notice = policy?.compOffNoticeDays ?? 0;
+      if (notice > 0 && daysBetween(today, remainder.expiresOn) <= notice) {
+        const [noted] = await t.tx
+          .insert(leaveCreditNotices)
+          .values({ orgId: s.actor.orgId, creditEntryId: credit.id, personId: holder.personId, noticeOn: today })
+          .onConflictDoNothing()
+          .returning({ id: leaveCreditNotices.id });
+        if (noted) {
+          await tell(t, holder.personId, leaveEvents.compOffExpiring, remainder.expiresOn, remainder.remainingMilli);
+          summary.noticesSent += 1;
+          await t.audit({
+            action: 'leave.comp_off.notice',
+            entityType: AUDIT.ledger,
+            entityId: credit.id,
+            metadata: { personId: holder.personId, expiresOn: remainder.expiresOn },
+          });
+        }
+      }
+    }
+  }
+  return summary;
+}

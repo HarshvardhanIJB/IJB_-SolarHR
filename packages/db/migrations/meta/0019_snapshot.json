@@ -1,5 +1,5 @@
 {
-  "id": "7d5b187e-47e3-4554-ac0b-5fb3598b4ea0",
+  "id": "7deed0e2-a74f-4483-8da8-4c80a9c51c48",
   "prevId": "495c138c-ba91-452c-bdfb-3a889c636d7f",
   "version": "7",
   "dialect": "postgresql",
@@ -23177,6 +23177,116 @@
           "value": "\"leave_cancellations\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.leave_credit_notices": {
+      "name": "leave_credit_notices",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credit_entry_id": {
+          "name": "credit_entry_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "notice_on": {
+          "name": "notice_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "leave_credit_notices_org_id_orgs_id_fk": {
+          "name": "leave_credit_notices_org_id_orgs_id_fk",
+          "tableFrom": "leave_credit_notices",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "leave_credit_notices_credit_entry_id_leave_ledger_entries_id_fk": {
+          "name": "leave_credit_notices_credit_entry_id_leave_ledger_entries_id_fk",
+          "tableFrom": "leave_credit_notices",
+          "tableTo": "leave_ledger_entries",
+          "columnsFrom": [
+            "credit_entry_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "leave_credit_notices_person_id_people_id_fk": {
+          "name": "leave_credit_notices_person_id_people_id_fk",
+          "tableFrom": "leave_credit_notices",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "leave_credit_notices_credit_uq": {
+          "name": "leave_credit_notices_credit_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "credit_entry_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"leave_credit_notices\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"leave_credit_notices\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.leave_holiday_calendar_versions": {

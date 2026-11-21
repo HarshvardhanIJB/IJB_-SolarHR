@@ -133,7 +133,7 @@ export function accrueForPeriod(input: AccrualInput): AccrualResult {
   let numerator = 0n;
   let eligibleDaysTotal = 0;
   let annualShown = 0;
-  let waitingUntil: string | null = null;
+  let waitingUntil = null as string | null;
   let lastSegment = input.segments[input.segments.length - 1]!;
   for (const segment of input.segments) {
     const from = maxDate(segment.from, period.from);

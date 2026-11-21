@@ -37,6 +37,17 @@ CREATE TABLE "leave_cancellations" (
 );
 --> statement-breakpoint
 ALTER TABLE "leave_cancellations" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "leave_credit_notices" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"credit_entry_id" uuid NOT NULL,
+	"person_id" uuid NOT NULL,
+	"notice_on" date NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "leave_credit_notices_credit_uq" UNIQUE("credit_entry_id")
+);
+--> statement-breakpoint
+ALTER TABLE "leave_credit_notices" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "leave_holiday_calendar_versions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -214,6 +225,9 @@ ALTER TABLE "leave_adjustments" ADD CONSTRAINT "leave_adjustments_leave_type_id_
 ALTER TABLE "leave_cancellations" ADD CONSTRAINT "leave_cancellations_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "leave_cancellations" ADD CONSTRAINT "leave_cancellations_request_id_leave_requests_id_fk" FOREIGN KEY ("request_id") REFERENCES "public"."leave_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "leave_cancellations" ADD CONSTRAINT "leave_cancellations_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "leave_credit_notices" ADD CONSTRAINT "leave_credit_notices_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "leave_credit_notices" ADD CONSTRAINT "leave_credit_notices_credit_entry_id_leave_ledger_entries_id_fk" FOREIGN KEY ("credit_entry_id") REFERENCES "public"."leave_ledger_entries"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "leave_credit_notices" ADD CONSTRAINT "leave_credit_notices_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "leave_holiday_calendar_versions" ADD CONSTRAINT "leave_holiday_calendar_versions_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "leave_holiday_calendar_versions" ADD CONSTRAINT "leave_holiday_calendar_versions_calendar_id_leave_holiday_calendars_id_fk" FOREIGN KEY ("calendar_id") REFERENCES "public"."leave_holiday_calendars"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "leave_holiday_calendars" ADD CONSTRAINT "leave_holiday_calendars_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -251,6 +265,7 @@ CREATE INDEX "leave_requests_range_idx" ON "leave_requests" USING btree ("org_id
 CREATE INDEX "leave_type_versions_type_idx" ON "leave_type_versions" USING btree ("org_id","leave_type_id","effective_from");--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_adjustments" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_adjustments"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_adjustments"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_cancellations" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_cancellations"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_cancellations"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "leave_credit_notices" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_credit_notices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_credit_notices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_holiday_calendar_versions" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_holiday_calendar_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_holiday_calendar_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_holiday_calendars" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_holiday_calendars"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_holiday_calendars"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_holidays" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_holidays"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_holidays"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
@@ -258,7 +273,8 @@ CREATE POLICY "org_isolation" ON "leave_ledger_entries" AS PERMISSIVE FOR ALL TO
 CREATE POLICY "org_isolation" ON "leave_loss_of_pay" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_loss_of_pay"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_loss_of_pay"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_type_versions" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_type_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_type_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "leave_types" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_types"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_types"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "leave_types" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_types"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_types"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 -- The balance ledger and the loss-of-pay register are append-only: a correction is a new row.
 CREATE FUNCTION leave_append_only() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -406,23 +422,34 @@ CREATE TRIGGER leave_requests_guard_ck
   FOR EACH ROW EXECUTE FUNCTION leave_request_guard();
 --> statement-breakpoint
 -- Cancellations and adjustments: content is fixed, status moves legally.
-CREATE FUNCTION leave_decision_guard() RETURNS trigger
+CREATE FUNCTION leave_adjustment_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW.person_id <> OLD.person_id THEN
-    RAISE EXCEPTION 'the person of a request cannot change' USING ERRCODE = 'check_violation';
-  END IF;
-  IF TG_TABLE_NAME = 'leave_adjustments' AND (NEW.milli_days <> OLD.milli_days OR NEW.leave_type_id <> OLD.leave_type_id) THEN
+  IF NEW.person_id <> OLD.person_id OR NEW.milli_days <> OLD.milli_days OR NEW.leave_type_id <> OLD.leave_type_id THEN
     RAISE EXCEPTION 'an adjustment cannot be edited' USING ERRCODE = 'check_violation';
   END IF;
-  IF TG_TABLE_NAME = 'leave_cancellations' AND (NEW.cancel_from <> OLD.cancel_from OR NEW.request_id <> OLD.request_id) THEN
+  IF NEW.status <> OLD.status AND NOT (
+       (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected', 'withdrawn', 'sent_back'))
+    OR (OLD.status = 'sent_back' AND NEW.status IN ('pending', 'withdrawn'))
+  ) THEN
+    RAISE EXCEPTION 'adjustment cannot move from % to %', OLD.status, NEW.status
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE FUNCTION leave_cancellation_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.person_id <> OLD.person_id OR NEW.cancel_from <> OLD.cancel_from OR NEW.request_id <> OLD.request_id THEN
     RAISE EXCEPTION 'a cancellation cannot be edited' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.status <> OLD.status AND NOT (
        (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected', 'withdrawn', 'sent_back'))
     OR (OLD.status = 'sent_back' AND NEW.status IN ('pending', 'withdrawn'))
   ) THEN
-    RAISE EXCEPTION '% cannot move from % to %', TG_TABLE_NAME, OLD.status, NEW.status
+    RAISE EXCEPTION 'cancellation cannot move from % to %', OLD.status, NEW.status
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -431,11 +458,11 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER leave_cancellations_guard_ck
   BEFORE UPDATE ON leave_cancellations
-  FOR EACH ROW EXECUTE FUNCTION leave_decision_guard();
+  FOR EACH ROW EXECUTE FUNCTION leave_cancellation_guard();
 --> statement-breakpoint
 CREATE TRIGGER leave_adjustments_guard_ck
   BEFORE UPDATE ON leave_adjustments
-  FOR EACH ROW EXECUTE FUNCTION leave_decision_guard();
+  FOR EACH ROW EXECUTE FUNCTION leave_adjustment_guard();
 --> statement-breakpoint
 -- Leave history is never hard-deleted by the application.
 REVOKE UPDATE, DELETE, TRUNCATE ON leave_ledger_entries, leave_loss_of_pay FROM solarhr_app;
@@ -443,3 +470,5 @@ REVOKE UPDATE, DELETE, TRUNCATE ON leave_ledger_entries, leave_loss_of_pay FROM 
 REVOKE DELETE, TRUNCATE ON leave_types, leave_type_versions, leave_holiday_calendars, leave_holiday_calendar_versions, leave_requests, leave_cancellations, leave_adjustments FROM solarhr_app;
 --> statement-breakpoint
 REVOKE TRUNCATE ON leave_holidays FROM solarhr_app;
+--> statement-breakpoint
+REVOKE DELETE, TRUNCATE ON leave_credit_notices FROM solarhr_app;

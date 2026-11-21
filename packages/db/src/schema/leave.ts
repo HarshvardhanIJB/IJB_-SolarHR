@@ -438,3 +438,19 @@ export const leaveLossOfPay = pgTable(
     orgIsolation(t.orgId),
   ],
 );
+
+/** Which expiring credits the employee has already been told about (one notice per credit). */
+export const leaveCreditNotices = pgTable(
+  'leave_credit_notices',
+  {
+    id: id(),
+    orgId: orgRef(),
+    creditEntryId: uuid('credit_entry_id')
+      .notNull()
+      .references(() => leaveLedgerEntries.id),
+    personId: personRef(),
+    noticeOn: date('notice_on').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('leave_credit_notices_credit_uq').on(t.creditEntryId), orgIsolation(t.orgId)],
+);
