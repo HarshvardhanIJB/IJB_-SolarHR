@@ -78,6 +78,7 @@ export interface BankAccountView {
   bankName: string;
   branch: string | null;
   ifsc: string;
+  micr: string | null;
   accountType: string;
   masked: string;
   status: ChangeStatus;
@@ -384,6 +385,7 @@ function bankView(
     bankName: row.bankName,
     branch: row.branch,
     ifsc: row.ifsc,
+    micr: row.micr,
     accountType: row.accountType,
     masked: maskSensitive('bank_account', row.accountLast4),
     status: row.status,
@@ -492,6 +494,7 @@ export async function proposeBankAccount(
       bankName: data.bankName,
       branch: data.branch ?? null,
       ifsc: data.ifsc,
+      micr: data.micr ?? null,
       accountType: data.accountType,
       accountEnc: sealed.enc,
       accountBidx: sealed.bidx,

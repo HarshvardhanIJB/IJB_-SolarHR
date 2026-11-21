@@ -1,0 +1,79 @@
+import { definePermissions } from '@solarhr/core';
+
+/**
+ * Permission catalogue of the onboarding module (WP-17). Seeded onto the starter roles by `seed.ts`.
+ * A candidate holds none of these: they reach their own case because they own it, checked by the
+ * services under their own session.
+ */
+export const onboardingPermissions = definePermissions({
+  'onboarding.case.read':
+    'See onboarding cases in scope: the queue, what each item holds (identity numbers stay masked) and the history',
+  'onboarding.case.manage':
+    'Start a case by hand, reopen a step or a case with a reason, fill a case on the candidate’s behalf and record a paper form',
+  'onboarding.item.verify':
+    'Accept or send back the items of a case (never an item the same person entered)',
+  'onboarding.document.read':
+    'Open the documents a candidate gave in cases in scope (every opening is logged)',
+  'onboarding.settings.manage':
+    'Edit the onboarding checklist, wordings, tax heads, insurance rules and settings',
+});
+export type OnboardingPermission = keyof typeof onboardingPermissions;
+export const p = onboardingPermissions;
+
+/** Audit entity types. */
+export const AUDIT = {
+  case: 'onboarding.case',
+  item: 'onboarding.item',
+  checklist: 'onboarding.checklist',
+  settings: 'onboarding.settings',
+  form: 'onboarding.form',
+} as const;
+
+/** The document owner type of everything a candidate files in a case. */
+export const CASE_OWNER_TYPE = 'onboarding.case';
+
+/** Document types of onboarding (checklist items name one of these). */
+export const DOCUMENT_TYPES = {
+  identity: 'onboarding_identity',
+  education: 'onboarding_education',
+  employment: 'onboarding_employment',
+  other: 'onboarding_other',
+  signedForm: 'onboarding_signed_form',
+  generatedForm: 'onboarding_form',
+} as const;
+
+/** Core templates of the four statutory declarations. */
+export const FORM_TEMPLATES = {
+  pf_declaration: 'onboarding_pf_declaration',
+  pf_nomination: 'onboarding_pf_nomination',
+  gratuity_nomination: 'onboarding_gratuity_nomination',
+  esi_declaration: 'onboarding_esi_declaration',
+} as const;
+
+/** Wordings of consents and notices. */
+export const WORDING_KINDS = ['background_verification', 'data_protection', 'aadhaar'] as const;
+export type WordingKind = (typeof WORDING_KINDS)[number];
+
+/** Purposes of sealed values (core's cipher binds each envelope to one). */
+export const DRAFT_PURPOSE = 'onboarding_items.draft';
+export const TAX_HEADS_PURPOSE = 'onboarding_tax.heads';
+export const TAX_PREVIOUS_PURPOSE = 'onboarding_tax.previous';
+export const FORM_DATA_PURPOSE = 'onboarding_forms.data';
+
+/** Permission keys the seed grants to each starter role. */
+export const ROLE_GRANTS: Record<string, string[]> = {
+  admin: ['onboarding.*'],
+  hr_admin: [
+    'onboarding.case.read',
+    'onboarding.case.manage',
+    'onboarding.item.verify',
+    'onboarding.document.read',
+    'onboarding.settings.manage',
+  ],
+  hr_executive: [
+    'onboarding.case.read',
+    'onboarding.case.manage',
+    'onboarding.item.verify',
+    'onboarding.document.read',
+  ],
+};
