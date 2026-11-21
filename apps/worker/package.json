@@ -15,6 +15,7 @@
   "dependencies": {
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
+    "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
     "pg-boss": "12.38.2"
   },

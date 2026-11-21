@@ -15,3 +15,4 @@ export {
   SLA_SWEEP_QUEUE,
   type JobDeps,
 } from './jobs';
+export { ATTENDANCE_AUTO_CHECKOUT_QUEUE, ATTENDANCE_NIGHTLY_QUEUE } from './attendance-jobs';

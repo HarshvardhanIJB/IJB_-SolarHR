@@ -2,7 +2,9 @@
  * English messages, one file per namespace. Feature modules add their own file and a line here.
  */
 import app from './app.json';
+import attendance from './attendance.json';
 import auth from './auth.json';
+import compensation from './compensation.json';
 import documents from './documents.json';
 import hiring from './hiring.json';
 import interviews from './interviews.json';
@@ -15,7 +17,9 @@ import screens from './screens.json';
 
 const en = {
   app,
+  attendance,
   auth,
+  compensation,
   documents,
   hiring,
   interviews,

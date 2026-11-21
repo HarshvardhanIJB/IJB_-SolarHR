@@ -1,0 +1,273 @@
+'use client';
+
+import {
+  Banner,
+  Button,
+  Card,
+  Dialog,
+  DialogContent,
+  DialogClose,
+  SegmentedControl,
+  Skeleton,
+  Timeline,
+  toast,
+  useIsPhone,
+  type TimelineItem,
+} from '@solarhr/ui';
+import { Camera, LogIn, LogOut, ShieldCheck } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useRef, useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { formatClock, useClock, useErrorText, type PunchStatus } from './hooks';
+import { currentPosition, imageToJpegBase64 } from './selfie';
+
+type Kind = 'office' | 'wfh' | 'on_duty';
+
+/**
+ * The one large action: punch in or out. Server time decides; this screen sends the device clock
+ * beside it, one idempotency key per press (kept across retries), and says plainly what is
+ * captured and why. The optional selfie and location are asked for only when the policy says so.
+ */
+export function PunchCard() {
+  const t = useTranslations('attendance.punch');
+  const utils = trpc.useUtils();
+  const isPhone = useIsPhone();
+  const clock = useClock();
+  const errorText = useErrorText();
+  const status = trpc.attendance.me.status.useQuery(undefined, { retry: false });
+  const punch = trpc.attendance.me.punch.useMutation();
+  const consent = trpc.attendance.me.consent.useMutation();
+  const [kind, setKind] = useState<Kind>('office');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [selfieOpen, setSelfieOpen] = useState(false);
+  const attempt = useRef<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  if (status.isError) {
+    return (
+      <Card padding="lg">
+        <Banner tone="warning" title={errorText(status.error)} />
+      </Card>
+    );
+  }
+  if (status.isLoading || !status.data) {
+    return (
+      <Card padding="lg" aria-busy="true">
+        <Skeleton className="h-6 w-32" />
+        <Skeleton className="mt-4 h-14 w-full" />
+        <Skeleton className="mt-6 h-20 w-full" />
+      </Card>
+    );
+  }
+  const data: PunchStatus = status.data;
+  const tz = clock.timeZone;
+  const next = data.next;
+  const lastIn = [...data.punches].reverse().find((p) => p.direction === 'in');
+
+  const send = async (selfie: { mediaType: 'image/jpeg'; base64: string } | null) => {
+    setBusy(true);
+    setFailure(null);
+    attempt.current ??= `web-${crypto.randomUUID()}`;
+    try {
+      const position =
+        data.capture.location !== 'off' && kind === 'office' ? await currentPosition() : null;
+      const result = await punch.mutateAsync({
+        idempotencyKey: attempt.current,
+        source: isPhone ? 'phone' : 'web',
+        kind,
+        clientTime: new Date().toISOString(),
+        expect: next,
+        ...(position ? { position } : {}),
+        ...(selfie ? { selfie } : {}),
+      });
+      attempt.current = null;
+      setSelfieOpen(false);
+      toast({
+        tone: 'positive',
+        title: t(result.direction === 'in' ? 'doneIn' : 'doneOut', {
+          time: formatClock(result.at, tz),
+        }),
+      });
+      await Promise.all([
+        utils.attendance.me.invalidate(),
+        utils.attendance.day.invalidate(),
+        utils.attendance.team.invalidate(),
+      ]);
+    } catch (error) {
+      setFailure(errorText(error));
+      // A stale screen: the key belongs to a punch that was not made.
+      attempt.current = null;
+      await utils.attendance.me.status.invalidate();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onPress = () => {
+    if (data.capture.selfie !== 'off') {
+      if (!data.capture.consent) setConsentOpen(true);
+      else setSelfieOpen(true);
+      return;
+    }
+    void send(null);
+  };
+
+  const items: TimelineItem[] = data.punches.map((p) => ({
+    id: p.id,
+    title: t(p.direction === 'in' ? 'timelineIn' : 'timelineOut'),
+    time: formatClock(p.at, tz),
+    dateTime: p.at,
+    tone: p.direction === 'in' ? 'positive' : 'neutral',
+    body: [t(`kind.${p.kind as Kind}`), p.source === 'system' ? t('byServer') : null]
+      .filter(Boolean)
+      .join(' · '),
+  }));
+
+  return (
+    <Card padding="lg" className="flex flex-col gap-5" aria-labelledby="punch-title">
+      <div>
+        <h2 id="punch-title" className="text-title-3">
+          {next === 'in' ? t('titleIn') : t('titleOut')}
+        </h2>
+        <p className="mt-1 text-callout text-text-2" data-testid="punch-state">
+          {next === 'out' && lastIn
+            ? t('workingSince', { time: formatClock(lastIn.at, tz) })
+            : data.shift
+              ? t('shift', { start: data.shift.start, end: data.shift.end })
+              : t('noShift')}
+        </p>
+      </div>
+
+      {(data.capture.wfh || data.capture.onDuty) && next === 'in' && (
+        <SegmentedControl<Kind>
+          aria-label={t('kindLabel')}
+          value={kind}
+          onValueChange={setKind}
+          fullWidth
+          options={[
+            { value: 'office', label: t('kind.office') },
+            ...(data.capture.wfh ? [{ value: 'wfh' as const, label: t('kind.wfh') }] : []),
+            ...(data.capture.onDuty
+              ? [{ value: 'on_duty' as const, label: t('kind.on_duty') }]
+              : []),
+          ]}
+        />
+      )}
+
+      {failure && <Banner tone="negative" title={failure} />}
+
+      <Button
+        variant="primary"
+        size="lg"
+        className="w-full"
+        loading={busy}
+        onClick={onPress}
+        leading={next === 'in' ? <LogIn /> : <LogOut />}
+        data-testid="punch-button"
+      >
+        {next === 'in' ? t('in') : t('out')}
+      </Button>
+
+      <div className="rounded-card bg-surface-2 p-4" data-testid="capture-notice">
+        <p className="flex items-center gap-2 text-callout font-medium">
+          <ShieldCheck className="size-4 text-text-2" aria-hidden="true" />
+          {t('captureTitle')}
+        </p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-callout text-text-2">
+          <li>{t('captureTime')}</li>
+          {data.capture.location !== 'off' && (
+            <li>{t(data.capture.boundary ? 'captureLocation' : 'captureLocationNone')}</li>
+          )}
+          {data.capture.selfie !== 'off' && <li>{t(`captureSelfie.${data.capture.selfie}`)}</li>}
+        </ul>
+      </div>
+
+      {items.length > 0 && (
+        <div>
+          <h3 className="mb-2 text-headline">{t('today')}</h3>
+          <Timeline items={items} />
+        </div>
+      )}
+
+      <Dialog open={consentOpen} onOpenChange={setConsentOpen}>
+        <DialogContent
+          title={t('consentTitle')}
+          description={t('consentText')}
+          footer={
+            <>
+              <DialogClose asChild>
+                <Button>{t('cancel')}</Button>
+              </DialogClose>
+              <Button
+                variant="primary"
+                loading={consent.isPending}
+                onClick={async () => {
+                  try {
+                    await consent.mutateAsync({ text: t('consentText') });
+                    await utils.attendance.me.status.invalidate();
+                    setConsentOpen(false);
+                    setSelfieOpen(true);
+                  } catch (error) {
+                    setFailure(errorText(error));
+                    setConsentOpen(false);
+                  }
+                }}
+              >
+                {t('consentAgree')}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-callout text-text-2">{t('consentWhy')}</p>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={selfieOpen} onOpenChange={setSelfieOpen}>
+        <DialogContent
+          title={t('selfieTitle')}
+          description={t(data.capture.selfie === 'required' ? 'selfieRequired' : 'selfieOptional')}
+          footer={
+            <>
+              {data.capture.selfie === 'optional' && (
+                <Button loading={busy} onClick={() => void send(null)}>
+                  {t('selfieSkip')}
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                leading={<Camera />}
+                loading={busy}
+                onClick={() => fileInput.current?.click()}
+              >
+                {t('selfieTake')}
+              </Button>
+            </>
+          }
+        >
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            capture="user"
+            className="sr-only"
+            aria-label={t('selfieTake')}
+            data-testid="selfie-input"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (!file) return;
+              try {
+                void send({ mediaType: 'image/jpeg', base64: await imageToJpegBase64(file) });
+              } catch {
+                setFailure(t('selfieFailed'));
+              }
+            }}
+          />
+          <p className="text-callout text-text-2">{t('selfieWhy')}</p>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}

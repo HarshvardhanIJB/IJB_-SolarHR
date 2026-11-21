@@ -8,6 +8,8 @@ import { HR_STATE } from './e2e/people/env';
 import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
 import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
+import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
+import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -428,6 +430,112 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Compensation setup (WP-30). Need the database: DATABASE_URL points at an e2e database.
+    // `comp-setup` restores the demo structure, pay and settings, signs in the HR maker, a second
+    // HR administrator and a manager, and makes one invented draft that breaks the wage rule; the
+    // screen checks run first (1440 and 360 px), then the flows that change data, in order.
+    { name: 'comp-setup', testMatch: /compensation\/setup\.spec\.ts/ },
+    {
+      name: 'comp',
+      testMatch: /compensation\/screens\.spec\.ts/,
+      dependencies: ['comp-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: COMP_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'comp-phone',
+      testMatch: /compensation\/screens\.spec\.ts/,
+      dependencies: ['comp-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: COMP_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'comp-flow',
+      testMatch: /compensation\/(flow|keyboard|scope)\.spec\.ts/,
+      dependencies: ['comp', 'comp-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Attendance (WP-20). Need the database: DATABASE_URL points at an e2e database, E2E_PORT=3500.
+    // `attendance-setup` restores the attendance demo data, fixes the server's clock and signs in an
+    // HR administrator, a manager and an employee; the screen checks run first (1440 and 360), then
+    // the story and the keyboard path (each restores the demo data it changes, so none overlap).
+    // The setup links logins to the seats the employee-records suite also uses, so in the whole suite
+    // it waits for every other package; E2E_ATTENDANCE_ONLY=true runs these projects alone.
+    {
+      name: 'attendance-setup',
+      testMatch: /attendance\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_ATTENDANCE_ONLY ? [] : ['pipeline-perf'],
+    },
+    {
+      name: 'attendance',
+      testMatch: /attendance\/screens\.spec\.ts/,
+      dependencies: ['attendance-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: ATTENDANCE_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'attendance-phone',
+      testMatch: /attendance\/screens\.spec\.ts/,
+      dependencies: ['attendance-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: ATTENDANCE_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      // Own project: it restores the demo data, so it must not overlap the screen checks.
+      name: 'attendance-flow',
+      testMatch: /attendance\/flow\.spec\.ts/,
+      dependencies: ['attendance', 'attendance-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      // Own project: it restores the demo data too, so it runs after the story.
+      name: 'attendance-keyboard',
+      testMatch: /attendance\/keyboard\.spec\.ts/,
+      dependencies: ['attendance-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Interviews and scorecards (WP-15). Need the database: DATABASE_URL points at an e2e database.
     // `interviews-setup` restores the demo candidates and makes the interviews, scorecards, decision,
     // references and checks through the services, and signs in the HR administrator, a panel member
@@ -512,6 +620,8 @@ export default defineConfig({
       ...(process.env as Record<string, string>),
       APP_URL: `http://localhost:${port}`,
       SOLARHR_E2E_OTP_FILE: OTP_FILE,
+      // Attendance browser tests tell the server what time it is (ignored in production).
+      ATTENDANCE_TEST_CLOCK_FILE: ATTENDANCE_CLOCK_FILE,
       // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
       // extractor in the test process; the web server never calls the service.
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

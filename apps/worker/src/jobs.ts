@@ -10,6 +10,7 @@ import { runEsignExpirySweep } from '@solarhr/core/esign';
 import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
+import { registerAttendanceJobs } from './attendance-jobs';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -49,6 +50,8 @@ export interface JobDeps {
     esignExpiry?: string;
     pdfRender?: string;
     resumeExtraction?: string;
+    attendanceAutoCheckout?: string;
+    attendanceNightly?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -199,6 +202,8 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     }, deps.extractionPollMs);
     extractionTimer.unref();
   }
+
+  await registerAttendanceJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

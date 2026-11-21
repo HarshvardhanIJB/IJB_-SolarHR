@@ -37,6 +37,7 @@ docs/handoffs/              one short note per finished package
 - No statutory or policy value in code. Rates, ceilings, slabs, limits and grade entitlements come from `packages/rules` by effective date.
 - Every table has `org_id`. Every query goes through the scope helper; permission checks live on the server and have tests.
 - Records that change over time are effective-dated rows, not overwrites.
+- "Today" is the organisation's date in its own time zone, computed on the server and passed to screens as data. Never take a date from UTC (`toISOString()` of the current instant) or let a screen invent its own default date. Tests must pass at any hour, including just after local midnight.
 - Any status or money change: write an audit entry; use the approval engine; the creator cannot approve their own record.
 - Aadhaar, PAN, bank numbers and salary: encrypted with the core helper, masked in UI, reveals logged. Never log them. Seed and test data use invented people only.
 - UI: build screens from `packages/ui` components and the page patterns in `docs/DESIGN.md` §5. No raw colours, ad-hoc spacing or custom animation durations in feature code; use tokens and motion presets. Light and dark both checked.
