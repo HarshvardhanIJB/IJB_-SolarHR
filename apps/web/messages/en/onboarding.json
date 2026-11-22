@@ -116,8 +116,8 @@
     "to_follow": "To follow"
   },
   "caseStatus": {
-    "open": "With the candidate",
-    "in_review": "To check",
+    "open": "Filling in",
+    "in_review": "Being checked",
     "verified": "Verified",
     "cancelled": "Closed"
   },
@@ -604,7 +604,7 @@
     "nominees": {
       "fromFamily": "Choose from your family",
       "pickFamily": "Pick a family member",
-      "add": "Add a nominee",
+      "add": "Add someone else",
       "row": "Nominee {n}",
       "share": "Share (%)",
       "shareHint": "All shares together must be 100.",
@@ -614,7 +614,12 @@
       "guardianWhy": "This nominee is a minor, so a guardian receives the money on their behalf.",
       "guardianName": "Guardian's name",
       "guardianRelation": "Guardian's relation",
-      "guardianAddress": "Guardian's address"
+      "guardianAddress": "Guardian's address",
+      "addSomeoneElse": "Add someone else",
+      "newMemberTitle": "Someone else",
+      "newMemberHint": "They are added to your family list too.",
+      "fromFamilyNote": "From your family list",
+      "noFamilyYet": "Your family list is empty. Add someone below, or go back to the family step."
     },
     "members": {
       "noFamily": "Add your family in the family step first.",
@@ -643,7 +648,8 @@
       "country": "Country of origin",
       "passportNumber": "Passport number",
       "passportFiled": "On file: {masked}. Type it again to change it.",
-      "passportExpiry": "Passport valid until"
+      "passportExpiry": "Passport valid until",
+      "relativeFromFamily": "Filled from your family list. Change it if it is not right."
     },
     "pfNomination": {
       "title": "Provident fund and pension nomination",
@@ -785,8 +791,6 @@
     "noDocuments": "No document goes with this item.",
     "noFiles": "No file has been given yet.",
     "cannotOpen": "You may not open documents.",
-    "latest": "Latest",
-    "earlier": "Earlier {n}",
     "formPane": "The candidate signs this form online. Open the signed copy here.",
     "openForm": "Open the form",
     "paperScan": "A scan of a paper form is on file.",
@@ -822,7 +826,9 @@
       "to_follow": "Promised for later; nothing to decide yet.",
       "submitted": ""
     },
-    "other": "Something happened"
+    "other": "Something happened",
+    "waitingOn": "Waiting on {who}",
+    "earlierVersion": "{name}, earlier version"
   },
   "event": {
     "opened": "Case opened",

@@ -4,6 +4,7 @@ import {
   approvalRequests,
   onboardingConsents,
   onboardingItems,
+  people,
   personBankAccounts,
   personIdentifiers,
   personIdentityDocuments,
@@ -128,6 +129,8 @@ export interface IdentityNumber {
 }
 
 export interface IdentityView {
+  /** The name on the record: the person the numbers belong to, shown beside the documents that prove them. */
+  fullName: string;
   numbers: Record<IdentifierKind, IdentityNumber | null>;
   passport: {
     masked: string;
@@ -203,7 +206,12 @@ async function identityView(access: CaseAccess): Promise<IdentityView> {
   };
   const today = await sessionToday(access.s);
   const wording = await wordingAsOf(access.s.tx, orgOf(access), 'aadhaar', today);
+  const [person] = await access.s.tx
+    .select({ fullName: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, orgOf(access)), eq(people.id, own(access))));
   return {
+    fullName: person?.fullName ?? '',
     numbers,
     passport: doc('passport', 'passport'),
     drivingLicence: doc('driving_licence', 'drivingLicence'),

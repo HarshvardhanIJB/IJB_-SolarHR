@@ -1,6 +1,7 @@
 'use client';
 
-import { Banner, Button } from '@solarhr/ui';
+import { Banner, Button, formatDate } from '@solarhr/ui';
+import { useEffect, useState } from 'react';
 import { FormSignPanel } from './form-sign';
 import { ConsentRow, Repeater, SectionCard, SelectField, TextField, YesNoField } from './fields';
 import { useFlow } from './flow';
@@ -25,7 +26,14 @@ const RELATIONS = ['spouse', 'child', 'father', 'mother', 'brother', 'sister', '
 
 // ------------------------------------------------------------------------------------ nominees
 
+/*
+ * A nominee is someone from the family list entered earlier (their name, relation and date of birth are
+ * shown, not typed again) or someone else, who is added to the family list as well. Only the share, and
+ * the guardian of a minor, are asked here.
+ */
 interface NomineeRow {
+  /** The family member this nominee is, or '' for someone new. */
+  familyId: string;
   fullName: string;
   relation: string;
   dateOfBirth: string;
@@ -35,6 +43,7 @@ interface NomineeRow {
   guardianAddress: string;
 }
 const nomineeBlank = (): NomineeRow => ({
+  familyId: '',
   fullName: '',
   relation: '',
   dateOfBirth: '',
@@ -45,19 +54,29 @@ const nomineeBlank = (): NomineeRow => ({
 });
 const shareFromBp = (bp: number) => (bp % 100 === 0 ? String(bp / 100) : (bp / 100).toFixed(2));
 const bpFromShare = (s: string) => Math.round(Number(s.replace(',', '.')) * 100) || 0;
-const nomineeFrom = (r: Rec): NomineeRow => ({
-  fullName: str(r.fullName as string),
-  relation: str(r.relation as string),
-  dateOfBirth: str(r.dateOfBirth as string),
-  share: shareFromBp(Number(r.shareBp ?? 0)),
-  guardianName: str(r.guardianName as string),
-  guardianRelation: str(r.guardianRelation as string),
-  guardianAddress: str((r as { guardianAddress?: string }).guardianAddress),
-});
+const nomineeFrom = (r: Rec, family: FamilyOption[]): NomineeRow => {
+  const match = family.find((m) => m.fullName === r.fullName && m.relation === r.relation);
+  return {
+    familyId: match?.id ?? '',
+    fullName: str(r.fullName as string),
+    relation: str(r.relation as string),
+    dateOfBirth: str(r.dateOfBirth as string),
+    share: shareFromBp(Number(r.shareBp ?? 0)),
+    guardianName: str(r.guardianName as string),
+    guardianRelation: str(r.guardianRelation as string),
+    guardianAddress: str((r as { guardianAddress?: string }).guardianAddress),
+  };
+};
 const nomineePayload = (r: NomineeRow) => ({
-  fullName: r.fullName,
-  relation: r.relation || 'other',
-  dateOfBirth: orNull(r.dateOfBirth),
+  ...(r.familyId
+    ? { familyId: r.familyId }
+    : {
+        newMember: {
+          fullName: r.fullName,
+          relation: r.relation || 'other',
+          dateOfBirth: orNull(r.dateOfBirth),
+        },
+      }),
   shareBp: bpFromShare(r.share),
   guardianName: orNull(r.guardianName),
   guardianRelation: orNull(r.guardianRelation),
@@ -82,66 +101,81 @@ function NomineeEditor({
   const r = useT('relation');
   const total = shareTotal(rows.map((n) => ({ shareBp: bpFromShare(n.share) })));
   const options = RELATIONS.map((x) => ({ value: x, label: r(x) }));
-  const list = rows.length === 0 ? [nomineeBlank()] : rows;
+  const taken = new Set(rows.map((n) => n.familyId).filter(Boolean));
+  const free = family.filter((m) => !taken.has(m.id));
+  const label = (m: { fullName: string; relation: string }) =>
+    `${m.fullName} (${r.has(m.relation) ? r(m.relation) : m.relation})`;
   return (
     <div className="flex flex-col gap-4" data-testid="nominees">
-      {family.length > 0 && (
+      {free.length > 0 && (
         <SelectField
           label={t('fromFamily')}
           value=""
           onChange={(id) => {
             const m = family.find((x) => x.id === id);
             if (!m) return;
-            const next = {
-              ...nomineeBlank(),
-              fullName: m.fullName,
-              relation: m.relation,
-              dateOfBirth: str(m.dateOfBirth),
-            };
-            setRows(
-              rows.length === 0 || (rows.length === 1 && !rows[0]!.fullName)
-                ? [next]
-                : [...rows, next],
-            );
+            setRows([
+              ...rows,
+              {
+                ...nomineeBlank(),
+                familyId: m.id,
+                fullName: m.fullName,
+                relation: m.relation,
+                dateOfBirth: str(m.dateOfBirth),
+              },
+            ]);
           }}
-          options={family.map((m) => ({
-            value: m.id,
-            label: `${m.fullName} (${r.has(m.relation) ? r(m.relation) : m.relation})`,
-          }))}
+          options={free.map((m) => ({ value: m.id, label: label(m) }))}
           placeholder={t('pickFamily')}
-          optional
         />
       )}
+      {family.length === 0 && rows.length === 0 && (
+        <p className="text-callout text-text-2">{t('noFamilyYet')}</p>
+      )}
       <Repeater
-        rows={list}
+        rows={rows}
         setRows={setRows}
         blank={nomineeBlank}
         max={10}
-        minRows={1}
-        addLabel={t('add')}
+        addLabel={t('addSomeoneElse')}
         rowLabel={(n) => t('row', { n })}
         renderRow={(row, set) => {
           const minor = row.dateOfBirth !== '' && isMinor(row.dateOfBirth, today, minorAge);
           return (
             <>
-              <TextField
-                label={f('fullName')}
-                value={row.fullName}
-                onChange={(x) => set({ fullName: x })}
-              />
-              <SelectField
-                label={f('relation')}
-                value={row.relation}
-                onChange={(x) => set({ relation: x })}
-                options={options}
-              />
-              <TextField
-                label={f('dateOfBirth')}
-                type="date"
-                max={today}
-                value={row.dateOfBirth}
-                onChange={(x) => set({ dateOfBirth: x })}
-              />
+              {row.familyId ? (
+                <div className="flex flex-col gap-0.5" data-testid="nominee-from-family">
+                  <p className="text-headline">{row.fullName}</p>
+                  <p className="text-callout text-text-2">
+                    {r.has(row.relation) ? r(row.relation) : row.relation}
+                    {row.dateOfBirth ? ` · ${formatDate(row.dateOfBirth)}` : ''}
+                  </p>
+                  <p className="text-caption text-text-2">{t('fromFamilyNote')}</p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-caption text-text-2">{t('newMemberHint')}</p>
+                  <TextField
+                    label={f('fullName')}
+                    value={row.fullName}
+                    onChange={(x) => set({ fullName: x })}
+                    testId="new-nominee-name"
+                  />
+                  <SelectField
+                    label={f('relation')}
+                    value={row.relation}
+                    onChange={(x) => set({ relation: x })}
+                    options={options}
+                  />
+                  <TextField
+                    label={f('dateOfBirth')}
+                    type="date"
+                    max={today}
+                    value={row.dateOfBirth}
+                    onChange={(x) => set({ dateOfBirth: x })}
+                  />
+                </>
+              )}
               <TextField
                 label={t('share')}
                 hint={t('shareHint')}
@@ -186,7 +220,7 @@ function NomineeEditor({
           size="sm"
           onClick={() =>
             setRows(
-              list.map((n, i) => ({ ...n, share: shareFromBp(splitEvenly(list.length)[i] ?? 0) })),
+              rows.map((n, i) => ({ ...n, share: shareFromBp(splitEvenly(rows.length)[i] ?? 0) })),
             )
           }
         >
@@ -324,6 +358,21 @@ export function PfDeclarationSection() {
         uanOnFile: boolean;
       }
     | undefined;
+  // The father's or the husband's name is taken from the family list when it is there.
+  const family = (form.view?.data as { family?: FamilyOption[] } | undefined)?.family ?? [];
+  const relativeFrom = (kind: 'father' | 'husband') =>
+    family.find((m) => m.relation === (kind === 'father' ? 'father' : 'spouse'))?.fullName ?? '';
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (prefilled || !form.view) return;
+    setPrefilled(true);
+    if (form.value.relativeName === '') {
+      const name = relativeFrom(form.value.relativeRelation);
+      if (name) form.patch({ relativeName: name });
+    }
+    // once, when the data first arrives
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.view]);
   const save = async () => {
     if (v.previousMember === null || v.internationalWorker === null) {
       throw new Error('answers');
@@ -355,6 +404,11 @@ export function PfDeclarationSection() {
     >
       <TextField
         label={t('relativeName')}
+        hint={
+          v.relativeName !== '' && family.some((m) => m.fullName === v.relativeName)
+            ? t('relativeFromFamily')
+            : undefined
+        }
         value={v.relativeName}
         onChange={(x) => form.patch({ relativeName: x })}
         testId="relative-name"
@@ -362,7 +416,16 @@ export function PfDeclarationSection() {
       <SelectField
         label={t('relativeRelation')}
         value={v.relativeRelation}
-        onChange={(x) => form.patch({ relativeRelation: x as 'father' | 'husband' })}
+        onChange={(x) => {
+          const kind = x as 'father' | 'husband';
+          const auto = family.some((m) => m.fullName === v.relativeName);
+          form.patch({
+            relativeRelation: kind,
+            ...((v.relativeName === '' || auto) && relativeFrom(kind)
+              ? { relativeName: relativeFrom(kind) }
+              : {}),
+          });
+        }}
         options={[
           { value: 'father', label: t('father') },
           { value: 'husband', label: t('husband') },
@@ -471,7 +534,7 @@ export function PfNominationSection() {
         const match = x.family.find((f) => f.fullName === m.fullName && f.relation === m.relation);
         if (match) pension[match.id] = { on: true, residing: null, place: '' };
       }
-      return { nominees: x.nominees.map(nomineeFrom), pension };
+      return { nominees: x.nominees.map((n) => nomineeFrom(n, x.family)), pension };
     },
     { nominees: [], pension: {} },
   );
@@ -479,7 +542,9 @@ export function PfNominationSection() {
   const family = data?.family ?? [];
   const save = async () => {
     await form.save({
-      nominees: form.value.nominees.filter((n) => n.fullName.trim() !== '').map(nomineePayload),
+      nominees: form.value.nominees
+        .filter((n) => n.familyId || n.fullName.trim() !== '')
+        .map(nomineePayload),
       pension: family
         .filter((m) => form.value.pension[m.id]?.on)
         .map((m) => ({ fullName: m.fullName, relation: m.relation, dateOfBirth: m.dateOfBirth })),
@@ -517,13 +582,18 @@ export function GratuityNominationSection() {
   const flow = useFlow();
   const form = useSectionForm<{ nominees: NomineeRow[] }>(
     'gratuity_nomination',
-    (d) => ({ nominees: ((d as { nominees: Rec[] }).nominees ?? []).map(nomineeFrom) }),
+    (d) => {
+      const x = d as { nominees: Rec[]; family: FamilyOption[] };
+      return { nominees: (x.nominees ?? []).map((n) => nomineeFrom(n, x.family ?? [])) };
+    },
     { nominees: [] },
   );
   const data = form.view?.data as { family: FamilyOption[]; minorAgeYears: number } | undefined;
   const save = () =>
     form.save({
-      nominees: form.value.nominees.filter((n) => n.fullName.trim() !== '').map(nomineePayload),
+      nominees: form.value.nominees
+        .filter((n) => n.familyId || n.fullName.trim() !== '')
+        .map(nomineePayload),
     });
   return (
     <SectionCard

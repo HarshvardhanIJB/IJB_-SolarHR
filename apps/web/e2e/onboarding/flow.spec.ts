@@ -268,7 +268,8 @@ test.describe('the main story', () => {
       await step('statutory');
       // The ESI declaration is not part of this case: the pay does not fall under the scheme.
       await expect(page.getByTestId('section-esi_declaration')).toHaveCount(0);
-      await page.getByTestId('relative-name').fill('Ravi Demo-Contact');
+      // The father's name is taken from the family list, not typed again.
+      await expect(page.getByTestId('relative-name')).toHaveValue('Ravi Demo-Contact');
       await page.getByTestId('previous-member').getByRole('radio', { name: 'No' }).click();
       await page.getByTestId('international').getByRole('radio', { name: 'No' }).click();
       await signForm('pf_declaration');
@@ -302,8 +303,23 @@ test.describe('the main story', () => {
         .first()
         .click();
       await signForm('pf_nomination');
-      await nominate('gratuity_nomination');
+      // Gratuity: one nominee from the family, and someone else who is added to the family list as well.
+      const gratuity = page.getByTestId('section-gratuity_nomination');
+      await gratuity.getByRole('combobox', { name: 'Choose from your family' }).click();
+      await page.getByRole('option', { name: /Asha Demo-Joiner/ }).click();
+      await gratuity.getByRole('button', { name: 'Add someone else' }).click();
+      await gratuity.getByTestId('new-nominee-name').fill('Tara Demo-Sister');
+      await gratuity.getByRole('combobox', { name: 'Relation' }).click();
+      await page.getByRole('option', { name: 'Sister', exact: true }).click();
+      await gratuity.getByTestId('nominee-share').nth(0).fill('60');
+      await gratuity.getByTestId('nominee-share').nth(1).fill('40');
       await signForm('gratuity_nomination');
+      // The family list has her now, so the family step is with the candidate again and is sent once more.
+      await step('family');
+      await expect(page.getByTestId('family-rows').getByLabel('Full name').last()).toHaveValue(
+        'Tara Demo-Sister',
+      );
+      await send('family');
       expect(await phoneWidthOk(page)).toBe(true);
     });
 
@@ -355,7 +371,7 @@ test.describe('the main story', () => {
 
     await test.step('HR sees each document beside the data and accepts most; the PAN card is sent back with a reason', async () => {
       await desk.goto(`/staff/hiring/onboarding/${caseId}`);
-      await expect(desk.getByTestId('case-meta')).toContainText('To check');
+      await expect(desk.getByTestId('case-meta')).toContainText('Being checked');
       await open(desk, 'doc:pan_card');
       await expect(desk.getByTestId('document-pane')).toBeVisible();
       await expect(desk.getByTestId('section-data')).toBeVisible();
@@ -390,7 +406,7 @@ test.describe('the main story', () => {
         'data-status',
         'rejected',
       );
-      await expect(desk.getByTestId('case-meta')).toContainText('With the candidate');
+      await expect(desk.getByTestId('case-meta')).toContainText('Filling in');
     });
 
     await test.step('the candidate fixes only that item and sends it again', async () => {

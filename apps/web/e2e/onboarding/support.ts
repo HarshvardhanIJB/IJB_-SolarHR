@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { crc32, deflateSync } from 'node:zlib';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
@@ -466,6 +467,51 @@ export async function putUpload(intentId: string, bytes: Buffer, mediaType: stri
   await getObjectStore().put(intent!.storage_key, bytes, { contentType: mediaType });
 }
 export const tinyPdf = pdf;
+
+/**
+ * A PNG of an invented identity card (no text, no real number): a coloured band, a photo block and a few
+ * lines, so a screenshot of the desk shows a recognisable document beside the data. Drawn here with the
+ * standard library only.
+ */
+export function sampleCardPng(): Buffer {
+  const w = 340;
+  const h = 210;
+  const rows: Buffer[] = [];
+  for (let y = 0; y < h; y++) {
+    const row = Buffer.alloc(1 + w * 3);
+    for (let x = 0; x < w; x++) {
+      let c = [246, 244, 238];
+      if (y < 44) c = [38, 92, 160];
+      else if (x >= 18 && x < 98 && y >= 62 && y < 162) c = [176, 190, 205];
+      else if (x >= 116 && x < 316 && [70, 96, 122, 148].some((l) => y >= l && y < l + 10))
+        c = [64, 64, 70];
+      else if (y >= 186 && y < 196 && x >= 18 && x < 200) c = [120, 120, 126];
+      row[1 + x * 3] = c[0]!;
+      row[2 + x * 3] = c[1]!;
+      row[3 + x * 3] = c[2]!;
+    }
+    rows.push(row);
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8;
+  head[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', head),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 export const tinyPng = () =>
   Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',

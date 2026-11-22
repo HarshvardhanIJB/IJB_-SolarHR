@@ -798,54 +798,82 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     );
   });
 
-  it('refuses a nomination whose shares do not total 100 %, or a minor without a guardian, and holds the rest as data', async () => {
+  it('picks nominees from the family already entered, adds anyone new to the family list, and refuses shares that do not total 100 % or a minor without a guardian', async () => {
     const actor = await cand('main');
-    const nominee = (
-      name: string,
-      relation: string,
-      dob: string,
-      shareBp: number,
-      extra: Record<string, unknown> = {},
-    ) => ({
-      fullName: name,
-      relation,
-      dateOfBirth: dob,
+    const family = (
+      (await getMySection(t.client.db, actor, 'family')).data as {
+        rows: { id: string; relation: string }[];
+      }
+    ).rows;
+    const id = (relation: string) => family.find((f) => f.relation === relation)!.id;
+    const pick = (familyId: string, shareBp: number, extra: Record<string, unknown> = {}) => ({
+      familyId,
       shareBp,
       ...extra,
     });
     expect(
       await codeOf(
         save(actor, 'gratuity_nomination', {
-          nominees: [
-            nominee('Ravi Demo-Onboard', 'father', '1960-01-01', 6000),
-            nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 3999),
-          ],
+          nominees: [pick(id('father'), 6000), pick(id('spouse'), 3999)],
         }),
       ),
     ).toBe('errors.onboarding.nomination_total');
     expect(
+      await codeOf(save(actor, 'gratuity_nomination', { nominees: [pick(id('child'), 10000)] })),
+    ).toBe('errors.onboarding.nomination_minor_without_guardian');
+    // A family member that is not in the list, or typed text in place of one, is refused.
+    expect(
       await codeOf(
         save(actor, 'gratuity_nomination', {
-          nominees: [nominee('Mini Demo-Onboard', 'child', '2020-05-05', 10000)],
+          nominees: [pick('00000000-0000-4000-8000-000000000009', 10000)],
         }),
       ),
-    ).toBe('errors.onboarding.nomination_minor_without_guardian');
+    ).toBe('errors.onboarding.badDependant');
+    expect(
+      await codeOf(
+        save(actor, 'gratuity_nomination', {
+          nominees: [{ fullName: 'Typed Again', relation: 'father', shareBp: 10000 }],
+        }),
+      ),
+    ).toBeDefined();
     await save(actor, 'gratuity_nomination', {
       nominees: [
-        nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 6667),
-        nominee('Mini Demo-Onboard', 'child', '2020-05-05', 3333, {
-          guardianName: 'Asha Demo-Onboard',
-          guardianRelation: 'mother',
-        }),
+        pick(id('spouse'), 6667),
+        pick(id('child'), 3333, { guardianName: 'Asha Demo-Onboard', guardianRelation: 'mother' }),
       ],
     });
+    // Someone else is added to the nominations and to the family list in one go.
+    const before = family.length;
     await save(actor, 'pf_nomination', {
       nominees: [
-        nominee('Ravi Demo-Onboard', 'father', '1960-01-01', 5000),
-        nominee('Asha Demo-Onboard', 'spouse', '1996-03-09', 5000),
+        pick(id('father'), 5000),
+        {
+          newMember: {
+            fullName: 'Tara Demo-Sister',
+            relation: 'sister',
+            dateOfBirth: '1999-09-09',
+          },
+          shareBp: 5000,
+        },
       ],
       pension: [{ fullName: 'Asha Demo-Onboard', relation: 'spouse', dateOfBirth: '1996-03-09' }],
     });
+    const after = (
+      (await getMySection(t.client.db, actor, 'family')).data as { rows: { fullName: string }[] }
+    ).rows;
+    expect(after).toHaveLength(before + 1);
+    expect(after.some((r) => r.fullName === 'Tara Demo-Sister')).toBe(true);
+    // Naming the same person again does not add a second row.
+    await save(actor, 'pf_nomination', {
+      nominees: [
+        pick(id('father'), 5000),
+        { newMember: { fullName: 'tara demo-sister', relation: 'sister' }, shareBp: 5000 },
+      ],
+      pension: [{ fullName: 'Asha Demo-Onboard', relation: 'spouse', dateOfBirth: '1996-03-09' }],
+    });
+    expect(
+      ((await getMySection(t.client.db, actor, 'family')).data as { rows: unknown[] }).rows,
+    ).toHaveLength(before + 1);
     const personId = (
       await q<{ person_id: string }>(
         `select person_id from onboarding_cases where application_id = $1`,
@@ -856,19 +884,39 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       nomination_type: string;
       share_bp: number;
       guardian_name: string | null;
+      full_name: string;
     }>(
-      `select nomination_type, share_bp, guardian_name from person_nominees where person_id = $1 and effective_to is null order by nomination_type, share_bp`,
+      `select nomination_type, share_bp, guardian_name, full_name from person_nominees where person_id = $1 and effective_to is null order by nomination_type, share_bp`,
       [personId],
     );
     expect(
       rows.filter((r) => r.nomination_type === 'gratuity').reduce((n, r) => n + r.share_bp, 0),
     ).toBe(10000);
-    expect(rows.find((r) => r.share_bp === 3333)!.guardian_name).toBe('Asha Demo-Onboard');
+    expect(rows.find((r) => r.share_bp === 3333)).toMatchObject({
+      guardian_name: 'Asha Demo-Onboard',
+      full_name: 'Mini Demo-Onboard',
+    });
     expect(
-      await q(`select 1 from person_nomination_members where person_id = $1 and kind = 'pension'`, [
-        personId,
-      ]),
+      await q(
+        `select 1 from person_nomination_members where person_id = $1 and kind = 'pension' and effective_to is null`,
+        [personId],
+      ),
     ).toHaveLength(1);
+    // Put the family list back as it was for what follows.
+    await save(actor, 'family', {
+      rows: (
+        (await getMySection(t.client.db, actor, 'family')).data as {
+          rows: Record<string, unknown>[];
+        }
+      ).rows.filter((r) => r.fullName !== 'Tara Demo-Sister'),
+    });
+    await save(actor, 'pf_nomination', {
+      nominees: [pick(id('father'), 5000), pick(id('spouse'), 5000)],
+      pension: [{ fullName: 'Asha Demo-Onboard', relation: 'spouse', dateOfBirth: '1996-03-09' }],
+    });
+    // Changing the family put the step back with the candidate: it is sent again.
+    expect((await getMySection(t.client.db, actor, 'family')).status).toBe('in_progress');
+    await send(actor, 'family');
   });
 
   it('makes each declaration from the record, previews it, has the candidate sign it, and asks again when the data changes', async () => {
@@ -1662,9 +1710,11 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       assistedSave(s, caseId, 'gratuity_nomination', {
         nominees: [
           {
-            fullName: 'Ravi Demo-Paper',
-            relation: 'father',
-            dateOfBirth: '1960-01-01',
+            newMember: {
+              fullName: 'Ravi Demo-Paper',
+              relation: 'father',
+              dateOfBirth: '1960-01-01',
+            },
             shareBp: 10000,
           },
         ],

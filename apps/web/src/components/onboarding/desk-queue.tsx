@@ -61,7 +61,9 @@ export function DeskQueuePage() {
       }),
       helper.accessor('waitingOn', {
         header: t('cols.waiting'),
-        cell: (c) => <span className="text-callout">{tw(c.getValue())}</span>,
+        cell: (c) => (
+          <span className="text-callout">{c.getValue() === 'nobody' ? '—' : tw(c.getValue())}</span>
+        ),
         meta: { label: t('cols.waiting') },
       }),
       helper.accessor('daysToJoining', {

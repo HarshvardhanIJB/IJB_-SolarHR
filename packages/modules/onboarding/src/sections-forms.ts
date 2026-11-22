@@ -4,6 +4,7 @@ import { onboardingItems, type FormKind } from '@solarhr/db';
 import { ValidationError } from '@solarhr/core';
 import {
   saveIdentityDocument,
+  saveListRow,
   saveNomination,
   saveNominationMembers,
   savePfHistory,
@@ -28,15 +29,28 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-const nomineeRow = z.strictObject({
-  fullName: text(120),
-  relation: text(40),
-  dateOfBirth: isoDate.nullable().optional(),
+/*
+ * A nominee is a person of the family list the candidate already entered (name, relation and date of birth
+ * come from there; only the share, and the guardian of a minor, are asked), or someone else who is added
+ * to the family list with it. Nothing about a person is typed twice.
+ */
+const guardianFields = {
   shareBp: z.number().int().min(1).max(10_000),
   guardianName: optText(120),
   guardianRelation: optText(40),
   guardianAddress: optText(300),
-});
+};
+const nomineeRow = z.union([
+  z.strictObject({ familyId: z.uuid(), ...guardianFields }),
+  z.strictObject({
+    newMember: z.strictObject({
+      fullName: text(120),
+      relation: text(40),
+      dateOfBirth: isoDate.nullable().optional(),
+    }),
+    ...guardianFields,
+  }),
+]);
 const memberRow = z.strictObject({
   fullName: text(120),
   relation: text(40),
@@ -72,6 +86,68 @@ export const esiDeclarationInput = z.strictObject({
   previousEmployer: optText(160),
   members: z.array(memberRow).max(12),
 });
+
+/** The nominees as people records: family members by id, and anyone new added to the family list first. */
+async function resolveNominees(
+  access: CaseAccess,
+  rows: z.infer<typeof nomineeRow>[],
+): Promise<
+  {
+    fullName: string;
+    relation: string;
+    dateOfBirth: string | null;
+    shareBp: number;
+    guardianName: string | null;
+    guardianRelation: string | null;
+    guardianAddress: string | null;
+  }[]
+> {
+  const family = await familyOptions(access);
+  const out = [];
+  let addedToFamily = false;
+  for (const row of rows) {
+    let member: { fullName: string; relation: string; dateOfBirth: string | null };
+    if ('familyId' in row) {
+      const found = family.find((m) => m.id === row.familyId);
+      if (!found) throw new ValidationError('errors.onboarding.badDependant');
+      member = found;
+    } else {
+      const given = row.newMember;
+      const same = family.find(
+        (m) =>
+          m.fullName.trim().toLowerCase() === given.fullName.trim().toLowerCase() &&
+          m.relation === given.relation,
+      );
+      member = same ?? {
+        fullName: given.fullName,
+        relation: given.relation,
+        dateOfBirth: given.dateOfBirth ?? null,
+      };
+      if (!same) {
+        await saveListRow(access.writer, access.row.personId, 'family', {
+          relation: given.relation,
+          fullName: given.fullName,
+          dateOfBirth: given.dateOfBirth ?? null,
+          isDependent: false,
+        });
+        family.push({ id: '', ...member });
+        addedToFamily = true;
+      }
+    }
+    out.push({
+      fullName: member.fullName,
+      relation: member.relation,
+      dateOfBirth: member.dateOfBirth,
+      shareBp: row.shareBp,
+      guardianName: row.guardianName ?? null,
+      guardianRelation: row.guardianRelation ?? null,
+      guardianAddress: row.guardianAddress ?? null,
+    });
+  }
+  // A family list that changed has to be seen by HR again (an accepted family step cannot take new people).
+  if (addedToFamily) await markSaved(access, 'family');
+  return out;
+}
 
 async function setNotes(access: CaseAccess, key: string, notes: Record<string, string | null>) {
   const item = await getItem(access, key, true);
@@ -184,20 +260,12 @@ const pfNomination: SectionModule = {
   async save(access, raw) {
     const input = pfNominationInput.parse(raw);
     const today = await sessionToday(access.s);
-    const codes = await nominationCodes(
-      access,
-      input.nominees.map((n) => ({
-        fullName: n.fullName,
-        relation: n.relation,
-        dateOfBirth: n.dateOfBirth ?? null,
-        shareBp: n.shareBp,
-        guardianName: n.guardianName ?? null,
-      })),
-    );
+    const nominees = await resolveNominees(access, input.nominees);
+    const codes = await nominationCodes(access, nominees);
     if (codes.length > 0) throw new ValidationError(`errors.onboarding.${codes[0]}`);
     await saveNomination(access.writer, access.row.personId, {
       nominationType: 'pf',
-      nominees: input.nominees,
+      nominees,
       effectiveFrom: today,
     });
     await saveNominationMembers(access.writer, access.row.personId, {
@@ -228,20 +296,12 @@ const gratuityNomination: SectionModule = {
   async save(access, raw) {
     const input = gratuityNominationInput.parse(raw);
     const today = await sessionToday(access.s);
-    const codes = await nominationCodes(
-      access,
-      input.nominees.map((n) => ({
-        fullName: n.fullName,
-        relation: n.relation,
-        dateOfBirth: n.dateOfBirth ?? null,
-        shareBp: n.shareBp,
-        guardianName: n.guardianName ?? null,
-      })),
-    );
+    const nominees = await resolveNominees(access, input.nominees);
+    const codes = await nominationCodes(access, nominees);
     if (codes.length > 0) throw new ValidationError(`errors.onboarding.${codes[0]}`);
     await saveNomination(access.writer, access.row.personId, {
       nominationType: 'gratuity',
-      nominees: input.nominees,
+      nominees,
       effectiveFrom: today,
     });
     await markSaved(access, 'gratuity_nomination');

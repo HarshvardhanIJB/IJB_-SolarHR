@@ -8,6 +8,7 @@ import {
   markMyToFollow,
   submitMyItem,
 } from '@solarhr/module-onboarding';
+import { aadhaar, pan, uan } from '@solarhr/module-onboarding/test-support';
 import { signInAs } from '../org/session';
 import { closeOrgDb } from '../org/db';
 import { signInCandidate } from '../hiring/candidate';
@@ -32,6 +33,7 @@ import {
   runDates,
   setFinancialYearStart,
   tinyPdf,
+  sampleCardPng,
   tinyPng,
   writeEnv,
 } from './support';
@@ -96,9 +98,9 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
   const save = async (key: string, section: string, data: unknown) =>
     saveMySection(db, await candidate(key), section, data);
   const send = async (key: string, item: string) => submitMyItem(db, await candidate(key), item);
-  const upload = async (key: string, item: string, image = false) => {
+  const upload = async (key: string, item: string, image = false, card = false) => {
     const actor = await candidate(key);
-    const bytes = image ? tinyPng() : tinyPdf();
+    const bytes = card ? sampleCardPng() : image ? tinyPng() : tinyPdf();
     const mediaType = image ? 'image/png' : 'application/pdf';
     const ticket = await requestMyUpload(db, actor, item, {
       fileName: `${item.replace(':', '-')}.${image ? 'png' : 'pdf'}`,
@@ -168,6 +170,22 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
   await send('keyboard', 'family');
   await upload('keyboard', 'doc:photograph', true);
   await send('keyboard', 'doc:photograph');
+
+  // "other": an identity item filled in, with its documents as images, for the screens that show a document
+  // beside the data it proves.
+  await save('other', 'personal', personal);
+  await send('other', 'personal');
+  await save('other', 'identity', {
+    aadhaar: aadhaar(41),
+    pan: pan(41),
+    uan: uan(41),
+    aadhaarConsent: true,
+  });
+  await send('other', 'identity');
+  await upload('other', 'doc:pan_card', true, true);
+  await send('other', 'doc:pan_card');
+  await upload('other', 'doc:aadhaar_card', true, true);
+  await send('other', 'doc:aadhaar_card');
 
   writeEnv(env);
   await closeOnboardingDb();

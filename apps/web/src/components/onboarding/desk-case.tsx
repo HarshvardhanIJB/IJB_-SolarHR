@@ -179,7 +179,11 @@ function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
         meta={
           <span className="flex flex-wrap items-center gap-2" data-testid="case-meta">
             <Badge tone={caseTone[summary.status]}>{tc(summary.status)}</Badge>
-            <span className="text-callout text-text-2">{tw(summary.waitingOn)}</span>
+            {summary.waitingOn !== 'nobody' && (
+              <span className="text-callout text-text-2">
+                {t('waitingOn', { who: tw(summary.waitingOn) })}
+              </span>
+            )}
             <span
               className={`text-callout ${summary.overdue ? 'text-negative-ink' : 'text-text-2'}`}
             >
@@ -503,6 +507,9 @@ function ItemPanel({
           <DocumentPane
             caseId={caseId}
             keys={isDoc ? [item.key] : related.map((r) => r.key)}
+            labels={Object.fromEntries(
+              view.items.filter((i) => i.kind === 'document').map((i) => [i.key, i.label]),
+            )}
             formKind={
               [
                 'pf_declaration',
@@ -580,12 +587,15 @@ function ItemPanel({
 function DocumentPane({
   caseId,
   keys,
+  labels,
   formKind,
   onSelect,
   canOpen,
 }: {
   caseId: string;
   keys: string[];
+  /** Names of the document items, so a button says which document it opens. */
+  labels: Record<string, string>;
   formKind: string | null;
   onSelect: (key: string) => void;
   canOpen: boolean;
@@ -598,6 +608,7 @@ function DocumentPane({
     {
       key: string;
       label: string;
+      version: number;
       documentId: string;
       fileName: string | null;
       mediaType: string | null;
@@ -617,10 +628,11 @@ function DocumentPane({
       const all: typeof files = [];
       for (const key of keys) {
         const d = await utils.onboarding.item.fetch({ caseId, key });
-        for (const f of d.files)
+        for (const [version, f] of d.files.entries())
           all.push({
             key,
-            label: key,
+            label: labels[key] ?? key,
+            version,
             documentId: f.documentId,
             fileName: f.fileName,
             mediaType: f.mediaType,
@@ -699,7 +711,7 @@ function DocumentPane({
       ) : (
         <>
           <ul className="flex flex-wrap gap-2">
-            {files.map((f, i) => (
+            {files.map((f) => (
               <li key={f.documentId}>
                 <Button
                   variant={shown?.fileName === f.fileName ? 'primary' : 'secondary'}
@@ -707,7 +719,7 @@ function DocumentPane({
                   leading={<FileText aria-hidden="true" />}
                   onClick={() => (f.key !== keys[0] ? onSelect(f.key) : void open(f))}
                 >
-                  {i === 0 ? t('latest') : t('earlier', { n: i })}
+                  {f.version === 0 ? f.label : t('earlierVersion', { name: f.label })}
                 </Button>
               </li>
             ))}

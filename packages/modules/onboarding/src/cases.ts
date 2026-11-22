@@ -4,7 +4,6 @@ import {
   locations,
   people,
   offers,
-  offerVersions,
   onboardingCases,
   onboardingItems,
   type Executor,
@@ -18,9 +17,8 @@ import {
 } from '@solarhr/core';
 import { createPerson, normalizeIndianMobile } from '@solarhr/module-org';
 import { markPreJoining, updateDetails } from '@solarhr/module-people';
-import { BREAKDOWN_PURPOSE, offerTermsFor, type OfferTerms } from '@solarhr/module-offers';
+import { offerStatutoryCover, offerTermsFor, type OfferTerms } from '@solarhr/module-offers';
 import {
-  esiAppliesFromLines,
   applicability,
   joinsMidYear,
   parseConditions,
@@ -106,22 +104,6 @@ export const caseFacts = (row: CaseRow): Facts => ({
 
 // ------------------------------------------------------------------------------------- opening
 
-async function esiFromOffer(s: ScopedSession, versionId: string): Promise<boolean> {
-  const [version] = await s.tx
-    .select({ enc: offerVersions.breakdownEnc })
-    .from(offerVersions)
-    .where(eq(offerVersions.id, versionId));
-  if (!version) return false;
-  const stored = JSON.parse(
-    await getFieldCipher().decrypt(version.enc, {
-      orgId: s.actor.orgId,
-      purpose: BREAKDOWN_PURPOSE,
-    }),
-  ) as { lines: { code: string; amount: string }[] };
-  // The breakdown is what the esi rule pack produced for the offered pay on the joining date.
-  return esiAppliesFromLines(stored.lines);
-}
-
 export interface OpenCaseResult {
   caseId: string;
   created: boolean;
@@ -200,7 +182,7 @@ export async function openCase(
     locationKind: place?.kind ?? null,
     postingKind: postingKindOf(place?.kind ?? null),
     joinsMidYear: joinsMidYear(terms.joiningDate, settings.fyStartMonth),
-    esiApplies: await esiFromOffer(s, terms.versionId),
+    esiApplies: (await offerStatutoryCover(trusted, applicationId)).esi,
     candidateName: terms.candidateName,
     positionTitle: terms.seat.title,
     departmentName: terms.department.name,

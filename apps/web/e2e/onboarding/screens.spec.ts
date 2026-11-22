@@ -227,6 +227,50 @@ for (const theme of THEMES) {
       await check(page, 'case-data', theme);
     });
 
+    // The screen the package exists for: a document beside the data it proves (images, so the pictures show both).
+    const imageLoaded = async (page: Page) => {
+      const image = page.getByTestId('document-image');
+      await expect(image).toBeVisible();
+      await expect
+        .poll(() =>
+          image.evaluate(
+            (el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0,
+          ),
+        )
+        .toBe(true);
+    };
+
+    test('a section beside its documents: the card and the numbers it proves', async ({ page }) => {
+      const env = readEnv();
+      await page.goto(`/staff/hiring/onboarding/${env.cases.other}`);
+      await page.getByTestId('item-identity').click();
+      const panel = page.getByTestId('item-panel');
+      await expect(panel).toHaveAttribute('data-key', 'identity');
+      await imageLoaded(page);
+      // The buttons say which document they open.
+      await expect(panel.getByRole('button', { name: 'PAN card' })).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Aadhaar card' })).toBeVisible();
+      // The data beside it: the name on the record and the numbers, masked.
+      await expect(panel.getByTestId('section-data')).toContainText(CANDIDATES.other!.name);
+      await expect(panel.getByTestId('number-pan')).toContainText('••••');
+      await expect(panel.getByTestId('number-aadhaar')).toContainText('••••');
+      await check(page, 'case-section-beside-documents', theme);
+    });
+
+    test('a document beside the data it proves', async ({ page }) => {
+      const env = readEnv();
+      await page.goto(`/staff/hiring/onboarding/${env.cases.other}`);
+      await page.getByTestId('item-doc:pan_card').click();
+      const panel = page.getByTestId('item-panel');
+      await expect(panel).toHaveAttribute('data-key', 'doc:pan_card');
+      await imageLoaded(page);
+      await expect(panel).toContainText('The data this document proves');
+      await expect(panel.getByTestId('section-data')).toContainText(CANDIDATES.other!.name);
+      await expect(panel.getByTestId('number-pan')).toContainText('••••');
+      await expect(panel.getByRole('button', { name: 'PAN card' })).toBeVisible();
+      await check(page, 'case-document-beside-data', theme);
+    });
+
     test('identity numbers are decided through the approval and are masked', async ({ page }) => {
       const env = readEnv();
       await page.goto(`/staff/hiring/onboarding/${env.cases.screens}`);
