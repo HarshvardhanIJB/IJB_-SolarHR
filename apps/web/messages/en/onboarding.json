@@ -6,6 +6,7 @@
     "generic": "Something went wrong. Please try again.",
     "incomplete": "Some details are still missing. The list under the form says what.",
     "itemLocked": "HR has accepted this, so it can no longer be changed. Ask HR to reopen it if something is wrong.",
+    "familyLocked": "Your family list was already checked by HR, so a new person cannot be added here. Pick someone from the list, or ask HR to reopen your family details.",
     "itemNotOpen": "This cannot be done to it right now.",
     "makerCannotAccept": "You entered this yourself, so someone else has to decide it.",
     "originalNotSeen": "Record that you have seen the original first.",

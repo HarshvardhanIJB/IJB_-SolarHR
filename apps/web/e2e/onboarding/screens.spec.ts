@@ -209,6 +209,25 @@ for (const theme of THEMES) {
       await check(page, 'queue', theme);
     });
 
+    test('the queue tabs: HR sees every case with something it can act on, the candidate tab those with work left', async ({
+      page,
+    }) => {
+      await page.goto('/staff/hiring/onboarding');
+      const main = page.getByRole('main');
+      await page.getByPlaceholder('Search joiners').fill('Demo-Joiner');
+      // These two have documents and steps sent for checking, and more still for the candidate to do.
+      const mixed = [CANDIDATES.screens!.name, CANDIDATES.keyboard!.name];
+      await page.getByRole('radio', { name: 'HR' }).click();
+      for (const name of mixed) await expect(main).toContainText(name);
+      await page.getByRole('radio', { name: 'The candidate' }).click();
+      for (const name of mixed) await expect(main).toContainText(name);
+      // "Waiting on" keeps saying one thing for them (the phone lists rows as cards: the column is a table's).
+      if (!test.info().project.name.endsWith('phone'))
+        await expect(
+          main.getByRole('row', { name: new RegExp(CANDIDATES.screens!.name) }),
+        ).toContainText('The candidate');
+    });
+
     test('a case: the entered data beside the document, item by item', async ({ page }) => {
       const env = readEnv();
       await page.goto(`/staff/hiring/onboarding/${env.cases.screens}`);
