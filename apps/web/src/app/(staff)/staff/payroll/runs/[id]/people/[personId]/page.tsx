@@ -7,7 +7,11 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t('heroLabel') };
 }
 
-export default async function Page({ params }: { params: Promise<{ id: string; personId: string }> }) {
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ id: string; personId: string }>;
+}) {
   const { id, personId } = await params;
   return <SheetPage runId={id} personId={personId} />;
 }
