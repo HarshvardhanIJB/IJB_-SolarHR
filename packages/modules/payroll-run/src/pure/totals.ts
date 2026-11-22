@@ -83,3 +83,38 @@ export function sumRun(rows: readonly TotalsRow[]): RunTotals {
   }
   return t;
 }
+
+/** The totals as the screens receive them: paise as text (the transport carries no bigint), counts as numbers. */
+export interface RunTotalsView {
+  people: number;
+  blocked: number;
+  excluded: number;
+  held: number;
+  released: number;
+  gross: string;
+  deductions: string;
+  net: string;
+  employerContributions: string;
+  employerCost: string;
+  heldNet: string;
+  releasedNet: string;
+  payNet: string;
+}
+
+export function totalsView(t: RunTotals): RunTotalsView {
+  return {
+    people: t.people,
+    blocked: t.blocked,
+    excluded: t.excluded,
+    held: t.held,
+    released: t.released,
+    gross: t.gross.toString(),
+    deductions: t.deductions.toString(),
+    net: t.net.toString(),
+    employerContributions: t.employerContributions.toString(),
+    employerCost: t.employerCost.toString(),
+    heldNet: t.heldNet.toString(),
+    releasedNet: t.releasedNet.toString(),
+    payNet: t.payNet.toString(),
+  };
+}

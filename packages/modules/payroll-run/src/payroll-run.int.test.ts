@@ -345,13 +345,14 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       const detail = await as(preparer, (s) => getRun(s, { runId }));
       const rows = await rowsOf(runId);
       const sum = (pick: (r: (typeof rows)[number]) => string | null) => rows.reduce((a, r) => a + T(pick(r) ?? '0'), 0n);
-      expect(detail.totals!.gross).toBe(sum((r) => r.gross));
-      expect(detail.totals!.deductions).toBe(sum((r) => r.deductions));
-      expect(detail.totals!.net).toBe(sum((r) => r.net));
-      expect(detail.totals!.employerCost).toBe(sum((r) => r.employerCost));
-      expect(detail.totals!.payNet).toBe(sum((r) => r.payNet));
-      expect(detail.totals!.net).toBe(detail.totals!.gross - detail.totals!.deductions);
-      expect(detail.totals!.heldNet).toBe(T(who(rows, 'dev').net!));
+      const totals = detail.totals!;
+      expect(T(totals.gross)).toBe(sum((r) => r.gross));
+      expect(T(totals.deductions)).toBe(sum((r) => r.deductions));
+      expect(T(totals.net)).toBe(sum((r) => r.net));
+      expect(T(totals.employerCost)).toBe(sum((r) => r.employerCost));
+      expect(T(totals.payNet)).toBe(sum((r) => r.payNet));
+      expect(T(totals.net)).toBe(T(totals.gross) - T(totals.deductions));
+      expect(T(totals.heldNet)).toBe(T(who(rows, 'dev').net!));
       // And each person's lines add up to their totals.
       for (const r of rows) {
         const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: r.personId }));
@@ -663,8 +664,8 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       // The held person's August net is paid here, calculated once (in August, with its statutory deductions and tax).
       const devAug = (await as(preparer, (s) => runPeopleLocked(s, { runId }))).find((p) => p.personId === team.fx.persons.dev)!;
       expect(who(after, 'dev')).toMatchObject({ mode: 'release', releasesHold: true });
-      expect(detail.totals!.releasedNet).toBe(T(devAug.totals.net));
-      expect(detail.totals!.payNet).toBe(T(devAug.totals.net) + T(who(after, 'bala').net!));
+      expect(T(detail.totals!.releasedNet)).toBe(T(devAug.totals.net));
+      expect(T(detail.totals!.payNet)).toBe(T(devAug.totals.net) + T(who(after, 'bala').net!));
       // Bala's one-off: the engine gets the earlier locked results as history and year to date; no salary is paid twice.
       const sheet = await as(preparer, (s) => getPersonSheet(s, { runId: suppId, personId: bala.personId }));
       expect(sheet.time).toMatchObject({ lopDays: '31', payableDays: '0' });

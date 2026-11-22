@@ -14,6 +14,7 @@ import { registerAttendanceJobs } from './attendance-jobs';
 import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerLeaveJobs } from './leave-jobs';
+import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 
 export const HEALTH_QUEUE = 'health';
@@ -63,6 +64,7 @@ export interface JobDeps {
     leaveAccrual?: string;
     leaveCompOff?: string;
     periodCloseReminders?: string;
+    payrollRunCompute?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -81,12 +83,15 @@ export interface JobDeps {
   /** Also poll for approved offer letters this often (ms). */
   offersLetterPollMs?: number;
   onboardingFormPollMs?: number;
+  /** Also poll for queued payroll runs this often (ms). */
+  payrollRunPollMs?: number;
 }
 
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 let extractionTimer: ReturnType<typeof setInterval> | undefined;
 const offersTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const onboardingTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
+const payrollTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 
 /** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
@@ -98,6 +103,8 @@ export function stopJobTimers(): void {
   offersTimer.current = undefined;
   if (onboardingTimer.current) clearInterval(onboardingTimer.current);
   onboardingTimer.current = undefined;
+  if (payrollTimer.current) clearInterval(payrollTimer.current);
+  payrollTimer.current = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -248,6 +255,11 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   );
   await registerLeaveJobs(boss, { db: deps.db, now, schedules });
   await registerPeriodCloseJobs(boss, { db: deps.db, now, schedules });
+  await registerPayrollRunJobs(
+    boss,
+    { db: deps.db, now, pollMs: deps.payrollRunPollMs, schedules },
+    payrollTimer,
+  );
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

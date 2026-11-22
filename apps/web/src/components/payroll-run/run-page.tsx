@@ -1,0 +1,264 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  CountUp,
+  Page,
+  PageHeader,
+  Skeleton,
+  TabPanel,
+  Tabs,
+  Timeline,
+  cn,
+  formatMoney,
+} from '@solarhr/ui';
+import { CheckCircle2, Clock, Lock } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useCallback } from 'react';
+import { trpc } from '../../trpc/client';
+import { AdjustmentsPanel } from './adjustments-panel';
+import { ChecksPanel } from './checks-panel';
+import {
+  STATUS_TONE,
+  useDayLabel,
+  useErrorText,
+  usePeriodLabel,
+  useRunAccess,
+  useRunTitle,
+  type RunDetail,
+} from './hooks';
+import { PeoplePanel } from './people-panel';
+import { RunActions } from './run-actions';
+import { PayrollSectionNav } from './section-nav';
+import { StageRail } from './stage-rail';
+import { VariancePanel } from './variance-panel';
+
+const TABS = ['overview', 'people', 'variance', 'adjustments'] as const;
+type Tab = (typeof TABS)[number];
+
+/** One pay run: where it stands on the stage rail, what stops it, what to do next, the people, the change from last month. */
+export function RunPage({ runId }: { runId: string }) {
+  const t = useTranslations('payrollRun.run');
+  const ts = useTranslations('payrollRun.status');
+  const tr = useTranslations('payrollRun.runs');
+  const errorText = useErrorText();
+  const title = useRunTitle();
+  const day = useDayLabel();
+  const access = useRunAccess();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const run = trpc.payrollRun.runs.get.useQuery(
+    { runId },
+    {
+      retry: false,
+      refetchInterval: (query) => {
+        const state = query.state.data?.compute.state;
+        return state === 'queued' || state === 'running' ? 1500 : false;
+      },
+    },
+  );
+  const checks = trpc.payrollRun.runs.checks.useQuery({ runId }, { retry: false });
+  const variance = trpc.payrollRun.runs.variance.useQuery({ runId }, { retry: false, enabled: access.results && run.data?.kind === 'regular' });
+  const wanted = params.get('tab') as Tab | null;
+  const data = run.data;
+  const showVariance = access.results && data?.kind === 'regular';
+  const showAdjustments = access.adjustmentRead || access.holdRead;
+  const tabs = TABS.filter((x) => (x === 'variance' ? showVariance : x === 'adjustments' ? showAdjustments : true));
+  const tab: Tab = wanted && tabs.includes(wanted) ? wanted : 'overview';
+  const choose = useCallback(
+    (value: string) => router.replace(value === 'overview' ? pathname : `${pathname}?tab=${value}`, { scroll: false }),
+    [router, pathname],
+  );
+  return (
+    <Page>
+      <PageHeader
+        back={{ href: '/staff/payroll', label: t('back') }}
+        title={data ? title(data) : t('back')}
+        subtitle={data ? t('subtitle', { date: day(data.payDate) }) : undefined}
+        meta={
+          data ? (
+            <>
+              <Badge tone={STATUS_TONE[data.status]} data-testid="run-status">{ts(data.status)}</Badge>
+              <Badge tone="neutral" icon={false}>{tr(`kind.${data.kind}`)}</Badge>
+            </>
+          ) : undefined
+        }
+      />
+      <PayrollSectionNav />
+      {run.isLoading && <Skeleton className="h-96" rounded="card" />}
+      {run.isError && <Banner tone="negative" title={errorText(run.error)} />}
+      {data && (
+        <div className="flex flex-col gap-6">
+          <StageRail run={data} />
+          <Tabs
+            aria-label={t('tabs.label')}
+            items={tabs.map((value) => ({ value, label: t(`tabs.${value}`) }))}
+            value={tab}
+            onValueChange={choose}
+          >
+            <TabPanel value="overview" className="pt-6">
+              <Overview run={data} blocking={checks.data?.blocking ?? 0} unreviewed={variance.data?.unreviewed ?? 0} onTab={choose} />
+            </TabPanel>
+            <TabPanel value="people" className="pt-6">
+              <PeoplePanel run={data} />
+            </TabPanel>
+            {showVariance && (
+              <TabPanel value="variance" className="pt-6">
+                <VariancePanel run={data} />
+              </TabPanel>
+            )}
+            {showAdjustments && (
+              <TabPanel value="adjustments" className="pt-6">
+                <AdjustmentsPanel run={data} />
+              </TabPanel>
+            )}
+          </Tabs>
+        </div>
+      )}
+    </Page>
+  );
+}
+
+function Overview({ run, blocking, unreviewed, onTab }: { run: RunDetail; blocking: number; unreviewed: number; onTab: (tab: string) => void }) {
+  const t = useTranslations('payrollRun.run');
+  const label = usePeriodLabel();
+  const access = useRunAccess();
+  const staleNames = (people: { name: string }[]) => people.map((p) => p.name).join(', ');
+  const ts = useTranslations('payrollRun.run.stale.reason');
+  return (
+    <div className="flex flex-col gap-6">
+      {run.attendance && (
+        <p className="flex flex-wrap items-center gap-2 text-callout text-text-2" data-testid="attendance-line">
+          <Clock aria-hidden="true" className="size-4" />
+          {t('attendance', { from: label(run.attendance.from, run.attendance.from).split(' – ')[0] ?? '', to: label(run.attendance.to, run.attendance.to).split(' – ')[0] ?? '' })}
+          <Link href={`/staff/attendance/periods/${run.attendance.id}`} className="text-accent-ink hover:underline">
+            {t('attendanceLink')}
+          </Link>
+        </p>
+      )}
+      {run.stale.length > 0 && (
+        <Banner tone="warning" title={t('stale.title')}>
+          <p>{t('stale.text')}</p>
+          <ul className="mt-1 list-disc pl-5" data-testid="stale-reasons">
+            {run.stale.map((s) => (
+              <li key={s.reason}>{ts(s.reason, { names: staleNames(s.people) })}</li>
+            ))}
+          </ul>
+        </Banner>
+      )}
+      {run.sentBack && run.status === 'draft' && (
+        <Banner tone="warning" title={t('sentBack.title')}>
+          <span data-testid="sent-back-comment">{t('sentBack.text', { comment: run.sentBack })}</span>
+        </Banner>
+      )}
+      <ComputeState run={run} />
+      {run.totals && <Totals run={run} />}
+      {!access.results && run.compute.state === 'done' && <Banner tone="info" title={t('noFigures')} />}
+      <RunActions run={run} stale={run.stale.length > 0} blocking={blocking} unreviewed={unreviewed} onTab={onTab} />
+      {run.status === 'locked' && (
+        <Banner tone="positive" title={t('locked.title')}>
+          {t('locked.text')}
+        </Banner>
+      )}
+      {run.status === 'draft' || run.status === 'verifying' || run.status === 'approving' || run.status === 'approved' ? (
+        <ChecksPanel runId={run.id} onTab={onTab} />
+      ) : null}
+      <History run={run} />
+    </div>
+  );
+}
+
+function ComputeState({ run }: { run: RunDetail }) {
+  const t = useTranslations('payrollRun.run');
+  const c = run.compute;
+  if (run.status !== 'draft') return null;
+  if (c.state === 'queued' || c.state === 'running')
+    return (
+      <Banner tone="info" title={t('computing.title')}>
+        <span data-testid="computing">{c.state === 'queued' ? t('computing.queued') : t('computing.text', { done: c.done, total: c.total })}</span>
+      </Banner>
+    );
+  if (c.state === 'failed')
+    return (
+      <Banner tone="negative" title={t('computeFailed.title')}>
+        {t('computeFailed.text')}
+      </Banner>
+    );
+  if (c.state === 'idle')
+    return (
+      <Banner tone="info" title={t('notComputed.title')}>
+        {t('notComputed.text')}
+      </Banner>
+    );
+  return null;
+}
+
+function Totals({ run }: { run: RunDetail }) {
+  const t = useTranslations('payrollRun.run.tiles');
+  const locale = useLocale();
+  const totals = run.totals!;
+  const format = (n: number | bigint) => formatMoney(n, { locale });
+  const tiles: { key: string; value: string; strong?: boolean }[] = [
+    { key: 'gross', value: totals.gross },
+    { key: 'deductions', value: totals.deductions },
+    { key: 'net', value: totals.net, strong: true },
+    { key: 'employerCost', value: totals.employerCost },
+  ];
+  const extra: { key: string; value: string; strong?: boolean }[] = [
+    ...(BigInt(totals.heldNet) > 0n ? [{ key: 'heldNet', value: totals.heldNet }] : []),
+    ...(BigInt(totals.releasedNet) > 0n ? [{ key: 'released', value: totals.releasedNet }] : []),
+    ...(BigInt(totals.heldNet) > 0n || BigInt(totals.releasedNet) > 0n ? [{ key: 'payNet', value: totals.payNet }] : []),
+  ];
+  return (
+    <section aria-label={t('label')} data-testid="totals">
+      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[...tiles, ...extra].map((x) => (
+          <div key={x.key} className={cn('rounded-card p-5', x.strong ? 'bg-accent-soft' : 'bg-surface-2')} data-testid={`tile-${x.key}`}>
+            <dt className={cn('text-callout font-medium', x.strong ? 'text-text' : 'text-text-2')}>{t(x.key as never)}</dt>
+            <dd className="mt-2 text-title-1">
+              <CountUp value={BigInt(x.value)} format={format} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-callout text-text-2">
+        {t('people')}: {totals.people}
+        {totals.blocked > 0 ? ` · ${t('blocked')}: ${totals.blocked}` : ''}
+      </p>
+    </section>
+  );
+}
+
+function History({ run }: { run: RunDetail }) {
+  const t = useTranslations('payrollRun.run.history');
+  const locale = useLocale();
+  const events = [...run.events].reverse();
+  if (events.length === 0) return null;
+  const when = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  return (
+    <section aria-labelledby="history-heading" className="flex flex-col gap-3">
+      <h2 id="history-heading" className="text-title-3">{t('title')}</h2>
+      <div data-testid="history">
+        <Timeline
+          items={events.map((e, i) => ({
+            id: `${e.action}-${e.at}-${i}`,
+            title: t(e.action as never),
+            time: when(e.at),
+            dateTime: e.at,
+            ...(e.by ? { actor: e.by } : {}),
+            ...(e.comment ? { body: e.comment } : {}),
+            tone: e.action === 'sent_back' ? 'negative' : e.action === 'locked' || e.action === 'paid' ? 'positive' : 'neutral',
+            icon: e.action === 'locked' ? <Lock aria-hidden="true" /> : e.action === 'paid' || e.action === 'approved' || e.action === 'verified' ? <CheckCircle2 aria-hidden="true" /> : undefined,
+          }))}
+        />
+      </div>
+    </section>
+  );
+}
+
+export { Button };

@@ -22,6 +22,7 @@ import {
   lockRun,
   markReviewed,
   payrollRunNow,
+  payGroupMembers,
   payrollRunToday,
   queueCompute,
   recordPayment,
@@ -29,6 +30,7 @@ import {
   requestAdjustment,
   requestHold,
   runChecks,
+  runsForPeriod,
   saveAdjustmentType,
   savePayGroupSettings,
   selectRelease,
@@ -98,6 +100,9 @@ const settingsInput = z.object({
 const groups = router({
   list: groupRead.query(({ ctx }) => ctx.scope((s) => listPayGroups(s, { now: serverNow() }))),
   entities: groupRead.query(({ ctx }) => ctx.scope((s) => legalEntityOptions(s))),
+  members: prepare
+    .input(z.object({ payGroupId: id, asOf: date.optional() }))
+    .query(({ ctx, input }) => ctx.scope((s) => payGroupMembers(s, input, { now: serverNow() }))),
   create: groupManage
     .input(z.object({ legalEntityId: id, code: text(30), name: text(120), settings: settingsInput }))
     .mutation(({ ctx, input }) => ctx.scope((s) => createPayGroup(s, input))),
@@ -143,6 +148,9 @@ const runs = router({
         ),
       ),
     ),
+  forPeriod: runRead
+    .input(z.object({ periodId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => runsForPeriod(s, input))),
   cancel: prepare
     .input(z.object({ runId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => cancelRun(s, input))),

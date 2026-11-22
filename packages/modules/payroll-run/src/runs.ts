@@ -27,7 +27,9 @@ import {
   type Fingerprint,
   type RunKind,
   type RunStatus,
+  totalsView,
   type RunTotals,
+  type RunTotalsView,
   type StaleFinding,
 } from './pure';
 
@@ -293,10 +295,12 @@ export interface RunView {
     lockedBy: string | null;
     paidBy: string | null;
   };
+  /** The logins behind `actors`, so a screen can say "you did this stage". */
+  actorIds: { preparedBy: string | null; verifiedBy: string | null; approvedBy: string | null; lockedBy: string | null };
   paid: { on: string; reference: string } | null;
   lockedAt: string | null;
   /** Totals; null unless the reader holds `payroll.result.read` and the run has been computed. */
-  totals: RunTotals | null;
+  totals: RunTotalsView | null;
 }
 
 async function toViews(s: ScopedSession, runs: RunRow[]): Promise<RunView[]> {
@@ -339,12 +343,12 @@ async function toViews(s: ScopedSession, runs: RunRow[]): Promise<RunView[]> {
   for (const run of runs) {
     const mine = counts.filter((c) => c.runId === run.id);
     const sum = (f: (c: (typeof mine)[number]) => boolean) => mine.filter(f).reduce((a, c) => a + c.n, 0);
-    let totals: RunTotals | null = null;
+    let totals: RunTotalsView | null = null;
     if (seeAmounts && run.totalsEnc) {
       const stored = fromJson<{ totals: RunTotals }>(
         await cipher.decrypt(run.totalsEnc, { orgId: s.actor.orgId, purpose: SEAL.totals }),
       );
-      totals = stored.totals;
+      totals = totalsView(stored.totals);
     }
     const g = group.get(run.payGroupId);
     out.push({
@@ -380,6 +384,7 @@ async function toViews(s: ScopedSession, runs: RunRow[]): Promise<RunView[]> {
         lockedBy: run.lockedBy ? (names.get(run.lockedBy) ?? '') : null,
         paidBy: run.paidBy ? (names.get(run.paidBy) ?? '') : null,
       },
+      actorIds: { preparedBy: run.sentBy, verifiedBy: run.verifiedBy, approvedBy: run.approvedBy, lockedBy: run.lockedBy },
       paid: run.paidOn ? { on: run.paidOn, reference: run.bankReference ?? '' } : null,
       lockedAt: run.lockedAt?.toISOString() ?? null,
       totals,
@@ -462,3 +467,55 @@ export async function getRun(s: ScopedSession, input: { runId: string }): Promis
 }
 
 export { loadRun, runPeopleResource };
+
+/** The people a pay group pays on a date (to choose who an off-cycle run pays). Needs `payroll.run.prepare`. */
+export async function payGroupMembers(
+  s: ScopedSession,
+  input: { payGroupId: string; asOf?: string | undefined },
+  options: { now?: Date } = {},
+): Promise<{ personId: string; personName: string; employeeCode: string | null }[]> {
+  require_(s, p['payroll.run.prepare']);
+  const [group] = await s.tx
+    .select()
+    .from(payrollPayGroups)
+    .where(and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, input.payGroupId)));
+  if (!group) throw new NotFoundError();
+  await s.allows(runsResource, p['payroll.run.prepare'], { orgId: s.actor.orgId, legalEntityId: group.legalEntityId }).then((ok) => {
+    if (!ok) throw new NotFoundError();
+  });
+  const asOf = input.asOf && isDate(input.asOf) ? input.asOf : await today(s, options.now);
+  const members = await loadMembers(s, {
+    legalEntityId: group.legalEntityId,
+    payGroupId: group.id,
+    periodFrom: asOf,
+    periodTo: asOf,
+  });
+  return members.map((m) => ({ personId: m.personId, personName: m.personName, employeeCode: m.employeeCode }));
+}
+
+/** The runs (not cancelled) that read an attendance period, for the link from a closed period to its run. Needs `payroll.run.read`. */
+export async function runsForPeriod(
+  s: ScopedSession,
+  input: { periodId: string },
+): Promise<{ id: string; kind: RunKind; label: string | null; groupName: string; periodFrom: string; status: RunStatus }[]> {
+  require_(s, p['payroll.run.read']);
+  const rows = await s.list(runsResource, {
+    where: and(eq(payrollRuns.attendancePeriodId, input.periodId), ne(payrollRuns.status, 'cancelled')),
+    orderBy: [desc(payrollRuns.periodFrom), desc(payrollRuns.createdAt)],
+    limit: 20,
+  });
+  if (rows.length === 0) return [];
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id, name: payrollPayGroups.name })
+    .from(payrollPayGroups)
+    .where(eq(payrollPayGroups.orgId, s.actor.orgId));
+  const name = new Map(groups.map((g) => [g.id, g.name]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind as RunKind,
+    label: r.label,
+    groupName: name.get(r.payGroupId) ?? '',
+    periodFrom: r.periodFrom,
+    status: r.status as RunStatus,
+  }));
+}

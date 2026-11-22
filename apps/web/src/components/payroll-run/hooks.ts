@@ -1,0 +1,168 @@
+'use client';
+
+import { TRPCClientError } from '@trpc/client';
+import { formatMoney } from '@solarhr/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { useCallback, useMemo } from 'react';
+import { trpc } from '../../trpc/client';
+import type { RouterOutputs as All } from '../org/hooks';
+
+export { useCan } from '../org/hooks';
+export type RouterOutputs = All;
+export type RunListItem = All['payrollRun']['runs']['list'][number];
+export type RunDetail = All['payrollRun']['runs']['get'];
+export type RunChecks = All['payrollRun']['runs']['checks'];
+export type CheckRow = RunChecks['checks'][number];
+export type PersonRow = All['payrollRun']['runs']['people'][number];
+export type Sheet = All['payrollRun']['runs']['sheet'];
+export type SheetLine = Sheet['sections'][number]['lines'][number];
+export type VarianceView = All['payrollRun']['runs']['variance'];
+export type VarianceRow = VarianceView['people'][number];
+export type AdjustmentRow = All['payrollRun']['adjustments']['list'][number];
+export type AdjustmentType = All['payrollRun']['adjustments']['types'][number];
+export type HoldRow = All['payrollRun']['holds']['list'][number];
+export type GroupView = All['payrollRun']['groups']['list'][number];
+
+/** Turns an API error into a translated message: server messages are translation keys. */
+export function useErrorText() {
+  const t = useTranslations('payrollRun.errors');
+  const th = useTranslations('hiring.errors.approvals');
+  return useCallback(
+    (error: unknown): string => {
+      const message = error instanceof TRPCClientError ? String(error.message) : '';
+      const own = message.replace(/^errors\.payrollRun\./, '');
+      if (own !== message && own.length > 0) {
+        const flat = own.replace(/^stage\./, 'stage.');
+        if (t.has(flat as never)) return t(flat as never);
+      }
+      const approvals = message.replace(/^errors\.approvals\./, '');
+      if (approvals !== message && th.has(approvals as never)) return th(approvals as never);
+      if (message === 'errors.core.accessDenied') return t('accessDenied');
+      if (message === 'errors.core.notFound') return t('notFound');
+      if (message === 'errors.core.makerChecker') return th('makerChecker');
+      return t('generic');
+    },
+    [t, th],
+  );
+}
+
+/** What the signed-in user may do here. The server applies scope and permission again on every call. */
+export function useRunAccess() {
+  const me = trpc.me.get.useQuery(undefined, { staleTime: 60_000 });
+  return useMemo(() => {
+    const grants = me.data?.grants ?? [];
+    const has = (permission: string) =>
+      grants.some(
+        (g) =>
+          g.permission === '*' ||
+          g.permission === permission ||
+          (g.permission.endsWith('.*') && permission.startsWith(g.permission.slice(0, -1))),
+      );
+    return {
+      ready: me.isSuccess,
+      userId: me.data?.userId ?? null,
+      read: has('payroll.run.read'),
+      prepare: has('payroll.run.prepare'),
+      verify: has('payroll.run.verify'),
+      approve: has('payroll.run.approve'),
+      lock: has('payroll.run.lock'),
+      pay: has('payroll.run.pay'),
+      results: has('payroll.result.read'),
+      adjustmentRequest: has('payroll.adjustment.request'),
+      adjustmentRead: has('payroll.adjustment.read'),
+      holdRequest: has('payroll.hold.request'),
+      holdRead: has('payroll.hold.read'),
+      groupRead: has('payroll.group.read'),
+      groupManage: has('payroll.group.manage'),
+      catalogue: has('payroll.catalogue.manage'),
+      rules: has('rules.pack.read'),
+    };
+  }, [me.data, me.isSuccess]);
+}
+
+export const STATUS_TONE = {
+  draft: 'neutral',
+  verifying: 'accent',
+  approving: 'accent',
+  approved: 'accent',
+  locked: 'positive',
+  paid: 'positive',
+  cancelled: 'neutral',
+} as const;
+
+/** Paise given as text → money in rupees with Indian digit grouping (the transport carries no bigint). */
+export function useMoney() {
+  const locale = useLocale();
+  return useCallback(
+    (paise: string | bigint | null | undefined): string =>
+      paise === null || paise === undefined ? '' : formatMoney(BigInt(paise), { locale }),
+    [locale],
+  );
+}
+
+/** "Aug 2026" for a calendar date's month, never shifted by a zone. */
+export function useMonthLabel() {
+  const locale = useLocale();
+  return useCallback(
+    (date: string, long = false): string =>
+      new Intl.DateTimeFormat(locale, {
+        month: long ? 'long' : 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date(`${date}T00:00:00Z`)),
+    [locale],
+  );
+}
+
+/** "26 Jul – 25 Aug 2026". */
+export function usePeriodLabel() {
+  const locale = useLocale();
+  return useCallback(
+    (from: string, to: string): string => {
+      const part = (date: string, withYear: boolean) =>
+        new Intl.DateTimeFormat(locale, {
+          day: 'numeric',
+          month: 'short',
+          ...(withYear ? { year: 'numeric' } : {}),
+          timeZone: 'UTC',
+        }).format(new Date(`${date}T00:00:00Z`));
+      return `${part(from, from.slice(0, 4) !== to.slice(0, 4))} – ${part(to, true)}`;
+    },
+    [locale],
+  );
+}
+
+export function useDayLabel() {
+  const locale = useLocale();
+  return useCallback(
+    (date: string): string =>
+      new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+        new Date(`${date}T00:00:00Z`),
+      ),
+    [locale],
+  );
+}
+
+/** The name of a run in words: group and month, plus its own name for a supplementary or off-cycle run. */
+export function useRunTitle() {
+  const t = useTranslations('payrollRun.run');
+  const month = useMonthLabel();
+  return useCallback(
+    (run: Pick<RunListItem, 'groupName' | 'kind' | 'label' | 'periodFrom'>): string =>
+      run.kind === 'off_cycle'
+        ? t('offCycleTitle', { group: run.groupName, label: run.label ?? '' })
+        : run.kind === 'supplementary'
+          ? t('supplementaryTitle', { group: run.groupName, period: month(run.periodFrom, true), label: run.label ?? '' })
+          : t('title', { group: run.groupName, period: month(run.periodFrom, true) }),
+    [t, month],
+  );
+}
+
+/** Parses an amount typed in rupees ("5000", "5,000.50") into paise text, or null. */
+export function rupeesToPaise(input: string): string | null {
+  const text = input.replace(/[,\s₹]/g, '');
+  const m = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(text);
+  if (!m) return null;
+  const paise = BigInt(m[1]!) * 100n + BigInt((m[2] ?? '').padEnd(2, '0') || '0');
+  return paise > 0n ? paise.toString() : null;
+}
