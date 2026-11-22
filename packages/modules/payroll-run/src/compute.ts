@@ -1,0 +1,602 @@
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  payrollHolds,
+  payrollRunEvents,
+  payrollRunPeople,
+  payrollRuns,
+  type Database,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  ScopedSession,
+  getFieldCipher,
+  loadActor,
+  systemActor,
+  withScope,
+} from '@solarhr/core';
+import {
+  computeEmployee,
+  computeRun,
+  fromJson,
+  salaryTaxCalculator,
+  toJson,
+  type EmployeeInput,
+  type EmployeeResult,
+  type RunResult,
+} from '@solarhr/payroll';
+import { AUDIT, SEAL } from './constants';
+import { can, require_, seal, today } from './context';
+import { now as clockNow } from './clock';
+import {
+  attendancePeriodOf,
+  compensationOf,
+  keyedHash,
+  loadEarlier,
+  loadEnv,
+  loadMembers,
+  loadOneOffs,
+  loadRun,
+  taxFactsOf,
+  timeFactsOf,
+  type Member,
+  type OneOffs,
+  type RowExtras,
+  type RunEnv,
+  type RunRow,
+} from './gather';
+import { payrollRunPermissions as p } from './permissions';
+import { runsResource } from './resources';
+import {
+  assembleInput,
+  priceExtras,
+  salaryKeyOf,
+  sumRun,
+  withoutHistory,
+  type EarlierRow,
+  type Fingerprint,
+  type TotalsRow,
+} from './pure';
+
+/*
+ * Compute. A draft run is computed by a job: for each person the input is built from the modules,
+ * the engine is called for the whole group, and the exact input, the result and the rule versions
+ * used are stored sealed (salary data). Progress is written as it goes so the screen can show it.
+ * Recompute is allowed only in draft. Nothing here puts an amount in a log, an audit entry or the job
+ * payload (which is a run id only).
+ */
+
+export interface ComputeSummary {
+  people: number;
+  blocked: number;
+}
+
+const errorCode = (error: unknown): string =>
+  error instanceof AccessDeniedError
+    ? 'errors.core.accessDenied'
+    : error instanceof Error && error.message.startsWith('errors.')
+      ? error.message
+      : 'errors.payrollRun.computeFailed';
+
+async function event(
+  s: ScopedSession,
+  runId: string,
+  action: string,
+  extra: { from?: string; to?: string; comment?: string | null } = {},
+  at?: Date,
+) {
+  await s.tx.insert(payrollRunEvents).values({
+    orgId: s.actor.orgId,
+    runId,
+    action,
+    fromStatus: extra.from ?? null,
+    toStatus: extra.to ?? null,
+    actorId: s.actor.userId,
+    comment: extra.comment ?? null,
+    ...(at ? { at } : {}),
+  });
+}
+export { event as writeRunEvent };
+
+/** Adds the people the pay group pays for this period who are not yet in the run (new joiners, late additions). */
+export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<number> {
+  if (run.kind === 'off_cycle') return 0;
+  const members = await loadMembers(s, run);
+  const have = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const haveIds = new Set(have.map((h) => h.personId));
+  let paidBefore = new Set<string>();
+  if (run.kind === 'supplementary') {
+    const rows = await s.tx
+      .select({ personId: payrollRunPeople.personId })
+      .from(payrollRunPeople)
+      .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+      .where(
+        and(
+          eq(payrollRunPeople.orgId, s.actor.orgId),
+          eq(payrollRuns.payGroupId, run.payGroupId),
+          eq(payrollRuns.periodFrom, run.periodFrom),
+          inArray(payrollRuns.status, ['locked', 'paid']),
+          eq(payrollRunPeople.mode, 'full'),
+          sql`${payrollRunPeople.state} <> 'excluded'`,
+        ),
+      );
+    paidBefore = new Set(rows.map((r) => r.personId));
+  }
+  const fresh = members.filter((m) => !haveIds.has(m.personId) && !paidBefore.has(m.personId));
+  if (fresh.length === 0) return 0;
+  await trustedInsert(s, run, fresh, 'full');
+  return fresh.length;
+}
+
+export async function trustedInsert(
+  s: ScopedSession,
+  run: Pick<RunRow, 'id' | 'legalEntityId'>,
+  members: readonly Member[],
+  mode: 'full' | 'one_off',
+): Promise<void> {
+  if (members.length === 0) return;
+  await s.tx.insert(payrollRunPeople).values(
+    members.map((m) => ({
+      orgId: s.actor.orgId,
+      runId: run.id,
+      personId: m.personId,
+      employmentId: m.employmentId,
+      legalEntityId: run.legalEntityId,
+      state: 'included' as const,
+      mode,
+    })),
+  );
+}
+
+/** Asks for the run to be computed. The job (worker) does the work; the screen watches the progress. Needs `payroll.run.prepare`. */
+export async function queueCompute(
+  s: ScopedSession,
+  input: { runId: string },
+  options: { now?: Date } = {},
+): Promise<RunRow> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState === 'queued' || run.computeState === 'running')
+    throw new ConflictError('errors.payrollRun.computing');
+  if (run.kind !== 'off_cycle') {
+    const period = await attendancePeriodOf(s, run);
+    if (!period || period.status !== 'closed') throw new ConflictError('errors.payrollRun.attendanceNotClosed');
+  }
+  await syncRunPeople(s, run);
+  const [counted] = await s.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.runId, run.id),
+        sql`${payrollRunPeople.state} <> 'excluded'`,
+        sql`${payrollRunPeople.mode} <> 'release'`,
+      ),
+    );
+  const [updated] = await s.tx
+    .update(payrollRuns)
+    .set({
+      computeState: 'queued',
+      computeDone: 0,
+      computeTotal: counted?.n ?? 0,
+      computeError: null,
+      computedBy: s.actor.userId,
+    })
+    .where(eq(payrollRuns.id, run.id))
+    .returning();
+  await event(s, run.id, 'compute_queued');
+  await s.audit({
+    action: 'payroll.run.compute_queued',
+    entityType: AUDIT.run,
+    entityId: run.id,
+    after: { computeState: 'queued' },
+  });
+  void options;
+  return updated!;
+}
+
+const PROGRESS_EVERY = 5;
+
+async function progress(db: Database, orgId: string, runId: string, done: number): Promise<void> {
+  await withScope(db, systemActor(orgId), async (t) => {
+    await t.tx.update(payrollRuns).set({ computeDone: done }).where(eq(payrollRuns.id, runId));
+  });
+}
+
+/**
+ * Computes a queued run (the job). The run must already be claimed (`computeState = 'running'`).
+ * Works under the session of the person who asked, with only the extra grants each read needs.
+ */
+export async function runCompute(
+  db: Database,
+  input: { orgId: string; runId: string },
+  options: { now?: Date } = {},
+): Promise<ComputeSummary> {
+  const at = options.now ?? clockNow();
+  try {
+    const [row] = await withScope(db, systemActor(input.orgId), (t) =>
+      t.tx.select().from(payrollRuns).where(eq(payrollRuns.id, input.runId)),
+    ).then((rows) => rows);
+    if (!row?.computedBy) throw new Error('errors.payrollRun.computeFailed');
+    const actor = await loadActor(db, { orgId: input.orgId, userId: row.computedBy });
+    return await withScope(db, actor, async (s) => {
+      require_(s, p['payroll.run.prepare']);
+      const run = await loadRun(s, input.runId);
+      if (run.status !== 'draft') throw new Error('errors.payrollRun.notDraft');
+      const summary = await computeInTransaction(s, run, {
+        at,
+        onProgress: (done) => progress(db, input.orgId, input.runId, done),
+      });
+      return summary;
+    });
+  } catch (error) {
+    await withScope(db, systemActor(input.orgId), async (t) => {
+      await t.tx
+        .update(payrollRuns)
+        .set({ computeState: 'failed', computeError: errorCode(error) })
+        .where(eq(payrollRuns.id, input.runId));
+      await t.audit({
+        action: 'payroll.run.compute_failed',
+        entityType: AUDIT.run,
+        entityId: input.runId,
+        after: { code: errorCode(error) },
+      });
+    });
+    throw error;
+  }
+}
+
+/** Claims every queued run and computes it, one after another. The worker calls this; so do browser tests. */
+export async function runComputeSweep(
+  db: Database,
+  options: { now?: Date } = {},
+): Promise<{ computed: number; failed: number }> {
+  const queued = await db
+    .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
+    .from(payrollRuns)
+    .where(eq(payrollRuns.computeState, 'queued'))
+    .orderBy(asc(payrollRuns.updatedAt));
+  let computed = 0;
+  let failed = 0;
+  for (const run of queued) {
+    const claimed = await db
+      .update(payrollRuns)
+      .set({ computeState: 'running' })
+      .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'queued')))
+      .returning({ id: payrollRuns.id });
+    if (claimed.length === 0) continue;
+    try {
+      await runCompute(db, { orgId: run.orgId, runId: run.id }, options);
+      computed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { computed, failed };
+}
+
+interface BuiltRow {
+  row: typeof payrollRunPeople.$inferSelect;
+  member: Member | null;
+  input: EmployeeInput | null;
+  extras: RowExtras | null;
+  problems: string[];
+  paySignature: string;
+  sourceSignature: string;
+}
+
+/** Builds every person's input from the modules. Shared by compute and the stale test. */
+export async function buildRows(
+  s: ScopedSession,
+  run: RunRow,
+  env: RunEnv,
+  rows: readonly (typeof payrollRunPeople.$inferSelect)[],
+  onProgress?: (done: number) => Promise<void>,
+): Promise<{ built: BuiltRow[]; members: Member[] }> {
+  const members = await loadMembers(s, run);
+  const byPerson = new Map(members.map((m) => [m.personId, m]));
+  const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+  const oneOffs = await loadOneOffs(
+    s,
+    run,
+    todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+  );
+  const earlier = await loadEarlier(s, run, todo.map((r) => r.personId));
+  const orgId = s.actor.orgId;
+  const out: BuiltRow[] = [];
+  let done = 0;
+  for (const row of todo) {
+    done += 1;
+    const member = byPerson.get(row.personId) ?? null;
+    if (!member) {
+      out.push({ row, member, input: null, extras: null, problems: ['NOT_EMPLOYED_IN_PERIOD'], paySignature: '', sourceSignature: '' });
+      continue;
+    }
+    const comp = await compensationOf(s, run, member.employmentId);
+    const mine = earlier.get(row.personId) ?? [];
+    const paySignature = keyedHash(orgId, {
+      comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory, problems: comp.problems },
+      member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
+    });
+    const extra: OneOffs = oneOffs.get(row.personId) ?? { earnings: [], deductions: [], adjustments: [], sources: [] };
+    const sourceSignature = keyedHash(orgId, extra.sources);
+    if (comp.problems.length > 0 || !comp.statutory) {
+      out.push({ row, member, input: null, extras: null, problems: [...comp.problems], paySignature, sourceSignature });
+      continue;
+    }
+    const mode = row.mode === 'one_off' ? 'one_off' : 'full';
+    const range = mine.length > 0 ? mine.reduce((a, b) => (a.input.period.from < b.input.period.from ? a : b)) : null;
+    const salaryRange = range
+      ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
+      : comp.salary;
+    const tf = run.kind === 'off_cycle' || mode === 'one_off' ? null : await timeFactsOf(env, run, row.personId);
+    const tax = await taxFactsOf(s, env, member, run);
+    const assembled = assembleInput({
+      mode,
+      period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
+      employeeId: member.employmentId,
+      joiningDate: member.joiningDate,
+      exitDate: member.exitDate,
+      scope: comp.scope,
+      salary: comp.salary,
+      salaryRange,
+      statutory: comp.statutory,
+      time: tf?.time ?? null,
+      policy: env.policy.policy,
+      tax,
+      taxYear: env.taxYear,
+      esiPeriodNumber: env.esiPeriodNumber,
+      earlier: mine,
+      oneOffEarnings: extra.earnings,
+      deductions: extra.deductions,
+      skipMonthlyLevies: env.policy.offCyclePtExempt,
+    });
+    const att = env.attendance.period;
+    const extras: RowExtras = {
+      format: 'solarhr.payroll-run-extras/1',
+      historyRefs: assembled.notes.historyRefs,
+      reversalsApplied: assembled.notes.reversalsApplied,
+      unplaced: assembled.notes.unplaced,
+      sources: extra.sources,
+      adjustments: extra.adjustments,
+      priced: [],
+      time: {
+        attendanceFrom: att?.fromDate ?? null,
+        attendanceTo: att?.toDate ?? null,
+        inSnapshot: tf?.inSnapshot ?? false,
+        daysAfterCutOff: 0,
+        overtimeMinutes: tf?.overtimeMinutes ?? 0,
+        holidayClaims: tf?.holidayClaims ?? 0,
+        lateLop: tf?.time?.lateLop ?? [],
+        reversals: tf?.time?.reversals ?? [],
+      },
+      notes: [],
+    };
+    out.push({ row, member, input: assembled.input, extras, problems: [], paySignature, sourceSignature });
+    if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
+  }
+  return { built: out, members };
+}
+
+export async function fingerprintOf(
+  s: ScopedSession,
+  run: RunRow,
+  env: RunEnv,
+  rows: readonly (typeof payrollRunPeople.$inferSelect)[],
+  built: readonly BuiltRow[],
+  members: readonly Member[],
+): Promise<Fingerprint> {
+  const adjustments = await s.tx.execute<{ id: string }>(
+    sql`select id from payroll_adjustments where org_id = ${s.actor.orgId}::uuid and run_id = ${run.id}::uuid and status = 'approved'`,
+  );
+  const holds = await s.tx
+    .select({ id: payrollHolds.id })
+    .from(payrollHolds)
+    .where(and(eq(payrollHolds.runId, run.id), eq(payrollHolds.status, 'approved')));
+  return {
+    v: 1,
+    snapshot: {
+      periodId: env.attendance.period?.id ?? null,
+      version: env.attendance.period?.currentVersion ?? null,
+      status: env.attendance.period?.status ?? null,
+    },
+    decisions: rows.map((r) => `${r.personId}:${r.state}:${r.mode}:${r.releasesRowId ?? ''}`).sort(),
+    adjustments: adjustments.rows.map((r) => r.id).sort(),
+    holds: holds.map((h) => h.id).sort(),
+    pay: Object.fromEntries(built.map((b) => [b.row.personId, b.paySignature])),
+    sources: Object.fromEntries(built.map((b) => [b.row.personId, b.sourceSignature])),
+    members: members.map((m) => m.personId).sort(),
+    policy: [...env.policy.versionIds].sort(),
+  };
+}
+
+async function computeInTransaction(
+  s: ScopedSession,
+  run: RunRow,
+  options: { at: Date; onProgress: (done: number) => Promise<void> },
+): Promise<ComputeSummary> {
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)))
+    .orderBy(asc(payrollRunPeople.createdAt), asc(payrollRunPeople.id));
+  const env = await loadEnv(s, run, { withSnapshot: run.kind !== 'off_cycle' });
+  if (run.kind !== 'off_cycle' && !env.attendance.payable) throw new Error('errors.payrollRun.attendanceNotClosed');
+  const { built, members } = await buildRows(s, run, env, rows, options.onProgress);
+
+  // First pass for people with overtime or holiday work: price them from their own ordinary wage.
+  const calculator = { taxCalculator: salaryTaxCalculator };
+  for (const b of built) {
+    if (!b.input || !b.extras) continue;
+    const t = b.extras.time;
+    if (t.overtimeMinutes === 0 && t.holidayClaims === 0) continue;
+    const first = computeEmployee(env.book, b.input, calculator);
+    const wage = first.facts.wageBases?.['ordinary_rate_wage'] ?? 0n;
+    const priced = priceExtras({
+      book: env.book,
+      scope: b.input.scope,
+      payDate: run.payDate,
+      policy: env.policy.policy,
+      ordinaryWage: wage,
+      overtimeMinutes: t.overtimeMinutes,
+      holidayClaims: t.holidayClaims,
+      overtimeCategory: env.policy.overtimeCategory,
+      holidayWorkCategory: env.policy.holidayWorkCategory,
+    });
+    b.input = { ...b.input, oneOffEarnings: [...b.input.oneOffEarnings, ...priced.map((x) => x.earning)] };
+    b.extras.priced = priced.map((x) => ({
+      code: x.earning.code,
+      label: x.earning.labelKey ?? '',
+      explain: x.explain,
+      versionIds: x.versionIds,
+    }));
+  }
+
+  const inputs = built.filter((b) => b.input).map((b) => b.input as EmployeeInput);
+  const result: RunResult = computeRun(env.book, { runId: run.id, employees: inputs }, calculator);
+  const byEmployee = new Map(result.employees.map((r) => [r.employeeId, r]));
+
+  let blocked = 0;
+  const nets = await releaseNets(s, rows);
+  const forTotals: TotalsRow[] = [];
+  for (const b of built) {
+    const r = b.input ? byEmployee.get(b.input.employeeId) : undefined;
+    const status = r ? r.status : 'blocked';
+    if (status !== 'ok') blocked += 1;
+    const issueCodes = r ? [...new Set(r.issues.map((i) => i.code))] : b.problems;
+    const pricedVersions = b.extras ? b.extras.priced.flatMap((x) => x.versionIds) : [];
+    await s.tx
+      .update(payrollRunPeople)
+      .set({
+        inputEnc: b.input ? await seal(s, SEAL.input, toJson(withoutHistory(b.input))) : null,
+        resultEnc: r ? await seal(s, SEAL.result, toJson(r)) : null,
+        extrasEnc: b.extras ? await seal(s, SEAL.extras, toJson(b.extras)) : null,
+        pinVersionIds: r ? [...new Set([...r.pin.versionIds, ...pricedVersions])].sort() : [],
+        resultStatus: status,
+        issueCodes,
+        computedAt: options.at,
+      })
+      .where(eq(payrollRunPeople.id, b.row.id));
+    forTotals.push({
+      state: b.row.state as 'included' | 'held',
+      mode: b.row.mode as 'full' | 'one_off',
+      result: r ?? null,
+      releasedNet: nets.get(b.row.id) ?? 0n,
+    });
+  }
+  // Excluded people have no result; clear what an earlier compute left.
+  const excluded = rows.filter((r) => r.state === 'excluded');
+  for (const r of excluded) forTotals.push({ state: 'excluded', mode: r.mode as 'full', result: null });
+  if (excluded.length > 0) {
+    await s.tx
+      .update(payrollRunPeople)
+      .set({ inputEnc: null, resultEnc: null, extrasEnc: null, resultStatus: null, issueCodes: [], pinVersionIds: [] })
+      .where(inArray(payrollRunPeople.id, excluded.map((r) => r.id)));
+  }
+  for (const r of rows.filter((x) => x.mode === 'release'))
+    forTotals.push({ state: 'included', mode: 'release', result: null, releasedNet: nets.get(r.id) ?? 0n });
+  const totals = sumRun(forTotals);
+  const fingerprint = await fingerprintOf(s, run, env, rows, built, members);
+  await s.tx
+    .update(payrollRuns)
+    .set({
+      computeState: 'done',
+      computeDone: built.length,
+      computeTotal: built.length,
+      computeError: null,
+      computedAt: options.at,
+      attendancePeriodId: env.attendance.period?.id ?? run.attendancePeriodId,
+      snapshotVersion: env.attendance.period?.currentVersion ?? null,
+      fingerprint: fingerprint as unknown as Record<string, unknown>,
+      totalsEnc: await seal(
+        s,
+        SEAL.totals,
+        toJson({
+          totals,
+          establishments: result.establishments,
+          issues: result.issues,
+          pin: result.pin,
+          policyVersionIds: env.policy.versionIds,
+        }),
+      ),
+      personCount: rows.filter((r) => r.state !== 'excluded').length,
+    })
+    .where(eq(payrollRuns.id, run.id));
+  await event(s, run.id, 'computed', {}, options.at);
+  await s.audit({
+    action: 'payroll.run.computed',
+    entityType: AUDIT.run,
+    entityId: run.id,
+    after: { people: built.length, blocked },
+  });
+  return { people: built.length, blocked };
+}
+
+/** The net of a held row of an earlier run (decrypts: the caller has checked permission). */
+async function heldNet(s: ScopedSession, rowId: string): Promise<bigint> {
+  const [row] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, rowId));
+  if (!row?.resultEnc) return 0n;
+  const result = fromJson<EmployeeResult>(
+    await getFieldCipher().decrypt(row.resultEnc, { orgId: s.actor.orgId, purpose: SEAL.result }),
+  );
+  return result.status === 'ok' ? result.totals.net : 0n;
+}
+
+async function releaseNets(
+  s: ScopedSession,
+  rows: readonly (typeof payrollRunPeople.$inferSelect)[],
+): Promise<Map<string, bigint>> {
+  const out = new Map<string, bigint>();
+  for (const r of rows) if (r.releasesRowId) out.set(r.id, await heldNet(s, r.releasesRowId));
+  return out;
+}
+
+export { can, today, salaryKeyOf };
+export type { EarlierRow };
+
+/**
+ * What the facts say now, in the form a compute records: markers and keyed hashes only. Cheaper than a
+ * compute (no history, no tax, no engine). Compared with the run's stored fingerprint to tell it is stale.
+ */
+export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise<Fingerprint> {
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const env = await loadEnv(s, run, { withSnapshot: false });
+  const members = await loadMembers(s, run);
+  const byPerson = new Map(members.map((m) => [m.personId, m]));
+  const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+  const oneOffs = await loadOneOffs(
+    s,
+    run,
+    todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+  );
+  const orgId = s.actor.orgId;
+  const built: BuiltRow[] = [];
+  for (const row of todo) {
+    const member = byPerson.get(row.personId) ?? null;
+    if (!member) {
+      built.push({ row, member, input: null, extras: null, problems: [], paySignature: '', sourceSignature: '' });
+      continue;
+    }
+    const comp = await compensationOf(s, run, member.employmentId);
+    built.push({
+      row,
+      member,
+      input: null,
+      extras: null,
+      problems: [],
+      paySignature: keyedHash(orgId, {
+        comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory, problems: comp.problems },
+        member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
+      }),
+      sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),
+    });
+  }
+  return fingerprintOf(s, run, env, rows, built, members);
+}

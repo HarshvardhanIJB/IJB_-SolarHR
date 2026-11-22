@@ -1,0 +1,501 @@
+import { and, asc, eq } from '@solarhr/db/orm';
+import { payrollRunPeople } from '@solarhr/db';
+import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
+import { fromJson, type EmployeeInput, type EmployeeResult } from '@solarhr/payroll';
+import { AUDIT, SEAL } from './constants';
+import { can, namesOf, require_, unseal } from './context';
+import type { RowExtras } from './gather';
+import { payrollRunPermissions as p } from './permissions';
+import { runsResource } from './resources';
+import {
+  blockWords,
+  formatExplainSteps,
+  issueWords,
+  lineWords,
+  taxLineWords,
+  SECTION_WORDS,
+  type RunTotals,
+} from './pure';
+import { unseal as unsealText } from './context';
+
+/*
+ * Reading a run's results: the people table, one person's calculation sheet, and the read functions
+ * later packages use (payslips, registers, the bank file, the journal, filings). Pay figures are
+ * sealed; every function here that opens them needs `payroll.result.read` on top of the run's own read
+ * right, and opening one person's sheet writes an audit entry. Amounts leave as text (paise), because
+ * the transport carries no bigint.
+ */
+
+const T = (n: bigint) => n.toString();
+
+export interface PersonRowView {
+  personId: string;
+  personName: string;
+  employeeCode: string | null;
+  state: 'included' | 'excluded' | 'held';
+  mode: 'full' | 'one_off' | 'release';
+  reason: string | null;
+  resultStatus: 'ok' | 'blocked' | null;
+  issueCodes: string[];
+  releasesHold: boolean;
+  /** Paise as text; null unless the reader holds `payroll.result.read`. */
+  gross: string | null;
+  deductions: string | null;
+  net: string | null;
+  employerCost: string | null;
+  /** What this row pays out in the run (own net unless held, plus a released hold). */
+  payNet: string | null;
+  flags: string[];
+}
+
+async function personNames(s: ScopedSession, ids: readonly string[]) {
+  const names = await namesOf(s, ids);
+  return names;
+}
+
+/** The people of a run with their figures (when allowed). Needs `payroll.run.read`. */
+export async function listRunPeople(s: ScopedSession, input: { runId: string }): Promise<PersonRowView[]> {
+  require_(s, p['payroll.run.read']);
+  const run = await s.get(runsResource, input.runId);
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const names = await personNames(s, rows.map((r) => r.personId));
+  const code = new Map<string, string | null>();
+  const codes = await s.tx.execute<{ person_id: string; code: string | null }>(
+    sqlCodes(s.actor.orgId, rows.map((r) => r.personId)),
+  );
+  for (const r of codes.rows) code.set(r.person_id, r.code);
+  const amounts = can(s, p['payroll.result.read']);
+  const out: PersonRowView[] = [];
+  for (const r of rows) {
+    const view: PersonRowView = {
+      personId: r.personId,
+      personName: names.get(r.personId) ?? '',
+      employeeCode: code.get(r.personId) ?? null,
+      state: r.state as PersonRowView['state'],
+      mode: r.mode as PersonRowView['mode'],
+      reason: r.reason,
+      resultStatus: (r.resultStatus as PersonRowView['resultStatus']) ?? null,
+      issueCodes: r.issueCodes,
+      releasesHold: r.releasesRowId !== null,
+      gross: null,
+      deductions: null,
+      net: null,
+      employerCost: null,
+      payNet: null,
+      flags: [],
+    };
+    if (amounts && r.resultEnc) {
+      const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, r.resultEnc));
+      view.gross = T(result.totals.gross);
+      view.deductions = T(result.totals.deductions);
+      view.net = T(result.totals.net);
+      view.employerCost = T(result.totals.employerCost);
+      view.payNet = r.state === 'held' || result.status !== 'ok' ? '0' : T(result.totals.net);
+      const flags = new Set<string>();
+      if (result.lines.some((l) => l.section === 'arrears' && l.amount !== 0n)) flags.add('arrears');
+      if (result.lines.some((l) => l.code.startsWith('ot.'))) flags.add('overtime');
+      if (result.lines.some((l) => l.code.startsWith('adj.') || l.code.startsWith('src.'))) flags.add('adjustment');
+      if (result.facts.time && result.facts.time.lopDays !== '0') flags.add('loss_of_pay');
+      if (result.facts.time && result.facts.time.employedFrom > run.periodFrom) flags.add('joined');
+      if (result.facts.time && result.facts.time.employedTo < run.periodTo) flags.add('left');
+      if (result.issues.some((i) => i.severity === 'warning' && i.code === 'RULE_UNVERIFIED')) flags.add('unverified');
+      view.flags = [...flags];
+    }
+    if (r.state === 'held') view.flags.push('held');
+    if (r.releasesRowId) view.flags.push('release');
+    out.push(view);
+  }
+  return out.sort((a, b) => (a.personName < b.personName ? -1 : a.personName > b.personName ? 1 : 0));
+}
+
+import { sql } from '@solarhr/db/orm';
+function sqlCodes(orgId: string, personIds: readonly string[]) {
+  if (personIds.length === 0) return sql`select null::uuid as person_id, null::text as code where false`;
+  return sql`select e.person_id, d.employee_code as code
+               from employments e left join employment_details d on d.employment_id = e.id
+              where e.org_id = ${orgId}::uuid and e.person_id in (${sql.join(
+                personIds.map((id) => sql`${id}::uuid`),
+                sql`, `,
+              )})`;
+}
+
+export interface SheetLine {
+  code: string;
+  section: string;
+  effect: 'earning' | 'deduction' | 'employer';
+  /** The line in words. */
+  label: string;
+  /** Paise as text. */
+  amount: string;
+  requested: string | null;
+  taxable: boolean | null;
+  forPeriod: string | null;
+  /** One plain sentence where the system can say it, else null. */
+  sentence: { key: string; params: Record<string, string> } | null;
+  explain: { title: string; steps: { depth: number; text: string; value: string }[] }[];
+}
+
+export interface PersonSheet {
+  personId: string;
+  personName: string;
+  employeeCode: string | null;
+  state: PersonRowView['state'];
+  mode: PersonRowView['mode'];
+  reason: string | null;
+  period: { from: string; to: string; payDate: string };
+  status: 'ok' | 'blocked';
+  time: {
+    employedFrom: string;
+    employedTo: string;
+    employedDays: string;
+    basisDays: string;
+    payableDays: string;
+    lopDays: string;
+  } | null;
+  attendance: {
+    from: string | null;
+    to: string | null;
+    inSnapshot: boolean;
+    overtimeMinutes: number;
+    lateLop: { payPeriodFrom: string; milli: number }[];
+    reversals: { payPeriodFrom: string; milli: number }[];
+  } | null;
+  sections: { section: string; heading: string; lines: SheetLine[] }[];
+  totals: { gross: string; deductions: string; net: string; employerContributions: string; employerCost: string };
+  carryForwards: { code: string; type: string; amount: string; reason: string }[];
+  issues: { code: string; severity: 'warning' | 'blocking'; words: string }[];
+  adjustments: { label: string; kind: string; amount: string; reason: string }[];
+  sources: { key: string; label: string; items: { label: string; kind: string; amount: string }[] }[];
+  priced: { code: string; label: string; explain: string[] }[];
+  tax:
+    | {
+        law: string;
+        taxYear: string;
+        regime: { requested: string; applied: string; change: string };
+        comparison: { new: string; old: string; lower: string; difference: string };
+        proofsOnly: boolean;
+        regimes: {
+          regime: string;
+          annualTax: string;
+          lines: { key: string; label: string; role: string; amount: string; reference: string | null }[];
+        }[];
+        tds: { method: string; amount: string; lines: { key: string; label: string; role: string; amount: string }[] };
+      }
+    | null;
+  /** Rule versions used, as ids: shown only to people who may see the rules. */
+  versionIds: string[];
+  /** Paise of a hold this row releases in this run, as text. */
+  releasedNet: string | null;
+}
+
+const monthWords = (iso: string) => {
+  const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const [y, m] = iso.split('-').map(Number) as [number, number];
+  return `${names[m - 1]} ${y}`;
+};
+
+function sentenceFor(line: EmployeeResult['lines'][number], result: EmployeeResult): SheetLine['sentence'] {
+  const time = result.facts.time;
+  if (line.section === 'earnings' && time && line.explain.some((b) => b.title === 'prorate'))
+    return { key: 'prorated', params: { payable: time.payableDays, basis: time.basisDays } };
+  if (line.code.startsWith('arrears.') && line.forPeriod)
+    return { key: 'arrears', params: { period: monthWords(line.forPeriod) } };
+  if (line.code === 'pf.employee' && result.facts.pf)
+    return { key: 'pf', params: { wage: T(result.facts.pf.contributionWage) } };
+  if (line.code === 'tds' && result.facts.tax)
+    return { key: 'tds', params: { regime: result.facts.tax['regime'] ?? '' } };
+  if (line.code.startsWith('ot.')) return { key: 'overtime', params: {} };
+  return null;
+}
+
+/** One person's calculation sheet: every line with its explanation, the tax sheet, the issues. Needs `payroll.result.read`; the opening is audited. */
+export async function getPersonSheet(s: ScopedSession, input: { runId: string; personId: string }): Promise<PersonSheet> {
+  require_(s, p['payroll.run.read']);
+  require_(s, p['payroll.result.read']);
+  const run = await s.get(runsResource, input.runId);
+  const [row] = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, input.personId)));
+  if (!row) throw new NotFoundError();
+  if (!row.resultEnc) throw new ConflictError('errors.payrollRun.noResult');
+  const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc));
+  const extras = row.extrasEnc ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc)) : null;
+  const names = await personNames(s, [row.personId]);
+  const [codeRow] = (await s.tx.execute<{ person_id: string; code: string | null }>(sqlCodes(s.actor.orgId, [row.personId]))).rows;
+  await s.audit({
+    action: 'payroll.result.opened',
+    entityType: AUDIT.result,
+    entityId: row.id,
+    metadata: { runId: run.id, personId: row.personId },
+  });
+  let releasedNet: string | null = null;
+  if (row.releasesRowId) {
+    const [held] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, row.releasesRowId));
+    if (held?.resultEnc) {
+      const r = fromJson<EmployeeResult>(await unseal(s, SEAL.result, held.resultEnc));
+      releasedNet = T(r.totals.net);
+    }
+  }
+  const sections: PersonSheet['sections'] = [];
+  const bySection = new Map<string, SheetLine[]>();
+  for (const line of result.lines) {
+    const list = bySection.get(line.section) ?? [];
+    list.push({
+      code: line.code,
+      section: line.section,
+      effect: line.effect,
+      label: lineWords(line, monthWords),
+      amount: T(line.amount),
+      requested: line.requested !== undefined ? T(line.requested) : null,
+      taxable: line.taxable ?? null,
+      forPeriod: line.forPeriod ?? null,
+      sentence: sentenceFor(line, result),
+      explain: line.explain.map((b) => ({
+        title: blockWords(b.title),
+        steps: formatExplainSteps(b.steps),
+      })),
+    });
+    bySection.set(line.section, list);
+  }
+  for (const [section, lines] of bySection)
+    sections.push({ section, heading: SECTION_WORDS[section] ?? section, lines });
+  const sheet = result.taxSheet;
+  return {
+    personId: row.personId,
+    personName: names.get(row.personId) ?? '',
+    employeeCode: codeRow?.code ?? null,
+    state: row.state as PersonRowView['state'],
+    mode: row.mode as PersonRowView['mode'],
+    reason: row.reason,
+    period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
+    status: result.status,
+    time: result.facts.time ?? null,
+    attendance: extras
+      ? {
+          from: extras.time.attendanceFrom,
+          to: extras.time.attendanceTo,
+          inSnapshot: extras.time.inSnapshot,
+          overtimeMinutes: extras.time.overtimeMinutes,
+          lateLop: extras.time.lateLop,
+          reversals: extras.time.reversals,
+        }
+      : null,
+    sections,
+    totals: {
+      gross: T(result.totals.gross),
+      deductions: T(result.totals.deductions),
+      net: T(result.totals.net),
+      employerContributions: T(result.totals.employerContributions),
+      employerCost: T(result.totals.employerCost),
+    },
+    carryForwards: result.carryForwards.map((c) => ({ code: c.code, type: c.type, amount: T(c.amount), reason: c.reason })),
+    issues: result.issues.map((i) => ({ code: i.code, severity: i.severity, words: issueWords(i.code) })),
+    adjustments: (extras?.adjustments ?? []).map((a) => ({ label: a.label, kind: a.kind, amount: T(a.amount), reason: a.reason })),
+    sources: (extras?.sources ?? []).map((src) => ({
+      key: src.key,
+      label: src.label,
+      items: src.items.map((i) => ({ label: i.label, kind: i.kind, amount: T(i.amount) })),
+    })),
+    priced: (extras?.priced ?? []).map((x) => ({ code: x.code, label: x.label, explain: x.explain })),
+    tax: sheet
+      ? {
+          law: sheet.law,
+          taxYear: sheet.taxYear,
+          regime: { requested: sheet.regime.requested, applied: sheet.regime.applied, change: sheet.regime.change },
+          comparison: {
+            new: T(sheet.comparison.new),
+            old: T(sheet.comparison.old),
+            lower: sheet.comparison.lower,
+            difference: T(sheet.comparison.difference),
+          },
+          proofsOnly: sheet.proofsOnly,
+          regimes: sheet.regimes.map((r) => ({
+            regime: r.regime,
+            annualTax: T(r.annualTax),
+            lines: r.lines.map((l) => ({
+              key: l.key,
+              label: taxLineWords(l.key, l.labelKey),
+              role: l.role,
+              amount: T(l.amount),
+              reference: l.reference ? `${l.reference.section}` : null,
+            })),
+          })),
+          tds: {
+            method: sheet.tds.method,
+            amount: T(sheet.tds.amount),
+            lines: sheet.tds.lines.map((l) => ({
+              key: l.key,
+              label: taxLineWords(l.key, l.labelKey),
+              role: l.role,
+              amount: T(l.amount),
+            })),
+          },
+        }
+      : null,
+    versionIds: [...result.pin.versionIds],
+    releasedNet,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Read functions for later packages (locked runs only).
+
+export interface RunSummary {
+  runId: string;
+  kind: 'regular' | 'supplementary' | 'off_cycle';
+  status: 'locked' | 'paid';
+  payGroupId: string;
+  legalEntityId: string;
+  periodFrom: string;
+  periodTo: string;
+  payDate: string;
+  lockedAt: string;
+  paid: { on: string; reference: string } | null;
+  /** The people counted in the run, and the totals as text (paise). */
+  totals: Record<keyof Omit<RunTotals, never>, string>;
+  /** Rule versions used anywhere in the run. */
+  versionIds: string[];
+  policyVersionIds: string[];
+  establishments: { entity: string; totalEpfWages: string; adminCharges: string; topUp: string }[];
+}
+
+export interface LockedLine {
+  code: string;
+  section: string;
+  effect: 'earning' | 'deduction' | 'employer';
+  /** The engine's label key (or the structure's own label): resolve with `lineWords`. */
+  labelKey: string;
+  labelParams: Record<string, string>;
+  amount: string;
+  forPeriod: string | null;
+  taxable: boolean | null;
+}
+
+export interface LockedPerson {
+  personId: string;
+  employmentId: string;
+  state: 'included' | 'held';
+  mode: 'full' | 'one_off' | 'release';
+  /** Whether the net is paid by this run (held people are not; releases are). */
+  paidHere: boolean;
+  /** Paise as text: the net paid out for this person by this run (own net unless held, plus a released hold). */
+  payNet: string;
+  lines: LockedLine[];
+  totals: { gross: string; deductions: string; net: string; employerContributions: string; employerCost: string };
+  carryForwards: { code: string; type: string; amount: string; reason: string }[];
+  taxSheet: unknown | null;
+  versionIds: string[];
+  /** The earlier run's row this one releases, if any. */
+  releasesRowId: string | null;
+}
+
+async function lockedRun(s: ScopedSession, runId: string) {
+  require_(s, p['payroll.run.read']);
+  require_(s, p['payroll.result.read']);
+  const run = await s.get(runsResource, runId);
+  if (run.status !== 'locked' && run.status !== 'paid') throw new ConflictError('errors.payrollRun.notLocked');
+  return run;
+}
+
+/** The summary of a locked or paid run. Needs `payroll.run.read` and `payroll.result.read`. */
+export async function runSummary(s: ScopedSession, input: { runId: string }): Promise<RunSummary> {
+  const run = await lockedRun(s, input.runId);
+  const stored = fromJson<{
+    totals: Record<string, bigint | number>;
+    establishments: { entity: string; totalEpfWages: bigint; adminCharges: bigint; topUp: bigint }[];
+    pin: { versionIds: string[] };
+    policyVersionIds: string[];
+  }>(await unseal(s, SEAL.totals, run.totalsEnc!));
+  return {
+    runId: run.id,
+    kind: run.kind as RunSummary['kind'],
+    status: run.status as 'locked' | 'paid',
+    payGroupId: run.payGroupId,
+    legalEntityId: run.legalEntityId,
+    periodFrom: run.periodFrom,
+    periodTo: run.periodTo,
+    payDate: run.payDate,
+    lockedAt: run.lockedAt!.toISOString(),
+    paid: run.paidOn ? { on: run.paidOn, reference: run.bankReference ?? '' } : null,
+    totals: Object.fromEntries(Object.entries(stored.totals).map(([k, v]) => [k, String(v)])) as RunSummary['totals'],
+    versionIds: stored.pin.versionIds,
+    policyVersionIds: stored.policyVersionIds,
+    establishments: stored.establishments.map((e) => ({
+      entity: e.entity,
+      totalEpfWages: T(e.totalEpfWages),
+      adminCharges: T(e.adminCharges),
+      topUp: T(e.topUp),
+    })),
+  };
+}
+
+/**
+ * Every person of a locked or paid run with their lines (codes, label keys, amounts), employer lines,
+ * the tax sheet and the rule versions. For payslips, registers, the bank file, the journal and
+ * filings. Needs `payroll.run.read` and `payroll.result.read`; the read is audited once per call.
+ */
+export async function runPeopleLocked(s: ScopedSession, input: { runId: string }): Promise<LockedPerson[]> {
+  const run = await lockedRun(s, input.runId);
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)))
+    .orderBy(asc(payrollRunPeople.personId));
+  await s.audit({
+    action: 'payroll.result.read_locked',
+    entityType: AUDIT.run,
+    entityId: run.id,
+    metadata: { people: rows.length },
+  });
+  const out: LockedPerson[] = [];
+  for (const r of rows) {
+    if (r.state === 'excluded') continue;
+    let result: EmployeeResult | null = null;
+    if (r.resultEnc) result = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, r.resultEnc));
+    let released = 0n;
+    if (r.releasesRowId) {
+      const [held] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, r.releasesRowId));
+      if (held?.resultEnc)
+        released = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, held.resultEnc)).totals.net;
+    }
+    const own = result && result.status === 'ok' && r.state === 'included' ? result.totals.net : 0n;
+    out.push({
+      personId: r.personId,
+      employmentId: r.employmentId,
+      state: r.state as 'included' | 'held',
+      mode: r.mode as LockedPerson['mode'],
+      paidHere: r.state === 'included' || released > 0n,
+      payNet: T(own + released),
+      lines: (result?.lines ?? []).map((l) => ({
+        code: l.code,
+        section: l.section,
+        effect: l.effect,
+        labelKey: l.labelKey,
+        labelParams: { ...(l.labelParams ?? {}) },
+        amount: T(l.amount),
+        forPeriod: l.forPeriod ?? null,
+        taxable: l.taxable ?? null,
+      })),
+      totals: result
+        ? {
+            gross: T(result.totals.gross),
+            deductions: T(result.totals.deductions),
+            net: T(result.totals.net),
+            employerContributions: T(result.totals.employerContributions),
+            employerCost: T(result.totals.employerCost),
+          }
+        : { gross: '0', deductions: '0', net: '0', employerContributions: '0', employerCost: '0' },
+      carryForwards: (result?.carryForwards ?? []).map((c) => ({ code: c.code, type: c.type, amount: T(c.amount), reason: c.reason })),
+      taxSheet: result?.taxSheet ? JSON.parse(JSON.stringify(result.taxSheet, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))) : null,
+      versionIds: result ? [...result.pin.versionIds] : [],
+      releasesRowId: r.releasesRowId,
+    });
+  }
+  return out;
+}
+
+export type { EmployeeInput };

@@ -1,0 +1,495 @@
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  payrollHolds,
+  payrollPayGroups,
+  payrollRunPeople,
+  payrollRuns,
+  payrollVarianceReviews,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  approveRequest,
+  defineApprovalEntity,
+  getFieldCipher,
+  sendBackRequest,
+  submitForApproval,
+  type ScopedSession,
+} from '@solarhr/core';
+import { markSnapshotUsed } from '@solarhr/module-period-close';
+import { recordPin } from '@solarhr/module-rules';
+import {
+  computeRun,
+  fromJson,
+  salaryTaxCalculator,
+  toJson,
+  type EmployeeInput,
+  type EmployeeResult,
+} from '@solarhr/payroll';
+import { APPROVE_ENTITY, AUDIT, SEAL, VERIFY_ENTITY } from './constants';
+import { assertNoBlocking } from './checks';
+import { writeRunEvent as event, currentFingerprint } from './compute';
+import { delegated, require_, seal, today, trustedSession, unseal } from './context';
+import { loadEarlierByIds, loadEnv, loadRun, keyedHash, type RowExtras, type RunRow } from './gather';
+import { fireRunLocked, fireRunPaid } from './hooks';
+import { runVarianceView } from './variance-service';
+import { payrollRunPermissions as p } from './permissions';
+import { runsResource } from './resources';
+import {
+  isDate,
+  rebuildHistory,
+  refuseActor,
+  staleFindings,
+  type Fingerprint,
+  type StageActors,
+} from './pure';
+
+/*
+ * The stages: draft, cross-verify, approve, lock, pay. Verifying and approving go through the approval
+ * engine (a one-step workflow each, held as data): the maker never approves, and the engine already
+ * refuses the maker and the submitter. This file adds what the engine does not know: the preparer,
+ * the verifier and the approver are three different people, nobody acts on two consecutive stages,
+ * and the person who locks a run is not the one who records its payment. Send-back returns the run
+ * to draft with the comment. Lock replays the run and refuses unless it is identical; after that its
+ * stored rows are immutable (the database refuses any change).
+ */
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+async function titleFor(s: ScopedSession, run: RunRow, verb: string): Promise<string> {
+  const [group] = await s.tx
+    .select({ code: payrollPayGroups.code, name: payrollPayGroups.name })
+    .from(payrollPayGroups)
+    .where(eq(payrollPayGroups.id, run.payGroupId));
+  const [y, m] = run.periodFrom.split('-').map(Number) as [number, number];
+  const kind = run.kind === 'regular' ? '' : run.kind === 'supplementary' ? ' (supplementary)' : ' (off-cycle)';
+  return `${verb}: ${group?.name ?? 'payroll'}, ${MONTHS[m - 1]} ${y}${kind}`.slice(0, 200);
+}
+
+function actors(run: RunRow): StageActors {
+  return {
+    preparedBy: run.sentBy,
+    verifiedBy: run.verifiedBy,
+    approvedBy: run.approvedBy,
+    lockedBy: run.lockedBy,
+  };
+}
+
+function refuse(action: 'verify' | 'approve' | 'lock' | 'pay', actor: string | null, run: RunRow): void {
+  if (!actor) throw new AccessDeniedError();
+  const key = refuseActor(action, actor, actors(run));
+  if (key) throw new AccessDeniedError(key);
+}
+
+async function openRequest(s: ScopedSession, entityType: string, runId: string) {
+  const [request] = await s.tx
+    .select()
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, entityType),
+        eq(approvalRequests.entityId, runId),
+        inArray(approvalRequests.status, ['pending']),
+      ),
+    );
+  if (!request) throw new NotFoundError();
+  return request;
+}
+
+/** Flagged people of a run (by the variance thresholds) who the verifier has not marked as looked at. */
+async function unreviewedFlagged(s: ScopedSession, run: RunRow): Promise<string[]> {
+  const view = await runVarianceView(trustedSession(s), run);
+  if (!view.available) return [];
+  const reviewed = await s.tx
+    .select({ personId: payrollVarianceReviews.personId })
+    .from(payrollVarianceReviews)
+    .where(and(eq(payrollVarianceReviews.orgId, s.actor.orgId), eq(payrollVarianceReviews.runId, run.id)));
+  const seen = new Set(reviewed.map((r) => r.personId));
+  return view.people.filter((v) => v.flagged && !seen.has(v.personId)).map((v) => v.personId);
+}
+
+async function move(
+  s: ScopedSession,
+  run: RunRow,
+  to: RunRow['status'],
+  patch: Partial<typeof payrollRuns.$inferInsert>,
+  action: string,
+  comment?: string | null,
+): Promise<RunRow> {
+  const [updated] = await trustedSession(s)
+    .tx.update(payrollRuns)
+    .set({ status: to, ...patch })
+    .where(eq(payrollRuns.id, run.id))
+    .returning();
+  await event(s, run.id, action, { from: run.status, to, comment: comment ?? null });
+  await s.audit({
+    action: `payroll.run.${action}`,
+    entityType: AUDIT.run,
+    entityId: run.id,
+    before: { status: run.status },
+    after: { status: to },
+  });
+  return updated!;
+}
+
+/** Sends a computed draft run for cross-verification. The sender is the preparer. Needs `payroll.run.prepare`. */
+export async function sendForVerification(s: ScopedSession, input: { runId: string }): Promise<RunRow> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState !== 'done') throw new ConflictError('errors.payrollRun.notComputed');
+  await assertNoBlocking(s, run.id);
+  const moved = await move(
+    s,
+    run,
+    'verifying',
+    { sentBy: s.actor.userId, sentAt: new Date(), verifiedBy: null, verifiedAt: null, approvedBy: null, approvedAt: null, sentBackComment: null },
+    'sent_for_verification',
+  );
+  await submitForApproval(s, {
+    entityType: VERIFY_ENTITY,
+    entityId: run.id,
+    makerId: s.actor.userId!,
+    title: await titleFor(s, run, 'Verify payroll'),
+    facts: { legalEntityId: run.legalEntityId },
+  });
+  return moved;
+}
+
+/** Marks flagged people as looked at (the verifier, while the run is being verified). Needs `payroll.run.verify`. */
+export async function markReviewed(
+  s: ScopedSession,
+  input: { runId: string; personIds: string[]; note?: string },
+): Promise<number> {
+  require_(s, p['payroll.run.verify']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
+  refuse('verify', s.actor.userId, run);
+  const flagged = new Set(
+    (await runVarianceView(trustedSession(s), run)).people.filter((v) => v.flagged).map((v) => v.personId),
+  );
+  const ids = [...new Set(input.personIds)].filter((id) => flagged.has(id));
+  if (ids.length === 0) return 0;
+  const inserted = await s.tx
+    .insert(payrollVarianceReviews)
+    .values(
+      ids.map((personId) => ({
+        orgId: s.actor.orgId,
+        runId: run.id,
+        personId,
+        reviewedBy: s.actor.userId!,
+        note: input.note?.trim() || null,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: payrollVarianceReviews.id });
+  if (inserted.length > 0)
+    await s.audit({
+      action: 'payroll.run.variance_reviewed',
+      entityType: AUDIT.review,
+      entityId: run.id,
+      after: { people: inserted.length },
+    });
+  return inserted.length;
+}
+
+/** The verifier passes the run on to approval, once every flagged person is marked as looked at. Needs `payroll.run.verify`. */
+export async function verifyRun(s: ScopedSession, input: { runId: string; comment?: string }): Promise<RunRow> {
+  require_(s, p['payroll.run.verify']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
+  refuse('verify', s.actor.userId, run);
+  const request = await openRequest(s, VERIFY_ENTITY, run.id);
+  await approveRequest(s, request.id, { comment: input.comment ?? null });
+  return loadRun(s, run.id);
+}
+
+/** Approves a verified run. Needs `payroll.run.approve`. */
+export async function approveRun(s: ScopedSession, input: { runId: string; comment?: string }): Promise<RunRow> {
+  require_(s, p['payroll.run.approve']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'approving') throw new ConflictError('errors.payrollRun.notApproving');
+  refuse('approve', s.actor.userId, run);
+  const request = await openRequest(s, APPROVE_ENTITY, run.id);
+  await approveRequest(s, request.id, { comment: input.comment ?? null });
+  return loadRun(s, run.id);
+}
+
+/** Sends the run back to draft with a comment (the verifier, the approver, or whoever would lock it). */
+export async function sendBackRun(s: ScopedSession, input: { runId: string; comment: string }): Promise<RunRow> {
+  const comment = input.comment.trim();
+  if (comment.length < 3) throw new ValidationError('errors.payrollRun.commentRequired');
+  const run = await s.get(runsResource, input.runId);
+  if (run.status === 'verifying') {
+    require_(s, p['payroll.run.verify']);
+    refuse('verify', s.actor.userId, run);
+    const request = await openRequest(s, VERIFY_ENTITY, run.id);
+    await sendBackRequest(s, request.id, { comment });
+  } else if (run.status === 'approving') {
+    require_(s, p['payroll.run.approve']);
+    refuse('approve', s.actor.userId, run);
+    const request = await openRequest(s, APPROVE_ENTITY, run.id);
+    await sendBackRequest(s, request.id, { comment });
+  } else if (run.status === 'approved') {
+    require_(s, p['payroll.run.lock']);
+    refuse('lock', s.actor.userId, run);
+    await move(s, run, 'draft', { sentBackComment: comment }, 'sent_back', comment);
+  } else throw new ConflictError('errors.payrollRun.cannotSendBack');
+  return loadRun(s, run.id);
+}
+
+let registered = false;
+
+/** Declares the approval entities of the two stages (idempotent). */
+export function registerStageApprovals(): void {
+  if (registered) return;
+  registered = true;
+  const back =
+    (label: string) =>
+    async ({ session, trusted, request, comment }: { session: ScopedSession; trusted: ScopedSession; request: { entityId: string }; comment: string | null }) => {
+      const run = await loadRun(trusted, request.entityId);
+      await move(session, run, 'draft', { sentBackComment: comment ?? label }, 'sent_back', comment);
+    };
+  defineApprovalEntity({
+    entityType: VERIFY_ENTITY,
+    readPermission: p['payroll.run.read'],
+    onApproved: async ({ session, trusted, request, comment }) => {
+      const run = await loadRun(trusted, request.entityId);
+      if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
+      refuse('verify', session.actor.userId, run);
+      const missing = await unreviewedFlagged(session, run);
+      if (missing.length > 0) throw new ConflictError('errors.payrollRun.flaggedNotReviewed');
+      const moved = await move(
+        session,
+        run,
+        'approving',
+        { verifiedBy: session.actor.userId, verifiedAt: new Date() },
+        'verified',
+        comment,
+      );
+      // The approval stage: the preparer is its maker, the verifier its submitter; both are barred by the engine.
+      await submitForApproval(session, {
+        entityType: APPROVE_ENTITY,
+        entityId: run.id,
+        makerId: run.sentBy ?? session.actor.userId!,
+        title: await titleFor(session, run, 'Approve payroll'),
+        facts: { legalEntityId: run.legalEntityId },
+      });
+      void moved;
+    },
+    onRejected: back('Rejected at verification.'),
+    onSentBack: back('Sent back at verification.'),
+    onWithdrawn: back('Withdrawn.'),
+  });
+  defineApprovalEntity({
+    entityType: APPROVE_ENTITY,
+    readPermission: p['payroll.run.read'],
+    onApproved: async ({ session, trusted, request, comment }) => {
+      const run = await loadRun(trusted, request.entityId);
+      if (run.status !== 'approving') throw new ConflictError('errors.payrollRun.notApproving');
+      refuse('approve', session.actor.userId, run);
+      await move(session, run, 'approved', { approvedBy: session.actor.userId, approvedAt: new Date() }, 'approved', comment);
+    },
+    onRejected: back('Rejected at approval.'),
+    onSentBack: back('Sent back at approval.'),
+    onWithdrawn: back('Withdrawn.'),
+  });
+}
+
+interface ReplayRow {
+  rowId: string;
+  personId: string;
+  state: string;
+  mode: string;
+  input: EmployeeInput | null;
+  result: EmployeeResult | null;
+  resultText: string | null;
+  inputText: string | null;
+  status: string | null;
+}
+
+/** Decodes the stored inputs and results of a run, history rebuilt from the earlier rows. */
+export async function loadReplayRows(s: ScopedSession, runId: string): Promise<ReplayRow[]> {
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, runId)))
+    .orderBy(asc(payrollRunPeople.personId));
+  const extras = new Map<string, RowExtras>();
+  for (const r of rows)
+    if (r.extrasEnc) extras.set(r.id, fromJson<RowExtras>(await unseal(s, SEAL.extras, r.extrasEnc)));
+  const refIds = [...extras.values()].flatMap((e) => e.historyRefs.map((h) => h.rowId));
+  const earlier = await loadEarlierByIds(s, refIds);
+  const out: ReplayRow[] = [];
+  for (const r of rows) {
+    if (!r.inputEnc || !r.resultEnc) {
+      out.push({ rowId: r.id, personId: r.personId, state: r.state, mode: r.mode, input: null, result: null, resultText: null, inputText: null, status: r.resultStatus });
+      continue;
+    }
+    const inputText = await unseal(s, SEAL.input, r.inputEnc);
+    const resultText = await unseal(s, SEAL.result, r.resultEnc);
+    const stored = fromJson<EmployeeInput>(inputText);
+    const refs = extras.get(r.id)?.historyRefs ?? [];
+    const input: EmployeeInput = { ...stored, history: rebuildHistory(earlier, refs) };
+    out.push({
+      rowId: r.id,
+      personId: r.personId,
+      state: r.state,
+      mode: r.mode,
+      input,
+      result: fromJson<EmployeeResult>(resultText),
+      resultText,
+      inputText,
+      status: r.resultStatus,
+    });
+  }
+  return out;
+}
+
+export interface ReplayCheck {
+  identical: boolean;
+  /** People whose result did not replay identically (ids only). */
+  differing: string[];
+  establishmentsIdentical: boolean;
+}
+
+/** Recomputes the run from its stored inputs with its stored rule versions and compares it with its stored results. */
+export async function replayStoredRun(s: ScopedSession, run: RunRow): Promise<ReplayCheck> {
+  const rows = await loadReplayRows(s, run.id);
+  const env = await loadEnv(s, run, { withSnapshot: false });
+  const withInput = rows.filter((r) => r.input && r.result);
+  const pins: Record<string, EmployeeResult['pins']> = {};
+  for (const r of withInput) pins[r.input!.employeeId] = r.result!.pins;
+  const totalsText = run.totalsEnc ? await unseal(s, SEAL.totals, run.totalsEnc) : null;
+  const storedTotals = totalsText ? fromJson<{ establishments: { entity: string; period: { from: string }; pin: unknown }[] }>(totalsText) : null;
+  const establishmentPins: Record<string, { versionIds: string[] }> = {};
+  for (const e of storedTotals?.establishments ?? [])
+    establishmentPins[`${e.entity}|${e.period.from}`] = e.pin as { versionIds: string[] };
+  const replayed = computeRun(
+    env.book,
+    { runId: run.id, employees: withInput.map((r) => r.input!) },
+    { taxCalculator: salaryTaxCalculator, pins: { employees: pins, establishments: establishmentPins } },
+  );
+  const byId = new Map(replayed.employees.map((r) => [r.employeeId, r]));
+  const differing = withInput
+    .filter((r) => toJson(byId.get(r.input!.employeeId)) !== toJson(r.result))
+    .map((r) => r.personId);
+  const establishmentsIdentical =
+    !storedTotals || toJson(replayed.establishments) === toJson((await unseal(s, SEAL.totals, run.totalsEnc!).then((t) => fromJson<{ establishments: unknown }>(t))).establishments);
+  return { identical: differing.length === 0 && establishmentsIdentical, differing, establishmentsIdentical };
+}
+
+/** A keyed digest of every stored input and result of a run: equal now and at lock means nothing changed. */
+export async function digestOfRun(s: ScopedSession, runId: string): Promise<string> {
+  const rows = await loadReplayRows(s, runId);
+  return keyedHash(s.actor.orgId, rows.map((r) => [r.personId, r.state, r.mode, r.inputText, r.resultText]));
+}
+
+/**
+ * Locks an approved run. Another person than the approver does it. The run is replayed from its stored
+ * inputs with its stored rule versions and must come out identical; its attendance snapshot is marked
+ * used (so the period cannot be reopened); its rule versions are pinned; released holds are marked
+ * released. After this the database refuses any change to its rows. Needs `payroll.run.lock`.
+ */
+export async function lockRun(s: ScopedSession, input: { runId: string }): Promise<RunRow> {
+  require_(s, p['payroll.run.lock']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'approved') throw new ConflictError('errors.payrollRun.notApproved');
+  refuse('lock', s.actor.userId, run);
+  const now = new Date();
+  const findings = staleFindings(run.fingerprint as unknown as Fingerprint, await currentFingerprint(s, run));
+  if (findings.length > 0) throw new ConflictError('errors.payrollRun.stale');
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  if (rows.some((r) => r.state === 'included' && r.mode !== 'release' && r.resultStatus !== 'ok'))
+    throw new ConflictError('errors.payrollRun.blockedPeople');
+  const replay = await replayStoredRun(s, run);
+  if (!replay.identical) throw new ConflictError('errors.payrollRun.replayDiffers');
+  const digest = await digestOfRun(s, run.id);
+
+  const t = trustedSession(s);
+  if (run.attendancePeriodId && run.kind !== 'off_cycle') {
+    await markSnapshotUsed(
+      delegated(s, ['period.snapshot.use', 'period.period.read']),
+      { periodId: run.attendancePeriodId, reference: `payroll-run:${run.id}` },
+      { now },
+    );
+  }
+  const stored = run.totalsEnc
+    ? fromJson<{ pin: { versionIds: string[] } }>(await unseal(s, SEAL.totals, run.totalsEnc))
+    : { pin: { versionIds: [] as string[] } };
+  if (stored.pin.versionIds.length > 0) {
+    await recordPin(t, {
+      refType: 'payroll.run',
+      refId: run.id,
+      pin: { versionIds: stored.pin.versionIds },
+      periodFrom: run.periodFrom,
+      periodTo: run.periodTo,
+    });
+  }
+  // Holds released by this run.
+  const releasing = rows.filter((r) => r.releasesRowId);
+  for (const r of releasing) {
+    const [held] = await t.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, r.releasesRowId!));
+    if (!held) continue;
+    await t.tx
+      .update(payrollHolds)
+      .set({ status: 'released', releasedInRunId: run.id, releasedAt: now, releasedBy: s.actor.userId })
+      .where(and(eq(payrollHolds.runId, held.runId), eq(payrollHolds.personId, held.personId), eq(payrollHolds.status, 'approved')));
+  }
+  const locked = await move(s, run, 'locked', { lockedBy: s.actor.userId, lockedAt: now, lockedDigest: digest }, 'locked');
+  await fireRunLocked(s, {
+    runId: run.id,
+    kind: run.kind as RunRow['kind'] & ('regular' | 'supplementary' | 'off_cycle'),
+    legalEntityId: run.legalEntityId,
+    payGroupId: run.payGroupId,
+    periodFrom: run.periodFrom,
+    periodTo: run.periodTo,
+    payDate: run.payDate,
+  });
+  return locked;
+}
+
+/** Records that a locked run has been paid: the date and the bank reference. Another person than the locker does it. Needs `payroll.run.pay`. */
+export async function recordPayment(
+  s: ScopedSession,
+  input: { runId: string; paidOn: string; bankReference: string },
+  options: { now?: Date } = {},
+): Promise<RunRow> {
+  require_(s, p['payroll.run.pay']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'locked') throw new ConflictError('errors.payrollRun.notLocked');
+  refuse('pay', s.actor.userId, run);
+  if (!isDate(input.paidOn)) throw new ValidationError('errors.payrollRun.badDate');
+  const reference = input.bankReference.trim();
+  if (reference.length < 3 || reference.length > 60) throw new ValidationError('errors.payrollRun.badReference');
+  const todayDate = await today(s, options.now);
+  if (input.paidOn > todayDate) throw new ValidationError('errors.payrollRun.paidInFuture');
+  if (input.paidOn < run.lockedAt!.toISOString().slice(0, 10) && input.paidOn < run.periodFrom)
+    throw new ValidationError('errors.payrollRun.badDate');
+  const paid = await move(
+    s,
+    run,
+    'paid',
+    { paidBy: s.actor.userId, paidOn: input.paidOn, paidAt: options.now ?? new Date(), bankReference: reference },
+    'paid',
+  );
+  await fireRunPaid(s, {
+    runId: run.id,
+    kind: run.kind as 'regular' | 'supplementary' | 'off_cycle',
+    legalEntityId: run.legalEntityId,
+    payGroupId: run.payGroupId,
+    periodFrom: run.periodFrom,
+    periodTo: run.periodTo,
+    payDate: run.payDate,
+  });
+  return paid;
+}
+
+export { seal, getFieldCipher };
