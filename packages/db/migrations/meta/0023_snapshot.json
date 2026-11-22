@@ -1,5 +1,5 @@
 {
-  "id": "c9925608-24a4-4834-825c-f9aff2f27f7e",
+  "id": "6202d426-9865-403d-b3cf-2d38f4f152db",
   "prevId": "631db5b8-4538-49d9-a11e-f3d54977c6ec",
   "version": "7",
   "dialect": "postgresql",
@@ -32265,7 +32265,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_acknowledgements_joining_id_joinings_id_fk": {
@@ -32278,7 +32278,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_acknowledgements_legal_entity_id_legal_entities_id_fk": {
@@ -32545,7 +32545,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_conversions_employment_id_employments_id_fk": {
@@ -32558,7 +32558,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -32690,7 +32690,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -32838,7 +32838,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_letters_employment_id_employments_id_fk": {
@@ -32851,7 +32851,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_letters_review_id_joining_probation_reviews_id_fk": {
@@ -32864,7 +32864,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "joining_letters_document_id_documents_id_fk": {
@@ -33675,7 +33675,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_reports_manager_person_id_people_id_fk": {
@@ -33688,7 +33688,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_reports_document_id_documents_id_fk": {
@@ -33789,6 +33789,12 @@
         },
         "probation_max_total_months": {
           "name": "probation_max_total_months",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signing_window_days": {
+          "name": "signing_window_days",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -34286,7 +34292,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_tasks_template_id_joining_task_templates_id_fk": {
@@ -34590,7 +34596,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joinings_case_id_onboarding_cases_id_fk": {
@@ -34603,7 +34609,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joinings_offer_id_offers_id_fk": {
@@ -34616,7 +34622,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joinings_person_id_people_id_fk": {
@@ -34629,7 +34635,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joinings_position_id_positions_id_fk": {
@@ -34642,7 +34648,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joinings_grade_id_grades_id_fk": {
@@ -34707,7 +34713,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joinings_employment_id_employments_id_fk": {
@@ -34720,7 +34726,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -34884,7 +34890,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_probation_periods_person_id_people_id_fk": {
@@ -34897,7 +34903,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_probation_periods_legal_entity_id_legal_entities_id_fk": {
@@ -35124,7 +35130,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_probation_reviews_person_id_people_id_fk": {
@@ -35137,7 +35143,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "joining_probation_reviews_legal_entity_id_legal_entities_id_fk": {
@@ -35176,7 +35182,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

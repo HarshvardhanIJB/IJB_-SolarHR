@@ -13,6 +13,7 @@ import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/at
 import { LEAVE_CLOCK_FILE } from './e2e/leave/env';
 import { OFFERS_HR_STATE } from './e2e/offers/env';
 import { ONB_HR_STATE } from './e2e/onboarding/env';
+import { JNG_HR_STATE } from './e2e/joining/env';
 import { CLOSE_CLOCK_FILE } from './e2e/period-close/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
@@ -863,6 +864,71 @@ export default defineConfig({
       name: 'onboarding-keyboard',
       testMatch: /onboarding\/keyboard\.spec\.ts/,
       dependencies: ['onboarding-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Joining, policies, welcome and probation (WP-18). Need the database: DATABASE_URL points at an e2e
+    // database. `joining-setup` makes a manager and a buddy with seats of their own, joiners whose offers are
+    // accepted through the offers services (the joinings open by the hook) and the logins the specs use; one
+    // joiner is converted so the probation and the staff welcome page have someone to show. Screen checks
+    // first (1440 and 360 px), then the main flow, then the keyboard-only check, one after another.
+    // E2E_JOINING_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'joining-setup',
+      testMatch: /joining\/setup\.spec\.ts/,
+      // Runs after every joining project, passed or not: the package's seats, joiners and people are removed again.
+      teardown: 'joining-cleanup',
+      dependencies: process.env.E2E_JOINING_ONLY ? [] : ['onboarding-keyboard'],
+    },
+    { name: 'joining-cleanup', testMatch: /joining\/cleanup\.spec\.ts/ },
+    {
+      name: 'joining',
+      testMatch: /joining\/screens\.spec\.ts/,
+      dependencies: ['joining-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: JNG_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'joining-phone',
+      testMatch: /joining\/screens\.spec\.ts/,
+      dependencies: ['joining-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: JNG_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'joining-flow',
+      testMatch: /joining\/flow\.spec\.ts/,
+      dependencies: ['joining', 'joining-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'joining-keyboard',
+      testMatch: /joining\/keyboard\.spec\.ts/,
+      dependencies: ['joining-flow'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

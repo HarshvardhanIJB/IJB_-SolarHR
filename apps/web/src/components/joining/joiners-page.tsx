@@ -27,10 +27,9 @@ export function JoinersPage() {
   const tob = useT('onboardingStatus');
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('preparing');
-  const list = trpc.joining.list.useQuery(
-    filter === 'all' ? {} : { status: [filter] },
-    { retry: false },
-  );
+  const list = trpc.joining.list.useQuery(filter === 'all' ? {} : { status: [filter] }, {
+    retry: false,
+  });
 
   const owners = (row: JoinerRow) =>
     (['hr', 'reporting_manager', 'role', 'buddy', 'joiner'] as const)
@@ -107,7 +106,9 @@ export function JoinersPage() {
         header: t('cols.policies'),
         cell: (c) =>
           c.row.original.policiesUnsigned > 0 ? (
-            <Badge tone="warning">{t('unsigned', { count: c.row.original.policiesUnsigned })}</Badge>
+            <Badge tone="warning">
+              {t('unsigned', { count: c.row.original.policiesUnsigned })}
+            </Badge>
           ) : (
             '—'
           ),

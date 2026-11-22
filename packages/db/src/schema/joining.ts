@@ -38,15 +38,36 @@ const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', 
 
 export const JOINING_STATUSES = ['preparing', 'joined', 'did_not_join'] as const;
 export const JOINING_TASK_STATUSES = ['open', 'done', 'not_needed', 'cancelled'] as const;
-export const JOINING_TASK_OWNER_KINDS = ['hr', 'reporting_manager', 'role', 'buddy', 'joiner'] as const;
+export const JOINING_TASK_OWNER_KINDS = [
+  'hr',
+  'reporting_manager',
+  'role',
+  'buddy',
+  'joiner',
+] as const;
 export const JOINING_POLICY_KINDS = ['document', 'undertaking'] as const;
 export const JOINING_POLICY_TIMINGS = ['before_joining', 'after_joining'] as const;
 export const JOINING_ACK_STATUSES = ['requested', 'ready', 'signed'] as const;
-export const JOINING_CONVERSION_STATUSES = ['pending', 'converted', 'rejected', 'withdrawn'] as const;
+export const JOINING_CONVERSION_STATUSES = [
+  'pending',
+  'converted',
+  'rejected',
+  'withdrawn',
+] as const;
 export const PROBATION_RECOMMENDATIONS = ['confirm', 'extend', 'do_not_confirm'] as const;
-export const PROBATION_REVIEW_STATUSES = ['awaiting_decision', 'applied', 'declined', 'withdrawn'] as const;
+export const PROBATION_REVIEW_STATUSES = [
+  'awaiting_decision',
+  'applied',
+  'declined',
+  'withdrawn',
+] as const;
 export const JOINING_LETTER_KINDS = ['confirmation', 'extension'] as const;
-export const JOINING_LETTER_STATUSES = ['waiting_for_template', 'queued', 'ready', 'failed'] as const;
+export const JOINING_LETTER_STATUSES = [
+  'waiting_for_template',
+  'queued',
+  'ready',
+  'failed',
+] as const;
 
 /** Organisation-wide numbers of joining and probation (data, read at each use). */
 export const joiningSettings = pgTable(
@@ -66,6 +87,8 @@ export const joiningSettings = pgTable(
     welcomeDaysAfterJoining: integer('welcome_days_after_joining').notNull(),
     /** Probation, extensions included, may not run longer than this many months in all. */
     probationMaxTotalMonths: integer('probation_max_total_months').notNull(),
+    /** A signing request made for a joiner (a report, an undertaking) stays open this many days. */
+    signingWindowDays: integer('signing_window_days').notNull(),
     ...makers(),
     ...timestamps(),
   },
@@ -86,7 +109,10 @@ export const joiningTaskTemplates = pgTable(
     ownerRoleKey: text('owner_role_key'),
     /** Days from the joining date: negative is before, positive after. */
     dueOffsetDays: integer('due_offset_days').notNull(),
-    conditions: jsonb('conditions').notNull().default(sql`'[]'::jsonb`).$type<unknown[]>(),
+    conditions: jsonb('conditions')
+      .notNull()
+      .default(sql`'[]'::jsonb`)
+      .$type<unknown[]>(),
     blocksConversion: boolean('blocks_conversion').notNull().default(false),
     sortOrder: integer('sort_order').notNull().default(0),
     effectiveFrom: date('effective_from').notNull(),
@@ -96,7 +122,10 @@ export const joiningTaskTemplates = pgTable(
   },
   (t) => [
     uniqueIndex('joining_task_templates_key_uq').on(t.orgId, t.key, t.effectiveFrom),
-    check('joining_task_templates_owner_ck', sql`${t.ownerKind} in (${sql.raw(list(JOINING_TASK_OWNER_KINDS))})`),
+    check(
+      'joining_task_templates_owner_ck',
+      sql`${t.ownerKind} in (${sql.raw(list(JOINING_TASK_OWNER_KINDS))})`,
+    ),
     check(
       'joining_task_templates_role_ck',
       sql`${t.ownerKind} <> 'role' or ${t.ownerRoleKey} is not null`,
@@ -116,14 +145,20 @@ export const joiningPlanTemplates = pgTable(
     departmentId: uuid('department_id').references(() => departments.id),
     locationKind: text('location_kind'),
     /** `[{ when: 'first_day' | 'first_week', time: 'HH:MM' | null, text }]` */
-    items: jsonb('items').notNull().default(sql`'[]'::jsonb`).$type<unknown[]>(),
+    items: jsonb('items')
+      .notNull()
+      .default(sql`'[]'::jsonb`)
+      .$type<unknown[]>(),
     sortOrder: integer('sort_order').notNull().default(0),
     effectiveFrom: date('effective_from').notNull(),
     effectiveTo: date('effective_to'),
     ...makers(),
     ...timestamps(),
   },
-  (t) => [uniqueIndex('joining_plan_templates_key_uq').on(t.orgId, t.key, t.effectiveFrom), orgIsolation(t.orgId)],
+  (t) => [
+    uniqueIndex('joining_plan_templates_key_uq').on(t.orgId, t.key, t.effectiveFrom),
+    orgIsolation(t.orgId),
+  ],
 );
 
 /** One per accepted offer that has an onboarding case: the joiner's way to employment. */
@@ -134,20 +169,20 @@ export const joinings = pgTable(
     orgId: orgRef(),
     applicationId: uuid('application_id')
       .notNull()
-      .references(() => applications.id),
+      .references(() => applications.id, { onDelete: 'cascade' }),
     caseId: uuid('case_id')
       .notNull()
-      .references(() => onboardingCases.id),
+      .references(() => onboardingCases.id, { onDelete: 'cascade' }),
     offerId: uuid('offer_id')
       .notNull()
-      .references(() => offers.id),
+      .references(() => offers.id, { onDelete: 'cascade' }),
     personId: uuid('person_id')
       .notNull()
-      .references(() => people.id),
+      .references(() => people.id, { onDelete: 'cascade' }),
     candidateUserId: uuid('candidate_user_id'),
     positionId: uuid('position_id')
       .notNull()
-      .references(() => positions.id),
+      .references(() => positions.id, { onDelete: 'cascade' }),
     gradeId: uuid('grade_id')
       .notNull()
       .references(() => grades.id),
@@ -165,9 +200,9 @@ export const joinings = pgTable(
     reportPlace: text('report_place'),
     reportTime: text('report_time'),
     contactName: text('contact_name'),
-    buddyPersonId: uuid('buddy_person_id').references(() => people.id),
+    buddyPersonId: uuid('buddy_person_id').references(() => people.id, { onDelete: 'cascade' }),
     buddyUserId: uuid('buddy_user_id'),
-    employmentId: uuid('employment_id').references(() => employments.id),
+    employmentId: uuid('employment_id').references(() => employments.id, { onDelete: 'cascade' }),
     convertedAt: timestamp('converted_at', { withTimezone: true }),
     didNotJoinReason: text('did_not_join_reason'),
     ...makers(),
@@ -189,7 +224,7 @@ export const joiningTasks = pgTable(
     orgId: orgRef(),
     joiningId: uuid('joining_id')
       .notNull()
-      .references(() => joinings.id),
+      .references(() => joinings.id, { onDelete: 'cascade' }),
     templateId: uuid('template_id').references(() => joiningTaskTemplates.id),
     key: text('key').notNull(),
     title: text('title').notNull(),
@@ -214,7 +249,10 @@ export const joiningTasks = pgTable(
     index('joining_tasks_assignee_idx').on(t.orgId, t.assigneeUserId),
     index('joining_tasks_role_idx').on(t.orgId, t.ownerRoleKey),
     check('joining_tasks_status_ck', sql`${t.status} in (${sql.raw(list(JOINING_TASK_STATUSES))})`),
-    check('joining_tasks_owner_ck', sql`${t.ownerKind} in (${sql.raw(list(JOINING_TASK_OWNER_KINDS))})`),
+    check(
+      'joining_tasks_owner_ck',
+      sql`${t.ownerKind} in (${sql.raw(list(JOINING_TASK_OWNER_KINDS))})`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -227,7 +265,7 @@ export const joiningEvents = pgTable(
     orgId: orgRef(),
     joiningId: uuid('joining_id')
       .notNull()
-      .references(() => joinings.id),
+      .references(() => joinings.id, { onDelete: 'cascade' }),
     kind: text('kind').notNull(),
     actorId: uuid('actor_id'),
     reason: text('reason'),
@@ -245,11 +283,11 @@ export const joiningReports = pgTable(
     orgId: orgRef(),
     joiningId: uuid('joining_id')
       .notNull()
-      .references(() => joinings.id),
+      .references(() => joinings.id, { onDelete: 'cascade' }),
     reportedAt: timestamp('reported_at', { withTimezone: true }).notNull(),
     reportedDate: date('reported_date').notNull(),
     place: text('place').notNull(),
-    managerPersonId: uuid('manager_person_id').references(() => people.id),
+    managerPersonId: uuid('manager_person_id').references(() => people.id, { onDelete: 'cascade' }),
     documentId: uuid('document_id').references(() => documents.id),
     signingRequestId: uuid('signing_request_id').references(() => signingRequests.id),
     signState: text('sign_state').notNull().default('unsigned'),
@@ -274,7 +312,7 @@ export const joiningConversions = pgTable(
     orgId: orgRef(),
     joiningId: uuid('joining_id')
       .notNull()
-      .references(() => joinings.id),
+      .references(() => joinings.id, { onDelete: 'cascade' }),
     status: text('status').notNull().default('pending'),
     actualJoiningDate: date('actual_joining_date').notNull(),
     employmentType: text('employment_type').notNull(),
@@ -282,7 +320,7 @@ export const joiningConversions = pgTable(
     contractEndDate: date('contract_end_date'),
     workEmail: text('work_email').notNull(),
     approvalRequestId: uuid('approval_request_id'),
-    employmentId: uuid('employment_id').references(() => employments.id),
+    employmentId: uuid('employment_id').references(() => employments.id, { onDelete: 'cascade' }),
     preparedBy: uuid('prepared_by'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...makers(),
@@ -295,7 +333,10 @@ export const joiningConversions = pgTable(
     uniqueIndex('joining_conversions_done_uq')
       .on(t.joiningId)
       .where(sql`${t.status} = 'converted'`),
-    check('joining_conversions_status_ck', sql`${t.status} in (${sql.raw(list(JOINING_CONVERSION_STATUSES))})`),
+    check(
+      'joining_conversions_status_ck',
+      sql`${t.status} in (${sql.raw(list(JOINING_CONVERSION_STATUSES))})`,
+    ),
     check('joining_conversions_type_ck', sql`${t.employmentType} in ('permanent', 'fixed_term')`),
     orgIsolation(t.orgId),
   ],
@@ -311,7 +352,10 @@ export const joiningPolicies = pgTable(
     description: text('description').notNull().default(''),
     kind: text('kind').notNull().default('document'),
     requiresAcknowledgement: boolean('requires_acknowledgement').notNull().default(true),
-    conditions: jsonb('conditions').notNull().default(sql`'[]'::jsonb`).$type<unknown[]>(),
+    conditions: jsonb('conditions')
+      .notNull()
+      .default(sql`'[]'::jsonb`)
+      .$type<unknown[]>(),
     timing: text('timing').notNull().default('before_joining'),
     /** For `after_joining`: signed within this many days after joining. */
     dueDaysAfterJoining: integer('due_days_after_joining'),
@@ -324,7 +368,10 @@ export const joiningPolicies = pgTable(
   (t) => [
     uniqueIndex('joining_policies_key_uq').on(t.orgId, t.key, t.effectiveFrom),
     check('joining_policies_kind_ck', sql`${t.kind} in (${sql.raw(list(JOINING_POLICY_KINDS))})`),
-    check('joining_policies_timing_ck', sql`${t.timing} in (${sql.raw(list(JOINING_POLICY_TIMINGS))})`),
+    check(
+      'joining_policies_timing_ck',
+      sql`${t.timing} in (${sql.raw(list(JOINING_POLICY_TIMINGS))})`,
+    ),
     check(
       'joining_policies_due_ck',
       sql`${t.timing} = 'before_joining' or ${t.dueDaysAfterJoining} is not null`,
@@ -368,8 +415,8 @@ export const joiningAcknowledgements = pgTable(
     orgId: orgRef(),
     personId: uuid('person_id')
       .notNull()
-      .references(() => people.id),
-    joiningId: uuid('joining_id').references(() => joinings.id),
+      .references(() => people.id, { onDelete: 'cascade' }),
+    joiningId: uuid('joining_id').references(() => joinings.id, { onDelete: 'cascade' }),
     /** Where the person sits when asked (copied once), so HR in a department or entity sees the right rows. */
     legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id),
     departmentId: uuid('department_id').references(() => departments.id),
@@ -412,10 +459,10 @@ export const probationPeriods = pgTable(
     orgId: orgRef(),
     employmentId: uuid('employment_id')
       .notNull()
-      .references(() => employments.id),
+      .references(() => employments.id, { onDelete: 'cascade' }),
     personId: uuid('person_id')
       .notNull()
-      .references(() => people.id),
+      .references(() => people.id, { onDelete: 'cascade' }),
     legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id),
     departmentId: uuid('department_id').references(() => departments.id),
     startDate: date('start_date').notNull(),
@@ -443,15 +490,15 @@ export const probationReviews = pgTable(
     orgId: orgRef(),
     employmentId: uuid('employment_id')
       .notNull()
-      .references(() => employments.id),
+      .references(() => employments.id, { onDelete: 'cascade' }),
     personId: uuid('person_id')
       .notNull()
-      .references(() => people.id),
+      .references(() => people.id, { onDelete: 'cascade' }),
     legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id),
     departmentId: uuid('department_id').references(() => departments.id),
     periodId: uuid('period_id')
       .notNull()
-      .references(() => probationPeriods.id),
+      .references(() => probationPeriods.id, { onDelete: 'cascade' }),
     recommendation: text('recommendation').notNull(),
     extendMonths: integer('extend_months'),
     reason: text('reason').notNull(),
@@ -472,7 +519,10 @@ export const probationReviews = pgTable(
       'joining_probation_reviews_rec_ck',
       sql`${t.recommendation} in (${sql.raw(list(PROBATION_RECOMMENDATIONS))})`,
     ),
-    check('joining_probation_reviews_status_ck', sql`${t.status} in (${sql.raw(list(PROBATION_REVIEW_STATUSES))})`),
+    check(
+      'joining_probation_reviews_status_ck',
+      sql`${t.status} in (${sql.raw(list(PROBATION_REVIEW_STATUSES))})`,
+    ),
     check(
       'joining_probation_reviews_months_ck',
       sql`(${t.recommendation} = 'extend') = (${t.extendMonths} is not null)`,
@@ -489,11 +539,11 @@ export const joiningLetters = pgTable(
     orgId: orgRef(),
     personId: uuid('person_id')
       .notNull()
-      .references(() => people.id),
+      .references(() => people.id, { onDelete: 'cascade' }),
     employmentId: uuid('employment_id')
       .notNull()
-      .references(() => employments.id),
-    reviewId: uuid('review_id').references(() => probationReviews.id),
+      .references(() => employments.id, { onDelete: 'cascade' }),
+    reviewId: uuid('review_id').references(() => probationReviews.id, { onDelete: 'set null' }),
     kind: text('kind').notNull(),
     status: text('status').notNull(),
     renderRequestId: uuid('render_request_id'),
@@ -504,7 +554,10 @@ export const joiningLetters = pgTable(
   (t) => [
     index('joining_letters_person_idx').on(t.orgId, t.personId),
     check('joining_letters_kind_ck', sql`${t.kind} in (${sql.raw(list(JOINING_LETTER_KINDS))})`),
-    check('joining_letters_status_ck', sql`${t.status} in (${sql.raw(list(JOINING_LETTER_STATUSES))})`),
+    check(
+      'joining_letters_status_ck',
+      sql`${t.status} in (${sql.raw(list(JOINING_LETTER_STATUSES))})`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

@@ -42,7 +42,11 @@ export function ProbationRecordPage({ employmentId }: { employmentId: string }) 
     ) : (
       <Page>
         <Card>
-          <EmptyState illustration="inbox" title={t('loadFailedTitle')} description={t('loadFailedBody')} />
+          <EmptyState
+            illustration="inbox"
+            title={t('loadFailedTitle')}
+            description={t('loadFailedBody')}
+          />
         </Card>
       </Page>
     );
@@ -66,7 +70,9 @@ function Record({ view }: { view: ProbationRecord }) {
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const open = view.reviews.find((r) => r.status === 'awaiting_decision');
   const monthsNumber = Number(months);
-  const valid = reason.trim().length >= 5 && (rec !== 'extend' || (Number.isInteger(monthsNumber) && monthsNumber > 0));
+  const valid =
+    reason.trim().length >= 5 &&
+    (rec !== 'extend' || (Number.isInteger(monthsNumber) && monthsNumber > 0));
   const texts = {
     makerCannotApprove: t('makerCannotDecide'),
     rejectTitle: t('rejectTitle'),
@@ -86,12 +92,20 @@ function Record({ view }: { view: ProbationRecord }) {
         <div className="flex min-w-0 flex-col gap-6">
           {open ? (
             <Card padding="md" data-testid="open-review">
-              <CardHeader title={t('openTitle')} subtitle={t('openSubtitle', { name: open.recordedByName ?? '', date: formatDate(open.recordedAt.slice(0, 10)) })} />
+              <CardHeader
+                title={t('openTitle')}
+                subtitle={t('openSubtitle', {
+                  name: open.recordedByName ?? '',
+                  date: formatDate(open.recordedAt.slice(0, 10)),
+                })}
+              />
               <p className="text-body font-medium" data-testid="open-recommendation">
                 {tr(open.recommendation)}
                 {open.extendMonths ? ` · ${t('months', { count: open.extendMonths })}` : ''}
               </p>
-              <p className="mt-1 rounded-control bg-surface-2 px-3 py-2 text-callout">{open.reason}</p>
+              <p className="mt-1 rounded-control bg-surface-2 px-3 py-2 text-callout">
+                {open.reason}
+              </p>
               {open.approvalRequestId && (
                 <div className="mt-4 flex flex-col gap-3">
                   <ApprovalCard requestId={open.approvalRequestId} texts={texts} />
@@ -150,7 +164,12 @@ function Record({ view }: { view: ProbationRecord }) {
                   </Field>
                 )}
                 <Field label={t('reasonLabel')} hint={t('reasonHint')}>
-                  <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={4} data-testid="review-reason" />
+                  <Textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    rows={4}
+                    data-testid="review-reason"
+                  />
                 </Field>
                 <Button
                   variant="primary"
@@ -183,7 +202,14 @@ function Record({ view }: { view: ProbationRecord }) {
               </div>
             </Card>
           ) : (
-            <Banner tone={view.confirmationDate ? 'positive' : 'info'} title={view.confirmationDate ? t('confirmedTitle', { date: formatDate(view.confirmationDate) }) : t('nothingToDo')}>
+            <Banner
+              tone={view.confirmationDate ? 'positive' : 'info'}
+              title={
+                view.confirmationDate
+                  ? t('confirmedTitle', { date: formatDate(view.confirmationDate) })
+                  : t('nothingToDo')
+              }
+            >
               {view.confirmationDate ? t('confirmedBody') : t('nothingToDoBody')}
             </Banner>
           )}
@@ -194,18 +220,33 @@ function Record({ view }: { view: ProbationRecord }) {
             ) : (
               <ul>
                 {view.reviews.map((r) => (
-                  <li key={r.id} className="border-b border-border py-3 last:border-b-0" data-status={r.status}>
+                  <li
+                    key={r.id}
+                    className="border-b border-border py-3 last:border-b-0"
+                    data-status={r.status}
+                  >
                     <p className="flex flex-wrap items-center gap-2">
                       <span className="text-body font-medium">
                         {tr(r.recommendation)}
                         {r.extendMonths ? ` · ${t('months', { count: r.extendMonths })}` : ''}
                       </span>
-                      <Badge tone={r.status === 'applied' ? 'positive' : r.status === 'awaiting_decision' ? 'accent' : 'neutral'}>
+                      <Badge
+                        tone={
+                          r.status === 'applied'
+                            ? 'positive'
+                            : r.status === 'awaiting_decision'
+                              ? 'accent'
+                              : 'neutral'
+                        }
+                      >
                         {t(`reviewStatus.${r.status}`)}
                       </Badge>
                     </p>
                     <p className="mt-1 text-callout text-text-2">
-                      {t('recordedBy', { name: r.recordedByName ?? '', date: formatDate(r.recordedAt.slice(0, 10)) })}
+                      {t('recordedBy', {
+                        name: r.recordedByName ?? '',
+                        date: formatDate(r.recordedAt.slice(0, 10)),
+                      })}
                       {r.decidedByName ? ` · ${t('decidedBy', { name: r.decidedByName })}` : ''}
                     </p>
                     <p className="mt-1 text-callout">{r.reason}</p>
@@ -239,7 +280,10 @@ function Record({ view }: { view: ProbationRecord }) {
               )}
             </dl>
             {view.periods.length > 1 && (
-              <ul className="mt-3 flex flex-col gap-1 text-callout text-text-2" data-testid="periods">
+              <ul
+                className="mt-3 flex flex-col gap-1 text-callout text-text-2"
+                data-testid="periods"
+              >
                 {view.periods.map((p) => (
                   <li key={p.id}>
                     {p.source === 'conversion'
@@ -257,7 +301,12 @@ function Record({ view }: { view: ProbationRecord }) {
             ) : (
               <ul>
                 {view.letters.map((l) => (
-                  <li key={l.id} className="flex items-center gap-3 border-b border-border py-2 last:border-b-0" data-testid="letter-row" data-status={l.status}>
+                  <li
+                    key={l.id}
+                    className="flex items-center gap-3 border-b border-border py-2 last:border-b-0"
+                    data-testid="letter-row"
+                    data-status={l.status}
+                  >
                     <span className="min-w-0 flex-1 text-body">{tl(l.kind)}</span>
                     {l.status === 'ready' ? (
                       <Button
@@ -265,7 +314,13 @@ function Record({ view }: { view: ProbationRecord }) {
                         leading={<ExternalLink aria-hidden="true" />}
                         loading={letter.isPending}
                         onClick={() =>
-                          letter.mutate({ letterId: l.id }, { onSuccess: (r) => window.open(r.url, '_blank', 'noopener'), onError: fail })
+                          letter.mutate(
+                            { letterId: l.id },
+                            {
+                              onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
+                              onError: fail,
+                            },
+                          )
                         }
                       >
                         {tl('open')}

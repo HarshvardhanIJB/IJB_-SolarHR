@@ -65,19 +65,24 @@ function Tracker() {
   );
   const columns = useMemo(
     () => [
-      helper.accessor('personName', { header: t('cols.person'), meta: { label: t('cols.person') } }),
+      helper.accessor('personName', {
+        header: t('cols.person'),
+        meta: { label: t('cols.person') },
+      }),
       helper.accessor('policyTitle', {
         header: t('cols.policy'),
         cell: (c) => (
           <span>
-            {c.getValue()} <span className="text-text-2">{t('version', { n: c.row.original.versionNo })}</span>
+            {c.getValue()}{' '}
+            <span className="text-text-2">{t('version', { n: c.row.original.versionNo })}</span>
           </span>
         ),
         meta: { label: t('cols.policy') },
       }),
       helper.accessor('dueDate', {
         header: t('cols.due'),
-        cell: (c) => (c.getValue() ? <span className="num">{formatDate(c.getValue()!)}</span> : '—'),
+        cell: (c) =>
+          c.getValue() ? <span className="num">{formatDate(c.getValue()!)}</span> : '—',
         meta: { label: t('cols.due') },
       }),
       helper.accessor('status', {
@@ -94,7 +99,12 @@ function Tracker() {
       }),
       helper.accessor('signedAt', {
         header: t('cols.signed'),
-        cell: (c) => (c.getValue() ? <span className="num">{formatDate(c.getValue()!.slice(0, 10))}</span> : '—'),
+        cell: (c) =>
+          c.getValue() ? (
+            <span className="num">{formatDate(c.getValue()!.slice(0, 10))}</span>
+          ) : (
+            '—'
+          ),
         meta: { label: t('cols.signed') },
       }),
     ],
@@ -178,12 +188,24 @@ function Library({ canManage }: { canManage: boolean }) {
           </p>
         </Card>
       ))}
-      <UploadDialog policy={upload} today={query.data?.today ?? ''} onClose={() => setUpload(null)} />
+      <UploadDialog
+        policy={upload}
+        today={query.data?.today ?? ''}
+        onClose={() => setUpload(null)}
+      />
     </div>
   );
 }
 
-function UploadDialog({ policy, today, onClose }: { policy: LibraryRow | null; today: string; onClose: () => void }) {
+function UploadDialog({
+  policy,
+  today,
+  onClose,
+}: {
+  policy: LibraryRow | null;
+  today: string;
+  onClose: () => void;
+}) {
   const t = useT('library');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
@@ -198,16 +220,31 @@ function UploadDialog({ policy, today, onClose }: { policy: LibraryRow | null; t
     if (!policy || !file || !from) return;
     setBusy(true);
     try {
-      const ticket = await request.mutateAsync({ policyId: policy.id, fileName: file.name, sizeBytes: file.size });
+      const ticket = await request.mutateAsync({
+        policyId: policy.id,
+        fileName: file.name,
+        sizeBytes: file.size,
+      });
       const put = await fetch(ticket.url, { method: 'PUT', headers: ticket.headers, body: file });
       if (!put.ok) throw new Error('upload');
-      const done = await complete.mutateAsync({ policyId: policy.id, intentId: ticket.intentId, summary: summary.trim(), effectiveFrom: from });
+      const done = await complete.mutateAsync({
+        policyId: policy.id,
+        intentId: ticket.intentId,
+        summary: summary.trim(),
+        effectiveFrom: from,
+      });
       if ('rejected' in done) throw new Error('rejected');
       toast({ title: t('uploaded', { n: done.versionNo }), tone: 'positive' });
       void utils.joining.invalidate();
       onClose();
     } catch (error) {
-      toast({ title: error instanceof Error && ['upload', 'rejected'].includes(error.message) ? t('uploadFailed') : errorText(error), tone: 'negative' });
+      toast({
+        title:
+          error instanceof Error && ['upload', 'rejected'].includes(error.message)
+            ? t('uploadFailed')
+            : errorText(error),
+        tone: 'negative',
+      });
     } finally {
       setBusy(false);
     }
@@ -221,7 +258,12 @@ function UploadDialog({ policy, today, onClose }: { policy: LibraryRow | null; t
         footer={
           <>
             <Button onClick={onClose}>{t('cancel')}</Button>
-            <Button variant="primary" loading={busy} onClick={() => void send()} data-testid="upload-send">
+            <Button
+              variant="primary"
+              loading={busy}
+              onClick={() => void send()}
+              data-testid="upload-send"
+            >
               {t('upload')}
             </Button>
           </>
@@ -229,10 +271,21 @@ function UploadDialog({ policy, today, onClose }: { policy: LibraryRow | null; t
       >
         <div className="flex flex-col gap-4">
           <Field label={t('file')} hint={t('fileHint')}>
-            <input ref={input} type="file" accept="application/pdf" data-testid="policy-file" className="text-body" />
+            <input
+              ref={input}
+              type="file"
+              accept="application/pdf"
+              data-testid="policy-file"
+              className="text-body"
+            />
           </Field>
           <Field label={t('effectiveFrom')}>
-            <DatePicker value={from} onValueChange={setFrom} today={today} aria-label={t('effectiveFrom')} />
+            <DatePicker
+              value={from}
+              onValueChange={setFrom}
+              today={today}
+              aria-label={t('effectiveFrom')}
+            />
           </Field>
           <Field label={t('summary')} optionalLabel={t('optional')}>
             <Textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} />

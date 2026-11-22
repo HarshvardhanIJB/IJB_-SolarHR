@@ -24,7 +24,12 @@ export function JoiningEntry() {
           {unsigned > 0 ? t('bodyPolicies', { count: unsigned }) : t('body')}
         </p>
       </div>
-      <Button asChild variant="secondary" trailing={<ArrowRight aria-hidden="true" />} className="self-start">
+      <Button
+        asChild
+        variant="secondary"
+        trailing={<ArrowRight aria-hidden="true" />}
+        className="self-start"
+      >
         <Link href={JOINING_PATHS.candidateWelcome} data-testid="joining-entry-link">
           {t('open')}
         </Link>
@@ -43,14 +48,26 @@ export function JoiningLinks({ personId }: { personId: string }) {
   const links = query.data;
   if (!links || (!links.joiningId && !links.probationEmploymentId)) return null;
   return (
-    <nav aria-label={t('label')} className="flex flex-wrap items-center gap-3 text-callout" data-testid="joining-links">
+    <nav
+      aria-label={t('label')}
+      className="flex flex-wrap items-center gap-3 text-callout"
+      data-testid="joining-links"
+    >
       {links.joiningId && (
-        <Link href={JOINING_PATHS.joiner(links.joiningId)} className="text-accent-ink underline-offset-2 hover:underline" data-testid="link-joining">
+        <Link
+          href={JOINING_PATHS.joiner(links.joiningId)}
+          className="text-accent-ink underline-offset-2 hover:underline"
+          data-testid="link-joining"
+        >
           {t('joining')}
         </Link>
       )}
       {links.probationEmploymentId && (
-        <Link href={JOINING_PATHS.probationRecord(links.probationEmploymentId)} className="text-accent-ink underline-offset-2 hover:underline" data-testid="link-probation">
+        <Link
+          href={JOINING_PATHS.probationRecord(links.probationEmploymentId)}
+          className="text-accent-ink underline-offset-2 hover:underline"
+          data-testid="link-probation"
+        >
           {t('probation')}
         </Link>
       )}

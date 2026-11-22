@@ -80,7 +80,9 @@ export function ProbationTrackerPage() {
           c.row.original.review ? (
             <span className="text-callout">
               {tr(c.row.original.review.recommendation)}
-              {c.row.original.review.recordedByName ? ` · ${c.row.original.review.recordedByName}` : ''}
+              {c.row.original.review.recordedByName
+                ? ` · ${c.row.original.review.recordedByName}`
+                : ''}
             </span>
           ) : (
             '—'
@@ -139,7 +141,9 @@ export function ProbationTrackerPage() {
               <span className="flex items-center gap-3">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body font-medium">{r.name}</span>
-                  <span className="block truncate text-callout text-text-2">{formatDate(r.endDate)}</span>
+                  <span className="block truncate text-callout text-text-2">
+                    {formatDate(r.endDate)}
+                  </span>
                 </span>
                 <Badge tone={stateTone[r.state]}>{ts(r.state)}</Badge>
               </span>

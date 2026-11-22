@@ -145,13 +145,11 @@ const report = router({
 const conversion = router({
   prepare: authedProcedure
     .input(
-      z
-        .object({ joiningId: id })
-        .extend({
-          workEmail: z.string(),
-          employmentType: z.enum(['permanent', 'fixed_term']),
-          contractEndDate: date.nullish(),
-        }),
+      z.object({ joiningId: id }).extend({
+        workEmail: z.string(),
+        employmentType: z.enum(['permanent', 'fixed_term']),
+        contractEndDate: date.nullish(),
+      }),
     )
     .mutation(({ ctx, input }) => {
       const { joiningId, ...rest } = input;

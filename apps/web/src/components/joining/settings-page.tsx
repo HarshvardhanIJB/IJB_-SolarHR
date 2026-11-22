@@ -66,6 +66,7 @@ function Numbers({ config }: { config: Configuration }) {
     soon: String(s.probationDueSoonDays),
     welcome: String(s.welcomeDaysAfterJoining),
     max: String(s.probationMaxTotalMonths),
+    signing: String(s.signingWindowDays),
   });
   const save = trpc.joining.settings.update.useMutation({
     onSuccess: () => {
@@ -76,7 +77,11 @@ function Numbers({ config }: { config: Configuration }) {
   });
   const field = (key: keyof typeof v, label: string, hint?: string) => (
     <Field label={label} {...(hint ? { hint } : {})}>
-      <Input value={v[key]} onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))} data-testid={`num-${key}`} />
+      <Input
+        value={v[key]}
+        onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))}
+        data-testid={`num-${key}`}
+      />
     </Field>
   );
   return (
@@ -89,6 +94,7 @@ function Numbers({ config }: { config: Configuration }) {
         {field('soon', t('dueSoon'))}
         {field('welcome', t('welcomeDays'))}
         {field('max', t('maxMonths'))}
+        {field('signing', t('signingDays'))}
       </div>
       <Button
         className="mt-4"
@@ -103,6 +109,7 @@ function Numbers({ config }: { config: Configuration }) {
             probationDueSoonDays: Number(v.soon),
             welcomeDaysAfterJoining: Number(v.welcome),
             probationMaxTotalMonths: Number(v.max),
+            signingWindowDays: Number(v.signing),
           })
         }
       >
@@ -128,14 +135,26 @@ function Templates({ config }: { config: Configuration }) {
       ) : (
         <ul>
           {config.taskTemplates.map((tpl) => (
-            <li key={tpl.id} className="flex items-center gap-3 border-b border-border py-3 last:border-b-0" data-testid="template-row">
+            <li
+              key={tpl.id}
+              className="flex items-center gap-3 border-b border-border py-3 last:border-b-0"
+              data-testid="template-row"
+            >
               <div className="min-w-0 flex-1">
                 <p className="text-body font-medium">{tpl.title}</p>
                 <p className="flex flex-wrap items-center gap-2 text-callout text-text-2">
                   <span>{to(tpl.ownerKind)}</span>
-                  <span>{tpl.dueOffsetDays < 0 ? t('daysBefore', { count: -tpl.dueOffsetDays }) : tpl.dueOffsetDays === 0 ? t('onTheDay') : t('daysAfter', { count: tpl.dueOffsetDays })}</span>
+                  <span>
+                    {tpl.dueOffsetDays < 0
+                      ? t('daysBefore', { count: -tpl.dueOffsetDays })
+                      : tpl.dueOffsetDays === 0
+                        ? t('onTheDay')
+                        : t('daysAfter', { count: tpl.dueOffsetDays })}
+                  </span>
                   {tpl.blocksConversion && <Badge tone="warning">{t('blocks')}</Badge>}
-                  {Array.isArray(tpl.conditions) && tpl.conditions.length > 0 && <Badge tone="neutral">{t('conditional')}</Badge>}
+                  {Array.isArray(tpl.conditions) && tpl.conditions.length > 0 && (
+                    <Badge tone="neutral">{t('conditional')}</Badge>
+                  )}
                 </p>
               </div>
               <Button size="sm" onClick={() => setEdit(tpl)}>
@@ -145,12 +164,25 @@ function Templates({ config }: { config: Configuration }) {
           ))}
         </ul>
       )}
-      <TemplateDialog key={typeof edit === 'string' ? edit : (edit?.id ?? 'none')} edit={edit} config={config} onClose={() => setEdit(null)} />
+      <TemplateDialog
+        key={typeof edit === 'string' ? edit : (edit?.id ?? 'none')}
+        edit={edit}
+        config={config}
+        onClose={() => setEdit(null)}
+      />
     </Card>
   );
 }
 
-function TemplateDialog({ edit, config, onClose }: { edit: TemplateRow | 'new' | null; config: Configuration; onClose: () => void }) {
+function TemplateDialog({
+  edit,
+  config,
+  onClose,
+}: {
+  edit: TemplateRow | 'new' | null;
+  config: Configuration;
+  onClose: () => void;
+}) {
   const t = useT('settings');
   const to = useT('owners');
   const errorText = useJoiningError();
@@ -173,7 +205,10 @@ function TemplateDialog({ edit, config, onClose }: { edit: TemplateRow | 'new' |
   });
   const offsetNumber = Number(offset);
   const valid =
-    title.trim().length >= 2 && /^[a-z][a-z0-9_]{1,59}$/.test(key) && Number.isInteger(offsetNumber) && (ownerKind !== 'role' || role);
+    title.trim().length >= 2 &&
+    /^[a-z][a-z0-9_]{1,59}$/.test(key) &&
+    Number.isInteger(offsetNumber) &&
+    (ownerKind !== 'role' || role);
   return (
     <Dialog open={edit !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -215,17 +250,27 @@ function TemplateDialog({ edit, config, onClose }: { edit: TemplateRow | 'new' |
             </Field>
           )}
           <Field label={t('taskTitle')}>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} data-testid="tpl-title" />
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              data-testid="tpl-title"
+            />
           </Field>
           <Field label={t('taskDescription')} optionalLabel={t('optional')}>
-            <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} />
+            <Textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={2}
+            />
           </Field>
           <Field label={t('owner')}>
             <Select
               aria-label={t('owner')}
               value={ownerKind}
               onValueChange={setOwnerKind}
-              options={(['hr', 'reporting_manager', 'role', 'buddy', 'joiner'] as const).map((k) => ({ value: k, label: to(k) }))}
+              options={(['hr', 'reporting_manager', 'role', 'buddy', 'joiner'] as const).map(
+                (k) => ({ value: k, label: to(k) }),
+              )}
             />
           </Field>
           {ownerKind === 'role' && (
@@ -264,7 +309,10 @@ function Plans({ config }: { config: Configuration }) {
             <li key={p.id} className="border-b border-border py-3 last:border-b-0">
               <p className="text-body font-medium">{p.title}</p>
               <p className="text-callout text-text-2">
-                {p.locationKind ? t('forKind', { kind: p.locationKind.replace('_', ' ') }) : t('forEveryone')} · {t('itemsCount', { count: Array.isArray(p.items) ? p.items.length : 0 })}
+                {p.locationKind
+                  ? t('forKind', { kind: p.locationKind.replace('_', ' ') })
+                  : t('forEveryone')}{' '}
+                · {t('itemsCount', { count: Array.isArray(p.items) ? p.items.length : 0 })}
               </p>
             </li>
           ))}

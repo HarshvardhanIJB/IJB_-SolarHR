@@ -30,6 +30,7 @@ export interface JoiningSettings {
   probationDueSoonDays: number;
   welcomeDaysAfterJoining: number;
   probationMaxTotalMonths: number;
+  signingWindowDays: number;
 }
 
 export async function loadSettings(ex: Executor, orgId: string): Promise<JoiningSettings> {
@@ -42,6 +43,7 @@ export async function loadSettings(ex: Executor, orgId: string): Promise<Joining
     probationDueSoonDays: row.probationDueSoonDays,
     welcomeDaysAfterJoining: row.welcomeDaysAfterJoining,
     probationMaxTotalMonths: row.probationMaxTotalMonths,
+    signingWindowDays: row.signingWindowDays,
   };
 }
 
@@ -53,6 +55,7 @@ export const settingsInput = z.strictObject({
   probationDueSoonDays: z.number().int().min(1).max(120),
   welcomeDaysAfterJoining: z.number().int().min(0).max(90),
   probationMaxTotalMonths: z.number().int().min(1).max(60),
+  signingWindowDays: z.number().int().min(1).max(365),
 });
 export type SettingsInput = z.infer<typeof settingsInput>;
 

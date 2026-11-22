@@ -1,0 +1,407 @@
+import { randomBytes } from 'node:crypto';
+import type { Browser, Page } from '@playwright/test';
+import { expect, hydrated, test } from '../auth/fixtures';
+import { enrolTotpViaApi } from '../auth/flows';
+import { closeOrgDb } from '../org/db';
+import {
+  JNG_APPROVER_STATE,
+  JNG_HR_STATE,
+  JNG_IT_STATE,
+  JNG_MANAGER_STATE,
+  JOINERS,
+  PEOPLE,
+  jngCandidateState,
+} from './env';
+import { closeJoiningDb, makeDocuments, query, readEnv, setPassword, uniqueEmail } from './support';
+
+/*
+ * The main story, with real people in real browsers: the owners of the tasks finish theirs, HR sets the
+ * first day and the buddy, the joiner signs the before-joining policies on a phone-width screen and reads the
+ * welcome page, HR records the joining report, the joiner signs it, someone else confirms it, HR prepares the
+ * conversion, the preparer cannot approve it and a second person does; the new employee signs in, sees the
+ * welcome page, punches attendance and sees leave balances; the manager recommends an extension, HR approves
+ * it and the letter exists; later the manager recommends confirmation and HR approves it. Also: conversion is
+ * refused while something stands in the way, and someone who did not join leaves the seat vacant.
+ */
+
+test.describe.configure({ mode: 'serial' });
+
+const FLOW = JOINERS.flow!;
+
+async function open(
+  browser: Browser,
+  baseURL: string,
+  storageState: string,
+  size: { width: number; height: number } = { width: 1440, height: 900 },
+) {
+  const [a, b, c] = randomBytes(3);
+  const context = await browser.newContext({
+    baseURL,
+    storageState,
+    viewport: size,
+    reducedMotion: 'reduce',
+    deviceScaleFactor: size.width < 500 ? 2 : 1,
+    hasTouch: size.width < 500,
+    extraHTTPHeaders: { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` },
+  });
+  const page = await context.newPage();
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    const response = await goto(url, options);
+    if (/^\/(staff|candidate)(\/|$)/.test(new URL(page.url()).pathname)) await hydrated(page);
+    return response;
+  };
+  return { context, page: page as Page };
+}
+
+const PHONE = { width: 360, height: 780 };
+const typed = (name: string) => ({ method: 'typed' as const, typedName: name });
+
+async function signHere(page: Page, name: string) {
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('typed-name').fill(name);
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByTestId('sign-submit').click();
+  await expect(dialog).toBeHidden();
+}
+
+test.afterAll(async () => {
+  await closeJoiningDb();
+  await closeOrgDb();
+});
+
+test('the owners of tasks finish theirs: the IT owner from "My joining tasks", HR from the joiner', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const it = await open(browser, baseURL!, JNG_IT_STATE);
+  await it.page.goto('/staff/joining/tasks');
+  await expect(it.page.getByRole('heading', { name: 'My joining tasks', level: 1 })).toBeVisible();
+  for (const title of ['Issue a laptop', 'Create the email account']) {
+    const row = it.page
+      .getByTestId('my-task')
+      .filter({ hasText: FLOW.name })
+      .filter({ hasText: title });
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('due')).toBeVisible();
+    await row.getByTestId('task-done').click();
+    await it.page.getByRole('dialog').getByLabel('Note').fill('Done and checked.');
+    await it.page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
+    await expect(row).toBeHidden();
+  }
+  await it.context.close();
+  const rows = await query<{ key: string; status: string; note: string | null }>(
+    `select key, status, note from joining_tasks where joining_id = $1 and key in ('laptop', 'email_account') order by key`,
+    [env.joinings.flow],
+  );
+  expect(rows).toEqual([
+    { key: 'email_account', status: 'done', note: 'Done and checked.' },
+    { key: 'laptop', status: 'done', note: 'Done and checked.' },
+  ]);
+
+  const hr = await open(browser, baseURL!, JNG_HR_STATE);
+  await hr.page.goto(`/staff/joining/${env.joinings.flow}`);
+  const induction = hr.page.getByTestId('task-row').filter({ hasText: 'Plan the induction' });
+  await induction.getByRole('button', { name: 'Do' }).click();
+  await hr.page.getByRole('menuitem', { name: 'Mark done' }).click();
+  await hr.page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
+  await expect(induction).toHaveAttribute('data-status', 'done');
+  // Overdue stands out: nothing is overdue yet, so no task carries the badge.
+  await expect(hr.page.getByTestId('tasks-card').getByText('Late')).toHaveCount(0);
+  await hr.context.close();
+});
+
+test('HR sets the first day and the buddy; the joiner, on a phone, signs the policies and reads the welcome page', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const hr = await open(browser, baseURL!, JNG_HR_STATE);
+  await hr.page.goto(`/staff/joining/${env.joinings.flow}`);
+  await hr.page.getByTestId('record-actions').click();
+  await hr.page.getByRole('menuitem', { name: 'First day: place and time' }).click();
+  await hr.page.getByTestId('arr-place').fill('Ahmedabad Branch, second floor');
+  await hr.page.getByTestId('arr-time').fill('10:00');
+  await hr.page.getByTestId('arr-contact').fill('Kavita Demo-Rao');
+  await hr.page.getByTestId('save-arrangements').click();
+  await expect(hr.page.getByText('Ahmedabad Branch, second floor, 10:00')).toBeVisible();
+  await hr.page.getByTestId('record-actions').click();
+  await hr.page.getByRole('menuitem', { name: 'Choose a buddy' }).click();
+  await hr.page.getByRole('combobox', { name: 'Buddy' }).click();
+  await hr.page.getByRole('option', { name: /Bina Demo-Buddy/ }).click();
+  await hr.page.getByTestId('save-buddy').click();
+  await expect(hr.page.getByText(PEOPLE.buddy).first()).toBeVisible();
+  await hr.context.close();
+
+  const joiner = await open(browser, baseURL!, jngCandidateState('flow'), PHONE);
+  const page = joiner.page;
+  await page.goto('/candidate');
+  await page.getByTestId('joining-entry-link').click();
+  await expect(page.getByTestId('welcome-place')).toHaveText('Ahmedabad Branch, second floor');
+  await expect(page.getByTestId('welcome-time')).toHaveText('10:00');
+  await expect(page.getByTestId('welcome-manager')).toContainText(PEOPLE.manager);
+  await expect(page.getByTestId('welcome-buddy')).toContainText(PEOPLE.buddy);
+  await expect(page.getByTestId('welcome-plan')).toBeVisible();
+  await expect(page.getByTestId('welcome')).not.toContainText('+91');
+  // One screen width, no sideways scrolling.
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+  ).toBe(true);
+
+  await expect(page.getByTestId('policy-row')).toHaveCount(5);
+  for (const key of ['code_of_conduct', 'posh_policy', 'it_use_policy']) {
+    const row = page.locator(`[data-testid="policy-row"][data-key="${key}"]`);
+    // Signing comes after reading.
+    await expect(row.getByTestId('sign-policy')).toBeDisabled();
+    await row.getByTestId('open-policy').click();
+    await expect(row.getByTestId('sign-policy')).toBeEnabled();
+    await row.getByTestId('sign-policy').click();
+    await signHere(page, FLOW.name);
+    await expect(row).toHaveAttribute('data-status', 'signed');
+  }
+  // The undertakings are made for the person: their own copy, with a place for a disclosure.
+  for (const key of ['confidentiality_ip', 'conflict_of_interest']) {
+    const row = page.locator(`[data-testid="policy-row"][data-key="${key}"]`);
+    if (key === 'conflict_of_interest')
+      await row.getByTestId('disclosure').fill('A cousin works at a supplier.');
+    await row.getByTestId('prepare-copy').click();
+    await expect(row.getByTestId('preparing')).toBeVisible();
+    // What the worker does: the real browser makes the PDF.
+    expect((await makeDocuments()).copies).toBeGreaterThan(0);
+    await expect(row.getByTestId('open-policy')).toBeVisible({ timeout: 30_000 });
+    await row.getByTestId('open-policy').click();
+    await expect(row.getByTestId('sign-policy')).toBeEnabled();
+    await row.getByTestId('sign-policy').click();
+    await signHere(page, FLOW.name);
+    await expect(row).toHaveAttribute('data-status', 'signed');
+  }
+  await joiner.context.close();
+  const signed = await query<{ n: string }>(
+    `select count(*) n from joining_acknowledgements where joining_id = $1 and status = 'signed' and signed_as = 'candidate'`,
+    [env.joinings.flow],
+  );
+  expect(signed[0]!.n).toBe('5');
+});
+
+test('the joining day: HR records the report, the joiner signs, someone else confirms; the preparer cannot approve; a second person does', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const hr = await open(browser, baseURL!, JNG_HR_STATE);
+  await hr.page.goto(`/staff/joining/${env.joinings.flow}`);
+  // Everything else is in place except the report.
+  await expect(hr.page.getByTestId('blockers')).toContainText(
+    'The joining report is not recorded yet.',
+  );
+  await expect(hr.page.getByTestId('blockers').locator('li')).toHaveCount(1);
+  await hr.page.getByTestId('record-report').click();
+  await expect(hr.page.getByTestId('report-place')).toHaveValue('Ahmedabad Branch, second floor');
+  await hr.page.getByTestId('save-report').click();
+  await expect(hr.page.getByTestId('report-summary')).toContainText(
+    'Ahmedabad Branch, second floor',
+  );
+  await expect(hr.page.getByTestId('blockers')).toContainText(
+    'The joiner has not signed the joining report.',
+  );
+
+  const joiner = await open(browser, baseURL!, jngCandidateState('flow'), PHONE);
+  await joiner.page.goto('/candidate/welcome');
+  await joiner.page.getByTestId('sign-report').click();
+  await signHere(joiner.page, FLOW.name);
+  await expect(joiner.page.getByTestId('welcome-report')).toContainText(
+    'You signed your joining report',
+  );
+  await joiner.context.close();
+
+  // The recorder cannot confirm their own record.
+  await hr.page.reload();
+  await expect(hr.page.getByTestId('confirm-report')).toHaveCount(0);
+  await expect(
+    hr.page.getByText('You recorded this report, so someone else confirms it.'),
+  ).toBeVisible();
+  const approver = await open(browser, baseURL!, JNG_APPROVER_STATE);
+  await approver.page.goto(`/staff/joining/${env.joinings.flow}`);
+  await approver.page.getByTestId('confirm-report').click();
+  await expect(approver.page.getByTestId('blockers')).toHaveCount(0);
+  await expect(approver.page.getByTestId('conversion')).toContainText('Everything is in place');
+
+  // HR prepares the conversion; the work email is the only thing asked.
+  await hr.page.reload();
+  await hr.page.getByTestId('prepare-conversion').click();
+  const email = uniqueEmail('maya');
+  await hr.page.getByTestId('work-email').fill(email);
+  await hr.page.getByTestId('send-conversion').click();
+  await expect(hr.page.getByTestId('conversion-pending')).toBeVisible();
+  await expect(hr.page.getByTestId('maker-cannot-approve')).toBeVisible();
+  await expect(hr.page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  expect(
+    await query(`select 1 from employments where person_id = $1`, [env.persons.flow]),
+  ).toHaveLength(0);
+
+  // A second person approves it: everything happens together.
+  await approver.page.reload();
+  await approver.page.getByRole('button', { name: 'Approve' }).click();
+  await expect(approver.page.getByText('This person is an employee')).toBeVisible();
+  await hr.page.reload();
+  await expect(hr.page.getByText('This person is an employee')).toBeVisible();
+
+  const [job] = await query<{ id: string; code: string }>(
+    `select e.id, d.employee_code as code from employments e join employment_details d on d.employment_id = e.id where e.person_id = $1`,
+    [env.persons.flow],
+  );
+  expect(job!.code).toMatch(/\w+/);
+  const [pay] = await query<{ status: string }>(
+    `select status from pay_assignments where employment_id = $1`,
+    [job!.id],
+  );
+  expect(pay!.status).toBe('pending');
+  const [stage] = await query<{ kind: string }>(
+    `select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`,
+    [env.applications.flow],
+  );
+  expect(stage!.kind).toBe('hired');
+  expect(
+    await query(
+      `select 1 from appointment_letters l join offers o on o.id = l.offer_id where o.application_id = $1`,
+      [env.applications.flow],
+    ),
+  ).toHaveLength(1);
+
+  // The person is in the directory and on the org chart, and the seat shows filled.
+  await hr.page.goto('/staff/people');
+  await hr.page.getByPlaceholder('Search by name, code, title or department').fill('Maya');
+  await expect(hr.page.getByText(FLOW.name).filter({ visible: true }).first()).toBeVisible();
+  await hr.page.goto('/staff/organisation/chart?view=outline');
+  await expect(hr.page.getByText(FLOW.name).filter({ visible: true }).first()).toBeVisible();
+  await hr.context.close();
+  await approver.context.close();
+
+  // The new employee signs in (HR's reset sets the first password; the test sets it directly), sees the welcome
+  // page, punches attendance and sees leave balances: nothing else was set up for them.
+  const [person] = await query<{ user_id: string }>(`select user_id from people where id = $1`, [
+    env.persons.flow,
+  ]);
+  const password = `Test-pass-${randomBytes(4).toString('hex')}-${randomBytes(4).toString('hex')}`;
+  await setPassword(person!.user_id, password);
+  const context = await browser.newContext({
+    baseURL: baseURL!,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  await enrolTotpViaApi(context.request, baseURL!, { email, password });
+  const page = await context.newPage();
+  await page.goto('/staff/welcome');
+  await hydrated(page);
+  await expect(page.getByTestId('welcome-when')).toContainText('You joined on');
+  await expect(page.getByTestId('welcome-manager')).toContainText(PEOPLE.manager);
+  // The policy due after joining was asked at conversion.
+  await expect(
+    page.getByTestId('policy-row').filter({ hasText: 'Leave and attendance rules' }),
+  ).toBeVisible();
+  await page.goto('/staff/attendance');
+  await page.getByTestId('punch-button').click();
+  await expect(page.getByTestId('punch-state')).toContainText('Punched in at');
+  await page.goto('/staff/leave');
+  await expect(page.getByRole('heading', { name: 'My leave', level: 1 })).toBeVisible();
+  await expect(page.getByText('Balances').first()).toBeVisible();
+  await context.close();
+});
+
+test('probation: the manager recommends an extension and HR approves it, the letter exists; later confirmation', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const [job] = await query<{ id: string }>(`select id from employments where person_id = $1`, [
+    env.persons.flow,
+  ]);
+  const [before] = await query<{ end_date: string }>(
+    `select end_date::text from joining_probation_periods where employment_id = $1 order by created_at desc limit 1`,
+    [job!.id],
+  );
+
+  const manager = await open(browser, baseURL!, JNG_MANAGER_STATE);
+  await manager.page.goto('/staff/people/probation');
+  await expect(manager.page.getByText(FLOW.name).filter({ visible: true }).first()).toBeVisible();
+  // Only the manager's own line: nobody who reports elsewhere is here.
+  await manager.page.getByText(FLOW.name).filter({ visible: true }).first().click();
+  await expect(manager.page.getByTestId('review-form')).toBeVisible();
+  await manager.page.getByRole('radio', { name: 'Extend the probation' }).check();
+  await manager.page.getByTestId('extend-months').fill('1');
+  await manager.page.getByTestId('review-reason').fill('Needs a little longer on site work.');
+  await manager.page.getByTestId('send-review').click();
+  await expect(manager.page.getByTestId('open-review')).toContainText('Extend the probation');
+  // The manager recorded it, so HR decides: no decision bar for them.
+  await expect(manager.page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(manager.page.getByTestId('maker-cannot-approve')).toBeVisible();
+
+  const approver = await open(browser, baseURL!, JNG_APPROVER_STATE);
+  await approver.page.goto(`/staff/people/probation/${job!.id}`);
+  await expect(approver.page.getByTestId('open-recommendation')).toContainText('1 month');
+  await approver.page.getByRole('button', { name: 'Approve' }).click();
+  await expect(approver.page.getByTestId('periods')).toContainText('Extended to');
+  const [after] = await query<{ end_date: string }>(
+    `select end_date::text from joining_probation_periods where employment_id = $1 order by created_at desc limit 1`,
+    [job!.id],
+  );
+  expect(after!.end_date > before!.end_date).toBe(true);
+  // The extension letter: its template is published (HR does that through the template approval); the worker makes the letter.
+  expect((await makeDocuments()).letters).toBeGreaterThan(0);
+  await approver.page.reload();
+  await expect(approver.page.getByTestId('letter-row')).toHaveAttribute('data-status', 'ready');
+  await expect(approver.page.getByTestId('letter-row')).toContainText('Probation extension letter');
+
+  // Later: the manager recommends confirmation, HR approves it.
+  await manager.page.reload();
+  await expect(manager.page.getByTestId('review-form')).toBeVisible();
+  await manager.page.getByRole('radio', { name: 'Confirm' }).check();
+  await manager.page.getByTestId('review-reason').fill('Meets every goal.');
+  await manager.page.getByTestId('send-review').click();
+  await expect(manager.page.getByTestId('open-review')).toContainText('Confirm');
+  await approver.page.reload();
+  await approver.page.getByRole('button', { name: 'Approve' }).click();
+  await expect(approver.page.getByTestId('confirmation-date')).toBeVisible();
+  expect((await makeDocuments()).letters).toBeGreaterThan(0);
+  await approver.page.reload();
+  await expect(approver.page.getByTestId('letter-row')).toHaveCount(2);
+  const [d] = await query<{ confirmation_date: string }>(
+    `select confirmation_date::text from employment_details where employment_id = $1`,
+    [job!.id],
+  );
+  expect(d!.confirmation_date).toBeTruthy();
+  await manager.context.close();
+  await approver.context.close();
+});
+
+test('conversion is refused while something stands in the way, and someone who did not join leaves the seat vacant', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const hr = await open(browser, baseURL!, JNG_HR_STATE);
+  await hr.page.goto(`/staff/joining/${env.joinings.refusal}`);
+  await expect(hr.page.getByTestId('blockers')).toContainText(
+    'The documents and details are not all verified yet.',
+  );
+  await expect(hr.page.getByTestId('prepare-conversion')).toBeDisabled();
+
+  await hr.page.goto(`/staff/joining/${env.joinings.absent}`);
+  await hr.page.getByTestId('record-actions').click();
+  await hr.page.getByRole('menuitem', { name: 'Did not join' }).click();
+  await hr.page.getByRole('dialog').getByLabel('Reason').fill('Took another job.');
+  await hr.page.getByRole('dialog').getByRole('button', { name: 'Did not join' }).click();
+  await expect(hr.page.getByText('This person did not join').first()).toBeVisible();
+  await expect(hr.page.getByTestId('prepare-conversion')).toHaveCount(0);
+  const [kase] = await query<{ status: string }>(
+    `select c.status from onboarding_cases c join joinings j on j.case_id = c.id where j.id = $1`,
+    [env.joinings.absent],
+  );
+  expect(kase!.status).toBe('cancelled');
+  expect(
+    await query(`select 1 from employments where person_id = $1`, [env.persons.absent]),
+  ).toHaveLength(0);
+  await hr.context.close();
+  void typed;
+});

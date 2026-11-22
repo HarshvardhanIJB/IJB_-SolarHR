@@ -1,0 +1,135 @@
+import { randomBytes } from 'node:crypto';
+import type { Browser, Locator, Page } from '@playwright/test';
+import { expect, hydrated, test } from '../auth/fixtures';
+import { closeOrgDb } from '../org/db';
+import { JNG_HR_STATE, JNG_IT_STATE, JOINERS, jngCandidateState } from './env';
+import { closeJoiningDb, query, readEnv } from './support';
+
+/*
+ * Keyboard only: no mouse. The owner of a task finishes it with a note, HR opens the actions menu and sets
+ * the first day, and the joiner reads and signs a policy; every control is reached with Tab, Enter, Space
+ * and the arrow keys, and a dialog gives the focus back where it came from.
+ */
+
+const KEY = JOINERS.keyboard!;
+
+async function open(browser: Browser, baseURL: string, storageState: string) {
+  const [a, b, c] = randomBytes(3);
+  const context = await browser.newContext({
+    baseURL,
+    storageState,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+    extraHTTPHeaders: { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` },
+  });
+  const page = await context.newPage();
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    const response = await goto(url, options);
+    await hydrated(page);
+    return response;
+  };
+  return { context, page: page as Page };
+}
+
+/** Presses Tab until the target has the focus: proves it is in the tab order and says how far it is. */
+async function tabTo(page: Page, target: Locator, max = 120): Promise<number> {
+  for (let i = 1; i <= max; i++) {
+    await page.keyboard.press('Tab');
+    if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return i;
+  }
+  throw new Error('The control cannot be reached with the keyboard');
+}
+
+test.afterAll(async () => {
+  await closeJoiningDb();
+  await closeOrgDb();
+});
+
+test('the owner of a task finishes it with the keyboard', async ({ browser, baseURL }) => {
+  const env = readEnv();
+  const { context, page } = await open(browser, baseURL!, JNG_IT_STATE);
+  await page.goto('/staff/joining/tasks');
+  const row = page
+    .getByTestId('my-task')
+    .filter({ hasText: KEY.name })
+    .filter({ hasText: 'Issue a laptop' });
+  const button = row.getByTestId('task-done');
+  await expect(button).toBeVisible();
+  await tabTo(page, button);
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  // The note is the first field; type, then Tab to the confirm button and press Enter.
+  await page.keyboard.type('Laptop is ready.');
+  await tabTo(page, dialog.getByRole('button', { name: 'Mark done' }), 6);
+  await page.keyboard.press('Enter');
+  await expect(row).toBeHidden();
+  const [task] = await query<{ status: string; note: string }>(
+    `select status, note from joining_tasks where joining_id = $1 and key = 'laptop'`,
+    [env.joinings.keyboard],
+  );
+  expect(task).toEqual({ status: 'done', note: 'Laptop is ready.' });
+  // Escape closes a dialog and gives the focus back.
+  const next = page
+    .getByTestId('my-task')
+    .filter({ hasText: KEY.name })
+    .first()
+    .getByTestId('task-done');
+  await tabTo(page, next);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(next).toBeFocused();
+  await context.close();
+});
+
+test('HR sets the first day from the actions menu with the keyboard', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const { context, page } = await open(browser, baseURL!, JNG_HR_STATE);
+  await page.goto(`/staff/joining/${env.joinings.keyboard}`);
+  await tabTo(page, page.getByTestId('record-actions'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  await page.keyboard.press('Enter'); // the first item: the first-day arrangements
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await page.getByTestId('arr-place').fill('');
+  await tabTo(page, page.getByTestId('arr-place'), 6);
+  await page.keyboard.type('Ahmedabad Branch, reception');
+  await tabTo(page, page.getByTestId('save-arrangements'), 8);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Ahmedabad Branch, reception')).toBeVisible();
+  await context.close();
+});
+
+test('the joiner reads and signs a policy with the keyboard', async ({ browser, baseURL }) => {
+  const env = readEnv();
+  const { context, page } = await open(browser, baseURL!, jngCandidateState('keyboard'));
+  await page.goto('/candidate/welcome');
+  const row = page.locator('[data-testid="policy-row"][data-key="code_of_conduct"]');
+  await tabTo(page, row.getByTestId('open-policy'));
+  await page.keyboard.press('Enter');
+  await expect(row.getByTestId('sign-policy')).toBeEnabled();
+  await tabTo(page, row.getByTestId('sign-policy'), 4);
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await tabTo(page, dialog.getByTestId('typed-name'), 6);
+  await page.keyboard.type(KEY.name);
+  await tabTo(page, dialog.getByRole('checkbox'), 4);
+  await page.keyboard.press('Space');
+  await tabTo(page, dialog.getByTestId('sign-submit'), 4);
+  await page.keyboard.press('Enter');
+  await expect(row).toHaveAttribute('data-status', 'signed');
+  const [ack] = await query<{ status: string }>(
+    `select a.status from joining_acknowledgements a join joining_policies p on p.id = a.policy_id where a.joining_id = $1 and p.key = 'code_of_conduct'`,
+    [env.joinings.keyboard],
+  );
+  expect(ack!.status).toBe('signed');
+  await context.close();
+});

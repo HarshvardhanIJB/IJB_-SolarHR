@@ -30,7 +30,9 @@ export function MyTasksPage() {
   const utils = trpc.useUtils();
   const [closed, setClosed] = useState(false);
   const query = trpc.joining.task.mine.useQuery({ includeClosed: closed }, { retry: false });
-  const [dialog, setDialog] = useState<{ task: MyTaskItem; kind: 'done' | 'notNeeded' } | null>(null);
+  const [dialog, setDialog] = useState<{ task: MyTaskItem; kind: 'done' | 'notNeeded' } | null>(
+    null,
+  );
   const done = trpc.joining.task.complete.useMutation();
   const notNeeded = trpc.joining.task.notNeeded.useMutation();
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
@@ -83,7 +85,10 @@ export function MyTasksPage() {
           >
             {t('markDone')}
           </Button>
-          <Button onClick={() => setDialog({ task, kind: 'notNeeded' })} data-testid="task-not-needed">
+          <Button
+            onClick={() => setDialog({ task, kind: 'notNeeded' })}
+            data-testid="task-not-needed"
+          >
             {t('notNeeded')}
           </Button>
         </div>

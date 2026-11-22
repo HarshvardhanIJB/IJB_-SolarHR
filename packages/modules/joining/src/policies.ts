@@ -53,7 +53,7 @@ import { addDays, policyDueDate } from './logic';
 import { personNames, personUserId, seatOfPerson } from './lookup';
 import { joiningEvents, notifyQuietly, STAFF_LINKS } from './notify';
 import { AUDIT, DOCUMENT_TYPES, PERSON_OWNER_TYPE, joiningPermissions as p } from './permissions';
-import { policiesAsOf, versionInForce } from './settings';
+import { loadSettings, policiesAsOf, versionInForce } from './settings';
 import { getPositionAsOf } from '@solarhr/module-org';
 
 /*
@@ -66,9 +66,8 @@ import { getPositionAsOf } from '@solarhr/module-org';
 
 export type AckRow = typeof joiningAcknowledgements.$inferSelect;
 
-/** How long a signing request made for a joiner stays open after it is made: a transport window, not a policy. */
-const SIGNING_WINDOW_DAYS = 30;
-const signingExpiry = (from: Date) => new Date(from.getTime() + SIGNING_WINDOW_DAYS * 86_400_000);
+/** When a signing request made now closes: the number of days is a setting. */
+const signingExpiry = (from: Date, days: number) => new Date(from.getTime() + days * 86_400_000);
 
 // ------------------------------------------------------------------------------- asking people
 
@@ -544,7 +543,10 @@ export async function signAcknowledgement(
       {
         documentId: stored.document.id,
         signers: [{ userId: who.userId, roleLabel: 'Employee' }],
-        expiresAt: signingExpiry((deps.now ?? (() => new Date()))()),
+        expiresAt: signingExpiry(
+          (deps.now ?? (() => new Date()))(),
+          (await loadSettings(who.t.tx, s.actor.orgId)).signingWindowDays,
+        ),
         title: policy.title,
       },
       deps,
@@ -991,7 +993,7 @@ export async function runUndertakingSweep(
           {
             documentId: generated.documentId,
             signers: [{ userId, roleLabel: 'Employee' }],
-            expiresAt: signingExpiry(now),
+            expiresAt: signingExpiry(now, (await loadSettings(s.tx, orgId)).signingWindowDays),
             title: policy.title,
           },
           deps,

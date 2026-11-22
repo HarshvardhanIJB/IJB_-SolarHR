@@ -34,6 +34,7 @@ import { managerForSeat, personNames } from './lookup';
 import { joiningEvents, notifyQuietly, STAFF_LINKS } from './notify';
 import { simplePdf } from './pdf';
 import { DOCUMENT_TYPES, PERSON_OWNER_TYPE, joiningPermissions as p } from './permissions';
+import { loadSettings } from './settings';
 
 /*
  * The joining report (ONB-09): the actual date and time the joiner reported, the place and the
@@ -43,9 +44,6 @@ import { DOCUMENT_TYPES, PERSON_OWNER_TYPE, joiningPermissions as p } from './pe
  */
 
 export type ReportRow = typeof joiningReports.$inferSelect;
-
-/** How long the signing request of a joining report stays open: a transport window, not a policy. */
-const SIGNING_WINDOW_DAYS = 30;
 
 export const reportInput = z.strictObject({
   /** The day the joiner reported (the organisation's calendar), never in the future. */
@@ -232,7 +230,9 @@ export async function recordJoiningReport(
     {
       documentId: stored.document.id,
       signers: [{ userId: row.candidateUserId, roleLabel: 'Employee' }],
-      expiresAt: new Date(now.getTime() + SIGNING_WINDOW_DAYS * 86_400_000),
+      expiresAt: new Date(
+        now.getTime() + (await loadSettings(s.tx, s.actor.orgId)).signingWindowDays * 86_400_000,
+      ),
       title: 'Joining report',
     },
     deps,

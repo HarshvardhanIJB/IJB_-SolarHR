@@ -77,9 +77,11 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const refresh = () => void utils.joining.invalidate();
   const days = Math.round(
-    (Date.parse(`${view.joining.date}T00:00:00Z`) - Date.parse(`${view.today}T00:00:00Z`)) / 86_400_000,
+    (Date.parse(`${view.joining.date}T00:00:00Z`) - Date.parse(`${view.today}T00:00:00Z`)) /
+      86_400_000,
   );
-  const plan = (when: 'first_day' | 'first_week') => view.plan?.items.filter((i) => i.when === when) ?? [];
+  const plan = (when: 'first_day' | 'first_week') =>
+    view.plan?.items.filter((i) => i.when === when) ?? [];
   const unsigned = view.policies.filter((p) => p.status !== 'signed');
 
   const onSignPolicy = (policy: PolicyView) => (signature: Signature) =>
@@ -98,9 +100,14 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
   return (
     <div className="flex flex-col gap-6" data-testid="welcome">
       <header className="flex flex-col gap-2">
-        <h1 className="text-title-1 md:text-display">{t('hello', { name: view.joiner.name.split(' ')[0] ?? '' })}</h1>
+        <h1 className="text-title-1 md:text-display">
+          {t('hello', { name: view.joiner.name.split(' ')[0] ?? '' })}
+        </h1>
         <p className="text-headline font-normal text-text-2" data-testid="welcome-position">
-          {t('role', { position: view.joiner.positionTitle, department: view.joiner.departmentName })}
+          {t('role', {
+            position: view.joiner.positionTitle,
+            department: view.joiner.departmentName,
+          })}
         </p>
       </header>
 
@@ -162,15 +169,24 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
       )}
 
       <Card padding="md" data-testid="welcome-people">
-        <CardHeader title={t('peopleTitle')} subtitle={side === 'candidate' ? t('peopleNote') : undefined} />
+        <CardHeader
+          title={t('peopleTitle')}
+          subtitle={side === 'candidate' ? t('peopleNote') : undefined}
+        />
         <div className="grid gap-6 sm:grid-cols-2">
           <section>
             <h3 className="mb-2 text-headline">{t('manager')}</h3>
             {view.manager ? (
               <p className="text-body" data-testid="welcome-manager">
                 {view.manager.name}
-                {view.manager.positionTitle ? <span className="block text-callout text-text-2">{view.manager.positionTitle}</span> : null}
-                {view.manager.workEmail ? <span className="block text-callout text-text-2">{view.manager.workEmail}</span> : null}
+                {view.manager.positionTitle ? (
+                  <span className="block text-callout text-text-2">
+                    {view.manager.positionTitle}
+                  </span>
+                ) : null}
+                {view.manager.workEmail ? (
+                  <span className="block text-callout text-text-2">{view.manager.workEmail}</span>
+                ) : null}
               </p>
             ) : (
               <p className="text-callout text-text-2">{t('toBeConfirmed')}</p>
@@ -179,7 +195,9 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
             {view.buddy ? (
               <p className="text-body" data-testid="welcome-buddy">
                 {view.buddy.name}
-                {view.buddy.workEmail ? <span className="block text-callout text-text-2">{view.buddy.workEmail}</span> : null}
+                {view.buddy.workEmail ? (
+                  <span className="block text-callout text-text-2">{view.buddy.workEmail}</span>
+                ) : null}
               </p>
             ) : (
               <p className="text-callout text-text-2">{t('noBuddy')}</p>
@@ -210,7 +228,12 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
             {view.toBring.map((b, i) => (
               <li key={i} className="text-body">
                 {b.label}
-                {b.dueDate ? <span className="text-callout text-text-2"> · {t('bringBy', { date: formatDate(b.dueDate) })}</span> : null}
+                {b.dueDate ? (
+                  <span className="text-callout text-text-2">
+                    {' '}
+                    · {t('bringBy', { date: formatDate(b.dueDate) })}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -219,7 +242,13 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
 
       {view.report.recorded && !view.joined && (
         <Card padding="md" data-testid="welcome-report">
-          <CardHeader title={t('reportTitle')} subtitle={t('reportBody', { date: formatDate(view.report.date ?? ''), place: view.report.place ?? '' })} />
+          <CardHeader
+            title={t('reportTitle')}
+            subtitle={t('reportBody', {
+              date: formatDate(view.report.date ?? ''),
+              place: view.report.place ?? '',
+            })}
+          />
           {view.report.signed ? (
             <Banner tone="positive" title={t('reportSigned')} />
           ) : (
@@ -227,11 +256,20 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
               <Button
                 leading={<ExternalLink aria-hidden="true" />}
                 loading={reportLink.isPending}
-                onClick={() => reportLink.mutate(undefined, { onSuccess: (r) => window.open(r.url, '_blank', 'noopener'), onError: fail })}
+                onClick={() =>
+                  reportLink.mutate(undefined, {
+                    onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
+                    onError: fail,
+                  })
+                }
               >
                 {t('openReport')}
               </Button>
-              <Button variant="primary" onClick={() => setSigning('report')} data-testid="sign-report">
+              <Button
+                variant="primary"
+                onClick={() => setSigning('report')}
+                data-testid="sign-report"
+              >
                 {t('signReport')}
               </Button>
             </div>
@@ -242,22 +280,34 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
       <Card padding="md" data-testid="welcome-todo">
         <CardHeader
           title={t('todoTitle')}
-          subtitle={unsigned.length === 0 && view.tasks.every((x) => x.status !== 'open') ? t('todoDone') : t('todoBody')}
+          subtitle={
+            unsigned.length === 0 && view.tasks.every((x) => x.status !== 'open')
+              ? t('todoDone')
+              : t('todoBody')
+          }
         />
         {view.tasks.length > 0 && (
           <ul className="mb-4">
             {view.tasks.map((task) => (
-              <li key={task.id} className="flex items-center gap-3 border-b border-border py-3 last:border-b-0" data-testid="my-joiner-task">
+              <li
+                key={task.id}
+                className="flex items-center gap-3 border-b border-border py-3 last:border-b-0"
+                data-testid="my-joiner-task"
+              >
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-medium">{task.title}</p>
-                  {task.description && <p className="text-callout text-text-2">{task.description}</p>}
+                  {task.description && (
+                    <p className="text-callout text-text-2">{task.description}</p>
+                  )}
                 </div>
                 {task.status === 'open' ? (
                   <Button
                     size="sm"
                     leading={<Check aria-hidden="true" />}
                     loading={complete.isPending}
-                    onClick={() => complete.mutate({ taskId: task.id }, { onSuccess: refresh, onError: fail })}
+                    onClick={() =>
+                      complete.mutate({ taskId: task.id }, { onSuccess: refresh, onError: fail })
+                    }
                   >
                     {t('markDone')}
                   </Button>
@@ -274,7 +324,13 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
         ) : (
           <ul>
             {view.policies.map((p) => (
-              <li key={p.id} className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0" data-testid="policy-row" data-status={p.status} data-key={p.policyKey}>
+              <li
+                key={p.id}
+                className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0"
+                data-testid="policy-row"
+                data-status={p.status}
+                data-key={p.policyKey}
+              >
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-body font-medium">{p.policyTitle}</p>
@@ -282,12 +338,20 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                     {p.dueDate && p.status !== 'signed' && (
                       <p className="mt-1 text-callout text-text-2">
                         {t('signBy', { date: formatDate(p.dueDate) })}
-                        {p.overdue ? <Badge tone="negative" className="ml-2">{t('overdue')}</Badge> : null}
+                        {p.overdue ? (
+                          <Badge tone="negative" className="ml-2">
+                            {t('overdue')}
+                          </Badge>
+                        ) : null}
                       </p>
                     )}
                   </div>
                   {p.status === 'signed' ? (
-                    <Badge tone="positive">{t('signedOn', { date: p.signedAt ? formatDate(p.signedAt.slice(0, 10)) : '' })}</Badge>
+                    <Badge tone="positive">
+                      {t('signedOn', {
+                        date: p.signedAt ? formatDate(p.signedAt.slice(0, 10)) : '',
+                      })}
+                    </Badge>
                   ) : null}
                 </div>
                 {p.status !== 'signed' && (
@@ -299,7 +363,9 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                             <Textarea
                               rows={3}
                               value={disclosure[p.id] ?? ''}
-                              onChange={(e) => setDisclosure((d) => ({ ...d, [p.id]: e.target.value }))}
+                              onChange={(e) =>
+                                setDisclosure((d) => ({ ...d, [p.id]: e.target.value }))
+                              }
                               data-testid="disclosure"
                             />
                           </Field>
@@ -310,7 +376,12 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                           data-testid="prepare-copy"
                           onClick={() =>
                             prepare.mutate(
-                              { ackId: p.id, ...(disclosure[p.id]?.trim() ? { disclosure: disclosure[p.id]!.trim() } : {}) },
+                              {
+                                ackId: p.id,
+                                ...(disclosure[p.id]?.trim()
+                                  ? { disclosure: disclosure[p.id]!.trim() }
+                                  : {}),
+                              },
                               { onSuccess: refresh, onError: fail },
                             )
                           }
@@ -320,7 +391,11 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                       </div>
                     )}
                     {p.preparing && (
-                      <p className="text-callout text-text-2" aria-live="polite" data-testid="preparing">
+                      <p
+                        className="text-callout text-text-2"
+                        aria-live="polite"
+                        data-testid="preparing"
+                      >
                         {t('preparing')}
                       </p>
                     )}
@@ -353,7 +428,11 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                         >
                           {t('sign')}
                         </Button>
-                        {!p.opened && <span className="self-center text-callout text-text-2">{t('openFirst')}</span>}
+                        {!p.opened && (
+                          <span className="self-center text-callout text-text-2">
+                            {t('openFirst')}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -373,7 +452,11 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
 
       <Dialog open={signing !== null} onOpenChange={(o) => !o && setSigning(null)}>
         <DialogContent
-          title={signing === 'report' ? t('signReportTitle') : t('signTitle', { title: signing?.policyTitle ?? '' })}
+          title={
+            signing === 'report'
+              ? t('signReportTitle')
+              : t('signTitle', { title: signing?.policyTitle ?? '' })
+          }
           description={signing === 'report' ? t('signReportBody') : t('signBody')}
           size="md"
         >
@@ -402,7 +485,10 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
       </Dialog>
       {side === 'candidate' && view.joined && (
         <Banner tone="info" title={t('nowEmployeeTitle')}>
-          {t('nowEmployeeBody')} <Link href="/staff/sign-in" className="text-accent-ink underline">{t('signIn')}</Link>
+          {t('nowEmployeeBody')}{' '}
+          <Link href="/staff/sign-in" className="text-accent-ink underline">
+            {t('signIn')}
+          </Link>
         </Banner>
       )}
     </div>

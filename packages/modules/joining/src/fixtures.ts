@@ -85,7 +85,8 @@ const asActor = <R>(env: FixtureEnv, actor: Actor, work: Parameters<typeof withS
 async function candidateAccount(env: FixtureEnv, name: string, phone: string): Promise<string> {
   const { rows: made } = (await env.pool.query(
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
-     values ($1, $2, $3, false, $4, true, 'candidate') returning id`,
+     values ($1, $2, $3, false, $4, true, 'candidate')
+     on conflict (phone_number) do update set name = excluded.name, status = 'active' returning id`,
     [
       env.orgId,
       name,
@@ -95,7 +96,8 @@ async function candidateAccount(env: FixtureEnv, name: string, phone: string): P
   )) as { rows: { id: string }[] };
   await env.pool.query(
     `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
-     select $1, $2, r.id, 'self', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'candidate'`,
+     select $1, $2, r.id, 'self', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'candidate'
+        and not exists (select 1 from role_assignments x where x.user_id = $2)`,
     [env.orgId, made[0]!.id],
   );
   return made[0]!.id;

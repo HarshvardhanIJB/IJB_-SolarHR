@@ -109,6 +109,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       probationDueSoonDays: 30,
       welcomeDaysAfterJoining: 14,
       probationMaxTotalMonths: 12,
+      signingWindowDays: 30,
     }),
   'joining.settings.saveTaskTemplate': (c) =>
     c.joining.settings.saveTaskTemplate({

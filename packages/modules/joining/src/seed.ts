@@ -57,6 +57,7 @@ export const DEMO_PROBATION_REMINDER_DAYS = [30, 14, 7];
 export const DEMO_PROBATION_DUE_SOON_DAYS = 30;
 export const DEMO_WELCOME_DAYS_AFTER_JOINING = 14;
 export const DEMO_PROBATION_MAX_TOTAL_MONTHS = 12;
+export const DEMO_SIGNING_WINDOW_DAYS = 30;
 const FROM = '2024-04-01';
 const PDF = 'application/pdf';
 const MB = 1024 * 1024;
@@ -481,6 +482,7 @@ async function seedReference(tx: Executor, orgId: string): Promise<JoiningSeedSu
       probationDueSoonDays: DEMO_PROBATION_DUE_SOON_DAYS,
       welcomeDaysAfterJoining: DEMO_WELCOME_DAYS_AFTER_JOINING,
       probationMaxTotalMonths: DEMO_PROBATION_MAX_TOTAL_MONTHS,
+      signingWindowDays: DEMO_SIGNING_WINDOW_DAYS,
     })
     .onConflictDoNothing();
 

@@ -14,7 +14,11 @@ export function JoiningSectionNav() {
   // A new employee sees the welcome page for the first days (the server says when it is over).
   const welcome = trpc.joining.me.welcome.useQuery(undefined, { retry: false });
   const items = [
-    { id: 'welcome', href: JOINING_PATHS.welcome, show: welcome.data?.via === 'employee' && welcome.data.open },
+    {
+      id: 'welcome',
+      href: JOINING_PATHS.welcome,
+      show: welcome.data?.via === 'employee' && welcome.data.open,
+    },
     { id: 'joiners', href: JOINING_PATHS.joiners, show: can('joining.record.read') },
     { id: 'tasks', href: JOINING_PATHS.tasks, show: true },
     { id: 'policies', href: JOINING_PATHS.policies, show: can('joining.policy.read') },

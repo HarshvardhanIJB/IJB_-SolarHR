@@ -65,7 +65,11 @@ export function JoinerRecordPage({ joiningId }: { joiningId: string }) {
     ) : (
       <Page>
         <Card>
-          <EmptyState illustration="inbox" title={t('loadFailedTitle')} description={t('loadFailedBody')} />
+          <EmptyState
+            illustration="inbox"
+            title={t('loadFailedTitle')}
+            description={t('loadFailedBody')}
+          />
         </Card>
       </Page>
     );
@@ -77,7 +81,6 @@ type Dialogs = null | 'postpone' | 'didNotJoin' | 'arrangements' | 'buddy' | 're
 
 function Record({ view }: { view: JoiningRecord }) {
   const t = useT('record');
-  const ts = useT('status');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
   const [dialog, setDialog] = useState<Dialogs>(null);
@@ -91,8 +94,14 @@ function Record({ view }: { view: JoiningRecord }) {
   const preparing = view.status === 'preparing';
   const manage = view.can.manage && preparing;
 
-  const postponed = trpc.joining.postpone.useMutation({ onSuccess: ok('postponedToast'), onError: fail });
-  const didNot = trpc.joining.didNotJoin.useMutation({ onSuccess: ok('didNotJoinToast'), onError: fail });
+  const postponed = trpc.joining.postpone.useMutation({
+    onSuccess: ok('postponedToast'),
+    onError: fail,
+  });
+  const didNot = trpc.joining.didNotJoin.useMutation({
+    onSuccess: ok('didNotJoinToast'),
+    onError: fail,
+  });
   const [newDate, setNewDate] = useState<string | null>(null);
 
   return (
@@ -142,28 +151,26 @@ function Record({ view }: { view: JoiningRecord }) {
       </div>
 
       <ReasonDialog
-          open={dialog === 'postpone'}
-          onOpenChange={(o) => !o && setDialog(null)}
-          title={t('postponeTitle')}
-          description={t('postponeBody')}
-          label={t('reasonLabel')}
-          confirm={t('postpone')}
-          loading={postponed.isPending}
-          extra={
-            <Field label={t('newDate')}>
-              <DatePicker
-                value={newDate}
-                onValueChange={setNewDate}
-                min={view.today}
-                today={view.today}
-                aria-label={t('newDate')}
-              />
-            </Field>
-          }
-          onConfirm={(reason) =>
-            newDate && postponed.mutate({ joiningId: view.id, newDate, reason })
-          }
-        />
+        open={dialog === 'postpone'}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title={t('postponeTitle')}
+        description={t('postponeBody')}
+        label={t('reasonLabel')}
+        confirm={t('postpone')}
+        loading={postponed.isPending}
+        extra={
+          <Field label={t('newDate')}>
+            <DatePicker
+              value={newDate}
+              onValueChange={setNewDate}
+              min={view.today}
+              today={view.today}
+              aria-label={t('newDate')}
+            />
+          </Field>
+        }
+        onConfirm={(reason) => newDate && postponed.mutate({ joiningId: view.id, newDate, reason })}
+      />
       <ReasonDialog
         open={dialog === 'didNotJoin'}
         onOpenChange={(o) => !o && setDialog(null)}
@@ -175,7 +182,11 @@ function Record({ view }: { view: JoiningRecord }) {
         loading={didNot.isPending}
         onConfirm={(reason) => didNot.mutate({ joiningId: view.id, reason })}
       />
-      <ArrangementsDialog view={view} open={dialog === 'arrangements'} onClose={() => setDialog(null)} />
+      <ArrangementsDialog
+        view={view}
+        open={dialog === 'arrangements'}
+        onClose={() => setDialog(null)}
+      />
       <BuddyDialog view={view} open={dialog === 'buddy'} onClose={() => setDialog(null)} />
       <ReportDialog view={view} open={dialog === 'report'} onClose={() => setDialog(null)} />
       <ConvertDialog view={view} open={dialog === 'convert'} onClose={() => setDialog(null)} />
@@ -236,7 +247,8 @@ function DetailsCard({ view }: { view: JoiningRecord }) {
           view.onboarding ? (
             <span className="flex flex-col gap-1">
               <span>
-                {tob(view.onboarding.status)} · {view.onboarding.itemsAccepted}/{view.onboarding.itemsTotal}
+                {tob(view.onboarding.status)} · {view.onboarding.itemsAccepted}/
+                {view.onboarding.itemsTotal}
               </span>
               <Link
                 href={`/staff/hiring/onboarding/${view.onboarding.caseId}`}
@@ -279,9 +291,14 @@ function TasksCard({ view, manage }: { view: JoiningRecord; manage: boolean }) {
   const to = useT('owners');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
-  const [target, setTarget] = useState<{ task: TaskItem; kind: 'done' | 'notNeeded' | 'reassign' } | null>(null);
+  const [target, setTarget] = useState<{
+    task: TaskItem;
+    kind: 'done' | 'notNeeded' | 'reassign';
+  } | null>(null);
   const [assignee, setAssignee] = useState('');
-  const staff = trpc.joining.task.assignable.useQuery(undefined, { enabled: target?.kind === 'reassign' });
+  const staff = trpc.joining.task.assignable.useQuery(undefined, {
+    enabled: target?.kind === 'reassign',
+  });
   const complete = trpc.joining.task.complete.useMutation();
   const notNeeded = trpc.joining.task.notNeeded.useMutation();
   const reassign = trpc.joining.task.reassign.useMutation();
@@ -297,7 +314,10 @@ function TasksCard({ view, manage }: { view: JoiningRecord; manage: boolean }) {
     <Card padding="md" data-testid="tasks-card">
       <CardHeader
         title={t('tasksTitle')}
-        subtitle={t('tasksSubtitle', { done: view.tasks.filter((x) => x.status !== 'open' && x.status !== 'cancelled').length, total: view.tasks.filter((x) => x.status !== 'cancelled').length })}
+        subtitle={t('tasksSubtitle', {
+          done: view.tasks.filter((x) => x.status !== 'open' && x.status !== 'cancelled').length,
+          total: view.tasks.filter((x) => x.status !== 'cancelled').length,
+        })}
         action={
           manage ? (
             <Button
@@ -342,10 +362,12 @@ function TasksCard({ view, manage }: { view: JoiningRecord; manage: boolean }) {
                   </span>
                   <span className="num">{tt('due', { date: formatDate(task.dueDate) })}</span>
                   {task.overdue && <Badge tone="negative">{tt('overdue')}</Badge>}
-                  {task.blocksConversion && task.status === 'open' && <Badge tone="warning">{tt('blocks')}</Badge>}
-                  {task.ownerKind === 'reporting_manager' && !task.assigneeName && task.status === 'open' && (
-                    <Badge tone="warning">{tt('unassigned')}</Badge>
+                  {task.blocksConversion && task.status === 'open' && (
+                    <Badge tone="warning">{tt('blocks')}</Badge>
                   )}
+                  {task.ownerKind === 'reporting_manager' &&
+                    !task.assigneeName &&
+                    task.status === 'open' && <Badge tone="warning">{tt('unassigned')}</Badge>}
                 </p>
                 {task.note && task.status !== 'open' && (
                   <p className="mt-0.5 text-callout text-text-2">{task.note}</p>
@@ -360,14 +382,22 @@ function TasksCard({ view, manage }: { view: JoiningRecord; manage: boolean }) {
                       </Button>
                     </MenuTrigger>
                     <MenuContent align="end">
-                      <MenuItem onSelect={() => setTarget({ task, kind: 'done' })}>{tt('markDone')}</MenuItem>
-                      <MenuItem onSelect={() => setTarget({ task, kind: 'notNeeded' })}>{tt('notNeeded')}</MenuItem>
-                      <MenuItem onSelect={() => setTarget({ task, kind: 'reassign' })}>{tt('reassign')}</MenuItem>
+                      <MenuItem onSelect={() => setTarget({ task, kind: 'done' })}>
+                        {tt('markDone')}
+                      </MenuItem>
+                      <MenuItem onSelect={() => setTarget({ task, kind: 'notNeeded' })}>
+                        {tt('notNeeded')}
+                      </MenuItem>
+                      <MenuItem onSelect={() => setTarget({ task, kind: 'reassign' })}>
+                        {tt('reassign')}
+                      </MenuItem>
                     </MenuContent>
                   </Menu>
                 ) : null
               ) : (
-                <Badge tone={task.status === 'done' ? 'positive' : 'neutral'}>{tt(`status.${task.status}`)}</Badge>
+                <Badge tone={task.status === 'done' ? 'positive' : 'neutral'}>
+                  {tt(`status.${task.status}`)}
+                </Badge>
               )}
             </li>
           ))}
@@ -402,7 +432,10 @@ function TasksCard({ view, manage }: { view: JoiningRecord; manage: boolean }) {
         loading={notNeeded.isPending}
         onConfirm={(reason) =>
           target &&
-          notNeeded.mutate({ taskId: target.task.id, reason }, { onSuccess: done('notNeededToast'), onError: fail })
+          notNeeded.mutate(
+            { taskId: target.task.id, reason },
+            { onSuccess: done('notNeededToast'), onError: fail },
+          )
         }
       />
       <Dialog open={target?.kind === 'reassign'} onOpenChange={(o) => !o && setTarget(null)}>
@@ -451,13 +484,23 @@ function PoliciesCard({ view }: { view: JoiningRecord }) {
   const tp = useT('policy');
   return (
     <Card padding="md" data-testid="policies-card">
-      <CardHeader title={t('policiesTitle')} subtitle={tp('summary', { signed: view.policies.filter((p) => p.status === 'signed').length, total: view.policies.length })} />
+      <CardHeader
+        title={t('policiesTitle')}
+        subtitle={tp('summary', {
+          signed: view.policies.filter((p) => p.status === 'signed').length,
+          total: view.policies.length,
+        })}
+      />
       {view.policies.length === 0 ? (
         <p className="text-callout text-text-2">{tp('none')}</p>
       ) : (
         <ul>
           {view.policies.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 border-b border-border py-3 last:border-b-0" data-status={p.status}>
+            <li
+              key={p.id}
+              className="flex items-center gap-3 border-b border-border py-3 last:border-b-0"
+              data-status={p.status}
+            >
               <div className="min-w-0 flex-1">
                 <p className="text-body">{p.policyTitle}</p>
                 <p className="text-callout text-text-2">
@@ -522,7 +565,11 @@ function JoiningDayCard({
             <>
               <p className="text-callout text-text-2">{tr('notRecorded')}</p>
               {manage && (
-                <Button className="self-start" onClick={() => onOpen('report')} data-testid="record-report">
+                <Button
+                  className="self-start"
+                  onClick={() => onOpen('report')}
+                  data-testid="record-report"
+                >
                   {tr('record')}
                 </Button>
               )}
@@ -538,9 +585,13 @@ function JoiningDayCard({
                 {report.managerName ? ` · ${tr('withManager', { name: report.managerName })}` : ''}
               </p>
               <p className="flex flex-wrap gap-2">
-                <Badge tone={report.signed ? 'positive' : 'warning'}>{report.signed ? tr('signed') : tr('notSigned')}</Badge>
+                <Badge tone={report.signed ? 'positive' : 'warning'}>
+                  {report.signed ? tr('signed') : tr('notSigned')}
+                </Badge>
                 <Badge tone={report.confirmed ? 'positive' : 'neutral'}>
-                  {report.confirmed ? tr('confirmed', { name: report.confirmedByName ?? '' }) : tr('notConfirmed')}
+                  {report.confirmed
+                    ? tr('confirmed', { name: report.confirmedByName ?? '' })
+                    : tr('notConfirmed')}
                 </Badge>
               </p>
               <div className="flex flex-wrap gap-2">
@@ -588,7 +639,11 @@ function JoiningDayCard({
           )}
         </section>
 
-        <section aria-labelledby="conversion-heading" className="flex flex-col gap-3" data-testid="conversion">
+        <section
+          aria-labelledby="conversion-heading"
+          className="flex flex-col gap-3"
+          data-testid="conversion"
+        >
           <h3 id="conversion-heading" className="text-headline">
             {tc('title')}
           </h3>
@@ -607,7 +662,10 @@ function JoiningDayCard({
                   </p>
                   {conversion.pending.approvalRequestId && (
                     <>
-                      <ApprovalCard requestId={conversion.pending.approvalRequestId} texts={texts} />
+                      <ApprovalCard
+                        requestId={conversion.pending.approvalRequestId}
+                        texts={texts}
+                      />
                       <div className="flex flex-wrap items-center gap-2">
                         <ApprovalDecisionBar
                           requestId={conversion.pending.approvalRequestId}
@@ -687,7 +745,15 @@ function JoiningDayCard({
 
 // ---------------------------------------------------------------------------------- dialogs
 
-function ArrangementsDialog({ view, open, onClose }: { view: JoiningRecord; open: boolean; onClose: () => void }) {
+function ArrangementsDialog({
+  view,
+  open,
+  onClose,
+}: {
+  view: JoiningRecord;
+  open: boolean;
+  onClose: () => void;
+}) {
   const t = useT('arrangements');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
@@ -716,7 +782,12 @@ function ArrangementsDialog({ view, open, onClose }: { view: JoiningRecord; open
               loading={save.isPending}
               disabled={place.trim().length < 2 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)}
               onClick={() =>
-                save.mutate({ joiningId: view.id, place: place.trim(), time, ...(contact.trim() ? { contactName: contact.trim() } : {}) })
+                save.mutate({
+                  joiningId: view.id,
+                  place: place.trim(),
+                  time,
+                  ...(contact.trim() ? { contactName: contact.trim() } : {}),
+                })
               }
               data-testid="save-arrangements"
             >
@@ -727,13 +798,26 @@ function ArrangementsDialog({ view, open, onClose }: { view: JoiningRecord; open
       >
         <div className="flex flex-col gap-4">
           <Field label={t('place')}>
-            <Input value={place} onChange={(e) => setPlace(e.target.value)} data-testid="arr-place" />
+            <Input
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+              data-testid="arr-place"
+            />
           </Field>
           <Field label={t('time')}>
-            <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} data-testid="arr-time" />
+            <Input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              data-testid="arr-time"
+            />
           </Field>
           <Field label={t('contact')} optionalLabel={t('optional')}>
-            <Input value={contact} onChange={(e) => setContact(e.target.value)} data-testid="arr-contact" />
+            <Input
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              data-testid="arr-contact"
+            />
           </Field>
         </div>
       </DialogContent>
@@ -741,7 +825,15 @@ function ArrangementsDialog({ view, open, onClose }: { view: JoiningRecord; open
   );
 }
 
-function BuddyDialog({ view, open, onClose }: { view: JoiningRecord; open: boolean; onClose: () => void }) {
+function BuddyDialog({
+  view,
+  open,
+  onClose,
+}: {
+  view: JoiningRecord;
+  open: boolean;
+  onClose: () => void;
+}) {
   const t = useT('buddy');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
@@ -793,7 +885,15 @@ function BuddyDialog({ view, open, onClose }: { view: JoiningRecord; open: boole
   );
 }
 
-function ReportDialog({ view, open, onClose }: { view: JoiningRecord; open: boolean; onClose: () => void }) {
+function ReportDialog({
+  view,
+  open,
+  onClose,
+}: {
+  view: JoiningRecord;
+  open: boolean;
+  onClose: () => void;
+}) {
   const t = useT('report');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
@@ -822,7 +922,13 @@ function ReportDialog({ view, open, onClose }: { view: JoiningRecord; open: bool
               disabled={!date || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || place.trim().length < 2}
               loading={record.isPending}
               onClick={() =>
-                date && record.mutate({ joiningId: view.id, reportedDate: date, reportedTime: time, place: place.trim() })
+                date &&
+                record.mutate({
+                  joiningId: view.id,
+                  reportedDate: date,
+                  reportedTime: time,
+                  place: place.trim(),
+                })
               }
               data-testid="save-report"
             >
@@ -833,22 +939,49 @@ function ReportDialog({ view, open, onClose }: { view: JoiningRecord; open: bool
       >
         <div className="flex flex-col gap-4">
           <Field label={t('date')}>
-            <DatePicker value={date} onValueChange={setDate} max={view.today} today={view.today} aria-label={t('date')} />
+            <DatePicker
+              value={date}
+              onValueChange={setDate}
+              max={view.today}
+              today={view.today}
+              aria-label={t('date')}
+            />
           </Field>
           <Field label={t('time')}>
-            <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} data-testid="report-time" />
+            <Input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              data-testid="report-time"
+            />
           </Field>
           <Field label={t('place')}>
-            <Input value={place} onChange={(e) => setPlace(e.target.value)} data-testid="report-place" />
+            <Input
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+              data-testid="report-place"
+            />
           </Field>
-          {view.manager && <p className="text-callout text-text-2">{t('managerKnown', { name: view.manager.name })}</p>}
+          {view.manager && (
+            <p className="text-callout text-text-2">
+              {t('managerKnown', { name: view.manager.name })}
+            </p>
+          )}
         </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function ConvertDialog({ view, open, onClose }: { view: JoiningRecord; open: boolean; onClose: () => void }) {
+function ConvertDialog({
+  view,
+  open,
+  onClose,
+}: {
+  view: JoiningRecord;
+  open: boolean;
+  onClose: () => void;
+}) {
   const t = useT('conversion');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
@@ -864,7 +997,8 @@ function ConvertDialog({ view, open, onClose }: { view: JoiningRecord; open: boo
     },
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
   });
-  const valid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && (type === 'permanent' || Boolean(end));
+  const valid =
+    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && (type === 'permanent' || Boolean(end));
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -894,9 +1028,17 @@ function ConvertDialog({ view, open, onClose }: { view: JoiningRecord; open: boo
         }
       >
         <div className="flex flex-col gap-4">
-          <p className="text-callout text-text-2">{t('knownFromOffer', { months: view.conversion.probationMonths ?? 0 })}</p>
+          <p className="text-callout text-text-2">
+            {t('knownFromOffer', { months: view.conversion.probationMonths ?? 0 })}
+          </p>
           <Field label={t('workEmail')} hint={t('workEmailHint')}>
-            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" data-testid="work-email" />
+            <Input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="off"
+              data-testid="work-email"
+            />
           </Field>
           <Field label={t('employmentType')}>
             <Select
@@ -911,7 +1053,13 @@ function ConvertDialog({ view, open, onClose }: { view: JoiningRecord; open: boo
           </Field>
           {type === 'fixed_term' && (
             <Field label={t('contractEnd')}>
-              <DatePicker value={end} onValueChange={setEnd} min={view.today} today={view.today} aria-label={t('contractEnd')} />
+              <DatePicker
+                value={end}
+                onValueChange={setEnd}
+                min={view.today}
+                today={view.today}
+                aria-label={t('contractEnd')}
+              />
             </Field>
           )}
         </div>
