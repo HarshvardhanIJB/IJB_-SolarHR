@@ -34,11 +34,11 @@ export interface AdjustmentTypeInput {
   key: string;
   label: string;
   kind: 'earning' | 'deduction' | 'recovery';
-  category?: string | null;
-  taxable?: boolean;
-  recoveryType?: string | null;
-  cooperative?: boolean;
-  active?: boolean;
+  category?: string | null | undefined;
+  taxable?: boolean | undefined;
+  recoveryType?: string | null | undefined;
+  cooperative?: boolean | undefined;
+  active?: boolean | undefined;
 }
 
 const KEY = /^[a-z][a-z0-9_]{1,39}$/;

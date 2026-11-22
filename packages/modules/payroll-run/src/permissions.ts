@@ -38,6 +38,8 @@ export const ROLE_GRANTS: Record<string, string[]> = {
     'payroll.catalogue.manage',
   ],
   hr_executive: ['payroll.group.read', 'payroll.run.read', 'payroll.adjustment.read', 'payroll.hold.read'],
-  payroll: Object.keys(p).filter((k) => k !== 'payroll.run.approve'),
+  payroll: Object.keys(p).filter(
+    (k) => !['payroll.run.approve', 'payroll.group.manage', 'payroll.catalogue.manage'].includes(k),
+  ),
   director: ['payroll.group.read', 'payroll.run.read', 'payroll.run.approve', 'payroll.result.read'],
 };

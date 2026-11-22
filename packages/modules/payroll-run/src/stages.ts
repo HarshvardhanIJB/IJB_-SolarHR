@@ -33,7 +33,7 @@ import {
 import { APPROVE_ENTITY, AUDIT, SEAL, VERIFY_ENTITY } from './constants';
 import { assertNoBlocking } from './checks';
 import { writeRunEvent as event, currentFingerprint } from './compute';
-import { delegated, require_, seal, today, trustedSession, unseal } from './context';
+import { can, delegated, require_, seal, today, trustedSession, unseal } from './context';
 import { loadEarlierByIds, loadEnv, loadRun, keyedHash, type RowExtras, type RunRow } from './gather';
 import { fireRunLocked, fireRunPaid } from './hooks';
 import { runVarianceView } from './variance-service';
@@ -251,6 +251,8 @@ export async function approveRun(s: ScopedSession, input: { runId: string; comme
 
 /** Sends the run back to draft with a comment (the verifier, the approver, or whoever would lock it). */
 export async function sendBackRun(s: ScopedSession, input: { runId: string; comment: string }): Promise<RunRow> {
+  if (!can(s, p['payroll.run.verify']) && !can(s, p['payroll.run.approve']) && !can(s, p['payroll.run.lock']))
+    throw new AccessDeniedError();
   const comment = input.comment.trim();
   if (comment.length < 3) throw new ValidationError('errors.payrollRun.commentRequired');
   const run = await s.get(runsResource, input.runId);

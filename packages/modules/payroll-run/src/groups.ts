@@ -29,7 +29,7 @@ export interface GroupSettingsInput {
   effectiveFrom: string;
   payDate: PayDateRule;
   attendanceRule: AttendanceRule;
-  narrowing?: { gradeCodes?: string[]; departmentIds?: string[]; employmentTypes?: string[] };
+  narrowing?: { gradeCodes?: string[] | undefined; departmentIds?: string[] | undefined; employmentTypes?: string[] | undefined } | undefined;
 }
 
 export interface PayGroupView extends PayGroupRow {
@@ -147,7 +147,10 @@ function versionValues(payGroupId: string, input: GroupSettingsInput) {
     payGroupId,
     effectiveFrom: input.effectiveFrom,
     effectiveTo: null,
-    narrowing: input.narrowing ?? {},
+    narrowing: {
+      ...(input.narrowing?.gradeCodes ? { gradeCodes: input.narrowing.gradeCodes } : {}),
+      ...(input.narrowing?.departmentIds ? { departmentIds: input.narrowing.departmentIds } : {}),
+    },
     payPeriod: 'monthly',
     payDateKind: input.payDate.kind,
     payDateValue: valueOf(input.payDate),
@@ -189,7 +192,7 @@ export async function savePayGroupSettings(
 /** Rename or switch a pay group off (no new runs); its runs stay. */
 export async function updatePayGroup(
   s: ScopedSession,
-  input: { payGroupId: string; name?: string; active?: boolean },
+  input: { payGroupId: string; name?: string | undefined; active?: boolean | undefined },
 ): Promise<PayGroupRow> {
   require_(s, p['payroll.group.manage']);
   const patch: { name?: string; active?: boolean } = {};
@@ -213,3 +216,25 @@ export function calendarOf(version: PayGroupVersionRow, month: string): {
 
 export const nextMonthOf = (month: string): string => addMonths(month, 1);
 export { AUDIT };
+
+/** The legal entities a pay group can be made for. Needs `payroll.group.read`. */
+export async function legalEntityOptions(
+  s: ScopedSession,
+): Promise<{ id: string; code: string; name: string; hasGroup: boolean }[]> {
+  require_(s, p['payroll.group.read']);
+  const entities = await s.tx
+    .select({ id: legalEntities.id, code: legalEntities.code, name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, s.actor.orgId), eq(legalEntities.active, true)))
+    .orderBy(asc(legalEntities.code));
+  const groups = await s.tx
+    .select({ legalEntityId: payrollPayGroups.legalEntityId })
+    .from(payrollPayGroups)
+    .where(eq(payrollPayGroups.orgId, s.actor.orgId));
+  const have = new Set(groups.map((g) => g.legalEntityId));
+  const visible: typeof entities = [];
+  for (const e of entities) {
+    if (await s.allows(payGroupsResource, p['payroll.group.manage'], { orgId: s.actor.orgId, legalEntityId: e.id })) visible.push(e);
+  }
+  return visible.map((e) => ({ ...e, hasGroup: have.has(e.id) }));
+}

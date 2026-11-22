@@ -12,6 +12,7 @@ export * from './hooks';
 export {
   createPayGroup,
   getPayGroup,
+  legalEntityOptions,
   listPayGroups,
   savePayGroupSettings,
   settingsOn,
@@ -90,6 +91,7 @@ export {
   type SheetLine,
 } from './results';
 export { ensurePayrollRunPacks } from './seed-packs';
+export { today as payrollRunToday } from './context';
 export { registerPayrollRunModule };
 
 registerPayrollRunModule();

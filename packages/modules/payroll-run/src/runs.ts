@@ -391,7 +391,7 @@ async function toViews(s: ScopedSession, runs: RunRow[]): Promise<RunView[]> {
 /** The runs the actor may see, newest period first. Needs `payroll.run.read`. */
 export async function listRuns(
   s: ScopedSession,
-  input: { payGroupId?: string; includeCancelled?: boolean } = {},
+  input: { payGroupId?: string | undefined; includeCancelled?: boolean | undefined } = {},
 ): Promise<RunView[]> {
   require_(s, p['payroll.run.read']);
   const rows = await s.list(runsResource, {
