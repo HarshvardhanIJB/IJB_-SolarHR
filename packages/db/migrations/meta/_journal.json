@@ -162,6 +162,13 @@
       "when": 1795330726739,
       "tag": "0022_onboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795344875081,
+      "tag": "0023_joining",
+      "breakpoints": true
     }
   ]
 }
