@@ -38,7 +38,13 @@ export {
   type RunRow,
   type RunView,
 } from './runs';
-export { queueCompute, runCompute, runComputeSweep, syncRunPeople, type ComputeSummary } from './compute';
+export {
+  queueCompute,
+  runCompute,
+  runComputeSweep,
+  syncRunPeople,
+  type ComputeSummary,
+} from './compute';
 export {
   runChecks,
   type Check,

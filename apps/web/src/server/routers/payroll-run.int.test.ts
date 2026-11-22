@@ -29,17 +29,27 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       legalEntityId: ID,
       code: 'TEST-GROUP',
       name: 'Test group',
-      settings: { effectiveFrom: '2031-01-01', payDate: { kind: 'last_day' }, attendanceRule: 'period_ending_in_month' },
+      settings: {
+        effectiveFrom: '2031-01-01',
+        payDate: { kind: 'last_day' },
+        attendanceRule: 'period_ending_in_month',
+      },
     }),
   'payrollRun.groups.saveSettings': (c) =>
     c.payrollRun.groups.saveSettings({
       payGroupId: ID,
-      settings: { effectiveFrom: '2031-01-01', payDate: { kind: 'last_day' }, attendanceRule: 'period_ending_in_month' },
+      settings: {
+        effectiveFrom: '2031-01-01',
+        payDate: { kind: 'last_day' },
+        attendanceRule: 'period_ending_in_month',
+      },
     }),
-  'payrollRun.groups.update': (c) => c.payrollRun.groups.update({ payGroupId: ID, name: 'Renamed group' }),
+  'payrollRun.groups.update': (c) =>
+    c.payrollRun.groups.update({ payGroupId: ID, name: 'Renamed group' }),
   'payrollRun.runs.list': (c) => c.payrollRun.runs.list(),
   'payrollRun.runs.get': (c) => c.payrollRun.runs.get({ runId: ID }),
-  'payrollRun.runs.create': (c) => c.payrollRun.runs.create({ payGroupId: ID, kind: 'regular', month: '2026-08' }),
+  'payrollRun.runs.create': (c) =>
+    c.payrollRun.runs.create({ payGroupId: ID, kind: 'regular', month: '2026-08' }),
   'payrollRun.runs.forPeriod': (c) => c.payrollRun.runs.forPeriod({ periodId: ID }),
   'payrollRun.runs.cancel': (c) => c.payrollRun.runs.cancel({ runId: ID }),
   'payrollRun.runs.compute': (c) => c.payrollRun.runs.compute({ runId: ID }),
@@ -47,26 +57,42 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollRun.runs.people': (c) => c.payrollRun.runs.people({ runId: ID }),
   'payrollRun.runs.sheet': (c) => c.payrollRun.runs.sheet({ runId: ID, personId: ID }),
   'payrollRun.runs.variance': (c) => c.payrollRun.runs.variance({ runId: ID }),
-  'payrollRun.runs.exclude': (c) => c.payrollRun.runs.exclude({ runId: ID, personId: ID, reason: 'Router test reason' }),
+  'payrollRun.runs.exclude': (c) =>
+    c.payrollRun.runs.exclude({ runId: ID, personId: ID, reason: 'Router test reason' }),
   'payrollRun.runs.include': (c) => c.payrollRun.runs.include({ runId: ID, personId: ID }),
   'payrollRun.runs.addOneOff': (c) => c.payrollRun.runs.addOneOff({ runId: ID, personIds: [ID] }),
   'payrollRun.stages.send': (c) => c.payrollRun.stages.send({ runId: ID }),
-  'payrollRun.stages.markReviewed': (c) => c.payrollRun.stages.markReviewed({ runId: ID, personIds: [ID] }),
+  'payrollRun.stages.markReviewed': (c) =>
+    c.payrollRun.stages.markReviewed({ runId: ID, personIds: [ID] }),
   'payrollRun.stages.verify': (c) => c.payrollRun.stages.verify({ runId: ID }),
   'payrollRun.stages.approve': (c) => c.payrollRun.stages.approve({ runId: ID }),
-  'payrollRun.stages.sendBack': (c) => c.payrollRun.stages.sendBack({ runId: ID, comment: 'Router test comment' }),
+  'payrollRun.stages.sendBack': (c) =>
+    c.payrollRun.stages.sendBack({ runId: ID, comment: 'Router test comment' }),
   'payrollRun.stages.lock': (c) => c.payrollRun.stages.lock({ runId: ID }),
-  'payrollRun.stages.pay': (c) => c.payrollRun.stages.pay({ runId: ID, paidOn: DAY, bankReference: 'UTR-TEST-0001' }),
+  'payrollRun.stages.pay': (c) =>
+    c.payrollRun.stages.pay({ runId: ID, paidOn: DAY, bankReference: 'UTR-TEST-0001' }),
   'payrollRun.adjustments.types': (c) => c.payrollRun.adjustments.types(),
   'payrollRun.adjustments.saveType': (c) =>
-    c.payrollRun.adjustments.saveType({ key: 'router_test', label: 'Router test', kind: 'earning', category: 'basic' }),
+    c.payrollRun.adjustments.saveType({
+      key: 'router_test',
+      label: 'Router test',
+      kind: 'earning',
+      category: 'basic',
+    }),
   'payrollRun.adjustments.list': (c) => c.payrollRun.adjustments.list({ runId: ID }),
   'payrollRun.adjustments.request': (c) =>
-    c.payrollRun.adjustments.request({ runId: ID, personId: ID, typeId: ID, amount: '10000', reason: 'Router test reason' }),
+    c.payrollRun.adjustments.request({
+      runId: ID,
+      personId: ID,
+      typeId: ID,
+      amount: '10000',
+      reason: 'Router test reason',
+    }),
   'payrollRun.adjustments.withdraw': (c) => c.payrollRun.adjustments.withdraw({ adjustmentId: ID }),
   'payrollRun.holds.list': (c) => c.payrollRun.holds.list({ runId: ID }),
   'payrollRun.holds.releasable': (c) => c.payrollRun.holds.releasable({ payGroupId: ID }),
-  'payrollRun.holds.request': (c) => c.payrollRun.holds.request({ runId: ID, personId: ID, reason: 'Router test reason' }),
+  'payrollRun.holds.request': (c) =>
+    c.payrollRun.holds.request({ runId: ID, personId: ID, reason: 'Router test reason' }),
   'payrollRun.holds.lift': (c) => c.payrollRun.holds.lift({ holdId: ID }),
   'payrollRun.holds.select': (c) => c.payrollRun.holds.select({ runId: ID, holdId: ID }),
   'payrollRun.holds.unselect': (c) => c.payrollRun.holds.unselect({ runId: ID, personId: ID }),
@@ -124,7 +150,8 @@ describe.skipIf(!gate.available)('payroll run router permissions (database)', ()
       return error instanceof TRPCError ? error.code : String(error);
     }
   };
-  const paths = () => Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('payrollRun.'));
+  const paths = () =>
+    Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('payrollRun.'));
 
   it('has a permission case for every procedure', () => {
     expect(paths().sort()).toEqual(Object.keys(calls).sort());
@@ -132,13 +159,15 @@ describe.skipIf(!gate.available)('payroll run router permissions (database)', ()
 
   it('refuses signed-out callers on every procedure', async () => {
     const signedOut = createCaller(contextFor(null));
-    for (const path of paths()) expect(await code(calls[path]!(signedOut)), path).toBe('UNAUTHORIZED');
+    for (const path of paths())
+      expect(await code(calls[path]!(signedOut)), path).toBe('UNAUTHORIZED');
   });
 
   it('refuses a candidate and an employee everywhere', async () => {
     for (const who of ['candidate', 'employee']) {
       const caller = as(who);
-      for (const path of paths()) expect(await code(calls[path]!(caller)), `${who} ${path}`).toBe('FORBIDDEN');
+      for (const path of paths())
+        expect(await code(calls[path]!(caller)), `${who} ${path}`).toBe('FORBIDDEN');
     }
   });
 
@@ -171,7 +200,11 @@ describe.skipIf(!gate.available)('payroll run router permissions (database)', ()
       expect(await code(calls[path]!(payroll)), path).not.toBe('FORBIDDEN');
     }
     // Changing the pay group or the catalogue is HR's.
-    for (const path of ['payrollRun.groups.create', 'payrollRun.groups.saveSettings', 'payrollRun.adjustments.saveType']) {
+    for (const path of [
+      'payrollRun.groups.create',
+      'payrollRun.groups.saveSettings',
+      'payrollRun.adjustments.saveType',
+    ]) {
       expect(await code(calls[path]!(payroll)), path).toBe('FORBIDDEN');
     }
   });
@@ -180,7 +213,11 @@ describe.skipIf(!gate.available)('payroll run router permissions (database)', ()
     const hr = as('hradmin');
     expect(await code(calls['payrollRun.stages.approve']!(hr))).not.toBe('FORBIDDEN');
     expect(await code(calls['payrollRun.groups.update']!(hr))).not.toBe('FORBIDDEN');
-    for (const path of ['payrollRun.runs.compute', 'payrollRun.stages.lock', 'payrollRun.stages.pay']) {
+    for (const path of [
+      'payrollRun.runs.compute',
+      'payrollRun.stages.lock',
+      'payrollRun.stages.pay',
+    ]) {
       expect(await code(calls[path]!(hr)), path).toBe('FORBIDDEN');
     }
     expect(DAY).toBeTruthy();

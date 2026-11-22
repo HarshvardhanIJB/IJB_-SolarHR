@@ -63,7 +63,11 @@ export interface RunChecks {
   canSend: boolean;
 }
 
-const item = (personId: string | null, names: Map<string, string>, detail: string | null = null): CheckItem => ({
+const item = (
+  personId: string | null,
+  names: Map<string, string>,
+  detail: string | null = null,
+): CheckItem => ({
   personId,
   personName: personId ? (names.get(personId) ?? '') : '',
   detail,
@@ -77,7 +81,10 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     .select()
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
-  const names = await namesOf(s, rows.map((r) => r.personId));
+  const names = await namesOf(
+    s,
+    rows.map((r) => r.personId),
+  );
   const checks: Check[] = [];
   const draft = run.status === 'draft';
   const out = (c: Check) => {
@@ -128,7 +135,13 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       const comp = await compensationOf(s, run, m.employmentId);
       for (const problem of comp.problems) noPay.push(item(r.personId, names, problem));
     }
-    out({ key: 'no_pay', severity: 'blocking', items: noPay, count: 0, link: { kind: 'person', section: 'pay' } });
+    out({
+      key: 'no_pay',
+      severity: 'blocking',
+      items: noPay,
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
 
     const pendingAdj = await s.tx
       .select({ personId: payrollAdjustments.personId })
@@ -173,7 +186,9 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     items: counted
       .filter((r) => {
         const m = memberOf.get(r.personId);
-        return !!m && m.exitDate !== null && m.exitDate >= run.periodFrom && m.exitDate <= run.periodTo;
+        return (
+          !!m && m.exitDate !== null && m.exitDate >= run.periodFrom && m.exitDate <= run.periodTo
+        );
       })
       .map((r) => item(r.personId, names)),
     count: 0,
@@ -183,13 +198,34 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   // Compute state.
   if (draft) {
     if (run.computeState === 'failed')
-      out({ key: 'compute_failed', severity: 'blocking', items: [], count: 1, link: { kind: 'compute' } });
+      out({
+        key: 'compute_failed',
+        severity: 'blocking',
+        items: [],
+        count: 1,
+        link: { kind: 'compute' },
+      });
     else if (run.computeState === 'idle')
-      out({ key: 'not_computed', severity: 'blocking', items: [], count: 1, link: { kind: 'compute' } });
+      out({
+        key: 'not_computed',
+        severity: 'blocking',
+        items: [],
+        count: 1,
+        link: { kind: 'compute' },
+      });
     else if (run.computeState === 'done') {
-      const findings = staleFindings(run.fingerprint as unknown as Fingerprint, await currentFingerprint(s, run));
+      const findings = staleFindings(
+        run.fingerprint as unknown as Fingerprint,
+        await currentFingerprint(s, run),
+      );
       if (findings.length > 0)
-        out({ key: 'stale', severity: 'blocking', items: [], count: findings.length, link: { kind: 'compute' } });
+        out({
+          key: 'stale',
+          severity: 'blocking',
+          items: [],
+          count: findings.length,
+          link: { kind: 'compute' },
+        });
     }
   }
 
@@ -209,7 +245,11 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       blocked.push(item(r.personId, names, code));
     }
     // A person who has no input at all has already been named by the checks above.
-    const named = new Set(checks.filter((c) => c.key === 'no_pay' || c.key === 'incomplete_people').flatMap((c) => c.items.map((i) => i.personId)));
+    const named = new Set(
+      checks
+        .filter((c) => c.key === 'no_pay' || c.key === 'incomplete_people')
+        .flatMap((c) => c.items.map((i) => i.personId)),
+    );
     out({
       key: 'engine_blocked',
       severity: 'blocking',
@@ -227,7 +267,10 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   }
 
   // People who are in the run but not in the attendance snapshot.
-  const noTime = run.kind !== 'off_cycle' ? counted.filter((r) => r.mode === 'full' && memberOf.has(r.personId)) : [];
+  const noTime =
+    run.kind !== 'off_cycle'
+      ? counted.filter((r) => r.mode === 'full' && memberOf.has(r.personId))
+      : [];
   void noTime;
 
   const blocking = checks.filter((c) => c.severity === 'blocking').length;

@@ -138,7 +138,8 @@
     },
     "paid": {
       "title": "Paid",
-      "text": "Paid on {date}. Bank reference {reference}."
+      "on": "Paid on {date}.",
+      "reference": "Bank reference {reference}"
     },
     "locked": {
       "title": "Locked",

@@ -51,7 +51,8 @@ export interface PayrollInputSource {
 const sources = new Map<string, PayrollInputSource>();
 
 export function registerPayrollInputSource(source: PayrollInputSource): void {
-  if (!/^[a-z][a-z0-9_]{0,31}$/.test(source.key)) throw new Error(`Invalid source key "${source.key}".`);
+  if (!/^[a-z][a-z0-9_]{0,31}$/.test(source.key))
+    throw new Error(`Invalid source key "${source.key}".`);
   sources.set(source.key, source);
 }
 

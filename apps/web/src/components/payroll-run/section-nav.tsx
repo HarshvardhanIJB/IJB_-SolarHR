@@ -1,35 +1,49 @@
 'use client';
 
-import { Tabs } from '@solarhr/ui';
+import { cn } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
-import { usePathname, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useRunAccess } from './hooks';
 
-/** The sections of payroll: pay runs, pay groups and settings. Only what the person may open is listed. */
+/** Links between the sections of payroll: pay runs, pay groups and settings (one row, scrolls on phones). */
 export function PayrollSectionNav() {
   const t = useTranslations('payrollRun.nav');
   const pathname = usePathname();
-  const router = useRouter();
   const access = useRunAccess();
   const items = [
-    { value: '/staff/payroll', label: t('runs'), show: access.read },
-    { value: '/staff/payroll/groups', label: t('groups'), show: access.groupRead },
-    { value: '/staff/payroll/settings', label: t('settings'), show: access.adjustmentRead || access.groupRead },
-  ].filter((i) => i.show);
-  const current =
-    items
-      .filter((i) => i.value !== '/staff/payroll' && pathname.startsWith(i.value))
-      .map((i) => i.value)[0] ?? '/staff/payroll';
+    { id: 'runs', href: '/staff/payroll', exact: false, show: access.read },
+    { id: 'groups', href: '/staff/payroll/groups', exact: false, show: access.groupRead },
+    {
+      id: 'settings',
+      href: '/staff/payroll/settings',
+      exact: false,
+      show: access.adjustmentRead || access.groupRead,
+    },
+  ].filter((item) => item.show);
   if (items.length < 2) return null;
+  const other = items.filter((i) => i.id !== 'runs').some((i) => pathname.startsWith(i.href));
   return (
-    <Tabs
+    <nav
       aria-label={t('label')}
-      items={items.map(({ value, label }) => ({ value, label }))}
-      value={current}
-      onValueChange={(value) => router.push(value)}
-      className="mb-6"
+      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
     >
-      {null}
-    </Tabs>
+      {items.map((item) => {
+        const active = item.id === 'runs' ? !other : pathname.startsWith(item.href);
+        return (
+          <Link
+            key={item.id}
+            href={item.href}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
+            )}
+          >
+            {t(item.id as 'runs')}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

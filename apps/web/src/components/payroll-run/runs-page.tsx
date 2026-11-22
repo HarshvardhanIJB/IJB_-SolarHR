@@ -25,7 +25,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { STATUS_TONE, useDayLabel, useErrorText, useRunAccess, useRunTitle, type RunListItem } from './hooks';
+import {
+  STATUS_TONE,
+  useDayLabel,
+  useErrorText,
+  useRunAccess,
+  useRunTitle,
+  type RunListItem,
+} from './hooks';
 import { PayrollSectionNav } from './section-nav';
 
 /** The pay runs: each month's pay for each pay group, newest first, with where each one stands. */
@@ -34,8 +41,14 @@ export function RunsPage() {
   const errorText = useErrorText();
   const access = useRunAccess();
   const [cancelled, setCancelled] = useState(false);
-  const runs = trpc.payrollRun.runs.list.useQuery({ includeCancelled: cancelled }, { retry: false });
-  const groups = trpc.payrollRun.groups.list.useQuery(undefined, { retry: false, enabled: access.groupRead });
+  const runs = trpc.payrollRun.runs.list.useQuery(
+    { includeCancelled: cancelled },
+    { retry: false },
+  );
+  const groups = trpc.payrollRun.groups.list.useQuery(undefined, {
+    retry: false,
+    enabled: access.groupRead,
+  });
   const [opening, setOpening] = useState(false);
   return (
     <Page>
@@ -44,7 +57,12 @@ export function RunsPage() {
         subtitle={t('subtitle')}
         actions={
           access.prepare ? (
-            <Button variant="primary" leading={<Plus />} onClick={() => setOpening(true)} data-testid="open-run">
+            <Button
+              variant="primary"
+              leading={<Plus />}
+              onClick={() => setOpening(true)}
+              data-testid="open-run"
+            >
               {t('open')}
             </Button>
           ) : undefined
@@ -68,13 +86,21 @@ export function RunsPage() {
                 }
               />
             ) : (
-              <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
+              <EmptyState
+                illustration="documents"
+                title={t('emptyTitle')}
+                description={t('emptyText')}
+              />
             )
           ) : (
             <RunList runs={runs.data} />
           )}
           <div className="mt-4">
-            <Checkbox checked={cancelled} onCheckedChange={(v) => setCancelled(v === true)} label={t('includeCancelled')} />
+            <Checkbox
+              checked={cancelled}
+              onCheckedChange={(v) => setCancelled(v === true)}
+              label={t('includeCancelled')}
+            />
           </div>
         </>
       )}
@@ -92,7 +118,14 @@ function RunList({ runs }: { runs: RunListItem[] }) {
   return (
     <Stagger as="ul" className="flex flex-col gap-3" role="list">
       {runs.map((run) => (
-        <Card key={run.id} interactive padding="md" data-testid="run-row" data-status={run.status} data-kind={run.kind}>
+        <Card
+          key={run.id}
+          interactive
+          padding="md"
+          data-testid="run-row"
+          data-status={run.status}
+          data-kind={run.kind}
+        >
           <Link
             href={`/staff/payroll/runs/${run.id}`}
             className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
@@ -109,7 +142,9 @@ function RunList({ runs }: { runs: RunListItem[] }) {
             <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
             {run.totals && (
               <span className="num w-32 text-right" title={t('net')}>
-                <span className="block text-headline">{formatMoney(BigInt(run.totals.payNet), { locale })}</span>
+                <span className="block text-headline">
+                  {formatMoney(BigInt(run.totals.payNet), { locale })}
+                </span>
                 <span className="block text-caption text-text-2">{t('net')}</span>
               </span>
             )}
@@ -160,7 +195,11 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
       ...(kind === 'off_cycle' ? { personIds: chosen } : {}),
     });
   };
-  const ready = !!group && (kind === 'off_cycle' ? !!payDateValue && label.trim().length > 1 && chosen.length > 0 : !!monthValue && (kind === 'regular' || label.trim().length > 1));
+  const ready =
+    !!group &&
+    (kind === 'off_cycle'
+      ? !!payDateValue && label.trim().length > 1 && chosen.length > 0
+      : !!monthValue && (kind === 'regular' || label.trim().length > 1));
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -170,7 +209,13 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
         footer={
           <>
             <Button onClick={onClose}>{t('cancel')}</Button>
-            <Button variant="primary" disabled={!ready} loading={create.isPending} onClick={submit} data-testid="open-run-confirm">
+            <Button
+              variant="primary"
+              disabled={!ready}
+              loading={create.isPending}
+              onClick={submit}
+              data-testid="open-run-confirm"
+            >
               {t('action')}
             </Button>
           </>
@@ -204,12 +249,21 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
                 <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
               </Field>
               <Field label={t('payDate')}>
-                <Input type="date" value={payDateValue} onChange={(e) => setPayDate(e.target.value)} />
+                <Input
+                  type="date"
+                  value={payDateValue}
+                  onChange={(e) => setPayDate(e.target.value)}
+                />
               </Field>
             </>
           )}
           {kind === 'off_cycle' && group && (
-            <PeoplePicker payGroupId={group.id} date={payDateValue} chosen={chosen} onChange={setChosen} />
+            <PeoplePicker
+              payGroupId={group.id}
+              date={payDateValue}
+              chosen={chosen}
+              onChange={setChosen}
+            />
           )}
         </div>
       </DialogContent>
@@ -245,7 +299,9 @@ function PeoplePicker({
             <Checkbox
               checked={chosen.includes(m.personId)}
               onCheckedChange={(v) =>
-                onChange(v === true ? [...chosen, m.personId] : chosen.filter((id) => id !== m.personId))
+                onChange(
+                  v === true ? [...chosen, m.personId] : chosen.filter((id) => id !== m.personId),
+                )
               }
               label={m.personName}
             />

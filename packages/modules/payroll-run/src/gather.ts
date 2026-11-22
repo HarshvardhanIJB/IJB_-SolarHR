@@ -1,12 +1,12 @@
 import { and, asc, eq, gte, inArray } from '@solarhr/db/orm';
-import {
-  legalEntities,
-  payrollRunPeople,
-  payrollRuns,
-  type Database,
-} from '@solarhr/db';
+import { legalEntities, payrollRunPeople, payrollRuns, type Database } from '@solarhr/db';
 import { NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
-import { employmentFactsList, payrollInputFor, type EmploymentFacts, type PayrollInputParts } from '@solarhr/module-compensation';
+import {
+  employmentFactsList,
+  payrollInputFor,
+  type EmploymentFacts,
+  type PayrollInputParts,
+} from '@solarhr/module-compensation';
 import { joiningTaxDeclaration } from '@solarhr/module-onboarding';
 import {
   payableDays,
@@ -14,7 +14,14 @@ import {
   type PayableDaysResult,
   type PeriodRow,
 } from '@solarhr/module-period-close';
-import { fromJson, toJson, type DeductionInput, type EmployeeResult, type OneOffEarning, type PeriodInput } from '@solarhr/payroll';
+import {
+  fromJson,
+  toJson,
+  type DeductionInput,
+  type EmployeeResult,
+  type OneOffEarning,
+  type PeriodInput,
+} from '@solarhr/payroll';
 import { compileFormula, evaluateFormula, toDecimal, type RuleBook } from '@solarhr/rules';
 import { approvedAdjustments } from './adjustments';
 import { COUNTRY, SEAL } from './constants';
@@ -56,7 +63,11 @@ export interface RowExtras {
   historyRefs: { rowId: string; periodFrom: string; lopDays: string }[];
   reversalsApplied: { payPeriodFrom: string; milli: number }[];
   unplaced: { payPeriodFrom: string; kind: 'late_lop' | 'reversal' }[];
-  sources: { key: string; label: string; items: { code: string; label: string; kind: string; amount: bigint }[] }[];
+  sources: {
+    key: string;
+    label: string;
+    items: { code: string; label: string; kind: string; amount: bigint }[];
+  }[];
   adjustments: { id: string; label: string; kind: string; amount: bigint; reason: string }[];
   priced: { code: string; label: string; explain: string[]; versionIds: string[] }[];
   time: {
@@ -150,7 +161,11 @@ export async function loadEnv(
   let defaultRegime: 'new' | 'old' = 'new';
   try {
     const r = book.resolve('income_tax', { date: run.payDate, scope: { country: COUNTRY } });
-    taxYear = { start: r.date('tax_year_start'), end: r.date('tax_year_end'), label: r.text('tax_year') };
+    taxYear = {
+      start: r.date('tax_year_start'),
+      end: r.date('tax_year_end'),
+      label: r.text('tax_year'),
+    };
     defaultRegime = r.text('default_regime') === 'old' ? 'old' : 'new';
   } catch {
     // The engine reports the missing rule for each person.
@@ -160,9 +175,13 @@ export async function loadEnv(
     const resolution = book.resolve('esi', { date: run.payDate, scope: { country: COUNTRY } });
     const spec = book.pack('esi').fields.find((f) => f.name === 'contribution_period');
     if (spec?.kind === 'formula') {
-      const compiled = compileFormula(resolution.formula('contribution_period').source, book.formulaEnv(spec.variables), {
-        result: spec.result,
-      });
+      const compiled = compileFormula(
+        resolution.formula('contribution_period').source,
+        book.formulaEnv(spec.variables),
+        {
+          result: spec.result,
+        },
+      );
       const out = evaluateFormula(compiled, {
         date: run.payDate,
         variables: { pay_date: run.payDate },
@@ -179,7 +198,11 @@ export async function loadEnv(
   const d = delegated(s, READ_GRANTS.period);
   let period: PeriodRow | null = null;
   if (run.attendancePeriodId) {
-    const rows = await periodsFor(d, { legalEntityId: run.legalEntityId, from: run.periodFrom, to: run.periodTo });
+    const rows = await periodsFor(d, {
+      legalEntityId: run.legalEntityId,
+      from: run.periodFrom,
+      to: run.periodTo,
+    });
     period = rows.find((r) => r.id === run.attendancePeriodId) ?? null;
     if (!period) {
       const all = await periodsFor(d, {
@@ -250,7 +273,12 @@ export async function timeFactsOf(
   env: RunEnv,
   run: Pick<RunRow, 'periodTo'>,
   personId: string,
-): Promise<{ time: TimeFacts | null; overtimeMinutes: number; holidayClaims: number; inSnapshot: boolean }> {
+): Promise<{
+  time: TimeFacts | null;
+  overtimeMinutes: number;
+  holidayClaims: number;
+  inSnapshot: boolean;
+}> {
   const payable = env.attendance.payable;
   const row = payable?.people.find((p) => p.personId === personId);
   if (!row) return { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false };
@@ -269,7 +297,10 @@ export async function timeFactsOf(
     time: {
       lopMilli: row.milli.lop,
       workingDays: env.attendance.aligned
-        ? { inPeriodMilli: row.milli.workingDaysInPeriod, employedMilli: row.milli.workingDaysEmployed }
+        ? {
+            inPeriodMilli: row.milli.workingDaysInPeriod,
+            employedMilli: row.milli.workingDaysEmployed,
+          }
         : null,
       lateLop: [...late.entries()].map(([payPeriodFrom, milli]) => ({ payPeriodFrom, milli })),
       reversals: [...rev.entries()].map(([payPeriodFrom, milli]) => ({ payPeriodFrom, milli })),
@@ -291,7 +322,10 @@ export async function taxFactsOf(
     reason: 'Tax set-up for a payroll run',
   });
   return {
-    regime: declaration?.regime === 'old' || declaration?.regime === 'new' ? declaration.regime : env.defaultRegime,
+    regime:
+      declaration?.regime === 'old' || declaration?.regime === 'new'
+        ? declaration.regime
+        : env.defaultRegime,
     ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
     resident: env.policy.resident,
     taxYear: env.taxYear.label,
@@ -359,7 +393,13 @@ export async function loadOneOffs(
         ...(a.type.cooperative ? { cooperative: true } : {}),
       });
     }
-    o.adjustments.push({ id: a.id, label: a.type.label, kind: a.type.kind, amount: a.amount, reason: a.reason });
+    o.adjustments.push({
+      id: a.id,
+      label: a.type.label,
+      kind: a.type.kind,
+      amount: a.amount,
+      reason: a.reason,
+    });
   }
   for (const source of listPayrollInputSources()) {
     const loaded = await source.load(s, {
@@ -450,7 +490,9 @@ export async function loadEarlier(
     if (row.state === 'excluded') continue;
     const input = fromJson<PeriodInput>(await unseal(s, SEAL.input, row.inputEnc));
     const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc));
-    const extras = row.extrasEnc ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc)) : null;
+    const extras = row.extrasEnc
+      ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc))
+      : null;
     const list = out.get(row.personId) ?? [];
     list.push({
       rowId: row.id,
@@ -493,17 +535,27 @@ export type { Database };
 export { textToMilli };
 
 /** Earlier rows by id (the history a run's input refers to), decoded. They are immutable, so this is always what the run used. */
-export async function loadEarlierByIds(s: ScopedSession, ids: readonly string[]): Promise<Map<string, EarlierRow>> {
+export async function loadEarlierByIds(
+  s: ScopedSession,
+  ids: readonly string[],
+): Promise<Map<string, EarlierRow>> {
   const out = new Map<string, EarlierRow>();
   if (ids.length === 0) return out;
   const rows = await s.tx
     .select({ row: payrollRunPeople, run: payrollRuns })
     .from(payrollRunPeople)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), inArray(payrollRunPeople.id, [...new Set(ids)])));
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.id, [...new Set(ids)]),
+      ),
+    );
   for (const { row, run } of rows) {
     if (!row.inputEnc || !row.resultEnc) continue;
-    const extras = row.extrasEnc ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc)) : null;
+    const extras = row.extrasEnc
+      ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc))
+      : null;
     out.set(row.id, {
       rowId: row.id,
       runId: run.id,

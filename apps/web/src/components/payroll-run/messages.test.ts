@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en/payrollRun.json';
-import { ISSUE_WORDS, LINE_WORDS } from '../../../../../packages/modules/payroll-run/src/pure/names';
+import {
+  ISSUE_WORDS,
+  LINE_WORDS,
+} from '../../../../../packages/modules/payroll-run/src/pure/names';
 import { RUN_STATUSES } from '../../../../../packages/modules/payroll-run/src/pure/states';
 
 /*
@@ -31,7 +34,9 @@ describe('payroll run messages', () => {
     it(`${file.split('/src/')[1]} only uses keys that exist`, () => {
       const source = readFileSync(file, 'utf8');
       const bindings = [
-        ...source.matchAll(/const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g),
+        ...source.matchAll(
+          /const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g,
+        ),
       ].map((m) => ({ at: m.index ?? 0, name: m[1]!, ns: m[2]! }));
       const missing: string[] = [];
       for (const call of source.matchAll(/(?<![\w.])(\w+)\(\s*(['`])([^'`]+)\2/g)) {
@@ -59,13 +64,18 @@ describe('payroll run messages', () => {
   }
 
   it('has text for every run status and stage', () => {
-    for (const status of RUN_STATUSES) expect((en.status as Record<string, string>)[status], status).toBeTruthy();
-    for (const stage of ['draft', 'verify', 'approve', 'lock', 'pay']) expect((en.stage as Record<string, string>)[stage], stage).toBeTruthy();
+    for (const status of RUN_STATUSES)
+      expect((en.status as Record<string, string>)[status], status).toBeTruthy();
+    for (const stage of ['draft', 'verify', 'approve', 'lock', 'pay'])
+      expect((en.stage as Record<string, string>)[stage], stage).toBeTruthy();
   });
 
   it('has a title and a text for every pre-run check the service can list', () => {
     const source = readFileSync(join(moduleSrc, 'checks.ts'), 'utf8');
-    const block = source.slice(source.indexOf('export type CheckKey'), source.indexOf('export type CheckLink'));
+    const block = source.slice(
+      source.indexOf('export type CheckKey'),
+      source.indexOf('export type CheckLink'),
+    );
     const keys = [...block.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
     expect(keys.length).toBeGreaterThan(8);
     for (const key of keys) {
@@ -77,26 +87,54 @@ describe('payroll run messages', () => {
 
   it('has words for every stale reason, variance reason and event the run can show', () => {
     const states = readFileSync(join(moduleSrc, 'pure/states.ts'), 'utf8');
-    const stale = [...states.slice(states.indexOf('export type StaleReason')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+    const stale = [
+      ...states.slice(states.indexOf('export type StaleReason')).matchAll(/'([a-z_]+)'/g),
+    ].map((m) => m[1]!);
     expect(stale.length).toBe(8);
-    for (const key of stale) expect((en.run.stale.reason as Record<string, string>)[key], key).toBeTruthy();
+    for (const key of stale)
+      expect((en.run.stale.reason as Record<string, string>)[key], key).toBeTruthy();
     const variance = readFileSync(join(moduleSrc, 'pure/variance.ts'), 'utf8');
-    const reasons = [...variance.slice(variance.indexOf('export type VarianceReason'), variance.indexOf('export interface Totals4')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]!);
+    const reasons = [
+      ...variance
+        .slice(
+          variance.indexOf('export type VarianceReason'),
+          variance.indexOf('export interface Totals4'),
+        )
+        .matchAll(/'([a-z_]+)'/g),
+    ].map((m) => m[1]!);
     expect(reasons.length).toBeGreaterThan(10);
-    for (const key of reasons) expect((en.variance.reason as Record<string, string>)[key], key).toBeTruthy();
-    const events = [...readFileSync(join(moduleSrc, 'stages.ts'), 'utf8').matchAll(/'(sent_for_verification|verified|approved|sent_back|locked|paid)'/g)].map((m) => m[1]!);
-    for (const key of new Set([...events, 'created', 'compute_queued', 'computed', 'cancelled'])) expect((en.run.history as Record<string, string>)[key], key).toBeTruthy();
+    for (const key of reasons)
+      expect((en.variance.reason as Record<string, string>)[key], key).toBeTruthy();
+    const events = [
+      ...readFileSync(join(moduleSrc, 'stages.ts'), 'utf8').matchAll(
+        /'(sent_for_verification|verified|approved|sent_back|locked|paid)'/g,
+      ),
+    ].map((m) => m[1]!);
+    for (const key of new Set([...events, 'created', 'compute_queued', 'computed', 'cancelled']))
+      expect((en.run.history as Record<string, string>)[key], key).toBeTruthy();
   });
 
   it('has text for every error code the services throw', () => {
     const codes = new Set<string>();
-    for (const file of readdirSync(moduleSrc).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+    for (const file of readdirSync(moduleSrc).filter(
+      (f) => f.endsWith('.ts') && !f.endsWith('.test.ts'),
+    )) {
       const source = readFileSync(join(moduleSrc, file), 'utf8');
       for (const m of source.matchAll(/'errors\.payrollRun\.([A-Za-z.]+)'/g)) codes.add(m[1]!);
     }
-    for (const m of readFileSync(join(moduleSrc, 'pure/states.ts'), 'utf8').matchAll(/'errors\.payrollRun\.([A-Za-z.]+)'/g)) codes.add(m[1]!);
+    for (const m of readFileSync(join(moduleSrc, 'pure/states.ts'), 'utf8').matchAll(
+      /'errors\.payrollRun\.([A-Za-z.]+)'/g,
+    ))
+      codes.add(m[1]!);
     expect(codes.size).toBeGreaterThan(40);
-    const flat = (key: string) => key.split('.').reduce<unknown>((n, part) => (n && typeof n === 'object' ? (n as Record<string, unknown>)[part] : undefined), en.errors);
+    const flat = (key: string) =>
+      key
+        .split('.')
+        .reduce<unknown>(
+          (n, part) =>
+            n && typeof n === 'object' ? (n as Record<string, unknown>)[part] : undefined,
+          en.errors,
+        );
     const missing = [...codes].filter((code) => typeof flat(code) !== 'string');
     expect(missing).toEqual([]);
   });

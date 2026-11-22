@@ -57,16 +57,29 @@ export function RunActions({
     after?.();
     refresh();
   };
-  const compute = trpc.payrollRun.runs.compute.useMutation({ onSuccess: ok('computeQueued'), onError });
+  const compute = trpc.payrollRun.runs.compute.useMutation({
+    onSuccess: ok('computeQueued'),
+    onError,
+  });
   const send = trpc.payrollRun.stages.send.useMutation({ onSuccess: ok('sent'), onError });
   const verify = trpc.payrollRun.stages.verify.useMutation({ onSuccess: ok('verified'), onError });
-  const approve = trpc.payrollRun.stages.approve.useMutation({ onSuccess: ok('approved'), onError });
-  const lock = trpc.payrollRun.stages.lock.useMutation({ onSuccess: ok('locked', () => setBloom(true)), onError });
+  const approve = trpc.payrollRun.stages.approve.useMutation({
+    onSuccess: ok('approved'),
+    onError,
+  });
+  const lock = trpc.payrollRun.stages.lock.useMutation({
+    onSuccess: ok('locked', () => setBloom(true)),
+    onError,
+  });
   const cancel = trpc.payrollRun.runs.cancel.useMutation({
     onSuccess: ok('cancelled', () => setDialog(null)),
     onError,
   });
-  const hold = useHoldToConfirm(HOLD_TO_CONFIRM_MS, () => lock.mutate({ runId: run.id }), lock.isPending);
+  const hold = useHoldToConfirm(
+    HOLD_TO_CONFIRM_MS,
+    () => lock.mutate({ runId: run.id }),
+    lock.isPending,
+  );
   const me = access.userId;
   const is = (id: string | null) => !!me && id === me;
   const computing = run.compute.state === 'queued' || run.compute.state === 'running';
@@ -75,7 +88,8 @@ export function RunActions({
   const body = (() => {
     switch (run.status) {
       case 'draft':
-        if (!access.prepare) return <p className="text-callout text-text-2">{t('waitingFor.verifying')}</p>;
+        if (!access.prepare)
+          return <p className="text-callout text-text-2">{t('waitingFor.verifying')}</p>;
         return (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2" data-testid="draft-actions">
@@ -101,24 +115,46 @@ export function RunActions({
                 {t('cancel')}
               </Button>
             </div>
-            <p className="text-callout text-text-2">{blocking > 0 || stale ? t('blocked') : t('sendHint')}</p>
+            <p className="text-callout text-text-2">
+              {blocking > 0 || stale ? t('blocked') : t('sendHint')}
+            </p>
           </div>
         );
       case 'verifying': {
-        if (!access.verify) return <p className="text-callout text-text-2">{t('waitingFor.verifying')}</p>;
-        if (is(run.actorIds.preparedBy)) return <p className="text-callout text-text-2">{t('youPrepared')}</p>;
+        if (!access.verify)
+          return <p className="text-callout text-text-2">{t('waitingFor.verifying')}</p>;
+        if (is(run.actorIds.preparedBy))
+          return <p className="text-callout text-text-2">{t('youPrepared')}</p>;
         return (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2" data-testid="verify-actions">
-              <Button variant="primary" disabled={unreviewed > 0} loading={verify.isPending} onClick={() => verify.mutate({ runId: run.id })} data-testid="verify">
+              <Button
+                variant="primary"
+                disabled={unreviewed > 0}
+                loading={verify.isPending}
+                onClick={() => verify.mutate({ runId: run.id })}
+                data-testid="verify"
+              >
                 {t('verify')}
               </Button>
-              <Button leading={<Undo2 />} onClick={() => setDialog('sendBack')} data-testid="send-back">
+              <Button
+                leading={<Undo2 />}
+                onClick={() => setDialog('sendBack')}
+                data-testid="send-back"
+              >
                 {t('sendBack')}
               </Button>
             </div>
             {unreviewed > 0 ? (
-              <Banner tone="warning" title={t('reviewFirst')} action={<Button size="sm" onClick={() => onTab('variance')}>{t('toVariance')}</Button>} />
+              <Banner
+                tone="warning"
+                title={t('reviewFirst')}
+                action={
+                  <Button size="sm" onClick={() => onTab('variance')}>
+                    {t('toVariance')}
+                  </Button>
+                }
+              />
             ) : (
               <p className="text-callout text-text-2">{t('verifyHint')}</p>
             )}
@@ -126,16 +162,28 @@ export function RunActions({
         );
       }
       case 'approving': {
-        if (!access.approve) return <p className="text-callout text-text-2">{t('waitingFor.approving')}</p>;
-        if (is(run.actorIds.preparedBy)) return <p className="text-callout text-text-2">{t('youPrepared')}</p>;
-        if (is(run.actorIds.verifiedBy)) return <p className="text-callout text-text-2">{t('youVerified')}</p>;
+        if (!access.approve)
+          return <p className="text-callout text-text-2">{t('waitingFor.approving')}</p>;
+        if (is(run.actorIds.preparedBy))
+          return <p className="text-callout text-text-2">{t('youPrepared')}</p>;
+        if (is(run.actorIds.verifiedBy))
+          return <p className="text-callout text-text-2">{t('youVerified')}</p>;
         return (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2" data-testid="approve-actions">
-              <Button variant="primary" loading={approve.isPending} onClick={() => approve.mutate({ runId: run.id })} data-testid="approve">
+              <Button
+                variant="primary"
+                loading={approve.isPending}
+                onClick={() => approve.mutate({ runId: run.id })}
+                data-testid="approve"
+              >
                 {t('approve')}
               </Button>
-              <Button leading={<Undo2 />} onClick={() => setDialog('sendBack')} data-testid="send-back">
+              <Button
+                leading={<Undo2 />}
+                onClick={() => setDialog('sendBack')}
+                data-testid="send-back"
+              >
                 {t('sendBack')}
               </Button>
             </div>
@@ -144,8 +192,10 @@ export function RunActions({
         );
       }
       case 'approved': {
-        if (!access.lock) return <p className="text-callout text-text-2">{t('waitingFor.approved')}</p>;
-        if (is(run.actorIds.approvedBy)) return <p className="text-callout text-text-2">{t('youApproved')}</p>;
+        if (!access.lock)
+          return <p className="text-callout text-text-2">{t('waitingFor.approved')}</p>;
+        if (is(run.actorIds.approvedBy))
+          return <p className="text-callout text-text-2">{t('youApproved')}</p>;
         return (
           <div className="flex flex-col items-start gap-3" data-testid="lock-actions">
             <button
@@ -154,7 +204,11 @@ export function RunActions({
               onPointerUp={hold.cancel}
               onPointerLeave={hold.cancel}
               onPointerCancel={hold.cancel}
-              onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && !e.repeat && (e.preventDefault(), hold.start())}
+              onKeyDown={(e) =>
+                (e.key === ' ' || e.key === 'Enter') &&
+                !e.repeat &&
+                (e.preventDefault(), hold.start())
+              }
               onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && hold.cancel()}
               onBlur={hold.cancel}
               aria-describedby="hold-hint"
@@ -162,23 +216,35 @@ export function RunActions({
               data-testid="lock"
               className="relative h-14 w-full max-w-sm select-none overflow-hidden rounded-sheet bg-text text-headline text-bg shadow-card outline-none transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-[0.98] disabled:opacity-60"
             >
-              <m.span aria-hidden="true" className="absolute inset-0 origin-left bg-accent-fill" style={{ scaleX: hold.progress }} />
+              <m.span
+                aria-hidden="true"
+                className="absolute inset-0 origin-left bg-accent-fill"
+                style={{ scaleX: hold.progress }}
+              />
               <span className="relative inline-flex items-center gap-2">
-                <Lock aria-hidden="true" className="size-5" /> {hold.holding || lock.isPending ? t('locking') : t('lock')}
+                <Lock aria-hidden="true" className="size-5" />{' '}
+                {hold.holding || lock.isPending ? t('locking') : t('lock')}
               </span>
             </button>
             <p id="hold-hint" className="text-callout text-text-2">
               {t('lockHint')}
             </p>
-            <Button variant="ghost" leading={<Undo2 />} onClick={() => setDialog('sendBack')} data-testid="send-back">
+            <Button
+              variant="ghost"
+              leading={<Undo2 />}
+              onClick={() => setDialog('sendBack')}
+              data-testid="send-back"
+            >
               {t('sendBack')}
             </Button>
           </div>
         );
       }
       case 'locked': {
-        if (!access.pay) return <p className="text-callout text-text-2">{t('waitingFor.locked')}</p>;
-        if (is(run.actorIds.lockedBy)) return <p className="text-callout text-text-2">{t('youLocked')}</p>;
+        if (!access.pay)
+          return <p className="text-callout text-text-2">{t('waitingFor.locked')}</p>;
+        if (is(run.actorIds.lockedBy))
+          return <p className="text-callout text-text-2">{t('youLocked')}</p>;
         return (
           <div className="flex flex-wrap items-center gap-2" data-testid="pay-actions">
             <Button variant="primary" onClick={() => setDialog('pay')} data-testid="pay">
@@ -193,17 +259,18 @@ export function RunActions({
   })();
 
   if (run.status === 'cancelled') return null;
-  if (run.status === 'paid')
-    return (
-      <PaidPanel run={run} day={day} />
-    );
+  if (run.status === 'paid') return <PaidPanel run={run} day={day} />;
   return (
     <Card padding="md" className="relative overflow-hidden" data-testid="run-actions">
       <SolarBloom show={bloom} />
       <CardHeader title={t('label')} />
       <div className="relative mt-3">{body}</div>
-      {dialog === 'sendBack' && <SendBackDialog runId={run.id} onClose={() => setDialog(null)} onDone={refresh} />}
-      {dialog === 'pay' && <PayDialog runId={run.id} onClose={() => setDialog(null)} onDone={refresh} />}
+      {dialog === 'sendBack' && (
+        <SendBackDialog runId={run.id} onClose={() => setDialog(null)} onDone={refresh} />
+      )}
+      {dialog === 'pay' && (
+        <PayDialog runId={run.id} onClose={() => setDialog(null)} onDone={refresh} />
+      )}
       <ConfirmDialog
         open={dialog === 'cancel'}
         onOpenChange={(open) => !open && setDialog(null)}
@@ -226,14 +293,31 @@ function PaidPanel({ run, day }: { run: RunDetail; day: (d: string) => string })
       <div className="relative flex flex-col items-center gap-3 py-4 text-center">
         <CheckDraw size={72} label={t('paid.title')} />
         <h2 className="text-title-2">{t('paid.title')}</h2>
-        {run.paid && <p className="max-w-md text-body text-text-2">{t('paid.text', { date: day(run.paid.on), reference: run.paid.reference })}</p>}
+        {run.paid && (
+          <>
+            <p className="max-w-md text-body text-text-2">
+              {t('paid.on', { date: day(run.paid.on) })}
+            </p>
+            <p className="max-w-md text-callout text-text-2" data-testid="bank-reference">
+              {t('paid.reference', { reference: run.paid.reference })}
+            </p>
+          </>
+        )}
         <p className="max-w-md text-callout text-text-2">{t('locked.text')}</p>
       </div>
     </Card>
   );
 }
 
-function SendBackDialog({ runId, onClose, onDone }: { runId: string; onClose: () => void; onDone: () => void }) {
+function SendBackDialog({
+  runId,
+  onClose,
+  onDone,
+}: {
+  runId: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const t = useTranslations('payrollRun.actions');
   const errorText = useErrorText();
   const [comment, setComment] = useState('');
@@ -254,21 +338,40 @@ function SendBackDialog({ runId, onClose, onDone }: { runId: string; onClose: ()
         footer={
           <>
             <Button onClick={onClose}>{t('cancelDialog')}</Button>
-            <Button variant="primary" disabled={comment.trim().length < 3} loading={back.isPending} onClick={() => back.mutate({ runId, comment: comment.trim() })} data-testid="send-back-confirm">
+            <Button
+              variant="primary"
+              disabled={comment.trim().length < 3}
+              loading={back.isPending}
+              onClick={() => back.mutate({ runId, comment: comment.trim() })}
+              data-testid="send-back-confirm"
+            >
               {t('sendBack')}
             </Button>
           </>
         }
       >
         <Field label={t('sendBackComment')}>
-          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={500} />
+          <Textarea
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            rows={3}
+            maxLength={500}
+          />
         </Field>
       </DialogContent>
     </Dialog>
   );
 }
 
-function PayDialog({ runId, onClose, onDone }: { runId: string; onClose: () => void; onDone: () => void }) {
+function PayDialog({
+  runId,
+  onClose,
+  onDone,
+}: {
+  runId: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const t = useTranslations('payrollRun.actions');
   const errorText = useErrorText();
   const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
@@ -292,7 +395,13 @@ function PayDialog({ runId, onClose, onDone }: { runId: string; onClose: () => v
         footer={
           <>
             <Button onClick={onClose}>{t('cancelDialog')}</Button>
-            <Button variant="primary" disabled={!paidOn || reference.trim().length < 3} loading={pay.isPending} onClick={() => pay.mutate({ runId, paidOn, bankReference: reference.trim() })} data-testid="pay-confirm">
+            <Button
+              variant="primary"
+              disabled={!paidOn || reference.trim().length < 3}
+              loading={pay.isPending}
+              onClick={() => pay.mutate({ runId, paidOn, bankReference: reference.trim() })}
+              data-testid="pay-confirm"
+            >
               {t('payAction')}
             </Button>
           </>
@@ -300,10 +409,19 @@ function PayDialog({ runId, onClose, onDone }: { runId: string; onClose: () => v
       >
         <div className="flex flex-col gap-4">
           <Field label={t('paidOn')}>
-            <Input type="date" value={paidOn} max={clock.data?.today} onChange={(e) => setDate(e.target.value)} />
+            <Input
+              type="date"
+              value={paidOn}
+              max={clock.data?.today}
+              onChange={(e) => setDate(e.target.value)}
+            />
           </Field>
           <Field label={t('reference')}>
-            <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={60} />
+            <Input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              maxLength={60}
+            />
           </Field>
         </div>
       </DialogContent>

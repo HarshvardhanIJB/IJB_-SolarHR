@@ -39,9 +39,13 @@ describe('pay date', () => {
     expect(payDateFor({ kind: 'day_of_month', day: 28 }, march)).toBe('2027-03-28');
     expect(payDateFor({ kind: 'days_after_end', days: 5 }, march)).toBe('2027-04-05');
     // Across a year end.
-    expect(payDateFor({ kind: 'days_after_end', days: 3 }, payPeriodOf('2026-12'))).toBe('2027-01-03');
+    expect(payDateFor({ kind: 'days_after_end', days: 3 }, payPeriodOf('2026-12'))).toBe(
+      '2027-01-03',
+    );
     // A day of the month that February does not have is capped by the rule itself (1 to 28).
-    expect(payDateFor({ kind: 'day_of_month', day: 28 }, payPeriodOf('2027-02'))).toBe('2027-02-28');
+    expect(payDateFor({ kind: 'day_of_month', day: 28 }, payPeriodOf('2027-02'))).toBe(
+      '2027-02-28',
+    );
   });
 });
 
@@ -55,13 +59,19 @@ describe('the attendance period a pay month reads', () => {
   ];
 
   it('is the one whose last day falls in the pay month', () => {
-    expect(attendancePeriodsFor(periods, '2027-03', 'period_ending_in_month')).toEqual([periods[2]]);
-    expect(attendancePeriodsFor(periods, '2027-01', 'period_ending_in_month')).toEqual([periods[0]]);
+    expect(attendancePeriodsFor(periods, '2027-03', 'period_ending_in_month')).toEqual([
+      periods[2],
+    ]);
+    expect(attendancePeriodsFor(periods, '2027-01', 'period_ending_in_month')).toEqual([
+      periods[0],
+    ]);
     expect(payMonthOfAttendance(periods[0]!, 'period_ending_in_month')).toBe('2027-01');
   });
 
   it('can instead be the one whose first day falls in the pay month', () => {
-    expect(attendancePeriodsFor(periods, '2027-03', 'period_starting_in_month')).toEqual([periods[3]]);
+    expect(attendancePeriodsFor(periods, '2027-03', 'period_starting_in_month')).toEqual([
+      periods[3],
+    ]);
     expect(payMonthOfAttendance(periods[0]!, 'period_starting_in_month')).toBe('2026-12');
   });
 

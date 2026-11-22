@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { sumRun, type TotalsRow } from './totals';
 
-const result = (gross: bigint, deductions: bigint, employer: bigint, status: 'ok' | 'blocked' = 'ok') => ({
+const result = (
+  gross: bigint,
+  deductions: bigint,
+  employer: bigint,
+  status: 'ok' | 'blocked' = 'ok',
+) => ({
   status,
   totals: {
     gross,
@@ -44,7 +49,12 @@ describe('run totals', () => {
   it('pays a released hold in the run that releases it, calculated once', () => {
     const t = sumRun([
       { state: 'included', mode: 'release', result: null, releasedNet: 1_800_000n },
-      { state: 'included', mode: 'full', result: result(1_000_000n, 100_000n, 0n), releasedNet: 700_000n },
+      {
+        state: 'included',
+        mode: 'full',
+        result: result(1_000_000n, 100_000n, 0n),
+        releasedNet: 700_000n,
+      },
     ]);
     expect(t.people).toBe(1);
     expect(t.net).toBe(900_000n);

@@ -136,9 +136,12 @@ export function useDayLabel() {
   const locale = useLocale();
   return useCallback(
     (date: string): string =>
-      new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
-        new Date(`${date}T00:00:00Z`),
-      ),
+      new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date(`${date}T00:00:00Z`)),
     [locale],
   );
 }
@@ -152,7 +155,11 @@ export function useRunTitle() {
       run.kind === 'off_cycle'
         ? t('offCycleTitle', { group: run.groupName, label: run.label ?? '' })
         : run.kind === 'supplementary'
-          ? t('supplementaryTitle', { group: run.groupName, period: month(run.periodFrom, true), label: run.label ?? '' })
+          ? t('supplementaryTitle', {
+              group: run.groupName,
+              period: month(run.periodFrom, true),
+              label: run.label ?? '',
+            })
           : t('title', { group: run.groupName, period: month(run.periodFrom, true) }),
     [t, month],
   );

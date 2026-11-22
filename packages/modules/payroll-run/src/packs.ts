@@ -26,7 +26,8 @@ export const payrollPolicyPack: PackDefinition = {
       name: 'proration_method',
       kind: 'text',
       options: ['calendar_days', 'fixed_days', 'working_days'],
-      label: 'Part-month pay is prorated over: calendar days, a fixed number of days or working days',
+      label:
+        'Part-month pay is prorated over: calendar days, a fixed number of days or working days',
     },
     {
       name: 'proration_fixed_days',
@@ -94,7 +95,8 @@ export const payrollPolicyPack: PackDefinition = {
     {
       name: 'tax_proofs_from_month',
       kind: 'count',
-      label: 'Calendar month from which only proven tax claims count (0 = declared claims always count)',
+      label:
+        'Calendar month from which only proven tax claims count (0 = declared claims always count)',
     },
     {
       name: 'tax_resident',
@@ -124,12 +126,14 @@ export const payrollPolicyPack: PackDefinition = {
     {
       name: 'off_cycle_pt_exempt',
       kind: 'boolean',
-      label: 'An off-cycle or one-off-only run deducts no professional tax (it was deducted in the month’s run)',
+      label:
+        'An off-cycle or one-off-only run deducts no professional tax (it was deducted in the month’s run)',
     },
     {
       name: 'variance_percent',
       kind: 'rate',
-      label: 'A change in net pay of at least this share of last month’s net needs a second look (0 = off)',
+      label:
+        'A change in net pay of at least this share of last month’s net needs a second look (0 = off)',
     },
     {
       name: 'variance_amount',

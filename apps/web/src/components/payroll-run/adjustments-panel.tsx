@@ -33,7 +33,14 @@ import {
   type RunDetail,
 } from './hooks';
 
-const TONE = { pending: 'warning', approved: 'positive', rejected: 'negative', withdrawn: 'neutral', sent_back: 'warning', released: 'positive' } as const;
+const TONE = {
+  pending: 'warning',
+  approved: 'positive',
+  rejected: 'negative',
+  withdrawn: 'neutral',
+  sent_back: 'warning',
+  released: 'positive',
+} as const;
 
 /** One-off earnings and deductions, held pay and the release of held pay from earlier runs. */
 export function AdjustmentsPanel({ run }: { run: RunDetail }) {
@@ -43,7 +50,9 @@ export function AdjustmentsPanel({ run }: { run: RunDetail }) {
     <div className="flex flex-col gap-8">
       {access.adjustmentRead && <Adjustments run={run} people={people.data ?? []} />}
       {access.holdRead && <Holds run={run} people={people.data ?? []} />}
-      {run.status === 'draft' && access.holdRead && run.kind !== 'off_cycle' && <Releases run={run} />}
+      {run.status === 'draft' && access.holdRead && run.kind !== 'off_cycle' && (
+        <Releases run={run} />
+      )}
     </div>
   );
 }
@@ -69,10 +78,16 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
   };
   const canAdd = access.adjustmentRequest && run.status === 'draft';
   return (
-    <section aria-labelledby="adj-heading" className="flex flex-col gap-3" data-testid="adjustments">
+    <section
+      aria-labelledby="adj-heading"
+      className="flex flex-col gap-3"
+      data-testid="adjustments"
+    >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="adj-heading" className="text-title-3">{t('title')}</h2>
+          <h2 id="adj-heading" className="text-title-3">
+            {t('title')}
+          </h2>
           <p className="text-callout text-text-2">{t('text')}</p>
         </div>
         {canAdd && (
@@ -83,21 +98,35 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
       </div>
       {list.isLoading && <Skeleton className="h-24" rounded="card" />}
       {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
-      {list.data && list.data.length === 0 && <EmptyState illustration="documents" title={t('empty')} />}
+      {list.data && list.data.length === 0 && (
+        <EmptyState illustration="documents" title={t('empty')} />
+      )}
       <ul className="flex flex-col gap-3">
         {(list.data ?? []).map((a) => (
           <li key={a.id}>
             <Card padding="md" data-testid="adjustment" data-status={a.status}>
               <div className="flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-headline">{a.typeLabel} · {a.personName}</p>
+                  <p className="text-headline">
+                    {a.typeLabel} · {a.personName}
+                  </p>
                   <p className="text-callout text-text-2">{a.reason}</p>
                   <p className="text-caption text-text-2">{t('by', { name: a.requestedBy })}</p>
                 </div>
-                {a.amount !== null ? <span className="num text-headline">{money(a.amount)}</span> : <span className="text-callout text-text-2">{t('noFigures')}</span>}
-                <Badge tone={TONE[a.status as keyof typeof TONE]}>{t(`status_${a.status}` as never)}</Badge>
+                {a.amount !== null ? (
+                  <span className="num text-headline">{money(a.amount)}</span>
+                ) : (
+                  <span className="text-callout text-text-2">{t('noFigures')}</span>
+                )}
+                <Badge tone={TONE[a.status as keyof typeof TONE]}>
+                  {t(`status_${a.status}` as never)}
+                </Badge>
                 {a.status === 'pending' && canAdd && (
-                  <Button size="sm" variant="ghost" onClick={() => withdraw.mutate({ adjustmentId: a.id })}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => withdraw.mutate({ adjustmentId: a.id })}
+                  >
                     {t('withdraw')}
                   </Button>
                 )}
@@ -105,7 +134,11 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
               {a.status === 'pending' && a.approvalId && (
                 <div className="mt-3 flex flex-col gap-3">
                   <ApprovalCard requestId={a.approvalId} texts={texts} />
-                  <ApprovalDecisionBar requestId={a.approvalId} texts={texts} onDecided={() => void utils.payrollRun.invalidate()} />
+                  <ApprovalDecisionBar
+                    requestId={a.approvalId}
+                    texts={texts}
+                    onDecided={() => void utils.payrollRun.invalidate()}
+                  />
                 </div>
               )}
             </Card>
@@ -117,7 +150,15 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
   );
 }
 
-function AdjustmentDialog({ run, people, onClose }: { run: RunDetail; people: PersonRow[]; onClose: () => void }) {
+function AdjustmentDialog({
+  run,
+  people,
+  onClose,
+}: {
+  run: RunDetail;
+  people: PersonRow[];
+  onClose: () => void;
+}) {
   const t = useTranslations('payrollRun.adjustments');
   const tc = useTranslations('payrollRun.common');
   const errorText = useErrorText();
@@ -148,7 +189,22 @@ function AdjustmentDialog({ run, people, onClose }: { run: RunDetail; people: Pe
         footer={
           <>
             <Button onClick={onClose}>{tc('cancel')}</Button>
-            <Button variant="primary" disabled={!person || !type || !paise || reason.trim().length < 5} loading={create.isPending} onClick={() => paise && create.mutate({ runId: run.id, personId: person, typeId: type, amount: paise, reason: reason.trim() })} data-testid="adjustment-send">
+            <Button
+              variant="primary"
+              disabled={!person || !type || !paise || reason.trim().length < 5}
+              loading={create.isPending}
+              onClick={() =>
+                paise &&
+                create.mutate({
+                  runId: run.id,
+                  personId: person,
+                  typeId: type,
+                  amount: paise,
+                  reason: reason.trim(),
+                })
+              }
+              data-testid="adjustment-send"
+            >
               {t('action')}
             </Button>
           </>
@@ -156,16 +212,34 @@ function AdjustmentDialog({ run, people, onClose }: { run: RunDetail; people: Pe
       >
         <div className="flex flex-col gap-4">
           <Field label={t('person')}>
-            <Select value={person} onValueChange={setPersonId} options={choices.map((p) => ({ value: p.personId, label: p.personName }))} aria-label={t('person')} />
+            <Select
+              value={person}
+              onValueChange={setPersonId}
+              options={choices.map((p) => ({ value: p.personId, label: p.personName }))}
+              aria-label={t('person')}
+            />
           </Field>
           <Field label={t('type')}>
-            <Select value={type} onValueChange={setTypeId} options={usable.map((x) => ({ value: x.id, label: `${x.label} · ${t(`kind_${x.kind}` as never)}` }))} aria-label={t('type')} />
+            <Select
+              value={type}
+              onValueChange={setTypeId}
+              options={usable.map((x) => ({
+                value: x.id,
+                label: `${x.label} · ${t(`kind_${x.kind}` as never)}`,
+              }))}
+              aria-label={t('type')}
+            />
           </Field>
           <Field label={t('amount')} hint={t('amountHint')}>
             <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </Field>
           <Field label={t('reason')}>
-            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={300} />
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              maxLength={300}
+            />
           </Field>
         </div>
       </DialogContent>
@@ -199,7 +273,9 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
     <section aria-labelledby="hold-heading" className="flex flex-col gap-3" data-testid="holds">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="hold-heading" className="text-title-3">{t('title')}</h2>
+          <h2 id="hold-heading" className="text-title-3">
+            {t('title')}
+          </h2>
           <p className="text-callout text-text-2">{t('text')}</p>
         </div>
         {canHold && (
@@ -219,7 +295,9 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
                   <p className="text-headline">{h.personName}</p>
                   <p className="text-callout text-text-2">{h.reason}</p>
                 </div>
-                <Badge tone={TONE[h.status as keyof typeof TONE]}>{t(`status_${h.status}` as never)}</Badge>
+                <Badge tone={TONE[h.status as keyof typeof TONE]}>
+                  {t(`status_${h.status}` as never)}
+                </Badge>
                 {canHold && (h.status === 'pending' || h.status === 'approved') && (
                   <Button size="sm" variant="ghost" onClick={() => lift.mutate({ holdId: h.id })}>
                     {t('lift')}
@@ -229,7 +307,11 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
               {h.status === 'pending' && h.approvalId && (
                 <div className="mt-3 flex flex-col gap-3">
                   <ApprovalCard requestId={h.approvalId} texts={texts} />
-                  <ApprovalDecisionBar requestId={h.approvalId} texts={texts} onDecided={() => void utils.payrollRun.invalidate()} />
+                  <ApprovalDecisionBar
+                    requestId={h.approvalId}
+                    texts={texts}
+                    onDecided={() => void utils.payrollRun.invalidate()}
+                  />
                 </div>
               )}
             </Card>
@@ -241,7 +323,15 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
   );
 }
 
-function HoldDialog({ run, people, onClose }: { run: RunDetail; people: PersonRow[]; onClose: () => void }) {
+function HoldDialog({
+  run,
+  people,
+  onClose,
+}: {
+  run: RunDetail;
+  people: PersonRow[];
+  onClose: () => void;
+}) {
   const t = useTranslations('payrollRun.holds');
   const tc = useTranslations('payrollRun.common');
   const errorText = useErrorText();
@@ -267,7 +357,15 @@ function HoldDialog({ run, people, onClose }: { run: RunDetail; people: PersonRo
         footer={
           <>
             <Button onClick={onClose}>{tc('cancel')}</Button>
-            <Button variant="primary" disabled={!person || reason.trim().length < 5} loading={request.isPending} onClick={() => request.mutate({ runId: run.id, personId: person, reason: reason.trim() })} data-testid="hold-send">
+            <Button
+              variant="primary"
+              disabled={!person || reason.trim().length < 5}
+              loading={request.isPending}
+              onClick={() =>
+                request.mutate({ runId: run.id, personId: person, reason: reason.trim() })
+              }
+              data-testid="hold-send"
+            >
               {t('action')}
             </Button>
           </>
@@ -275,10 +373,20 @@ function HoldDialog({ run, people, onClose }: { run: RunDetail; people: PersonRo
       >
         <div className="flex flex-col gap-4">
           <Field label="">
-            <Select value={person} onValueChange={setPersonId} options={choices.map((p) => ({ value: p.personId, label: p.personName }))} aria-label={t('hold')} />
+            <Select
+              value={person}
+              onValueChange={setPersonId}
+              options={choices.map((p) => ({ value: p.personId, label: p.personName }))}
+              aria-label={t('hold')}
+            />
           </Field>
           <Field label={t('reason')}>
-            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={300} />
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              maxLength={300}
+            />
           </Field>
         </div>
       </DialogContent>
@@ -292,7 +400,10 @@ function Releases({ run }: { run: RunDetail }) {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const month = useMonthLabel();
-  const releasable = trpc.payrollRun.holds.releasable.useQuery({ payGroupId: run.payGroupId }, { retry: false });
+  const releasable = trpc.payrollRun.holds.releasable.useQuery(
+    { payGroupId: run.payGroupId },
+    { retry: false },
+  );
   const people = trpc.payrollRun.runs.people.useQuery({ runId: run.id }, { retry: false });
   const chosen = new Set((people.data ?? []).filter((p) => p.releasesHold).map((p) => p.personId));
   const onError = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
@@ -304,7 +415,9 @@ function Releases({ run }: { run: RunDetail }) {
   return (
     <section aria-labelledby="rel-heading" className="flex flex-col gap-3" data-testid="releases">
       <div>
-        <h2 id="rel-heading" className="text-title-3">{t('releaseTitle')}</h2>
+        <h2 id="rel-heading" className="text-title-3">
+          {t('releaseTitle')}
+        </h2>
         <p className="text-callout text-text-2">{t('releaseText')}</p>
       </div>
       <ul className="flex flex-col gap-3">
@@ -314,9 +427,17 @@ function Releases({ run }: { run: RunDetail }) {
               <div className="flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-headline">{h.personName}</p>
-                  <p className="text-callout text-text-2">{t('heldIn', { period: month(h.periodFrom, true) })} · {h.reason}</p>
+                  <p className="text-callout text-text-2">
+                    {t('heldIn', { period: month(h.periodFrom, true) })} · {h.reason}
+                  </p>
                 </div>
-                <Button size="sm" variant="primary" loading={select.isPending} onClick={() => select.mutate({ runId: run.id, holdId: h.id })} data-testid="release">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={select.isPending}
+                  onClick={() => select.mutate({ runId: run.id, holdId: h.id })}
+                  data-testid="release"
+                >
                   {t('release')}
                 </Button>
               </div>
@@ -331,7 +452,11 @@ function Releases({ run }: { run: RunDetail }) {
                 <div className="flex flex-wrap items-center gap-3">
                   <p className="min-w-0 flex-1 text-headline">{p.personName}</p>
                   <Badge tone="positive">{t('chosen')}</Badge>
-                  <Button size="sm" variant="ghost" onClick={() => unselect.mutate({ runId: run.id, personId: p.personId })}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => unselect.mutate({ runId: run.id, personId: p.personId })}
+                  >
                     {t('undo')}
                   </Button>
                 </div>

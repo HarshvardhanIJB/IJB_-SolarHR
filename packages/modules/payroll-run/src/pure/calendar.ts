@@ -23,7 +23,9 @@ const MONTH = /^(\d{4})-(\d{2})$/;
 export function isPayMonth(text: unknown): text is PayMonth {
   if (typeof text !== 'string') return false;
   const m = MONTH.exec(text);
-  return !!m && Number(m[1]) >= 1900 && Number(m[1]) <= 2999 && Number(m[2]) >= 1 && Number(m[2]) <= 12;
+  return (
+    !!m && Number(m[1]) >= 1900 && Number(m[1]) <= 2999 && Number(m[2]) >= 1 && Number(m[2]) <= 12
+  );
 }
 
 export const monthOf = (date: string): PayMonth => date.slice(0, 7);
@@ -33,7 +35,7 @@ export function addMonths(month: PayMonth, n: number): PayMonth {
   if (!m) throw new RangeError(`"${month}" is not a pay month`);
   const index = Number(m[1]) * 12 + (Number(m[2]) - 1) + n;
   const year = Math.floor(index / 12);
-  return `${String(year).padStart(4, '0')}-${String(((index % 12) + 12) % 12 + 1).padStart(2, '0')}`;
+  return `${String(year).padStart(4, '0')}-${String((((index % 12) + 12) % 12) + 1).padStart(2, '0')}`;
 }
 
 /** Whole months from `a` to `b` (negative when b is earlier). */
@@ -72,7 +74,10 @@ export function payDateFor(rule: PayDateRule, period: PayPeriodDates): string {
   }
 }
 
-export function payDateRuleOf(row: { payDateKind: string; payDateValue: number | null }): PayDateRule {
+export function payDateRuleOf(row: {
+  payDateKind: string;
+  payDateValue: number | null;
+}): PayDateRule {
   if (row.payDateKind === 'day_of_month' && row.payDateValue !== null)
     return { kind: 'day_of_month', day: row.payDateValue };
   if (row.payDateKind === 'days_after_end' && row.payDateValue !== null)

@@ -45,7 +45,8 @@ export function staleFindings(stored: Fingerprint, current: Fingerprint): StaleF
     stored.snapshot.periodId !== current.snapshot.periodId
   )
     out.push({ reason: 'snapshot_changed', personIds: [] });
-  if (!same(stored.adjustments, current.adjustments)) out.push({ reason: 'adjustment_changed', personIds: [] });
+  if (!same(stored.adjustments, current.adjustments))
+    out.push({ reason: 'adjustment_changed', personIds: [] });
   if (!same(stored.holds, current.holds)) out.push({ reason: 'hold_changed', personIds: [] });
   if (!same(stored.members, current.members) || !same(stored.decisions, current.decisions))
     out.push({ reason: 'people_changed', personIds: [] });

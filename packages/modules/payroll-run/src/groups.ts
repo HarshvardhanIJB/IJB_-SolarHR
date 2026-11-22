@@ -29,7 +29,13 @@ export interface GroupSettingsInput {
   effectiveFrom: string;
   payDate: PayDateRule;
   attendanceRule: AttendanceRule;
-  narrowing?: { gradeCodes?: string[] | undefined; departmentIds?: string[] | undefined; employmentTypes?: string[] | undefined } | undefined;
+  narrowing?:
+    | {
+        gradeCodes?: string[] | undefined;
+        departmentIds?: string[] | undefined;
+        employmentTypes?: string[] | undefined;
+      }
+    | undefined;
 }
 
 export interface PayGroupView extends PayGroupRow {
@@ -43,9 +49,15 @@ export interface PayGroupView extends PayGroupRow {
 function checkSettings(input: GroupSettingsInput) {
   if (!isDate(input.effectiveFrom)) throw new ValidationError('errors.payrollRun.badDate');
   const rule = input.payDate;
-  if (rule.kind === 'day_of_month' && !(Number.isInteger(rule.day) && rule.day >= 1 && rule.day <= 28))
+  if (
+    rule.kind === 'day_of_month' &&
+    !(Number.isInteger(rule.day) && rule.day >= 1 && rule.day <= 28)
+  )
     throw new ValidationError('errors.payrollRun.badPayDay');
-  if (rule.kind === 'days_after_end' && !(Number.isInteger(rule.days) && rule.days >= 0 && rule.days <= 60))
+  if (
+    rule.kind === 'days_after_end' &&
+    !(Number.isInteger(rule.days) && rule.days >= 0 && rule.days <= 60)
+  )
     throw new ValidationError('errors.payrollRun.badPayDay');
   if (!['period_ending_in_month', 'period_starting_in_month'].includes(input.attendanceRule))
     throw new ValidationError('errors.payrollRun.badAttendanceRule');
@@ -55,7 +67,10 @@ const valueOf = (rule: PayDateRule): number | null =>
   rule.kind === 'day_of_month' ? rule.day : rule.kind === 'days_after_end' ? rule.days : null;
 
 /** The pay groups the actor may see, with their settings history. Needs `payroll.group.read`. */
-export async function listPayGroups(s: ScopedSession, options: { now?: Date } = {}): Promise<PayGroupView[]> {
+export async function listPayGroups(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<PayGroupView[]> {
   require_(s, p['payroll.group.read']);
   const groups = await s.list(payGroupsResource, { orderBy: [asc(payrollPayGroups.code)] });
   if (groups.length === 0) return [];
@@ -73,7 +88,9 @@ export async function listPayGroups(s: ScopedSession, options: { now?: Date } = 
   return groups.map((g) => {
     const mine = versions.filter((v) => v.payGroupId === g.id);
     const current =
-      mine.find((v) => v.effectiveFrom <= asOf && (v.effectiveTo === null || v.effectiveTo >= asOf)) ??
+      mine.find(
+        (v) => v.effectiveFrom <= asOf && (v.effectiveTo === null || v.effectiveTo >= asOf),
+      ) ??
       mine.filter((v) => v.effectiveFrom > asOf).at(-1) ??
       null;
     return {
@@ -105,7 +122,10 @@ export async function settingsOn(
         eq(payrollPayGroupVersions.orgId, s.actor.orgId),
         eq(payrollPayGroupVersions.payGroupId, payGroupId),
         lte(payrollPayGroupVersions.effectiveFrom, date),
-        or(isNull(payrollPayGroupVersions.effectiveTo), gte(payrollPayGroupVersions.effectiveTo, date)),
+        or(
+          isNull(payrollPayGroupVersions.effectiveTo),
+          gte(payrollPayGroupVersions.effectiveTo, date),
+        ),
       ),
     );
   return row ?? null;
@@ -119,8 +139,10 @@ export async function createPayGroup(
   require_(s, p['payroll.group.manage']);
   const code = input.code.trim().toUpperCase();
   const name = input.name.trim();
-  if (!/^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(code)) throw new ValidationError('errors.payrollRun.badGroupCode');
-  if (name.length < 2 || name.length > 120) throw new ValidationError('errors.payrollRun.badGroupName');
+  if (!/^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(code))
+    throw new ValidationError('errors.payrollRun.badGroupCode');
+  if (name.length < 2 || name.length > 120)
+    throw new ValidationError('errors.payrollRun.badGroupName');
   checkSettings(input.settings);
   const [entity] = await s.tx
     .select({ id: legalEntities.id })
@@ -173,7 +195,10 @@ export async function savePayGroupSettings(
     .select()
     .from(payrollPayGroupVersions)
     .where(
-      and(eq(payrollPayGroupVersions.orgId, s.actor.orgId), eq(payrollPayGroupVersions.payGroupId, group.id)),
+      and(
+        eq(payrollPayGroupVersions.orgId, s.actor.orgId),
+        eq(payrollPayGroupVersions.payGroupId, group.id),
+      ),
     )
     .orderBy(desc(payrollPayGroupVersions.effectiveFrom));
   const latest = rows[0];
@@ -183,7 +208,9 @@ export async function savePayGroupSettings(
     if (latest.effectiveTo === null || latest.effectiveTo >= input.settings.effectiveFrom) {
       const day = new Date(`${input.settings.effectiveFrom}T00:00:00Z`);
       day.setUTCDate(day.getUTCDate() - 1);
-      await s.update(payGroupVersionsResource, latest.id, { effectiveTo: day.toISOString().slice(0, 10) });
+      await s.update(payGroupVersionsResource, latest.id, {
+        effectiveTo: day.toISOString().slice(0, 10),
+      });
     }
   }
   return s.create(payGroupVersionsResource, versionValues(group.id, input.settings));
@@ -198,7 +225,8 @@ export async function updatePayGroup(
   const patch: { name?: string; active?: boolean } = {};
   if (input.name !== undefined) {
     const name = input.name.trim();
-    if (name.length < 2 || name.length > 120) throw new ValidationError('errors.payrollRun.badGroupName');
+    if (name.length < 2 || name.length > 120)
+      throw new ValidationError('errors.payrollRun.badGroupName');
     patch.name = name;
   }
   if (input.active !== undefined) patch.active = input.active;
@@ -206,7 +234,10 @@ export async function updatePayGroup(
 }
 
 /** The next pay month a group has no regular run for yet is chosen by the screen; this gives the calendar of a month. */
-export function calendarOf(version: PayGroupVersionRow, month: string): {
+export function calendarOf(
+  version: PayGroupVersionRow,
+  month: string,
+): {
   period: { from: string; to: string };
   payDate: string;
 } {
@@ -234,7 +265,13 @@ export async function legalEntityOptions(
   const have = new Set(groups.map((g) => g.legalEntityId));
   const visible: typeof entities = [];
   for (const e of entities) {
-    if (await s.allows(payGroupsResource, p['payroll.group.manage'], { orgId: s.actor.orgId, legalEntityId: e.id })) visible.push(e);
+    if (
+      await s.allows(payGroupsResource, p['payroll.group.manage'], {
+        orgId: s.actor.orgId,
+        legalEntityId: e.id,
+      })
+    )
+      visible.push(e);
   }
   return visible.map((e) => ({ ...e, hasGroup: have.has(e.id) }));
 }

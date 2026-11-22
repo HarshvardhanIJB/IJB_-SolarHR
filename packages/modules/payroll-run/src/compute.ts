@@ -9,11 +9,11 @@ import {
 import {
   AccessDeniedError,
   ConflictError,
-  ScopedSession,
   getFieldCipher,
   loadActor,
   systemActor,
   withScope,
+  type ScopedSession,
 } from '@solarhr/core';
 import {
   computeEmployee,
@@ -164,7 +164,8 @@ export async function queueCompute(
     throw new ConflictError('errors.payrollRun.computing');
   if (run.kind !== 'off_cycle') {
     const period = await attendancePeriodOf(s, run);
-    if (!period || period.status !== 'closed') throw new ConflictError('errors.payrollRun.attendanceNotClosed');
+    if (!period || period.status !== 'closed')
+      throw new ConflictError('errors.payrollRun.attendanceNotClosed');
   }
   await syncRunPeople(s, run);
   const [counted] = await s.tx
@@ -305,7 +306,11 @@ export async function buildRows(
     run,
     todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
   );
-  const earlier = await loadEarlier(s, run, todo.map((r) => r.personId));
+  const earlier = await loadEarlier(
+    s,
+    run,
+    todo.map((r) => r.personId),
+  );
   const orgId = s.actor.orgId;
   const out: BuiltRow[] = [];
   let done = 0;
@@ -313,27 +318,60 @@ export async function buildRows(
     done += 1;
     const member = byPerson.get(row.personId) ?? null;
     if (!member) {
-      out.push({ row, member, input: null, extras: null, problems: ['NOT_EMPLOYED_IN_PERIOD'], paySignature: '', sourceSignature: '' });
+      out.push({
+        row,
+        member,
+        input: null,
+        extras: null,
+        problems: ['NOT_EMPLOYED_IN_PERIOD'],
+        paySignature: '',
+        sourceSignature: '',
+      });
       continue;
     }
     const comp = await compensationOf(s, run, member.employmentId);
     const mine = earlier.get(row.personId) ?? [];
     const paySignature = keyedHash(orgId, {
-      comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory, problems: comp.problems },
+      comp: {
+        scope: comp.scope,
+        salary: comp.salary,
+        statutory: comp.statutory,
+        problems: comp.problems,
+      },
       member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
     });
-    const extra: OneOffs = oneOffs.get(row.personId) ?? { earnings: [], deductions: [], adjustments: [], sources: [] };
+    const extra: OneOffs = oneOffs.get(row.personId) ?? {
+      earnings: [],
+      deductions: [],
+      adjustments: [],
+      sources: [],
+    };
     const sourceSignature = keyedHash(orgId, extra.sources);
     if (comp.problems.length > 0 || !comp.statutory) {
-      out.push({ row, member, input: null, extras: null, problems: [...comp.problems], paySignature, sourceSignature });
+      out.push({
+        row,
+        member,
+        input: null,
+        extras: null,
+        problems: [...comp.problems],
+        paySignature,
+        sourceSignature,
+      });
       continue;
     }
     const mode = row.mode === 'one_off' ? 'one_off' : 'full';
-    const range = mine.length > 0 ? mine.reduce((a, b) => (a.input.period.from < b.input.period.from ? a : b)) : null;
+    const range =
+      mine.length > 0
+        ? mine.reduce((a, b) => (a.input.period.from < b.input.period.from ? a : b))
+        : null;
     const salaryRange = range
-      ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
+      ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from }))
+          .salary
       : comp.salary;
-    const tf = run.kind === 'off_cycle' || mode === 'one_off' ? null : await timeFactsOf(env, run, row.personId);
+    const tf =
+      run.kind === 'off_cycle' || mode === 'one_off'
+        ? null
+        : await timeFactsOf(env, run, row.personId);
     const tax = await taxFactsOf(s, env, member, run);
     const assembled = assembleInput({
       mode,
@@ -376,7 +414,15 @@ export async function buildRows(
       },
       notes: [],
     };
-    out.push({ row, member, input: assembled.input, extras, problems: [], paySignature, sourceSignature });
+    out.push({
+      row,
+      member,
+      input: assembled.input,
+      extras,
+      problems: [],
+      paySignature,
+      sourceSignature,
+    });
     if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
   }
   return { built: out, members };
@@ -404,7 +450,9 @@ export async function fingerprintOf(
       version: env.attendance.period?.currentVersion ?? null,
       status: env.attendance.period?.status ?? null,
     },
-    decisions: rows.map((r) => `${r.personId}:${r.state}:${r.mode}:${r.releasesRowId ?? ''}`).sort(),
+    decisions: rows
+      .map((r) => `${r.personId}:${r.state}:${r.mode}:${r.releasesRowId ?? ''}`)
+      .sort(),
     adjustments: adjustments.rows.map((r) => r.id).sort(),
     holds: holds.map((h) => h.id).sort(),
     pay: Object.fromEntries(built.map((b) => [b.row.personId, b.paySignature])),
@@ -425,7 +473,8 @@ async function computeInTransaction(
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)))
     .orderBy(asc(payrollRunPeople.createdAt), asc(payrollRunPeople.id));
   const env = await loadEnv(s, run, { withSnapshot: run.kind !== 'off_cycle' });
-  if (run.kind !== 'off_cycle' && !env.attendance.payable) throw new Error('errors.payrollRun.attendanceNotClosed');
+  if (run.kind !== 'off_cycle' && !env.attendance.payable)
+    throw new Error('errors.payrollRun.attendanceNotClosed');
   const { built, members } = await buildRows(s, run, env, rows, options.onProgress);
 
   // First pass for people with overtime or holiday work: price them from their own ordinary wage.
@@ -447,7 +496,10 @@ async function computeInTransaction(
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     });
-    b.input = { ...b.input, oneOffEarnings: [...b.input.oneOffEarnings, ...priced.map((x) => x.earning)] };
+    b.input = {
+      ...b.input,
+      oneOffEarnings: [...b.input.oneOffEarnings, ...priced.map((x) => x.earning)],
+    };
     b.extras.priced = priced.map((x) => ({
       code: x.earning.code,
       label: x.earning.labelKey ?? '',
@@ -490,15 +542,33 @@ async function computeInTransaction(
   }
   // Excluded people have no result; clear what an earlier compute left.
   const excluded = rows.filter((r) => r.state === 'excluded');
-  for (const r of excluded) forTotals.push({ state: 'excluded', mode: r.mode as 'full', result: null });
+  for (const r of excluded)
+    forTotals.push({ state: 'excluded', mode: r.mode as 'full', result: null });
   if (excluded.length > 0) {
     await s.tx
       .update(payrollRunPeople)
-      .set({ inputEnc: null, resultEnc: null, extrasEnc: null, resultStatus: null, issueCodes: [], pinVersionIds: [] })
-      .where(inArray(payrollRunPeople.id, excluded.map((r) => r.id)));
+      .set({
+        inputEnc: null,
+        resultEnc: null,
+        extrasEnc: null,
+        resultStatus: null,
+        issueCodes: [],
+        pinVersionIds: [],
+      })
+      .where(
+        inArray(
+          payrollRunPeople.id,
+          excluded.map((r) => r.id),
+        ),
+      );
   }
   for (const r of rows.filter((x) => x.mode === 'release'))
-    forTotals.push({ state: 'included', mode: 'release', result: null, releasedNet: nets.get(r.id) ?? 0n });
+    forTotals.push({
+      state: 'included',
+      mode: 'release',
+      result: null,
+      releasedNet: nets.get(r.id) ?? 0n,
+    });
   const totals = sumRun(forTotals);
   const fingerprint = await fingerprintOf(s, run, env, rows, built, members);
   await s.tx
@@ -581,7 +651,15 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
   for (const row of todo) {
     const member = byPerson.get(row.personId) ?? null;
     if (!member) {
-      built.push({ row, member, input: null, extras: null, problems: [], paySignature: '', sourceSignature: '' });
+      built.push({
+        row,
+        member,
+        input: null,
+        extras: null,
+        problems: [],
+        paySignature: '',
+        sourceSignature: '',
+      });
       continue;
     }
     const comp = await compensationOf(s, run, member.employmentId);
@@ -592,7 +670,12 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
       extras: null,
       problems: [],
       paySignature: keyedHash(orgId, {
-        comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory, problems: comp.problems },
+        comp: {
+          scope: comp.scope,
+          salary: comp.salary,
+          statutory: comp.statutory,
+          problems: comp.problems,
+        },
         member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
       }),
       sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),

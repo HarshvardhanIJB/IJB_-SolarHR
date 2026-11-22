@@ -34,7 +34,14 @@ import { APPROVE_ENTITY, AUDIT, SEAL, VERIFY_ENTITY } from './constants';
 import { assertNoBlocking } from './checks';
 import { writeRunEvent as event, currentFingerprint } from './compute';
 import { can, delegated, require_, seal, today, trustedSession, unseal } from './context';
-import { loadEarlierByIds, loadEnv, loadRun, keyedHash, type RowExtras, type RunRow } from './gather';
+import {
+  loadEarlierByIds,
+  loadEnv,
+  loadRun,
+  keyedHash,
+  type RowExtras,
+  type RunRow,
+} from './gather';
 import { fireRunLocked, fireRunPaid } from './hooks';
 import { runVarianceView } from './variance-service';
 import { payrollRunPermissions as p } from './permissions';
@@ -66,7 +73,12 @@ async function titleFor(s: ScopedSession, run: RunRow, verb: string): Promise<st
     .from(payrollPayGroups)
     .where(eq(payrollPayGroups.id, run.payGroupId));
   const [y, m] = run.periodFrom.split('-').map(Number) as [number, number];
-  const kind = run.kind === 'regular' ? '' : run.kind === 'supplementary' ? ' (supplementary)' : ' (off-cycle)';
+  const kind =
+    run.kind === 'regular'
+      ? ''
+      : run.kind === 'supplementary'
+        ? ' (supplementary)'
+        : ' (off-cycle)';
   return `${verb}: ${group?.name ?? 'payroll'}, ${MONTHS[m - 1]} ${y}${kind}`.slice(0, 200);
 }
 
@@ -79,7 +91,11 @@ function actors(run: RunRow): StageActors {
   };
 }
 
-function refuse(action: 'verify' | 'approve' | 'lock' | 'pay', actor: string | null, run: RunRow): void {
+function refuse(
+  action: 'verify' | 'approve' | 'lock' | 'pay',
+  actor: string | null,
+  run: RunRow,
+): void {
   if (!actor) throw new AccessDeniedError();
   const key = refuseActor(action, actor, actors(run));
   if (key) throw new AccessDeniedError(key);
@@ -108,7 +124,12 @@ async function unreviewedFlagged(s: ScopedSession, run: RunRow): Promise<string[
   const reviewed = await s.tx
     .select({ personId: payrollVarianceReviews.personId })
     .from(payrollVarianceReviews)
-    .where(and(eq(payrollVarianceReviews.orgId, s.actor.orgId), eq(payrollVarianceReviews.runId, run.id)));
+    .where(
+      and(
+        eq(payrollVarianceReviews.orgId, s.actor.orgId),
+        eq(payrollVarianceReviews.runId, run.id),
+      ),
+    );
   const seen = new Set(reviewed.map((r) => r.personId));
   return view.people.filter((v) => v.flagged && !seen.has(v.personId)).map((v) => v.personId);
 }
@@ -116,7 +137,13 @@ async function unreviewedFlagged(s: ScopedSession, run: RunRow): Promise<string[
 /** Starts a stage's approval, or continues one the approvals inbox sent back (the engine keeps those open). */
 async function submitStage(
   s: ScopedSession,
-  input: { entityType: string; runId: string; makerId: string; title: string; legalEntityId: string },
+  input: {
+    entityType: string;
+    runId: string;
+    makerId: string;
+    title: string;
+    legalEntityId: string;
+  },
 ): Promise<void> {
   const [sentBack] = await s.tx
     .select({ id: approvalRequests.id })
@@ -167,7 +194,10 @@ async function move(
 }
 
 /** Sends a computed draft run for cross-verification. The sender is the preparer. Needs `payroll.run.prepare`. */
-export async function sendForVerification(s: ScopedSession, input: { runId: string }): Promise<RunRow> {
+export async function sendForVerification(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<RunRow> {
   require_(s, p['payroll.run.prepare']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
@@ -177,7 +207,15 @@ export async function sendForVerification(s: ScopedSession, input: { runId: stri
     s,
     run,
     'verifying',
-    { sentBy: s.actor.userId, sentAt: new Date(), verifiedBy: null, verifiedAt: null, approvedBy: null, approvedAt: null, sentBackComment: null },
+    {
+      sentBy: s.actor.userId,
+      sentAt: new Date(),
+      verifiedBy: null,
+      verifiedAt: null,
+      approvedBy: null,
+      approvedAt: null,
+      sentBackComment: null,
+    },
     'sent_for_verification',
   );
   await submitStage(s, {
@@ -200,7 +238,9 @@ export async function markReviewed(
   if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
   refuse('verify', s.actor.userId, run);
   const flagged = new Set(
-    (await runVarianceView(trustedSession(s), run)).people.filter((v) => v.flagged).map((v) => v.personId),
+    (await runVarianceView(trustedSession(s), run)).people
+      .filter((v) => v.flagged)
+      .map((v) => v.personId),
   );
   const ids = [...new Set(input.personIds)].filter((id) => flagged.has(id));
   if (ids.length === 0) return 0;
@@ -228,7 +268,10 @@ export async function markReviewed(
 }
 
 /** The verifier passes the run on to approval, once every flagged person is marked as looked at. Needs `payroll.run.verify`. */
-export async function verifyRun(s: ScopedSession, input: { runId: string; comment?: string }): Promise<RunRow> {
+export async function verifyRun(
+  s: ScopedSession,
+  input: { runId: string; comment?: string },
+): Promise<RunRow> {
   require_(s, p['payroll.run.verify']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
@@ -239,7 +282,10 @@ export async function verifyRun(s: ScopedSession, input: { runId: string; commen
 }
 
 /** Approves a verified run. Needs `payroll.run.approve`. */
-export async function approveRun(s: ScopedSession, input: { runId: string; comment?: string }): Promise<RunRow> {
+export async function approveRun(
+  s: ScopedSession,
+  input: { runId: string; comment?: string },
+): Promise<RunRow> {
   require_(s, p['payroll.run.approve']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'approving') throw new ConflictError('errors.payrollRun.notApproving');
@@ -250,8 +296,15 @@ export async function approveRun(s: ScopedSession, input: { runId: string; comme
 }
 
 /** Sends the run back to draft with a comment (the verifier, the approver, or whoever would lock it). */
-export async function sendBackRun(s: ScopedSession, input: { runId: string; comment: string }): Promise<RunRow> {
-  if (!can(s, p['payroll.run.verify']) && !can(s, p['payroll.run.approve']) && !can(s, p['payroll.run.lock']))
+export async function sendBackRun(
+  s: ScopedSession,
+  input: { runId: string; comment: string },
+): Promise<RunRow> {
+  if (
+    !can(s, p['payroll.run.verify']) &&
+    !can(s, p['payroll.run.approve']) &&
+    !can(s, p['payroll.run.lock'])
+  )
     throw new AccessDeniedError();
   const comment = input.comment.trim();
   if (comment.length < 3) throw new ValidationError('errors.payrollRun.commentRequired');
@@ -282,9 +335,26 @@ export function registerStageApprovals(): void {
   registered = true;
   const back =
     (label: string) =>
-    async ({ session, trusted, request, comment }: { session: ScopedSession; trusted: ScopedSession; request: { entityId: string }; comment: string | null }) => {
+    async ({
+      session,
+      trusted,
+      request,
+      comment,
+    }: {
+      session: ScopedSession;
+      trusted: ScopedSession;
+      request: { entityId: string };
+      comment: string | null;
+    }) => {
       const run = await loadRun(trusted, request.entityId);
-      await move(session, run, 'draft', { sentBackComment: comment ?? label }, 'sent_back', comment);
+      await move(
+        session,
+        run,
+        'draft',
+        { sentBackComment: comment ?? label },
+        'sent_back',
+        comment,
+      );
     };
   defineApprovalEntity({
     entityType: VERIFY_ENTITY,
@@ -324,7 +394,14 @@ export function registerStageApprovals(): void {
       const run = await loadRun(trusted, request.entityId);
       if (run.status !== 'approving') throw new ConflictError('errors.payrollRun.notApproving');
       refuse('approve', session.actor.userId, run);
-      await move(session, run, 'approved', { approvedBy: session.actor.userId, approvedAt: new Date() }, 'approved', comment);
+      await move(
+        session,
+        run,
+        'approved',
+        { approvedBy: session.actor.userId, approvedAt: new Date() },
+        'approved',
+        comment,
+      );
     },
     onRejected: back('Rejected at approval.'),
     onSentBack: back('Sent back at approval.'),
@@ -353,13 +430,24 @@ export async function loadReplayRows(s: ScopedSession, runId: string): Promise<R
     .orderBy(asc(payrollRunPeople.personId));
   const extras = new Map<string, RowExtras>();
   for (const r of rows)
-    if (r.extrasEnc) extras.set(r.id, fromJson<RowExtras>(await unseal(s, SEAL.extras, r.extrasEnc)));
+    if (r.extrasEnc)
+      extras.set(r.id, fromJson<RowExtras>(await unseal(s, SEAL.extras, r.extrasEnc)));
   const refIds = [...extras.values()].flatMap((e) => e.historyRefs.map((h) => h.rowId));
   const earlier = await loadEarlierByIds(s, refIds);
   const out: ReplayRow[] = [];
   for (const r of rows) {
     if (!r.inputEnc || !r.resultEnc) {
-      out.push({ rowId: r.id, personId: r.personId, state: r.state, mode: r.mode, input: null, result: null, resultText: null, inputText: null, status: r.resultStatus });
+      out.push({
+        rowId: r.id,
+        personId: r.personId,
+        state: r.state,
+        mode: r.mode,
+        input: null,
+        result: null,
+        resultText: null,
+        inputText: null,
+        status: r.resultStatus,
+      });
       continue;
     }
     const inputText = await unseal(s, SEAL.input, r.inputEnc);
@@ -397,28 +485,50 @@ export async function replayStoredRun(s: ScopedSession, run: RunRow): Promise<Re
   const pins: Record<string, EmployeeResult['pins']> = {};
   for (const r of withInput) pins[r.input!.employeeId] = r.result!.pins;
   const totalsText = run.totalsEnc ? await unseal(s, SEAL.totals, run.totalsEnc) : null;
-  const storedTotals = totalsText ? fromJson<{ establishments: { entity: string; period: { from: string }; pin: unknown }[] }>(totalsText) : null;
+  const storedTotals = totalsText
+    ? fromJson<{ establishments: { entity: string; period: { from: string }; pin: unknown }[] }>(
+        totalsText,
+      )
+    : null;
   const establishmentPins: Record<string, { versionIds: string[] }> = {};
   for (const e of storedTotals?.establishments ?? [])
     establishmentPins[`${e.entity}|${e.period.from}`] = e.pin as { versionIds: string[] };
   const replayed = computeRun(
     env.book,
     { runId: run.id, employees: withInput.map((r) => r.input!) },
-    { taxCalculator: salaryTaxCalculator, pins: { employees: pins, establishments: establishmentPins } },
+    {
+      taxCalculator: salaryTaxCalculator,
+      pins: { employees: pins, establishments: establishmentPins },
+    },
   );
   const byId = new Map(replayed.employees.map((r) => [r.employeeId, r]));
   const differing = withInput
     .filter((r) => toJson(byId.get(r.input!.employeeId)) !== toJson(r.result))
     .map((r) => r.personId);
   const establishmentsIdentical =
-    !storedTotals || toJson(replayed.establishments) === toJson((await unseal(s, SEAL.totals, run.totalsEnc!).then((t) => fromJson<{ establishments: unknown }>(t))).establishments);
-  return { identical: differing.length === 0 && establishmentsIdentical, differing, establishmentsIdentical };
+    !storedTotals ||
+    toJson(replayed.establishments) ===
+      toJson(
+        (
+          await unseal(s, SEAL.totals, run.totalsEnc!).then((t) =>
+            fromJson<{ establishments: unknown }>(t),
+          )
+        ).establishments,
+      );
+  return {
+    identical: differing.length === 0 && establishmentsIdentical,
+    differing,
+    establishmentsIdentical,
+  };
 }
 
 /** A keyed digest of every stored input and result of a run: equal now and at lock means nothing changed. */
 export async function digestOfRun(s: ScopedSession, runId: string): Promise<string> {
   const rows = await loadReplayRows(s, runId);
-  return keyedHash(s.actor.orgId, rows.map((r) => [r.personId, r.state, r.mode, r.inputText, r.resultText]));
+  return keyedHash(
+    s.actor.orgId,
+    rows.map((r) => [r.personId, r.state, r.mode, r.inputText, r.resultText]),
+  );
 }
 
 /**
@@ -433,7 +543,10 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   if (run.status !== 'approved') throw new ConflictError('errors.payrollRun.notApproved');
   refuse('lock', s.actor.userId, run);
   const now = new Date();
-  const findings = staleFindings(run.fingerprint as unknown as Fingerprint, await currentFingerprint(s, run));
+  const findings = staleFindings(
+    run.fingerprint as unknown as Fingerprint,
+    await currentFingerprint(s, run),
+  );
   if (findings.length > 0) throw new ConflictError('errors.payrollRun.stale');
   const rows = await s.tx
     .select()
@@ -468,14 +581,34 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   // Holds released by this run.
   const releasing = rows.filter((r) => r.releasesRowId);
   for (const r of releasing) {
-    const [held] = await t.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, r.releasesRowId!));
+    const [held] = await t.tx
+      .select()
+      .from(payrollRunPeople)
+      .where(eq(payrollRunPeople.id, r.releasesRowId!));
     if (!held) continue;
     await t.tx
       .update(payrollHolds)
-      .set({ status: 'released', releasedInRunId: run.id, releasedAt: now, releasedBy: s.actor.userId })
-      .where(and(eq(payrollHolds.runId, held.runId), eq(payrollHolds.personId, held.personId), eq(payrollHolds.status, 'approved')));
+      .set({
+        status: 'released',
+        releasedInRunId: run.id,
+        releasedAt: now,
+        releasedBy: s.actor.userId,
+      })
+      .where(
+        and(
+          eq(payrollHolds.runId, held.runId),
+          eq(payrollHolds.personId, held.personId),
+          eq(payrollHolds.status, 'approved'),
+        ),
+      );
   }
-  const locked = await move(s, run, 'locked', { lockedBy: s.actor.userId, lockedAt: now, lockedDigest: digest }, 'locked');
+  const locked = await move(
+    s,
+    run,
+    'locked',
+    { lockedBy: s.actor.userId, lockedAt: now, lockedDigest: digest },
+    'locked',
+  );
   await fireRunLocked(s, {
     runId: run.id,
     kind: run.kind as RunRow['kind'] & ('regular' | 'supplementary' | 'off_cycle'),
@@ -500,7 +633,8 @@ export async function recordPayment(
   refuse('pay', s.actor.userId, run);
   if (!isDate(input.paidOn)) throw new ValidationError('errors.payrollRun.badDate');
   const reference = input.bankReference.trim();
-  if (reference.length < 3 || reference.length > 60) throw new ValidationError('errors.payrollRun.badReference');
+  if (reference.length < 3 || reference.length > 60)
+    throw new ValidationError('errors.payrollRun.badReference');
   const todayDate = await today(s, options.now);
   if (input.paidOn > todayDate) throw new ValidationError('errors.payrollRun.paidInFuture');
   if (input.paidOn < run.lockedAt!.toISOString().slice(0, 10) && input.paidOn < run.periodFrom)
@@ -509,7 +643,12 @@ export async function recordPayment(
     s,
     run,
     'paid',
-    { paidBy: s.actor.userId, paidOn: input.paidOn, paidAt: options.now ?? new Date(), bankReference: reference },
+    {
+      paidBy: s.actor.userId,
+      paidOn: input.paidOn,
+      paidAt: options.now ?? new Date(),
+      bankReference: reference,
+    },
     'paid',
   );
   await fireRunPaid(s, {

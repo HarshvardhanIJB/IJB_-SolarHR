@@ -53,28 +53,44 @@ export function StageRail({ run }: { run: Pick<RunDetail, 'stage' | 'status' | '
             >
               <span
                 className={cn(
-                  'relative z-10 grid size-7 shrink-0 place-items-center rounded-full text-caption transition-colors duration-200',
+                  'relative z-10 grid size-7 shrink-0 place-items-center rounded-full text-caption',
                   done && 'bg-accent-fill text-on-accent',
                   current && 'bg-text text-bg',
                   !done && !current && 'border border-border-strong bg-surface text-text-2',
                 )}
               >
-                {done ? <Check aria-hidden="true" className="size-3.5" strokeWidth={3} /> : <span className="num">{i + 1}</span>}
+                {done ? (
+                  <Check aria-hidden="true" className="size-3.5" strokeWidth={3} />
+                ) : (
+                  <span className="num">{i + 1}</span>
+                )}
                 {current && (
                   <m.span
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-full ring-2 ring-accent"
-                    animate={{ opacity: [0.9, 0.2, 0.9], scale: [1, 1.35, 1] }}
-                    transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
+                    className="absolute -inset-1 rounded-full ring-2 ring-accent"
+                    initial={{ scale: 0.6, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={smooth}
                   />
                 )}
               </span>
               <span className="min-w-0">
-                <span className={cn('block text-callout', current ? 'font-semibold text-text' : done ? 'text-text' : 'text-text-2')}>
+                <span
+                  className={cn(
+                    'block text-callout',
+                    current ? 'font-semibold text-text' : done ? 'text-text' : 'text-text-2',
+                  )}
+                >
                   {t(stage)}
                 </span>
                 <span className="block min-h-4 truncate text-caption text-text-2">
-                  {name ? t('by', { name }) : current ? t('doing') : done ? t('done') : t('waiting')}
+                  {name
+                    ? t('by', { name })
+                    : current
+                      ? t('doing')
+                      : done
+                        ? t('done')
+                        : t('waiting')}
                 </span>
               </span>
             </li>

@@ -31,7 +31,10 @@ export function SettingsPage() {
   const t = useTranslations('payrollRun.settings');
   const access = useRunAccess();
   const errorText = useErrorText();
-  const types = trpc.payrollRun.adjustments.types.useQuery(undefined, { retry: false, enabled: access.adjustmentRead });
+  const types = trpc.payrollRun.adjustments.types.useQuery(undefined, {
+    retry: false,
+    enabled: access.adjustmentRead,
+  });
   const [editing, setEditing] = useState<{ type: AdjustmentType | null } | null>(null);
   return (
     <Page>
@@ -44,7 +47,12 @@ export function SettingsPage() {
             subtitle={t('catalogue.text')}
             action={
               access.catalogue ? (
-                <Button leading={<Plus />} size="sm" onClick={() => setEditing({ type: null })} data-testid="add-type">
+                <Button
+                  leading={<Plus />}
+                  size="sm"
+                  onClick={() => setEditing({ type: null })}
+                  data-testid="add-type"
+                >
                   {t('catalogue.add')}
                 </Button>
               ) : undefined
@@ -52,11 +60,18 @@ export function SettingsPage() {
           />
           {types.isLoading && <Skeleton className="h-32" rounded="card" />}
           {types.isError && <Banner tone="negative" title={errorText(types.error)} />}
-          {types.data && types.data.length === 0 && <EmptyState illustration="documents" title={t('catalogue.title')} />}
+          {types.data && types.data.length === 0 && (
+            <EmptyState illustration="documents" title={t('catalogue.title')} />
+          )}
           {types.data && types.data.length > 0 && (
             <ul className="mt-3 divide-y divide-border rounded-control border border-border">
               {types.data.map((type) => (
-                <TypeRow key={type.id} type={type} canManage={access.catalogue} onEdit={() => setEditing({ type })} />
+                <TypeRow
+                  key={type.id}
+                  type={type}
+                  canManage={access.catalogue}
+                  onEdit={() => setEditing({ type })}
+                />
               ))}
             </ul>
           )}
@@ -75,15 +90,29 @@ export function SettingsPage() {
   );
 }
 
-function TypeRow({ type, canManage, onEdit }: { type: AdjustmentType; canManage: boolean; onEdit: () => void }) {
+function TypeRow({
+  type,
+  canManage,
+  onEdit,
+}: {
+  type: AdjustmentType;
+  canManage: boolean;
+  onEdit: () => void;
+}) {
   const t = useTranslations('payrollRun.settings.catalogue');
   return (
-    <li className="flex flex-wrap items-center gap-3 px-3 py-2" data-testid="type" data-key={type.key}>
+    <li
+      className="flex flex-wrap items-center gap-3 px-3 py-2"
+      data-testid="type"
+      data-key={type.key}
+    >
       <span className="min-w-0 flex-1">
         <span className="block text-body font-medium">{type.label}</span>
         <span className="block text-callout text-text-2">
           {t(`kind_${type.kind}` as never)}
-          {type.kind === 'earning' ? ` · ${t('taxable')}: ${type.taxable ? t('yes') : t('no')}` : ''}
+          {type.kind === 'earning'
+            ? ` · ${t('taxable')}: ${type.taxable ? t('yes') : t('no')}`
+            : ''}
         </span>
       </span>
       {!type.active && <Badge tone="neutral">{t('inactive')}</Badge>}
@@ -103,7 +132,9 @@ function TypeDialog({ type, onClose }: { type: AdjustmentType | null; onClose: (
   const utils = trpc.useUtils();
   const [key, setKey] = useState(type?.key ?? '');
   const [label, setLabel] = useState(type?.label ?? '');
-  const [kind, setKind] = useState<'earning' | 'deduction' | 'recovery'>((type?.kind as 'earning') ?? 'earning');
+  const [kind, setKind] = useState<'earning' | 'deduction' | 'recovery'>(
+    (type?.kind as 'earning') ?? 'earning',
+  );
   const [category, setCategory] = useState(type?.category ?? 'other_allowances');
   const [taxable, setTaxable] = useState(type?.taxable ?? true);
   const [recoveryType, setRecoveryType] = useState(type?.recoveryType ?? 'other');
@@ -148,14 +179,22 @@ function TypeDialog({ type, onClose }: { type: AdjustmentType | null; onClose: (
             <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
           </Field>
           <Field label={t('key')} hint={t('keyHint')}>
-            <Input value={key} onChange={(e) => setKey(e.target.value)} disabled={!!type} maxLength={40} />
+            <Input
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              disabled={!!type}
+              maxLength={40}
+            />
           </Field>
           <Field label={t('kind')}>
             <Select
               value={kind}
               onValueChange={(v) => setKind(v as typeof kind)}
               disabled={!!type}
-              options={(['earning', 'deduction', 'recovery'] as const).map((k) => ({ value: k, label: t(`kind_${k}` as never) }))}
+              options={(['earning', 'deduction', 'recovery'] as const).map((k) => ({
+                value: k,
+                label: t(`kind_${k}` as never),
+              }))}
               aria-label={t('kind')}
             />
           </Field>
@@ -171,7 +210,11 @@ function TypeDialog({ type, onClose }: { type: AdjustmentType | null; onClose: (
               <Input value={recoveryType} onChange={(e) => setRecoveryType(e.target.value)} />
             </Field>
           )}
-          <Switch checked={active} onCheckedChange={setActive} label={active ? t('switchOff') : t('switchOn')} />
+          <Switch
+            checked={active}
+            onCheckedChange={setActive}
+            label={active ? t('switchOff') : t('switchOn')}
+          />
         </div>
       </DialogContent>
     </Dialog>

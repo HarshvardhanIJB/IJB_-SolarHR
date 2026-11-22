@@ -61,7 +61,13 @@ const result = (p: PayPeriod, over: Partial<EmployeeResult> = {}): EmployeeResul
     period: p,
     status: 'ok',
     lines: [],
-    totals: { gross: 100_000_00n, deductions: 10_000_00n, net: 90_000_00n, employerContributions: 0n, employerCost: 100_000_00n },
+    totals: {
+      gross: 100_000_00n,
+      deductions: 10_000_00n,
+      net: 90_000_00n,
+      employerContributions: 0n,
+      employerCost: 100_000_00n,
+    },
     carryForwards: [],
     facts: {},
     issues: [],
@@ -89,7 +95,12 @@ const stored = (p: PayPeriod, over: Partial<PeriodInput> = {}): PeriodInput => (
 });
 
 let n = 0;
-const earlierRow = (p: PayPeriod, over: Partial<EarlierRow> = {}, inputOver: Partial<PeriodInput> = {}, resultOver: Partial<EmployeeResult> = {}): EarlierRow => ({
+const earlierRow = (
+  p: PayPeriod,
+  over: Partial<EarlierRow> = {},
+  inputOver: Partial<PeriodInput> = {},
+  resultOver: Partial<EmployeeResult> = {},
+): EarlierRow => ({
   rowId: `row-${(n += 1)}`,
   runId: `run-${n}`,
   kind: 'regular',
@@ -113,7 +124,14 @@ const args = (over: Partial<AssembleArgs> = {}): AssembleArgs => ({
   statutory,
   time: { lopMilli: 0, workingDays: null, lateLop: [], reversals: [] },
   policy,
-  tax: { regime: 'new', ageBand: 'below_60', resident: true, taxYear: '2026-27', claims: {}, previousEmployers: [] },
+  tax: {
+    regime: 'new',
+    ageBand: 'below_60',
+    resident: true,
+    taxYear: '2026-27',
+    claims: {},
+    previousEmployers: [],
+  },
   taxYear: { start: '2026-04-01', end: '2027-03-31' },
   esiPeriodNumber: '2',
   earlier: [],
@@ -138,7 +156,9 @@ describe('input assembly', () => {
     const leaver = assembleInput(args({ exitDate: '2027-03-20' })).input;
     expect(leaver.employment).toEqual({ joiningDate: '2025-01-01', exitDate: '2027-03-20' });
     expect(employedDaysIn({ from: '2027-03-01', to: '2027-03-31' }, '2027-03-10', null)).toBe(22);
-    expect(employedDaysIn({ from: '2027-03-01', to: '2027-03-31' }, '2025-01-01', '2027-03-20')).toBe(20);
+    expect(
+      employedDaysIn({ from: '2027-03-01', to: '2027-03-31' }, '2025-01-01', '2027-03-20'),
+    ).toBe(20);
     expect(employedDaysIn({ from: '2027-03-01', to: '2027-03-31' }, '2027-04-02', null)).toBe(0);
   });
 
@@ -146,12 +166,25 @@ describe('input assembly', () => {
     const versions = [version('2025-01-01'), version('2027-03-16'), version('2027-05-01')];
     const slice = salarySlice(versions, { from: '2027-03-01', to: '2027-03-31' });
     expect(slice.map((v) => v.effectiveFrom)).toEqual(['2025-01-01', '2027-03-16']);
-    expect(salarySlice(versions, { from: '2027-03-16', to: '2027-03-31' }).map((v) => v.effectiveFrom)).toEqual(['2027-03-16']);
-    expect(salarySlice(versions, { from: '2027-04-01', to: '2027-04-30' }).map((v) => v.effectiveFrom)).toEqual(['2027-03-16']);
+    expect(
+      salarySlice(versions, { from: '2027-03-16', to: '2027-03-31' }).map((v) => v.effectiveFrom),
+    ).toEqual(['2027-03-16']);
+    expect(
+      salarySlice(versions, { from: '2027-04-01', to: '2027-04-30' }).map((v) => v.effectiveFrom),
+    ).toEqual(['2027-03-16']);
   });
 
   it('takes loss of pay from the period close snapshot in exact decimals', () => {
-    const { input } = assembleInput(args({ time: { lopMilli: 1500, workingDays: { inPeriodMilli: 22_000, employedMilli: 22_000 }, lateLop: [], reversals: [] } }));
+    const { input } = assembleInput(
+      args({
+        time: {
+          lopMilli: 1500,
+          workingDays: { inPeriodMilli: 22_000, employedMilli: 22_000 },
+          lateLop: [],
+          reversals: [],
+        },
+      }),
+    );
     expect(input.time).toEqual({ lopDays: '1.5', workingDays: { inPeriod: '22', employed: '22' } });
   });
 
@@ -160,14 +193,28 @@ describe('input assembly', () => {
       args({
         mode: 'one_off',
         period: period('2027-03-18', '2027-03-18'),
-        oneOffEarnings: [{ code: 'adj.spot_award.1', labelKey: 'Spot award', amount: 5_000_00n, category: 'other_allowances', taxable: true }],
+        oneOffEarnings: [
+          {
+            code: 'adj.spot_award.1',
+            labelKey: 'Spot award',
+            amount: 5_000_00n,
+            category: 'other_allowances',
+            taxable: true,
+          },
+        ],
       }),
     );
     expect(input.time.lopDays).toBe('1');
     expect(input.statutory.professionalTax.exempt).toBe(true);
     expect(input.statutory.lwf.applicable).toBe(false);
     expect(input.oneOffEarnings).toHaveLength(1);
-    const kept = assembleInput(args({ mode: 'one_off', period: period('2027-03-18', '2027-03-18'), skipMonthlyLevies: false })).input;
+    const kept = assembleInput(
+      args({
+        mode: 'one_off',
+        period: period('2027-03-18', '2027-03-18'),
+        skipMonthlyLevies: false,
+      }),
+    ).input;
     expect(kept.statutory.professionalTax.exempt).toBe(false);
     expect(kept.statutory.lwf.applicable).toBe(true);
   });
@@ -181,7 +228,15 @@ describe('history, late loss of pay and reversals', () => {
   it('passes the earlier period that late loss of pay names, and every later one', () => {
     const rows = [earlierRow(dec), earlierRow(jan), earlierRow(feb)];
     const { input, notes } = assembleInput(
-      args({ earlier: rows, time: { lopMilli: 0, workingDays: null, lateLop: [{ payPeriodFrom: '2027-01-01', milli: 1000 }], reversals: [] } }),
+      args({
+        earlier: rows,
+        time: {
+          lopMilli: 0,
+          workingDays: null,
+          lateLop: [{ payPeriodFrom: '2027-01-01', milli: 1000 }],
+          reversals: [],
+        },
+      }),
     );
     expect(input.time.lateLop).toEqual([{ periodFrom: '2027-01-01', days: '1' }]);
     expect(input.history.map((h) => h.input.period.from)).toEqual(['2027-01-01', '2027-02-01']);
@@ -197,13 +252,25 @@ describe('history, late loss of pay and reversals', () => {
   it('passes the periods whose salary was revised since', () => {
     const revised = [version('2025-01-01'), version('2027-01-01', 'basic')];
     const rows = [earlierRow(dec), earlierRow(jan), earlierRow(feb)];
-    const picked = selectHistory(rows, { salaryRange: revised, named: [], currentFrom: '2027-03-01' });
+    const picked = selectHistory(rows, {
+      salaryRange: revised,
+      named: [],
+      currentFrom: '2027-03-01',
+    });
     expect(picked.map((r) => r.input.period.from)).toEqual(['2027-01-01', '2027-02-01']);
   });
 
   it('reports late loss of pay for a month this system never paid, so a check can show it', () => {
     const { notes } = assembleInput(
-      args({ earlier: [earlierRow(feb)], time: { lopMilli: 0, workingDays: null, lateLop: [{ payPeriodFrom: '2026-06-01', milli: 500 }], reversals: [] } }),
+      args({
+        earlier: [earlierRow(feb)],
+        time: {
+          lopMilli: 0,
+          workingDays: null,
+          lateLop: [{ payPeriodFrom: '2026-06-01', milli: 500 }],
+          reversals: [],
+        },
+      }),
     );
     expect(notes.unplaced).toEqual([{ payPeriodFrom: '2026-06-01', kind: 'late_lop' }]);
   });
@@ -212,32 +279,72 @@ describe('history, late loss of pay and reversals', () => {
     const janRow = earlierRow(jan, {}, { time: { lopDays: '2' } });
     const febRow = earlierRow(feb);
     const first = assembleInput(
-      args({ earlier: [janRow, febRow], time: { lopMilli: 0, workingDays: null, lateLop: [], reversals: [{ payPeriodFrom: '2027-01-01', milli: 1000 }] } }),
+      args({
+        earlier: [janRow, febRow],
+        time: {
+          lopMilli: 0,
+          workingDays: null,
+          lateLop: [],
+          reversals: [{ payPeriodFrom: '2027-01-01', milli: 1000 }],
+        },
+      }),
     );
-    expect(first.input.history.find((h) => h.input.period.from === '2027-01-01')!.input.time.lopDays).toBe('1');
+    expect(
+      first.input.history.find((h) => h.input.period.from === '2027-01-01')!.input.time.lopDays,
+    ).toBe('1');
     expect(first.notes.reversalsApplied).toEqual([{ payPeriodFrom: '2027-01-01', milli: 1000 }]);
     // The next month: the earlier run applied it, so it still counts without a new reversal.
     const later = assembleInput(
       args({
         period: period('2027-04-01', '2027-04-30'),
         taxYear: { start: '2026-04-01', end: '2027-03-31' },
-        earlier: [janRow, febRow, earlierRow(period('2027-03-01', '2027-03-31'), { reversalsApplied: first.notes.reversalsApplied })],
-        time: { lopMilli: 0, workingDays: null, lateLop: [], reversals: [{ payPeriodFrom: '2027-01-01', milli: 500 }] },
+        earlier: [
+          janRow,
+          febRow,
+          earlierRow(period('2027-03-01', '2027-03-31'), {
+            reversalsApplied: first.notes.reversalsApplied,
+          }),
+        ],
+        time: {
+          lopMilli: 0,
+          workingDays: null,
+          lateLop: [],
+          reversals: [{ payPeriodFrom: '2027-01-01', milli: 500 }],
+        },
       }),
     );
-    expect(later.input.history.find((h) => h.input.period.from === '2027-01-01')!.input.time.lopDays).toBe('0.5');
+    expect(
+      later.input.history.find((h) => h.input.period.from === '2027-01-01')!.input.time.lopDays,
+    ).toBe('0.5');
   });
 
   it('never lets a reversal take loss of pay below zero', () => {
     const janRow = earlierRow(jan, {}, { time: { lopDays: '1' } });
     const { input } = assembleInput(
-      args({ earlier: [janRow], time: { lopMilli: 0, workingDays: null, lateLop: [], reversals: [{ payPeriodFrom: '2027-01-01', milli: 5000 }] } }),
+      args({
+        earlier: [janRow],
+        time: {
+          lopMilli: 0,
+          workingDays: null,
+          lateLop: [],
+          reversals: [{ payPeriodFrom: '2027-01-01', milli: 5000 }],
+        },
+      }),
     );
     expect(input.history[0]!.input.time.lopDays).toBe('0');
   });
 
   it('folds late loss of pay that belongs to this very period into its own loss of pay', () => {
-    const { input } = assembleInput(args({ time: { lopMilli: 1000, workingDays: null, lateLop: [{ payPeriodFrom: '2027-03-01', milli: 500 }], reversals: [] } }));
+    const { input } = assembleInput(
+      args({
+        time: {
+          lopMilli: 1000,
+          workingDays: null,
+          lateLop: [{ payPeriodFrom: '2027-03-01', milli: 500 }],
+          reversals: [],
+        },
+      }),
+    );
     expect(input.time.lopDays).toBe('1.5');
     expect(input.time.lateLop).toBeUndefined();
   });
@@ -245,7 +352,15 @@ describe('history, late loss of pay and reversals', () => {
   it('rebuilds the exact history of a stored input from the earlier rows and their references', () => {
     const rows = [earlierRow(jan, {}, { time: { lopDays: '2' } }), earlierRow(feb)];
     const { input, notes } = assembleInput(
-      args({ earlier: rows, time: { lopMilli: 0, workingDays: null, lateLop: [{ payPeriodFrom: '2027-01-01', milli: 1000 }], reversals: [{ payPeriodFrom: '2027-01-01', milli: 1000 }] } }),
+      args({
+        earlier: rows,
+        time: {
+          lopMilli: 0,
+          workingDays: null,
+          lateLop: [{ payPeriodFrom: '2027-01-01', milli: 1000 }],
+          reversals: [{ payPeriodFrom: '2027-01-01', milli: 1000 }],
+        },
+      }),
     );
     const kept = withoutHistory(input);
     expect('history' in kept).toBe(false);
@@ -256,26 +371,69 @@ describe('history, late loss of pay and reversals', () => {
 });
 
 describe('year to date, carry-forwards and flags', () => {
-  const rowWithTax = (p: PayPeriod, taxable: bigint, tds: bigint, over: Partial<EmployeeResult> = {}) =>
-    earlierRow(p, {}, {}, {
-      lines: [
-        { code: 'tds', section: 'deductions', effect: 'deduction', labelKey: 'payroll.line.tds', amount: tds, wageBases: [], explain: [], versionIds: [] },
-        { code: 'pt.employee', section: 'statutory', effect: 'deduction', labelKey: 'payroll.line.pt.employee', amount: 200_00n, wageBases: [], explain: [], versionIds: [] },
-      ],
-      taxSheet: { monthRecord: { periodFrom: p.from, taxableSalary: taxable, hraReceived: 0n, basicSalary: 50_000_00n, professionalTax: 200_00n, tds, regime: 'new' } } as never,
-      ...over,
-    });
+  const rowWithTax = (
+    p: PayPeriod,
+    taxable: bigint,
+    tds: bigint,
+    over: Partial<EmployeeResult> = {},
+  ) =>
+    earlierRow(
+      p,
+      {},
+      {},
+      {
+        lines: [
+          {
+            code: 'tds',
+            section: 'deductions',
+            effect: 'deduction',
+            labelKey: 'payroll.line.tds',
+            amount: tds,
+            wageBases: [],
+            explain: [],
+            versionIds: [],
+          },
+          {
+            code: 'pt.employee',
+            section: 'statutory',
+            effect: 'deduction',
+            labelKey: 'payroll.line.pt.employee',
+            amount: 200_00n,
+            wageBases: [],
+            explain: [],
+            versionIds: [],
+          },
+        ],
+        taxSheet: {
+          monthRecord: {
+            periodFrom: p.from,
+            taxableSalary: taxable,
+            hraReceived: 0n,
+            basicSalary: 50_000_00n,
+            professionalTax: 200_00n,
+            tds,
+            regime: 'new',
+          },
+        } as never,
+        ...over,
+      },
+    );
 
   it('sums the tax year so far and passes each earlier month back as a tax record', () => {
     const rows = [
       rowWithTax(period('2026-04-01', '2026-04-30'), 100_000_00n, 5_000_00n),
       rowWithTax(period('2026-05-01', '2026-05-31'), 100_000_00n, 5_000_00n),
     ];
-    const { input } = assembleInput(args({ period: period('2026-06-01', '2026-06-30'), earlier: rows }));
+    const { input } = assembleInput(
+      args({ period: period('2026-06-01', '2026-06-30'), earlier: rows }),
+    );
     expect(input.tax.ytdTaxableSalary).toBe(200_000_00n);
     expect(input.tax.ytdTds).toBe(10_000_00n);
     expect(input.ytd.professionalTax).toBe(400_00n);
-    expect(input.tax.details?.months?.map((m) => m.periodFrom)).toEqual(['2026-04-01', '2026-05-01']);
+    expect(input.tax.details?.months?.map((m) => m.periodFrom)).toEqual([
+      '2026-04-01',
+      '2026-05-01',
+    ]);
     expect(input.tax.details?.regimeSoFar).toBe('new');
     expect(input.tax.details?.taxYear).toBe('2026-27');
     // Half-year professional-tax basis: April and May fall in the same half as June.
@@ -287,10 +445,16 @@ describe('year to date, carry-forwards and flags', () => {
       rowWithTax(period('2027-02-01', '2027-02-28'), 100_000_00n, 4_000_00n),
       rowWithTax(period('2027-03-01', '2027-03-31'), 100_000_00n, 4_000_00n),
     ];
-    const march = assembleInput(args({ period: period('2027-03-01', '2027-03-31'), earlier: [rows[0]!] })).input;
+    const march = assembleInput(
+      args({ period: period('2027-03-01', '2027-03-31'), earlier: [rows[0]!] }),
+    ).input;
     expect(march.tax.ytdTaxableSalary).toBe(100_000_00n);
     const april = assembleInput(
-      args({ period: period('2027-04-01', '2027-04-30'), taxYear: { start: '2027-04-01', end: '2028-03-31' }, earlier: rows }),
+      args({
+        period: period('2027-04-01', '2027-04-30'),
+        taxYear: { start: '2027-04-01', end: '2028-03-31' },
+        earlier: rows,
+      }),
     ).input;
     expect(april.tax.ytdTaxableSalary).toBe(0n);
     expect(april.tax.ytdTds).toBe(0n);
@@ -302,31 +466,73 @@ describe('year to date, carry-forwards and flags', () => {
 
   it('counts a supplementary run of the same period after its regular run, once per period in the tax record', () => {
     const regular = rowWithTax(period('2027-02-01', '2027-02-28'), 100_000_00n, 4_000_00n);
-    const supplementary = { ...rowWithTax(period('2027-02-01', '2027-02-28'), 5_000_00n, 500_00n), kind: 'supplementary' as const, mode: 'one_off' as const, lockedAt: '2027-03-05T12:00:00.000Z' };
+    const supplementary = {
+      ...rowWithTax(period('2027-02-01', '2027-02-28'), 5_000_00n, 500_00n),
+      kind: 'supplementary' as const,
+      mode: 'one_off' as const,
+      lockedAt: '2027-03-05T12:00:00.000Z',
+    };
     const { input } = assembleInput(args({ earlier: [regular, supplementary] }));
     expect(input.tax.ytdTaxableSalary).toBe(105_000_00n);
     expect(input.tax.details?.months).toHaveLength(1);
-    expect(input.tax.details?.months?.[0]).toMatchObject({ taxableSalary: 105_000_00n, tds: 4_500_00n });
+    expect(input.tax.details?.months?.[0]).toMatchObject({
+      taxableSalary: 105_000_00n,
+      tds: 4_500_00n,
+    });
   });
 
   it('carries what the latest result left unrecovered, and nothing from a release', () => {
     const feb = period('2027-02-01', '2027-02-28');
-    const row = earlierRow(feb, {}, {}, { carryForwards: [{ code: 'advance', type: 'advance', amount: 3_000_00n, reason: 'NET_PAY_INSUFFICIENT' }] });
+    const row = earlierRow(
+      feb,
+      {},
+      {},
+      {
+        carryForwards: [
+          { code: 'advance', type: 'advance', amount: 3_000_00n, reason: 'NET_PAY_INSUFFICIENT' },
+        ],
+      },
+    );
     const release = earlierRow(period('2027-03-01', '2027-03-31'), { mode: 'release' });
     const { input } = assembleInput(args({ earlier: [row, release] }));
     expect(input.carryForwards).toEqual([
-      { code: 'advance', type: 'advance', amount: 3_000_00n, reason: 'NET_PAY_INSUFFICIENT', fromPeriod: '2027-02-01' },
+      {
+        code: 'advance',
+        type: 'advance',
+        amount: 3_000_00n,
+        reason: 'NET_PAY_INSUFFICIENT',
+        fromPeriod: '2027-02-01',
+      },
     ]);
   });
 
   it('flags ESI as covered earlier only within the same contribution period', () => {
     const covered = (p: PayPeriod, no: string) =>
-      earlierRow(p, {}, {}, { facts: { esi: { covered: true, contributionPeriod: no, segments: 1, strategy: 'x' } } });
-    const yes = assembleInput(args({ period: period('2026-12-01', '2026-12-31'), esiPeriodNumber: '2', earlier: [covered(period('2026-10-01', '2026-10-31'), '2')] })).input;
+      earlierRow(
+        p,
+        {},
+        {},
+        { facts: { esi: { covered: true, contributionPeriod: no, segments: 1, strategy: 'x' } } },
+      );
+    const yes = assembleInput(
+      args({
+        period: period('2026-12-01', '2026-12-31'),
+        esiPeriodNumber: '2',
+        earlier: [covered(period('2026-10-01', '2026-10-31'), '2')],
+      }),
+    ).input;
     expect(yes.statutory.esi.coveredEarlierInPeriod).toBe(true);
-    const otherHalf = assembleInput(args({ period: period('2027-04-01', '2027-04-30'), esiPeriodNumber: '1', earlier: [covered(period('2027-02-01', '2027-02-28'), '2')] })).input;
+    const otherHalf = assembleInput(
+      args({
+        period: period('2027-04-01', '2027-04-30'),
+        esiPeriodNumber: '1',
+        earlier: [covered(period('2027-02-01', '2027-02-28'), '2')],
+      }),
+    ).input;
     expect(otherHalf.statutory.esi.coveredEarlierInPeriod).toBe(false);
-    const unknown = assembleInput(args({ esiPeriodNumber: null, earlier: [covered(period('2027-02-01', '2027-02-28'), '2')] })).input;
+    const unknown = assembleInput(
+      args({ esiPeriodNumber: null, earlier: [covered(period('2027-02-01', '2027-02-28'), '2')] }),
+    ).input;
     expect(unknown.statutory.esi.coveredEarlierInPeriod).toBe(false);
   });
 
@@ -339,7 +545,9 @@ describe('year to date, carry-forwards and flags', () => {
           resident: true,
           taxYear: '2026-27',
           claims: { section_80c: 150_000_00n },
-          previousEmployers: [{ grossSalary: 300_000_00n, exemptions: 0n, professionalTax: 0n, tds: 12_000_00n }],
+          previousEmployers: [
+            { grossSalary: 300_000_00n, exemptions: 0n, professionalTax: 0n, tds: 12_000_00n },
+          ],
         },
       }),
     );

@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
 import { approvalRequests, payrollHolds, payrollRunPeople, payrollRuns } from '@solarhr/db';
 import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
-import { databaseTestGate, createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
@@ -114,7 +118,8 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
   const lockedEvents: string[] = [];
   const paidEvents: string[] = [];
   const db = () => t.client.db;
-  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) => withScope(db(), actor, work);
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
   const rowsOf = (id: string) => as(preparer, (s) => listRunPeople(s, { runId: id }));
   const who = (rows: Awaited<ReturnType<typeof rowsOf>>, key: keyof PayrollTeam['fx']['names']) =>
     rows.find((r) => r.personName === team.fx.names[key])!;
@@ -123,7 +128,9 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       await db()
         .select()
         .from(approvalRequests)
-        .where(and(eq(approvalRequests.entityType, entityType), eq(approvalRequests.entityId, entityId)))
+        .where(
+          and(eq(approvalRequests.entityType, entityType), eq(approvalRequests.entityId, entityId)),
+        )
         .orderBy(desc(approvalRequests.createdAt))
     )[0]!;
   const decide = async (actor: Actor, entityType: string, entityId: string) => {
@@ -165,14 +172,26 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     registerRunPaidHook(async (_s, e) => void paidEvents.push(`${e.kind}:${e.periodFrom}`));
     team = await createPayrollTeam(t, { prefix: 'WPR', joinerStart: '2026-08-10' });
     await addTeamKyc(t, team, { prefix: 'WPR', noBank: ['dev'] });
-    preparer = await (await createCompStaff(t, { name: 'Prema Preparer Demo-Run', roleKey: 'payroll' })).actor();
-    verifier = await (await createCompStaff(t, { name: 'Vikram Verifier Demo-Run', roleKey: 'payroll' })).actor();
-    hrExec = await (await createCompStaff(t, { name: 'Hema Executive Demo-Run', roleKey: 'hr_executive' })).actor();
+    preparer = await (
+      await createCompStaff(t, { name: 'Prema Preparer Demo-Run', roleKey: 'payroll' })
+    ).actor();
+    verifier = await (
+      await createCompStaff(t, { name: 'Vikram Verifier Demo-Run', roleKey: 'payroll' })
+    ).actor();
+    hrExec = await (
+      await createCompStaff(t, { name: 'Hema Executive Demo-Run', roleKey: 'hr_executive' })
+    ).actor();
     otherEntity = await (
-      await createCompStaff(t, { name: 'Oma Other Demo-Run', roleKey: 'payroll', scope: { entity: 'DHE' } })
+      await createCompStaff(t, {
+        name: 'Oma Other Demo-Run',
+        roleKey: 'payroll',
+        scope: { entity: 'DHE' },
+      })
     ).actor();
     approver = team.reviewer;
-    spotAward = (await as(preparer, (s) => listAdjustmentTypes(s))).find((x) => x.key === 'spot_award')!.id;
+    spotAward = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === 'spot_award',
+    )!.id;
     periodAug = await closeAttendancePeriod(t, team, {
       from: '2026-07-26',
       to: '2026-08-25',
@@ -192,18 +211,32 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
   // ---------------------------------------------------------------------------------------------
   describe('August: opening the run and the pre-run checks', () => {
     it('opens the run of the pay group with everyone employed in the pay month', async () => {
-      const run = await as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }));
+      const run = await as(preparer, (s) =>
+        createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }),
+      );
       runId = run.id;
-      expect(run).toMatchObject({ periodFrom: AUG.from, periodTo: AUG.to, payDate: AUG.to, status: 'draft', kind: 'regular' });
+      expect(run).toMatchObject({
+        periodFrom: AUG.from,
+        periodTo: AUG.to,
+        payDate: AUG.to,
+        status: 'draft',
+        kind: 'regular',
+      });
       // The pay month reads the attendance period that ends in it (26 July to 25 August).
       expect(run.attendancePeriodId).toBe(periodAug);
       const rows = await rowsOf(runId);
       expect(rows).toHaveLength(7);
       expect(rows.every((r) => r.state === 'included' && r.mode === 'full')).toBe(true);
       // One regular run per group and month.
-      expect((await rejection(as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }))))?.message).toBe(
-        'errors.payrollRun.runExists',
-      );
+      expect(
+        (
+          await rejection(
+            as(preparer, (s) =>
+              createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollRun.runExists');
       expect(addMonths('2026-08', 1)).toBe(SEP.month);
     });
 
@@ -230,38 +263,70 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     });
 
     it('does not let the maker approve their own adjustment', async () => {
-      const [adjustment] = await db().select().from((await import('@solarhr/db')).payrollAdjustments);
+      const [adjustment] = await db()
+        .select()
+        .from((await import('@solarhr/db')).payrollAdjustments);
       const approval = await approvalOf('payroll.adjustment', adjustment!.id);
-      const error = await rejection(as(preparer, (s) => approveRequest(s, approval.id, { comment: null })));
+      const error = await rejection(
+        as(preparer, (s) => approveRequest(s, approval.id, { comment: null })),
+      );
       expect(error).toBeInstanceOf(AccessDeniedError);
     });
 
     it('lets a second person approve the adjustment, which clears that check', async () => {
-      const [adjustment] = await db().select().from((await import('@solarhr/db')).payrollAdjustments);
+      const [adjustment] = await db()
+        .select()
+        .from((await import('@solarhr/db')).payrollAdjustments);
       await decide(approver, 'payroll.adjustment', adjustment!.id);
       const checks = await as(preparer, (s) => runChecks(s, { runId }));
       expect(checks.checks.find((c) => c.key === 'pending_adjustments')).toBeUndefined();
     });
 
     it('holds the person with no bank account, with a reason another person approves', async () => {
-      const hold = await as(preparer, (s) => requestHold(s, { runId, personId: team.fx.persons.dev, reason: 'Bank account awaited from the employee.' }));
+      const hold = await as(preparer, (s) =>
+        requestHold(s, {
+          runId,
+          personId: team.fx.persons.dev,
+          reason: 'Bank account awaited from the employee.',
+        }),
+      );
       devHoldId = hold.id;
       let checks = await as(preparer, (s) => runChecks(s, { runId }));
-      expect(checks.checks.find((c) => c.key === 'pending_holds')!.items.map((i) => i.personName)).toEqual([team.fx.names.dev]);
-      expect((await rejection(as(preparer, (s) => approveRequest(s, '00000000-0000-4000-8000-000000000000'))))).not.toBeNull();
+      expect(
+        checks.checks.find((c) => c.key === 'pending_holds')!.items.map((i) => i.personName),
+      ).toEqual([team.fx.names.dev]);
+      expect(
+        await rejection(
+          as(preparer, (s) => approveRequest(s, '00000000-0000-4000-8000-000000000000')),
+        ),
+      ).not.toBeNull();
       const approval = await approvalOf('payroll.hold', hold.id);
-      expect(await rejection(as(preparer, (s) => approveRequest(s, approval.id, { comment: null })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await rejection(as(preparer, (s) => approveRequest(s, approval.id, { comment: null }))),
+      ).toBeInstanceOf(AccessDeniedError);
       await decide(approver, 'payroll.hold', hold.id);
-      expect(who(await rowsOf(runId), 'dev')).toMatchObject({ state: 'held', reason: 'Bank account awaited from the employee.' });
+      expect(who(await rowsOf(runId), 'dev')).toMatchObject({
+        state: 'held',
+        reason: 'Bank account awaited from the employee.',
+      });
       // Held, the person no longer blocks; the run still shows them.
       checks = await as(preparer, (s) => runChecks(s, { runId }));
       expect(checks.checks.find((c) => c.key === 'incomplete_people')).toBeUndefined();
       expect(checks.checks.find((c) => c.key === 'pending_holds')).toBeUndefined();
-      expect((await as(preparer, (s) => listHolds(s, { runId })))[0]).toMatchObject({ status: 'approved', personName: team.fx.names.dev });
+      expect((await as(preparer, (s) => listHolds(s, { runId })))[0]).toMatchObject({
+        status: 'approved',
+        personName: team.fx.names.dev,
+      });
     });
 
     it('leaves a person out with a reason, and puts them back', async () => {
-      await as(preparer, (s) => excludePerson(s, { runId, personId: team.fx.persons.director, reason: 'Paid by the parent company.' }));
+      await as(preparer, (s) =>
+        excludePerson(s, {
+          runId,
+          personId: team.fx.persons.director,
+          reason: 'Paid by the parent company.',
+        }),
+      );
       expect(who(await rowsOf(runId), 'director').state).toBe('excluded');
       const { includePerson } = await import('./index');
       await as(preparer, (s) => includePerson(s, { runId, personId: team.fx.persons.director }));
@@ -274,14 +339,21 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     it('computes in the job, reporting progress, and stores sealed inputs and results', async () => {
       const queued = await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
       expect(queued.computeState).toBe('queued');
-      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId }, { now: clock }))))?.message).toBe('errors.payrollRun.computing');
+      expect(
+        (await rejection(as(preparer, (s) => queueCompute(s, { runId }, { now: clock }))))?.message,
+      ).toBe('errors.payrollRun.computing');
       await runComputeSweep(db(), { now: clock });
       const done = await as(preparer, (s) => getRun(s, { runId }));
       expect(done.compute).toMatchObject({ state: 'done', error: null, done: 7, total: 7 });
       expect(done.stale).toEqual([]);
       // Salary data is sealed at rest: no figure in any plain column.
-      const raw = await db().select().from(payrollRunPeople).where(eq(payrollRunPeople.runId, runId));
-      const figures = (await rowsOf(runId)).flatMap((r) => [r.gross, r.net, r.deductions]).filter((x): x is string => !!x && x.length > 4);
+      const raw = await db()
+        .select()
+        .from(payrollRunPeople)
+        .where(eq(payrollRunPeople.runId, runId));
+      const figures = (await rowsOf(runId))
+        .flatMap((r) => [r.gross, r.net, r.deductions])
+        .filter((x): x is string => !!x && x.length > 4);
       expect(figures.length).toBeGreaterThan(10);
       for (const r of raw) {
         expect(r.inputEnc).toMatch(/^v1\./);
@@ -306,15 +378,29 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
 
     it('explains a part-month: days payable of days in the month, and the pay for them', async () => {
       const rows = await rowsOf(runId);
-      const asha = await as(preparer, (s) => getPersonSheet(s, { runId, personId: who(rows, 'asha').personId }));
+      const asha = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'asha').personId }),
+      );
       expect(asha.time).toMatchObject({ lopDays: '1', payableDays: '30', basisDays: '31' });
-      const basic = asha.sections.find((s) => s.section === 'earnings')!.lines.find((l) => l.label === 'Basic')!;
+      const basic = asha.sections
+        .find((s) => s.section === 'earnings')!
+        .lines.find((l) => l.label === 'Basic')!;
       expect(basic.sentence).toEqual({ key: 'prorated', params: { payable: '30', basis: '31' } });
       expect(basic.explain.length).toBeGreaterThan(0);
       expect(basic.explain[0]!.steps.length).toBeGreaterThan(0);
-      expect(asha.attendance).toMatchObject({ from: '2026-07-26', to: '2026-08-25', inSnapshot: true });
-      const chetan = await as(preparer, (s) => getPersonSheet(s, { runId, personId: who(rows, 'chetan').personId }));
-      expect(chetan.time).toMatchObject({ employedFrom: '2026-08-10', employedDays: '22', payableDays: '22' });
+      expect(asha.attendance).toMatchObject({
+        from: '2026-07-26',
+        to: '2026-08-25',
+        inSnapshot: true,
+      });
+      const chetan = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'chetan').personId }),
+      );
+      expect(chetan.time).toMatchObject({
+        employedFrom: '2026-08-10',
+        employedDays: '22',
+        payableDays: '22',
+      });
       // Nothing on the sheet reads as a key.
       const everyLabel = chetan.sections.flatMap((s) => s.lines.map((l) => l.label)).join(' ');
       expect(everyLabel).not.toMatch(/payroll\.|payrollRun\.|\.line\./);
@@ -322,29 +408,44 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
 
     it('prices overtime from the statutory formula and shows how', async () => {
       const rows = await rowsOf(runId);
-      const bala = await as(preparer, (s) => getPersonSheet(s, { runId, personId: who(rows, 'bala').personId }));
+      const bala = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'bala').personId }),
+      );
       const ot = bala.sections.flatMap((s) => s.lines).find((l) => l.label === 'Overtime')!;
       expect(T(ot.amount)).toBeGreaterThan(0n);
       expect(bala.priced[0]!.explain.length).toBeGreaterThan(0);
-      expect(bala.adjustments).toEqual([expect.objectContaining({ label: 'Spot award', amount: '500000' })]);
-      expect(bala.sections.flatMap((s) => s.lines).some((l) => l.label === 'Spot award' && l.amount === '500000')).toBe(true);
+      expect(bala.adjustments).toEqual([
+        expect.objectContaining({ label: 'Spot award', amount: '500000' }),
+      ]);
+      expect(
+        bala.sections
+          .flatMap((s) => s.lines)
+          .some((l) => l.label === 'Spot award' && l.amount === '500000'),
+      ).toBe(true);
     });
 
     it('explains income tax with the tax sheet, for the person whose pay is taxed', async () => {
       const rows = await rowsOf(runId);
-      const director = await as(preparer, (s) => getPersonSheet(s, { runId, personId: who(rows, 'director').personId }));
-      const tds = director.sections.flatMap((s) => s.lines).find((l) => l.label === 'Income tax (TDS)')!;
+      const director = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'director').personId }),
+      );
+      const tds = director.sections
+        .flatMap((s) => s.lines)
+        .find((l) => l.label === 'Income tax (TDS)')!;
       expect(T(tds.amount)).toBeGreaterThan(0n);
       expect(director.tax).toMatchObject({ regime: { applied: 'new' } });
       expect(director.tax!.regimes).toHaveLength(2);
       expect(director.tax!.tds.lines.length).toBeGreaterThan(0);
-      expect(director.tax!.regimes[0]!.lines.every((l) => !/^tax\.sheet\./.test(l.label))).toBe(true);
+      expect(director.tax!.regimes[0]!.lines.every((l) => !/^tax\.sheet\./.test(l.label))).toBe(
+        true,
+      );
     });
 
     it('has totals equal to the sum of the people, to the paisa', async () => {
       const detail = await as(preparer, (s) => getRun(s, { runId }));
       const rows = await rowsOf(runId);
-      const sum = (pick: (r: (typeof rows)[number]) => string | null) => rows.reduce((a, r) => a + T(pick(r) ?? '0'), 0n);
+      const sum = (pick: (r: (typeof rows)[number]) => string | null) =>
+        rows.reduce((a, r) => a + T(pick(r) ?? '0'), 0n);
       const totals = detail.totals!;
       expect(T(totals.gross)).toBe(sum((r) => r.gross));
       expect(T(totals.deductions)).toBe(sum((r) => r.deductions));
@@ -357,9 +458,15 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       for (const r of rows) {
         const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: r.personId }));
         const lines = sheet.sections.flatMap((s) => s.lines);
-        const gross = lines.filter((l) => l.effect === 'earning').reduce((a, l) => a + T(l.amount), 0n);
-        const deductions = lines.filter((l) => l.effect === 'deduction').reduce((a, l) => a + T(l.amount), 0n);
-        const employer = lines.filter((l) => l.effect === 'employer').reduce((a, l) => a + T(l.amount), 0n);
+        const gross = lines
+          .filter((l) => l.effect === 'earning')
+          .reduce((a, l) => a + T(l.amount), 0n);
+        const deductions = lines
+          .filter((l) => l.effect === 'deduction')
+          .reduce((a, l) => a + T(l.amount), 0n);
+        const employer = lines
+          .filter((l) => l.effect === 'employer')
+          .reduce((a, l) => a + T(l.amount), 0n);
         expect(T(sheet.totals.gross)).toBe(gross);
         expect(T(sheet.totals.deductions)).toBe(deductions);
         expect(T(sheet.totals.net)).toBe(gross - deductions);
@@ -376,7 +483,13 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     it('marks the run stale, and says why, when an approved adjustment arrives after compute', async () => {
       const rows = await rowsOf(runId);
       const adj = await as(preparer, (s) =>
-        requestAdjustment(s, { runId, personId: who(rows, 'asha').personId, typeId: spotAward, amount: '100000', reason: 'Attendance award for August.' }),
+        requestAdjustment(s, {
+          runId,
+          personId: who(rows, 'asha').personId,
+          typeId: spotAward,
+          amount: '100000',
+          reason: 'Attendance award for August.',
+        }),
       );
       // Pending is not stale yet (it does not count) but it blocks.
       let detail = await as(preparer, (s) => getRun(s, { runId }));
@@ -386,11 +499,17 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(detail.stale.map((x) => x.reason)).toEqual(['adjustment_changed']);
       const checks = await as(preparer, (s) => runChecks(s, { runId }));
       expect(checks.checks.find((c) => c.key === 'stale')!.severity).toBe('blocking');
-      expect((await rejection(as(preparer, (s) => sendForVerification(s, { runId }))))?.message).toBe('errors.payrollRun.blockingChecks');
+      expect(
+        (await rejection(as(preparer, (s) => sendForVerification(s, { runId }))))?.message,
+      ).toBe('errors.payrollRun.blockingChecks');
       detail = await compute(runId);
       expect(detail.stale).toEqual([]);
-      const asha = await as(preparer, (s) => getPersonSheet(s, { runId, personId: who(rows, 'asha').personId }));
-      expect(asha.sections.flatMap((s) => s.lines).some((l) => l.label === 'Spot award')).toBe(true);
+      const asha = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'asha').personId }),
+      );
+      expect(asha.sections.flatMap((s) => s.lines).some((l) => l.label === 'Spot award')).toBe(
+        true,
+      );
     });
   });
 
@@ -399,17 +518,36 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     it('is sent for checking by the preparer, who cannot verify it', async () => {
       const sent = await as(preparer, (s) => sendForVerification(s, { runId }));
       expect(sent.status).toBe('verifying');
-      expect((await rejection(as(preparer, (s) => verifyRun(s, { runId }))))).toBeInstanceOf(AccessDeniedError);
+      expect(await rejection(as(preparer, (s) => verifyRun(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
       // Nothing changes in a run that is with the verifier.
-      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId }))))?.message).toBe('errors.payrollRun.notDraft');
-      expect((await rejection(as(preparer, (s) => excludePerson(s, { runId, personId: team.fx.persons.lead, reason: 'Trying to leave out.' }))))?.message).toBe(
+      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId }))))?.message).toBe(
         'errors.payrollRun.notDraft',
       );
+      expect(
+        (
+          await rejection(
+            as(preparer, (s) =>
+              excludePerson(s, {
+                runId,
+                personId: team.fx.persons.lead,
+                reason: 'Trying to leave out.',
+              }),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollRun.notDraft');
     });
 
     it('can be sent back to draft with the comment, and sent on again', async () => {
-      const back = await as(verifier, (s) => sendBackRun(s, { runId, comment: 'Please check Bala’s overtime once more.' }));
-      expect(back).toMatchObject({ status: 'draft', sentBackComment: 'Please check Bala’s overtime once more.' });
+      const back = await as(verifier, (s) =>
+        sendBackRun(s, { runId, comment: 'Please check Bala’s overtime once more.' }),
+      );
+      expect(back).toMatchObject({
+        status: 'draft',
+        sentBackComment: 'Please check Bala’s overtime once more.',
+      });
       expect((await as(preparer, (s) => getRun(s, { runId }))).sentBack).toContain('overtime');
       await as(preparer, (s) => sendForVerification(s, { runId }));
     });
@@ -417,14 +555,20 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     it('is verified by a second person; the same person cannot also approve', async () => {
       const verified = await as(verifier, (s) => verifyRun(s, { runId }));
       expect(verified.status).toBe('approving');
-      expect(await rejection(as(verifier, (s) => approveRun(s, { runId })))).toBeInstanceOf(AccessDeniedError);
-      expect(await rejection(as(preparer, (s) => approveRun(s, { runId })))).toBeInstanceOf(AccessDeniedError);
+      expect(await rejection(as(verifier, (s) => approveRun(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+      expect(await rejection(as(preparer, (s) => approveRun(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
     });
 
     it('is approved by a third person, who cannot lock it; the preparer may', async () => {
       const approved = await as(approver, (s) => approveRun(s, { runId }));
       expect(approved.status).toBe('approved');
-      expect(await rejection(as(approver, (s) => lockRun(s, { runId })))).toBeInstanceOf(AccessDeniedError);
+      expect(await rejection(as(approver, (s) => lockRun(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
     });
 
     it('locks after replaying identically, marks the attendance snapshot used and refuses reopening', async () => {
@@ -434,9 +578,19 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(lockedEvents).toEqual(['regular:2026-08-01']);
       const snap = await as(team.hr, (s) => payableDays(s, { periodId: periodAug }));
       expect(snap.usedBy.map((u) => u.reference)).toEqual([`payroll-run:${runId}`]);
-      expect((await rejection(as(team.hr, (s) => requestReopen(s, { periodId: periodAug, reason: 'A correction after payroll.' }, { now: clock }))))?.message).toBe(
-        'errors.periodClose.snapshotUsed',
-      );
+      expect(
+        (
+          await rejection(
+            as(team.hr, (s) =>
+              requestReopen(
+                s,
+                { periodId: periodAug, reason: 'A correction after payroll.' },
+                { now: clock },
+              ),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.periodClose.snapshotUsed');
       expect(await as(preparer, (s) => digestOfRun(s, runId))).toBe(locked.lockedDigest);
       // Pins recorded for the run.
       const { getPin } = await import('@solarhr/module-rules');
@@ -445,47 +599,131 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     });
 
     it('never changes after lock: not by compute, not by a decision, not by a direct update', async () => {
-      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId }))))?.message).toBe('errors.payrollRun.notDraft');
-      expect((await rejection(as(preparer, (s) => requestHold(s, { runId, personId: team.fx.persons.lead, reason: 'Too late to hold.' }))))?.message).toBe(
+      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId }))))?.message).toBe(
         'errors.payrollRun.notDraft',
       );
-      // Even the table owner, by a direct update, is refused by the database.
-      expect(await refusedByDatabase(db().update(payrollRunPeople).set({ reason: 'changed' }).where(eq(payrollRunPeople.runId, runId)))).toMatch(/cannot be changed/);
-      expect(await refusedByDatabase(db().update(payrollRuns).set({ totalsEnc: 'x' }).where(eq(payrollRuns.id, runId)))).toMatch(/cannot be changed/);
-      expect(await refusedByDatabase(db().delete(payrollRunPeople).where(eq(payrollRunPeople.runId, runId)))).toMatch(/cannot be changed/);
       expect(
-        await refusedByDatabase(as(preparer, (s) => s.tx.update(payrollRunPeople).set({ resultEnc: 'x' }).where(eq(payrollRunPeople.runId, runId)))),
+        (
+          await rejection(
+            as(preparer, (s) =>
+              requestHold(s, {
+                runId,
+                personId: team.fx.persons.lead,
+                reason: 'Too late to hold.',
+              }),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollRun.notDraft');
+      // Even the table owner, by a direct update, is refused by the database.
+      expect(
+        await refusedByDatabase(
+          db()
+            .update(payrollRunPeople)
+            .set({ reason: 'changed' })
+            .where(eq(payrollRunPeople.runId, runId)),
+        ),
       ).toMatch(/cannot be changed/);
-      expect(await refusedByDatabase(db().update(payrollRuns).set({ status: 'draft' }).where(eq(payrollRuns.id, runId)))).toMatch(/cannot be changed/);
+      expect(
+        await refusedByDatabase(
+          db().update(payrollRuns).set({ totalsEnc: 'x' }).where(eq(payrollRuns.id, runId)),
+        ),
+      ).toMatch(/cannot be changed/);
+      expect(
+        await refusedByDatabase(
+          db().delete(payrollRunPeople).where(eq(payrollRunPeople.runId, runId)),
+        ),
+      ).toMatch(/cannot be changed/);
+      expect(
+        await refusedByDatabase(
+          as(preparer, (s) =>
+            s.tx
+              .update(payrollRunPeople)
+              .set({ resultEnc: 'x' })
+              .where(eq(payrollRunPeople.runId, runId)),
+          ),
+        ),
+      ).toMatch(/cannot be changed/);
+      expect(
+        await refusedByDatabase(
+          db().update(payrollRuns).set({ status: 'draft' }).where(eq(payrollRuns.id, runId)),
+        ),
+      ).toMatch(/cannot be changed/);
     });
 
     it('is paid by someone who did not lock it, with the date and the bank reference', async () => {
-      expect(await rejection(as(preparer, (s) => recordPayment(s, { runId, paidOn: '2026-08-31', bankReference: 'UTR-DEMO-0001' }, { now: clock })))).toBeInstanceOf(AccessDeniedError);
-      expect((await rejection(as(verifier, (s) => recordPayment(s, { runId, paidOn: '2026-10-31', bankReference: 'UTR-DEMO-0001' }, { now: clock }))))?.message).toBe(
-        'errors.payrollRun.paidInFuture',
+      expect(
+        await rejection(
+          as(preparer, (s) =>
+            recordPayment(
+              s,
+              { runId, paidOn: '2026-08-31', bankReference: 'UTR-DEMO-0001' },
+              { now: clock },
+            ),
+          ),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
+      expect(
+        (
+          await rejection(
+            as(verifier, (s) =>
+              recordPayment(
+                s,
+                { runId, paidOn: '2026-10-31', bankReference: 'UTR-DEMO-0001' },
+                { now: clock },
+              ),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollRun.paidInFuture');
+      const paid = await as(verifier, (s) =>
+        recordPayment(
+          s,
+          { runId, paidOn: '2026-08-31', bankReference: 'UTR-DEMO-0001' },
+          { now: clock },
+        ),
       );
-      const paid = await as(verifier, (s) => recordPayment(s, { runId, paidOn: '2026-08-31', bankReference: 'UTR-DEMO-0001' }, { now: clock }));
-      expect(paid).toMatchObject({ status: 'paid', paidBy: verifier.userId, paidOn: '2026-08-31', bankReference: 'UTR-DEMO-0001' });
+      expect(paid).toMatchObject({
+        status: 'paid',
+        paidBy: verifier.userId,
+        paidOn: '2026-08-31',
+        bankReference: 'UTR-DEMO-0001',
+      });
       expect(paidEvents).toEqual(['regular:2026-08-01']);
       // Paid is as frozen as locked.
-      expect(await refusedByDatabase(db().update(payrollRuns).set({ bankReference: 'other' }).where(eq(payrollRuns.id, runId)))).toMatch(/cannot be changed/);
+      expect(
+        await refusedByDatabase(
+          db().update(payrollRuns).set({ bankReference: 'other' }).where(eq(payrollRuns.id, runId)),
+        ),
+      ).toMatch(/cannot be changed/);
     });
 
     it('gives later packages the summary and every person’s lines, with the paise adding up', async () => {
       const summary = await as(preparer, (s) => runSummary(s, { runId }));
-      expect(summary).toMatchObject({ kind: 'regular', status: 'paid', periodFrom: AUG.from, payDate: AUG.to });
+      expect(summary).toMatchObject({
+        kind: 'regular',
+        status: 'paid',
+        periodFrom: AUG.from,
+        payDate: AUG.to,
+      });
       expect(summary.paid).toEqual({ on: '2026-08-31', reference: 'UTR-DEMO-0001' });
       const people = await as(preparer, (s) => runPeopleLocked(s, { runId }));
       expect(people).toHaveLength(7);
       expect(people.reduce((a, p) => a + T(p.payNet), 0n)).toBe(T(summary.totals.payNet));
       for (const p of people) {
-        const gross = p.lines.filter((l) => l.effect === 'earning').reduce((a, l) => a + T(l.amount), 0n);
+        const gross = p.lines
+          .filter((l) => l.effect === 'earning')
+          .reduce((a, l) => a + T(l.amount), 0n);
         expect(T(p.totals.gross)).toBe(gross);
         expect(p.versionIds.length).toBeGreaterThan(0);
         expect(p.lines.every((l) => l.code.length > 0 && l.labelKey.length > 0)).toBe(true);
       }
       expect(people.find((p) => p.personId === team.fx.persons.director)!.taxSheet).not.toBeNull();
-      expect(people.find((p) => p.personId === team.fx.persons.dev)).toMatchObject({ state: 'held', paidHere: false, payNet: '0' });
+      expect(people.find((p) => p.personId === team.fx.persons.dev)).toMatchObject({
+        state: 'held',
+        paidHere: false,
+        payNet: '0',
+      });
     });
   });
 
@@ -494,24 +732,50 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     it('gives a person without the result right no figure from any read', async () => {
       const rows = await as(hrExec, (s) => listRunPeople(s, { runId }));
       expect(rows).toHaveLength(7);
-      for (const r of rows) expect([r.gross, r.deductions, r.net, r.employerCost, r.payNet]).toEqual([null, null, null, null, null]);
+      for (const r of rows)
+        expect([r.gross, r.deductions, r.net, r.employerCost, r.payNet]).toEqual([
+          null,
+          null,
+          null,
+          null,
+          null,
+        ]);
       expect((await as(hrExec, (s) => getRun(s, { runId }))).totals).toBeNull();
       expect((await as(hrExec, (s) => listRuns(s)))[0]!.totals).toBeNull();
-      expect(await rejection(as(hrExec, (s) => getPersonSheet(s, { runId, personId: team.fx.persons.asha })))).toBeInstanceOf(AccessDeniedError);
-      expect(await rejection(as(hrExec, (s) => getVariance(s, { runId })))).toBeInstanceOf(AccessDeniedError);
-      expect(await rejection(as(hrExec, (s) => runSummary(s, { runId })))).toBeInstanceOf(AccessDeniedError);
-      expect(await rejection(as(hrExec, (s) => runPeopleLocked(s, { runId })))).toBeInstanceOf(AccessDeniedError);
-      expect(await rejection(as(hrExec, (s) => queueCompute(s, { runId })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await rejection(
+          as(hrExec, (s) => getPersonSheet(s, { runId, personId: team.fx.persons.asha })),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
+      expect(await rejection(as(hrExec, (s) => getVariance(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+      expect(await rejection(as(hrExec, (s) => runSummary(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+      expect(await rejection(as(hrExec, (s) => runPeopleLocked(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+      expect(await rejection(as(hrExec, (s) => queueCompute(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
       // Adjustment amounts are figures too.
       const { listAdjustments } = await import('./index');
-      for (const a of await as(hrExec, (s) => listAdjustments(s, { runId }))) expect(a.amount).toBeNull();
+      for (const a of await as(hrExec, (s) => listAdjustments(s, { runId })))
+        expect(a.amount).toBeNull();
     });
 
     it('confines a payroll officer to the legal entity they are scoped to', async () => {
       expect(await as(otherEntity, (s) => listRuns(s))).toEqual([]);
       expect(await rejection(as(otherEntity, (s) => getRun(s, { runId })))).toBeTruthy();
       expect(await rejection(as(otherEntity, (s) => listRunPeople(s, { runId })))).toBeTruthy();
-      expect(await rejection(as(otherEntity, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: SEP.month })))).toBeTruthy();
+      expect(
+        await rejection(
+          as(otherEntity, (s) =>
+            createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: SEP.month }),
+          ),
+        ),
+      ).toBeTruthy();
     });
   });
 
@@ -521,7 +785,16 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       // Found after August closed: Bala was absent on the 18th (raised and approved inside September's attendance period).
       clock = at('2026-09-10');
       const row = await as(team.hr, (s) =>
-        requestLateLossOfPay(s, { personId: team.fx.persons.bala, workDate: BALA_LATE_LOP, milliDays: 1000, reason: 'Absence found after payroll.' }, { now: clock }),
+        requestLateLossOfPay(
+          s,
+          {
+            personId: team.fx.persons.bala,
+            workDate: BALA_LATE_LOP,
+            milliDays: 1000,
+            reason: 'Absence found after payroll.',
+          },
+          { now: clock },
+        ),
       );
       await decide(approver, 'period_close.adjustment', row.id);
       // September closes; the employee who lacked a bank account has one now.
@@ -545,7 +818,9 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
     }, 300_000);
 
     it('opens September only after August is locked, and finds the loss of pay period close handed over', async () => {
-      const run = await as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: SEP.month }));
+      const run = await as(preparer, (s) =>
+        createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: SEP.month }),
+      );
       run2Id = run.id;
       expect(run).toMatchObject({ periodFrom: SEP.from, periodTo: SEP.to, payDate: SEP.to });
       const checks = await as(preparer, (s) => runChecks(s, { runId: run2Id }));
@@ -558,7 +833,9 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       const rows = await rowsOf(run2Id);
       for (const r of rows) expect(r.resultStatus).toBe('ok');
       expect(who(rows, 'bala').flags).toEqual(expect.arrayContaining(['arrears', 'loss_of_pay']));
-      const bala = await as(preparer, (s) => getPersonSheet(s, { runId: run2Id, personId: who(rows, 'bala').personId }));
+      const bala = await as(preparer, (s) =>
+        getPersonSheet(s, { runId: run2Id, personId: who(rows, 'bala').personId }),
+      );
       const arrears = bala.sections.find((s) => s.section === 'arrears')!.lines;
       expect(arrears.length).toBeGreaterThan(0);
       expect(arrears.every((l) => T(l.amount) < 0n)).toBe(true);
@@ -575,9 +852,17 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       const dirInput = stored.find((r) => r.personId === team.fx.persons.director)!.input!;
       const tdsAug = T(dirAug.lines.find((l) => l.code === 'tds')!.amount);
       expect(dirInput.tax.ytdTds).toBe(tdsAug);
-      expect(dirInput.tax.ytdTaxableSalary).toBe(T((dirAug.taxSheet as { monthRecord: { taxableSalary: string } }).monthRecord.taxableSalary.toString()));
+      expect(dirInput.tax.ytdTaxableSalary).toBe(
+        T(
+          (
+            dirAug.taxSheet as { monthRecord: { taxableSalary: string } }
+          ).monthRecord.taxableSalary.toString(),
+        ),
+      );
       expect(dirInput.tax.details?.months?.map((m) => m.periodFrom)).toEqual([AUG.from]);
-      expect(dirInput.ytd.professionalTax).toBe(T(dirAug.lines.find((l) => l.code === 'pt.employee')?.amount ?? '0'));
+      expect(dirInput.ytd.professionalTax).toBe(
+        T(dirAug.lines.find((l) => l.code === 'pt.employee')?.amount ?? '0'),
+      );
     });
 
     it('shows the variance against August with the reasons, and a threshold from data', async () => {
@@ -585,7 +870,8 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(variance.available).toBe(true);
       expect(variance.previousPeriodFrom).toBe(AUG.from);
       expect(variance.thresholds).toEqual({ percentBp: '1000', amount: '500000' });
-      const byName = (key: 'bala' | 'asha' | 'chetan') => variance.people.find((p) => p.personId === team.fx.persons[key])!;
+      const byName = (key: 'bala' | 'asha' | 'chetan') =>
+        variance.people.find((p) => p.personId === team.fx.persons[key])!;
       expect(byName('bala').reasons).toEqual(expect.arrayContaining(['loss_of_pay', 'arrears']));
       // Asha was absent in August and not in September; Chetan joined in August, no longer "joined".
       expect(byName('asha').reasons).toContain('loss_of_pay');
@@ -598,12 +884,22 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
 
     it('is sent for checking; the verifier must mark the flagged people as looked at first', async () => {
       await as(preparer, (s) => sendForVerification(s, { runId: run2Id }));
-      expect((await rejection(as(verifier, (s) => verifyRun(s, { runId: run2Id }))))?.message).toBe('errors.payrollRun.flaggedNotReviewed');
+      expect((await rejection(as(verifier, (s) => verifyRun(s, { runId: run2Id }))))?.message).toBe(
+        'errors.payrollRun.flaggedNotReviewed',
+      );
       const variance = await as(verifier, (s) => getVariance(s, { runId: run2Id }));
       const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
       // Only flagged people can be marked, and not by the preparer.
-      expect(await rejection(as(preparer, (s) => markReviewed(s, { runId: run2Id, personIds: flagged })))).toBeInstanceOf(AccessDeniedError);
-      expect(await as(verifier, (s) => markReviewed(s, { runId: run2Id, personIds: [...flagged, team.fx.persons.lead] }))).toBe(flagged.length);
+      expect(
+        await rejection(
+          as(preparer, (s) => markReviewed(s, { runId: run2Id, personIds: flagged })),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await as(verifier, (s) =>
+          markReviewed(s, { runId: run2Id, personIds: [...flagged, team.fx.persons.lead] }),
+        ),
+      ).toBe(flagged.length);
       expect((await as(verifier, (s) => getVariance(s, { runId: run2Id }))).unreviewed).toBe(0);
       expect((await as(verifier, (s) => verifyRun(s, { runId: run2Id }))).status).toBe('approving');
     });
@@ -612,7 +908,13 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       await as(approver, (s) => approveRun(s, { runId: run2Id }));
       const locked = await as(preparer, (s) => lockRun(s, { runId: run2Id }));
       expect(locked.status).toBe('locked');
-      await as(verifier, (s) => recordPayment(s, { runId: run2Id, paidOn: '2026-09-28', bankReference: 'UTR-DEMO-0002' }, { now: clock }));
+      await as(verifier, (s) =>
+        recordPayment(
+          s,
+          { runId: run2Id, paidOn: '2026-09-28', bankReference: 'UTR-DEMO-0002' },
+          { now: clock },
+        ),
+      );
       expect((await as(preparer, (s) => getRun(s, { runId: run2Id }))).status).toBe('paid');
       expect(lockedEvents).toEqual(['regular:2026-08-01', 'regular:2026-09-01']);
       const replay = await as(preparer, (s) => replayStoredRun(s, locked));
@@ -631,16 +933,37 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
           new Map(
             people
               .filter((p) => p.personId === team.fx.persons.bala)
-              .map((p) => [p.personId, [{ code: 'loan_1', label: 'Loan instalment', kind: 'recovery' as const, amount: 100_000n, recoveryType: 'loan' }]]),
+              .map((p) => [
+                p.personId,
+                [
+                  {
+                    code: 'loan_1',
+                    label: 'Loan instalment',
+                    kind: 'recovery' as const,
+                    amount: 100_000n,
+                    recoveryType: 'loan',
+                  },
+                ],
+              ]),
           ),
       });
       const holds = await as(preparer, (s) => releasableHolds(s, { payGroupId: team.payGroupId }));
       expect(holds.map((h) => [h.id, h.personName])).toEqual([[devHoldId, team.fx.names.dev]]);
       const supp = await as(preparer, (s) =>
-        createRun(s, { payGroupId: team.payGroupId, kind: 'supplementary', month: AUG.month, label: 'Released hold and late award', payDate: '2026-09-28' }),
+        createRun(s, {
+          payGroupId: team.payGroupId,
+          kind: 'supplementary',
+          month: AUG.month,
+          label: 'Released hold and late award',
+          payDate: '2026-09-28',
+        }),
       );
       suppId = supp.id;
-      expect(supp).toMatchObject({ kind: 'supplementary', periodFrom: AUG.from, payDate: '2026-09-28' });
+      expect(supp).toMatchObject({
+        kind: 'supplementary',
+        periodFrom: AUG.from,
+        payDate: '2026-09-28',
+      });
       // Everyone was in August's run: nobody is "missed", so the run starts empty.
       expect(await rowsOf(suppId)).toEqual([]);
       await as(preparer, (s) => selectRelease(s, { runId: suppId, holdId: devHoldId }));
@@ -654,26 +977,43 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       );
       const bala = who(rows, 'bala');
       await as(preparer, (s) =>
-        requestAdjustment(s, { runId: suppId, personId: bala.personId, typeId: spotAward, amount: '300000', reason: 'Award approved after August closed.' }),
+        requestAdjustment(s, {
+          runId: suppId,
+          personId: bala.personId,
+          typeId: spotAward,
+          amount: '300000',
+          reason: 'Award approved after August closed.',
+        }),
       );
-      const adj = await db().select().from((await import('@solarhr/db')).payrollAdjustments).where(eq((await import('@solarhr/db')).payrollAdjustments.runId, suppId));
+      const adj = await db()
+        .select()
+        .from((await import('@solarhr/db')).payrollAdjustments)
+        .where(eq((await import('@solarhr/db')).payrollAdjustments.runId, suppId));
       await decide(approver, 'payroll.adjustment', adj[0]!.id);
       const detail = await compute(suppId);
       expect(detail.compute.state).toBe('done');
       const after = await rowsOf(suppId);
       // The held person's August net is paid here, calculated once (in August, with its statutory deductions and tax).
-      const devAug = (await as(preparer, (s) => runPeopleLocked(s, { runId }))).find((p) => p.personId === team.fx.persons.dev)!;
+      const devAug = (await as(preparer, (s) => runPeopleLocked(s, { runId }))).find(
+        (p) => p.personId === team.fx.persons.dev,
+      )!;
       expect(who(after, 'dev')).toMatchObject({ mode: 'release', releasesHold: true });
       expect(T(detail.totals!.releasedNet)).toBe(T(devAug.totals.net));
       expect(T(detail.totals!.payNet)).toBe(T(devAug.totals.net) + T(who(after, 'bala').net!));
       // Bala's one-off: the engine gets the earlier locked results as history and year to date; no salary is paid twice.
-      const sheet = await as(preparer, (s) => getPersonSheet(s, { runId: suppId, personId: bala.personId }));
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId: suppId, personId: bala.personId }),
+      );
       expect(sheet.time).toMatchObject({ lopDays: '31', payableDays: '0' });
       const lines = sheet.sections.flatMap((s) => s.lines);
       expect(lines.find((l) => l.label === 'Spot award')!.amount).toBe('300000');
       expect(lines.find((l) => l.label === 'Basic')?.amount ?? '0').toBe('0');
       expect(sheet.sources).toEqual([
-        { key: 'fake_loans', label: 'Staff loans', items: [{ label: 'Loan instalment', kind: 'recovery', amount: '100000' }] },
+        {
+          key: 'fake_loans',
+          label: 'Staff loans',
+          items: [{ label: 'Loan instalment', kind: 'recovery', amount: '100000' }],
+        },
       ]);
       expect(lines.find((l) => l.label === 'Loan instalment')!.amount).toBe('100000');
       const stored = await as(preparer, (s) => loadReplayRows(s, suppId));
@@ -691,8 +1031,12 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       const locked = await as(preparer, (s) => lockRun(s, { runId: suppId }));
       expect(locked.status).toBe('locked');
       expect(lockedEvents).toContain('supplementary:2026-08-01');
-      expect((await db().select().from(payrollHolds).where(eq(payrollHolds.id, devHoldId)))[0]).toMatchObject({ status: 'released', releasedInRunId: suppId });
-      expect(await as(preparer, (s) => releasableHolds(s, { payGroupId: team.payGroupId }))).toEqual([]);
+      expect(
+        (await db().select().from(payrollHolds).where(eq(payrollHolds.id, devHoldId)))[0],
+      ).toMatchObject({ status: 'released', releasedInRunId: suppId });
+      expect(
+        await as(preparer, (s) => releasableHolds(s, { payGroupId: team.payGroupId })),
+      ).toEqual([]);
       const people = await as(preparer, (s) => runPeopleLocked(s, { runId: suppId }));
       const dev = people.find((p) => p.personId === team.fx.persons.dev)!;
       expect(dev).toMatchObject({ mode: 'release', paidHere: true });
@@ -707,54 +1051,125 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
   describe('off-cycle and a stale run after a reopened attendance period', () => {
     it('makes an off-cycle run for chosen people and refuses an empty choice or an unknown person', async () => {
       const run = await as(preparer, (s) =>
-        createRun(s, { payGroupId: team.payGroupId, kind: 'off_cycle', label: 'Diwali award', payDate: '2026-09-29', personIds: [team.fx.persons.asha, team.fx.persons.lead] }),
+        createRun(s, {
+          payGroupId: team.payGroupId,
+          kind: 'off_cycle',
+          label: 'Diwali award',
+          payDate: '2026-09-29',
+          personIds: [team.fx.persons.asha, team.fx.persons.lead],
+        }),
       );
-      expect(run).toMatchObject({ kind: 'off_cycle', periodFrom: '2026-09-29', periodTo: '2026-09-29', attendancePeriodId: null });
+      expect(run).toMatchObject({
+        kind: 'off_cycle',
+        periodFrom: '2026-09-29',
+        periodTo: '2026-09-29',
+        attendancePeriodId: null,
+      });
       expect((await rowsOf(run.id)).every((r) => r.mode === 'one_off')).toBe(true);
-      expect(await rejection(as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'off_cycle', label: 'Nobody', payDate: '2026-09-29', personIds: [] })))).toBeTruthy();
-      expect(await rejection(as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'off_cycle', label: 'Outsider', payDate: '2026-09-29', personIds: ['00000000-0000-4000-8000-000000000009'] })))).toBeTruthy();
+      expect(
+        await rejection(
+          as(preparer, (s) =>
+            createRun(s, {
+              payGroupId: team.payGroupId,
+              kind: 'off_cycle',
+              label: 'Nobody',
+              payDate: '2026-09-29',
+              personIds: [],
+            }),
+          ),
+        ),
+      ).toBeTruthy();
+      expect(
+        await rejection(
+          as(preparer, (s) =>
+            createRun(s, {
+              payGroupId: team.payGroupId,
+              kind: 'off_cycle',
+              label: 'Outsider',
+              payDate: '2026-09-29',
+              personIds: ['00000000-0000-4000-8000-000000000009'],
+            }),
+          ),
+        ),
+      ).toBeTruthy();
       const { cancelRun } = await import('./index');
       await as(preparer, (s) => cancelRun(s, { runId: run.id }));
       expect((await as(preparer, (s) => getRun(s, { runId: run.id }))).status).toBe('cancelled');
     });
 
     it('needs the earlier run to be locked before the next month opens, and the attendance period closed before compute', async () => {
-      const run = await as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: OCT.month }));
-      octId = run.id;
-      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId: octId }))))?.message).toBe('errors.payrollRun.attendanceNotClosed');
-      const checks = await as(preparer, (s) => runChecks(s, { runId: octId }));
-      expect(checks.checks.find((c) => c.key === 'attendance_open')!.link).toMatchObject({ kind: 'attendance_period' });
-      expect((await rejection(as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-11' }))))?.message).toBe(
-        'errors.payrollRun.earlierRunOpen',
+      const run = await as(preparer, (s) =>
+        createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: OCT.month }),
       );
+      octId = run.id;
+      expect(
+        (await rejection(as(preparer, (s) => queueCompute(s, { runId: octId }))))?.message,
+      ).toBe('errors.payrollRun.attendanceNotClosed');
+      const checks = await as(preparer, (s) => runChecks(s, { runId: octId }));
+      expect(checks.checks.find((c) => c.key === 'attendance_open')!.link).toMatchObject({
+        kind: 'attendance_period',
+      });
+      expect(
+        (
+          await rejection(
+            as(preparer, (s) =>
+              createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-11' }),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollRun.earlierRunOpen');
     });
 
     it('is marked stale when a pay assignment changes after compute, naming the person', async () => {
       clock = at('2026-10-28');
-      periodOct = await closeAttendancePeriod(t, team, { from: '2026-09-26', to: '2026-10-25', holidays: ['2026-10-02'], now: clock });
+      periodOct = await closeAttendancePeriod(t, team, {
+        from: '2026-09-26',
+        to: '2026-10-25',
+        holidays: ['2026-10-02'],
+        now: clock,
+      });
       const done = await compute(octId);
       expect(done.compute.state).toBe('done');
       expect(done.stale).toEqual([]);
       const pay = await as(team.hr, (s) =>
-        proposePayAssignment(s, team.employments.lead, { annualPay: '190000000', effectiveFrom: '2026-10-01', reason: 'revision', note: 'Annual revision.' }),
+        proposePayAssignment(s, team.employments.lead, {
+          annualPay: '190000000',
+          effectiveFrom: '2026-10-01',
+          reason: 'revision',
+          note: 'Annual revision.',
+        }),
       );
       await as(team.reviewer, (s) => approveRequest(s, pay.approvalRequestId));
       const after = await as(preparer, (s) => getRun(s, { runId: octId }));
-      expect(after.stale).toEqual([{ reason: 'pay_changed', people: [{ id: team.fx.persons.lead, name: team.fx.names.lead }] }]);
-      expect((await rejection(as(preparer, (s) => sendForVerification(s, { runId: octId }))))?.message).toBe('errors.payrollRun.blockingChecks');
+      expect(after.stale).toEqual([
+        { reason: 'pay_changed', people: [{ id: team.fx.persons.lead, name: team.fx.names.lead }] },
+      ]);
+      expect(
+        (await rejection(as(preparer, (s) => sendForVerification(s, { runId: octId }))))?.message,
+      ).toBe('errors.payrollRun.blockingChecks');
       expect((await compute(octId)).stale).toEqual([]);
     });
 
     it('is marked stale when its attendance period is reopened, and again when it closes as a new version', async () => {
-      const reopen = await as(team.hr, (s) => requestReopen(s, { periodId: periodOct, reason: 'A correction before payroll.' }, { now: clock }));
+      const reopen = await as(team.hr, (s) =>
+        requestReopen(
+          s,
+          { periodId: periodOct, reason: 'A correction before payroll.' },
+          { now: clock },
+        ),
+      );
       await decide(approver, 'period_close.reopen', reopen.id);
       let detail = await as(preparer, (s) => getRun(s, { runId: octId }));
       expect(detail.stale.map((x) => x.reason)).toContain('period_reopened');
       let checks = await as(preparer, (s) => runChecks(s, { runId: octId }));
       expect(checks.checks.find((c) => c.key === 'attendance_reopened')!.severity).toBe('blocking');
-      expect((await rejection(as(preparer, (s) => queueCompute(s, { runId: octId }))))?.message).toBe('errors.payrollRun.attendanceNotClosed');
+      expect(
+        (await rejection(as(preparer, (s) => queueCompute(s, { runId: octId }))))?.message,
+      ).toBe('errors.payrollRun.attendanceNotClosed');
       // HR closes it again: the snapshot is a new version, so the run is stale for that reason.
-      const request = await as(team.hr, (s) => prepareClose(s, { periodId: periodOct }, { now: clock }));
+      const request = await as(team.hr, (s) =>
+        prepareClose(s, { periodId: periodOct }, { now: clock }),
+      );
       await decide(approver, 'period_close.close', request.id);
       detail = await as(preparer, (s) => getRun(s, { runId: octId }));
       expect(detail.stale.map((x) => x.reason)).toEqual(['snapshot_changed']);
@@ -763,13 +1178,19 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       detail = await compute(octId);
       expect(detail.stale).toEqual([]);
       expect(detail.attendance).toMatchObject({ version: 2, status: 'closed' });
-      expect((await as(preparer, (s) => runChecks(s, { runId: octId }))).checks.find((c) => c.key === 'attendance_reopened')).toBeUndefined();
+      expect(
+        (await as(preparer, (s) => runChecks(s, { runId: octId }))).checks.find(
+          (c) => c.key === 'attendance_reopened',
+        ),
+      ).toBeUndefined();
     });
   });
 
   // A helper kept at the end so the story above reads in order.
   async function addOneOff(id: string): Promise<number> {
-    return as(preparer, (s) => addOneOffPeople(s, { runId: id, personIds: [team.fx.persons.bala] }));
+    return as(preparer, (s) =>
+      addOneOffPeople(s, { runId: id, personIds: [team.fx.persons.bala] }),
+    );
   }
   void excludePerson;
   void payrollRunPeople;

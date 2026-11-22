@@ -40,7 +40,8 @@ export async function requestHold(
   require_(s, p['payroll.hold.request']);
   const run = await draftRun(s, input.runId);
   const reason = input.reason.trim();
-  if (reason.length < 5 || reason.length > 300) throw new ValidationError('errors.payrollRun.reasonRequired');
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.payrollRun.reasonRequired');
   const [row] = await s.tx
     .select()
     .from(payrollRunPeople)
@@ -127,9 +128,7 @@ export async function liftHold(s: ScopedSession, holdId: string): Promise<void> 
   await t.tx
     .update(payrollRunPeople)
     .set({ state: 'included', reason: null })
-    .where(
-      and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, hold.personId)),
-    );
+    .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, hold.personId)));
   await s.audit({
     action: 'payroll.hold.lifted',
     entityType: AUDIT.hold,
@@ -152,8 +151,14 @@ export interface HoldView {
 }
 
 async function viewsOf(s: ScopedSession, rows: HoldRow[]): Promise<HoldView[]> {
-  const names = await namesOf(s, rows.map((r) => r.personId));
-  const makers = await userNames(s, rows.map((r) => r.createdBy));
+  const names = await namesOf(
+    s,
+    rows.map((r) => r.personId),
+  );
+  const makers = await userNames(
+    s,
+    rows.map((r) => r.createdBy),
+  );
   const approvals = rows.length
     ? await s.tx
         .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
@@ -230,7 +235,11 @@ export async function releasableHolds(
   const taken = new Set(chosen.map((c) => c.releases).filter(Boolean));
   const heldRows = visible.length
     ? await s.tx
-        .select({ id: payrollRunPeople.id, runId: payrollRunPeople.runId, personId: payrollRunPeople.personId })
+        .select({
+          id: payrollRunPeople.id,
+          runId: payrollRunPeople.runId,
+          personId: payrollRunPeople.personId,
+        })
         .from(payrollRunPeople)
         .where(
           and(
@@ -245,7 +254,11 @@ export async function releasableHolds(
     s,
     keep.map((v) => v.h),
   );
-  return views.map((v, i) => ({ ...v, periodFrom: keep[i]!.r.periodFrom, periodTo: keep[i]!.r.periodTo }));
+  return views.map((v, i) => ({
+    ...v,
+    periodFrom: keep[i]!.r.periodFrom,
+    periodTo: keep[i]!.r.periodTo,
+  }));
 }
 
 /**
@@ -268,13 +281,16 @@ export async function selectRelease(
   await s.get(runsResource, hold.r.id);
   if (hold.h.status !== 'approved' || !['locked', 'paid'].includes(hold.r.status))
     throw new ConflictError('errors.payrollRun.holdNotReleasable');
-  if (hold.r.payGroupId !== run.payGroupId) throw new ConflictError('errors.payrollRun.holdOtherGroup');
+  if (hold.r.payGroupId !== run.payGroupId)
+    throw new ConflictError('errors.payrollRun.holdOtherGroup');
   if (run.kind === 'regular' && run.periodFrom <= hold.r.periodFrom)
     throw new ConflictError('errors.payrollRun.releaseLater');
   const [heldRow] = await s.tx
     .select()
     .from(payrollRunPeople)
-    .where(and(eq(payrollRunPeople.runId, hold.r.id), eq(payrollRunPeople.personId, hold.h.personId)));
+    .where(
+      and(eq(payrollRunPeople.runId, hold.r.id), eq(payrollRunPeople.personId, hold.h.personId)),
+    );
   if (!heldRow) throw new NotFoundError();
   const [taken] = await s.tx
     .select({ id: payrollRunPeople.id })
@@ -331,8 +347,13 @@ export async function unselectRelease(
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, input.personId)));
   if (!row?.releasesRowId) throw new NotFoundError();
-  if (row.mode === 'release') await t.tx.delete(payrollRunPeople).where(eq(payrollRunPeople.id, row.id));
-  else await t.tx.update(payrollRunPeople).set({ releasesRowId: null }).where(eq(payrollRunPeople.id, row.id));
+  if (row.mode === 'release')
+    await t.tx.delete(payrollRunPeople).where(eq(payrollRunPeople.id, row.id));
+  else
+    await t.tx
+      .update(payrollRunPeople)
+      .set({ releasesRowId: null })
+      .where(eq(payrollRunPeople.id, row.id));
 }
 
 let registered = false;
@@ -347,14 +368,21 @@ export function registerHoldApproval(): void {
       const [hold] = await trusted.tx
         .update(payrollHolds)
         .set({ status, decidedAt: new Date() })
-        .where(and(eq(payrollHolds.orgId, trusted.actor.orgId), eq(payrollHolds.id, request.entityId)))
+        .where(
+          and(eq(payrollHolds.orgId, trusted.actor.orgId), eq(payrollHolds.id, request.entityId)),
+        )
         .returning();
       if (!hold) throw new NotFoundError();
       if (status === 'approved') {
         await trusted.tx
           .update(payrollRunPeople)
           .set({ state: 'held', reason: hold.reason })
-          .where(and(eq(payrollRunPeople.runId, hold.runId), eq(payrollRunPeople.personId, hold.personId)));
+          .where(
+            and(
+              eq(payrollRunPeople.runId, hold.runId),
+              eq(payrollRunPeople.personId, hold.personId),
+            ),
+          );
       }
       await trusted.audit({
         action: `payroll.hold.${status}`,

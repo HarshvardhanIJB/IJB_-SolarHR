@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { reasonsFor, runVariance, varianceFor, varianceTotals, type PersonSnapshot, type Thresholds } from './variance';
+import {
+  reasonsFor,
+  runVariance,
+  varianceFor,
+  varianceTotals,
+  type PersonSnapshot,
+  type Thresholds,
+} from './variance';
 
 const base = (over: Partial<PersonSnapshot> = {}): PersonSnapshot => ({
   state: 'included',
   mode: 'full',
   blocked: false,
-  totals: { gross: 100_000_00n, deductions: 20_000_00n, net: 80_000_00n, employerCost: 110_000_00n },
+  totals: {
+    gross: 100_000_00n,
+    deductions: 20_000_00n,
+    net: 80_000_00n,
+    employerCost: 110_000_00n,
+  },
   lopDays: '0',
   lines: [
     { code: 'earning.basic', section: 'earnings', amount: 100_000_00n },
@@ -18,7 +30,8 @@ const base = (over: Partial<PersonSnapshot> = {}): PersonSnapshot => ({
   pinIds: ['v1', 'v2'],
   ...over,
 });
-const feb = (over: Partial<PersonSnapshot> = {}) => base({ period: { from: '2027-02-01', to: '2027-02-28' }, ...over });
+const feb = (over: Partial<PersonSnapshot> = {}) =>
+  base({ period: { from: '2027-02-01', to: '2027-02-28' }, ...over });
 const thresholds: Thresholds = { percentBp: 1000n, amount: 5_000_00n };
 
 describe('variance reasons', () => {
@@ -65,25 +78,38 @@ describe('variance reasons', () => {
 
 describe('variance and its threshold', () => {
   it('flags a change of net over the amount, or over the percentage, from data', () => {
-    const big = base({ totals: { gross: 120_000_00n, deductions: 20_000_00n, net: 100_000_00n, employerCost: 0n } });
+    const big = base({
+      totals: { gross: 120_000_00n, deductions: 20_000_00n, net: 100_000_00n, employerCost: 0n },
+    });
     const v = varianceFor('p1', big, feb(), thresholds);
     expect(v.net).toEqual({ previous: 80_000_00n, current: 100_000_00n, change: 20_000_00n });
     expect(v.gross.change).toBe(20_000_00n);
     expect(v.flagged).toBe(true);
     expect(v.flagReasons).toContain('threshold_amount');
     expect(v.flagReasons).toContain('threshold_percent');
-    const small = base({ totals: { gross: 100_500_00n, deductions: 20_000_00n, net: 80_500_00n, employerCost: 0n } });
+    const small = base({
+      totals: { gross: 100_500_00n, deductions: 20_000_00n, net: 80_500_00n, employerCost: 0n },
+    });
     expect(varianceFor('p1', small, feb(), thresholds).flagged).toBe(false);
     // Only the percentage: 4,001 of 80,000 is just over five percent.
-    expect(varianceFor('p1', small, feb(), { percentBp: 50n, amount: 0n }).flagReasons).toEqual(['threshold_percent']);
+    expect(varianceFor('p1', small, feb(), { percentBp: 50n, amount: 0n }).flagReasons).toEqual([
+      'threshold_percent',
+    ]);
     // A threshold of zero is off.
     expect(varianceFor('p1', big, feb(), { percentBp: 0n, amount: 0n }).flagged).toBe(false);
   });
 
   it('flags a joiner, a leaver, a held person and a blocked result regardless of size', () => {
-    expect(varianceFor('p', base({ joiningDate: '2027-03-10' }), feb(), { percentBp: 0n, amount: 0n }).flagReasons).toEqual(['joined']);
-    expect(varianceFor('p', base({ state: 'held' }), feb(), { percentBp: 0n, amount: 0n }).flagReasons).toEqual(['held']);
-    expect(varianceFor('p', base({ blocked: true }), feb(), { percentBp: 0n, amount: 0n }).flagReasons).toEqual(['blocked']);
+    expect(
+      varianceFor('p', base({ joiningDate: '2027-03-10' }), feb(), { percentBp: 0n, amount: 0n })
+        .flagReasons,
+    ).toEqual(['joined']);
+    expect(
+      varianceFor('p', base({ state: 'held' }), feb(), { percentBp: 0n, amount: 0n }).flagReasons,
+    ).toEqual(['held']);
+    expect(
+      varianceFor('p', base({ blocked: true }), feb(), { percentBp: 0n, amount: 0n }).flagReasons,
+    ).toEqual(['blocked']);
   });
 
   it('ranks by the size of the change and totals the run', () => {

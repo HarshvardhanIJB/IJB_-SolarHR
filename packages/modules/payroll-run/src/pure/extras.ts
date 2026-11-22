@@ -42,9 +42,13 @@ function evaluatePack(
   const resolution = book.resolve(packKey, { date, scope });
   const spec = book.pack(packKey).fields.find((f) => f.name === field);
   if (!spec || spec.kind !== 'formula') throw new Error(`"${packKey}.${field}" is not a formula.`);
-  const compiled = compileFormula(resolution.formula(field).source, book.formulaEnv(spec.variables), {
-    result: spec.result,
-  });
+  const compiled = compileFormula(
+    resolution.formula(field).source,
+    book.formulaEnv(spec.variables),
+    {
+      result: spec.result,
+    },
+  );
   const session = book.session();
   const out = evaluateFormula(compiled, {
     date,
@@ -118,7 +122,9 @@ export function priceExtras(input: ExtrasInput): PricedExtra[] {
       });
   }
   if (input.holidayClaims > 0 && input.ordinaryWage > 0n) {
-    const divisor = book.resolve('working_hours', { date: payDate, scope }).count('overtime_day_divisor');
+    const divisor = book
+      .resolve('working_hours', { date: payDate, scope })
+      .count('overtime_day_divisor');
     const daily = evaluatePolicy(
       book,
       scope,

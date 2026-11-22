@@ -25,10 +25,15 @@ export async function seedPayrollRunForTest(
 // contribution settings, a pay group, and closed attendance periods. Everything is made through the
 // other modules' services and testing exports, under a prefix of the test's own.
 
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { approvalRequests, employments, type Database } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
-import { actorByEmail, createCompStaff, REVIEWER_EMAIL, type TestStaff } from '@solarhr/module-compensation/testing';
+import {
+  actorByEmail,
+  createCompStaff,
+  REVIEWER_EMAIL,
+  type TestStaff,
+} from '@solarhr/module-compensation/testing';
 import { proposeContribution, proposePayAssignment } from '@solarhr/module-compensation';
 import {
   computePeriodOvertime,
@@ -42,6 +47,7 @@ import {
   addEmployeeLogin as addLogin,
   addWorkedDay,
   createTeamFixture,
+  removeTeamFixture,
   TEAM_KEYS,
   workingDays,
   type TeamFixture,
@@ -75,7 +81,8 @@ export const TEAM_ANNUAL: Record<TeamKey, string> = {
   dev: '60000000',
 };
 
-const as = <R>(db: Database, actor: Actor, work: Parameters<typeof withScope<R>>[2]) => withScope(db, actor, work);
+const as = <R>(db: Database, actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+  withScope(db, actor, work);
 
 /**
  * A team of seven invented people in a legal entity of their own, with approved pay and contribution
@@ -87,17 +94,29 @@ export async function createPayrollTeam(
   options: { prefix: string; joinerStart: string; payFrom?: string; now?: Date },
 ): Promise<PayrollTeam> {
   const db = t.client.db;
-  const fx = await createTeamFixture(db, t.orgId, { prefix: options.prefix, joinerStart: options.joinerStart });
+  const fx = await createTeamFixture(db, t.orgId, {
+    prefix: options.prefix,
+    joinerStart: options.joinerStart,
+  });
   const managers = {} as PayrollTeam['managers'];
   for (const key of ['director', 'head', 'lead'] as const)
-    managers[key] = await addLogin(t, { name: fx.names[key], personId: fx.persons[key], roleKey: 'hiring_manager' });
+    managers[key] = await addLogin(t, {
+      name: fx.names[key],
+      personId: fx.persons[key],
+      roleKey: 'hiring_manager',
+    });
   const hr = await t.actor('hradmin');
   const admin = await t.actor('admin');
   const reviewer = await actorByEmail(t, REVIEWER_EMAIL);
   const rows = await db
     .select({ id: employments.id, personId: employments.personId, start: employments.startDate })
     .from(employments)
-    .where(inArray(employments.personId, TEAM_KEYS.map((k) => fx.persons[k])));
+    .where(
+      inArray(
+        employments.personId,
+        TEAM_KEYS.map((k) => fx.persons[k]),
+      ),
+    );
   const employmentsByKey = {} as Record<TeamKey, string>;
   // Invented dates of birth (the provident fund age and the tax band come from them).
   const BORN: Record<TeamKey, string> = {
@@ -110,10 +129,13 @@ export async function createPayrollTeam(
     dev: '1996-07-22',
   };
   for (const key of TEAM_KEYS) {
-    await as(db, hr, (s) => updateDetails(s, fx.persons[key], { dateOfBirth: BORN[key], gender: 'undisclosed' }));
+    await as(db, hr, (s) =>
+      updateDetails(s, fx.persons[key], { dateOfBirth: BORN[key], gender: 'undisclosed' }),
+    );
     const row = rows.find((r) => r.personId === fx.persons[key])!;
     employmentsByKey[key] = row.id;
-    const effectiveFrom = row.start > (options.payFrom ?? '2026-04-01') ? row.start : (options.payFrom ?? '2026-04-01');
+    const effectiveFrom =
+      row.start > (options.payFrom ?? '2026-04-01') ? row.start : (options.payFrom ?? '2026-04-01');
     const pay = await as(db, hr, (s) =>
       proposePayAssignment(s, row.id, {
         annualPay: TEAM_ANNUAL[key],
@@ -142,7 +164,11 @@ export async function createPayrollTeam(
       legalEntityId: fx.entityId,
       code: `${options.prefix}-MONTHLY`,
       name: `${options.prefix} monthly payroll`,
-      settings: { effectiveFrom: '2026-01-01', payDate: { kind: 'last_day' }, attendanceRule: 'period_ending_in_month' },
+      settings: {
+        effectiveFrom: '2026-01-01',
+        payDate: { kind: 'last_day' },
+        attendanceRule: 'period_ending_in_month',
+      },
     }),
   );
   return { fx, payGroupId: group.id, employments: employmentsByKey, managers, hr, admin, reviewer };
@@ -174,7 +200,12 @@ export async function closeAttendancePeriod(
       await db
         .select({ personId: employments.personId, start: employments.startDate })
         .from(employments)
-        .where(inArray(employments.personId, TEAM_KEYS.map((k) => fx.persons[k])))
+        .where(
+          inArray(
+            employments.personId,
+            TEAM_KEYS.map((k) => fx.persons[k]),
+          ),
+        )
     ).map((r) => [r.personId, r.start]),
   );
   for (const key of TEAM_KEYS) {
@@ -186,10 +217,18 @@ export async function closeAttendancePeriod(
       await addWorkedDay(db, t.orgId, fx.persons[key], date, '09:00', ot?.out ?? '18:00');
     }
   }
-  const [period] = await as(db, team.hr, (s) => periodsFor(s, { legalEntityId: fx.entityId, from: options.from, to: options.from }));
+  const [period] = await as(db, team.hr, (s) =>
+    periodsFor(s, { legalEntityId: fx.entityId, from: options.from, to: options.from }),
+  );
   const periodId = period!.id;
   if (options.absences?.length)
-    await as(db, team.hr, (s) => convertRemainingAbsences(s, { periodId, reason: 'Absent without leave.' }, { now: options.now }));
+    await as(db, team.hr, (s) =>
+      convertRemainingAbsences(
+        s,
+        { periodId, reason: 'Absent without leave.' },
+        { now: options.now },
+      ),
+    );
   for (const key of ['lead', 'head', 'director'] as const)
     await as(db, team.managers[key], (s) => signOff(s, { periodId }, { now: options.now }));
   await as(db, team.hr, (s) => signOff(s, { periodId, groupKey: 'hr' }, { now: options.now }));
@@ -200,17 +239,32 @@ export async function closeAttendancePeriod(
       const [request] = await db
         .select()
         .from(approvalRequests)
-        .where(and(eq(approvalRequests.entityType, 'period_close.overtime'), eq(approvalRequests.entityId, row.id)));
-      if (request) await as(db, team.managers.lead, (s) => approveRequest(s, request.id, { comment: null }, { now: options.now }));
+        .where(
+          and(
+            eq(approvalRequests.entityType, 'period_close.overtime'),
+            eq(approvalRequests.entityId, row.id),
+          ),
+        );
+      if (request)
+        await as(db, team.managers.lead, (s) =>
+          approveRequest(s, request.id, { comment: null }, { now: options.now }),
+        );
     }
   }
   const request = await as(db, team.hr, (s) => prepareClose(s, { periodId }, { now: options.now }));
   const [approval] = await db
     .select()
     .from(approvalRequests)
-    .where(and(eq(approvalRequests.entityType, 'period_close.close'), eq(approvalRequests.entityId, request.id)));
+    .where(
+      and(
+        eq(approvalRequests.entityType, 'period_close.close'),
+        eq(approvalRequests.entityId, request.id),
+      ),
+    );
   // HR review: the compensation reviewer (an HR administrator) decides; the administrator is only the fallback.
-  await as(db, team.reviewer, (s) => approveRequest(s, approval!.id, { comment: null }, { now: options.now }));
+  await as(db, team.reviewer, (s) =>
+    approveRequest(s, approval!.id, { comment: null }, { now: options.now }),
+  );
   return periodId;
 }
 
@@ -228,9 +282,16 @@ export async function addTeamKyc(
   for (const key of TEAM_KEYS) {
     n += 1;
     const personId = team.fx.persons[key];
-    const stamp = options.prefix.replace(/[^A-Z]/g, '').padEnd(1, 'X').slice(0, 1);
+    const stamp = options.prefix
+      .replace(/[^A-Z]/g, '')
+      .padEnd(1, 'X')
+      .slice(0, 1);
     await as(db, team.hr, (s) =>
-      proposeIdentifier(s, personId, { kind: 'pan', value: `ZZZP${stamp}${String(7000 + n).padStart(4, '0')}Q`, effectiveFrom: '2026-01-01' }),
+      proposeIdentifier(s, personId, {
+        kind: 'pan',
+        value: `ZZZP${stamp}${String(7000 + n).padStart(4, '0')}Q`,
+        effectiveFrom: '2026-01-01',
+      }),
     );
     if (options.noBank?.includes(key)) continue;
     await as(db, team.hr, (s) =>
@@ -244,4 +305,57 @@ export async function addTeamKyc(
       }),
     );
   }
+}
+
+/**
+ * Removes everything a payroll team made, by its prefix (the append-only tables included: owner, triggers
+ * off): runs, adjustments and holds, pay and contribution settings, identifiers, bank accounts and their
+ * approvals, then the team itself. Only rows of the team's own entity, seats and people are touched.
+ */
+export async function removePayrollTeam(
+  db: Database,
+  orgId: string,
+  prefix: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    const entity = sql`(select id from legal_entities where org_id = ${orgId} and code = ${prefix})`;
+    const seats = sql`(select id from positions where org_id = ${orgId} and code like ${prefix + '-%'})`;
+    const emps = sql`(select id from employments where position_id in ${seats})`;
+    const persons = sql`(select person_id from employments where position_id in ${seats})`;
+    const groups = sql`(select id from payroll_pay_groups where legal_entity_id in ${entity})`;
+    const runs = sql`(select id from payroll_runs where pay_group_id in ${groups})`;
+    const records = sql`(select id::text from payroll_adjustments where run_id in ${runs})
+      union (select id::text from payroll_holds where run_id in ${runs})
+      union (select id::text from payroll_runs where id in ${runs})
+      union (select id::text from pay_assignments where employment_id in ${emps})
+      union (select id::text from contribution_settings where employment_id in ${emps})
+      union (select id::text from person_identifiers where person_id in ${persons})
+      union (select id::text from person_bank_accounts where person_id in ${persons})`;
+    const requests = sql`(select id from approval_requests where entity_id::text in (${records}))`;
+    for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {
+      await tx.execute(sql`delete from ${sql.raw(table)} where request_id in ${requests}`);
+    }
+    await tx.execute(sql`delete from approval_requests where entity_id::text in (${records})`);
+    await tx.execute(
+      sql`delete from rule_pins where ref_type = 'payroll.run' and ref_id::text in (select id::text from payroll_runs where id in ${runs})`,
+    );
+    for (const table of [
+      'payroll_variance_reviews',
+      'payroll_holds',
+      'payroll_adjustments',
+      'payroll_run_people',
+      'payroll_run_events',
+    ]) {
+      await tx.execute(sql`delete from ${sql.raw(table)} where run_id in ${runs}`);
+    }
+    await tx.execute(sql`delete from payroll_runs where id in ${runs}`);
+    await tx.execute(sql`delete from payroll_pay_group_versions where pay_group_id in ${groups}`);
+    await tx.execute(sql`delete from payroll_pay_groups where id in ${groups}`);
+    await tx.execute(sql`delete from pay_assignments where employment_id in ${emps}`);
+    await tx.execute(sql`delete from contribution_settings where employment_id in ${emps}`);
+    await tx.execute(sql`delete from person_identifiers where person_id in ${persons}`);
+    await tx.execute(sql`delete from person_bank_accounts where person_id in ${persons}`);
+  });
+  await removeTeamFixture(db, orgId, prefix);
 }

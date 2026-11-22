@@ -106,7 +106,9 @@ export function refuseActor(
 }
 
 /** The status a run must be in for each action. */
-export const REQUIRED_STATUS: Readonly<Record<'send' | 'verify' | 'approve' | 'lock' | 'pay', RunStatus>> = {
+export const REQUIRED_STATUS: Readonly<
+  Record<'send' | 'verify' | 'approve' | 'lock' | 'pay', RunStatus>
+> = {
   send: 'draft',
   verify: 'verifying',
   approve: 'approving',

@@ -19,7 +19,9 @@ const client = createDb(env.DATABASE_URL, { max: 2 });
 try {
   const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
   const summary = await seedPayrollRun(client.db, orgId);
-  console.info(`Payroll run: ${summary.permissions} role permissions added, ${summary.groups} demo pay groups made.`);
+  console.info(
+    `Payroll run: ${summary.permissions} role permissions added, ${summary.groups} demo pay groups made.`,
+  );
 } finally {
   await client.close();
 }

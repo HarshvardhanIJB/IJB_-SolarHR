@@ -24,7 +24,16 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useDayLabel, useErrorText, useMoney, useMonthLabel, useRunTitle, usePeriodLabel, type Sheet, type SheetLine } from './hooks';
+import {
+  useDayLabel,
+  useErrorText,
+  useMoney,
+  useMonthLabel,
+  useRunTitle,
+  usePeriodLabel,
+  type Sheet,
+  type SheetLine,
+} from './hooks';
 import { PayrollSectionNav } from './section-nav';
 
 const TABS = ['lines', 'tax', 'notes'] as const;
@@ -45,9 +54,11 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
   const params = useSearchParams();
   const wanted = params.get('tab') as Tab | null;
   const data = sheet.data;
-  const tab: Tab = wanted && TABS.includes(wanted) && (wanted !== 'tax' || data?.tax) ? wanted : 'lines';
+  const tab: Tab =
+    wanted && TABS.includes(wanted) && (wanted !== 'tax' || data?.tax) ? wanted : 'lines';
   const choose = useCallback(
-    (value: string) => router.replace(value === 'lines' ? pathname : `${pathname}?tab=${value}`, { scroll: false }),
+    (value: string) =>
+      router.replace(value === 'lines' ? pathname : `${pathname}?tab=${value}`, { scroll: false }),
     [router, pathname],
   );
   return (
@@ -77,7 +88,10 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
           {data.time && <Days sheet={data} />}
           <Tabs
             aria-label={t('tabs.label')}
-            items={TABS.filter((x) => x !== 'tax' || data.tax).map((value) => ({ value, label: t(`tabs.${value}`) }))}
+            items={TABS.filter((x) => x !== 'tax' || data.tax).map((value) => ({
+              value,
+              label: t(`tabs.${value}`),
+            }))}
             value={tab}
             onValueChange={choose}
           >
@@ -106,9 +120,15 @@ function Hero({ sheet }: { sheet: Sheet }) {
   const held = sheet.state === 'held';
   const format = (n: number | bigint) => formatMoney(n, { locale });
   return (
-    <section className="grid gap-4 rounded-hero border border-border bg-surface p-6 shadow-card md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-8" aria-label={t('heroLabel')} data-testid="hero">
+    <section
+      className="grid gap-4 rounded-hero border border-border bg-surface p-6 shadow-card md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-8"
+      aria-label={t('heroLabel')}
+      data-testid="hero"
+    >
       <div className="flex flex-col justify-center">
-        <p className="text-callout font-medium text-text-2">{held ? t('heroHeld') : t('heroLabel')}</p>
+        <p className="text-callout font-medium text-text-2">
+          {held ? t('heroHeld') : t('heroLabel')}
+        </p>
         <p className="mt-1 text-display" data-testid="net-pay">
           <CountUp value={BigInt(sheet.totals.net)} format={format} />
         </p>
@@ -177,7 +197,11 @@ function Days({ sheet }: { sheet: Sheet }) {
     <section aria-label={t('label')} data-testid="days">
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(([key, value]) => (
-          <div key={key} className="rounded-card bg-surface-2 px-4 py-3" data-testid={`days-${key}`}>
+          <div
+            key={key}
+            className="rounded-card bg-surface-2 px-4 py-3"
+            data-testid={`days-${key}`}
+          >
             <dt className="text-caption text-text-2">{t(key)}</dt>
             <dd className="num text-title-2">{value}</dd>
           </div>
@@ -186,7 +210,9 @@ function Days({ sheet }: { sheet: Sheet }) {
       {att?.from && att.to && (
         <p className="mt-2 text-callout text-text-2">
           {t('attendance')}: {label(att.from, att.to)}
-          {att.overtimeMinutes > 0 ? ` · ${t('overtime')}: ${Math.floor(att.overtimeMinutes / 60)}:${String(att.overtimeMinutes % 60).padStart(2, '0')}` : ''}
+          {att.overtimeMinutes > 0
+            ? ` · ${t('overtime')}: ${Math.floor(att.overtimeMinutes / 60)}:${String(att.overtimeMinutes % 60).padStart(2, '0')}`
+            : ''}
         </p>
       )}
       <p className="text-callout text-text-2">{t('afterCutoff')}</p>
@@ -200,7 +226,12 @@ function Lines({ sheet }: { sheet: Sheet }) {
   return (
     <div className="flex flex-col gap-6" data-testid="lines">
       {sheet.sections.map((section) => (
-        <section key={section.section} aria-labelledby={`sec-${section.section}`} data-testid="section" data-section={section.section}>
+        <section
+          key={section.section}
+          aria-labelledby={`sec-${section.section}`}
+          data-testid="section"
+          data-section={section.section}
+        >
           <h2 id={`sec-${section.section}`} className="mb-2 text-headline">
             {t(`section.${section.section}` as never)}
           </h2>
@@ -216,7 +247,8 @@ function Lines({ sheet }: { sheet: Sheet }) {
           <ul className="list-disc pl-5">
             {sheet.carryForwards.map((c) => (
               <li key={c.code}>
-                {t('carry.text', { type: c.type, amount: money(c.amount) })} {t(`carry.reason.${c.reason}` as never)}
+                {t('carry.text', { type: c.type, amount: money(c.amount) })}{' '}
+                {t(`carry.reason.${c.reason}` as never)}
               </li>
             ))}
           </ul>
@@ -255,12 +287,23 @@ function LineRow({ line }: { line: SheetLine }) {
         <span className="min-w-0 flex-1">
           <span className="block text-body">{line.label}</span>
           {line.requested && line.requested !== line.amount && (
-            <span className="block text-caption text-text-2">{t('was', { amount: money(line.requested), paid: money(line.amount) })}</span>
+            <span className="block text-caption text-text-2">
+              {t('was', { amount: money(line.requested), paid: money(line.amount) })}
+            </span>
           )}
         </span>
-        <span className={cn('num text-body font-medium', negative && 'text-text-2')}>{money(line.amount)}</span>
+        <span className={cn('num text-body font-medium', negative && 'text-text-2')}>
+          {money(line.amount)}
+        </span>
         {detail && (
-          <Button size="sm" variant="ghost" aria-expanded={open} leading={open ? <ChevronUp /> : <ChevronDown />} onClick={() => setOpen((v) => !v)} data-testid="line-toggle">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={open}
+            leading={open ? <ChevronUp /> : <ChevronDown />}
+            onClick={() => setOpen((v) => !v)}
+            data-testid="line-toggle"
+          >
             {open ? t('hide') : t('show')}
           </Button>
         )}
@@ -281,8 +324,13 @@ function LineRow({ line }: { line: SheetLine }) {
                 <p className="text-caption font-medium text-text-2">{block.title}</p>
                 <ol className="mt-1 font-mono text-caption">
                   {block.steps.map((step, j) => (
-                    <li key={j} style={{ paddingLeft: `${Math.min(step.depth, 6) * 12}px` }} className="text-text-2">
-                      <span className="text-text">{step.text}</span> = <span className="num text-text">{step.value}</span>
+                    <li
+                      key={j}
+                      style={{ paddingLeft: `${Math.min(step.depth, 6) * 12}px` }}
+                      className="text-text-2"
+                    >
+                      <span className="text-text">{step.text}</span> ={' '}
+                      <span className="num text-text">{step.value}</span>
                     </li>
                   ))}
                 </ol>
@@ -305,18 +353,31 @@ function TaxSheet({ sheet }: { sheet: Sheet }) {
     <div className="flex flex-col gap-6" data-testid="tax-sheet">
       <div>
         <h2 className="text-title-3">{t('title')}</h2>
-        <p className="text-callout text-text-2">{t('intro', { law: tax.law, year: tax.taxYear, regime: regimeWord(tax.regime.applied) })}</p>
+        <p className="text-callout text-text-2">
+          {t('intro', { law: tax.law, year: tax.taxYear, regime: regimeWord(tax.regime.applied) })}
+        </p>
         <p className="mt-1 text-callout text-text-2" data-testid="regime-compare">
           {lower === 'equal'
             ? t('compareEqual', { new: money(tax.comparison.new) })
-            : t('compare', { new: money(tax.comparison.new), old: money(tax.comparison.old), lower: t(`lower.${lower}` as never), difference: money(tax.comparison.difference) })}
+            : t('compare', {
+                new: money(tax.comparison.new),
+                old: money(tax.comparison.old),
+                lower: t(`lower.${lower}` as never),
+                difference: money(tax.comparison.difference),
+              })}
         </p>
         {tax.proofsOnly && <p className="text-callout text-text-2">{t('proofsOnly')}</p>}
-        {tax.regime.change === 'changed' && <p className="text-callout text-text-2">{t('regimeChanged')}</p>}
-        {tax.regime.change === 'refused' && <p className="text-callout text-text-2">{t('regimeRefused')}</p>}
+        {tax.regime.change === 'changed' && (
+          <p className="text-callout text-text-2">{t('regimeChanged')}</p>
+        )}
+        {tax.regime.change === 'refused' && (
+          <p className="text-callout text-text-2">{t('regimeRefused')}</p>
+        )}
       </div>
       <section aria-labelledby="tds-heading">
-        <h3 id="tds-heading" className="mb-2 text-headline">{t('tdsHeading')}</h3>
+        <h3 id="tds-heading" className="mb-2 text-headline">
+          {t('tdsHeading')}
+        </h3>
         <TaxLines lines={tax.tds.lines} />
         <p className="mt-2 text-callout">
           {t('thisMonth')}: <span className="num font-semibold">{money(tax.tds.amount)}</span>
@@ -326,7 +387,9 @@ function TaxSheet({ sheet }: { sheet: Sheet }) {
         .filter((r) => r.regime === tax.regime.applied)
         .map((r) => (
           <section key={r.regime} aria-labelledby={`reg-${r.regime}`}>
-            <h3 id={`reg-${r.regime}`} className="mb-2 text-headline">{t('regimeLabel', { regime: regimeWord(r.regime) })}</h3>
+            <h3 id={`reg-${r.regime}`} className="mb-2 text-headline">
+              {t('regimeLabel', { regime: regimeWord(r.regime) })}
+            </h3>
             <TaxLines lines={r.lines} />
             <p className="mt-2 text-callout">
               {t('annual')}: <span className="num font-semibold">{money(r.annualTax)}</span>
@@ -337,16 +400,29 @@ function TaxSheet({ sheet }: { sheet: Sheet }) {
   );
 }
 
-function TaxLines({ lines }: { lines: { key: string; label: string; role: string; amount: string; reference?: string | null }[] }) {
+function TaxLines({
+  lines,
+}: {
+  lines: { key: string; label: string; role: string; amount: string; reference?: string | null }[];
+}) {
   const t = useTranslations('payrollRun.sheet.tax');
   const money = useMoney();
   return (
     <ul className="divide-y divide-border rounded-card border border-border bg-surface shadow-card">
       {lines.map((l) => (
-        <li key={l.key} className="flex flex-wrap items-center gap-x-4 px-4 py-2" data-testid="tax-line" data-role={l.role}>
+        <li
+          key={l.key}
+          className="flex flex-wrap items-center gap-x-4 px-4 py-2"
+          data-testid="tax-line"
+          data-role={l.role}
+        >
           <span className={cn('min-w-0 flex-1 text-body', l.role === 'total' && 'font-semibold')}>
             {l.label}
-            {l.reference && <span className="ml-2 text-caption text-text-2">{t('section', { section: l.reference })}</span>}
+            {l.reference && (
+              <span className="ml-2 text-caption text-text-2">
+                {t('section', { section: l.reference })}
+              </span>
+            )}
           </span>
           <span className="num text-body">{money(l.amount)}</span>
         </li>
@@ -362,7 +438,8 @@ function Notes({ sheet }: { sheet: Sheet }) {
   const day = useDayLabel();
   void day;
   const att = sheet.attendance;
-  const dayText = (milli: number) => (milli % 1000 === 0 ? String(milli / 1000) : (milli / 1000).toString());
+  const dayText = (milli: number) =>
+    milli % 1000 === 0 ? String(milli / 1000) : (milli / 1000).toString();
   const nothing =
     sheet.adjustments.length === 0 &&
     sheet.sources.length === 0 &&
@@ -417,19 +494,27 @@ function Notes({ sheet }: { sheet: Sheet }) {
       {(att?.lateLop.length ?? 0) > 0 && (
         <ul className="flex flex-col gap-1 text-callout">
           {att!.lateLop.map((l) => (
-            <li key={l.payPeriodFrom}>{t('lateLop', { period: month(l.payPeriodFrom, true), days: dayText(l.milli) })}</li>
+            <li key={l.payPeriodFrom}>
+              {t('lateLop', { period: month(l.payPeriodFrom, true), days: dayText(l.milli) })}
+            </li>
           ))}
         </ul>
       )}
       {(att?.reversals.length ?? 0) > 0 && (
         <ul className="flex flex-col gap-1 text-callout">
           {att!.reversals.map((l) => (
-            <li key={l.payPeriodFrom}>{t('reversal', { period: month(l.payPeriodFrom, true), days: dayText(l.milli) })}</li>
+            <li key={l.payPeriodFrom}>
+              {t('reversal', { period: month(l.payPeriodFrom, true), days: dayText(l.milli) })}
+            </li>
           ))}
         </ul>
       )}
-      {sheet.releasedNet && <p className="text-callout">{t('release', { amount: money(sheet.releasedNet) })}</p>}
-      <p className="text-caption text-text-2">{t('ruleCount', { count: sheet.versionIds.length })}</p>
+      {sheet.releasedNet && (
+        <p className="text-callout">{t('release', { amount: money(sheet.releasedNet) })}</p>
+      )}
+      <p className="text-caption text-text-2">
+        {t('ruleCount', { count: sheet.versionIds.length })}
+      </p>
     </div>
   );
 }

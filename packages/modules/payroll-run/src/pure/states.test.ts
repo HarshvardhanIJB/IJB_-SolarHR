@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { MOVES, RUN_STATUSES, canMove, canRecompute, isEditable, isFrozen, refuseActor, stageOf } from './states';
+import {
+  MOVES,
+  RUN_STATUSES,
+  canMove,
+  canRecompute,
+  isEditable,
+  isFrozen,
+  refuseActor,
+  stageOf,
+} from './states';
 
 describe('run states', () => {
   it('moves forward one stage at a time and back to draft until it is locked', () => {
@@ -8,7 +17,8 @@ describe('run states', () => {
     expect(canMove('approving', 'approved')).toBe(true);
     expect(canMove('approved', 'locked')).toBe(true);
     expect(canMove('locked', 'paid')).toBe(true);
-    for (const back of ['verifying', 'approving', 'approved'] as const) expect(canMove(back, 'draft')).toBe(true);
+    for (const back of ['verifying', 'approving', 'approved'] as const)
+      expect(canMove(back, 'draft')).toBe(true);
     // No skipping, no going back from lock, no way out of paid or cancelled.
     expect(canMove('draft', 'approving')).toBe(false);
     expect(canMove('draft', 'locked')).toBe(false);

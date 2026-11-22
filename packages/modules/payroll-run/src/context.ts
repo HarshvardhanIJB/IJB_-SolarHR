@@ -13,7 +13,8 @@ import { orgToday } from '@solarhr/module-leave';
 import { now as clockNow } from './clock';
 import { SEAL } from './constants';
 
-export const can = (s: ScopedSession, permission: string): boolean => hasPermission(s.actor, permission);
+export const can = (s: ScopedSession, permission: string): boolean =>
+  hasPermission(s.actor, permission);
 
 export function require_(s: ScopedSession, permission: string): void {
   if (!can(s, permission)) throw new AccessDeniedError();
@@ -49,7 +50,10 @@ export async function today(s: ScopedSession, at?: Date): Promise<string> {
   return orgToday(s, at ?? clockNow());
 }
 
-export async function namesOf(s: ScopedSession, ids: readonly string[]): Promise<Map<string, string>> {
+export async function namesOf(
+  s: ScopedSession,
+  ids: readonly string[],
+): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
   const rows = await s.tx
     .select({ id: people.id, name: people.fullName })
@@ -59,7 +63,10 @@ export async function namesOf(s: ScopedSession, ids: readonly string[]): Promise
 }
 
 /** Names of logins (users) by id, for "prepared by" lines. A login with a person shows the person's name. */
-export async function userNames(s: ScopedSession, userIds: readonly (string | null)[]): Promise<Map<string, string>> {
+export async function userNames(
+  s: ScopedSession,
+  userIds: readonly (string | null)[],
+): Promise<Map<string, string>> {
   const ids = [...new Set(userIds.filter((x): x is string => !!x))];
   const out = new Map<string, string>();
   if (ids.length === 0) return out;

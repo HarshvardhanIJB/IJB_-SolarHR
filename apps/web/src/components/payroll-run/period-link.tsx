@@ -12,10 +12,17 @@ export function PayrollRunLinks({ periodId }: { periodId: string }) {
   const ts = useTranslations('payrollRun.status');
   const access = useRunAccess();
   const title = useRunTitle();
-  const runs = trpc.payrollRun.runs.forPeriod.useQuery({ periodId }, { enabled: access.read, retry: false });
+  const runs = trpc.payrollRun.runs.forPeriod.useQuery(
+    { periodId },
+    { enabled: access.read, retry: false },
+  );
   if (!runs.data || runs.data.length === 0) return null;
   return (
-    <section aria-labelledby="payroll-link-heading" className="flex flex-col gap-3" data-testid="payroll-runs">
+    <section
+      aria-labelledby="payroll-link-heading"
+      className="flex flex-col gap-3"
+      data-testid="payroll-runs"
+    >
       <div>
         <h2 id="payroll-link-heading" className="text-title-3">
           {t('title')}

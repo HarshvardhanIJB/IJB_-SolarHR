@@ -60,13 +60,17 @@ export interface Variance {
   net: { previous: bigint; current: bigint; change: bigint };
   flagged: boolean;
   /** Why it is flagged: over the threshold, or a person who joined, left or is held. */
-  flagReasons: ('threshold_amount' | 'threshold_percent' | 'joined' | 'left' | 'held' | 'blocked')[];
+  flagReasons: (
+    'threshold_amount' | 'threshold_percent' | 'joined' | 'left' | 'held' | 'blocked'
+  )[];
 }
 
 const ZERO: Totals4 = { gross: 0n, deductions: 0n, net: 0n, employerCost: 0n };
 const abs = (x: bigint) => (x < 0n ? -x : x);
-const sumOf = (lines: PersonSnapshot['lines'], pick: (l: PersonSnapshot['lines'][number]) => boolean) =>
-  lines.filter(pick).reduce((s, l) => s + l.amount, 0n);
+const sumOf = (
+  lines: PersonSnapshot['lines'],
+  pick: (l: PersonSnapshot['lines'][number]) => boolean,
+) => lines.filter(pick).reduce((s, l) => s + l.amount, 0n);
 
 /**
  * The engine names a one-off earning `oneoff.<code>`, a one-off deduction `deduction.<code>` and a
@@ -136,10 +140,12 @@ export function varianceFor(
   const reasons = reasonsFor(current, previous);
   const change = c.net - p.net;
   const flagReasons: Variance['flagReasons'] = [];
-  if (thresholds.amount > 0n && abs(change) >= thresholds.amount) flagReasons.push('threshold_amount');
+  if (thresholds.amount > 0n && abs(change) >= thresholds.amount)
+    flagReasons.push('threshold_amount');
   if (thresholds.percentBp > 0n) {
     if (p.net > 0n) {
-      if (abs(change) * 10_000n >= thresholds.percentBp * p.net) flagReasons.push('threshold_percent');
+      if (abs(change) * 10_000n >= thresholds.percentBp * p.net)
+        flagReasons.push('threshold_percent');
     } else if (c.net > 0n) {
       flagReasons.push('threshold_percent');
     }
@@ -152,7 +158,11 @@ export function varianceFor(
     personId,
     reasons,
     gross: { previous: p.gross, current: c.gross, change: c.gross - p.gross },
-    deductions: { previous: p.deductions, current: c.deductions, change: c.deductions - p.deductions },
+    deductions: {
+      previous: p.deductions,
+      current: c.deductions,
+      change: c.deductions - p.deductions,
+    },
     net: { previous: p.net, current: c.net, change },
     flagged: flagReasons.length > 0,
     flagReasons,

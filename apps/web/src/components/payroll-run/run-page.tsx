@@ -63,15 +63,23 @@ export function RunPage({ runId }: { runId: string }) {
     },
   );
   const checks = trpc.payrollRun.runs.checks.useQuery({ runId }, { retry: false });
-  const variance = trpc.payrollRun.runs.variance.useQuery({ runId }, { retry: false, enabled: access.results && run.data?.kind === 'regular' });
+  const variance = trpc.payrollRun.runs.variance.useQuery(
+    { runId },
+    { retry: false, enabled: access.results && run.data?.kind === 'regular' },
+  );
   const wanted = params.get('tab') as Tab | null;
   const data = run.data;
   const showVariance = access.results && data?.kind === 'regular';
   const showAdjustments = access.adjustmentRead || access.holdRead;
-  const tabs = TABS.filter((x) => (x === 'variance' ? showVariance : x === 'adjustments' ? showAdjustments : true));
+  const tabs = TABS.filter((x) =>
+    x === 'variance' ? showVariance : x === 'adjustments' ? showAdjustments : true,
+  );
   const tab: Tab = wanted && tabs.includes(wanted) ? wanted : 'overview';
   const choose = useCallback(
-    (value: string) => router.replace(value === 'overview' ? pathname : `${pathname}?tab=${value}`, { scroll: false }),
+    (value: string) =>
+      router.replace(value === 'overview' ? pathname : `${pathname}?tab=${value}`, {
+        scroll: false,
+      }),
     [router, pathname],
   );
   return (
@@ -83,8 +91,12 @@ export function RunPage({ runId }: { runId: string }) {
         meta={
           data ? (
             <>
-              <Badge tone={STATUS_TONE[data.status]} data-testid="run-status">{ts(data.status)}</Badge>
-              <Badge tone="neutral" icon={false}>{tr(`kind.${data.kind}`)}</Badge>
+              <Badge tone={STATUS_TONE[data.status]} data-testid="run-status">
+                {ts(data.status)}
+              </Badge>
+              <Badge tone="neutral" icon={false}>
+                {tr(`kind.${data.kind}`)}
+              </Badge>
             </>
           ) : undefined
         }
@@ -102,7 +114,12 @@ export function RunPage({ runId }: { runId: string }) {
             onValueChange={choose}
           >
             <TabPanel value="overview" className="pt-6">
-              <Overview run={data} blocking={checks.data?.blocking ?? 0} unreviewed={variance.data?.unreviewed ?? 0} onTab={choose} />
+              <Overview
+                run={data}
+                blocking={checks.data?.blocking ?? 0}
+                unreviewed={variance.data?.unreviewed ?? 0}
+                onTab={choose}
+              />
             </TabPanel>
             <TabPanel value="people" className="pt-6">
               <PeoplePanel run={data} />
@@ -124,7 +141,17 @@ export function RunPage({ runId }: { runId: string }) {
   );
 }
 
-function Overview({ run, blocking, unreviewed, onTab }: { run: RunDetail; blocking: number; unreviewed: number; onTab: (tab: string) => void }) {
+function Overview({
+  run,
+  blocking,
+  unreviewed,
+  onTab,
+}: {
+  run: RunDetail;
+  blocking: number;
+  unreviewed: number;
+  onTab: (tab: string) => void;
+}) {
   const t = useTranslations('payrollRun.run');
   const label = usePeriodLabel();
   const access = useRunAccess();
@@ -133,10 +160,19 @@ function Overview({ run, blocking, unreviewed, onTab }: { run: RunDetail; blocki
   return (
     <div className="flex flex-col gap-6">
       {run.attendance && (
-        <p className="flex flex-wrap items-center gap-2 text-callout text-text-2" data-testid="attendance-line">
+        <p
+          className="flex flex-wrap items-center gap-2 text-callout text-text-2"
+          data-testid="attendance-line"
+        >
           <Clock aria-hidden="true" className="size-4" />
-          {t('attendance', { from: label(run.attendance.from, run.attendance.from).split(' – ')[0] ?? '', to: label(run.attendance.to, run.attendance.to).split(' – ')[0] ?? '' })}
-          <Link href={`/staff/attendance/periods/${run.attendance.id}`} className="text-accent-ink hover:underline">
+          {t('attendance', {
+            from: label(run.attendance.from, run.attendance.from).split(' – ')[0] ?? '',
+            to: label(run.attendance.to, run.attendance.to).split(' – ')[0] ?? '',
+          })}
+          <Link
+            href={`/staff/attendance/periods/${run.attendance.id}`}
+            className="text-accent-ink hover:underline"
+          >
             {t('attendanceLink')}
           </Link>
         </p>
@@ -153,19 +189,32 @@ function Overview({ run, blocking, unreviewed, onTab }: { run: RunDetail; blocki
       )}
       {run.sentBack && run.status === 'draft' && (
         <Banner tone="warning" title={t('sentBack.title')}>
-          <span data-testid="sent-back-comment">{t('sentBack.text', { comment: run.sentBack })}</span>
+          <span data-testid="sent-back-comment">
+            {t('sentBack.text', { comment: run.sentBack })}
+          </span>
         </Banner>
       )}
       <ComputeState run={run} />
       {run.totals && <Totals run={run} />}
-      {!access.results && run.compute.state === 'done' && <Banner tone="info" title={t('noFigures')} />}
-      <RunActions run={run} stale={run.stale.length > 0} blocking={blocking} unreviewed={unreviewed} onTab={onTab} />
+      {!access.results && run.compute.state === 'done' && (
+        <Banner tone="info" title={t('noFigures')} />
+      )}
+      <RunActions
+        run={run}
+        stale={run.stale.length > 0}
+        blocking={blocking}
+        unreviewed={unreviewed}
+        onTab={onTab}
+      />
       {run.status === 'locked' && (
         <Banner tone="positive" title={t('locked.title')}>
           {t('locked.text')}
         </Banner>
       )}
-      {run.status === 'draft' || run.status === 'verifying' || run.status === 'approving' || run.status === 'approved' ? (
+      {run.status === 'draft' ||
+      run.status === 'verifying' ||
+      run.status === 'approving' ||
+      run.status === 'approved' ? (
         <ChecksPanel runId={run.id} onTab={onTab} />
       ) : null}
       <History run={run} />
@@ -180,7 +229,11 @@ function ComputeState({ run }: { run: RunDetail }) {
   if (c.state === 'queued' || c.state === 'running')
     return (
       <Banner tone="info" title={t('computing.title')}>
-        <span data-testid="computing">{c.state === 'queued' ? t('computing.queued') : t('computing.text', { done: c.done, total: c.total })}</span>
+        <span data-testid="computing">
+          {c.state === 'queued'
+            ? t('computing.queued')
+            : t('computing.text', { done: c.done, total: c.total })}
+        </span>
       </Banner>
     );
   if (c.state === 'failed')
@@ -212,14 +265,22 @@ function Totals({ run }: { run: RunDetail }) {
   const extra: { key: string; value: string; strong?: boolean }[] = [
     ...(BigInt(totals.heldNet) > 0n ? [{ key: 'heldNet', value: totals.heldNet }] : []),
     ...(BigInt(totals.releasedNet) > 0n ? [{ key: 'released', value: totals.releasedNet }] : []),
-    ...(BigInt(totals.heldNet) > 0n || BigInt(totals.releasedNet) > 0n ? [{ key: 'payNet', value: totals.payNet }] : []),
+    ...(BigInt(totals.heldNet) > 0n || BigInt(totals.releasedNet) > 0n
+      ? [{ key: 'payNet', value: totals.payNet }]
+      : []),
   ];
   return (
     <section aria-label={t('label')} data-testid="totals">
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[...tiles, ...extra].map((x) => (
-          <div key={x.key} className={cn('rounded-card p-5', x.strong ? 'bg-accent-soft' : 'bg-surface-2')} data-testid={`tile-${x.key}`}>
-            <dt className={cn('text-callout font-medium', x.strong ? 'text-text' : 'text-text-2')}>{t(x.key as never)}</dt>
+          <div
+            key={x.key}
+            className={cn('rounded-card p-5', x.strong ? 'bg-accent-soft' : 'bg-surface-2')}
+            data-testid={`tile-${x.key}`}
+          >
+            <dt className={cn('text-callout font-medium', x.strong ? 'text-text' : 'text-text-2')}>
+              {t(x.key as never)}
+            </dt>
             <dd className="mt-2 text-title-1">
               <CountUp value={BigInt(x.value)} format={format} />
             </dd>
@@ -239,10 +300,15 @@ function History({ run }: { run: RunDetail }) {
   const locale = useLocale();
   const events = [...run.events].reverse();
   if (events.length === 0) return null;
-  const when = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  const when = (iso: string) =>
+    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(iso),
+    );
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
-      <h2 id="history-heading" className="text-title-3">{t('title')}</h2>
+      <h2 id="history-heading" className="text-title-3">
+        {t('title')}
+      </h2>
       <div data-testid="history">
         <Timeline
           items={events.map((e, i) => ({
@@ -252,8 +318,18 @@ function History({ run }: { run: RunDetail }) {
             dateTime: e.at,
             ...(e.by ? { actor: e.by } : {}),
             ...(e.comment ? { body: e.comment } : {}),
-            tone: e.action === 'sent_back' ? 'negative' : e.action === 'locked' || e.action === 'paid' ? 'positive' : 'neutral',
-            icon: e.action === 'locked' ? <Lock aria-hidden="true" /> : e.action === 'paid' || e.action === 'approved' || e.action === 'verified' ? <CheckCircle2 aria-hidden="true" /> : undefined,
+            tone:
+              e.action === 'sent_back'
+                ? 'negative'
+                : e.action === 'locked' || e.action === 'paid'
+                  ? 'positive'
+                  : 'neutral',
+            icon:
+              e.action === 'locked' ? (
+                <Lock aria-hidden="true" />
+              ) : e.action === 'paid' || e.action === 'approved' || e.action === 'verified' ? (
+                <CheckCircle2 aria-hidden="true" />
+              ) : undefined,
           }))}
         />
       </div>

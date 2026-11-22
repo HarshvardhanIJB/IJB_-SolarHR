@@ -63,11 +63,39 @@ const WORKFLOWS = [
 
 /** The demo catalogue of one-off payments and deductions (invented). */
 export const DEMO_ADJUSTMENT_TYPES = [
-  { key: 'spot_award', label: 'Spot award', kind: 'earning', category: 'other_excluded', taxable: true },
-  { key: 'referral_bonus', label: 'Referral bonus', kind: 'earning', category: 'commission', taxable: true },
-  { key: 'attendance_award', label: 'Attendance award', kind: 'earning', category: 'other_allowances', taxable: true },
-  { key: 'advance_recovery', label: 'Salary advance recovery', kind: 'recovery', recoveryType: 'advance' },
-  { key: 'damage_recovery', label: 'Recovery for damage', kind: 'deduction', recoveryType: 'penalty' },
+  {
+    key: 'spot_award',
+    label: 'Spot award',
+    kind: 'earning',
+    category: 'other_excluded',
+    taxable: true,
+  },
+  {
+    key: 'referral_bonus',
+    label: 'Referral bonus',
+    kind: 'earning',
+    category: 'commission',
+    taxable: true,
+  },
+  {
+    key: 'attendance_award',
+    label: 'Attendance award',
+    kind: 'earning',
+    category: 'other_allowances',
+    taxable: true,
+  },
+  {
+    key: 'advance_recovery',
+    label: 'Salary advance recovery',
+    kind: 'recovery',
+    recoveryType: 'advance',
+  },
+  {
+    key: 'damage_recovery',
+    label: 'Recovery for damage',
+    kind: 'deduction',
+    recoveryType: 'penalty',
+  },
 ] as const;
 
 export async function seedPayrollRun(

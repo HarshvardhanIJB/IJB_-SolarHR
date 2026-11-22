@@ -6,4 +6,3 @@ export * from './pure/states';
 export * from './pure/names';
 export type { RunTotals } from './pure/totals';
 export type { VarianceReason } from './pure/variance';
-export { payrollRunPermissions } from './permissions';

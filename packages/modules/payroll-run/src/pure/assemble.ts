@@ -69,7 +69,12 @@ export interface TaxFacts {
   /** `income_tax.tax_year` label for the pay date, when the pack states one. */
   taxYear: string | null;
   claims: Record<string, bigint>;
-  previousEmployers: { grossSalary: bigint; exemptions: bigint; professionalTax: bigint; tds: bigint }[];
+  previousEmployers: {
+    grossSalary: bigint;
+    exemptions: bigint;
+    professionalTax: bigint;
+    tds: bigint;
+  }[];
 }
 
 export interface AssembleArgs {
@@ -129,14 +134,18 @@ export function salarySlice(
 ): SalaryVersion[] {
   const sorted = [...versions].sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : 1));
   const atStart = sorted.filter((v) => v.effectiveFrom <= period.from).at(-1);
-  const inside = sorted.filter((v) => v.effectiveFrom > period.from && v.effectiveFrom <= period.to);
+  const inside = sorted.filter(
+    (v) => v.effectiveFrom > period.from && v.effectiveFrom <= period.to,
+  );
   return [...(atStart ? [atStart] : []), ...inside];
 }
 
 /** The taxable pay of an earlier result: what its tax sheet recorded, else its taxable earning lines. */
 function taxableOf(r: EmployeeResult): bigint {
   if (r.taxSheet) return r.taxSheet.monthRecord.taxableSalary;
-  return r.lines.filter((l) => l.effect === 'earning' && l.taxable === true).reduce((s, l) => s + l.amount, 0n);
+  return r.lines
+    .filter((l) => l.effect === 'earning' && l.taxable === true)
+    .reduce((s, l) => s + l.amount, 0n);
 }
 
 /**
@@ -183,7 +192,12 @@ function asHistory(row: EarlierRow, reversalMilli: number) {
 
 export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes: AssemblyNotes } {
   const { period } = args;
-  const notes: AssemblyNotes = { historyPeriods: [], historyRefs: [], reversalsApplied: [], unplaced: [] };
+  const notes: AssemblyNotes = {
+    historyPeriods: [],
+    historyRefs: [],
+    reversalsApplied: [],
+    unplaced: [],
+  };
   const earlier = [...args.earlier].filter((r) => r.mode !== 'release').sort(ORDER);
 
   // Time.
@@ -218,17 +232,18 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   }
 
   // History: the earlier periods whose pay can change.
-  const named = [
-    ...lateLop.map((l) => l.periodFrom),
-    ...reversalsNow.map((r) => r.payPeriodFrom),
-  ];
-  const picked = args.mode === 'one_off'
-    ? []
-    : selectHistory(earlier, { salaryRange: args.salaryRange, named, currentFrom: period.from });
+  const named = [...lateLop.map((l) => l.periodFrom), ...reversalsNow.map((r) => r.payPeriodFrom)];
+  const picked =
+    args.mode === 'one_off'
+      ? []
+      : selectHistory(earlier, { salaryRange: args.salaryRange, named, currentFrom: period.from });
   const paid = new Set(picked.map((r) => r.input.period.from));
-  for (const l of lateLop) if (!paid.has(l.periodFrom)) notes.unplaced.push({ payPeriodFrom: l.periodFrom, kind: 'late_lop' });
+  for (const l of lateLop)
+    if (!paid.has(l.periodFrom))
+      notes.unplaced.push({ payPeriodFrom: l.periodFrom, kind: 'late_lop' });
   const appliedByPeriod = new Map<string, number>();
-  const add = (from: string, milli: number) => appliedByPeriod.set(from, (appliedByPeriod.get(from) ?? 0) + milli);
+  const add = (from: string, milli: number) =>
+    appliedByPeriod.set(from, (appliedByPeriod.get(from) ?? 0) + milli);
   for (const r of earlier) for (const x of r.reversalsApplied) add(x.payPeriodFrom, x.milli);
   for (const r of reversalsNow) {
     if (paid.has(r.payPeriodFrom)) {
@@ -303,9 +318,14 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     ...args.statutory,
     professionalTax: {
       ...args.statutory.professionalTax,
-      exempt: args.statutory.professionalTax.exempt || (args.mode === 'one_off' && args.skipMonthlyLevies),
+      exempt:
+        args.statutory.professionalTax.exempt ||
+        (args.mode === 'one_off' && args.skipMonthlyLevies),
     },
-    lwf: { applicable: args.statutory.lwf.applicable && !(args.mode === 'one_off' && args.skipMonthlyLevies) },
+    lwf: {
+      applicable:
+        args.statutory.lwf.applicable && !(args.mode === 'one_off' && args.skipMonthlyLevies),
+    },
     esi: { ...args.statutory.esi, coveredEarlierInPeriod: coveredEarlier },
   };
 
@@ -319,7 +339,9 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
           ),
         }
       : {}),
-    ...(args.tax.previousEmployers.length > 0 ? { previousEmployers: args.tax.previousEmployers } : {}),
+    ...(args.tax.previousEmployers.length > 0
+      ? { previousEmployers: args.tax.previousEmployers }
+      : {}),
   };
 
   const input: EmployeeInput = {
@@ -356,7 +378,11 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
 }
 
 /** Days of the period the person is employed (both ends inclusive). */
-export function employedDaysIn(period: { from: string; to: string }, joining: string, exit: string | null): number {
+export function employedDaysIn(
+  period: { from: string; to: string },
+  joining: string,
+  exit: string | null,
+): number {
   const from = joining > period.from ? joining : period.from;
   const to = exit !== null && exit < period.to ? exit : period.to;
   if (to < from) return 0;

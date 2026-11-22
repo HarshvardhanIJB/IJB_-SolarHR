@@ -39,7 +39,12 @@ export function GroupsPage() {
         subtitle={t('subtitle')}
         actions={
           access.groupManage ? (
-            <Button variant="primary" leading={<Plus />} onClick={() => setEditing({ group: null })} data-testid="new-group">
+            <Button
+              variant="primary"
+              leading={<Plus />}
+              onClick={() => setEditing({ group: null })}
+              data-testid="new-group"
+            >
               {t('new')}
             </Button>
           ) : undefined
@@ -48,10 +53,17 @@ export function GroupsPage() {
       <PayrollSectionNav />
       {groups.isLoading && <Skeleton className="h-48" rounded="card" />}
       {groups.isError && <Banner tone="negative" title={errorText(groups.error)} />}
-      {groups.data && groups.data.length === 0 && <EmptyState illustration="people" title={t('empty')} />}
+      {groups.data && groups.data.length === 0 && (
+        <EmptyState illustration="people" title={t('empty')} />
+      )}
       <ul className="flex flex-col gap-3" data-testid="groups">
         {(groups.data ?? []).map((g) => (
-          <GroupCard key={g.id} group={g} canManage={access.groupManage} onEdit={() => setEditing({ group: g })} />
+          <GroupCard
+            key={g.id}
+            group={g}
+            canManage={access.groupManage}
+            onEdit={() => setEditing({ group: g })}
+          />
         ))}
       </ul>
       {editing && <GroupDialog group={editing.group} onClose={() => setEditing(null)} />}
@@ -65,13 +77,24 @@ function useRuleWords() {
   return {
     payDate: (v: Pick<Version, 'payDateKind' | 'payDateValue'>) =>
       tx(`rule.${v.payDateKind}`, { day: v.payDateValue ?? 0, days: v.payDateValue ?? 0 }),
-    attendance: (v: Pick<Version, 'attendanceRule'>) => t(`attendanceRule.${v.attendanceRule}` as never),
+    attendance: (v: Pick<Version, 'attendanceRule'>) =>
+      t(`attendanceRule.${v.attendanceRule}` as never),
     who: (v: Pick<Version, 'narrowing'>) =>
-      v.narrowing.gradeCodes?.length ? t('grades', { grades: v.narrowing.gradeCodes.join(', ') }) : t('everyone'),
+      v.narrowing.gradeCodes?.length
+        ? t('grades', { grades: v.narrowing.gradeCodes.join(', ') })
+        : t('everyone'),
   };
 }
 
-function GroupCard({ group, canManage, onEdit }: { group: GroupView; canManage: boolean; onEdit: () => void }) {
+function GroupCard({
+  group,
+  canManage,
+  onEdit,
+}: {
+  group: GroupView;
+  canManage: boolean;
+  onEdit: () => void;
+}) {
   const t = useTranslations('payrollRun.groups');
   const day = useDayLabel();
   const words = useRuleWords();
@@ -98,7 +121,11 @@ function GroupCard({ group, canManage, onEdit }: { group: GroupView; canManage: 
               <Button size="sm" onClick={onEdit} data-testid="change-settings">
                 {t('change')}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => update.mutate({ payGroupId: group.id, active: !group.active })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => update.mutate({ payGroupId: group.id, active: !group.active })}
+              >
                 {group.active ? t('switchOff') : t('switchOn')}
               </Button>
             </>
@@ -123,11 +150,14 @@ function GroupCard({ group, canManage, onEdit }: { group: GroupView; canManage: 
         {v && <p className="mt-3 text-callout text-text-2">{t('attendanceHelp')}</p>}
         {group.versions.length > 1 && (
           <details className="mt-3">
-            <summary className="cursor-pointer text-callout text-accent-ink">{t('history')}</summary>
+            <summary className="cursor-pointer text-callout text-accent-ink">
+              {t('history')}
+            </summary>
             <ul className="mt-2 flex flex-col gap-1 text-callout text-text-2">
               {group.versions.map((ver) => (
                 <li key={ver.id}>
-                  {t('from', { date: day(ver.effectiveFrom) })}: {words.payDate(ver)} · {words.attendance(ver)}
+                  {t('from', { date: day(ver.effectiveFrom) })}: {words.payDate(ver)} ·{' '}
+                  {words.attendance(ver)}
                 </li>
               ))}
             </ul>
@@ -146,15 +176,24 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
-  const entities = trpc.payrollRun.groups.entities.useQuery(undefined, { retry: false, enabled: !group });
+  const entities = trpc.payrollRun.groups.entities.useQuery(undefined, {
+    retry: false,
+    enabled: !group,
+  });
   const current = group?.current ?? null;
   const [entityId, setEntityId] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState(group?.name ?? '');
   const [from, setFrom] = useState('');
-  const [kind, setKind] = useState<(typeof PAY_KINDS)[number]>((current?.payDateKind as (typeof PAY_KINDS)[number]) ?? 'last_day');
-  const [value, setValue] = useState(String(current?.payDateValue ?? (current?.payDateKind === 'days_after_end' ? 5 : 28)));
-  const [rule, setRule] = useState<(typeof ATTENDANCE)[number]>((current?.attendanceRule as (typeof ATTENDANCE)[number]) ?? 'period_ending_in_month');
+  const [kind, setKind] = useState<(typeof PAY_KINDS)[number]>(
+    (current?.payDateKind as (typeof PAY_KINDS)[number]) ?? 'last_day',
+  );
+  const [value, setValue] = useState(
+    String(current?.payDateValue ?? (current?.payDateKind === 'days_after_end' ? 5 : 28)),
+  );
+  const [rule, setRule] = useState<(typeof ATTENDANCE)[number]>(
+    (current?.attendanceRule as (typeof ATTENDANCE)[number]) ?? 'period_ending_in_month',
+  );
   const [grades, setGrades] = useState(current?.narrowing.gradeCodes?.join(', ') ?? '');
   const effectiveFrom = from || clock.data?.today || '';
   const entity = entityId || entities.data?.[0]?.id || '';
@@ -176,10 +215,19 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
           : ({ kind: 'days_after_end', days: Number(value) } as const),
     attendanceRule: rule,
     ...(grades.trim()
-      ? { narrowing: { gradeCodes: grades.split(',').map((g) => g.trim()).filter(Boolean) } }
+      ? {
+          narrowing: {
+            gradeCodes: grades
+              .split(',')
+              .map((g) => g.trim())
+              .filter(Boolean),
+          },
+        }
       : {}),
   };
-  const ready = !!effectiveFrom && (group ? true : !!entity && code.trim().length > 1 && name.trim().length > 1);
+  const ready =
+    !!effectiveFrom &&
+    (group ? true : !!entity && code.trim().length > 1 && name.trim().length > 1);
   const submit = () =>
     group
       ? save.mutate({ payGroupId: group.id, settings })
@@ -193,7 +241,13 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
         footer={
           <>
             <Button onClick={onClose}>{t('form.cancel')}</Button>
-            <Button variant="primary" disabled={!ready} loading={create.isPending || save.isPending} onClick={submit} data-testid="save-group">
+            <Button
+              variant="primary"
+              disabled={!ready}
+              loading={create.isPending || save.isPending}
+              onClick={submit}
+              data-testid="save-group"
+            >
               {t('form.action')}
             </Button>
           </>
@@ -229,13 +283,25 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
             <Select
               value={kind}
               onValueChange={(v) => setKind(v as (typeof PAY_KINDS)[number])}
-              options={PAY_KINDS.map((k) => ({ value: k, label: (t as unknown as (key: string, values?: Record<string, string>) => string)(`rule.${k}`, { day: '…', days: '…' }) }))}
+              options={PAY_KINDS.map((k) => ({
+                value: k,
+                label: (t as unknown as (key: string, values?: Record<string, string>) => string)(
+                  `rule.${k}`,
+                  { day: '…', days: '…' },
+                ),
+              }))}
               aria-label={t('form.payDateKind')}
             />
           </Field>
           {kind !== 'last_day' && (
             <Field label={kind === 'day_of_month' ? t('form.payDay') : t('form.payDays')}>
-              <Input type="number" min={kind === 'day_of_month' ? 1 : 0} max={kind === 'day_of_month' ? 28 : 60} value={value} onChange={(e) => setValue(e.target.value)} />
+              <Input
+                type="number"
+                min={kind === 'day_of_month' ? 1 : 0}
+                max={kind === 'day_of_month' ? 28 : 60}
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+              />
             </Field>
           )}
           <Field label={t('form.attendanceRule')} hint={t('attendanceHelp')}>

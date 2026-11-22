@@ -134,20 +134,32 @@ export async function getVariance(
   thresholds: { percentBp: string; amount: string };
   flagged: number;
   unreviewed: number;
-  totals: { gross: ReturnType<typeof text>; deductions: ReturnType<typeof text>; net: ReturnType<typeof text> };
+  totals: {
+    gross: ReturnType<typeof text>;
+    deductions: ReturnType<typeof text>;
+    net: ReturnType<typeof text>;
+  };
   people: VarianceRowView[];
 }> {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
   const run = await s.get(runsResource, input.runId);
   const view = await runVarianceView(s, run);
-  const names = await namesOf(s, view.people.map((v) => v.personId));
+  const names = await namesOf(
+    s,
+    view.people.map((v) => v.personId),
+  );
   const reviewed = new Set(
     (
       await s.tx
         .select({ personId: payrollVarianceReviews.personId })
         .from(payrollVarianceReviews)
-        .where(and(eq(payrollVarianceReviews.orgId, s.actor.orgId), eq(payrollVarianceReviews.runId, run.id)))
+        .where(
+          and(
+            eq(payrollVarianceReviews.orgId, s.actor.orgId),
+            eq(payrollVarianceReviews.runId, run.id),
+          ),
+        )
     ).map((r) => r.personId),
   );
   const people = view.people.map((v) => ({
@@ -164,7 +176,10 @@ export async function getVariance(
   return {
     available: view.available,
     previousPeriodFrom: view.previousPeriodFrom,
-    thresholds: { percentBp: view.thresholds.percentBp.toString(), amount: view.thresholds.amount.toString() },
+    thresholds: {
+      percentBp: view.thresholds.percentBp.toString(),
+      amount: view.thresholds.amount.toString(),
+    },
     flagged: people.filter((x) => x.flagged).length,
     unreviewed: people.filter((x) => x.flagged && !x.reviewed).length,
     totals: {

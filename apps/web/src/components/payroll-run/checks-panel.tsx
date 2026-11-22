@@ -38,15 +38,22 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
 function linkOf(check: CheckRow, personId: string | null): string | null {
   const l = check.link;
   if (l.kind === 'attendance_period') return `/staff/attendance/periods/${l.periodId}`;
-  if (l.kind === 'person' && personId) return `/staff/people/${personId}${l.section === 'pay' ? '?tab=pay' : ''}`;
+  if (l.kind === 'person' && personId)
+    return `/staff/people/${personId}${l.section === 'pay' ? '?tab=pay' : ''}`;
   return null;
 }
 
 function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => void }) {
   const t = useTranslations('payrollRun.checks');
   const [expanded, setExpanded] = useState(check.severity === 'blocking');
-  const count = check.items.length > 0 ? new Set(check.items.map((i) => i.personId)).size : check.count;
-  const tone = check.severity === 'blocking' ? 'negative' : check.severity === 'warning' ? 'warning' : 'neutral';
+  const count =
+    check.items.length > 0 ? new Set(check.items.map((i) => i.personId)).size : check.count;
+  const tone =
+    check.severity === 'blocking'
+      ? 'negative'
+      : check.severity === 'warning'
+        ? 'warning'
+        : 'neutral';
   const whole = linkOf(check, null);
   return (
     <li>
@@ -75,7 +82,13 @@ function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => 
             </Button>
           )}
           {check.items.length > 0 && (
-            <Button size="sm" variant="ghost" aria-expanded={expanded} leading={expanded ? <ChevronUp /> : <ChevronDown />} onClick={() => setExpanded((v) => !v)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-expanded={expanded}
+              leading={expanded ? <ChevronUp /> : <ChevronDown />}
+              onClick={() => setExpanded((v) => !v)}
+            >
               {expanded ? t('hide') : t('show')}
             </Button>
           )}
@@ -85,11 +98,17 @@ function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => 
             {check.items.map((item, i) => {
               const href = linkOf(check, item.personId);
               return (
-                <li key={`${item.personId}-${item.detail}-${i}`} className="flex flex-wrap items-center gap-x-3 px-3 py-2 text-callout" data-testid="check-item">
+                <li
+                  key={`${item.personId}-${item.detail}-${i}`}
+                  className="flex flex-wrap items-center gap-x-3 px-3 py-2 text-callout"
+                  data-testid="check-item"
+                >
                   <span className="font-medium">{item.personName}</span>
                   {item.detail && (
                     <span className="text-text-2">
-                      {t.has(`detail.${item.detail}` as never) ? t(`detail.${item.detail}` as never) : item.detail}
+                      {t.has(`detail.${item.detail}` as never)
+                        ? t(`detail.${item.detail}` as never)
+                        : item.detail}
                     </span>
                   )}
                   {href && (

@@ -58,14 +58,18 @@ export async function saveAdjustmentType(
   const key = input.key.trim();
   const label = input.label.trim();
   if (!KEY.test(key)) throw new ValidationError('errors.payrollRun.badTypeKey');
-  if (label.length < 2 || label.length > 80) throw new ValidationError('errors.payrollRun.badTypeLabel');
-  if (input.kind === 'earning' && !input.category) throw new ValidationError('errors.payrollRun.typeNeedsCategory');
+  if (label.length < 2 || label.length > 80)
+    throw new ValidationError('errors.payrollRun.badTypeLabel');
+  if (input.kind === 'earning' && !input.category)
+    throw new ValidationError('errors.payrollRun.typeNeedsCategory');
   if (input.kind !== 'earning' && !input.recoveryType)
     throw new ValidationError('errors.payrollRun.typeNeedsRecovery');
   const [existing] = await s.tx
     .select()
     .from(payrollAdjustmentTypes)
-    .where(and(eq(payrollAdjustmentTypes.orgId, s.actor.orgId), eq(payrollAdjustmentTypes.key, key)));
+    .where(
+      and(eq(payrollAdjustmentTypes.orgId, s.actor.orgId), eq(payrollAdjustmentTypes.key, key)),
+    );
   const values = {
     label,
     kind: input.kind,
@@ -105,13 +109,20 @@ async function visibleDraftRun(s: ScopedSession, runId: string) {
  */
 export async function requestAdjustment(
   s: ScopedSession,
-  input: { runId: string; personId: string; typeId: string; amount: string | bigint; reason: string },
+  input: {
+    runId: string;
+    personId: string;
+    typeId: string;
+    amount: string | bigint;
+    reason: string;
+  },
 ): Promise<AdjustmentRow> {
   require_(s, p['payroll.adjustment.request']);
   const run = await visibleDraftRun(s, input.runId);
   const amount = parseAmount(input.amount);
   const reason = input.reason.trim();
-  if (reason.length < 5 || reason.length > 300) throw new ValidationError('errors.payrollRun.reasonRequired');
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.payrollRun.reasonRequired');
   const [type] = await s.tx
     .select()
     .from(payrollAdjustmentTypes)
@@ -173,7 +184,9 @@ export async function withdrawAdjustment(s: ScopedSession, adjustmentId: string)
   const [row] = await s.tx
     .select()
     .from(payrollAdjustments)
-    .where(and(eq(payrollAdjustments.orgId, s.actor.orgId), eq(payrollAdjustments.id, adjustmentId)));
+    .where(
+      and(eq(payrollAdjustments.orgId, s.actor.orgId), eq(payrollAdjustments.id, adjustmentId)),
+    );
   if (!row) throw new NotFoundError();
   await s.get(runsResource, row.runId);
   if (row.status !== 'pending') throw new ConflictError('errors.payrollRun.notPending');
@@ -225,10 +238,18 @@ export async function listAdjustments(
     .select({ a: payrollAdjustments, t: payrollAdjustmentTypes })
     .from(payrollAdjustments)
     .innerJoin(payrollAdjustmentTypes, eq(payrollAdjustmentTypes.id, payrollAdjustments.typeId))
-    .where(and(eq(payrollAdjustments.orgId, s.actor.orgId), eq(payrollAdjustments.runId, input.runId)))
+    .where(
+      and(eq(payrollAdjustments.orgId, s.actor.orgId), eq(payrollAdjustments.runId, input.runId)),
+    )
     .orderBy(desc(payrollAdjustments.createdAt));
-  const names = await namesOf(s, rows.map((r) => r.a.personId));
-  const makers = await userNames(s, rows.map((r) => r.a.createdBy));
+  const names = await namesOf(
+    s,
+    rows.map((r) => r.a.personId),
+  );
+  const makers = await userNames(
+    s,
+    rows.map((r) => r.a.createdBy),
+  );
   const approvals = rows.length
     ? await s.tx
         .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
@@ -282,7 +303,13 @@ export async function approvedAdjustments(s: ScopedSession, runId: string) {
       ),
     )
     .orderBy(asc(payrollAdjustments.createdAt), asc(payrollAdjustments.id));
-  const out: { id: string; personId: string; type: AdjustmentTypeRow; amount: bigint; reason: string }[] = [];
+  const out: {
+    id: string;
+    personId: string;
+    type: AdjustmentTypeRow;
+    amount: bigint;
+    reason: string;
+  }[] = [];
   for (const { a, t } of rows)
     out.push({
       id: a.id,
@@ -306,7 +333,12 @@ export function registerAdjustmentApproval(): void {
       const [row] = await trusted.tx
         .update(payrollAdjustments)
         .set({ status, decidedAt: new Date() })
-        .where(and(eq(payrollAdjustments.orgId, trusted.actor.orgId), eq(payrollAdjustments.id, request.entityId)))
+        .where(
+          and(
+            eq(payrollAdjustments.orgId, trusted.actor.orgId),
+            eq(payrollAdjustments.id, request.entityId),
+          ),
+        )
         .returning();
       if (!row) throw new NotFoundError();
       await trusted.audit({

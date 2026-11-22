@@ -18,7 +18,14 @@ import { ArrowDownRight, ArrowUpRight, Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useErrorText, useMoney, useMonthLabel, useRunAccess, type RunDetail, type VarianceRow } from './hooks';
+import {
+  useErrorText,
+  useMoney,
+  useMonthLabel,
+  useRunAccess,
+  type RunDetail,
+  type VarianceRow,
+} from './hooks';
 
 /**
  * Change from last month, per person and in total, ranked by the size of the change, with the reasons
@@ -45,14 +52,15 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   });
   const rows = useMemo(() => {
     const list = (variance.data?.people ?? []).filter((p) => !onlyFlagged || p.flagged);
-    return sort === 'name' ? [...list].sort((a, b) => a.personName.localeCompare(b.personName)) : list;
+    return sort === 'name'
+      ? [...list].sort((a, b) => a.personName.localeCompare(b.personName))
+      : list;
   }, [variance.data, sort, onlyFlagged]);
   if (variance.isLoading) return <Skeleton className="h-64" rounded="card" />;
   if (variance.isError) return <Banner tone="negative" title={errorText(variance.error)} />;
   const data = variance.data;
   if (!data) return null;
-  if (!data.available)
-    return <EmptyState illustration="chart" title={t('none')} />;
+  if (!data.available) return <EmptyState illustration="chart" title={t('none')} />;
   const canMark = access.verify && run.status === 'verifying';
   const unreviewed = rows.filter((r) => r.flagged && !r.reviewed).map((r) => r.personId);
   const maxChange = rows.reduce((a, r) => {
@@ -64,43 +72,84 @@ export function VariancePanel({ run }: { run: RunDetail }) {
     <div className="flex flex-col gap-4" data-testid="variance">
       <div>
         <h2 className="text-title-3">{t('title')}</h2>
-        <p className="text-callout text-text-2">{t('subtitle', { period: month(data.previousPeriodFrom ?? run.periodFrom, true) })}</p>
-        <p className="text-callout text-text-2">{t('threshold', { percent, amount: money(data.thresholds.amount) })}</p>
+        <p className="text-callout text-text-2">
+          {t('subtitle', { period: month(data.previousPeriodFrom ?? run.periodFrom, true) })}
+        </p>
+        <p className="text-callout text-text-2">
+          {t('threshold', { percent, amount: money(data.thresholds.amount) })}
+        </p>
       </div>
       <Card padding="md" data-testid="variance-total">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <span className="text-headline">{t('total')}</span>
           <span className="num text-callout text-text-2">
-            {t('was')} {money(data.totals.net.previous)} → {t('now')} {money(data.totals.net.current)}
+            {t('was')} {money(data.totals.net.previous)} → {t('now')}{' '}
+            {money(data.totals.net.current)}
           </span>
           <Change value={data.totals.net.change} money={money} />
-          <Badge tone={data.flagged > 0 ? 'warning' : 'positive'}>{t('flagged', { count: data.flagged })}</Badge>
-          {data.unreviewed > 0 && <Badge tone="negative" icon={false}>{t('unreviewed', { count: data.unreviewed })}</Badge>}
+          <Badge tone={data.flagged > 0 ? 'warning' : 'positive'}>
+            {t('flagged', { count: data.flagged })}
+          </Badge>
+          {data.unreviewed > 0 && (
+            <Badge tone="negative" icon={false}>
+              {t('unreviewed', { count: data.unreviewed })}
+            </Badge>
+          )}
         </div>
       </Card>
       <div className="flex flex-wrap items-center gap-3">
         <Select
-          className="w-52"
+          className="w-full sm:w-52"
           aria-label={t('sortLabel')}
           value={sort}
           onValueChange={(v) => setSort(v as 'change' | 'name')}
-          options={(['change', 'name'] as const).map((k) => ({ value: k, label: `${t('sortLabel')}: ${t(`sort.${k}`)}` }))}
+          options={(['change', 'name'] as const).map((k) => ({
+            value: k,
+            label: `${t('sortLabel')}: ${t(`sort.${k}`)}`,
+          }))}
         />
-        <Checkbox checked={onlyFlagged} onCheckedChange={(v) => setOnlyFlagged(v === true)} label={t('onlyFlagged')} />
+        <Checkbox
+          checked={onlyFlagged}
+          onCheckedChange={(v) => setOnlyFlagged(v === true)}
+          label={t('onlyFlagged')}
+        />
         {canMark && unreviewed.length > 0 && (
-          <Button size="sm" variant="primary" loading={mark.isPending} onClick={() => mark.mutate({ runId: run.id, personIds: unreviewed })} data-testid="mark-all">
+          <Button
+            size="sm"
+            variant="primary"
+            loading={mark.isPending}
+            onClick={() => mark.mutate({ runId: run.id, personIds: unreviewed })}
+            data-testid="mark-all"
+          >
             {t('markAll')}
           </Button>
         )}
       </div>
       {canMark && data.unreviewed > 0 && <Banner tone="warning" title={t('mustReview')} />}
-      <ol className="flex flex-col divide-y divide-border rounded-card border border-border bg-surface shadow-card" aria-label={t('tableLabel')} data-testid="variance-list">
+      <ol
+        className="flex flex-col divide-y divide-border rounded-card border border-border bg-surface shadow-card"
+        aria-label={t('tableLabel')}
+        data-testid="variance-list"
+      >
         {rows.map((row, i) => (
-          <li key={row.personId} className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]" data-testid="variance-row" data-flagged={row.flagged} data-reviewed={row.reviewed}>
+          <li
+            key={row.personId}
+            className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]"
+            data-testid="variance-row"
+            data-flagged={row.flagged}
+            data-reviewed={row.reviewed}
+          >
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-2">
                 <span className="truncate text-body font-medium">{row.personName}</span>
-                {row.flagged && <Badge tone={row.reviewed ? 'positive' : 'warning'} icon={row.reviewed ? <Check /> : undefined}>{row.reviewed ? t('reviewed') : t('lookAt')}</Badge>}
+                {row.flagged && (
+                  <Badge
+                    tone={row.reviewed ? 'positive' : 'warning'}
+                    icon={row.reviewed ? <Check /> : undefined}
+                  >
+                    {row.reviewed ? t('reviewed') : t('lookAt')}
+                  </Badge>
+                )}
               </span>
               <span className="mt-1 flex flex-wrap gap-1">
                 {row.reasons.map((reason) => (
@@ -112,11 +161,23 @@ export function VariancePanel({ run }: { run: RunDetail }) {
               <span className="num block text-callout text-text-2">
                 {money(row.net.previous)} → {money(row.net.current)}
               </span>
-              <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-surface-2">
+              <span
+                aria-hidden="true"
+                className="mt-1 block h-2 overflow-hidden rounded-full bg-surface-2"
+              >
                 <m.span
-                  className={BigInt(row.net.change) < 0n ? 'block h-full w-full origin-left rounded-full bg-text-3' : 'block h-full w-full origin-left rounded-full bg-accent'}
+                  className={
+                    BigInt(row.net.change) < 0n
+                      ? 'block h-full w-full origin-left rounded-full bg-text-3'
+                      : 'block h-full w-full origin-left rounded-full bg-accent'
+                  }
                   initial={{ scaleX: 0 }}
-                  animate={{ scaleX: Math.min(1, Number((absBig(row.net.change) * 1000n) / maxChange) / 1000) }}
+                  animate={{
+                    scaleX: Math.min(
+                      1,
+                      Number((absBig(row.net.change) * 1000n) / maxChange) / 1000,
+                    ),
+                  }}
                   transition={{ ...smooth, delay: Math.min(i, 10) * 0.02 }}
                 />
               </span>
@@ -124,7 +185,12 @@ export function VariancePanel({ run }: { run: RunDetail }) {
             <span className="flex items-center justify-between gap-3 sm:justify-end">
               <Change value={row.net.change} money={money} />
               {canMark && row.flagged && !row.reviewed && (
-                <Button size="sm" loading={mark.isPending} onClick={() => mark.mutate({ runId: run.id, personIds: [row.personId] })} data-testid="mark-reviewed">
+                <Button
+                  size="sm"
+                  loading={mark.isPending}
+                  onClick={() => mark.mutate({ runId: run.id, personIds: [row.personId] })}
+                  data-testid="mark-reviewed"
+                >
                   {t('lookedAt')}
                 </Button>
               )}
@@ -145,8 +211,15 @@ function Change({ value, money }: { value: string; money: (v: string) => string 
   const v = BigInt(value);
   const up = v > 0n;
   return (
-    <span className="num inline-flex items-center gap-1 text-body font-semibold" data-testid="change">
-      {v === 0n ? null : up ? <ArrowUpRight aria-hidden="true" className="size-4 text-warning" /> : <ArrowDownRight aria-hidden="true" className="size-4 text-positive" />}
+    <span
+      className="num inline-flex items-center gap-1 text-body font-semibold"
+      data-testid="change"
+    >
+      {v === 0n ? null : up ? (
+        <ArrowUpRight aria-hidden="true" className="size-4 text-warning" />
+      ) : (
+        <ArrowDownRight aria-hidden="true" className="size-4 text-positive" />
+      )}
       {v < 0n ? '−' : up ? '+' : ''}
       {money((v < 0n ? -v : v).toString())}
     </span>

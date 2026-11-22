@@ -103,7 +103,8 @@ export function lineWords(line: LineLike, formatMonth: (isoDate: string) => stri
     return `Arrears for ${period ? formatMonth(period) : 'an earlier month'}: ${innerWords}`;
   }
   const key = engineKeyOf(line.labelKey);
-  if (key === null) return line.labelKey.startsWith('payroll.') ? NEUTRAL_LINE_WORDS : line.labelKey;
+  if (key === null)
+    return line.labelKey.startsWith('payroll.') ? NEUTRAL_LINE_WORDS : line.labelKey;
   return LINE_WORDS[key] ?? NEUTRAL_LINE_WORDS;
 }
 
@@ -161,6 +162,8 @@ export interface StepLike {
   readonly value: string;
 }
 
-export function formatExplainSteps(steps: readonly StepLike[]): { depth: number; text: string; value: string }[] {
+export function formatExplainSteps(
+  steps: readonly StepLike[],
+): { depth: number; text: string; value: string }[] {
   return steps.map((s) => ({ depth: s.depth, text: s.text, value: s.value }));
 }

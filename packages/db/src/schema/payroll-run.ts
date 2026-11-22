@@ -46,7 +46,13 @@ export const PAYROLL_RUN_STATUS_VALUES = [
   'paid',
   'cancelled',
 ] as const;
-export const PAYROLL_COMPUTE_STATE_VALUES = ['idle', 'queued', 'running', 'done', 'failed'] as const;
+export const PAYROLL_COMPUTE_STATE_VALUES = [
+  'idle',
+  'queued',
+  'running',
+  'done',
+  'failed',
+] as const;
 export const PAYROLL_PERSON_STATE_VALUES = ['included', 'excluded', 'held'] as const;
 export const PAYROLL_PERSON_MODE_VALUES = ['full', 'one_off', 'release'] as const;
 export const PAYROLL_DECISION_VALUES = [

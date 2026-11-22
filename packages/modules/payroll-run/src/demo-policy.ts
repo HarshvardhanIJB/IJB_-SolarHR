@@ -27,7 +27,10 @@ export function demoPolicyVersion(): RuleVersion {
       prorate: { kind: 'formula', source: 'round_rupee(full_amount * payable_days / basis_days)' },
       apportion: { kind: 'formula', source: 'round_rupee(amount * part_days / total_days)' },
       average_daily_wage: { kind: 'formula', source: 'round_up_rupee(wage / days)' },
-      tds_instalment: { kind: 'formula', source: 'round_up_rupee(remaining_tax / remaining_periods)' },
+      tds_instalment: {
+        kind: 'formula',
+        source: 'round_up_rupee(remaining_tax / remaining_periods)',
+      },
       voluntary_pf: { kind: 'formula', source: 'round_rupee(contribution_wage * vpf_rate / 100)' },
       mid_period_default: { kind: 'text', value: 'apportion_contributions' },
       mid_period_pf: { kind: 'text', value: 'apportion_wages' },

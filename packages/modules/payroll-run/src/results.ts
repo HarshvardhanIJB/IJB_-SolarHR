@@ -55,17 +55,26 @@ async function personNames(s: ScopedSession, ids: readonly string[]) {
 }
 
 /** The people of a run with their figures (when allowed). Needs `payroll.run.read`. */
-export async function listRunPeople(s: ScopedSession, input: { runId: string }): Promise<PersonRowView[]> {
+export async function listRunPeople(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<PersonRowView[]> {
   require_(s, p['payroll.run.read']);
   const run = await s.get(runsResource, input.runId);
   const rows = await s.tx
     .select()
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
-  const names = await personNames(s, rows.map((r) => r.personId));
+  const names = await personNames(
+    s,
+    rows.map((r) => r.personId),
+  );
   const code = new Map<string, string | null>();
   const codes = await s.tx.execute<{ person_id: string; code: string | null }>(
-    sqlCodes(s.actor.orgId, rows.map((r) => r.personId)),
+    sqlCodes(
+      s.actor.orgId,
+      rows.map((r) => r.personId),
+    ),
   );
   for (const r of codes.rows) code.set(r.person_id, r.code);
   const amounts = can(s, p['payroll.result.read']);
@@ -96,25 +105,31 @@ export async function listRunPeople(s: ScopedSession, input: { runId: string }):
       view.employerCost = T(result.totals.employerCost);
       view.payNet = r.state === 'held' || result.status !== 'ok' ? '0' : T(result.totals.net);
       const flags = new Set<string>();
-      if (result.lines.some((l) => l.section === 'arrears' && l.amount !== 0n)) flags.add('arrears');
+      if (result.lines.some((l) => l.section === 'arrears' && l.amount !== 0n))
+        flags.add('arrears');
       if (result.lines.some((l) => oneOffKind(l.code) === 'ot')) flags.add('overtime');
-      if (result.lines.some((l) => ['adj', 'src'].includes(oneOffKind(l.code) ?? ''))) flags.add('adjustment');
+      if (result.lines.some((l) => ['adj', 'src'].includes(oneOffKind(l.code) ?? '')))
+        flags.add('adjustment');
       if (result.facts.time && result.facts.time.lopDays !== '0') flags.add('loss_of_pay');
       if (result.facts.time && result.facts.time.employedFrom > run.periodFrom) flags.add('joined');
       if (result.facts.time && result.facts.time.employedTo < run.periodTo) flags.add('left');
-      if (result.issues.some((i) => i.severity === 'warning' && i.code === 'RULE_UNVERIFIED')) flags.add('unverified');
+      if (result.issues.some((i) => i.severity === 'warning' && i.code === 'RULE_UNVERIFIED'))
+        flags.add('unverified');
       view.flags = [...flags];
     }
     if (r.state === 'held') view.flags.push('held');
     if (r.releasesRowId) view.flags.push('release');
     out.push(view);
   }
-  return out.sort((a, b) => (a.personName < b.personName ? -1 : a.personName > b.personName ? 1 : 0));
+  return out.sort((a, b) =>
+    a.personName < b.personName ? -1 : a.personName > b.personName ? 1 : 0,
+  );
 }
 
 import { sql } from '@solarhr/db/orm';
 function sqlCodes(orgId: string, personIds: readonly string[]) {
-  if (personIds.length === 0) return sql`select null::uuid as person_id, null::text as code where false`;
+  if (personIds.length === 0)
+    return sql`select null::uuid as person_id, null::text as code where false`;
   return sql`select e.person_id, d.employee_code as code
                from employments e left join employment_details d on d.employment_id = e.id
               where e.org_id = ${orgId}::uuid and e.person_id in (${sql.join(
@@ -165,27 +180,45 @@ export interface PersonSheet {
     reversals: { payPeriodFrom: string; milli: number }[];
   } | null;
   sections: { section: string; heading: string; lines: SheetLine[] }[];
-  totals: { gross: string; deductions: string; net: string; employerContributions: string; employerCost: string };
+  totals: {
+    gross: string;
+    deductions: string;
+    net: string;
+    employerContributions: string;
+    employerCost: string;
+  };
   carryForwards: { code: string; type: string; amount: string; reason: string }[];
   issues: { code: string; severity: 'warning' | 'blocking'; words: string }[];
   adjustments: { label: string; kind: string; amount: string; reason: string }[];
-  sources: { key: string; label: string; items: { label: string; kind: string; amount: string }[] }[];
+  sources: {
+    key: string;
+    label: string;
+    items: { label: string; kind: string; amount: string }[];
+  }[];
   priced: { code: string; label: string; explain: string[] }[];
-  tax:
-    | {
-        law: string;
-        taxYear: string;
-        regime: { requested: string; applied: string; change: string };
-        comparison: { new: string; old: string; lower: string; difference: string };
-        proofsOnly: boolean;
-        regimes: {
-          regime: string;
-          annualTax: string;
-          lines: { key: string; label: string; role: string; amount: string; reference: string | null }[];
-        }[];
-        tds: { method: string; amount: string; lines: { key: string; label: string; role: string; amount: string }[] };
-      }
-    | null;
+  tax: {
+    law: string;
+    taxYear: string;
+    regime: { requested: string; applied: string; change: string };
+    comparison: { new: string; old: string; lower: string; difference: string };
+    proofsOnly: boolean;
+    regimes: {
+      regime: string;
+      annualTax: string;
+      lines: {
+        key: string;
+        label: string;
+        role: string;
+        amount: string;
+        reference: string | null;
+      }[];
+    }[];
+    tds: {
+      method: string;
+      amount: string;
+      lines: { key: string; label: string; role: string; amount: string }[];
+    };
+  } | null;
   /** Rule versions used, as ids: shown only to people who may see the rules. */
   versionIds: string[];
   /** Paise of a hold this row releases in this run, as text. */
@@ -193,12 +226,28 @@ export interface PersonSheet {
 }
 
 const monthWords = (iso: string) => {
-  const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const names = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
   const [y, m] = iso.split('-').map(Number) as [number, number];
   return `${names[m - 1]} ${y}`;
 };
 
-function sentenceFor(line: EmployeeResult['lines'][number], result: EmployeeResult): SheetLine['sentence'] {
+function sentenceFor(
+  line: EmployeeResult['lines'][number],
+  result: EmployeeResult,
+): SheetLine['sentence'] {
   const time = result.facts.time;
   if (line.section === 'earnings' && time && line.explain.some((b) => b.title === 'prorate'))
     return { key: 'prorated', params: { payable: time.payableDays, basis: time.basisDays } };
@@ -213,7 +262,10 @@ function sentenceFor(line: EmployeeResult['lines'][number], result: EmployeeResu
 }
 
 /** One person's calculation sheet: every line with its explanation, the tax sheet, the issues. Needs `payroll.result.read`; the opening is audited. */
-export async function getPersonSheet(s: ScopedSession, input: { runId: string; personId: string }): Promise<PersonSheet> {
+export async function getPersonSheet(
+  s: ScopedSession,
+  input: { runId: string; personId: string },
+): Promise<PersonSheet> {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
   const run = await s.get(runsResource, input.runId);
@@ -224,9 +276,15 @@ export async function getPersonSheet(s: ScopedSession, input: { runId: string; p
   if (!row) throw new NotFoundError();
   if (!row.resultEnc) throw new ConflictError('errors.payrollRun.noResult');
   const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc));
-  const extras = row.extrasEnc ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc)) : null;
+  const extras = row.extrasEnc
+    ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc))
+    : null;
   const names = await personNames(s, [row.personId]);
-  const [codeRow] = (await s.tx.execute<{ person_id: string; code: string | null }>(sqlCodes(s.actor.orgId, [row.personId]))).rows;
+  const [codeRow] = (
+    await s.tx.execute<{ person_id: string; code: string | null }>(
+      sqlCodes(s.actor.orgId, [row.personId]),
+    )
+  ).rows;
   await s.audit({
     action: 'payroll.result.opened',
     entityType: AUDIT.result,
@@ -235,7 +293,10 @@ export async function getPersonSheet(s: ScopedSession, input: { runId: string; p
   });
   let releasedNet: string | null = null;
   if (row.releasesRowId) {
-    const [held] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, row.releasesRowId));
+    const [held] = await s.tx
+      .select()
+      .from(payrollRunPeople)
+      .where(eq(payrollRunPeople.id, row.releasesRowId));
     if (held?.resultEnc) {
       const r = fromJson<EmployeeResult>(await unseal(s, SEAL.result, held.resultEnc));
       releasedNet = T(r.totals.net);
@@ -293,24 +354,44 @@ export async function getPersonSheet(s: ScopedSession, input: { runId: string; p
       employerContributions: T(result.totals.employerContributions),
       employerCost: T(result.totals.employerCost),
     },
-    carryForwards: result.carryForwards.map((c) => ({ code: c.code, type: c.type, amount: T(c.amount), reason: c.reason })),
-    issues: [...new Map(result.issues.map((i) => [`${i.code}:${i.severity}`, i])).values()].map((i) => ({
-      code: i.code,
-      severity: i.severity,
-      words: issueWords(i.code),
+    carryForwards: result.carryForwards.map((c) => ({
+      code: c.code,
+      type: c.type,
+      amount: T(c.amount),
+      reason: c.reason,
     })),
-    adjustments: (extras?.adjustments ?? []).map((a) => ({ label: a.label, kind: a.kind, amount: T(a.amount), reason: a.reason })),
+    issues: [...new Map(result.issues.map((i) => [`${i.code}:${i.severity}`, i])).values()].map(
+      (i) => ({
+        code: i.code,
+        severity: i.severity,
+        words: issueWords(i.code),
+      }),
+    ),
+    adjustments: (extras?.adjustments ?? []).map((a) => ({
+      label: a.label,
+      kind: a.kind,
+      amount: T(a.amount),
+      reason: a.reason,
+    })),
     sources: (extras?.sources ?? []).map((src) => ({
       key: src.key,
       label: src.label,
       items: src.items.map((i) => ({ label: i.label, kind: i.kind, amount: T(i.amount) })),
     })),
-    priced: (extras?.priced ?? []).map((x) => ({ code: x.code, label: x.label, explain: x.explain })),
+    priced: (extras?.priced ?? []).map((x) => ({
+      code: x.code,
+      label: x.label,
+      explain: x.explain,
+    })),
     tax: sheet
       ? {
           law: sheet.law,
           taxYear: sheet.taxYear,
-          regime: { requested: sheet.regime.requested, applied: sheet.regime.applied, change: sheet.regime.change },
+          regime: {
+            requested: sheet.regime.requested,
+            applied: sheet.regime.applied,
+            change: sheet.regime.change,
+          },
           comparison: {
             new: T(sheet.comparison.new),
             old: T(sheet.comparison.old),
@@ -390,7 +471,13 @@ export interface LockedPerson {
   /** Paise as text: the net paid out for this person by this run (own net unless held, plus a released hold). */
   payNet: string;
   lines: LockedLine[];
-  totals: { gross: string; deductions: string; net: string; employerContributions: string; employerCost: string };
+  totals: {
+    gross: string;
+    deductions: string;
+    net: string;
+    employerContributions: string;
+    employerCost: string;
+  };
   carryForwards: { code: string; type: string; amount: string; reason: string }[];
   taxSheet: unknown | null;
   versionIds: string[];
@@ -402,7 +489,8 @@ async function lockedRun(s: ScopedSession, runId: string) {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
   const run = await s.get(runsResource, runId);
-  if (run.status !== 'locked' && run.status !== 'paid') throw new ConflictError('errors.payrollRun.notLocked');
+  if (run.status !== 'locked' && run.status !== 'paid')
+    throw new ConflictError('errors.payrollRun.notLocked');
   return run;
 }
 
@@ -411,7 +499,12 @@ export async function runSummary(s: ScopedSession, input: { runId: string }): Pr
   const run = await lockedRun(s, input.runId);
   const stored = fromJson<{
     totals: Record<string, bigint | number>;
-    establishments: { entity: string; totalEpfWages: bigint; adminCharges: bigint; topUp: bigint }[];
+    establishments: {
+      entity: string;
+      totalEpfWages: bigint;
+      adminCharges: bigint;
+      topUp: bigint;
+    }[];
     pin: { versionIds: string[] };
     policyVersionIds: string[];
   }>(await unseal(s, SEAL.totals, run.totalsEnc!));
@@ -426,7 +519,9 @@ export async function runSummary(s: ScopedSession, input: { runId: string }): Pr
     payDate: run.payDate,
     lockedAt: run.lockedAt!.toISOString(),
     paid: run.paidOn ? { on: run.paidOn, reference: run.bankReference ?? '' } : null,
-    totals: Object.fromEntries(Object.entries(stored.totals).map(([k, v]) => [k, String(v)])) as RunSummary['totals'],
+    totals: Object.fromEntries(
+      Object.entries(stored.totals).map(([k, v]) => [k, String(v)]),
+    ) as RunSummary['totals'],
     versionIds: stored.pin.versionIds,
     policyVersionIds: stored.policyVersionIds,
     establishments: stored.establishments.map((e) => ({
@@ -443,7 +538,10 @@ export async function runSummary(s: ScopedSession, input: { runId: string }): Pr
  * the tax sheet and the rule versions. For payslips, registers, the bank file, the journal and
  * filings. Needs `payroll.run.read` and `payroll.result.read`; the read is audited once per call.
  */
-export async function runPeopleLocked(s: ScopedSession, input: { runId: string }): Promise<LockedPerson[]> {
+export async function runPeopleLocked(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<LockedPerson[]> {
   const run = await lockedRun(s, input.runId);
   const rows = await s.tx
     .select()
@@ -460,12 +558,17 @@ export async function runPeopleLocked(s: ScopedSession, input: { runId: string }
   for (const r of rows) {
     if (r.state === 'excluded') continue;
     let result: EmployeeResult | null = null;
-    if (r.resultEnc) result = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, r.resultEnc));
+    if (r.resultEnc)
+      result = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, r.resultEnc));
     let released = 0n;
     if (r.releasesRowId) {
-      const [held] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, r.releasesRowId));
+      const [held] = await s.tx
+        .select()
+        .from(payrollRunPeople)
+        .where(eq(payrollRunPeople.id, r.releasesRowId));
       if (held?.resultEnc)
-        released = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, held.resultEnc)).totals.net;
+        released = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, held.resultEnc)).totals
+          .net;
     }
     const own = result && result.status === 'ok' && r.state === 'included' ? result.totals.net : 0n;
     out.push({
@@ -494,8 +597,17 @@ export async function runPeopleLocked(s: ScopedSession, input: { runId: string }
             employerCost: T(result.totals.employerCost),
           }
         : { gross: '0', deductions: '0', net: '0', employerContributions: '0', employerCost: '0' },
-      carryForwards: (result?.carryForwards ?? []).map((c) => ({ code: c.code, type: c.type, amount: T(c.amount), reason: c.reason })),
-      taxSheet: result?.taxSheet ? JSON.parse(JSON.stringify(result.taxSheet, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))) : null,
+      carryForwards: (result?.carryForwards ?? []).map((c) => ({
+        code: c.code,
+        type: c.type,
+        amount: T(c.amount),
+        reason: c.reason,
+      })),
+      taxSheet: result?.taxSheet
+        ? JSON.parse(
+            JSON.stringify(result.taxSheet, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+          )
+        : null,
       versionIds: result ? [...result.pin.versionIds] : [],
       releasesRowId: r.releasesRowId,
     });

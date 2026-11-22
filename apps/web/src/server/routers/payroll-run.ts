@@ -93,7 +93,10 @@ const settingsInput = z.object({
   ]),
   attendanceRule: z.enum(['period_ending_in_month', 'period_starting_in_month']),
   narrowing: z
-    .object({ gradeCodes: z.array(text(20)).max(30).optional(), departmentIds: z.array(id).max(60).optional() })
+    .object({
+      gradeCodes: z.array(text(20)).max(30).optional(),
+      departmentIds: z.array(id).max(60).optional(),
+    })
     .optional(),
 });
 
@@ -104,7 +107,9 @@ const groups = router({
     .input(z.object({ payGroupId: id, asOf: date.optional() }))
     .query(({ ctx, input }) => ctx.scope((s) => payGroupMembers(s, input, { now: serverNow() }))),
   create: groupManage
-    .input(z.object({ legalEntityId: id, code: text(30), name: text(120), settings: settingsInput }))
+    .input(
+      z.object({ legalEntityId: id, code: text(30), name: text(120), settings: settingsInput }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => createPayGroup(s, input))),
   saveSettings: groupManage
     .input(z.object({ payGroupId: id, settings: settingsInput }))
@@ -116,7 +121,9 @@ const groups = router({
 
 const runs = router({
   list: runRead
-    .input(z.object({ payGroupId: id.optional(), includeCancelled: z.boolean().optional() }).default({}))
+    .input(
+      z.object({ payGroupId: id.optional(), includeCancelled: z.boolean().optional() }).default({}),
+    )
     .query(({ ctx, input }) => ctx.scope((s) => listRuns(s, input))),
   get: runRead
     .input(z.object({ runId: id }))
@@ -185,7 +192,9 @@ const stages = router({
     .input(z.object({ runId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => sendForVerification(s, input))),
   markReviewed: verify
-    .input(z.object({ runId: id, personIds: z.array(id).min(1).max(500), note: text(300).optional() }))
+    .input(
+      z.object({ runId: id, personIds: z.array(id).min(1).max(500), note: text(300).optional() }),
+    )
     .mutation(({ ctx, input }) =>
       ctx.scope((s) =>
         markReviewed(s, {
@@ -278,7 +287,9 @@ const holds = router({
 
 export const payrollRun = router({
   /** The organisation's date as the server sees it (also the fixed clock of browser tests). */
-  clock: runRead.query(({ ctx }) => ctx.scope(async (s) => ({ today: await payrollRunToday(s, serverNow()) }))),
+  clock: runRead.query(({ ctx }) =>
+    ctx.scope(async (s) => ({ today: await payrollRunToday(s, serverNow()) })),
+  ),
   groups,
   runs,
   stages,
