@@ -17,6 +17,7 @@
     "@solarhr/db": "workspace:*",
     "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",

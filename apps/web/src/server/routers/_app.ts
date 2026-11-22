@@ -16,6 +16,7 @@ import { offers } from './offers';
 import { onboarding } from './onboarding';
 import { org } from './org';
 import { peopleRouter } from './people';
+import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { rules } from './rules';
 import { signing } from './signing';
@@ -43,6 +44,7 @@ export const appRouter = router({
   offers,
   onboarding,
   leave,
+  periodClose,
 });
 
 export type AppRouter = typeof appRouter;

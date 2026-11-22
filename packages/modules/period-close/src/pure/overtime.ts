@@ -1,0 +1,143 @@
+/*
+ * Overtime from daily records (ATT-07). Pure: the daily figures and the company policy come in,
+ * the counted minutes come out. Overtime is worked time beyond the expected time on a working day;
+ * work on a weekly off or a holiday is the holiday-work claim, never overtime. No rate, minimum or
+ * eligibility is chosen here: the policy (a rule-pack reading) supplies each one. Money is not
+ * produced: payroll prices the hours with the statutory formula.
+ */
+
+import { addDays, eachDate, monthOf, yearOf } from './dates';
+
+export type RoundingMode = 'down' | 'nearest' | 'up';
+
+export interface OvertimePolicy {
+  /** Whether the grade earns overtime at all. */
+  eligible: boolean;
+  /** Overtime beyond the expected time counts only when it reaches this many minutes in a day. */
+  minMinutes: number;
+  /** Counted minutes are rounded to a multiple of this (0 or 1: no rounding). */
+  roundingMinutes: number;
+  roundingMode: RoundingMode;
+  /** Whether the reporting manager has to approve before the minutes count. */
+  needsApproval: boolean;
+  versionIds: readonly string[];
+}
+
+export interface OvertimeDayInput {
+  date: string;
+  dayType: 'working' | 'weekly_off' | 'holiday';
+  expectedMinutes: number;
+  workedMinutes: number;
+}
+
+export interface OvertimeDay {
+  date: string;
+  expectedMinutes: number;
+  workedMinutes: number;
+  rawMinutes: number;
+  countedMinutes: number;
+}
+
+export interface OvertimeResult {
+  days: OvertimeDay[];
+  rawMinutes: number;
+  countedMinutes: number;
+}
+
+export function roundMinutes(minutes: number, step: number, mode: RoundingMode): number {
+  if (!Number.isInteger(minutes) || minutes < 0)
+    throw new RangeError('minutes must be a non-negative integer');
+  if (step <= 1) return minutes;
+  const whole = Math.floor(minutes / step);
+  const rest = minutes - whole * step;
+  if (rest === 0) return minutes;
+  if (mode === 'down') return whole * step;
+  if (mode === 'up') return (whole + 1) * step;
+  return rest * 2 >= step ? (whole + 1) * step : whole * step;
+}
+
+export function computeOvertime(
+  days: readonly OvertimeDayInput[],
+  policy: Pick<OvertimePolicy, 'eligible' | 'minMinutes' | 'roundingMinutes' | 'roundingMode'>,
+): OvertimeResult {
+  const out: OvertimeDay[] = [];
+  let raw = 0;
+  let counted = 0;
+  for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    const over =
+      day.dayType === 'working' && day.expectedMinutes > 0
+        ? Math.max(0, day.workedMinutes - day.expectedMinutes)
+        : 0;
+    let count = 0;
+    if (policy.eligible && over > 0 && over >= policy.minMinutes) {
+      count = roundMinutes(over, policy.roundingMinutes, policy.roundingMode);
+    }
+    raw += over;
+    counted += count;
+    if (over > 0 || count > 0) {
+      out.push({
+        date: day.date,
+        expectedMinutes: day.expectedMinutes,
+        workedMinutes: day.workedMinutes,
+        rawMinutes: over,
+        countedMinutes: count,
+      });
+    }
+  }
+  return { days: out, rawMinutes: raw, countedMinutes: counted };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The statutory limit (a flag only: it never changes what is counted)
+
+export type LimitWindowKind = 'quarter' | 'year' | 'not_seeded';
+
+/** The quarter or year that contains `date`, for a year that starts in `yearStartMonth` (1..12). */
+export function limitWindow(
+  date: string,
+  kind: 'quarter' | 'year',
+  yearStartMonth: number,
+): { from: string; to: string } {
+  const month = monthOf(date);
+  const year = yearOf(date);
+  const yearStartYear = month >= yearStartMonth ? year : year - 1;
+  const monthsIntoYear = (month - yearStartMonth + 12) % 12;
+  const spanMonths = kind === 'year' ? 12 : 3;
+  const startOffset = kind === 'year' ? 0 : Math.floor(monthsIntoYear / 3) * 3;
+  const startIndex = yearStartMonth - 1 + startOffset;
+  const startY = yearStartYear + Math.floor(startIndex / 12);
+  const startM = (startIndex % 12) + 1;
+  const from = `${String(startY).padStart(4, '0')}-${String(startM).padStart(2, '0')}-01`;
+  const endIndex = startIndex + spanMonths;
+  const endY = yearStartYear + Math.floor(endIndex / 12);
+  const endM = (endIndex % 12) + 1;
+  const nextStart = `${String(endY).padStart(4, '0')}-${String(endM).padStart(2, '0')}-01`;
+  return { from, to: addDays(nextStart, -1) };
+}
+
+export interface LimitFlag {
+  limitMinutes: number | null;
+  window: LimitWindowKind | null;
+  windowFrom: string | null;
+  windowTo: string | null;
+  usedMinutes: number;
+  over: boolean;
+}
+
+/** Where the person stands against the statutory overtime limit in the window. No limit seeded: never over. */
+export function flagOvertimeLimit(input: {
+  limitMinutes: number | null;
+  window: LimitWindowKind | null;
+  windowFrom: string | null;
+  windowTo: string | null;
+  usedMinutes: number;
+}): LimitFlag {
+  const limited =
+    input.limitMinutes !== null && input.window !== null && input.window !== 'not_seeded';
+  return {
+    ...input,
+    over: limited ? input.usedMinutes > (input.limitMinutes as number) : false,
+  };
+}
+
+export { eachDate };

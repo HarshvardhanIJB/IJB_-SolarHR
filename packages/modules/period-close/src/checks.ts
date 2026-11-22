@@ -1,0 +1,244 @@
+import { and, eq } from '@solarhr/db/orm';
+import { periodCloseOvertime } from '@solarhr/db';
+import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
+import { require_, trustedSession } from './context';
+import { now as clockNow } from './clock';
+import { periodClosePermissions as p } from './permissions';
+import { periodRow } from './periods';
+import {
+  loadPeriodState,
+  settleStatusOf,
+  unresolvedFor,
+  type Issue,
+  type PeriodState,
+} from './state';
+import type { PeriodStatus } from './pure';
+
+/*
+ * Pre-close checks (ATT-09), listed plainly. Blocking items must be cleared before the close can
+ * be prepared and are checked again when it is approved; information items are shown so nothing
+ * surprises the approver.
+ */
+
+export type CheckKey =
+  | 'not_ended'
+  | 'levels_unsigned'
+  | 'stale_signoffs'
+  | 'absences_unresolved'
+  | 'requests_pending'
+  | 'overtime_pending'
+  | 'missing_punches'
+  | 'joined_or_left';
+
+export interface CheckItem {
+  personId: string;
+  personName: string;
+  date: string | null;
+  /** Issue kind, group key or what changed. */
+  kind: string;
+  refId?: string | undefined;
+}
+
+export interface Check {
+  key: CheckKey;
+  blocking: boolean;
+  count: number;
+  items: CheckItem[];
+}
+
+export interface CloseChecks {
+  periodId: string;
+  status: PeriodStatus;
+  today: string;
+  ended: boolean;
+  people: number;
+  /** Blocking items that remain. */
+  blocking: number;
+  canPrepare: boolean;
+  checks: Check[];
+}
+
+const MAX_ITEMS = 200;
+
+export function evaluateChecks(
+  state: PeriodState,
+  issues: readonly Issue[],
+  pendingOvertime: readonly { personId: string }[],
+): CloseChecks {
+  const { period } = state;
+  const name = (id: string) => state.names.get(id) ?? '';
+  const checks: Check[] = [];
+  const add = (key: CheckKey, blocking: boolean, items: CheckItem[]): void => {
+    checks.push({ key, blocking, count: items.length, items: items.slice(0, MAX_ITEMS) });
+  };
+  if (!state.ended) {
+    add('not_ended', true, [
+      { personId: '', personName: '', date: period.toDate, kind: 'not_ended' },
+    ]);
+  }
+  add(
+    'levels_unsigned',
+    true,
+    state.people
+      .filter((x) => state.memberState.get(x.personId) === 'unconfirmed')
+      .map((x) => ({
+        personId: x.personId,
+        personName: x.fullName,
+        date: null,
+        kind: state.line.groupOf[x.personId] ?? 'hr',
+      })),
+  );
+  add(
+    'stale_signoffs',
+    true,
+    state.people
+      .filter((x) => state.memberState.get(x.personId) === 'stale')
+      .map((x) => ({
+        personId: x.personId,
+        personName: x.fullName,
+        date: null,
+        kind: state.line.groupOf[x.personId] ?? 'hr',
+      })),
+  );
+  const of = (kinds: string[]) =>
+    issues
+      .filter((i) => kinds.includes(i.kind))
+      .map((i) => ({
+        personId: i.personId,
+        personName: name(i.personId),
+        date: i.date,
+        kind: i.kind,
+        refId: i.refId,
+      }));
+  add('absences_unresolved', true, of(['absence', 'half_day']));
+  add('requests_pending', true, of(['regularisation', 'leave_request', 'holiday_work']));
+  add(
+    'overtime_pending',
+    true,
+    pendingOvertime.map((o) => ({
+      personId: o.personId,
+      personName: name(o.personId),
+      date: null,
+      kind: 'overtime',
+    })),
+  );
+  add('missing_punches', false, of(['missing_punch']));
+  add(
+    'joined_or_left',
+    false,
+    state.people.flatMap((x): CheckItem[] => {
+      const items: CheckItem[] = [];
+      if (x.employedFrom > period.fromDate)
+        items.push({
+          personId: x.personId,
+          personName: x.fullName,
+          date: x.employedFrom,
+          kind: 'joined',
+        });
+      if (x.employedTo !== null && x.employedTo < period.toDate)
+        items.push({
+          personId: x.personId,
+          personName: x.fullName,
+          date: x.employedTo,
+          kind: 'left',
+        });
+      return items;
+    }),
+  );
+  const shown = checks.filter((c) => c.count > 0 || c.blocking);
+  const blocking = checks.filter((c) => c.blocking).reduce((n, c) => n + c.count, 0);
+  return {
+    periodId: period.id,
+    status: period.status as PeriodStatus,
+    today: state.today,
+    ended: state.ended,
+    people: state.people.length,
+    blocking,
+    canPrepare: blocking === 0 && period.status === 'ready',
+    checks: shown,
+  };
+}
+
+async function pendingOvertimeOf(t: ScopedSession, periodId: string) {
+  return t.tx
+    .select({ personId: periodCloseOvertime.personId })
+    .from(periodCloseOvertime)
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, t.actor.orgId),
+        eq(periodCloseOvertime.periodId, periodId),
+        eq(periodCloseOvertime.status, 'pending'),
+      ),
+    );
+}
+
+/** Checks on a loaded state (used by the close decision, which re-runs them). */
+export async function runChecks(t: ScopedSession, state: PeriodState): Promise<CloseChecks> {
+  const issues = await unresolvedFor(
+    t,
+    state,
+    state.people.map((x) => x.personId),
+  );
+  return evaluateChecks(state, issues, await pendingOvertimeOf(t, state.period.id));
+}
+
+/** The pre-close checks of a period, in plain terms. Needs `period.period.read`. */
+export async function preCloseChecks(
+  s: ScopedSession,
+  input: { periodId: string },
+  options: { now?: Date } = {},
+): Promise<CloseChecks> {
+  require_(s, p['period.period.read']);
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  const state = await loadPeriodState(t, period, options.now ?? clockNow());
+  if (period.status !== 'closed') await settleStatusOf(t, state);
+  return runChecks(t, state);
+}
+
+export interface ConversionResult {
+  converted: number;
+  failed: number;
+}
+
+/**
+ * Turns every unexplained absence and half day of the period into loss of pay in one action,
+ * through leave's conversion (one entry per day, audited). Days that already have loss of pay, leave
+ * or a regularised punch are not unexplained and are left alone. Needs `period.close.prepare` and,
+ * because leave decides, `leave.lop.manage`.
+ */
+export async function convertRemainingAbsences(
+  s: ScopedSession,
+  input: { periodId: string; reason: string },
+  options: { now?: Date } = {},
+): Promise<ConversionResult> {
+  require_(s, p['period.close.prepare']);
+  const at = options.now ?? clockNow();
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
+  const state = await loadPeriodState(t, period, at);
+  const issues = (
+    await unresolvedFor(
+      t,
+      state,
+      state.people.map((x) => x.personId),
+    )
+  ).filter((i) => (i.kind === 'absence' || i.kind === 'half_day') && i.date);
+  const result: ConversionResult = { converted: 0, failed: 0 };
+  for (const issue of issues) {
+    try {
+      await convertAbsenceToLossOfPay(
+        s,
+        { personId: issue.personId, date: issue.date!, reason: input.reason },
+        { now: at },
+      );
+      result.converted += 1;
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      result.failed += 1;
+    }
+  }
+  return result;
+}

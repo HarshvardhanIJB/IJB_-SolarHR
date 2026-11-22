@@ -13,6 +13,7 @@ import onboarding from './onboarding.json';
 import leave from './leave.json';
 import org from './org.json';
 import people from './people.json';
+import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
 import rules from './rules.json';
 import showcase from './showcase.json';
@@ -31,6 +32,7 @@ const en = {
   leave,
   org,
   people,
+  periodClose,
   pipeline,
   rules,
   showcase,

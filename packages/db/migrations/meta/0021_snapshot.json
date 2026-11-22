@@ -1,5 +1,5 @@
 {
-  "id": "67dc6d97-d685-4285-85ff-01716a107fe2",
+  "id": "d2b769fe-781f-4853-93e5-99f7c3579a88",
   "prevId": "daa90c46-de80-4309-9a29-9a4ca0ecc653",
   "version": "7",
   "dialect": "postgresql",
@@ -10454,24 +10454,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "guardian_name": {
-          "name": "guardian_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "guardian_relation": {
-          "name": "guardian_relation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "guardian_address": {
-          "name": "guardian_address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "effective_from": {
           "name": "effective_from",
           "type": "date",
@@ -10820,12 +10802,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "micr": {
-          "name": "micr",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "account_type": {
           "name": "account_type",
           "type": "text",
@@ -11024,159 +11000,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.person_declarations": {
-      "name": "person_declarations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "has_items": {
-          "name": "has_items",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "details": {
-          "name": "details",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "declared_on": {
-          "name": "declared_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_declarations_person_idx": {
-          "name": "person_declarations_person_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "declared_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_declarations_org_id_orgs_id_fk": {
-          "name": "person_declarations_org_id_orgs_id_fk",
-          "tableFrom": "person_declarations",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_declarations_person_id_people_id_fk": {
-          "name": "person_declarations_person_id_people_id_fk",
-          "tableFrom": "person_declarations",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"person_declarations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"person_declarations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "person_declarations_kind_ck": {
-          "name": "person_declarations_kind_ck",
-          "value": "\"person_declarations\".\"kind\" in ('health', 'legal')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.person_details": {
       "name": "person_details",
       "schema": "",
@@ -11221,12 +11044,6 @@
         "marital_status": {
           "name": "marital_status",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "date_of_marriage": {
-          "name": "date_of_marriage",
-          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -11593,822 +11410,6 @@
           "value": "\"person_identifiers\".\"effective_to\" is null or \"person_identifiers\".\"effective_to\" >= \"person_identifiers\".\"effective_from\""
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.person_identity_documents": {
-      "name": "person_identity_documents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "number_enc": {
-          "name": "number_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "number_last4": {
-          "name": "number_last4",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "expiry_date": {
-          "name": "expiry_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issuing_country": {
-          "name": "issuing_country",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_identity_documents_person_idx": {
-          "name": "person_identity_documents_person_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "person_identity_documents_open_uq": {
-          "name": "person_identity_documents_open_uq",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"person_identity_documents\".\"effective_to\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_identity_documents_org_id_orgs_id_fk": {
-          "name": "person_identity_documents_org_id_orgs_id_fk",
-          "tableFrom": "person_identity_documents",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_identity_documents_person_id_people_id_fk": {
-          "name": "person_identity_documents_person_id_people_id_fk",
-          "tableFrom": "person_identity_documents",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"person_identity_documents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"person_identity_documents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "person_identity_documents_kind_ck": {
-          "name": "person_identity_documents_kind_ck",
-          "value": "\"person_identity_documents\".\"kind\" in ('passport', 'driving_licence')"
-        },
-        "person_identity_documents_dates_ck": {
-          "name": "person_identity_documents_dates_ck",
-          "value": "\"person_identity_documents\".\"effective_to\" is null or \"person_identity_documents\".\"effective_to\" >= \"person_identity_documents\".\"effective_from\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_nomination_members": {
-      "name": "person_nomination_members",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "full_name": {
-          "name": "full_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "relation": {
-          "name": "relation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date_of_birth": {
-          "name": "date_of_birth",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "residing_with_member": {
-          "name": "residing_with_member",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "residence": {
-          "name": "residence",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_nomination_members_person_idx": {
-          "name": "person_nomination_members_person_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_nomination_members_org_id_orgs_id_fk": {
-          "name": "person_nomination_members_org_id_orgs_id_fk",
-          "tableFrom": "person_nomination_members",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_nomination_members_person_id_people_id_fk": {
-          "name": "person_nomination_members_person_id_people_id_fk",
-          "tableFrom": "person_nomination_members",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"person_nomination_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"person_nomination_members\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "person_nomination_members_kind_ck": {
-          "name": "person_nomination_members_kind_ck",
-          "value": "\"person_nomination_members\".\"kind\" in ('pension', 'esi')"
-        },
-        "person_nomination_members_dates_ck": {
-          "name": "person_nomination_members_dates_ck",
-          "value": "\"person_nomination_members\".\"effective_to\" is null or \"person_nomination_members\".\"effective_to\" >= \"person_nomination_members\".\"effective_from\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_pf_history": {
-      "name": "person_pf_history",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "previous_member": {
-          "name": "previous_member",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "previous_account_enc": {
-          "name": "previous_account_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_account_last4": {
-          "name": "previous_account_last4",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_establishment": {
-          "name": "previous_establishment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "date_of_leaving": {
-          "name": "date_of_leaving",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scheme_certificate_no": {
-          "name": "scheme_certificate_no",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pension_withdrawn": {
-          "name": "pension_withdrawn",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "international_worker": {
-          "name": "international_worker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "country": {
-          "name": "country",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_pf_history_person_idx": {
-          "name": "person_pf_history_person_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "person_pf_history_open_uq": {
-          "name": "person_pf_history_open_uq",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"person_pf_history\".\"effective_to\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_pf_history_org_id_orgs_id_fk": {
-          "name": "person_pf_history_org_id_orgs_id_fk",
-          "tableFrom": "person_pf_history",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_pf_history_person_id_people_id_fk": {
-          "name": "person_pf_history_person_id_people_id_fk",
-          "tableFrom": "person_pf_history",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"person_pf_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"person_pf_history\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "person_pf_history_dates_ck": {
-          "name": "person_pf_history_dates_ck",
-          "value": "\"person_pf_history\".\"effective_to\" is null or \"person_pf_history\".\"effective_to\" >= \"person_pf_history\".\"effective_from\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.person_pre_joining": {
-      "name": "person_pre_joining",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'onboarding'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_pre_joining_person_uq": {
-          "name": "person_pre_joining_person_uq",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_pre_joining_org_id_orgs_id_fk": {
-          "name": "person_pre_joining_org_id_orgs_id_fk",
-          "tableFrom": "person_pre_joining",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_pre_joining_person_id_people_id_fk": {
-          "name": "person_pre_joining_person_id_people_id_fk",
-          "tableFrom": "person_pre_joining",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"person_pre_joining\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"person_pre_joining\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.person_references": {
-      "name": "person_references",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "full_name": {
-          "name": "full_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "relationship": {
-          "name": "relationship",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "organisation": {
-          "name": "organisation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "phone": {
-          "name": "phone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "person_references_person_idx": {
-          "name": "person_references_person_idx",
-          "columns": [
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "person_references_org_id_orgs_id_fk": {
-          "name": "person_references_org_id_orgs_id_fk",
-          "tableFrom": "person_references",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "person_references_person_id_people_id_fk": {
-          "name": "person_references_person_id_people_id_fk",
-          "tableFrom": "person_references",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"person_references\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"person_references\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.prior_experiences": {
@@ -27271,8 +26272,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.onboarding_cases": {
-      "name": "onboarding_cases",
+    "public.period_close_adjustments": {
+      "name": "period_close_adjustments",
       "schema": "",
       "columns": {
         "id": {
@@ -27288,53 +26289,48 @@
           "primaryKey": false,
           "notNull": true
         },
-        "application_id": {
-          "name": "application_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "offer_id": {
-          "name": "offer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "candidate_id": {
-          "name": "candidate_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "candidate_user_id": {
-          "name": "candidate_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "person_id": {
           "name": "person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "position_id": {
-          "name": "position_id",
+        "period_id": {
+          "name": "period_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "grade_id": {
-          "name": "grade_id",
-          "type": "uuid",
+        "work_date": {
+          "name": "work_date",
+          "type": "date",
           "primaryKey": false,
           "notNull": true
         },
-        "department_id": {
-          "name": "department_id",
-          "type": "uuid",
+        "milli_days": {
+          "name": "milli_days",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "effective_on": {
+          "name": "effective_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "legal_entity_id": {
           "name": "legal_entity_id",
@@ -27342,79 +26338,17 @@
           "primaryKey": false,
           "notNull": false
         },
-        "location_id": {
-          "name": "location_id",
+        "department_id": {
+          "name": "department_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "state_code": {
-          "name": "state_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "joining_date": {
-          "name": "joining_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "due_date": {
-          "name": "due_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "facts": {
-          "name": "facts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_job": {
-          "name": "first_job",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "submitted_at": {
-          "name": "submitted_at",
+        "decided_at": {
+          "name": "decided_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "verified_at": {
-          "name": "verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verified_by": {
-          "name": "verified_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reopen_reason": {
-          "name": "reopen_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "opened_by": {
-          "name": "opened_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'offer_accepted'"
         },
         "created_by": {
           "name": "created_by",
@@ -27444,83 +26378,87 @@
         }
       },
       "indexes": {
-        "onboarding_cases_application_uq": {
-          "name": "onboarding_cases_application_uq",
+        "period_close_adjustments_person_idx": {
+          "name": "period_close_adjustments_person_idx",
           "columns": [
             {
-              "expression": "application_id",
+              "expression": "org_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "onboarding_cases_person_uq": {
-          "name": "onboarding_cases_person_uq",
-          "columns": [
+            },
             {
               "expression": "person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "effective_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "period_close_adjustments_effective_idx": {
+          "name": "period_close_adjustments_effective_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "period_close_adjustments_open_uq": {
+          "name": "period_close_adjustments_open_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "onboarding_cases_status_idx": {
-          "name": "onboarding_cases_status_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "onboarding_cases_user_idx": {
-          "name": "onboarding_cases_user_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "candidate_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
+          "where": "\"period_close_adjustments\".\"status\" in ('pending', 'approved')",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "onboarding_cases_org_id_orgs_id_fk": {
-          "name": "onboarding_cases_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_cases",
+        "period_close_adjustments_org_id_orgs_id_fk": {
+          "name": "period_close_adjustments_org_id_orgs_id_fk",
+          "tableFrom": "period_close_adjustments",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -27531,48 +26469,9 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_cases_application_id_applications_id_fk": {
-          "name": "onboarding_cases_application_id_applications_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "applications",
-          "columnsFrom": [
-            "application_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_candidate_id_candidates_id_fk": {
-          "name": "onboarding_cases_candidate_id_candidates_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "candidates",
-          "columnsFrom": [
-            "candidate_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_candidate_user_id_users_id_fk": {
-          "name": "onboarding_cases_candidate_user_id_users_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "users",
-          "columnsFrom": [
-            "candidate_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_person_id_people_id_fk": {
-          "name": "onboarding_cases_person_id_people_id_fk",
-          "tableFrom": "onboarding_cases",
+        "period_close_adjustments_person_id_people_id_fk": {
+          "name": "period_close_adjustments_person_id_people_id_fk",
+          "tableFrom": "period_close_adjustments",
           "tableTo": "people",
           "columnsFrom": [
             "person_id"
@@ -27583,64 +26482,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_cases_position_id_positions_id_fk": {
-          "name": "onboarding_cases_position_id_positions_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "positions",
+        "period_close_adjustments_period_id_period_close_periods_id_fk": {
+          "name": "period_close_adjustments_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_adjustments",
+          "tableTo": "period_close_periods",
           "columnsFrom": [
-            "position_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_grade_id_grades_id_fk": {
-          "name": "onboarding_cases_grade_id_grades_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "grades",
-          "columnsFrom": [
-            "grade_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_department_id_departments_id_fk": {
-          "name": "onboarding_cases_department_id_departments_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "departments",
-          "columnsFrom": [
-            "department_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_legal_entity_id_legal_entities_id_fk": {
-          "name": "onboarding_cases_legal_entity_id_legal_entities_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "legal_entities",
-          "columnsFrom": [
-            "legal_entity_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_cases_location_id_locations_id_fk": {
-          "name": "onboarding_cases_location_id_locations_id_fk",
-          "tableFrom": "onboarding_cases",
-          "tableTo": "locations",
-          "columnsFrom": [
-            "location_id"
+            "period_id"
           ],
           "columnsTo": [
             "id"
@@ -27659,20 +26506,24 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_cases\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_cases\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_adjustments\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_adjustments\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "onboarding_cases_status_ck": {
-          "name": "onboarding_cases_status_ck",
-          "value": "\"status\" in ('open', 'in_review', 'verified', 'cancelled')"
+        "period_close_adjustments_status_ck": {
+          "name": "period_close_adjustments_status_ck",
+          "value": "\"period_close_adjustments\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')"
+        },
+        "period_close_adjustments_days_ck": {
+          "name": "period_close_adjustments_days_ck",
+          "value": "\"period_close_adjustments\".\"milli_days\" > 0 and \"period_close_adjustments\".\"milli_days\" <= 1000"
         }
       },
       "isRLSEnabled": false
     },
-    "public.onboarding_checklist_items": {
-      "name": "onboarding_checklist_items",
+    "public.period_close_confirmations": {
+      "name": "period_close_confirmations",
       "schema": "",
       "columns": {
         "id": {
@@ -27688,412 +26539,29 @@
           "primaryKey": false,
           "notNull": true
         },
-        "key": {
-          "name": "key",
+        "signoff_id": {
+          "name": "signoff_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_id": {
+          "name": "period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hint": {
-          "name": "hint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "category": {
-          "name": "category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'other'"
-        },
-        "relates_to": {
-          "name": "relates_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "mandatory": {
-          "name": "mandatory",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "document_type_key": {
-          "name": "document_type_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "file_kinds": {
-          "name": "file_kinds",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "original_required": {
-          "name": "original_required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "to_follow_allowed": {
-          "name": "to_follow_allowed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "conditions": {
-          "name": "conditions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "onboarding_checklist_items_key_from_uq": {
-          "name": "onboarding_checklist_items_key_from_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "effective_from",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "onboarding_checklist_items_lookup_idx": {
-          "name": "onboarding_checklist_items_lookup_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "effective_to",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "onboarding_checklist_items_org_id_orgs_id_fk": {
-          "name": "onboarding_checklist_items_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_checklist_items",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"onboarding_checklist_items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_checklist_items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "onboarding_checklist_items_dates_ck": {
-          "name": "onboarding_checklist_items_dates_ck",
-          "value": "\"onboarding_checklist_items\".\"effective_to\" is null or \"onboarding_checklist_items\".\"effective_to\" >= \"onboarding_checklist_items\".\"effective_from\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.onboarding_consents": {
-      "name": "onboarding_consents",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "wording_id": {
-          "name": "wording_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "accepted_at": {
-          "name": "accepted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "via": {
-          "name": "via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'candidate'"
-        }
-      },
-      "indexes": {
-        "onboarding_consents_case_kind_uq": {
-          "name": "onboarding_consents_case_kind_uq",
-          "columns": [
-            {
-              "expression": "case_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "onboarding_consents_org_id_orgs_id_fk": {
-          "name": "onboarding_consents_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_consents",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_consents_case_id_onboarding_cases_id_fk": {
-          "name": "onboarding_consents_case_id_onboarding_cases_id_fk",
-          "tableFrom": "onboarding_consents",
-          "tableTo": "onboarding_cases",
-          "columnsFrom": [
-            "case_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "onboarding_consents_wording_id_onboarding_wordings_id_fk": {
-          "name": "onboarding_consents_wording_id_onboarding_wordings_id_fk",
-          "tableFrom": "onboarding_consents",
-          "tableTo": "onboarding_wordings",
-          "columnsFrom": [
-            "wording_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"onboarding_consents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_consents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.onboarding_events": {
-      "name": "onboarding_events",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actor_id": {
-          "name": "actor_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actor_kind": {
-          "name": "actor_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "detail": {
-          "name": "detail",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -28104,11 +26572,23 @@
         }
       },
       "indexes": {
-        "onboarding_events_case_idx": {
-          "name": "onboarding_events_case_idx",
+        "period_close_confirmations_person_idx": {
+          "name": "period_close_confirmations_person_idx",
           "columns": [
             {
-              "expression": "case_id",
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -28127,9 +26607,9 @@
         }
       },
       "foreignKeys": {
-        "onboarding_events_org_id_orgs_id_fk": {
-          "name": "onboarding_events_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_events",
+        "period_close_confirmations_org_id_orgs_id_fk": {
+          "name": "period_close_confirmations_org_id_orgs_id_fk",
+          "tableFrom": "period_close_confirmations",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -28140,35 +26620,57 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_events_case_id_onboarding_cases_id_fk": {
-          "name": "onboarding_events_case_id_onboarding_cases_id_fk",
-          "tableFrom": "onboarding_events",
-          "tableTo": "onboarding_cases",
+        "period_close_confirmations_signoff_id_period_close_signoffs_id_fk": {
+          "name": "period_close_confirmations_signoff_id_period_close_signoffs_id_fk",
+          "tableFrom": "period_close_confirmations",
+          "tableTo": "period_close_signoffs",
           "columnsFrom": [
-            "case_id"
+            "signoff_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_events_item_id_onboarding_items_id_fk": {
-          "name": "onboarding_events_item_id_onboarding_items_id_fk",
-          "tableFrom": "onboarding_events",
-          "tableTo": "onboarding_items",
+        "period_close_confirmations_period_id_period_close_periods_id_fk": {
+          "name": "period_close_confirmations_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_confirmations",
+          "tableTo": "period_close_periods",
           "columnsFrom": [
-            "item_id"
+            "period_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_confirmations_person_id_people_id_fk": {
+          "name": "period_close_confirmations_person_id_people_id_fk",
+          "tableFrom": "period_close_confirmations",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "period_close_confirmations_signoff_person_uq": {
+          "name": "period_close_confirmations_signoff_person_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "signoff_id",
+            "person_id"
+          ]
+        }
+      },
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -28177,15 +26679,15 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_events\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_events\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_confirmations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_confirmations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onboarding_forms": {
-      "name": "onboarding_forms",
+    "public.period_close_overtime": {
+      "name": "period_close_overtime",
       "schema": "",
       "columns": {
         "id": {
@@ -28201,87 +26703,98 @@
           "primaryKey": false,
           "notNull": true
         },
-        "case_id": {
-          "name": "case_id",
+        "period_id": {
+          "name": "period_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "item_id": {
-          "name": "item_id",
+        "person_id": {
+          "name": "person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "department_id": {
+          "name": "department_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "data_hash": {
-          "name": "data_hash",
-          "type": "text",
+        "requires_approval": {
+          "name": "requires_approval",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true
         },
-        "data_enc": {
-          "name": "data_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "render_state": {
-          "name": "render_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "render_attempts": {
-          "name": "render_attempts",
+        "raw_minutes": {
+          "name": "raw_minutes",
           "type": "integer",
           "primaryKey": false,
+          "notNull": true
+        },
+        "counted_minutes": {
+          "name": "counted_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days": {
+          "name": "days",
+          "type": "jsonb",
+          "primaryKey": false,
           "notNull": true,
-          "default": 0
+          "default": "'[]'::jsonb"
         },
-        "document_id": {
-          "name": "document_id",
-          "type": "uuid",
+        "statutory": {
+          "name": "statutory",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": false,
+          "default": "null"
         },
-        "signing_request_id": {
-          "name": "signing_request_id",
-          "type": "uuid",
+        "policy_version_ids": {
+          "name": "policy_version_ids",
+          "type": "text[]",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
-        "sign_state": {
-          "name": "sign_state",
+        "input_hash": {
+          "name": "input_hash",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'unsigned'"
+          "notNull": true
         },
-        "signed_at": {
-          "name": "signed_at",
+        "decided_at": {
+          "name": "decided_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "paper_recorded_by": {
-          "name": "paper_recorded_by",
+        "created_by": {
+          "name": "created_by",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "superseded": {
-          "name": "superseded",
-          "type": "boolean",
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -28299,17 +26812,17 @@
         }
       },
       "indexes": {
-        "onboarding_forms_case_idx": {
-          "name": "onboarding_forms_case_idx",
+        "period_close_overtime_person_idx": {
+          "name": "period_close_overtime_person_idx",
           "columns": [
             {
-              "expression": "case_id",
+              "expression": "org_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "kind",
+              "expression": "person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -28322,9 +26835,9 @@
         }
       },
       "foreignKeys": {
-        "onboarding_forms_org_id_orgs_id_fk": {
-          "name": "onboarding_forms_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_forms",
+        "period_close_overtime_org_id_orgs_id_fk": {
+          "name": "period_close_overtime_org_id_orgs_id_fk",
+          "tableFrom": "period_close_overtime",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -28335,38 +26848,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_forms_case_id_onboarding_cases_id_fk": {
-          "name": "onboarding_forms_case_id_onboarding_cases_id_fk",
-          "tableFrom": "onboarding_forms",
-          "tableTo": "onboarding_cases",
+        "period_close_overtime_period_id_period_close_periods_id_fk": {
+          "name": "period_close_overtime_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_overtime",
+          "tableTo": "period_close_periods",
           "columnsFrom": [
-            "case_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "onboarding_forms_item_id_onboarding_items_id_fk": {
-          "name": "onboarding_forms_item_id_onboarding_items_id_fk",
-          "tableFrom": "onboarding_forms",
-          "tableTo": "onboarding_items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "onboarding_forms_document_id_documents_id_fk": {
-          "name": "onboarding_forms_document_id_documents_id_fk",
-          "tableFrom": "onboarding_forms",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id"
+            "period_id"
           ],
           "columnsTo": [
             "id"
@@ -28374,12 +26861,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_forms_signing_request_id_signing_requests_id_fk": {
-          "name": "onboarding_forms_signing_request_id_signing_requests_id_fk",
-          "tableFrom": "onboarding_forms",
-          "tableTo": "signing_requests",
+        "period_close_overtime_person_id_people_id_fk": {
+          "name": "period_close_overtime_person_id_people_id_fk",
+          "tableFrom": "period_close_overtime",
+          "tableTo": "people",
           "columnsFrom": [
-            "signing_request_id"
+            "person_id"
           ],
           "columnsTo": [
             "id"
@@ -28389,7 +26876,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "period_close_overtime_period_person_uq": {
+          "name": "period_close_overtime_period_person_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "period_id",
+            "person_id"
+          ]
+        }
+      },
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -28398,28 +26894,24 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_forms\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_forms\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_overtime\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_overtime\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "onboarding_forms_kind_ck": {
-          "name": "onboarding_forms_kind_ck",
-          "value": "\"kind\" in ('pf_declaration', 'pf_nomination', 'gratuity_nomination', 'esi_declaration')"
+        "period_close_overtime_status_ck": {
+          "name": "period_close_overtime_status_ck",
+          "value": "\"period_close_overtime\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn')"
         },
-        "onboarding_forms_render_ck": {
-          "name": "onboarding_forms_render_ck",
-          "value": "\"onboarding_forms\".\"render_state\" in ('queued', 'rendering', 'ready', 'failed')"
-        },
-        "onboarding_forms_sign_ck": {
-          "name": "onboarding_forms_sign_ck",
-          "value": "\"onboarding_forms\".\"sign_state\" in ('unsigned', 'signed', 'paper')"
+        "period_close_overtime_minutes_ck": {
+          "name": "period_close_overtime_minutes_ck",
+          "value": "\"period_close_overtime\".\"raw_minutes\" >= 0 and \"period_close_overtime\".\"counted_minutes\" >= 0"
         }
       },
       "isRLSEnabled": false
     },
-    "public.onboarding_insurance": {
-      "name": "onboarding_insurance",
+    "public.period_close_periods": {
+      "name": "period_close_periods",
       "schema": "",
       "columns": {
         "id": {
@@ -28435,53 +26927,65 @@
           "primaryKey": false,
           "notNull": true
         },
-        "case_id": {
-          "name": "case_id",
+        "legal_entity_id": {
+          "name": "legal_entity_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "covered_family_ids": {
-          "name": "covered_family_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "cover_self": {
-          "name": "cover_self",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "nominee_family_id": {
-          "name": "nominee_family_id",
+        "settings_id": {
+          "name": "settings_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "nominee_name": {
-          "name": "nominee_name",
+        "from_date": {
+          "name": "from_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_date": {
+          "name": "to_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cut_off_date": {
+          "name": "cut_off_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'open'"
         },
-        "nominee_relation": {
-          "name": "nominee_relation",
-          "type": "text",
+        "current_version": {
+          "name": "current_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "created_by": {
-          "name": "created_by",
+        "closed_by": {
+          "name": "closed_by",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
+        "reopened_at": {
+          "name": "reopened_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -28501,150 +27005,8 @@
         }
       },
       "indexes": {
-        "onboarding_insurance_case_uq": {
-          "name": "onboarding_insurance_case_uq",
-          "columns": [
-            {
-              "expression": "case_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "onboarding_insurance_org_id_orgs_id_fk": {
-          "name": "onboarding_insurance_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_insurance",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_insurance_case_id_onboarding_cases_id_fk": {
-          "name": "onboarding_insurance_case_id_onboarding_cases_id_fk",
-          "tableFrom": "onboarding_insurance",
-          "tableTo": "onboarding_cases",
-          "columnsFrom": [
-            "case_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"onboarding_insurance\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_insurance\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.onboarding_insurance_rules": {
-      "name": "onboarding_insurance_rules",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "relation": {
-          "name": "relation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "max_age_years": {
-          "name": "max_age_years",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "max_count": {
-          "name": "max_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "onboarding_insurance_rules_uq": {
-          "name": "onboarding_insurance_rules_uq",
+        "period_close_periods_range_idx": {
+          "name": "period_close_periods_range_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -28653,28 +27015,34 @@
               "nulls": "last"
             },
             {
-              "expression": "relation",
+              "expression": "legal_entity_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "effective_from",
+              "expression": "from_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "to_date",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "onboarding_insurance_rules_org_id_orgs_id_fk": {
-          "name": "onboarding_insurance_rules_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_insurance_rules",
+        "period_close_periods_org_id_orgs_id_fk": {
+          "name": "period_close_periods_org_id_orgs_id_fk",
+          "tableFrom": "period_close_periods",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -28684,10 +27052,46 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "period_close_periods_legal_entity_id_legal_entities_id_fk": {
+          "name": "period_close_periods_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "period_close_periods",
+          "tableTo": "legal_entities",
+          "columnsFrom": [
+            "legal_entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_periods_settings_id_period_close_settings_id_fk": {
+          "name": "period_close_periods_settings_id_period_close_settings_id_fk",
+          "tableFrom": "period_close_periods",
+          "tableTo": "period_close_settings",
+          "columnsFrom": [
+            "settings_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "period_close_periods_entity_from_uq": {
+          "name": "period_close_periods_entity_from_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "legal_entity_id",
+            "from_date"
+          ]
+        }
+      },
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -28696,15 +27100,24 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_insurance_rules\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_insurance_rules\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_periods\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_periods\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "period_close_periods_status_ck": {
+          "name": "period_close_periods_status_ck",
+          "value": "\"period_close_periods\".\"status\" in ('open', 'verification', 'ready', 'closed', 'reopened')"
+        },
+        "period_close_periods_dates_ck": {
+          "name": "period_close_periods_dates_ck",
+          "value": "\"period_close_periods\".\"to_date\" >= \"period_close_periods\".\"from_date\""
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.onboarding_item_documents": {
-      "name": "onboarding_item_documents",
+    "public.period_close_reminders": {
+      "name": "period_close_reminders",
       "schema": "",
       "columns": {
         "id": {
@@ -28720,66 +27133,43 @@
           "primaryKey": false,
           "notNull": true
         },
-        "item_id": {
-          "name": "item_id",
+        "period_id": {
+          "name": "period_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "document_id": {
-          "name": "document_id",
-          "type": "uuid",
+        "group_key": {
+          "name": "group_key",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "added_by": {
-          "name": "added_by",
+        "offset_days": {
+          "name": "offset_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recipient_user_id": {
+          "name": "recipient_user_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "added_via": {
-          "name": "added_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'candidate'"
-        },
-        "created_at": {
-          "name": "created_at",
+        "sent_at": {
+          "name": "sent_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         }
       },
-      "indexes": {
-        "onboarding_item_documents_uq": {
-          "name": "onboarding_item_documents_uq",
-          "columns": [
-            {
-              "expression": "item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "document_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "onboarding_item_documents_org_id_orgs_id_fk": {
-          "name": "onboarding_item_documents_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_item_documents",
+        "period_close_reminders_org_id_orgs_id_fk": {
+          "name": "period_close_reminders_org_id_orgs_id_fk",
+          "tableFrom": "period_close_reminders",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -28790,25 +27180,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_item_documents_item_id_onboarding_items_id_fk": {
-          "name": "onboarding_item_documents_item_id_onboarding_items_id_fk",
-          "tableFrom": "onboarding_item_documents",
-          "tableTo": "onboarding_items",
+        "period_close_reminders_period_id_period_close_periods_id_fk": {
+          "name": "period_close_reminders_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_reminders",
+          "tableTo": "period_close_periods",
           "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "onboarding_item_documents_document_id_documents_id_fk": {
-          "name": "onboarding_item_documents_document_id_documents_id_fk",
-          "tableFrom": "onboarding_item_documents",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id"
+            "period_id"
           ],
           "columnsTo": [
             "id"
@@ -28818,7 +27195,17 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "period_close_reminders_uq": {
+          "name": "period_close_reminders_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "period_id",
+            "group_key",
+            "offset_days"
+          ]
+        }
+      },
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -28827,15 +27214,15 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_item_documents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_item_documents\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_reminders\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_reminders\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onboarding_items": {
-      "name": "onboarding_items",
+    "public.period_close_requests": {
+      "name": "period_close_requests",
       "schema": "",
       "columns": {
         "id": {
@@ -28851,8 +27238,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "case_id": {
-          "name": "case_id",
+        "period_id": {
+          "name": "period_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -28863,128 +27250,28 @@
           "primaryKey": false,
           "notNull": true
         },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "step": {
-          "name": "step",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hint": {
-          "name": "hint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "checklist_item_id": {
-          "name": "checklist_item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "document_type_key": {
-          "name": "document_type_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "relates_to": {
-          "name": "relates_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_kinds": {
-          "name": "file_kinds",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": false
-        },
         "status": {
           "name": "status",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'not_started'"
+          "default": "'pending'"
         },
-        "mandatory": {
-          "name": "mandatory",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "original_required": {
-          "name": "original_required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "original_seen_at": {
-          "name": "original_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "original_seen_by": {
-          "name": "original_seen_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_follow_allowed": {
-          "name": "to_follow_allowed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "to_follow_due": {
-          "name": "to_follow_due",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "needs_review": {
-          "name": "needs_review",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "entered_by": {
-          "name": "entered_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "entered_via": {
-          "name": "entered_via",
+        "reason": {
+          "name": "reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "timestamp with time zone",
+        "checks": {
+          "name": "checks",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
-        "decided_by": {
-          "name": "decided_by",
+        "legal_entity_id": {
+          "name": "legal_entity_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -28995,347 +27282,11 @@
           "primaryKey": false,
           "notNull": false
         },
-        "return_reason": {
-          "name": "return_reason",
-          "type": "text",
+        "result_version": {
+          "name": "result_version",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
-        },
-        "draft_enc": {
-          "name": "draft_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "draft_meta": {
-          "name": "draft_meta",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitted_hash": {
-          "name": "submitted_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "onboarding_items_case_key_uq": {
-          "name": "onboarding_items_case_key_uq",
-          "columns": [
-            {
-              "expression": "case_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "onboarding_items_status_idx": {
-          "name": "onboarding_items_status_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "onboarding_items_follow_idx": {
-          "name": "onboarding_items_follow_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "to_follow_due",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "onboarding_items_org_id_orgs_id_fk": {
-          "name": "onboarding_items_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_items",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_items_case_id_onboarding_cases_id_fk": {
-          "name": "onboarding_items_case_id_onboarding_cases_id_fk",
-          "tableFrom": "onboarding_items",
-          "tableTo": "onboarding_cases",
-          "columnsFrom": [
-            "case_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "onboarding_items_checklist_item_id_onboarding_checklist_items_id_fk": {
-          "name": "onboarding_items_checklist_item_id_onboarding_checklist_items_id_fk",
-          "tableFrom": "onboarding_items",
-          "tableTo": "onboarding_checklist_items",
-          "columnsFrom": [
-            "checklist_item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"onboarding_items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "onboarding_items_kind_ck": {
-          "name": "onboarding_items_kind_ck",
-          "value": "\"onboarding_items\".\"kind\" in ('document', 'section')"
-        },
-        "onboarding_items_status_ck": {
-          "name": "onboarding_items_status_ck",
-          "value": "\"status\" in ('not_started', 'in_progress', 'submitted', 'accepted', 'rejected', 'to_follow')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.onboarding_reminders": {
-      "name": "onboarding_reminders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_id": {
-          "name": "item_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lead_days": {
-          "name": "lead_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "audience": {
-          "name": "audience",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "onboarding_reminders_uq": {
-          "name": "onboarding_reminders_uq",
-          "columns": [
-            {
-              "expression": "item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lead_days",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "audience",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "onboarding_reminders_org_id_orgs_id_fk": {
-          "name": "onboarding_reminders_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_reminders",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "onboarding_reminders_item_id_onboarding_items_id_fk": {
-          "name": "onboarding_reminders_item_id_onboarding_items_id_fk",
-          "tableFrom": "onboarding_reminders",
-          "tableTo": "onboarding_items",
-          "columnsFrom": [
-            "item_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"onboarding_reminders\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_reminders\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.onboarding_settings": {
-      "name": "onboarding_settings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_follow_days": {
-          "name": "to_follow_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "due_days_before_joining": {
-          "name": "due_days_before_joining",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reminder_days": {
-          "name": "reminder_days",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fy_start_month": {
-          "name": "fy_start_month",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "minor_age_years": {
-          "name": "minor_age_years",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
         },
         "created_by": {
           "name": "created_by",
@@ -29365,29 +27316,70 @@
         }
       },
       "indexes": {
-        "onboarding_settings_org_uq": {
-          "name": "onboarding_settings_org_uq",
+        "period_close_requests_period_idx": {
+          "name": "period_close_requests_period_idx",
           "columns": [
             {
               "expression": "org_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "period_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "period_close_requests_open_uq": {
+          "name": "period_close_requests_open_uq",
+          "columns": [
+            {
+              "expression": "period_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": true,
+          "where": "\"period_close_requests\".\"status\" in ('pending', 'sent_back')",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "onboarding_settings_org_id_orgs_id_fk": {
-          "name": "onboarding_settings_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_settings",
+        "period_close_requests_org_id_orgs_id_fk": {
+          "name": "period_close_requests_org_id_orgs_id_fk",
+          "tableFrom": "period_close_requests",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_requests_period_id_period_close_periods_id_fk": {
+          "name": "period_close_requests_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_requests",
+          "tableTo": "period_close_periods",
+          "columnsFrom": [
+            "period_id"
           ],
           "columnsTo": [
             "id"
@@ -29406,20 +27398,24 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_requests\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_requests\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "onboarding_settings_fy_ck": {
-          "name": "onboarding_settings_fy_ck",
-          "value": "\"onboarding_settings\".\"fy_start_month\" between 1 and 12"
+        "period_close_requests_kind_ck": {
+          "name": "period_close_requests_kind_ck",
+          "value": "\"period_close_requests\".\"kind\" in ('close', 'reopen')"
+        },
+        "period_close_requests_status_ck": {
+          "name": "period_close_requests_status_ck",
+          "value": "\"period_close_requests\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')"
         }
       },
       "isRLSEnabled": false
     },
-    "public.onboarding_tax": {
-      "name": "onboarding_tax",
+    "public.period_close_send_backs": {
+      "name": "period_close_send_backs",
       "schema": "",
       "columns": {
         "id": {
@@ -29435,59 +27431,35 @@
           "primaryKey": false,
           "notNull": true
         },
-        "case_id": {
-          "name": "case_id",
+        "period_id": {
+          "name": "period_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "regime": {
-          "name": "regime",
-          "type": "text",
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "regime_as_of": {
-          "name": "regime_as_of",
+        "work_date": {
+          "name": "work_date",
           "type": "date",
           "primaryKey": false,
           "notNull": false
         },
-        "heads_enc": {
-          "name": "heads_enc",
+        "note": {
+          "name": "note",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "has_previous_employer": {
-          "name": "has_previous_employer",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_enc": {
-          "name": "previous_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_employer_name": {
-          "name": "previous_employer_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
+        "sent_by": {
+          "name": "sent_by",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -29496,35 +27468,46 @@
           "notNull": true,
           "default": "now()"
         },
-        "updated_at": {
-          "name": "updated_at",
+        "resolved_at": {
+          "name": "resolved_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
+          "notNull": false
         }
       },
       "indexes": {
-        "onboarding_tax_case_uq": {
-          "name": "onboarding_tax_case_uq",
+        "period_close_send_backs_period_idx": {
+          "name": "period_close_send_backs_period_idx",
           "columns": [
             {
-              "expression": "case_id",
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "onboarding_tax_org_id_orgs_id_fk": {
-          "name": "onboarding_tax_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_tax",
+        "period_close_send_backs_org_id_orgs_id_fk": {
+          "name": "period_close_send_backs_org_id_orgs_id_fk",
+          "tableFrom": "period_close_send_backs",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -29535,17 +27518,30 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "onboarding_tax_case_id_onboarding_cases_id_fk": {
-          "name": "onboarding_tax_case_id_onboarding_cases_id_fk",
-          "tableFrom": "onboarding_tax",
-          "tableTo": "onboarding_cases",
+        "period_close_send_backs_period_id_period_close_periods_id_fk": {
+          "name": "period_close_send_backs_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_send_backs",
+          "tableTo": "period_close_periods",
           "columnsFrom": [
-            "case_id"
+            "period_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_send_backs_person_id_people_id_fk": {
+          "name": "period_close_send_backs_person_id_people_id_fk",
+          "tableFrom": "period_close_send_backs",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -29559,15 +27555,15 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_tax\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_tax\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_send_backs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_send_backs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onboarding_tax_heads": {
-      "name": "onboarding_tax_heads",
+    "public.period_close_settings": {
+      "name": "period_close_settings",
       "schema": "",
       "columns": {
         "id": {
@@ -29583,37 +27579,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "key": {
-          "name": "key",
-          "type": "text",
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hint": {
-          "name": "hint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "regimes": {
-          "name": "regimes",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "effective_from": {
           "name": "effective_from",
@@ -29627,6 +27597,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_day": {
+          "name": "start_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cut_off_days": {
+          "name": "cut_off_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reminder_days": {
+          "name": "reminder_days",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::integer[]"
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -29655,8 +27644,8 @@
         }
       },
       "indexes": {
-        "onboarding_tax_heads_key_from_uq": {
-          "name": "onboarding_tax_heads_key_from_uq",
+        "period_close_settings_entity_idx": {
+          "name": "period_close_settings_entity_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -29665,7 +27654,7 @@
               "nulls": "last"
             },
             {
-              "expression": "key",
+              "expression": "legal_entity_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -29677,19 +27666,32 @@
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "onboarding_tax_heads_org_id_orgs_id_fk": {
-          "name": "onboarding_tax_heads_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_tax_heads",
+        "period_close_settings_org_id_orgs_id_fk": {
+          "name": "period_close_settings_org_id_orgs_id_fk",
+          "tableFrom": "period_close_settings",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_settings_legal_entity_id_legal_entities_id_fk": {
+          "name": "period_close_settings_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "period_close_settings",
+          "tableTo": "legal_entities",
+          "columnsFrom": [
+            "legal_entity_id"
           ],
           "columnsTo": [
             "id"
@@ -29708,15 +27710,28 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_tax_heads\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_tax_heads\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "period_close_settings_start_day_ck": {
+          "name": "period_close_settings_start_day_ck",
+          "value": "\"period_close_settings\".\"start_day\" between 1 and 28"
+        },
+        "period_close_settings_cut_off_ck": {
+          "name": "period_close_settings_cut_off_ck",
+          "value": "\"period_close_settings\".\"cut_off_days\" between 0 and 60"
+        },
+        "period_close_settings_dates_ck": {
+          "name": "period_close_settings_dates_ck",
+          "value": "\"period_close_settings\".\"effective_to\" is null or \"period_close_settings\".\"effective_to\" >= \"period_close_settings\".\"effective_from\""
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.onboarding_wordings": {
-      "name": "onboarding_wordings",
+    "public.period_close_signoffs": {
+      "name": "period_close_signoffs",
       "schema": "",
       "columns": {
         "id": {
@@ -29732,63 +27747,38 @@
           "primaryKey": false,
           "notNull": true
         },
+        "period_id": {
+          "name": "period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "group_key": {
+          "name": "group_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "kind": {
           "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "version": {
-          "name": "version",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_from": {
-          "name": "effective_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "effective_to": {
-          "name": "effective_to",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
+        "signed_by": {
+          "name": "signed_by",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
+        "reason": {
+          "name": "reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
+        "signed_at": {
+          "name": "signed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -29796,8 +27786,8 @@
         }
       },
       "indexes": {
-        "onboarding_wordings_version_uq": {
-          "name": "onboarding_wordings_version_uq",
+        "period_close_signoffs_period_idx": {
+          "name": "period_close_signoffs_period_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -29806,31 +27796,44 @@
               "nulls": "last"
             },
             {
-              "expression": "kind",
+              "expression": "period_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "version",
+              "expression": "group_key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "onboarding_wordings_org_id_orgs_id_fk": {
-          "name": "onboarding_wordings_org_id_orgs_id_fk",
-          "tableFrom": "onboarding_wordings",
+        "period_close_signoffs_org_id_orgs_id_fk": {
+          "name": "period_close_signoffs_org_id_orgs_id_fk",
+          "tableFrom": "period_close_signoffs",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_signoffs_period_id_period_close_periods_id_fk": {
+          "name": "period_close_signoffs_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_signoffs",
+          "tableTo": "period_close_periods",
+          "columnsFrom": [
+            "period_id"
           ],
           "columnsTo": [
             "id"
@@ -29849,8 +27852,609 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"onboarding_wordings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"onboarding_wordings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"period_close_signoffs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_signoffs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "period_close_signoffs_kind_ck": {
+          "name": "period_close_signoffs_kind_ck",
+          "value": "\"period_close_signoffs\".\"kind\" in ('manager', 'hr', 'hr_on_behalf')"
+        },
+        "period_close_signoffs_reason_ck": {
+          "name": "period_close_signoffs_reason_ck",
+          "value": "\"period_close_signoffs\".\"kind\" <> 'hr_on_behalf' or (\"period_close_signoffs\".\"reason\" is not null and length(btrim(\"period_close_signoffs\".\"reason\")) >= 5)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.period_close_snapshot_people": {
+      "name": "period_close_snapshot_people",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "snapshot_id": {
+          "name": "snapshot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_id": {
+          "name": "period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "department_id": {
+          "name": "department_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "employed_from": {
+          "name": "employed_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "employed_to": {
+          "name": "employed_to",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days_in_period_milli": {
+          "name": "days_in_period_milli",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days_employed_milli": {
+          "name": "days_employed_milli",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "working_days_in_period_milli": {
+          "name": "working_days_in_period_milli",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "working_days_employed_milli": {
+          "name": "working_days_employed_milli",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paid_days_milli": {
+          "name": "paid_days_milli",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lop_milli": {
+          "name": "lop_milli",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "late_lop": {
+          "name": "late_lop",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "reversals": {
+          "name": "reversals",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "netted_reversal_ids": {
+          "name": "netted_reversal_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "overtime_minutes": {
+          "name": "overtime_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "holiday_work": {
+          "name": "holiday_work",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "rule_version_ids": {
+          "name": "rule_version_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "period_close_snapshot_people_person_idx": {
+          "name": "period_close_snapshot_people_person_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "employed_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "period_close_snapshot_people_period_idx": {
+          "name": "period_close_snapshot_people_period_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "period_close_snapshot_people_org_id_orgs_id_fk": {
+          "name": "period_close_snapshot_people_org_id_orgs_id_fk",
+          "tableFrom": "period_close_snapshot_people",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshot_people_snapshot_id_period_close_snapshots_id_fk": {
+          "name": "period_close_snapshot_people_snapshot_id_period_close_snapshots_id_fk",
+          "tableFrom": "period_close_snapshot_people",
+          "tableTo": "period_close_snapshots",
+          "columnsFrom": [
+            "snapshot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshot_people_period_id_period_close_periods_id_fk": {
+          "name": "period_close_snapshot_people_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_snapshot_people",
+          "tableTo": "period_close_periods",
+          "columnsFrom": [
+            "period_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshot_people_person_id_people_id_fk": {
+          "name": "period_close_snapshot_people_person_id_people_id_fk",
+          "tableFrom": "period_close_snapshot_people",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "period_close_snapshot_people_uq": {
+          "name": "period_close_snapshot_people_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "snapshot_id",
+            "person_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"period_close_snapshot_people\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_snapshot_people\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "period_close_snapshot_people_days_ck": {
+          "name": "period_close_snapshot_people_days_ck",
+          "value": "\"period_close_snapshot_people\".\"days_in_period_milli\" >= 0 and \"period_close_snapshot_people\".\"days_employed_milli\" >= 0 and \"period_close_snapshot_people\".\"paid_days_milli\" >= 0 and \"period_close_snapshot_people\".\"lop_milli\" >= 0 and \"period_close_snapshot_people\".\"days_employed_milli\" <= \"period_close_snapshot_people\".\"days_in_period_milli\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.period_close_snapshot_uses": {
+      "name": "period_close_snapshot_uses",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "snapshot_id": {
+          "name": "snapshot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_id": {
+          "name": "period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_by": {
+          "name": "used_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reference": {
+          "name": "reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "period_close_snapshot_uses_period_idx": {
+          "name": "period_close_snapshot_uses_period_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "period_close_snapshot_uses_org_id_orgs_id_fk": {
+          "name": "period_close_snapshot_uses_org_id_orgs_id_fk",
+          "tableFrom": "period_close_snapshot_uses",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshot_uses_snapshot_id_period_close_snapshots_id_fk": {
+          "name": "period_close_snapshot_uses_snapshot_id_period_close_snapshots_id_fk",
+          "tableFrom": "period_close_snapshot_uses",
+          "tableTo": "period_close_snapshots",
+          "columnsFrom": [
+            "snapshot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshot_uses_period_id_period_close_periods_id_fk": {
+          "name": "period_close_snapshot_uses_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_snapshot_uses",
+          "tableTo": "period_close_periods",
+          "columnsFrom": [
+            "period_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "period_close_snapshot_uses_uq": {
+          "name": "period_close_snapshot_uses_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "snapshot_id",
+            "reference"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"period_close_snapshot_uses\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_snapshot_uses\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.period_close_snapshots": {
+      "name": "period_close_snapshots",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_id": {
+          "name": "period_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prepared_by": {
+          "name": "prepared_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_by": {
+          "name": "closed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_date": {
+          "name": "from_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_date": {
+          "name": "to_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_count": {
+          "name": "person_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rule_version_ids": {
+          "name": "rule_version_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "period_close_snapshots_org_id_orgs_id_fk": {
+          "name": "period_close_snapshots_org_id_orgs_id_fk",
+          "tableFrom": "period_close_snapshots",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshots_period_id_period_close_periods_id_fk": {
+          "name": "period_close_snapshots_period_id_period_close_periods_id_fk",
+          "tableFrom": "period_close_snapshots",
+          "tableTo": "period_close_periods",
+          "columnsFrom": [
+            "period_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshots_request_id_period_close_requests_id_fk": {
+          "name": "period_close_snapshots_request_id_period_close_requests_id_fk",
+          "tableFrom": "period_close_snapshots",
+          "tableTo": "period_close_requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "period_close_snapshots_legal_entity_id_legal_entities_id_fk": {
+          "name": "period_close_snapshots_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "period_close_snapshots",
+          "tableTo": "legal_entities",
+          "columnsFrom": [
+            "legal_entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "period_close_snapshots_period_version_uq": {
+          "name": "period_close_snapshots_period_version_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "period_id",
+            "version"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"period_close_snapshots\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"period_close_snapshots\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},

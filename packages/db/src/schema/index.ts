@@ -21,4 +21,5 @@ export * from './interviews';
 export * from './attendance';
 export * from './offers';
 export * from './leave';
+export * from './period-close';
 export * from './onboarding';

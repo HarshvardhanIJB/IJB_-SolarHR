@@ -16,6 +16,7 @@ import { Eye } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { ClosedBadge, useClosedDays } from '../period-close/closed-mark';
 import { RegularisationForm } from './regularisation-form';
 import {
   FLAG_TONE,
@@ -51,6 +52,9 @@ export function DaySheet({
   const selfie = trpc.attendance.selfie.view.useMutation();
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A day in a closed period is frozen (period close): nothing here can change it.
+  const closedOn = useClosedDays([personId], date, date);
+  const closed = closedOn(personId, date);
   const returnFocus = useFocusReturn();
   const close = () => {
     onClose();
@@ -102,7 +106,7 @@ export function DaySheet({
         description={d?.person.name ?? ''}
         width="lg"
         footer={
-          own && d && !asking ? (
+          own && d && !asking && !closed ? (
             <Button variant="primary" onClick={() => setAsking(true)} data-testid="ask-correction">
               {t('askCorrection')}
             </Button>
@@ -112,6 +116,11 @@ export function DaySheet({
         {detail.isLoading && <SkeletonText lines={5} />}
         {detail.isError && <Banner tone="negative" title={errorText(detail.error)} />}
         {failure && <Banner tone="negative" title={failure} />}
+        {closed && (
+          <div className="mb-3" data-testid="closed-day">
+            <ClosedBadge />
+          </div>
+        )}
         {d && asking && (
           <RegularisationForm
             date={date}

@@ -152,8 +152,15 @@
     {
       "idx": 21,
       "version": "7",
-      "when": 1795293981659,
-      "tag": "0021_onboarding",
+      "when": 1795299208199,
+      "tag": "0021_period_close",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795330726739,
+      "tag": "0022_onboarding",
       "breakpoints": true
     }
   ]

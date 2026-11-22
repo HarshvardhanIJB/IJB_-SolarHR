@@ -69,6 +69,10 @@ export function useAccess() {
       locationManage: has('attendance.location.manage'),
       policy: has('attendance.policy.read'),
       recompute: has('attendance.record.recompute'),
+      // Verification and period close (WP-21) add their own tabs to the section.
+      verifyTeam: has('period.verify.team'),
+      periods: has('period.period.read') || has('period.verify.line'),
+      overtime: has('period.overtime.read'),
     };
   }, [me.data, me.isSuccess]);
 }
