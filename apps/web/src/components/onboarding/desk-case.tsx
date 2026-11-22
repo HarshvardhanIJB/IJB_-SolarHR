@@ -81,7 +81,7 @@ function useItemTitle() {
 function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
   const t = useT('desk');
   const tc = useT('caseStatus');
-  const tw = useT('waiting');
+  const twi = useT('waitingInline');
   const ts = useT('steps');
   const title = useItemTitle();
   const utils = trpc.useUtils();
@@ -181,7 +181,7 @@ function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
             <Badge tone={caseTone[summary.status]}>{tc(summary.status)}</Badge>
             {summary.waitingOn !== 'nobody' && (
               <span className="text-callout text-text-2">
-                {t('waitingOn', { who: tw(summary.waitingOn) })}
+                {t('waitingOn', { who: twi(summary.waitingOn) })}
               </span>
             )}
             <span

@@ -456,7 +456,11 @@ test.describe('the main story', () => {
       await second.getByTestId('reveal-reason').fill('Comparing with the card.');
       await second.getByTestId('reveal-confirm').click();
       await expect(second.getByTestId('revealed-value')).toHaveText(pan(31));
-      await second.keyboard.press('Escape');
+      // Escape closes the dialog; it is pressed again until the dialog is really gone.
+      await expect(async () => {
+        await second.keyboard.press('Escape');
+        await expect(second.getByTestId('revealed-value')).toBeHidden({ timeout: 1500 });
+      }).toPass({ timeout: 15_000 });
       await accept(second, 'identity');
       await accept(second, 'bank');
       await expect(second.getByTestId('case-verified')).toBeVisible();

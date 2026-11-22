@@ -90,14 +90,14 @@ export function SectionData({
           return (
             <div
               key={k}
-              className="flex items-center justify-between gap-3 rounded-card border border-border p-3"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-card border border-border p-3"
               data-testid={`number-${k}`}
             >
               <div className="min-w-0">
                 <p className="text-caption text-text-2">
                   <Label name={k} />
                 </p>
-                <p className="num text-body font-medium">{String(g.masked)}</p>
+                <p className="num break-all text-body font-medium">{String(g.masked)}</p>
                 {'expiryDate' in g && (
                   <p className="text-caption text-text-2">
                     {t('validUntil', { date: format(g.expiryDate) })}
@@ -132,14 +132,14 @@ export function SectionData({
                 isRec(n) ? (
                   <div
                     key={kind}
-                    className="flex items-center justify-between gap-3 rounded-card border border-border p-3"
+                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-card border border-border p-3"
                     data-testid={`number-${kind}`}
                   >
                     <div className="min-w-0">
                       <p className="text-caption text-text-2">
                         <Label name={kind} />
                       </p>
-                      <p className="num text-body font-medium">{String(n.masked)}</p>
+                      <p className="num break-all text-body font-medium">{String(n.masked)}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge tone={n.state === 'active' ? 'positive' : 'accent'}>

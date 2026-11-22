@@ -42,6 +42,8 @@ async function check(page: Page, name: string, theme: string) {
     width: page.viewportSize()!.width,
     height: Math.min(Math.max(height, 600), 5000),
   });
+  // A page scrolled to reach an item would show its fixed bars part-way down the picture.
+  await page.evaluate(() => window.scrollTo(0, 0));
   await ready(page);
   await expect(page).toHaveScreenshot(`${name}-${theme}.png`, {
     fullPage: true,
@@ -165,6 +167,13 @@ for (const theme of THEMES) {
       await esi.page.goto('/candidate/onboarding?step=statutory');
       await expect(esi.page.getByTestId('section-esi_declaration')).toBeVisible();
       await expect(esi.page.getByTestId('section-pf_declaration')).toBeVisible();
+      // Nominees are picked from the family already entered; nobody is typed again.
+      const nomination = esi.page.getByTestId('section-pf_nomination');
+      await nomination.getByRole('combobox', { name: 'Choose from your family' }).click();
+      await esi.page.getByRole('option', { name: /Ravi Demo-Contact/ }).click();
+      await expect(nomination.getByTestId('nominee-from-family')).toContainText(
+        'Ravi Demo-Contact',
+      );
       await check(esi.page, 'step-statutory-esi', theme);
       await esi.context.close();
       const plain = await asCandidate(browser, baseURL!, viewport!, theme, 'screens');
@@ -252,8 +261,8 @@ for (const theme of THEMES) {
       await expect(panel.getByRole('button', { name: 'Aadhaar card' })).toBeVisible();
       // The data beside it: the name on the record and the numbers, masked.
       await expect(panel.getByTestId('section-data')).toContainText(CANDIDATES.other!.name);
-      await expect(panel.getByTestId('number-pan')).toContainText('••••');
-      await expect(panel.getByTestId('number-aadhaar')).toContainText('••••');
+      await expect(panel.getByTestId('number-pan')).toContainText(/XXXXXX\w{4}/);
+      await expect(panel.getByTestId('number-aadhaar')).toContainText(/XXXX XXXX \d{4}/);
       await check(page, 'case-section-beside-documents', theme);
     });
 
@@ -266,7 +275,7 @@ for (const theme of THEMES) {
       await imageLoaded(page);
       await expect(panel).toContainText('The data this document proves');
       await expect(panel.getByTestId('section-data')).toContainText(CANDIDATES.other!.name);
-      await expect(panel.getByTestId('number-pan')).toContainText('••••');
+      await expect(panel.getByTestId('number-pan')).toContainText(/XXXXXX\w{4}/);
       await expect(panel.getByRole('button', { name: 'PAN card' })).toBeVisible();
       await check(page, 'case-document-beside-data', theme);
     });

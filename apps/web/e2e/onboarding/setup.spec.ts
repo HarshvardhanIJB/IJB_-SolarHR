@@ -146,7 +146,7 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
   await send('screens', 'family');
   await save('screens', 'consents', { accept: ['background_verification', 'data_protection'] });
   await send('screens', 'consents');
-  await upload('screens', 'doc:pan_card');
+  await upload('screens', 'doc:pan_card', true, true);
   await send('screens', 'doc:pan_card');
   await as(hrActor, (s) =>
     decideItem(s, env.cases.screens!, 'doc:pan_card', {
@@ -155,9 +155,28 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
     }),
   );
   await markMyToFollow(db, await candidate('screens'), 'doc:address_proof');
-  await upload('screens', 'doc:highest_qualification');
+  await upload('screens', 'doc:highest_qualification', true, true);
   await send('screens', 'doc:highest_qualification');
   await as(hrActor, (s) => decideItem(s, env.cases.screens!, 'personal', { decision: 'accept' }));
+
+  // "esi": a family already entered, so the statutory forms offer them as nominees.
+  await save('esi', 'family', {
+    rows: [
+      ...family.rows,
+      {
+        relation: 'spouse',
+        fullName: 'Meera Demo-Contact',
+        dateOfBirth: '1994-03-09',
+        isDependent: true,
+      },
+      {
+        relation: 'child',
+        fullName: 'Aarav Demo-Contact',
+        dateOfBirth: '2020-07-15',
+        isDependent: true,
+      },
+    ],
+  });
 
   // "keyboard": items waiting for a decision.
   await save('keyboard', 'personal', { ...personal, firstJob: true });

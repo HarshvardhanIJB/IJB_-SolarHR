@@ -126,6 +126,11 @@
     "hr": "HR",
     "nobody": "Nobody"
   },
+  "waitingInline": {
+    "candidate": "the candidate",
+    "hr": "HR",
+    "nobody": "nobody"
+  },
   "relation": {
     "spouse": "Spouse",
     "child": "Child",
