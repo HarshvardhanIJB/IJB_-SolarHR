@@ -12,6 +12,7 @@ import {
   formatExplainSteps,
   issueWords,
   lineWords,
+  oneOffKind,
   taxLineWords,
   SECTION_WORDS,
   type RunTotals,
@@ -96,8 +97,8 @@ export async function listRunPeople(s: ScopedSession, input: { runId: string }):
       view.payNet = r.state === 'held' || result.status !== 'ok' ? '0' : T(result.totals.net);
       const flags = new Set<string>();
       if (result.lines.some((l) => l.section === 'arrears' && l.amount !== 0n)) flags.add('arrears');
-      if (result.lines.some((l) => l.code.startsWith('ot.'))) flags.add('overtime');
-      if (result.lines.some((l) => l.code.startsWith('adj.') || l.code.startsWith('src.'))) flags.add('adjustment');
+      if (result.lines.some((l) => oneOffKind(l.code) === 'ot')) flags.add('overtime');
+      if (result.lines.some((l) => ['adj', 'src'].includes(oneOffKind(l.code) ?? ''))) flags.add('adjustment');
       if (result.facts.time && result.facts.time.lopDays !== '0') flags.add('loss_of_pay');
       if (result.facts.time && result.facts.time.employedFrom > run.periodFrom) flags.add('joined');
       if (result.facts.time && result.facts.time.employedTo < run.periodTo) flags.add('left');
@@ -207,7 +208,7 @@ function sentenceFor(line: EmployeeResult['lines'][number], result: EmployeeResu
     return { key: 'pf', params: { wage: T(result.facts.pf.contributionWage) } };
   if (line.code === 'tds' && result.facts.tax)
     return { key: 'tds', params: { regime: result.facts.tax['regime'] ?? '' } };
-  if (line.code.startsWith('ot.')) return { key: 'overtime', params: {} };
+  if (oneOffKind(line.code) === 'ot') return { key: 'overtime', params: {} };
   return null;
 }
 
@@ -293,7 +294,11 @@ export async function getPersonSheet(s: ScopedSession, input: { runId: string; p
       employerCost: T(result.totals.employerCost),
     },
     carryForwards: result.carryForwards.map((c) => ({ code: c.code, type: c.type, amount: T(c.amount), reason: c.reason })),
-    issues: result.issues.map((i) => ({ code: i.code, severity: i.severity, words: issueWords(i.code) })),
+    issues: [...new Map(result.issues.map((i) => [`${i.code}:${i.severity}`, i])).values()].map((i) => ({
+      code: i.code,
+      severity: i.severity,
+      words: issueWords(i.code),
+    })),
     adjustments: (extras?.adjustments ?? []).map((a) => ({ label: a.label, kind: a.kind, amount: T(a.amount), reason: a.reason })),
     sources: (extras?.sources ?? []).map((src) => ({
       key: src.key,

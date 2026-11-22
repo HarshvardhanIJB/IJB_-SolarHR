@@ -15,7 +15,8 @@ import {
   approveRequest,
   defineApprovalEntity,
   getFieldCipher,
-  sendBackRequest,
+  rejectRequest,
+  resubmitRequest,
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
@@ -112,6 +113,35 @@ async function unreviewedFlagged(s: ScopedSession, run: RunRow): Promise<string[
   return view.people.filter((v) => v.flagged && !seen.has(v.personId)).map((v) => v.personId);
 }
 
+/** Starts a stage's approval, or continues one the approvals inbox sent back (the engine keeps those open). */
+async function submitStage(
+  s: ScopedSession,
+  input: { entityType: string; runId: string; makerId: string; title: string; legalEntityId: string },
+): Promise<void> {
+  const [sentBack] = await s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, input.entityType),
+        eq(approvalRequests.entityId, input.runId),
+        eq(approvalRequests.status, 'sent_back'),
+      ),
+    );
+  if (sentBack) {
+    await resubmitRequest(s, sentBack.id, { title: input.title, comment: null });
+    return;
+  }
+  await submitForApproval(s, {
+    entityType: input.entityType,
+    entityId: input.runId,
+    makerId: input.makerId,
+    title: input.title,
+    facts: { legalEntityId: input.legalEntityId },
+  });
+}
+
 async function move(
   s: ScopedSession,
   run: RunRow,
@@ -150,12 +180,12 @@ export async function sendForVerification(s: ScopedSession, input: { runId: stri
     { sentBy: s.actor.userId, sentAt: new Date(), verifiedBy: null, verifiedAt: null, approvedBy: null, approvedAt: null, sentBackComment: null },
     'sent_for_verification',
   );
-  await submitForApproval(s, {
+  await submitStage(s, {
     entityType: VERIFY_ENTITY,
-    entityId: run.id,
+    runId: run.id,
     makerId: s.actor.userId!,
     title: await titleFor(s, run, 'Verify payroll'),
-    facts: { legalEntityId: run.legalEntityId },
+    legalEntityId: run.legalEntityId,
   });
   return moved;
 }
@@ -228,12 +258,12 @@ export async function sendBackRun(s: ScopedSession, input: { runId: string; comm
     require_(s, p['payroll.run.verify']);
     refuse('verify', s.actor.userId, run);
     const request = await openRequest(s, VERIFY_ENTITY, run.id);
-    await sendBackRequest(s, request.id, { comment });
+    await rejectRequest(s, request.id, { comment });
   } else if (run.status === 'approving') {
     require_(s, p['payroll.run.approve']);
     refuse('approve', s.actor.userId, run);
     const request = await openRequest(s, APPROVE_ENTITY, run.id);
-    await sendBackRequest(s, request.id, { comment });
+    await rejectRequest(s, request.id, { comment });
   } else if (run.status === 'approved') {
     require_(s, p['payroll.run.lock']);
     refuse('lock', s.actor.userId, run);
@@ -272,12 +302,12 @@ export function registerStageApprovals(): void {
         comment,
       );
       // The approval stage: the preparer is its maker, the verifier its submitter; both are barred by the engine.
-      await submitForApproval(session, {
+      await submitStage(session, {
         entityType: APPROVE_ENTITY,
-        entityId: run.id,
+        runId: run.id,
         makerId: run.sentBy ?? session.actor.userId!,
         title: await titleFor(session, run, 'Approve payroll'),
-        facts: { legalEntityId: run.legalEntityId },
+        legalEntityId: run.legalEntityId,
       });
       void moved;
     },

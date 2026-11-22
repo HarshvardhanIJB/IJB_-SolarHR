@@ -68,7 +68,16 @@ const abs = (x: bigint) => (x < 0n ? -x : x);
 const sumOf = (lines: PersonSnapshot['lines'], pick: (l: PersonSnapshot['lines'][number]) => boolean) =>
   lines.filter(pick).reduce((s, l) => s + l.amount, 0n);
 
-const isOneOff = (code: string, prefix: string) => code.startsWith(prefix);
+/**
+ * The engine names a one-off earning `oneoff.<code>`, a one-off deduction `deduction.<code>` and a
+ * recovery `recovery.<code>`; our codes start with `ot.` (overtime and holiday work), `adj.`
+ * (approved adjustments) or `src.` (input sources).
+ */
+export function oneOffKind(code: string): 'ot' | 'adj' | 'src' | null {
+  const m = /^(?:oneoff|deduction|recovery)\.(ot|adj|src)\./.exec(code);
+  return m ? (m[1] as 'ot' | 'adj' | 'src') : null;
+}
+const isOneOff = (code: string, prefix: string) => oneOffKind(code) === prefix.replace('.', '');
 
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;

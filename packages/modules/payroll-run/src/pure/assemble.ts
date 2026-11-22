@@ -369,8 +369,10 @@ function dayNumber(date: string): number {
 }
 
 /** The input as it is stored: the history is kept by reference (the earlier rows are immutable), not copied. */
-export function withoutHistory(input: EmployeeInput): Omit<EmployeeInput, 'history'> & { history: [] } {
-  return { ...input, history: [] };
+export function withoutHistory(input: EmployeeInput): Omit<EmployeeInput, 'history'> {
+  const { history: _history, ...rest } = input;
+  void _history;
+  return rest;
 }
 
 /** Rebuilds the exact history of an input from the earlier rows and the references stored with it. */
@@ -381,8 +383,10 @@ export function rebuildHistory(
   return refs.map((ref) => {
     const row = rows.get(ref.rowId);
     if (!row) throw new Error('An earlier row the run used is missing.');
+    const { history: _history, ...input } = row.input as PeriodInput & { history?: unknown };
+    void _history;
     return {
-      input: { ...row.input, time: { ...row.input.time, lopDays: ref.lopDays } },
+      input: { ...input, time: { ...input.time, lopDays: ref.lopDays } },
       result: row.result,
       pin: row.result.pin,
     };
