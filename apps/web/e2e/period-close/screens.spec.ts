@@ -118,8 +118,11 @@ const screens: Screen[] = [
     state: HR_STATE,
     path: () => '/staff/attendance/periods',
     prepare: async (page) => {
-      await expect(page.getByTestId('cycle-card').first()).toBeVisible();
-      await expect(page.getByTestId('period-row').first()).toBeVisible();
+      await expect(page.getByTestId('cycle-card')).toHaveCount(1);
+      await expect(page.getByRole('combobox', { name: 'Legal entity' })).toBeVisible();
+      // The latest periods only; the rest on request.
+      await expect(page.getByTestId('period-row')).toHaveCount(6);
+      await expect(page.getByTestId('show-earlier')).toBeVisible();
     },
   },
   {
@@ -199,6 +202,34 @@ for (const theme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test.describe('the periods list', () => {
+  test.use({ storageState: HR_STATE });
+  test('is filtered by legal entity (kept in the address), shows the latest first and the rest on request, by keyboard too', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/staff/attendance/periods?entity=all');
+    await expect(page.getByTestId('cycle-card').first()).toBeVisible();
+    await expect(page.getByTestId('cycle-card').nth(1)).toBeVisible();
+    await expect(page.getByTestId('period-row')).toHaveCount(6);
+    // Plain words for the reminders, never a bare list of numbers.
+    await expect(page.getByTestId('cycle-card').first()).toContainText(
+      /Reminders go out .* before it is due/,
+    );
+    const more = page.getByTestId('show-earlier');
+    await more.focus();
+    await page.keyboard.press('Enter');
+    expect(await page.getByTestId('period-row').count()).toBeGreaterThan(6);
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    // One entity at a time: the choice is in the address.
+    await page.getByRole('combobox', { name: 'Legal entity' }).click();
+    await page.getByRole('option').first().click();
+    await expect(page).toHaveURL(/entity=[0-9a-f-]{36}/);
+    await expect(page.getByTestId('cycle-card')).toHaveCount(1);
+    await expect(page.getByTestId('period-row')).toHaveCount(6);
+  });
+});
 
 test.describe('no console errors', () => {
   test.use({ storageState: LEAD_STATE });
