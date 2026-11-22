@@ -84,6 +84,9 @@ const screens: Screen[] = [
       await expect(page.getByTestId('adjustment')).toHaveCount(1);
       await expect(page.getByTestId('release-chosen')).toContainText(PEOPLE.dev);
       await expect(page.getByTestId('maker-cannot-approve')).toBeVisible();
+      await expect(page.getByTestId('holds')).toContainText('Nobody is held in this run.');
+      // The approvers come from the approval engine in no fixed order: the shared approval card is left out of the picture.
+      await page.addStyleTag({ content: '[data-testid=approval]{display:none}' });
     },
     mask: (page) => [page.getByTestId('adjustments').locator('time')],
   },

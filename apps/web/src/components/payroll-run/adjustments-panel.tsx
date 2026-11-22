@@ -106,7 +106,7 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
           <li key={a.id}>
             <Card padding="md" data-testid="adjustment" data-status={a.status}>
               <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 basis-full flex-1 sm:basis-0">
                   <p className="text-headline">
                     {a.typeLabel} · {a.personName}
                   </p>
@@ -132,7 +132,7 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
                 )}
               </div>
               {a.status === 'pending' && a.approvalId && (
-                <div className="mt-3 flex flex-col gap-3">
+                <div className="mt-3 flex flex-col gap-3" data-testid="approval">
                   <ApprovalCard requestId={a.approvalId} texts={texts} />
                   <ApprovalDecisionBar
                     requestId={a.approvalId}
@@ -291,7 +291,7 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
           <li key={h.id}>
             <Card padding="md" data-testid="hold" data-status={h.status}>
               <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 basis-full flex-1 sm:basis-0">
                   <p className="text-headline">{h.personName}</p>
                   <p className="text-callout text-text-2">{h.reason}</p>
                 </div>
@@ -305,7 +305,7 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
                 )}
               </div>
               {h.status === 'pending' && h.approvalId && (
-                <div className="mt-3 flex flex-col gap-3">
+                <div className="mt-3 flex flex-col gap-3" data-testid="approval">
                   <ApprovalCard requestId={h.approvalId} texts={texts} />
                   <ApprovalDecisionBar
                     requestId={h.approvalId}
@@ -425,7 +425,7 @@ function Releases({ run }: { run: RunDetail }) {
           <li key={h.id}>
             <Card padding="md" data-testid="releasable">
               <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 basis-full flex-1 sm:basis-0">
                   <p className="text-headline">{h.personName}</p>
                   <p className="text-callout text-text-2">
                     {t('heldIn', { period: month(h.periodFrom, true) })} · {h.reason}
@@ -450,7 +450,9 @@ function Releases({ run }: { run: RunDetail }) {
             <li key={p.personId}>
               <Card padding="md" data-testid="release-chosen">
                 <div className="flex flex-wrap items-center gap-3">
-                  <p className="min-w-0 flex-1 text-headline">{p.personName}</p>
+                  <p className="min-w-0 basis-full flex-1 text-headline sm:basis-0">
+                    {p.personName}
+                  </p>
                   <Badge tone="positive">{t('chosen')}</Badge>
                   <Button
                     size="sm"

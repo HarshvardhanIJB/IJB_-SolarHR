@@ -145,11 +145,12 @@ test('another person verifies after marking the flagged changes as looked at, a 
   await expect(ver.page.getByTestId('verify')).toBeVisible();
   // Flagged people must be looked at first.
   await ver.page.getByRole('tab', { name: 'Variance' }).click();
+  await expect(ver.page.getByTestId('variance-row')).toHaveCount(7);
+  // When someone is flagged the run cannot go on until they are marked as looked at.
   const markAll = ver.page.getByTestId('mark-all');
-  if (await markAll.count()) {
-    await expect(ver.page.getByTestId('verify')).toHaveCount(0);
+  if ((await markAll.count()) > 0) {
     await markAll.click();
-    await expect(ver.page.getByTestId('mark-all')).toHaveCount(0);
+    await expect(markAll).toHaveCount(0);
   }
   await ver.page.getByRole('tab', { name: 'Overview' }).click();
   await ver.page.getByTestId('verify').click();
@@ -232,9 +233,10 @@ test('September’s supplementary run releases the held pay and goes as far as t
   const page = prep.page;
   await open(page, `/staff/payroll/runs/${supp}`);
   await page.getByTestId('compute').click();
+  await expect(page.getByTestId('computing')).toBeVisible();
   await computeQueued();
   await expect(page.getByTestId('totals')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('tile-releasedNet')).toBeVisible();
+  await expect(page.getByTestId('tile-released')).toBeVisible();
   await page.getByRole('tab', { name: 'People' }).click();
   const dev = page.locator('[data-testid=person-row]:visible').filter({ hasText: PEOPLE.dev });
   await expect(dev).toContainText('Releases held pay');

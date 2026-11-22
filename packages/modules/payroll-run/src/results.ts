@@ -249,7 +249,7 @@ function sentenceFor(
   result: EmployeeResult,
 ): SheetLine['sentence'] {
   const time = result.facts.time;
-  if (line.section === 'earnings' && time && line.explain.some((b) => b.title === 'prorate'))
+  if (line.section === 'earnings' && time && line.code.startsWith('earning.'))
     return { key: 'prorated', params: { payable: time.payableDays, basis: time.basisDays } };
   if (line.code.startsWith('arrears.') && line.forPeriod)
     return { key: 'arrears', params: { period: monthWords(line.forPeriod) } };

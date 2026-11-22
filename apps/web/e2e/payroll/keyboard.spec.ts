@@ -39,6 +39,8 @@ test('the verifier, the approver, the preparer and the payer take a run through 
   await tabTo(ver.page, focusTestId('send-back'));
   await ver.page.keyboard.press('Enter');
   await expect(ver.page.getByRole('dialog')).toBeVisible();
+  // Focus moves into the dialog before it can be dismissed from the keyboard.
+  await ver.page.waitForFunction(() => !!document.activeElement?.closest('[role=dialog]'));
   await ver.page.keyboard.press('Escape');
   await expect(ver.page.getByRole('dialog')).toHaveCount(0);
   await expect(ver.page.getByTestId('send-back')).toBeFocused();

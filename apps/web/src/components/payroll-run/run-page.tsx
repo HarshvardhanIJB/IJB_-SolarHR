@@ -91,9 +91,9 @@ export function RunPage({ runId }: { runId: string }) {
         meta={
           data ? (
             <>
-              <Badge tone={STATUS_TONE[data.status]} data-testid="run-status">
-                {ts(data.status)}
-              </Badge>
+              <span data-testid="run-status">
+                <Badge tone={STATUS_TONE[data.status]}>{ts(data.status)}</Badge>
+              </span>
               <Badge tone="neutral" icon={false}>
                 {tr(`kind.${data.kind}`)}
               </Badge>

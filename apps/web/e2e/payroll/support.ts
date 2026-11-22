@@ -110,6 +110,12 @@ export function restorePayrollSeed(): void {
 export async function removePayrollData(): Promise<void> {
   const org = await orgId();
   await removePayrollTeam(database().db, org, PREFIX);
+  // The payroll logins of earlier runs keep their accounts but no longer hold any role, so they never
+  // show up as approvers or verifiers of a later run (their names would repeat in the approval trail).
+  await database().pool.query(
+    `delete from role_assignments where org_id = $1 and user_id in (select id from users where org_id = $1 and name like '% Demo-Pay')`,
+    [org],
+  );
 }
 
 /** The handle the test kit takes: the database, the organisation, the seeded roles by key and the seeded users by e-mail key. */

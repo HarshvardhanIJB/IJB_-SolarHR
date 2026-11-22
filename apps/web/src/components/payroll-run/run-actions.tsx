@@ -20,7 +20,7 @@ import {
 } from '@solarhr/ui';
 import { Lock, Send, Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useDayLabel, useErrorText, useRunAccess, type RunDetail } from './hooks';
 
@@ -48,7 +48,16 @@ export function RunActions({
   const errorText = useErrorText();
   const access = useRunAccess();
   const utils = trpc.useUtils();
-  const [dialog, setDialog] = useState<'sendBack' | 'pay' | 'cancel' | null>(null);
+  const [dialog, setDialogState] = useState<'sendBack' | 'pay' | 'cancel' | null>(null);
+  // A dialog opened from a button gives focus back to that button when it closes (keyboard users keep their place).
+  const returnTo = useRef<HTMLElement | null>(null);
+  const setDialog = (next: 'sendBack' | 'pay' | 'cancel' | null) => {
+    if (next)
+      returnTo.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDialogState(next);
+    if (!next) requestAnimationFrame(() => requestAnimationFrame(() => returnTo.current?.focus()));
+  };
   const [bloom, setBloom] = useState(false);
   const refresh = () => void utils.payrollRun.invalidate();
   const onError = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
@@ -121,10 +130,10 @@ export function RunActions({
           </div>
         );
       case 'verifying': {
-        if (!access.verify)
-          return <p className="text-callout text-text-2">{t('waitingFor.verifying')}</p>;
         if (is(run.actorIds.preparedBy))
           return <p className="text-callout text-text-2">{t('youPrepared')}</p>;
+        if (!access.verify)
+          return <p className="text-callout text-text-2">{t('waitingFor.verifying')}</p>;
         return (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2" data-testid="verify-actions">
@@ -162,12 +171,12 @@ export function RunActions({
         );
       }
       case 'approving': {
-        if (!access.approve)
-          return <p className="text-callout text-text-2">{t('waitingFor.approving')}</p>;
         if (is(run.actorIds.preparedBy))
           return <p className="text-callout text-text-2">{t('youPrepared')}</p>;
         if (is(run.actorIds.verifiedBy))
           return <p className="text-callout text-text-2">{t('youVerified')}</p>;
+        if (!access.approve)
+          return <p className="text-callout text-text-2">{t('waitingFor.approving')}</p>;
         return (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2" data-testid="approve-actions">
@@ -192,10 +201,10 @@ export function RunActions({
         );
       }
       case 'approved': {
-        if (!access.lock)
-          return <p className="text-callout text-text-2">{t('waitingFor.approved')}</p>;
         if (is(run.actorIds.approvedBy))
           return <p className="text-callout text-text-2">{t('youApproved')}</p>;
+        if (!access.lock)
+          return <p className="text-callout text-text-2">{t('waitingFor.approved')}</p>;
         return (
           <div className="flex flex-col items-start gap-3" data-testid="lock-actions">
             <button
@@ -241,10 +250,10 @@ export function RunActions({
         );
       }
       case 'locked': {
-        if (!access.pay)
-          return <p className="text-callout text-text-2">{t('waitingFor.locked')}</p>;
         if (is(run.actorIds.lockedBy))
           return <p className="text-callout text-text-2">{t('youLocked')}</p>;
+        if (!access.pay)
+          return <p className="text-callout text-text-2">{t('waitingFor.locked')}</p>;
         return (
           <div className="flex flex-wrap items-center gap-2" data-testid="pay-actions">
             <Button variant="primary" onClick={() => setDialog('pay')} data-testid="pay">
