@@ -30,7 +30,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 15 | Interviews and scorecards | S | 14 | REC-08, 09, 12, 13 | Interview scheduled with invite; panel scorecards consolidated into a decision | done |
 | 16 | Offers | S+R | 02, 04, 14, 30 | OFR-01..07 | Proposal within band → approval → letter → candidate accepts with signature | done |
 | 17 | Candidate portal and verification desk | S | 16 | ONB-01..07, 14 | Candidate completes all steps on a phone; HR verifies item by item; rejects loop back | done |
-| 18 | Joining, probation, conversion | S | 12, 17 | ONB-08..12 | Checklist done → employee code issued → seat shows filled on the org chart | ready |
+| 18 | Joining, probation, conversion | S | 12, 17 | ONB-08..12 | Checklist done → employee code issued → seat shows filled on the org chart | running |
 | 19 | Hiring analytics | S | 15, 16 | REC-14 | Funnel, time to fill and source reports on seed data | ready |
 
 ## Phase 2 — Time
@@ -50,7 +50,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; ORG-08 grade policy matrix; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | done |
 | 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | done |
 | 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | done |
-| 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | ready |
+| 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | running |
 | 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | todo |
 | 35 | Income tax | O | 32 | TAX-01, 03, 04, 07 as a pure calculator; declaration storage and screens, certificates and return data (TAX-02, 05, 06) follow as a later package | Golden tax cases for both regimes and both tax-law versions | done |
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | todo |
