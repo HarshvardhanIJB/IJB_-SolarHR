@@ -99,11 +99,17 @@ export function restorePayrollSeed(): void {
     '@solarhr/module-compensation',
     '@solarhr/module-payroll-run',
   ]) {
-    execFileSync('pnpm', ['--filter', pkg, 'seed'], {
-      cwd: join(import.meta.dirname, '../../../..'),
-      env: { ...process.env },
-      stdio: 'pipe',
-    });
+    try {
+      execFileSync('pnpm', ['--filter', pkg, 'seed'], {
+        cwd: join(import.meta.dirname, '../../../..'),
+        env: { ...process.env },
+        stdio: 'pipe',
+      });
+    } catch (error) {
+      // The demo cycle goes in last; another package's tests may have left a legal entity with cycle
+      // settings of its own, which the database refuses to overlap. Grants and workflows are already restored.
+      if (!String(error).includes('already has cycle settings')) throw error;
+    }
   }
 }
 

@@ -178,6 +178,18 @@ const screens: Screen[] = [
     path: () => '/staff/payroll/groups',
     prepare: async (page) => {
       await expect(page.getByTestId('group').filter({ hasText: GROUP_NAME })).toBeVisible();
+      // Other packages' browser tests leave legal entities of their own behind, and each has a pay group
+      // from the seed: only the seeded demo company and this story's group belong on the picture.
+      await page.getByTestId('group').evaluateAll(
+        (cards, keep) => {
+          for (const card of cards) {
+            const title = card.querySelector('h2, h3')?.textContent ?? '';
+            if (!keep.some((k) => title.startsWith(k)))
+              (card.closest('li') ?? card).setAttribute('hidden', '');
+          }
+        },
+        ['Demo Helios', GROUP_NAME],
+      );
     },
   },
   {

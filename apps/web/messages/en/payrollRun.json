@@ -182,7 +182,7 @@
     "sendBackText": "It returns to draft with your comment, and whoever prepared it fixes what you found.",
     "sendBackComment": "What needs changing",
     "payTitle": "Record the payment",
-    "payText": "Say when the money was paid and give the bank’s reference. The bank file itself comes from a later part of payroll.",
+    "payText": "Say when the money was paid and give the bank’s reference. The bank file itself comes from a later part of the payroll system.",
     "paidOn": "Paid on",
     "reference": "Bank reference",
     "payAction": "Record payment",
