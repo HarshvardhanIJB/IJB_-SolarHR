@@ -19,6 +19,7 @@ import { Check, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { Dated, DATE_TOKEN } from './dated';
 import { SignBox, type Signature } from './sign-box';
 import { clock, useJoiningError, useT, type Welcome } from './hooks';
 
@@ -231,7 +232,7 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                 {b.dueDate ? (
                   <span className="text-callout text-text-2">
                     {' '}
-                    · {t('bringBy', { date: formatDate(b.dueDate) })}
+                    · <Dated text={t('bringBy', { date: DATE_TOKEN })} date={b.dueDate} />
                   </span>
                 ) : null}
               </li>
@@ -244,10 +245,12 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
         <Card padding="md" data-testid="welcome-report">
           <CardHeader
             title={t('reportTitle')}
-            subtitle={t('reportBody', {
-              date: formatDate(view.report.date ?? ''),
-              place: view.report.place ?? '',
-            })}
+            subtitle={
+              <Dated
+                text={t('reportBody', { date: DATE_TOKEN, place: view.report.place ?? '' })}
+                date={view.report.date}
+              />
+            }
           />
           {view.report.signed ? (
             <Banner tone="positive" title={t('reportSigned')} />
@@ -337,7 +340,7 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                     <p className="text-callout text-text-2">{p.policyDescription}</p>
                     {p.dueDate && p.status !== 'signed' && (
                       <p className="mt-1 text-callout text-text-2">
-                        {t('signBy', { date: formatDate(p.dueDate) })}
+                        <Dated text={t('signBy', { date: DATE_TOKEN })} date={p.dueDate} />
                         {p.overdue ? (
                           <Badge tone="negative" className="ml-2">
                             {t('overdue')}
@@ -348,9 +351,10 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
                   </div>
                   {p.status === 'signed' ? (
                     <Badge tone="positive">
-                      {t('signedOn', {
-                        date: p.signedAt ? formatDate(p.signedAt.slice(0, 10)) : '',
-                      })}
+                      <Dated
+                        text={t('signedOn', { date: DATE_TOKEN })}
+                        date={p.signedAt?.slice(0, 10)}
+                      />
                     </Badge>
                   ) : null}
                 </div>

@@ -228,6 +228,8 @@ export async function makeColleague(input: {
   fullName: string;
   userId: string;
   importRef: string;
+  /** Fixed, so a screenshot of the welcome page is the same on every run. */
+  workEmail: string;
   reportsToSeat: string | null;
   grade: string;
 }): Promise<string> {
@@ -248,8 +250,8 @@ export async function makeColleague(input: {
   );
   const [person] = await query<{ id: string }>(
     `insert into people (org_id, full_name, work_email, user_id, import_ref)
-     select $1, $2, u.email, u.id, $4 from users u where u.id = $3 returning id`,
-    [id, input.fullName, input.userId, input.importRef],
+     select $1, $2, $5, u.id, $4 from users u where u.id = $3 returning id`,
+    [id, input.fullName, input.userId, input.importRef, input.workEmail],
   );
   await query(
     `insert into employments (org_id, person_id, position_id, start_date, source)

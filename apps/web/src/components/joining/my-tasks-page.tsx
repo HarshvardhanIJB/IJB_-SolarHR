@@ -9,12 +9,12 @@ import {
   Page,
   PageHeader,
   Skeleton,
-  formatDate,
   toast,
 } from '@solarhr/ui';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { Dated, DATE_TOKEN } from './dated';
 import { ReasonDialog } from './reason-dialog';
 import { JoiningSectionNav } from './nav';
 import { useJoiningError, useT, type MyTaskItem } from './hooks';
@@ -51,16 +51,19 @@ export function MyTasksPage() {
       <div className="min-w-0 flex-1">
         <p className="text-body font-medium">{task.title}</p>
         <p className="mt-1 text-callout text-text-2">
-          {t('forJoiner', {
-            name: task.joinerName,
-            date: formatDate(task.joiningDate),
-            position: task.positionTitle,
-          })}
+          <Dated
+            text={t('forJoiner', {
+              name: task.joinerName,
+              date: DATE_TOKEN,
+              position: task.positionTitle,
+            })}
+            date={task.joiningDate}
+          />
         </p>
         {task.description && <p className="mt-1 text-callout text-text-2">{task.description}</p>}
         <p className="mt-2 flex flex-wrap items-center gap-2 text-callout">
-          <span className="num" data-testid="due">
-            {t('due', { date: formatDate(task.dueDate) })}
+          <span data-testid="due">
+            <Dated text={t('due', { date: DATE_TOKEN })} date={task.dueDate} />
           </span>
           {task.overdue && <Badge tone="negative">{t('overdue')}</Badge>}
           {task.blocksConversion && task.status === 'open' && (

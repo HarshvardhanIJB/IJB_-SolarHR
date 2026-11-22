@@ -96,6 +96,7 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
     fullName: PEOPLE.manager,
     userId: managerLogin.staff.id,
     importRef: MANAGER_IMPORT_REF,
+    workEmail: 'mira.demo@demo.solarhr.test',
     reportsToSeat: null,
     grade: 'L5',
   });
@@ -105,6 +106,7 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
     fullName: PEOPLE.buddy,
     userId: buddyLogin.staff.id,
     importRef: BUDDY_IMPORT_REF,
+    workEmail: 'bina.demo@demo.solarhr.test',
     reportsToSeat: MANAGER_SEAT,
     grade: 'L6',
   });

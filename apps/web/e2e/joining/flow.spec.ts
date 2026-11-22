@@ -108,7 +108,7 @@ test('the owners of tasks finish theirs: the IT owner from "My joining tasks", H
   await hr.page.getByRole('dialog').getByRole('button', { name: 'Mark done' }).click();
   await expect(induction).toHaveAttribute('data-status', 'done');
   // Overdue stands out: nothing is overdue yet, so no task carries the badge.
-  await expect(hr.page.getByTestId('tasks-card').getByText('Late')).toHaveCount(0);
+  await expect(hr.page.getByTestId('tasks-card').getByText('Late', { exact: true })).toHaveCount(0);
   await hr.context.close();
 });
 
@@ -131,6 +131,7 @@ test('HR sets the first day and the buddy; the joiner, on a phone, signs the pol
   await hr.page.getByRole('combobox', { name: 'Buddy' }).click();
   await hr.page.getByRole('option', { name: /Bina Demo-Buddy/ }).click();
   await hr.page.getByTestId('save-buddy').click();
+  await expect(hr.page.getByText('Buddy chosen').first()).toBeVisible();
   await expect(hr.page.getByText(PEOPLE.buddy).first()).toBeVisible();
   await hr.context.close();
 
@@ -191,11 +192,11 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   const env = readEnv();
   const hr = await open(browser, baseURL!, JNG_HR_STATE);
   await hr.page.goto(`/staff/joining/${env.joinings.flow}`);
-  // Everything else is in place except the report.
+  // Everything else is in place except the report (and, without a report, the planned joining date is still ahead).
   await expect(hr.page.getByTestId('blockers')).toContainText(
     'The joining report is not recorded yet.',
   );
-  await expect(hr.page.getByTestId('blockers').locator('li')).toHaveCount(1);
+  await expect(hr.page.getByTestId('blockers').locator('li')).toHaveCount(2);
   await hr.page.getByTestId('record-report').click();
   await expect(hr.page.getByTestId('report-place')).toHaveValue('Ahmedabad Branch, second floor');
   await hr.page.getByTestId('save-report').click();
@@ -302,7 +303,10 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   ).toBeVisible();
   await page.goto('/staff/attendance');
   await page.getByTestId('punch-button').click();
-  await expect(page.getByTestId('punch-state')).toContainText('Punched in at');
+  // The first punch asks for the selfie notice; a photo is optional for this grade.
+  await page.getByRole('button', { name: 'I agree' }).click();
+  await page.getByRole('button', { name: 'Punch without a photo' }).click();
+  await expect(page.getByText(/Punched in at/).first()).toBeVisible();
   await page.goto('/staff/leave');
   await expect(page.getByRole('heading', { name: 'My leave', level: 1 })).toBeVisible();
   await expect(page.getByText('Balances').first()).toBeVisible();
@@ -356,7 +360,7 @@ test('probation: the manager recommends an extension and HR approves it, the let
   // Later: the manager recommends confirmation, HR approves it.
   await manager.page.reload();
   await expect(manager.page.getByTestId('review-form')).toBeVisible();
-  await manager.page.getByRole('radio', { name: 'Confirm' }).check();
+  await manager.page.getByRole('radio', { name: 'Confirm', exact: true }).check();
   await manager.page.getByTestId('review-reason').fill('Meets every goal.');
   await manager.page.getByTestId('send-review').click();
   await expect(manager.page.getByTestId('open-review')).toContainText('Confirm');

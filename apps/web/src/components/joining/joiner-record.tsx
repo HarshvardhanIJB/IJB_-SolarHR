@@ -30,6 +30,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard, ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
+import { Dated, DATE_TOKEN } from './dated';
 import { ReasonDialog } from './reason-dialog';
 import { JoiningSectionNav } from './nav';
 import {
@@ -215,7 +216,7 @@ function DetailsCard({ view }: { view: JoiningRecord }) {
             <span className="num">{formatDate(view.joiningDate)}</span>
             {view.postponedTimes > 0 && (
               <span className="ml-2 text-callout text-text-2">
-                {t('wasOn', { date: formatDate(view.originalJoiningDate) })}
+                <Dated text={t('wasOn', { date: DATE_TOKEN })} date={view.originalJoiningDate} />
               </span>
             )}
           </span>,
@@ -360,7 +361,9 @@ function TasksCard({ view, manage }: { view: JoiningRecord; manage: boolean }) {
                     {task.ownerRoleName ? ` (${task.ownerRoleName})` : ''}
                     {task.assigneeName ? `: ${task.assigneeName}` : ''}
                   </span>
-                  <span className="num">{tt('due', { date: formatDate(task.dueDate) })}</span>
+                  <span>
+                    <Dated text={tt('due', { date: DATE_TOKEN })} date={task.dueDate} />
+                  </span>
                   {task.overdue && <Badge tone="negative">{tt('overdue')}</Badge>}
                   {task.blocksConversion && task.status === 'open' && (
                     <Badge tone="warning">{tt('blocks')}</Badge>
@@ -505,7 +508,12 @@ function PoliciesCard({ view }: { view: JoiningRecord }) {
                 <p className="text-body">{p.policyTitle}</p>
                 <p className="text-callout text-text-2">
                   {tp(`timing.${p.timing}`)}
-                  {p.dueDate ? ` · ${tp('due', { date: formatDate(p.dueDate) })}` : ''}
+                  {p.dueDate ? (
+                    <>
+                      {' · '}
+                      <Dated text={tp('due', { date: DATE_TOKEN })} date={p.dueDate} />
+                    </>
+                  ) : null}
                 </p>
               </div>
               {p.status === 'signed' ? (
@@ -577,11 +585,14 @@ function JoiningDayCard({
           ) : (
             <>
               <p className="text-body" data-testid="report-summary">
-                {tr('summary', {
-                  date: formatDate(report.reportedDate ?? ''),
-                  time: report.reportedTime ?? '',
-                  place: report.place ?? '',
-                })}
+                <Dated
+                  text={tr('summary', {
+                    date: DATE_TOKEN,
+                    time: report.reportedTime ?? '',
+                    place: report.place ?? '',
+                  })}
+                  date={report.reportedDate}
+                />
                 {report.managerName ? ` · ${tr('withManager', { name: report.managerName })}` : ''}
               </p>
               <p className="flex flex-wrap gap-2">
@@ -711,7 +722,10 @@ function JoiningDayCard({
                 </div>
               ) : (
                 <Banner tone="positive" title={tc('readyTitle')}>
-                  {tc('readyBody', { date: formatDate(conversion.state.actualJoiningDate) })}
+                  <Dated
+                    text={tc('readyBody', { date: DATE_TOKEN })}
+                    date={conversion.state.actualJoiningDate}
+                  />
                 </Banner>
               )}
               {conversion.state.toFollow.length > 0 && (

@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard, ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
+import { Dated, DATE_TOKEN } from './dated';
 import { JoiningSectionNav } from './nav';
 import { stateTone, useJoiningError, useT, type ProbationRecord } from './hooks';
 
@@ -94,10 +95,12 @@ function Record({ view }: { view: ProbationRecord }) {
             <Card padding="md" data-testid="open-review">
               <CardHeader
                 title={t('openTitle')}
-                subtitle={t('openSubtitle', {
-                  name: open.recordedByName ?? '',
-                  date: formatDate(open.recordedAt.slice(0, 10)),
-                })}
+                subtitle={
+                  <Dated
+                    text={t('openSubtitle', { name: open.recordedByName ?? '', date: DATE_TOKEN })}
+                    date={open.recordedAt.slice(0, 10)}
+                  />
+                }
               />
               <p className="text-body font-medium" data-testid="open-recommendation">
                 {tr(open.recommendation)}
@@ -205,9 +208,14 @@ function Record({ view }: { view: ProbationRecord }) {
             <Banner
               tone={view.confirmationDate ? 'positive' : 'info'}
               title={
-                view.confirmationDate
-                  ? t('confirmedTitle', { date: formatDate(view.confirmationDate) })
-                  : t('nothingToDo')
+                view.confirmationDate ? (
+                  <Dated
+                    text={t('confirmedTitle', { date: DATE_TOKEN })}
+                    date={view.confirmationDate}
+                  />
+                ) : (
+                  t('nothingToDo')
+                )
               }
             >
               {view.confirmationDate ? t('confirmedBody') : t('nothingToDoBody')}
@@ -243,10 +251,10 @@ function Record({ view }: { view: ProbationRecord }) {
                       </Badge>
                     </p>
                     <p className="mt-1 text-callout text-text-2">
-                      {t('recordedBy', {
-                        name: r.recordedByName ?? '',
-                        date: formatDate(r.recordedAt.slice(0, 10)),
-                      })}
+                      <Dated
+                        text={t('recordedBy', { name: r.recordedByName ?? '', date: DATE_TOKEN })}
+                        date={r.recordedAt.slice(0, 10)}
+                      />
                       {r.decidedByName ? ` · ${t('decidedBy', { name: r.decidedByName })}` : ''}
                     </p>
                     <p className="mt-1 text-callout">{r.reason}</p>
@@ -286,9 +294,14 @@ function Record({ view }: { view: ProbationRecord }) {
               >
                 {view.periods.map((p) => (
                   <li key={p.id}>
-                    {p.source === 'conversion'
-                      ? t('firstEnd', { date: formatDate(p.endDate) })
-                      : t('extendedTo', { date: formatDate(p.endDate), count: p.monthsAdded ?? 0 })}
+                    <Dated
+                      text={
+                        p.source === 'conversion'
+                          ? t('firstEnd', { date: DATE_TOKEN })
+                          : t('extendedTo', { date: DATE_TOKEN, count: p.monthsAdded ?? 0 })
+                      }
+                      date={p.endDate}
+                    />
                   </li>
                 ))}
               </ul>

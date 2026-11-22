@@ -2,6 +2,7 @@ import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures';
 import { ready } from '../hiring/session';
 import {
+  JNG_APPROVER_STATE,
   JNG_EMPLOYEE_STATE,
   JNG_IT_STATE,
   JNG_MANAGER_STATE,
@@ -97,7 +98,7 @@ for (const theme of THEMES) {
         page.getByText(JOINERS.screens!.name).filter({ visible: true }).first(),
       ).toBeVisible();
       await expect(
-        page.getByText(JOINERS.employee!.name).filter({ visible: true }).first(),
+        page.getByText(JOINERS.refusal!.name).filter({ visible: true }).first(),
       ).toBeVisible();
       await check(page, 'joiners', theme);
     });
@@ -154,11 +155,18 @@ for (const theme of THEMES) {
       await check(page, 'policies-library', theme);
     });
 
-    test('the settings: numbers, task templates and plans', async ({ page }) => {
+    test('the settings: numbers, task templates and plans', async ({
+      browser,
+      baseURL,
+      viewport,
+    }) => {
+      // Settings belong to the HR administrator.
+      const { context, page } = await as(browser, baseURL!, viewport!, theme, JNG_APPROVER_STATE);
       await page.goto('/staff/joining/settings');
       await expect(page.getByTestId('numbers')).toBeVisible();
       await expect(page.getByTestId('template-row').first()).toBeVisible();
       await check(page, 'settings', theme);
+      await context.close();
     });
 
     test('the probation tracker for HR', async ({ page }) => {
