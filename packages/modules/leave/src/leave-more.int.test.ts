@@ -458,6 +458,32 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         .where(eq(leaveLossOfPay.requestId, row.id));
       expect(mine.map((m) => m.kind).sort()).toEqual(['entry', 'reversal']);
       expect(unpaidRequestId).toBeTruthy();
+
+      // The correction is dated the day it was made (13 November), before the leave day (25 November).
+      // The period of the leave day sees it as a correction of one of its own days, whenever it was made;
+      // the period it was made in sees it as a correction made there; neither list changes meaning.
+      const reversalId = mine.find((m) => m.kind === 'reversal')!.id;
+      const ofDay = await h.as(vikram, (s) =>
+        lossOfPay(s, { from: '2026-11-16', to: '2026-11-30', personIds: [sameerId] }),
+      );
+      expect(ofDay.days).toEqual([expect.objectContaining({ workDate: '2026-11-25' })]);
+      expect(ofDay.reversals.map((r) => r.id)).not.toContain(reversalId);
+      expect(ofDay.reversalsOfDays).toEqual([
+        expect.objectContaining({
+          id: reversalId,
+          originalWorkDate: '2026-11-25',
+          effectiveOn: '2026-11-13',
+        }),
+      ]);
+      const madeThere = await h.as(vikram, (s) =>
+        lossOfPay(s, { from: '2026-11-01', to: '2026-11-15', personIds: [sameerId] }),
+      );
+      expect(madeThere.reversals.map((r) => r.id)).toContain(reversalId);
+      expect(madeThere.reversalsOfDays.map((r) => r.id)).not.toContain(reversalId);
+      // Same permission and scope as the rest of the export.
+      await expect(
+        h.as(sameer, (s) => lossOfPay(s, { from: '2026-11-16', to: '2026-11-30' })),
+      ).rejects.toThrow();
     });
   });
 

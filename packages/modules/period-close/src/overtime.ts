@@ -1,0 +1,403 @@
+import { createHash } from 'node:crypto';
+import { and, asc, desc, eq, inArray, ne, gte, lte } from '@solarhr/db/orm';
+import { approvalRequests, people, periodCloseOvertime, periodClosePeriods } from '@solarhr/db';
+import {
+  ConflictError,
+  NotFoundError,
+  defineApprovalEntity,
+  submitForApproval,
+  type ScopedSession,
+} from '@solarhr/core';
+import { loadDirectory } from '@solarhr/module-attendance';
+import { personCondition } from '@solarhr/module-people';
+import { AUDIT, OVERTIME_ENTITY } from './constants';
+import { now as clockNow } from './clock';
+import { namesOf, require_, today as orgDate, trustedSession } from './context';
+import { periodClosePermissions as p } from './permissions';
+import { policyBook, readOvertimeLimit, readOvertimePolicy } from './policy';
+import { periodRow } from './periods';
+import { overtimeResource } from './resources';
+import { loadPeriodPeople, loadRecords } from './state';
+import {
+  computeOvertime,
+  flagOvertimeLimit,
+  limitWindow,
+  type OvertimeDay,
+  type OvertimePolicy,
+} from './pure';
+
+/*
+ * Overtime (ATT-07). The daily records say how long each person worked against what was expected;
+ * the company policy (a rule pack: who is eligible by grade, the minimum, rounding, whether the
+ * manager approves) says what counts. The reporting manager approves through the approval engine
+ * and the maker cannot approve. The statutory limit per quarter or year is read from the
+ * `working_hours` pack to flag a person who goes over; it never changes what is counted. What is
+ * handed on is approved hours, never money: the payroll engine prices them with the pack's formula.
+ */
+
+export type OvertimeRow = typeof periodCloseOvertime.$inferSelect;
+type Opts = { now?: Date };
+
+export interface OvertimeView extends OvertimeRow {
+  personName: string;
+  periodFrom: string;
+  periodTo: string;
+  approvalRequestId: string | null;
+}
+
+const NO_POLICY: OvertimePolicy = {
+  eligible: false,
+  minMinutes: 0,
+  roundingMinutes: 0,
+  roundingMode: 'down',
+  needsApproval: false,
+  versionIds: [],
+};
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+export interface OvertimeRunSummary {
+  people: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  submitted: number;
+  autoApproved: number;
+}
+
+/**
+ * Works out overtime for the people in scope for a period and sends what needs approval to their
+ * reporting managers. Safe to repeat: a row changes only when the days or the policy did, and a
+ * decided row whose figures changed goes back to approval. Needs `period.overtime.compute`.
+ */
+export async function computePeriodOvertime(
+  s: ScopedSession,
+  input: { periodId: string; personIds?: readonly string[] },
+  options: Opts = {},
+): Promise<OvertimeRunSummary> {
+  require_(s, p['period.overtime.compute']);
+  const at = options.now ?? clockNow();
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
+  const today = await orgDate(s, at);
+  const { people: periodPeople } = await loadPeriodPeople(t, period, today);
+  const allowed = new Set(
+    (
+      await s.tx
+        .select({ id: people.id })
+        .from(people)
+        .where(await personCondition(s, p['period.overtime.compute']))
+    ).map((r) => r.id),
+  );
+  let targets = periodPeople.filter((x) => allowed.has(x.personId));
+  if (input.personIds) {
+    const wanted = new Set(input.personIds);
+    targets = targets.filter((x) => wanted.has(x.personId));
+  }
+  const summary: OvertimeRunSummary = {
+    people: targets.length,
+    created: 0,
+    updated: 0,
+    unchanged: 0,
+    submitted: 0,
+    autoApproved: 0,
+  };
+  if (targets.length === 0) return summary;
+  const ids = targets.map((x) => x.personId);
+  const records = await loadRecords(t, period, ids, today, at);
+  const book = await policyBook(s);
+  const directory = await loadDirectory(t, ids, period.fromDate, period.toDate);
+  const existing = await t.tx
+    .select()
+    .from(periodCloseOvertime)
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, s.actor.orgId),
+        eq(periodCloseOvertime.periodId, period.id),
+        inArray(periodCloseOvertime.personId, ids),
+      ),
+    );
+  const rowOf = new Map(existing.map((r) => [r.personId, r]));
+
+  for (const person of targets) {
+    const recs = records.get(person.personId) ?? [];
+    const days: OvertimeDay[] = [];
+    let raw = 0;
+    let counted = 0;
+    let needsApproval = false;
+    const versionIds = new Set<string>();
+    let yearStartMonth: number | null = null;
+    for (const r of recs) {
+      const policy = readOvertimePolicy(book, r.gradeCode, r.workDate);
+      const effective = policy ?? NO_POLICY;
+      if (policy) {
+        policy.versionIds.forEach((v) => versionIds.add(v));
+        yearStartMonth = policy.yearStartMonth;
+      }
+      const result = computeOvertime(
+        [
+          {
+            date: r.workDate,
+            dayType: r.dayType as 'working' | 'weekly_off' | 'holiday',
+            expectedMinutes: r.expectedMinutes,
+            workedMinutes: r.workedMinutes,
+          },
+        ],
+        effective,
+      );
+      raw += result.rawMinutes;
+      counted += result.countedMinutes;
+      days.push(...result.days);
+      if (result.countedMinutes > 0 && effective.needsApproval) needsApproval = true;
+    }
+    const before = rowOf.get(person.personId);
+    if (raw === 0 && !before) continue;
+
+    // The statutory limit, as a flag.
+    const lastDay = recs.length > 0 ? recs[recs.length - 1]!.workDate : period.toDate;
+    const seat = directory.seatOf(person.personId, lastDay);
+    const limit = readOvertimeLimit(book, period.toDate, seat?.stateCode ?? null);
+    let statutory: OvertimeRow['statutory'] = null;
+    if (limit && yearStartMonth !== null && limit.window && limit.window !== 'not_seeded') {
+      const window = limitWindow(period.toDate, limit.window, yearStartMonth);
+      const earlier = await t.tx
+        .select({ minutes: periodCloseOvertime.countedMinutes })
+        .from(periodCloseOvertime)
+        .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseOvertime.periodId))
+        .where(
+          and(
+            eq(periodCloseOvertime.orgId, s.actor.orgId),
+            eq(periodCloseOvertime.personId, person.personId),
+            ne(periodCloseOvertime.periodId, period.id),
+            inArray(periodCloseOvertime.status, ['pending', 'approved']),
+            gte(periodClosePeriods.toDate, window.from),
+            lte(periodClosePeriods.toDate, window.to),
+          ),
+        );
+      const used = earlier.reduce((sum, e) => sum + e.minutes, 0) + counted;
+      const flag = flagOvertimeLimit({
+        limitMinutes: limit.limitMinutes,
+        window: limit.window,
+        windowFrom: window.from,
+        windowTo: window.to,
+        usedMinutes: used,
+      });
+      statutory = { ...flag, versionIds: [...limit.versionIds] };
+    } else if (limit) {
+      statutory = {
+        limitMinutes: limit.limitMinutes,
+        window: limit.window,
+        windowFrom: null,
+        windowTo: null,
+        usedMinutes: counted,
+        over: false,
+        versionIds: [...limit.versionIds],
+      };
+    }
+
+    const policyVersionIds = [...versionIds].sort();
+    const inputHash = sha(JSON.stringify({ days, counted, raw, needsApproval, policyVersionIds }));
+    const requiresApproval = counted > 0 && needsApproval;
+    const values = {
+      legalEntityId: period.legalEntityId,
+      departmentId: null as string | null,
+      requiresApproval,
+      rawMinutes: raw,
+      countedMinutes: counted,
+      days,
+      statutory,
+      policyVersionIds,
+      inputHash,
+    };
+    if (before && before.inputHash === inputHash) {
+      // The figures did not move; keep the decision, only the statutory standing may have.
+      if (JSON.stringify(before.statutory) !== JSON.stringify(statutory)) {
+        await t.tx
+          .update(periodCloseOvertime)
+          .set({ statutory, updatedAt: new Date() })
+          .where(eq(periodCloseOvertime.id, before.id));
+      }
+      summary.unchanged += 1;
+      continue;
+    }
+    const status: OvertimeRow['status'] = requiresApproval ? 'pending' : 'approved';
+    let rowId: string;
+    if (before) {
+      await t.tx
+        .update(periodCloseOvertime)
+        .set({
+          ...values,
+          status,
+          decidedAt: status === 'approved' ? at : null,
+          updatedAt: new Date(),
+        })
+        .where(eq(periodCloseOvertime.id, before.id));
+      rowId = before.id;
+      summary.updated += 1;
+      await s.audit({
+        action: 'period_close.overtime.recomputed',
+        entityType: AUDIT.overtime,
+        entityId: rowId,
+        before: { status: before.status, countedMinutes: before.countedMinutes },
+        after: { status, countedMinutes: counted },
+      });
+    } else {
+      const [created] = await t.tx
+        .insert(periodCloseOvertime)
+        .values({
+          orgId: s.actor.orgId,
+          periodId: period.id,
+          personId: person.personId,
+          status,
+          decidedAt: status === 'approved' ? at : null,
+          createdBy: s.actor.userId,
+          updatedBy: s.actor.userId,
+          ...values,
+        })
+        .returning({ id: periodCloseOvertime.id });
+      rowId = created!.id;
+      summary.created += 1;
+      await s.audit({
+        action: 'period_close.overtime.created',
+        entityType: AUDIT.overtime,
+        entityId: rowId,
+        after: { status, countedMinutes: counted, periodId: period.id },
+      });
+    }
+    if (status === 'approved') {
+      summary.autoApproved += 1;
+      continue;
+    }
+    // Needs the reporting manager. A request still open (sent back) is resubmitted by its maker.
+    const [open] = await t.tx
+      .select({ id: approvalRequests.id, status: approvalRequests.status })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.entityType, OVERTIME_ENTITY),
+          eq(approvalRequests.entityId, rowId),
+          inArray(approvalRequests.status, ['pending', 'sent_back']),
+        ),
+      );
+    if (open) continue;
+    await submitForApproval(
+      s,
+      {
+        entityType: OVERTIME_ENTITY,
+        entityId: rowId,
+        // The person is the maker: they cannot approve their own overtime.
+        makerId: person.userId ?? s.actor.userId!,
+        title: `Overtime, ${period.fromDate} to ${period.toDate}`,
+        facts: {
+          subjectId: person.personId,
+          legalEntityId: period.legalEntityId,
+        },
+      },
+      { now: at },
+    );
+    summary.submitted += 1;
+  }
+  return summary;
+}
+
+/** Overtime rows in scope, newest period first. Needs `period.overtime.read`. */
+export async function listOvertime(
+  s: ScopedSession,
+  filter: {
+    periodId?: string | undefined;
+    personId?: string | undefined;
+    status?: OvertimeRow['status'][] | undefined;
+  } = {},
+): Promise<OvertimeView[]> {
+  const rows = await s.list(overtimeResource, {
+    where: and(
+      filter.periodId ? eq(periodCloseOvertime.periodId, filter.periodId) : undefined,
+      filter.personId ? eq(periodCloseOvertime.personId, filter.personId) : undefined,
+      filter.status ? inArray(periodCloseOvertime.status, filter.status) : undefined,
+    ),
+    orderBy: [desc(periodCloseOvertime.createdAt)],
+    limit: 1000,
+  });
+  if (rows.length === 0) return [];
+  const t = trustedSession(s);
+  const [names, periods, requests] = await Promise.all([
+    namesOf(
+      t,
+      rows.map((r) => r.personId),
+    ),
+    t.tx
+      .select()
+      .from(periodClosePeriods)
+      .where(
+        and(
+          eq(periodClosePeriods.orgId, s.actor.orgId),
+          inArray(periodClosePeriods.id, [...new Set(rows.map((r) => r.periodId))]),
+        ),
+      ),
+    t.tx
+      .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.entityType, OVERTIME_ENTITY),
+          inArray(
+            approvalRequests.entityId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .orderBy(asc(approvalRequests.createdAt)),
+  ]);
+  const periodBy = new Map(periods.map((x) => [x.id, x]));
+  const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
+  return rows
+    .map((row) => ({
+      ...row,
+      personName: names.get(row.personId) ?? '',
+      periodFrom: periodBy.get(row.periodId)?.fromDate ?? '',
+      periodTo: periodBy.get(row.periodId)?.toDate ?? '',
+      approvalRequestId: requestOf.get(row.id) ?? null,
+    }))
+    .sort(
+      (a, b) =>
+        b.periodFrom.localeCompare(a.periodFrom) || a.personName.localeCompare(b.personName),
+    );
+}
+
+/** Declares the approval entity once, at import. */
+export function registerOvertimeApproval(): void {
+  const settle = async (
+    trusted: ScopedSession,
+    entityId: string,
+    status: OvertimeRow['status'],
+  ): Promise<void> => {
+    const [row] = await trusted.tx
+      .select()
+      .from(periodCloseOvertime)
+      .where(
+        and(
+          eq(periodCloseOvertime.orgId, trusted.actor.orgId),
+          eq(periodCloseOvertime.id, entityId),
+        ),
+      );
+    if (!row) throw new NotFoundError();
+    const [period] = await trusted.tx
+      .select({ status: periodClosePeriods.status })
+      .from(periodClosePeriods)
+      .where(eq(periodClosePeriods.id, row.periodId));
+    // A closed period is frozen: the decision rolls back.
+    if (period?.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
+    await trusted.update(overtimeResource, entityId, { status, decidedAt: new Date() });
+  };
+  defineApprovalEntity({
+    entityType: OVERTIME_ENTITY,
+    readPermission: p['period.overtime.read'],
+    onApproved: ({ trusted, request }) => settle(trusted, request.entityId, 'approved'),
+    onRejected: ({ trusted, request }) => settle(trusted, request.entityId, 'rejected'),
+    onSentBack: async () => undefined,
+    onWithdrawn: ({ trusted, request }) => settle(trusted, request.entityId, 'withdrawn'),
+  });
+}

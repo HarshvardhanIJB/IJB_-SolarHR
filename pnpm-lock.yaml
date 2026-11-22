@@ -71,6 +71,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../../packages/modules/people
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../../packages/modules/period-close
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
@@ -171,6 +174,9 @@ importers:
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../../packages/modules/period-close
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
@@ -403,6 +409,40 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/modules/period-close:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/modules/recruitment:
     dependencies:

@@ -13,6 +13,7 @@ import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recrui
 import { registerAttendanceJobs } from './attendance-jobs';
 import { registerOffersJobs } from './offers-jobs';
 import { registerLeaveJobs } from './leave-jobs';
+import { registerPeriodCloseJobs } from './period-close-jobs';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -58,6 +59,7 @@ export interface JobDeps {
     offersSweep?: string;
     leaveAccrual?: string;
     leaveCompOff?: string;
+    periodCloseReminders?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -227,6 +229,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     offersTimer,
   );
   await registerLeaveJobs(boss, { db: deps.db, now, schedules });
+  await registerPeriodCloseJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

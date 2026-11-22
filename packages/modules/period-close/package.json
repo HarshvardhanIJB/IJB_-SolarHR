@@ -1,0 +1,32 @@
+{
+  "name": "@solarhr/module-period-close",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pure": "./src/pure/index.ts",
+    "./client": "./src/client.ts",
+    "./seed": "./src/seed.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx src/seed-run.ts"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-rules": "workspace:*",
+    "@solarhr/rules": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

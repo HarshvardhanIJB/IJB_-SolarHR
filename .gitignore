@@ -47,3 +47,4 @@ apps/web/e2e/people/.auth/
 apps/web/e2e/attendance/.auth/
 apps/web/e2e/leave/.auth/
 apps/web/e2e/compensation/.auth/
+apps/web/e2e/period-close/.auth/
