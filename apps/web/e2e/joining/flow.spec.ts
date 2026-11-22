@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
-import { enrolTotpViaApi } from '../auth/flows';
+import { enrolTotp, finishEnrolment, requestCandidateCode, typeCode } from '../auth/flows';
+import { latestOtp, otpCount } from '../auth/otp';
 import { closeOrgDb } from '../org/db';
 import {
   JNG_APPROVER_STATE,
@@ -12,7 +13,7 @@ import {
   PEOPLE,
   jngCandidateState,
 } from './env';
-import { closeJoiningDb, makeDocuments, query, readEnv, setPassword, uniqueEmail } from './support';
+import { closeJoiningDb, makeDocuments, query, readEnv, uniqueEmail } from './support';
 
 /*
  * The main story, with real people in real browsers: the owners of the tasks finish theirs, HR sets the
@@ -233,9 +234,22 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   await hr.page.getByTestId('prepare-conversion').click();
   const email = uniqueEmail('maya');
   await hr.page.getByTestId('work-email').fill(email);
+  // The contribution settings are never guessed: nothing is chosen and nothing can be sent until it is.
+  await expect(hr.page.getByTestId('contribution-known')).toContainText('work state');
+  await expect(hr.page.getByTestId('send-conversion')).toBeDisabled();
+  await hr.page.getByRole('radio', { name: 'Propose them now' }).click();
+  await expect(hr.page.getByTestId('send-conversion')).toBeDisabled();
+  await hr.page.getByTestId('pf').getByRole('radio', { name: 'Yes' }).click();
+  await hr.page.getByTestId('ceiling').getByRole('radio', { name: 'No' }).click();
+  await expect(hr.page.getByTestId('send-conversion')).toBeDisabled();
+  await hr.page.getByTestId('eps').getByRole('radio', { name: 'Yes' }).click();
+  await expect(hr.page.getByTestId('send-conversion')).toBeEnabled();
   await hr.page.getByTestId('send-conversion').click();
   await expect(hr.page.getByTestId('conversion-pending')).toBeVisible();
   await expect(hr.page.getByTestId('maker-cannot-approve')).toBeVisible();
+  await expect(hr.page.getByTestId('pending-contribution')).toContainText(
+    'provident fund member Yes; restricted to the wage ceiling No; pension member Yes',
+  );
   await expect(hr.page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   expect(
     await query(`select 1 from employments where person_id = $1`, [env.persons.flow]),
@@ -243,10 +257,36 @@ test('the joining day: HR records the report, the joiner signs, someone else con
 
   // A second person approves it: everything happens together.
   await approver.page.reload();
+  // The approver sees the choices they are approving.
+  await expect(approver.page.getByTestId('pending-contribution')).toContainText(
+    'provident fund member Yes; restricted to the wage ceiling No; pension member Yes',
+  );
   await approver.page.getByRole('button', { name: 'Approve' }).click();
-  await expect(approver.page.getByText('This person is an employee')).toBeVisible();
+  await expect(approver.page.getByTestId('converted')).toContainText('is now an employee');
   await hr.page.reload();
-  await expect(hr.page.getByText('This person is an employee')).toBeVisible();
+  const converted = hr.page.getByTestId('converted');
+  await expect(converted).toContainText('is now an employee');
+  // The converted record: the code, the way to the employee record, the probation end and what waits.
+  await expect(converted.getByTestId('employee-code')).not.toBeEmpty();
+  await expect(converted.getByTestId('open-employee')).toHaveAttribute(
+    'href',
+    `/staff/people/${env.persons.flow}`,
+  );
+  await expect(converted.getByTestId('probation-end').locator('time')).toBeVisible();
+  await expect(converted.getByTestId('how-they-get-in')).toContainText('Forgot password');
+  await expect(converted.getByTestId('still-waiting')).toContainText(
+    'Pay is waiting for approval.',
+  );
+  await expect(converted.getByTestId('contribution-state')).toHaveText(
+    'Contribution settings are waiting for approval.',
+  );
+  await expect(converted.getByTestId('open-pay-tab')).toHaveAttribute(
+    'href',
+    `/staff/people/${env.persons.flow}?tab=pay`,
+  );
+  // The history names what happened.
+  const history = hr.page.getByTestId('history');
+  await expect(history).toContainText(`approved the conversion: ${FLOW.name} is now an employee`);
 
   const [job] = await query<{ id: string; code: string }>(
     `select e.id, d.employee_code as code from employments e join employment_details d on d.employment_id = e.id where e.person_id = $1`,
@@ -279,20 +319,55 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   await hr.context.close();
   await approver.context.close();
 
-  // The new employee signs in (HR's reset sets the first password; the test sets it directly), sees the welcome
-  // page, punches attendance and sees leave balances: nothing else was set up for them.
+  // The new employee gets in with no help from anyone: the staff login has the phone number the candidate login
+  // had and no password, so "Forgot password" with the phone code sets the first one, then the second step is set up.
   const [person] = await query<{ user_id: string }>(`select user_id from people where id = $1`, [
     env.persons.flow,
   ]);
+  const phone = `+91${FLOW.phone}`;
+  // The same phone on the candidate sign-in makes no second account: the number belongs to the staff login now.
+  const stranger = await browser.newContext({ baseURL: baseURL!, reducedMotion: 'reduce' });
+  const strangerPage = await stranger.newPage();
+  const candidateCode = await requestCandidateCode(strangerPage, FLOW.phone);
+  await typeCode(strangerPage, candidateCode);
+  await expect(strangerPage).not.toHaveURL(/\/candidate(\/(?!sign-in)|$)/);
+  expect(
+    await query(`select id from users where phone_number = $1 and status = 'active'`, [phone]),
+  ).toHaveLength(1);
+  expect(
+    await query(`select 1 from users where user_type = 'candidate' and phone_number = $1`, [phone]),
+  ).toHaveLength(0);
+  expect(await query(`select 1 from sessions where user_id = $1`, [person!.user_id])).toHaveLength(
+    0,
+  );
+  await stranger.close();
+
   const password = `Test-pass-${randomBytes(4).toString('hex')}-${randomBytes(4).toString('hex')}`;
-  await setPassword(person!.user_id, password);
   const context = await browser.newContext({
     baseURL: baseURL!,
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
+    extraHTTPHeaders: { 'x-forwarded-for': '10.18.7.9' },
   });
-  await enrolTotpViaApi(context.request, baseURL!, { email, password });
   const page = await context.newPage();
+  await page.goto('/staff/sign-in');
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await expect(page).toHaveURL(/\/staff\/reset-password/);
+  const before = await otpCount(phone, 'password_reset');
+  await page.getByLabel('Mobile number').fill(FLOW.phone);
+  await page.getByRole('button', { name: 'Send code' }).click();
+  const resetCode = await latestOtp(phone, 'password_reset', before);
+  await page.getByLabel('New password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm new password').fill(password);
+  await typeCode(page, resetCode);
+  await page.getByRole('button', { name: 'Set new password' }).click();
+  await expect(page.getByRole('heading', { name: 'Password updated' })).toBeVisible();
+  await page.getByRole('link', { name: 'Go to sign in' }).click();
+  await page.getByLabel('Work email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await enrolTotp(page, { password });
+  await finishEnrolment(page);
   await page.goto('/staff/welcome');
   await hydrated(page);
   await expect(page.getByTestId('welcome-when')).toContainText('You joined on');
@@ -332,7 +407,14 @@ test('probation: the manager recommends an extension and HR approves it, the let
   // Only the manager's own line: nobody who reports elsewhere is here.
   await manager.page.getByText(FLOW.name).filter({ visible: true }).first().click();
   await expect(manager.page.getByTestId('review-form')).toBeVisible();
+  // No recommendation is chosen for the manager: nothing is selected and the form cannot be sent until one is.
+  await expect(
+    manager.page.getByTestId('review-form').getByRole('radio', { checked: true }),
+  ).toHaveCount(0);
+  await manager.page.getByTestId('review-reason').fill('Needs a little longer on site work.');
+  await expect(manager.page.getByTestId('send-review')).toBeDisabled();
   await manager.page.getByRole('radio', { name: 'Extend the probation' }).check();
+  await expect(manager.page.getByTestId('send-review')).toBeEnabled();
   await manager.page.getByTestId('extend-months').fill('1');
   await manager.page.getByTestId('review-reason').fill('Needs a little longer on site work.');
   await manager.page.getByTestId('send-review').click();

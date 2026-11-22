@@ -189,7 +189,7 @@ export async function completeMyTask(s: ScopedSession, taskId: string): Promise<
   await addEvent(s, {
     joiningId: who.joining.id,
     kind: 'task_done',
-    detail: { key: task.key, how: 'joiner' },
+    detail: { key: task.key, how: 'joiner', task: task.title },
   });
   await s.audit({
     action: 'joining.task.done',

@@ -197,7 +197,12 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
   await as(approver, (s) => confirmJoiningReport(s, e.joiningId));
   const email = uniqueEmail('eshan');
   const prepared = await as(hr, (s) =>
-    prepareConversion(s, e.joiningId, { workEmail: email, employmentType: 'permanent' }),
+    prepareConversion(s, e.joiningId, {
+      workEmail: email,
+      employmentType: 'permanent',
+      // Left for later: the converted record of this joiner shows "still to be set".
+      contribution: { mode: 'later' },
+    }),
   );
   await as(approver, (s) => approveRequest(s, prepared.approvalRequestId));
   const [person] = await query<{ user_id: string }>(`select user_id from people where id = $1`, [

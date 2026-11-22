@@ -62,7 +62,7 @@ function Record({ view }: { view: ProbationRecord }) {
   const tl = useT('letters');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
-  const [rec, setRec] = useState<'confirm' | 'extend' | 'do_not_confirm'>('confirm');
+  const [rec, setRec] = useState<'confirm' | 'extend' | 'do_not_confirm' | ''>('');
   const [months, setMonths] = useState('3');
   const [reason, setReason] = useState('');
   const review = trpc.joining.probation.review.useMutation();
@@ -72,6 +72,7 @@ function Record({ view }: { view: ProbationRecord }) {
   const open = view.reviews.find((r) => r.status === 'awaiting_decision');
   const monthsNumber = Number(months);
   const valid =
+    rec !== '' &&
     reason.trim().length >= 5 &&
     (rec !== 'extend' || (Number.isInteger(monthsNumber) && monthsNumber > 0));
   const texts = {
@@ -184,7 +185,7 @@ function Record({ view }: { view: ProbationRecord }) {
                     review.mutate(
                       {
                         employmentId: view.employmentId,
-                        recommendation: rec,
+                        recommendation: rec as Exclude<typeof rec, ''>,
                         reason: reason.trim(),
                         ...(rec === 'extend' ? { extendMonths: monthsNumber } : {}),
                       },
@@ -192,6 +193,7 @@ function Record({ view }: { view: ProbationRecord }) {
                         onSuccess: () => {
                           toast({ title: t('reviewedToast'), tone: 'positive' });
                           setReason('');
+                          setRec('');
                           void utils.joining.invalidate();
                           void utils.approvals.invalidate();
                         },

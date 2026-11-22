@@ -319,6 +319,12 @@ export const joiningConversions = pgTable(
     /** A fixed-term contract's last day. Held here: the employment record has no field for it yet. */
     contractEndDate: date('contract_end_date'),
     workEmail: text('work_email').notNull(),
+    /** `propose`: contribution settings are proposed to compensation at conversion; `later`: nothing is, HR sets them on the pay tab. */
+    contributionMode: text('contribution_mode').notNull().default('later'),
+    /** The preparer's choices (only for `propose`): none of them is assumed from anything. */
+    pfMember: boolean('pf_member'),
+    pfRestrictToCeiling: boolean('pf_restrict_to_ceiling'),
+    pfEpsMember: boolean('pf_eps_member'),
     approvalRequestId: uuid('approval_request_id'),
     employmentId: uuid('employment_id').references(() => employments.id, { onDelete: 'cascade' }),
     preparedBy: uuid('prepared_by'),
@@ -336,6 +342,10 @@ export const joiningConversions = pgTable(
     check(
       'joining_conversions_status_ck',
       sql`${t.status} in (${sql.raw(list(JOINING_CONVERSION_STATUSES))})`,
+    ),
+    check(
+      'joining_conversions_contribution_ck',
+      sql`(${t.contributionMode} = 'later' and ${t.pfMember} is null and ${t.pfRestrictToCeiling} is null and ${t.pfEpsMember} is null) or (${t.contributionMode} = 'propose' and ${t.pfMember} is not null and ${t.pfRestrictToCeiling} is not null and ${t.pfEpsMember} is not null and (${t.pfMember} or not ${t.pfEpsMember}))`,
     ),
     check('joining_conversions_type_ck', sql`${t.employmentType} in ('permanent', 'fixed_term')`),
     orgIsolation(t.orgId),

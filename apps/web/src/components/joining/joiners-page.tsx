@@ -31,11 +31,11 @@ export function JoinersPage() {
     retry: false,
   });
 
+  /** One line for each kind of owner with open tasks, so the column stays narrow however many there are. */
   const owners = (row: JoinerRow) =>
     (['hr', 'reporting_manager', 'role', 'buddy', 'joiner'] as const)
       .filter((k) => row.openByOwner[k] > 0)
-      .map((k) => `${to(k)} ${row.openByOwner[k]}`)
-      .join(' · ');
+      .map((k) => ({ key: k, text: `${to(k)} ${row.openByOwner[k]}` }));
 
   const columns = useMemo(
     () => [
@@ -98,7 +98,20 @@ export function JoinersPage() {
       helper.display({
         id: 'onwhom',
         header: t('cols.onWhom'),
-        cell: (c) => <span className="text-callout">{owners(c.row.original) || '—'}</span>,
+        cell: (c) => {
+          const lines = owners(c.row.original);
+          return lines.length === 0 ? (
+            '—'
+          ) : (
+            <span className="flex flex-col text-callout" data-testid="waiting-on">
+              {lines.map((l) => (
+                <span key={l.key} className="whitespace-nowrap">
+                  {l.text}
+                </span>
+              ))}
+            </span>
+          );
+        },
         meta: { label: t('cols.onWhom') },
       }),
       helper.display({
@@ -170,7 +183,10 @@ export function JoinersPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body font-medium">{r.name}</span>
                   <span className="block truncate text-callout text-text-2">
-                    {formatDate(r.joiningDate)} · {owners(r) || t('nothingOpen')}
+                    {formatDate(r.joiningDate)} ·{' '}
+                    {owners(r)
+                      .map((l) => l.text)
+                      .join(' · ') || t('nothingOpen')}
                   </span>
                 </span>
                 <Badge tone={statusTone[r.status]}>{ts(r.status)}</Badge>

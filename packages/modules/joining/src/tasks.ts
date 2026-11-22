@@ -313,7 +313,11 @@ async function close(
     })
     .where(eq(joiningTasks.id, task.id))
     .returning();
-  await addEvent(s, { joiningId: joining.id, kind: `task_${to}`, detail: { key: task.key, how } });
+  await addEvent(s, {
+    joiningId: joining.id,
+    kind: `task_${to}`,
+    detail: { key: task.key, how, task: task.title },
+  });
   await s.audit({
     action: `joining.task.${to}`,
     entityType: AUDIT.task,
@@ -373,7 +377,11 @@ export async function reassignTask(
     .update(joiningTasks)
     .set({ assigneeUserId: user.id, updatedBy: s.actor.userId })
     .where(eq(joiningTasks.id, task.id));
-  await addEvent(s, { joiningId: joining.id, kind: 'task_reassigned', detail: { key: task.key } });
+  await addEvent(s, {
+    joiningId: joining.id,
+    kind: 'task_reassigned',
+    detail: { key: task.key, task: task.title, assignee: user.name },
+  });
   await s.audit({
     action: 'joining.task.reassign',
     entityType: AUDIT.task,

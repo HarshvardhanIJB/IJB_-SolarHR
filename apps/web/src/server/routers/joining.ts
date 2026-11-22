@@ -149,6 +149,15 @@ const conversion = router({
         workEmail: z.string(),
         employmentType: z.enum(['permanent', 'fixed_term']),
         contractEndDate: date.nullish(),
+        contribution: z.discriminatedUnion('mode', [
+          z.object({ mode: z.literal('later') }),
+          z.object({
+            mode: z.literal('propose'),
+            pfMember: z.boolean(),
+            pfRestrictToCeiling: z.boolean(),
+            pfEpsMember: z.boolean(),
+          }),
+        ]),
       }),
     )
     .mutation(({ ctx, input }) => {

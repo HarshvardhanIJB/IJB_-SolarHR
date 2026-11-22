@@ -1,30 +1,35 @@
-import { and, eq, ne, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNull, ne } from '@solarhr/db/orm';
 import {
+  contributionSettings,
+  employmentDetails,
   joinings,
   joiningAcknowledgements,
   joiningConversions,
   joiningPolicies,
   joiningTasks,
+  payAssignments,
   people,
   probationPeriods,
   users,
-  type Database,
 } from '@solarhr/db';
 import {
-  AccessDeniedError,
   ConflictError,
   defineApprovalEntity,
-  getFieldCipher,
   NotFoundError,
-  provisionStaffUser,
-  ScopedSession,
+  provisionEmployeeLogin,
   submitForApproval,
   ValidationError,
   withdrawRequest,
   type ApprovalOutcomeContext,
+  type ScopedSession,
 } from '@solarhr/core';
 import { getPositionAsOf, startEmployment } from '@solarhr/module-org';
-import { issueEmployeeCode, readProfile, updateEmploymentDetails } from '@solarhr/module-people';
+import {
+  issueEmployeeCode,
+  readJoinerData,
+  readProfile,
+  updateEmploymentDetails,
+} from '@solarhr/module-people';
 import { proposeContribution, proposePayAssignment } from '@solarhr/module-compensation';
 import { markApplicationHired } from '@solarhr/module-recruitment';
 import { issueAppointmentLetter, offerTermsFor } from '@solarhr/module-offers';
@@ -83,6 +88,27 @@ const CONVERSION_GRANTS = [
   'onboarding.case.read',
 ];
 
+/**
+ * The preparer's answer on contribution settings. Nothing here is assumed: either the three choices
+ * are made now (and proposed at conversion for their own approval) or they are left for later and
+ * nothing is proposed.
+ */
+export const contributionChoice = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('later') }),
+  z
+    .strictObject({
+      mode: z.literal('propose'),
+      /** Member of the provident fund. */
+      pfMember: z.boolean(),
+      /** Contribution restricted to the wage ceiling. */
+      pfRestrictToCeiling: z.boolean(),
+      /** Member of the pension scheme. */
+      pfEpsMember: z.boolean(),
+    })
+    .refine((v) => v.pfMember || !v.pfEpsMember, { path: ['pfEpsMember'] }),
+]);
+export type ContributionChoice = z.infer<typeof contributionChoice>;
+
 export const conversionInput = z
   .strictObject({
     workEmail: z.string().trim().toLowerCase().email().max(200),
@@ -91,6 +117,7 @@ export const conversionInput = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullish(),
+    contribution: contributionChoice,
   })
   .refine((v) => v.employmentType === 'permanent' || Boolean(v.contractEndDate), {
     path: ['contractEndDate'],
@@ -168,20 +195,131 @@ export async function conversionState(
   };
 }
 
+/**
+ * What is already known for the contribution settings, shown to the preparer next to the choices.
+ * These are facts to read, not answers: the choices are the preparer's.
+ */
+export interface ContributionPrefill {
+  /** The work state of the seat (professional tax). */
+  stateCode: string | null;
+  /** Professional tax in some states depends on this; null when the record does not say. */
+  gender: string | null;
+  /** From the provident fund declaration; null when the joiner has not given it yet. */
+  earlierPfMember: boolean | null;
+  internationalWorker: boolean | null;
+  country: string | null;
+}
+
+export type ApprovalWait = 'waiting' | 'approved' | 'none';
+
 export interface ConversionView {
   state: ConversionState;
   ready: boolean;
   probationMonths: number | null;
+  prefill: ContributionPrefill;
   pending: {
     id: string;
     workEmail: string;
     employmentType: string;
     contractEndDate: string | null;
+    contribution: ContributionChoice | null;
     preparedByName: string | null;
     preparedByViewer: boolean;
     approvalRequestId: string | null;
   } | null;
-  converted: { employmentId: string; convertedAt: string | null } | null;
+  converted: {
+    employmentId: string;
+    personId: string;
+    employeeCode: string | null;
+    workEmail: string | null;
+    probationEnd: string | null;
+    convertedAt: string | null;
+    /** Pay goes for its own approval at conversion. */
+    pay: ApprovalWait;
+    /** `later`: no contribution settings were proposed and none exist yet. */
+    contribution: ApprovalWait | 'later';
+  } | null;
+}
+
+function choiceOf(row: ConversionRow): ContributionChoice | null {
+  if (row.contributionMode !== 'propose') return { mode: 'later' };
+  return {
+    mode: 'propose',
+    pfMember: row.pfMember === true,
+    pfRestrictToCeiling: row.pfRestrictToCeiling === true,
+    pfEpsMember: row.pfEpsMember === true,
+  };
+}
+
+/** The facts the preparer sees beside the contribution choices. Needs a session that may read them. */
+async function contributionPrefill(
+  s: ScopedSession,
+  joining: JoiningRow,
+): Promise<ContributionPrefill> {
+  const w = delegated(s, ['people.profile.read']);
+  const profile = await readProfile(w, joining.personId).catch(() => null);
+  const gender = profile && profile.level === 'full' ? (profile.details?.gender ?? null) : null;
+  const joiner = await readJoinerData(w, joining.personId).catch(() => null);
+  const stateCode = (joining.facts as { stateCode?: string | null }).stateCode ?? null;
+  return {
+    stateCode,
+    gender,
+    earlierPfMember: joiner?.pfHistory ? joiner.pfHistory.previousMember : null,
+    internationalWorker: joiner?.pfHistory ? joiner.pfHistory.internationalWorker : null,
+    country: joiner?.pfHistory?.country ?? null,
+  };
+}
+
+async function convertedView(
+  s: ScopedSession,
+  joining: JoiningRow,
+  employmentId: string,
+): Promise<NonNullable<ConversionView['converted']>> {
+  const t = trustedSession(s);
+  const [employment] = await t.tx
+    .select({ code: employmentDetails.employeeCode })
+    .from(employmentDetails)
+    .where(eq(employmentDetails.employmentId, employmentId));
+  const [probation] = await t.tx
+    .select({ endDate: probationPeriods.endDate })
+    .from(probationPeriods)
+    .where(eq(probationPeriods.employmentId, employmentId))
+    .orderBy(desc(probationPeriods.effectiveFrom))
+    .limit(1);
+  const [person] = await t.tx
+    .select({ workEmail: people.workEmail })
+    .from(people)
+    .where(eq(people.id, joining.personId));
+  const waiting = (rows: { status: string }[]): ApprovalWait =>
+    rows.some((r) => r.status === 'pending')
+      ? 'waiting'
+      : rows.some((r) => r.status === 'active' || r.status === 'superseded')
+        ? 'approved'
+        : 'none';
+  const pay = await t.tx
+    .select({ status: payAssignments.status })
+    .from(payAssignments)
+    .where(eq(payAssignments.employmentId, employmentId));
+  const contribution = await t.tx
+    .select({ status: contributionSettings.status })
+    .from(contributionSettings)
+    .where(
+      and(
+        eq(contributionSettings.employmentId, employmentId),
+        inArray(contributionSettings.status, ['pending', 'active', 'superseded']),
+      ),
+    );
+  const contributionState = waiting(contribution);
+  return {
+    employmentId,
+    personId: joining.personId,
+    employeeCode: employment?.code ?? null,
+    workEmail: person?.workEmail ?? null,
+    probationEnd: probation?.endDate ?? null,
+    convertedAt: joining.convertedAt?.toISOString() ?? null,
+    pay: waiting(pay),
+    contribution: contributionState === 'none' ? 'later' : contributionState,
+  };
 }
 
 export async function viewConversion(
@@ -204,23 +342,20 @@ export async function viewConversion(
     state,
     ready: state.blockers.length === 0,
     probationMonths: (joining.facts as { probationMonths?: number | null }).probationMonths ?? null,
+    prefill: await contributionPrefill(s, joining),
     pending: pending
       ? {
           id: pending.id,
           workEmail: pending.workEmail,
           employmentType: pending.employmentType,
           contractEndDate: pending.contractEndDate,
+          contribution: choiceOf(pending),
           preparedByName: preparer?.name ?? null,
           preparedByViewer: pending.preparedBy === s.actor.userId,
           approvalRequestId: pending.approvalRequestId,
         }
       : null,
-    converted: joining.employmentId
-      ? {
-          employmentId: joining.employmentId,
-          convertedAt: joining.convertedAt?.toISOString() ?? null,
-        }
-      : null,
+    converted: joining.employmentId ? await convertedView(s, joining, joining.employmentId) : null,
   };
 }
 
@@ -257,6 +392,10 @@ export async function prepareConversion(
   if (state.blockers.length > 0) throw new ConflictError('errors.joining.notReady');
   if (input.contractEndDate && input.contractEndDate <= state.actualJoiningDate)
     throw new ValidationError('errors.joining.contractEnd');
+  // Contribution settings need the work state of the seat (professional tax): without it nothing can be proposed.
+  const proposed = input.contribution.mode === 'propose' ? input.contribution : null;
+  if (proposed && !(joining.facts as { stateCode?: string | null }).stateCode)
+    throw new ValidationError('errors.joining.stateMissing');
   if (await emailTaken(s, input.workEmail, joining.personId))
     throw new ConflictError('errors.joining.emailTaken');
   const [row] = await s.tx
@@ -269,6 +408,10 @@ export async function prepareConversion(
       contractEndDate:
         input.employmentType === 'fixed_term' ? (input.contractEndDate ?? null) : null,
       workEmail: input.workEmail,
+      contributionMode: proposed ? 'propose' : 'later',
+      pfMember: proposed?.pfMember ?? null,
+      pfRestrictToCeiling: proposed?.pfRestrictToCeiling ?? null,
+      pfEpsMember: proposed?.pfEpsMember ?? null,
       preparedBy: s.actor.userId,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
@@ -290,8 +433,15 @@ export async function prepareConversion(
     .update(joiningConversions)
     .set({ approvalRequestId: request.id })
     .where(eq(joiningConversions.id, row!.id));
-  await addEvent(s, { joiningId: joining.id, kind: 'conversion_prepared' });
-  await auditJoining(s, joining.id, 'joining.conversion.prepare', { conversionId: row!.id });
+  await addEvent(s, {
+    joiningId: joining.id,
+    kind: 'conversion_prepared',
+    detail: { contribution: input.contribution.mode },
+  });
+  await auditJoining(s, joining.id, 'joining.conversion.prepare', {
+    conversionId: row!.id,
+    contribution: input.contribution.mode,
+  });
   return { conversionId: row!.id, approvalRequestId: request.id };
 }
 
@@ -310,50 +460,47 @@ export async function withdrawConversion(s: ScopedSession, joiningId: string): P
 
 // ------------------------------------------------------------------------------------ running
 
-/** Runs `work` with the table owner's rights, then goes back to the application role (see the note in `createLogin`). */
-async function asOwner<T>(s: ScopedSession, work: () => Promise<T>): Promise<T> {
-  await s.tx.execute(sql`reset role`);
-  try {
-    return await work();
-  } finally {
-    await s.tx.execute(sql`set local role solarhr_app`).catch(() => undefined);
-  }
-}
-
 /**
  * Makes the staff login of the new employee, with the starter employee role, and links it to the
- * person record. Core's `provisionStaffUser` runs on the owner connection because the application
- * role may not insert users; here it runs on the approval's own transaction (as the owner, for this
- * one call), so a failure later in the conversion takes the login away with everything else. No
- * password is set and no phone number is copied (the candidate login already holds it).
+ * person record. Core's `provisionEmployeeLogin` runs on the approval's own transaction (it does the
+ * owner-rights switch itself and puts the application role back), so a failure later in the
+ * conversion takes the login away with everything else. It sets no password: the person sets the
+ * first one with the phone code, which moves from the candidate login to the new one. The link on the
+ * person record is written here under the normal application role.
  */
 async function createLogin(
   s: ScopedSession,
-  input: { personId: string; name: string; email: string; from: string },
+  input: {
+    personId: string;
+    name: string;
+    email: string;
+    from: string;
+    candidateUserId: string | null;
+  },
 ): Promise<string> {
-  return asOwner(s, async () => {
-    const { id } = await provisionStaffUser(s.tx as unknown as Database, s.actor, {
-      name: input.name,
-      email: input.email,
-    });
-    await s.tx.execute(sql`
-      insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
-      select ${s.actor.orgId}::uuid, ${id}::uuid, r.id, 'all', ${input.from}::date
-        from roles r where r.org_id = ${s.actor.orgId}::uuid and r.key = ${STARTER_EMPLOYEE_ROLE}`);
-    const linked = await s.tx.execute<{ id: string }>(sql`
-      update people set user_id = ${id}::uuid, work_email = ${input.email}, updated_by = ${s.actor.userId}
-       where org_id = ${s.actor.orgId}::uuid and id = ${input.personId}::uuid and user_id is null
-       returning id`);
-    if (linked.rows.length === 0) throw new ConflictError('errors.joining.alreadyLinked');
-    return id;
+  const { id } = await provisionEmployeeLogin(s.tx, s.actor, {
+    name: input.name,
+    email: input.email,
+    roleKey: STARTER_EMPLOYEE_ROLE,
+    effectiveFrom: input.from,
+    candidateUserId: input.candidateUserId,
   });
+  const linked = await s.tx
+    .update(people)
+    .set({ userId: id, workEmail: input.email, updatedBy: s.actor.userId })
+    .where(
+      and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId), isNull(people.userId)),
+    )
+    .returning({ id: people.id });
+  if (linked.length === 0) throw new ConflictError('errors.joining.alreadyLinked');
+  return id;
 }
 
 export interface ConversionResult {
   employmentId: string;
   employeeCode: string;
   userId: string;
-  contribution: 'proposed' | 'skipped';
+  contribution: 'proposed' | 'later';
   probationEnd: string | null;
 }
 
@@ -413,12 +560,13 @@ export async function runConversion(
     reason: 'joining',
   });
 
-  const contribution = await proposeContributionFromOnboarding(w, joining, employment.id, actual);
+  const contribution = await proposeChosenContribution(w, joining, conversion, employment.id);
   const userId = await createLogin(session, {
     personId: joining.personId,
     name,
     email: conversion.workEmail,
     from: actual,
+    candidateUserId: joining.candidateUserId,
   });
   await markApplicationHired(w, joining.applicationId, { note: 'Joined' });
   const manager = await managerForSeat(trusted, joining.positionId, actual).catch(() => null);
@@ -515,40 +663,39 @@ export async function runConversion(
 }
 
 /**
- * Proposes the contribution settings from what the joiner gave in onboarding and what the seat tells:
- * provident fund membership from the PF declaration, the state of the seat, whether the joiner is a
- * woman (professional tax in some states). The proposal goes for its own approval. When onboarding
- * did not collect enough, or compensation refuses, nothing is proposed and the history says so: HR
- * sets the contribution settings on the employee's pay tab.
+ * Proposes the contribution settings the preparer chose (and the approver saw): the provident fund
+ * choices come from the conversion row, the state from the seat, the professional-tax flag from the
+ * joiner's recorded gender. The proposal goes for its own approval. When the preparer left it for
+ * later nothing is proposed; when compensation refuses a proposal the whole conversion fails, so a
+ * choice that was approved is never silently dropped.
  */
-async function proposeContributionFromOnboarding(
+async function proposeChosenContribution(
   w: ScopedSession,
   joining: JoiningRow,
+  conversion: ConversionRow,
   employmentId: string,
-  from: string,
-): Promise<'proposed' | 'skipped'> {
-  const facts = joining.facts as { stateCode?: string | null };
-  if (!facts.stateCode) return 'skipped';
-  try {
-    await w.tx.transaction(async (inner) => {
-      const sess = new ScopedSession(inner, w.actor, getFieldCipher());
-      const profile = await readProfile(sess, joining.personId);
-      const gender = profile.level === 'full' ? (profile.details?.gender ?? null) : null;
-      await proposeContribution(sess, employmentId, {
-        effectiveFrom: from,
-        pfMember: true,
-        pfRestrictToCeiling: false,
-        pfEpsMember: true,
-        stateCode: facts.stateCode!,
-        ptIsWoman: gender === 'female',
-        note: 'Proposed from the joining formalities',
-      });
-    });
-    return 'proposed';
-  } catch (error) {
-    if (error instanceof AccessDeniedError) throw error;
-    return 'skipped';
-  }
+): Promise<'proposed' | 'later'> {
+  if (
+    conversion.contributionMode !== 'propose' ||
+    conversion.pfMember === null ||
+    conversion.pfRestrictToCeiling === null ||
+    conversion.pfEpsMember === null
+  )
+    return 'later';
+  const stateCode = (joining.facts as { stateCode?: string | null }).stateCode;
+  if (!stateCode) throw new ConflictError('errors.joining.stateMissing');
+  const profile = await readProfile(w, joining.personId);
+  const gender = profile.level === 'full' ? (profile.details?.gender ?? null) : null;
+  await proposeContribution(w, employmentId, {
+    effectiveFrom: conversion.actualJoiningDate,
+    pfMember: conversion.pfMember,
+    pfRestrictToCeiling: conversion.pfRestrictToCeiling,
+    pfEpsMember: conversion.pfEpsMember,
+    stateCode,
+    ptIsWoman: gender === 'female',
+    note: 'Proposed with the conversion',
+  });
+  return 'proposed';
 }
 
 // ------------------------------------------------------------------------- approval entity

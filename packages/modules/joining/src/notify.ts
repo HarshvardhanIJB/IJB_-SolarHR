@@ -102,7 +102,7 @@ export const joiningEvents = {
     defaultChannels: [...inApp],
     english: {
       title: 'Welcome to {{companyName}}',
-      body: 'Your account is ready. Your welcome page tells you what happens in your first days. Choose a password with “Forgot password” on the sign-in page.',
+      body: 'Your account is ready. Your welcome page tells you what happens in your first days. To sign in, choose “Forgot password” on the staff sign-in page and use the code sent to your phone.',
     },
   }),
   probationReminder: defineNotificationEvent({

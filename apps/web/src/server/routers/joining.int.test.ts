@@ -55,6 +55,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       joiningId: ID,
       workEmail: 'nobody@demo.solarhr.test',
       employmentType: 'permanent',
+      contribution: { mode: 'later' },
     }),
   'joining.conversion.withdraw': (c) => c.joining.conversion.withdraw({ joiningId: ID }),
   'joining.policy.tracker': (c) => c.joining.policy.tracker({}),

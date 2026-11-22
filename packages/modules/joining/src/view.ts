@@ -11,6 +11,19 @@ import { acknowledgementViewsFor, type AckView } from './policies';
 import { defaultPlace, viewReport, type ReportView } from './report';
 import { tasksOf, viewTasks, type TaskView } from './tasks';
 
+const EVENT_NAMES = ['task', 'assignee', 'buddy', 'policy'] as const;
+
+/** The names a history line shows, picked from an event's detail; nothing else of the detail leaves the server. */
+function eventNames(detail: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!detail || typeof detail !== 'object') return out;
+  for (const key of EVENT_NAMES) {
+    const value = (detail as Record<string, unknown>)[key];
+    if (typeof value === 'string' && value) out[key] = value;
+  }
+  return out;
+}
+
 export interface JoiningView {
   today: string;
   id: string;
@@ -35,7 +48,14 @@ export interface JoiningView {
   policies: AckView[];
   report: ReportView;
   conversion: ConversionView;
-  events: { kind: string; at: string; actorName: string | null; reason: string | null }[];
+  events: {
+    kind: string;
+    at: string;
+    actorName: string | null;
+    reason: string | null;
+    /** Names the history line needs (a task, a policy, a person): plain text, never a number or a value. */
+    names: Record<string, string>;
+  }[];
   can: { manage: boolean; approve: boolean };
 }
 
@@ -121,6 +141,7 @@ export async function getJoiningView(s: ScopedSession, joiningId: string): Promi
       at: e.createdAt.toISOString(),
       actorName: e.actorId ? (names.get(e.actorId) ?? null) : null,
       reason: e.reason,
+      names: eventNames(e.detail),
     })),
     can: {
       manage: hasPermission(s.actor, p['joining.record.manage']),

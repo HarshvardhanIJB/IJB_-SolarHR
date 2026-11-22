@@ -18,8 +18,10 @@ import {
   MenuTrigger,
   Page,
   PageHeader,
+  RadioGroup,
   Select,
   Skeleton,
+  Tag,
   Timeline,
   formatDate,
   toast,
@@ -269,14 +271,20 @@ function HistoryCard({ view }: { view: JoiningRecord }) {
   const t = useT('record');
   const te = useT('events');
   return (
-    <Card padding="md">
+    <Card padding="md" data-testid="history">
       <CardHeader title={t('historyTitle')} />
       <Timeline
         items={view.events.map((e, i) => ({
           id: `${i}`,
-          title: te.has(e.kind) ? te(e.kind) : te('other'),
+          title: te(te.has(e.kind) ? e.kind : 'other', {
+            actor: e.actorName ?? te('system'),
+            joiner: view.name,
+            task: e.names.task ?? te('aTask'),
+            assignee: e.names.assignee ?? te('aPerson'),
+            buddy: e.names.buddy ?? te('aPerson'),
+            policy: e.names.policy ?? te('aPolicy'),
+          }),
           time: formatDate(e.at.slice(0, 10)),
-          ...(e.actorName ? { actor: e.actorName } : {}),
           ...(e.reason ? { body: e.reason } : {}),
         }))}
       />
@@ -659,9 +667,7 @@ function JoiningDayCard({
             {tc('title')}
           </h3>
           {conversion.converted ? (
-            <Banner tone="positive" title={tc('doneTitle')}>
-              {tc('doneBody')}
-            </Banner>
+            <ConvertedPanel view={view} converted={conversion.converted} />
           ) : view.status === 'did_not_join' ? (
             <p className="text-callout text-text-2">{tc('didNotJoin')}</p>
           ) : (
@@ -670,6 +676,16 @@ function JoiningDayCard({
                 <div className="flex flex-col gap-3" data-testid="conversion-pending">
                   <p className="text-body">
                     {tc('pending', { name: conversion.pending.preparedByName ?? '' })}
+                  </p>
+                  <p className="text-callout text-text-2" data-testid="pending-contribution">
+                    {conversion.pending.contribution?.mode === 'propose'
+                      ? tc('contributionProposed', {
+                          pf: yesNo(tc, conversion.pending.contribution.pfMember),
+                          ceiling: yesNo(tc, conversion.pending.contribution.pfRestrictToCeiling),
+                          eps: yesNo(tc, conversion.pending.contribution.pfEpsMember),
+                          state: conversion.prefill.stateCode ?? '',
+                        })
+                      : tc('contributionLater')}
                   </p>
                   {conversion.pending.approvalRequestId && (
                     <>
@@ -754,6 +770,71 @@ function JoiningDayCard({
         </section>
       </div>
     </Card>
+  );
+}
+
+const yesNo = (tc: ReturnType<typeof useT>, value: boolean) => tc(value ? 'yes' : 'no');
+
+/** After the conversion: who the person is now, how they get in, and what still waits for approval. */
+function ConvertedPanel({
+  view,
+  converted,
+}: {
+  view: JoiningRecord;
+  converted: NonNullable<JoiningRecord['conversion']['converted']>;
+}) {
+  const tc = useT('conversion');
+  const payHref = `/staff/people/${converted.personId}?tab=pay`;
+  const waiting = converted.pay === 'waiting' || converted.contribution === 'waiting';
+  return (
+    <div className="flex flex-col gap-3" data-testid="converted">
+      <Banner tone="positive" title={tc('doneTitle')}>
+        {tc('doneBody', { name: view.name })}
+      </Banner>
+      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[max-content_1fr]">
+        <dt className="text-callout text-text-2">{tc('employeeCode')}</dt>
+        <dd data-testid="employee-code">
+          {converted.employeeCode ? <Tag>{converted.employeeCode}</Tag> : '–'}
+        </dd>
+        <dt className="text-callout text-text-2">{tc('employeeRecord')}</dt>
+        <dd>
+          <Link
+            href={`/staff/people/${converted.personId}`}
+            className="inline-flex items-center gap-1 text-callout text-accent-ink"
+            data-testid="open-employee"
+          >
+            {tc('openEmployee')} <ExternalLink className="size-3.5" aria-hidden="true" />
+          </Link>
+        </dd>
+        {converted.probationEnd && (
+          <>
+            <dt className="text-callout text-text-2">{tc('probationEnds')}</dt>
+            <dd data-testid="probation-end">
+              <Dated text={DATE_TOKEN} date={converted.probationEnd} />
+            </dd>
+          </>
+        )}
+      </dl>
+      <p className="text-body" data-testid="how-they-get-in">
+        {tc('howTheyGetIn', { email: converted.workEmail ?? '' })}
+      </p>
+      <ul className="flex flex-col gap-1.5" data-testid="still-waiting">
+        <li className="text-body">{tc(`pay.${converted.pay}`)}</li>
+        <li className="text-body" data-testid="contribution-state">
+          {tc(`contribution.${converted.contribution}`)}
+        </li>
+      </ul>
+      {(waiting || converted.contribution === 'later') && (
+        <Link
+          href={payHref}
+          className="inline-flex items-center gap-1 self-start text-callout text-accent-ink"
+          data-testid="open-pay-tab"
+        >
+          {waiting ? tc('openToApprove') : tc('openToSet')}{' '}
+          <ExternalLink className="size-3.5" aria-hidden="true" />
+        </Link>
+      )}
+    </div>
   );
 }
 
@@ -1002,6 +1083,12 @@ function ConvertDialog({
   const [email, setEmail] = useState('');
   const [type, setType] = useState<'permanent' | 'fixed_term'>('permanent');
   const [end, setEnd] = useState<string | null>(null);
+  // Nothing is chosen for the preparer: every answer starts empty.
+  const [mode, setMode] = useState<'' | 'propose' | 'later'>('');
+  const [pf, setPf] = useState<'' | 'yes' | 'no'>('');
+  const [ceiling, setCeiling] = useState<'' | 'yes' | 'no'>('');
+  const [eps, setEps] = useState<'' | 'yes' | 'no'>('');
+  const prefill = view.conversion.prefill;
   const prepare = trpc.joining.conversion.prepare.useMutation({
     onSuccess: () => {
       onClose();
@@ -1011,8 +1098,12 @@ function ConvertDialog({
     },
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
   });
+  const chosen =
+    mode === 'later' || (mode === 'propose' && pf !== '' && ceiling !== '' && eps !== '');
   const valid =
-    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && (type === 'permanent' || Boolean(end));
+    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) &&
+    (type === 'permanent' || Boolean(end)) &&
+    chosen;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -1032,6 +1123,15 @@ function ConvertDialog({
                   workEmail: email.trim(),
                   employmentType: type,
                   ...(type === 'fixed_term' && end ? { contractEndDate: end } : {}),
+                  contribution:
+                    mode === 'propose'
+                      ? {
+                          mode: 'propose',
+                          pfMember: pf === 'yes',
+                          pfRestrictToCeiling: ceiling === 'yes',
+                          pfEpsMember: eps === 'yes',
+                        }
+                      : { mode: 'later' },
                 })
               }
               data-testid="send-conversion"
@@ -1076,9 +1176,108 @@ function ConvertDialog({
               />
             </Field>
           )}
+          <fieldset className="flex flex-col gap-3" data-testid="contribution-choice">
+            <legend className="text-body font-medium">{t('contributionTitle')}</legend>
+            <p className="text-callout text-text-2" data-testid="contribution-known">
+              {t('contributionKnown', {
+                state: prefill.stateCode ?? t('notGiven'),
+                gender: prefill.gender ? t(`gender.${prefill.gender}`) : t('notGiven'),
+                earlier:
+                  prefill.earlierPfMember === null
+                    ? t('notGiven')
+                    : t(prefill.earlierPfMember ? 'yes' : 'no'),
+                international:
+                  prefill.internationalWorker === null
+                    ? t('notGiven')
+                    : prefill.internationalWorker
+                      ? [t('yes'), prefill.country].filter(Boolean).join(', ')
+                      : t('no'),
+              })}
+            </p>
+            <RadioGroup
+              aria-label={t('contributionTitle')}
+              value={mode}
+              onValueChange={(v) => setMode(v as typeof mode)}
+              options={[
+                {
+                  value: 'propose',
+                  label: t('contributionNow'),
+                  description: prefill.stateCode ? undefined : t('contributionNoState'),
+                  disabled: !prefill.stateCode,
+                },
+                { value: 'later', label: t('contributionLaterOption') },
+              ]}
+            />
+            {mode === 'propose' && (
+              <div className="flex flex-col gap-3" data-testid="contribution-questions">
+                <Field label={t('pfMember')}>
+                  <YesNo
+                    label={t('pfMember')}
+                    value={pf}
+                    onChange={(v) => {
+                      setPf(v);
+                      if (v === 'no' && eps === 'yes') setEps('');
+                    }}
+                    t={t}
+                    testId="pf"
+                  />
+                </Field>
+                <Field label={t('restrictToCeiling')}>
+                  <YesNo
+                    label={t('restrictToCeiling')}
+                    value={ceiling}
+                    onChange={setCeiling}
+                    t={t}
+                    testId="ceiling"
+                  />
+                </Field>
+                <Field label={t('epsMember')}>
+                  <YesNo
+                    label={t('epsMember')}
+                    value={eps}
+                    onChange={setEps}
+                    t={t}
+                    testId="eps"
+                    disabledYes={pf === 'no'}
+                  />
+                </Field>
+                <p className="text-callout text-text-2">{t('contributionApproved')}</p>
+              </div>
+            )}
+          </fieldset>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function YesNo({
+  label,
+  value,
+  onChange,
+  t,
+  testId,
+  disabledYes = false,
+}: {
+  label: string;
+  value: '' | 'yes' | 'no';
+  onChange: (value: '' | 'yes' | 'no') => void;
+  t: ReturnType<typeof useT>;
+  testId: string;
+  disabledYes?: boolean;
+}) {
+  return (
+    <RadioGroup
+      aria-label={label}
+      value={value}
+      onValueChange={(v) => onChange(v as 'yes' | 'no')}
+      data-testid={testId}
+      className="flex-row gap-6"
+      options={[
+        { value: 'yes', label: t('yes'), disabled: disabledYes },
+        { value: 'no', label: t('no') },
+      ]}
+    />
   );
 }
 

@@ -525,6 +525,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
         prepareConversion(s, open.joiningId, {
           workEmail: 'uma.demo@example.test',
           employmentType: 'permanent',
+          contribution: { mode: 'later' },
         }),
       ),
     );
@@ -638,8 +639,24 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       prepareConversion(s, main.joiningId, {
         workEmail: 'maya.demo@demo.solarhr.test',
         employmentType: 'permanent',
+        contribution: {
+          mode: 'propose',
+          pfMember: true,
+          pfRestrictToCeiling: false,
+          pfEpsMember: true,
+        },
       }),
     );
+    // The approver sees what the preparer chose for the contribution settings, and what the record already says.
+    const asked = await as(approver, (s) => getJoiningView(s, main.joiningId));
+    expect(asked.conversion.pending?.contribution).toEqual({
+      mode: 'propose',
+      pfMember: true,
+      pfRestrictToCeiling: false,
+      pfEpsMember: true,
+    });
+    expect(asked.conversion.prefill.stateCode).toBeTruthy();
+    expect(asked.conversion.converted).toBeNull();
     // The person who prepared it can never approve it; neither can someone who may not approve conversions.
     expect(await code(as(hr, (s) => approveRequest(s, prepared.approvalRequestId)))).toBeDefined();
     expect(
@@ -655,6 +672,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
           prepareConversion(s, main.joiningId, {
             workEmail: 'maya2.demo@demo.solarhr.test',
             employmentType: 'permanent',
+            contribution: { mode: 'later' },
           }),
         ),
       ),
@@ -703,6 +721,59 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       [job!.id],
     );
     expect(pay.map((p) => p.status)).toEqual(['pending']);
+    // The contribution settings are exactly what the preparer chose, proposed for their own approval.
+    const contributions = await q<{
+      status: string;
+      pf_member: boolean;
+      pf_restrict_to_ceiling: boolean;
+      pf_eps_member: boolean;
+      state_code: string;
+    }>(
+      `select status, pf_member, pf_restrict_to_ceiling, pf_eps_member, state_code from contribution_settings where employment_id = $1`,
+      [job!.id],
+    );
+    expect(contributions).toEqual([
+      {
+        status: 'pending',
+        pf_member: true,
+        pf_restrict_to_ceiling: false,
+        pf_eps_member: true,
+        state_code: asked.conversion.prefill.stateCode,
+      },
+    ]);
+    // The converted record says who and what is waiting.
+    const done = await as(hr, (s) => getJoiningView(s, main.joiningId));
+    expect(done.conversion.converted).toMatchObject({
+      employmentId: job!.id,
+      personId: main.personId,
+      employeeCode: job!.code,
+      workEmail: 'maya.demo@demo.solarhr.test',
+      pay: 'waiting',
+      contribution: 'waiting',
+    });
+    expect(done.conversion.converted?.probationEnd).toBeTruthy();
+    // The candidate login gave its phone to the staff login and is closed; the staff login can be reached by phone.
+    const logins = await q<{ user_type: string; status: string; phone_number: string | null }>(
+      `select user_type, status, phone_number from users where id = any(select unnest(array[$1::uuid, $2::uuid]))`,
+      [person!.user_id, main.candidateUserId],
+    );
+    const candidateLogin = logins.find((l) => l.user_type === 'candidate');
+    const staffLogin = logins.find((l) => l.user_type === 'staff');
+    expect(candidateLogin).toMatchObject({ status: 'disabled', phone_number: null });
+    expect(staffLogin?.phone_number).toBeTruthy();
+    // The history names what happened: the task, the policy, the person, never a value.
+    const named = await q<{ kind: string; detail: Record<string, string> }>(
+      `select kind, detail from joining_events where joining_id = $1 and detail is not null`,
+      [main.joiningId],
+    );
+    expect(named.some((e) => e.kind === 'task_done' && e.detail.task === 'Issue a laptop')).toBe(
+      true,
+    );
+    expect(
+      named.some((e) => e.kind === 'policy_signed' && e.detail.policy === 'Code of conduct'),
+    ).toBe(true);
+    const viewed = await as(hr, (s) => getJoiningView(s, main.joiningId));
+    expect(viewed.events.find((e) => e.kind === 'converted')?.actorName).toBe(approver.name);
     // The application is hired, the appointment letter is queued, the joining is joined.
     const [stage] = await q<{ kind: string }>(
       `select s.kind from application_pipeline p join opening_stages s on s.id = p.stage_id where p.application_id = $1`,
@@ -754,6 +825,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
           prepareConversion(s, main.joiningId, {
             workEmail: 'maya3.demo@demo.solarhr.test',
             employmentType: 'permanent',
+            contribution: { mode: 'later' },
           }),
         ),
       ),
@@ -802,6 +874,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
         workEmail: 'omar.demo@demo.solarhr.test',
         employmentType: 'fixed_term',
         contractEndDate: addDays(TODAY, 365),
+        contribution: { mode: 'later' },
       }),
     );
     // Someone takes the work email after it was prepared: the login, near the end of the work, cannot be made.
@@ -864,6 +937,50 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       [j.personId],
     );
     expect(type!.t).toBe('fixed_term');
+    // Contribution settings were left for later: nothing was proposed, and the record says so.
+    expect(
+      await q(
+        `select 1 from contribution_settings c join employments e on e.id = c.employment_id where e.person_id = $1`,
+        [j.personId],
+      ),
+    ).toHaveLength(0);
+    const view = await as(hr, (s) => getJoiningView(s, j.joiningId));
+    expect(view.conversion.converted).toMatchObject({ contribution: 'later', pay: 'waiting' });
+  });
+
+  it('refuses contribution choices that contradict each other, and proposing without a work state', async () => {
+    const a = joiners.absent!;
+    const base = { workEmail: 'asha.demo@demo.solarhr.test', employmentType: 'permanent' as const };
+    // Pension membership without provident fund membership is not a choice.
+    expect(
+      await code(
+        as(hr, (s) =>
+          prepareConversion(s, a.joiningId, {
+            ...base,
+            contribution: {
+              mode: 'propose',
+              pfMember: false,
+              pfRestrictToCeiling: false,
+              pfEpsMember: true,
+            },
+          }),
+        ),
+      ),
+    ).toBe('errors.joining.invalidConversion');
+    // The choice must be made: neither a mode nor a partial answer passes.
+    expect(
+      await code(
+        as(hr, (s) =>
+          prepareConversion(s, a.joiningId, {
+            ...base,
+            contribution: { mode: 'propose', pfMember: true } as never,
+          }),
+        ),
+      ),
+    ).toBe('errors.joining.invalidConversion');
+    expect(await code(as(hr, (s) => prepareConversion(s, a.joiningId, { ...base } as never)))).toBe(
+      'errors.joining.invalidConversion',
+    );
   });
 
   it('withdraws a conversion that waits, and refuses did-not-join while one waits', async () => {
@@ -876,6 +993,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       prepareConversion(s, a.joiningId, {
         workEmail: 'asha.demo@demo.solarhr.test',
         employmentType: 'permanent',
+        contribution: { mode: 'later' },
       }),
     );
     expect(
@@ -893,6 +1011,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       prepareConversion(s, a.joiningId, {
         workEmail: 'asha.demo@demo.solarhr.test',
         employmentType: 'permanent',
+        contribution: { mode: 'later' },
       }),
     );
     await as(approver, (s) => rejectRequest(s, again.approvalRequestId, { comment: 'Not yet' }));
@@ -994,6 +1113,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
           prepareConversion(s, j.joiningId, {
             workEmail: 'sana.demo@demo.solarhr.test',
             employmentType: 'permanent',
+            contribution: { mode: 'later' },
           }),
         ),
       ),

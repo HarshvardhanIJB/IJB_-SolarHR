@@ -500,7 +500,11 @@ export async function assignBuddy(
       ),
     )
     .returning({ id: joiningTasks.id });
-  await addEvent(s, { joiningId: row.id, kind: 'buddy_assigned', detail: { tasks: open.length } });
+  await addEvent(s, {
+    joiningId: row.id,
+    kind: 'buddy_assigned',
+    detail: { tasks: open.length, buddy: buddy.name },
+  });
   await auditJoining(s, row.id, 'joining.buddy', {
     buddyPersonId: buddy.personId,
     tasks: open.length,

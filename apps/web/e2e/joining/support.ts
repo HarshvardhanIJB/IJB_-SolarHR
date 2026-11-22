@@ -321,7 +321,10 @@ export async function publishLetterTemplates(): Promise<void> {
   );
 }
 
-/** Gives a login made by a conversion a password (HR's reset flow does this in life), so the browser can sign in. */
+/**
+ * Gives the converted employee of the screens a password so the browser can sign in without a story of its own.
+ * The flow test does it the way a person does: "Forgot password" with the phone code.
+ */
 export async function setPassword(userId: string, password: string): Promise<void> {
   const id = await orgId();
   const hash = await hashPassword(password);

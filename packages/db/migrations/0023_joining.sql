@@ -36,6 +36,10 @@ CREATE TABLE "joining_conversions" (
 	"employment_type" text NOT NULL,
 	"contract_end_date" date,
 	"work_email" text NOT NULL,
+	"contribution_mode" text DEFAULT 'later' NOT NULL,
+	"pf_member" boolean,
+	"pf_restrict_to_ceiling" boolean,
+	"pf_eps_member" boolean,
 	"approval_request_id" uuid,
 	"employment_id" uuid,
 	"prepared_by" uuid,
@@ -45,6 +49,7 @@ CREATE TABLE "joining_conversions" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "joining_conversions_status_ck" CHECK ("joining_conversions"."status" in ('pending', 'converted', 'rejected', 'withdrawn')),
+	CONSTRAINT "joining_conversions_contribution_ck" CHECK (("joining_conversions"."contribution_mode" = 'later' and "joining_conversions"."pf_member" is null and "joining_conversions"."pf_restrict_to_ceiling" is null and "joining_conversions"."pf_eps_member" is null) or ("joining_conversions"."contribution_mode" = 'propose' and "joining_conversions"."pf_member" is not null and "joining_conversions"."pf_restrict_to_ceiling" is not null and "joining_conversions"."pf_eps_member" is not null and ("joining_conversions"."pf_member" or not "joining_conversions"."pf_eps_member"))),
 	CONSTRAINT "joining_conversions_type_ck" CHECK ("joining_conversions"."employment_type" in ('permanent', 'fixed_term'))
 );
 --> statement-breakpoint

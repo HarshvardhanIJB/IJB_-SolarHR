@@ -408,7 +408,17 @@ async function markOpened(who: JoinerAccess, row: AckRow): Promise<void> {
     .update(joiningAcknowledgements)
     .set({ openedAt: new Date(), updatedBy: who.userId })
     .where(eq(joiningAcknowledgements.id, row.id));
-  if (row.joiningId) await addEvent(who.s, { joiningId: row.joiningId, kind: 'policy_opened' });
+  if (row.joiningId) {
+    const [policy] = await who.t.tx
+      .select({ title: joiningPolicies.title })
+      .from(joiningPolicies)
+      .where(eq(joiningPolicies.id, row.policyId));
+    await addEvent(who.s, {
+      joiningId: row.joiningId,
+      kind: 'policy_opened',
+      detail: { policy: policy?.title ?? null },
+    });
+  }
   await who.s.audit({
     action: 'joining.acknowledgement.open',
     entityType: AUDIT.acknowledgement,
@@ -596,7 +606,7 @@ export async function signAcknowledgement(
     await addEvent(s, {
       joiningId: row.joiningId,
       kind: 'policy_signed',
-      detail: { policyKey: policy.key, versionNo: version.versionNo },
+      detail: { policyKey: policy.key, versionNo: version.versionNo, policy: policy.title },
     });
   await s.audit({
     action: 'joining.acknowledgement.sign',

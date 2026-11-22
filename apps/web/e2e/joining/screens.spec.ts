@@ -103,6 +103,21 @@ for (const theme of THEMES) {
       // Other packages' joiners may be in the list while the whole suite runs: narrow it to this package's.
       await page.getByPlaceholder('Search joiners').fill('Demo-Joining');
       await expect(page.getByRole('row', { name: /Demo-Offer/ })).toHaveCount(0);
+      if ((page.viewportSize()?.width ?? 0) >= 1000) {
+        // The row fits: every column, the Policies one included, is whole in the window, and nothing scrolls sideways.
+        for (const name of ['Waiting on', 'Policies', 'Conversion'])
+          await expect(page.getByRole('columnheader', { name })).toBeInViewport({ ratio: 1 });
+        const sideways = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth > window.innerWidth ||
+            [...document.querySelectorAll('main *')].some(
+              (el) =>
+                ['auto', 'scroll'].includes(getComputedStyle(el).overflowX) &&
+                el.scrollWidth > el.clientWidth + 1,
+            ),
+        );
+        expect(sideways).toBe(false);
+      }
       await check(page, 'joiners', theme);
     });
 
@@ -141,8 +156,12 @@ for (const theme of THEMES) {
     test('a converted joiner shows what was made', async ({ page }) => {
       const env = readEnv();
       await page.goto(`/staff/joining/${env.joinings.employee}`);
-      await expect(page.getByText('This person is an employee', { exact: false })).toBeVisible();
-      await check(page, 'joiner-converted', theme);
+      await expect(page.getByTestId('converted')).toBeVisible();
+      // The employee code and the work email are different on every run.
+      await check(page, 'joiner-converted', theme, [
+        page.getByTestId('employee-code'),
+        page.getByTestId('how-they-get-in'),
+      ]);
     });
 
     test('the policy tracker and the library', async ({ page }) => {

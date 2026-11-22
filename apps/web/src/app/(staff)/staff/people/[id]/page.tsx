@@ -7,7 +7,14 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t('person') };
 }
 
-export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
   const { id } = await params;
-  return <PersonRecord personId={id} />;
+  const { tab } = await searchParams;
+  return <PersonRecord personId={id} {...(typeof tab === 'string' ? { initialTab: tab } : {})} />;
 }

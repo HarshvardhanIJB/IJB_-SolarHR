@@ -1,5 +1,5 @@
 {
-  "id": "6202d426-9865-403d-b3cf-2d38f4f152db",
+  "id": "a327f492-7b34-4616-be8b-72f7e7fe0c74",
   "prevId": "631db5b8-4538-49d9-a11e-f3d54977c6ec",
   "version": "7",
   "dialect": "postgresql",
@@ -32436,6 +32436,31 @@
           "primaryKey": false,
           "notNull": true
         },
+        "contribution_mode": {
+          "name": "contribution_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'later'"
+        },
+        "pf_member": {
+          "name": "pf_member",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pf_restrict_to_ceiling": {
+          "name": "pf_restrict_to_ceiling",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pf_eps_member": {
+          "name": "pf_eps_member",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approval_request_id": {
           "name": "approval_request_id",
           "type": "uuid",
@@ -32580,6 +32605,10 @@
         "joining_conversions_status_ck": {
           "name": "joining_conversions_status_ck",
           "value": "\"joining_conversions\".\"status\" in ('pending', 'converted', 'rejected', 'withdrawn')"
+        },
+        "joining_conversions_contribution_ck": {
+          "name": "joining_conversions_contribution_ck",
+          "value": "(\"joining_conversions\".\"contribution_mode\" = 'later' and \"joining_conversions\".\"pf_member\" is null and \"joining_conversions\".\"pf_restrict_to_ceiling\" is null and \"joining_conversions\".\"pf_eps_member\" is null) or (\"joining_conversions\".\"contribution_mode\" = 'propose' and \"joining_conversions\".\"pf_member\" is not null and \"joining_conversions\".\"pf_restrict_to_ceiling\" is not null and \"joining_conversions\".\"pf_eps_member\" is not null and (\"joining_conversions\".\"pf_member\" or not \"joining_conversions\".\"pf_eps_member\"))"
         },
         "joining_conversions_type_ck": {
           "name": "joining_conversions_type_ck",

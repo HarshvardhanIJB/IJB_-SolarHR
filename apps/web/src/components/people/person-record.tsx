@@ -44,7 +44,16 @@ const statusTone = {
  * and Activity. What shows depends on the viewer's access: a manager's reduced view has the job
  * facts only. `own` is a person reading their own record at /staff/me (read-only here).
  */
-export function PersonRecord({ personId, own = false }: { personId: string; own?: boolean }) {
+export function PersonRecord({
+  personId,
+  own = false,
+  initialTab,
+}: {
+  personId: string;
+  own?: boolean;
+  /** A tab to open first (from `?tab=`); ignored when the viewer has no such tab. */
+  initialTab?: string;
+}) {
   const t = useTranslations('people.record');
   const tm = useTranslations('people.items');
   const td = useTranslations('people.directory');
@@ -127,6 +136,9 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
         ),
       }}
       tabs={tabs}
+      {...(initialTab && tabs.some((x) => x.value === initialTab)
+        ? { defaultTab: initialTab }
+        : {})}
       aside={
         full && completeness.data ? (
           <Card>
