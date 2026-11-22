@@ -19,6 +19,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-attendance',
     '@solarhr/module-compensation',
     '@solarhr/module-offers',
+    '@solarhr/module-joining',
     '@solarhr/module-onboarding',
     '@solarhr/module-leave',
     '@solarhr/module-org',

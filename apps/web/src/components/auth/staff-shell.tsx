@@ -8,6 +8,7 @@ import {
   Clock,
   Home,
   Scale,
+  UserPlus,
   ShieldCheck,
   UserRound,
   Users,
@@ -42,6 +43,7 @@ export function StaffShell({
   const tpl = useTranslations('pipeline.nav');
   const ta = useTranslations('attendance.nav');
   const tl = useTranslations('leave.nav');
+  const tj = useTranslations('joining.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -70,6 +72,7 @@ export function StaffShell({
         },
         { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         { id: 'leave', label: tl('leave'), href: '/staff/leave', icon: <CalendarCheck /> },
+        { id: 'joining', label: tj('joining'), href: '/staff/joining', icon: <UserPlus /> },
         {
           id: 'rules',
           label: `${tr('settings')}: ${tr('rules')}`,

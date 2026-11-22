@@ -5,6 +5,7 @@ import {
   joiningConversions,
   joiningTasks,
   onboardingCases,
+  probationPeriods,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -24,6 +25,7 @@ import {
   delegated,
   joiningsResource,
   orgToday,
+  probationPeriodsResource,
   requireStaff,
   sessionToday,
   staffJoining,
@@ -164,7 +166,7 @@ export interface JoinerSummary {
   locationName: string | null;
   joiningDate: string;
   daysToJoining: number;
-  status: JoiningRow['status'];
+  status: 'preparing' | 'joined' | 'did_not_join';
   postponedTimes: number;
   onboarding: CaseSummary['status'] | null;
   onboardingWaitingOn: CaseSummary['waitingOn'] | null;
@@ -178,7 +180,7 @@ export interface JoinerSummary {
 }
 
 export interface JoinerFilter {
-  status?: JoiningRow['status'][] | undefined;
+  status?: ('preparing' | 'joined' | 'did_not_join')[] | undefined;
   search?: string | undefined;
   overdueOnly?: boolean | undefined;
 }
@@ -513,4 +515,40 @@ export async function assignBuddy(
     },
     STAFF_LINKS.myTasks,
   );
+}
+
+// ------------------------------------------------------------------------------------- links
+
+export interface JoiningLinks {
+  joiningId: string | null;
+  /** The employment whose probation the viewer may read, if any. */
+  probationEmploymentId: string | null;
+}
+
+/**
+ * Where a person's joining record and probation are, for the links on the onboarding case and on the
+ * employee record. A part the viewer may not read is null: nothing is revealed about it.
+ */
+export async function joiningLinksFor(s: ScopedSession, personId: string): Promise<JoiningLinks> {
+  requireStaff(s);
+  let joiningId: string | null = null;
+  if (hasPermission(s.actor, p['joining.record.read'])) {
+    const scope = await s.where(joiningsResource, p['joining.record.read']);
+    const [row] = await s.tx
+      .select({ id: joinings.id })
+      .from(joinings)
+      .where(and(scope, eq(joinings.personId, personId)));
+    joiningId = row?.id ?? null;
+  }
+  let probationEmploymentId: string | null = null;
+  if (hasPermission(s.actor, p['joining.probation.read'])) {
+    const scope = await s.where(probationPeriodsResource, p['joining.probation.read']);
+    const [row] = await s.tx
+      .select({ employmentId: probationPeriods.employmentId })
+      .from(probationPeriods)
+      .where(and(scope, eq(probationPeriods.personId, personId)))
+      .limit(1);
+    probationEmploymentId = row?.employmentId ?? null;
+  }
+  return { joiningId, probationEmploymentId };
 }

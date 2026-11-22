@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import { JoiningEntry } from '../../../components/joining/entry';
 import { OnboardingEntry } from '../../../components/onboarding/candidate-entry';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,6 +16,7 @@ export default async function Page() {
       <h1 className="text-title-1 md:text-display">{t('candidateTitle')}</h1>
       <p className="text-headline font-normal text-text-2">{t('candidateBody')}</p>
       <OnboardingEntry />
+      <JoiningEntry />
     </section>
   );
 }

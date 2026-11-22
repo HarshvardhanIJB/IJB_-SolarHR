@@ -27,6 +27,7 @@ import { NoAccess } from '../org/no-access';
 import { ActivityTab } from './activity-tab';
 import { DocumentsTab } from './documents-tab';
 import { IdentifiersTab } from './identifiers-tab';
+import { JoiningLinks } from '../joining/entry';
 import { JobTab } from './job-tab';
 import { ProfileTab } from './profile-tab';
 import type { FullProfile } from './hooks';
@@ -168,6 +169,7 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
         )}
       </TabPanel>
       <TabPanel value="job">
+        {!own && <JoiningLinks personId={personId} />}
         <JobTab personId={personId} profile={data} />
       </TabPanel>
       {full && (access.identifiers || access.bank) && (

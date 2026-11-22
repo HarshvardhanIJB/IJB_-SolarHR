@@ -50,7 +50,7 @@ export interface WelcomeView {
   toBring: { label: string; dueDate: string | null }[];
   tasks: TaskView[];
   policies: AckView[];
-  report: { recorded: boolean; signed: boolean; date: string | null; place: string | null } | null;
+  report: { recorded: boolean; signed: boolean; date: string | null; place: string | null };
   letters: { id: string; kind: 'confirmation' | 'extension'; status: string }[];
 }
 

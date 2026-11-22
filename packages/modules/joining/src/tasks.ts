@@ -206,7 +206,7 @@ export interface MyTask extends TaskView {
  */
 export async function listMyTasks(
   s: ScopedSession,
-  options: { includeClosed?: boolean } = {},
+  options: { includeClosed?: boolean | undefined } = {},
 ): Promise<{ today: string; tasks: MyTask[] }> {
   const userId = requireStaff(s);
   const orgId = s.actor.orgId;

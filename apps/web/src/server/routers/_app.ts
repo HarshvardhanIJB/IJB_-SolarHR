@@ -14,6 +14,7 @@ import { me } from './me';
 import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
+import { joining } from './joining';
 import { org } from './org';
 import { peopleRouter } from './people';
 import { periodClose } from './period-close';
@@ -43,6 +44,7 @@ export const appRouter = router({
   attendance,
   offers,
   onboarding,
+  joining,
   leave,
   periodClose,
 });

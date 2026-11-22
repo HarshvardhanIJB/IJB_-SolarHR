@@ -9,6 +9,7 @@ export { joiningEvents } from './notify';
 export {
   assignBuddy,
   ensureJoinings,
+  joiningLinksFor,
   listBuddyOptions,
   listJoiners,
   markDidNotJoin,
@@ -16,6 +17,7 @@ export {
   postponeJoining,
   type JoinerFilter,
   type JoinerSummary,
+  type JoiningLinks,
   type OpenResult,
   type PostponeInput,
 } from './joinings';
@@ -66,13 +68,20 @@ export {
   type ConversionView,
 } from './conversion';
 export { getJoiningView, type JoiningView } from './view';
-export { completeMyTask, getWelcome, setArrangements, type WelcomeView } from './welcome';
+export {
+  arrangementsInput,
+  completeMyTask,
+  getWelcome,
+  setArrangements,
+  type WelcomeView,
+} from './welcome';
 export {
   getProbationRecord,
   letterLink,
   probationTracker,
   recordProbationReview,
   registerProbationOutcomeHook,
+  reviewInput,
   runLetterSweep,
   withdrawProbationReview,
   type ProbationOutcome,
