@@ -1,10 +1,16 @@
 import { and, desc, eq, inArray, lt } from '@solarhr/db/orm';
-import { payrollRunPeople, payrollRuns, payrollVarianceReviews } from '@solarhr/db';
+import {
+  payrollRunPeople,
+  payrollRuns,
+  payrollVarianceReviews,
+  rulePacks,
+  ruleVersions,
+} from '@solarhr/db';
 import { type ScopedSession } from '@solarhr/core';
 import { fromJson, type EmployeeInput, type EmployeeResult } from '@solarhr/payroll';
 import { SEAL } from './constants';
 import { namesOf, require_, unseal } from './context';
-import type { RunRow } from './gather';
+import type { RowExtras, RunRow } from './gather';
 import { policyBook, readPolicy } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
@@ -43,7 +49,12 @@ async function snapshots(s: ScopedSession, runId: string): Promise<Map<string, P
     if (r.mode === 'release' || r.state === 'excluded' || !r.resultEnc || !r.inputEnc) continue;
     const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, r.resultEnc));
     const input = fromJson<EmployeeInput>(await unseal(s, SEAL.input, r.inputEnc));
+    const extras = r.extrasEnc
+      ? fromJson<RowExtras>(await unseal(s, SEAL.extras, r.extrasEnc))
+      : null;
     out.set(r.personId, {
+      lateLopPeriods: (extras?.time.lateLop ?? []).map((l) => l.payPeriodFrom),
+      reversalPeriods: (extras?.time.reversals ?? []).map((l) => l.payPeriodFrom),
       state: r.state as 'included' | 'held',
       mode: r.mode as 'full' | 'one_off',
       blocked: result.status !== 'ok',
@@ -111,6 +122,8 @@ export interface VarianceRowView {
   reasons: Variance['reasons'];
   flagged: boolean;
   flagReasons: Variance['flagReasons'];
+  /** The rules that changed since last month, by the pack's own name and the date the change took effect. */
+  rules: { name: string; from: string }[];
   reviewed: boolean;
   /** Paise as text. */
   gross: { previous: string; current: string; change: string };
@@ -123,6 +136,42 @@ const text = (x: { previous: bigint; current: bigint; change: bigint }) => ({
   current: x.current.toString(),
   change: x.change.toString(),
 });
+
+/** Rule versions (by the engine's version id) → the rule's display name and the date the version took effect. */
+async function ruleNames(
+  s: ScopedSession,
+  versionKeys: readonly string[],
+): Promise<Map<string, { name: string; from: string }>> {
+  const out = new Map<string, { name: string; from: string }>();
+  if (versionKeys.length === 0) return out;
+  const versions = await s.tx
+    .select({
+      key: ruleVersions.versionKey,
+      pack: ruleVersions.packKey,
+      from: ruleVersions.effectiveFrom,
+    })
+    .from(ruleVersions)
+    .where(
+      and(
+        eq(ruleVersions.orgId, s.actor.orgId),
+        inArray(ruleVersions.versionKey, [...versionKeys]),
+      ),
+    );
+  const packKeys = [...new Set(versions.map((v) => v.pack.split(':')[0]!))];
+  const packs =
+    packKeys.length === 0
+      ? []
+      : await s.tx
+          .select({ key: rulePacks.key, label: rulePacks.label })
+          .from(rulePacks)
+          .where(and(eq(rulePacks.orgId, s.actor.orgId), inArray(rulePacks.key, packKeys)));
+  const labels = new Map(packs.map((x) => [x.key, x.label]));
+  for (const v of versions) {
+    const pack = v.pack.split(':')[0]!;
+    out.set(v.key, { name: labels.get(pack) ?? '', from: v.from });
+  }
+  return out;
+}
 
 /** The variance of a run against the previous one. Needs `payroll.result.read`. */
 export async function getVariance(
@@ -162,8 +211,23 @@ export async function getVariance(
         )
     ).map((r) => r.personId),
   );
+  const named = await ruleNames(s, [...new Set(view.people.flatMap((v) => v.changedPins))]);
+  const rulesOf = (pins: readonly string[]) => {
+    // One chip per rule: a rule with several new versions is named once, with the latest date.
+    const byName = new Map<string, string>();
+    for (const pin of pins) {
+      const n = named.get(pin);
+      if (!n || n.name === '') continue;
+      const had = byName.get(n.name);
+      if (had === undefined || had < n.from) byName.set(n.name, n.from);
+    }
+    return [...byName.entries()]
+      .map(([name, from]) => ({ name, from }))
+      .sort((a, b) => (a.name < b.name ? -1 : 1));
+  };
   const people = view.people.map((v) => ({
     personId: v.personId,
+    rules: rulesOf(v.changedPins),
     personName: names.get(v.personId) ?? '',
     reasons: v.reasons,
     flagged: v.flagged,

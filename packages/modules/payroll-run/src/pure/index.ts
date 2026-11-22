@@ -2,6 +2,7 @@ export * from './calendar';
 export * from './days';
 export * from './states';
 export * from './variance';
+export * from './arrears';
 export * from './assemble';
 export * from './extras';
 export * from './names';

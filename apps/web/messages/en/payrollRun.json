@@ -145,7 +145,12 @@
       "title": "Locked",
       "text": "This run is locked: its figures cannot change. A later correction arrives in a later run."
     },
-    "noFigures": "You can see where this run stands, but not what people are paid."
+    "noFigures": "You can see where this run stands, but not what people are paid.",
+    "unverifiedRules": {
+      "title": "Some rules are not yet verified",
+      "text": "The pay was worked out with rules nobody has signed off yet. Each person’s sheet says so too.",
+      "textNamed": "The pay was worked out with rules nobody has signed off yet: {rules}. Each person’s sheet says so too."
+    }
   },
   "actions": {
     "label": "What to do next",
@@ -320,9 +325,10 @@
       "overtime": "Overtime",
       "adjustment": "One-off",
       "arrears": "Arrears",
+      "late_loss_of_pay": "Late loss of pay",
+      "loss_of_pay_taken_back": "Loss of pay taken back",
       "held": "Held",
-      "release": "Releases held pay",
-      "unverified": "Unverified rules"
+      "release": "Releases held pay"
     }
   },
   "variance": {
@@ -357,17 +363,22 @@
     "reason": {
       "joined": "Joined",
       "left": "Left",
-      "loss_of_pay": "Loss of pay",
+      "loss_of_pay": "Loss of pay this month",
       "overtime": "Overtime",
       "pay_revision": "Pay revision",
       "adjustment": "One-off earning or deduction",
       "arrears": "Arrears",
+      "late_loss_of_pay": "Late loss of pay",
+      "loss_of_pay_taken_back": "Loss of pay taken back",
       "tax": "Income tax",
       "rule_version": "A rule changed",
       "held": "Held",
       "released": "Released",
       "new_in_run": "New in this run",
-      "not_in_run": "Not in this run"
+      "not_in_run": "Not in this run",
+      "previous_joined": "Part month last month (joined)",
+      "previous_loss_of_pay": "Loss of pay last month",
+      "previous_held": "Held last month"
     },
     "flagReason": {
       "threshold_amount": "Large change",
@@ -376,7 +387,8 @@
       "left": "Left",
       "held": "Held",
       "blocked": "Cannot be calculated"
-    }
+    },
+    "ruleChanged": "{rule} rule changed on {date}"
   },
   "adjustments": {
     "title": "One-off earnings and deductions",
@@ -483,6 +495,8 @@
       "sentence": {
         "prorated": "Paid for {payable} of {basis} days.",
         "arrears": "Pay for {period} worked out again with today’s facts, less what was paid then.",
+        "lateLop": "Days of loss of pay for {period} that were not known when it was paid, taken off now.",
+        "lopTakenBack": "Loss of pay for {period} that has been taken back: the pay for those days is given now.",
         "pf": "Worked out on a provident fund wage of {wage}.",
         "tds": "Income tax under the {regime} regime, spread over the months left in the tax year.",
         "overtime": "Overtime hours from attendance, paid by the statutory formula."
@@ -491,6 +505,8 @@
     "section": {
       "earnings": "Earnings",
       "arrears": "Arrears",
+      "late_loss_of_pay": "Late loss of pay",
+      "loss_of_pay_taken_back": "Loss of pay taken back",
       "adjustments": "Adjustments",
       "employer": "Paid by the employer",
       "statutory": "Statutory deductions",

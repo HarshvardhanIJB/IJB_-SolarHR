@@ -35,6 +35,7 @@ import { PeoplePanel } from './people-panel';
 import { RunActions } from './run-actions';
 import { PayrollSectionNav } from './section-nav';
 import { StageRail } from './stage-rail';
+import { UnverifiedRulesBanner } from './unverified-banner';
 import { VariancePanel } from './variance-panel';
 
 const TABS = ['overview', 'people', 'variance', 'adjustments'] as const;
@@ -196,6 +197,7 @@ function Overview({
       )}
       <ComputeState run={run} />
       {run.totals && <Totals run={run} />}
+      {run.compute.state === 'done' && <UnverifiedRulesBanner runId={run.id} />}
       {!access.results && run.compute.state === 'done' && (
         <Banner tone="info" title={t('noFigures')} />
       )}
@@ -253,9 +255,8 @@ function ComputeState({ run }: { run: RunDetail }) {
 
 function Totals({ run }: { run: RunDetail }) {
   const t = useTranslations('payrollRun.run.tiles');
-  const locale = useLocale();
   const totals = run.totals!;
-  const format = (n: number | bigint) => formatMoney(n, { locale });
+  const format = (n: number | bigint) => formatMoney(n);
   const tiles: { key: string; value: string; strong?: boolean }[] = [
     { key: 'gross', value: totals.gross },
     { key: 'deductions', value: totals.deductions },

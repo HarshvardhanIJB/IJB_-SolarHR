@@ -7,6 +7,8 @@
  * neutral text, never as a key.
  */
 
+import type { ArrearsCause } from './arrears';
+
 export const LINE_WORDS: Record<string, string> = {
   pf_employee: 'PF (employee)',
   pf_employer_total: 'PF (employer)',
@@ -32,6 +34,8 @@ export const NEUTRAL_LINE_WORDS = 'Other item';
 export const SECTION_WORDS: Record<string, string> = {
   earnings: 'Earnings',
   arrears: 'Arrears',
+  late_loss_of_pay: 'Late loss of pay',
+  loss_of_pay_taken_back: 'Loss of pay taken back',
   adjustments: 'Adjustments',
   employer: 'Paid by the employer',
   statutory: 'Statutory deductions',
@@ -95,12 +99,20 @@ export interface LineLike {
 }
 
 /** What a line is called: its own label, or the engine line's name, or a neutral text. Arrears name the line they correct. */
-export function lineWords(line: LineLike, formatMonth: (isoDate: string) => string): string {
+export function lineWords(
+  line: LineLike,
+  formatMonth: (isoDate: string) => string,
+  cause: ArrearsCause = 'revision',
+): string {
   if (line.code.startsWith('arrears.') && line.labelKey === 'payroll.line.arrears') {
     const inner = line.labelParams?.line ?? '';
     const period = line.labelParams?.period ?? '';
     const innerWords = lineWords({ code: '', labelKey: inner }, formatMonth);
-    return `Arrears for ${period ? formatMonth(period) : 'an earlier month'}: ${innerWords}`;
+    const month = period ? formatMonth(period) : 'an earlier month';
+    // Late loss of pay is not arrears to a reader; a pay revision keeps the word.
+    if (cause === 'late_lop') return `Late loss of pay for ${month}: ${innerWords}`;
+    if (cause === 'reversal') return `Loss of pay taken back for ${month}: ${innerWords}`;
+    return `Arrears for ${month}: ${innerWords}`;
   }
   const key = engineKeyOf(line.labelKey);
   if (key === null)
@@ -125,35 +137,80 @@ export function blockWords(title: string): string {
   return 'How it was worked out';
 }
 
-/** Words for the lines of a tax sheet. Unknown keys read as their last parts in plain letters, never as a key. */
-export const TAX_LINE_WORDS: Record<string, string> = {
-  'salary.current.projected': 'Salary for the year, this month and the months to come',
-  'salary.previous': 'Salary earlier this year',
-  'salary.previous_employers': 'Salary from earlier employers',
-  standard_deduction: 'Standard deduction',
-  taxable_income: 'Taxable income',
-  slab_tax: 'Tax on the slabs',
-  rebate: 'Rebate',
-  surcharge: 'Surcharge',
-  cess: 'Health and education cess',
+/** The income-tax law a tax sheet was worked under, in words. */
+export const LAW_WORDS: Record<string, string> = {
+  it_act_1961: 'Income-tax Act, 1961',
+  it_act_2025: 'Income-tax Act, 2025',
+};
+
+export function lawWords(law: string): string {
+  return LAW_WORDS[law] ?? 'the income-tax law in force';
+}
+
+/** The deduction heads of the income tax pack (`claim_<head>`), in words. */
+export const DEDUCTION_HEAD_WORDS: Record<string, string> = {
+  investments: 'Tax-saving investments',
+  pension_fund: 'Pension fund',
+  nps_employee: 'NPS (own contribution)',
+  nps_additional: 'NPS (additional)',
+  nps_employer: 'NPS (employer’s contribution)',
+  health_self: 'Health insurance (self and family)',
+  health_parents: 'Health insurance (parents)',
+  education_loan_interest: 'Education loan interest',
+  donations: 'Donations',
+  deposit_interest: 'Interest on savings deposits',
+};
+
+/**
+ * Words for the lines of a tax sheet, by the calculator's label key without its `tax.sheet.` prefix.
+ * A key with no words reads as a neutral text (never a humanised key) and fails the test that lists
+ * every key the calculator can emit, so a new line gets its words before it ships.
+ */
+export const TAX_SHEET_WORDS: Record<string, string> = {
+  'salary.current.ytd': 'Salary paid earlier this year',
+  'salary.current.this_period': 'Salary this month',
+  'salary.current.projected': 'Salary for the months still to come',
+  'salary.current.one_off': 'One-off pay this month',
+  perquisite: 'Perquisite',
+  'perquisite.motor_car': 'Car provided by the employer',
+  'salary.previous_employer': 'Salary from earlier employers',
+  'salary.gross': 'Gross salary',
+  'exempt.hra': 'House rent allowance exempt from tax',
+  'exempt.allowances': 'Allowances exempt from tax',
+  'deduction.professional_tax': 'Professional tax',
+  'salary.net': 'Net salary',
+  'deduction.standard': 'Standard deduction',
+  'income.house_property': 'Income from house property',
+  'income.other_sources': 'Income from other sources',
+  'deduction.pre_limited': 'Deductions already limited',
+  'deduction.total': 'Total deductions claimed',
+  'income.taxable': 'Taxable income',
+  'tax.slab': 'Tax on the slabs',
+  'tax.rebate': 'Rebate',
+  'tax.surcharge': 'Surcharge',
+  'tax.cess': 'Health and education cess',
+  'tax.total': 'Total tax',
+  'tax.relief': 'Relief on arrears',
   'tax.annual': 'Tax for the year',
   'tds.annual_tax': 'Tax for the year',
-  'tds.deducted_previous': 'Tax already deducted this year',
-  'tds.deducted_here': 'Tax deducted so far with this employer',
+  'tds.deducted_here': 'Tax already deducted this year',
+  'tds.deducted_previous': 'Tax deducted by earlier employers',
   'tds.remaining': 'Tax still to be deducted',
   'tds.instalment': 'This month’s share of it',
-  'tds.one_off': 'Extra tax on one-off payments this month',
-  'tds.this_period': 'Tax deducted this month',
-  'exempt.hra': 'House rent allowance exemption',
-  perquisite: 'Perquisite',
+  'tds.one_off': 'Extra tax on one-off pay this month',
+  'tds.this_period': 'Tax to deduct this month',
+  ...Object.fromEntries(
+    Object.entries(DEDUCTION_HEAD_WORDS).map(([head, words]) => [`deduction.${head}`, words]),
+  ),
 };
 
 export function taxLineWords(key: string, labelKey: string): string {
-  const exact = TAX_LINE_WORDS[key] ?? TAX_LINE_WORDS[labelKey.replace(/^tax\.sheet\./, '')];
-  if (exact) return exact;
-  const tail = key.split('.').slice(-2).join(' ').replace(/[_]+/g, ' ').trim();
-  if (!tail) return 'Other item';
-  return tail.charAt(0).toUpperCase() + tail.slice(1);
+  const fromLabel = labelKey.startsWith('tax.sheet.') ? labelKey.slice('tax.sheet.'.length) : null;
+  return (
+    (fromLabel !== null ? TAX_SHEET_WORDS[fromLabel] : undefined) ??
+    TAX_SHEET_WORDS[key] ??
+    NEUTRAL_LINE_WORDS
+  );
 }
 
 export interface StepLike {

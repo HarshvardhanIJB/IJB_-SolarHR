@@ -20,7 +20,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -114,7 +114,6 @@ function RunList({ runs }: { runs: RunListItem[] }) {
   const ts = useTranslations('payrollRun.status');
   const title = useRunTitle();
   const day = useDayLabel();
-  const locale = useLocale();
   return (
     <Stagger as="ul" className="flex flex-col gap-3" role="list">
       {runs.map((run) => (
@@ -143,7 +142,7 @@ function RunList({ runs }: { runs: RunListItem[] }) {
             {run.totals && (
               <span className="num w-32 text-right" title={t('net')}>
                 <span className="block text-headline">
-                  {formatMoney(BigInt(run.totals.payNet), { locale })}
+                  {formatMoney(BigInt(run.totals.payNet))}
                 </span>
                 <span className="block text-caption text-text-2">{t('net')}</span>
               </span>

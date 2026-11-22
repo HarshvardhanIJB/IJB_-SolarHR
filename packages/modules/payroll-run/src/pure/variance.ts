@@ -1,4 +1,5 @@
 import { toJson } from '@solarhr/payroll';
+import { arrearsCauseOf, arrearsPeriodOf, ARREARS_SECTION } from './arrears';
 
 /*
  * Variance against the previous run: per person the change in gross, deductions and net, with the
@@ -14,10 +15,15 @@ export type VarianceReason =
   | 'pay_revision'
   | 'adjustment'
   | 'arrears'
+  | 'late_loss_of_pay'
+  | 'loss_of_pay_taken_back'
   | 'tax'
   | 'rule_version'
   | 'held'
   | 'released'
+  | 'previous_joined'
+  | 'previous_loss_of_pay'
+  | 'previous_held'
   | 'new_in_run'
   | 'not_in_run';
 
@@ -43,6 +49,9 @@ export interface PersonSnapshot {
   joiningDate: string;
   exitDate: string | null;
   pinIds: readonly string[];
+  /** Pay periods the run's late loss of pay and reversals of loss of pay belong to (for naming arrears lines). */
+  lateLopPeriods?: readonly string[];
+  reversalPeriods?: readonly string[];
 }
 
 export interface Thresholds {
@@ -55,6 +64,8 @@ export interface Thresholds {
 export interface Variance {
   personId: string;
   reasons: VarianceReason[];
+  /** Rule versions that were not in last month's pins (or, if none, those that no longer are): the rules that changed. */
+  changedPins: string[];
   gross: { previous: bigint; current: bigint; change: bigint };
   deductions: { previous: bigint; current: bigint; change: bigint };
   net: { previous: bigint; current: bigint; change: bigint };
@@ -82,6 +93,43 @@ export function oneOffKind(code: string): 'ot' | 'adj' | 'src' | null {
   return m ? (m[1] as 'ot' | 'adj' | 'src') : null;
 }
 const isOneOff = (code: string, prefix: string) => oneOffKind(code) === prefix.replace('.', '');
+
+function arrearsSectionOf(s: PersonSnapshot, line: PersonSnapshot['lines'][number]): string {
+  return ARREARS_SECTION[
+    arrearsCauseOf(
+      arrearsPeriodOf(line.code),
+      { lateLop: s.lateLopPeriods ?? [], reversals: s.reversalPeriods ?? [] },
+      line.amount,
+    )
+  ];
+}
+
+/** The kinds of arrears a person's lines hold (those whose sum passes the test). */
+function arrearsKinds(
+  s: PersonSnapshot,
+  nonZero: (amount: bigint) => boolean,
+): ('arrears' | 'late_loss_of_pay' | 'loss_of_pay_taken_back')[] {
+  return (
+    Object.values(ARREARS_SECTION) as ('arrears' | 'late_loss_of_pay' | 'loss_of_pay_taken_back')[]
+  ).filter((section) =>
+    nonZero(sumOf(s.lines, (l) => l.section === 'arrears' && arrearsSectionOf(s, l) === section)),
+  );
+}
+
+/** Days as text ("1.5") in thousandths, for comparing with zero and with each other. */
+function milli(days: string): number {
+  const n = Number(days);
+  return Number.isFinite(n) ? Math.round(n * 1000) : 0;
+}
+
+/** The rule versions that differ between two runs: new ones, or when only some were dropped, those. */
+export function changedPins(current: readonly string[], previous: readonly string[]): string[] {
+  const before = new Set(previous);
+  const now = new Set(current);
+  const added = current.filter((x) => !before.has(x));
+  if (added.length > 0) return [...new Set(added)].sort();
+  return [...new Set(previous.filter((x) => !now.has(x)))].sort();
+}
 
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
@@ -111,18 +159,31 @@ export function reasonsFor(
     // Nothing to compare with: what the person is paid this time is the whole change.
     const adj = current.lines.some((l) => isOneOff(l.code, 'adj.') || isOneOff(l.code, 'src.'));
     if (adj) out.push('adjustment');
-    if (current.lines.some((l) => l.section === 'arrears' && l.amount !== 0n)) out.push('arrears');
+    for (const kind of arrearsKinds(current, (x) => x !== 0n)) out.push(kind);
     return out;
   }
-  if (current.lopDays !== previous.lopDays) out.push('loss_of_pay');
+  // Last month's figure may be the unusual one: a part month, loss of pay, or pay held back.
+  const previousJoined =
+    previous.joiningDate >= previous.period.from && previous.joiningDate <= previous.period.to;
+  if (previousJoined && !joinedHere) out.push('previous_joined');
+  if (current.lopDays !== previous.lopDays) {
+    if (milli(current.lopDays) > 0) out.push('loss_of_pay');
+    if (milli(previous.lopDays) > 0) out.push('previous_loss_of_pay');
+  }
+  if (previous.state === 'held') out.push('previous_held');
   const ot = (s: PersonSnapshot) => sumOf(s.lines, (l) => isOneOff(l.code, 'ot.'));
   if (ot(current) !== ot(previous)) out.push('overtime');
   if (current.salaryKey !== previous.salaryKey) out.push('pay_revision');
   const adj = (s: PersonSnapshot) =>
     sumOf(s.lines, (l) => isOneOff(l.code, 'adj.') || isOneOff(l.code, 'src.'));
   if (adj(current) !== adj(previous)) out.push('adjustment');
-  const arrears = (s: PersonSnapshot) => sumOf(s.lines, (l) => l.section === 'arrears');
-  if (arrears(current) !== arrears(previous)) out.push('arrears');
+  // Arrears say what they are: late loss of pay and loss of pay taken back are not pay-revision arrears.
+  for (const section of Object.values(ARREARS_SECTION)) {
+    const part = (s: PersonSnapshot) =>
+      sumOf(s.lines, (l) => l.section === 'arrears' && arrearsSectionOf(s, l) === section);
+    if (part(current) !== part(previous))
+      out.push(section as 'arrears' | 'late_loss_of_pay' | 'loss_of_pay_taken_back');
+  }
   const tds = (s: PersonSnapshot) => sumOf(s.lines, (l) => l.code === 'tds');
   if (tds(current) !== tds(previous)) out.push('tax');
   if (!sameSet(current.pinIds, previous.pinIds)) out.push('rule_version');
@@ -157,6 +218,10 @@ export function varianceFor(
   return {
     personId,
     reasons,
+    changedPins:
+      current && previous && reasons.includes('rule_version')
+        ? changedPins(current.pinIds, previous.pinIds)
+        : [],
     gross: { previous: p.gross, current: c.gross, change: c.gross - p.gross },
     deductions: {
       previous: p.deductions,

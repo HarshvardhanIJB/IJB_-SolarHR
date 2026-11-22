@@ -9,7 +9,7 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { GROUP_NAME, IDS_FILE, PEOPLE, PREPARER_STATE, READER_STATE } from './env';
-import { expectNoRawKeys } from './helpers';
+import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import { closePayrollDb } from './support';
 
 /*
@@ -113,7 +113,7 @@ const screens: Screen[] = [
         '[data-testid=person-row]:visible, [data-testid=person-card]:visible',
       );
       await expect(rows).toHaveCount(7);
-      await expect(rows.filter({ hasText: PEOPLE.bala }).first()).toContainText('Arrears');
+      await expect(rows.filter({ hasText: PEOPLE.bala }).first()).toContainText('Late loss of pay');
     },
   },
   {
@@ -123,7 +123,7 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('variance-row')).toHaveCount(7);
       await expect(page.getByTestId('variance-row').filter({ hasText: PEOPLE.bala })).toContainText(
-        'Arrears',
+        'Late loss of pay',
       );
     },
   },
@@ -134,7 +134,9 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('hero')).toBeVisible();
       await expect(page.getByTestId('section').first()).toBeVisible();
-      await expect(page.getByTestId('section').filter({ hasText: 'Arrears' })).toBeVisible();
+      await expect(
+        page.getByTestId('section').filter({ hasText: 'Late loss of pay' }),
+      ).toBeVisible();
     },
   },
   {
@@ -219,6 +221,8 @@ for (const theme of ['light', 'dark'] as const) {
         await settle(page);
         await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
         await expectNoRawKeys(page, `${screen.name} ${theme} ${info.project.name}`);
+        await expectIndianGrouping(page, `${screen.name} ${theme} ${info.project.name}`);
+        if (info.project.name.endsWith('phone')) await fitViewportToPage(page);
         await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
           fullPage: true,
           ...(screen.mask ? { mask: screen.mask(page) } : {}),
@@ -243,5 +247,20 @@ test.describe('no console errors', () => {
     await expect(page.getByTestId('hero')).toBeVisible();
     await settle(page);
     expect(errors).toEqual([]);
+  });
+});
+
+test.describe('money is grouped the Indian way', () => {
+  test.use({ storageState: PREPARER_STATE });
+  test('a six-figure amount on the run screen reads ₹3,00,000, not ₹300,000', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto(`/staff/payroll/runs/${ids().runs.sep}`);
+    await expect(page.getByTestId('tile-gross')).toBeVisible();
+    // The team's gross pay for a month runs to lakhs: two digits, then groups of two, then three.
+    await expect(page.getByTestId('tile-gross')).toContainText(/₹\d{1,2}(,\d{2})*,\d{3}/);
+    const gross = (await page.getByTestId('tile-gross').innerText()).match(/₹[\d,]+/)?.[0] ?? '';
+    expect(gross.replace(/[₹,]/g, '').length).toBeGreaterThanOrEqual(6);
+    expect(gross).toMatch(/^₹\d{1,2}(,\d{2})*,\d{3}$/);
+    await expectIndianGrouping(page, 'run screen');
   });
 });

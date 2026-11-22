@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { UnverifiedRulesBanner } from './unverified-banner';
 import { useErrorText, useMoney, useRunAccess, type PersonRow, type RunDetail } from './hooks';
 
 type SortKey = 'name' | 'net' | 'gross';
@@ -59,6 +60,7 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
   const canLeaveOut = access.prepare && run.status === 'draft';
   return (
     <div className="flex flex-col gap-4">
+      {run.compute.state === 'done' && <UnverifiedRulesBanner runId={run.id} />}
       <div className="flex flex-wrap items-center gap-3">
         <SearchField
           className="w-full sm:w-72"

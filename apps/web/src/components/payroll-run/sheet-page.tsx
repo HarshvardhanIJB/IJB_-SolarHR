@@ -20,7 +20,7 @@ import {
   usePreset,
 } from '@solarhr/ui';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -115,10 +115,9 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
 
 function Hero({ sheet }: { sheet: Sheet }) {
   const t = useTranslations('payrollRun.sheet');
-  const locale = useLocale();
   const money = useMoney();
   const held = sheet.state === 'held';
-  const format = (n: number | bigint) => formatMoney(n, { locale });
+  const format = (n: number | bigint) => formatMoney(n);
   return (
     <section
       className="grid gap-4 rounded-hero border border-border bg-surface p-6 shadow-card md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-8"
@@ -284,7 +283,7 @@ function LineRow({ line }: { line: SheetLine }) {
   return (
     <li data-testid="line" data-code={line.code}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
           <span className="block text-body">{line.label}</span>
           {line.requested && line.requested !== line.amount && (
             <span className="block text-caption text-text-2">
@@ -302,6 +301,7 @@ function LineRow({ line }: { line: SheetLine }) {
             aria-expanded={open}
             leading={open ? <ChevronUp /> : <ChevronDown />}
             onClick={() => setOpen((v) => !v)}
+            className="ml-auto sm:ml-0"
             data-testid="line-toggle"
           >
             {open ? t('hide') : t('show')}

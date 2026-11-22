@@ -394,6 +394,47 @@ function dayNumber(date: string): number {
   return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
 }
 
+/**
+ * The same person on the same pay for a whole month: full employment in the period (joined on the
+ * first, never left), no loss of pay or late loss of pay, no one-offs, deductions, carry-forwards or
+ * history. Overtime and holiday work are priced from the ordinary monthly wage this gives, so a part
+ * month (a joiner, a leaver, loss of pay) never lowers the rate. Salary versions and scope are kept:
+ * when a revision falls inside the month the engine blends the two by days, and that blended monthly
+ * wage is the rate; a first version that starts mid-month (the joiner's) counts from the first.
+ */
+export function fullMonthInput(input: EmployeeInput): EmployeeInput {
+  const first = [...input.salary].sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : 1))[0];
+  const salary = input.salary.map((v) =>
+    v === first && v.effectiveFrom > input.period.from
+      ? { ...v, effectiveFrom: input.period.from }
+      : v,
+  );
+  const joiningDate =
+    input.employment.joiningDate > input.period.from
+      ? input.period.from
+      : input.employment.joiningDate;
+  return {
+    ...input,
+    employment: { joiningDate },
+    salary,
+    time: {
+      lopDays: '0',
+      ...(input.time.workingDays
+        ? {
+            workingDays: {
+              inPeriod: input.time.workingDays.inPeriod,
+              employed: input.time.workingDays.inPeriod,
+            },
+          }
+        : {}),
+    },
+    oneOffEarnings: [],
+    deductions: [],
+    carryForwards: [],
+    history: [],
+  };
+}
+
 /** The input as it is stored: the history is kept by reference (the earlier rows are immutable), not copied. */
 export function withoutHistory(input: EmployeeInput): Omit<EmployeeInput, 'history'> {
   const { history: _history, ...rest } = input;

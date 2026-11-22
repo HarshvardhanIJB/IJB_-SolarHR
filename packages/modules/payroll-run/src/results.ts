@@ -1,5 +1,5 @@
-import { and, asc, eq } from '@solarhr/db/orm';
-import { payrollRunPeople } from '@solarhr/db';
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { payrollRunPeople, payrollRuns } from '@solarhr/db';
 import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { fromJson, type EmployeeInput, type EmployeeResult } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
@@ -13,7 +13,12 @@ import {
   issueWords,
   lineWords,
   oneOffKind,
+  ARREARS_SECTION,
+  arrearsCauseOf,
+  arrearsPeriodOf,
+  lawWords,
   taxLineWords,
+  type ArrearsCause,
   SECTION_WORDS,
   type RunTotals,
 } from './pure';
@@ -105,16 +110,27 @@ export async function listRunPeople(
       view.employerCost = T(result.totals.employerCost);
       view.payNet = r.state === 'held' || result.status !== 'ok' ? '0' : T(result.totals.net);
       const flags = new Set<string>();
-      if (result.lines.some((l) => l.section === 'arrears' && l.amount !== 0n))
-        flags.add('arrears');
+      if (result.lines.some((l) => l.section === 'arrears' && l.amount !== 0n)) {
+        const extras = r.extrasEnc
+          ? fromJson<RowExtras>(await unseal(s, SEAL.extras, r.extrasEnc))
+          : null;
+        const known = {
+          lateLop: (extras?.time.lateLop ?? []).map((l) => l.payPeriodFrom),
+          reversals: (extras?.time.reversals ?? []).map((l) => l.payPeriodFrom),
+        };
+        for (const l of result.lines.filter((x) => x.section === 'arrears' && x.amount !== 0n))
+          flags.add(
+            ARREARS_SECTION[
+              arrearsCauseOf(arrearsPeriodOf(l.code) ?? l.forPeriod ?? null, known, l.amount)
+            ],
+          );
+      }
       if (result.lines.some((l) => oneOffKind(l.code) === 'ot')) flags.add('overtime');
       if (result.lines.some((l) => ['adj', 'src'].includes(oneOffKind(l.code) ?? '')))
         flags.add('adjustment');
       if (result.facts.time && result.facts.time.lopDays !== '0') flags.add('loss_of_pay');
       if (result.facts.time && result.facts.time.employedFrom > run.periodFrom) flags.add('joined');
       if (result.facts.time && result.facts.time.employedTo < run.periodTo) flags.add('left');
-      if (result.issues.some((i) => i.severity === 'warning' && i.code === 'RULE_UNVERIFIED'))
-        flags.add('unverified');
       view.flags = [...flags];
     }
     if (r.state === 'held') view.flags.push('held');
@@ -247,12 +263,16 @@ const monthWords = (iso: string) => {
 function sentenceFor(
   line: EmployeeResult['lines'][number],
   result: EmployeeResult,
+  cause: ArrearsCause,
 ): SheetLine['sentence'] {
   const time = result.facts.time;
   if (line.section === 'earnings' && time && line.code.startsWith('earning.'))
     return { key: 'prorated', params: { payable: time.payableDays, basis: time.basisDays } };
   if (line.code.startsWith('arrears.') && line.forPeriod)
-    return { key: 'arrears', params: { period: monthWords(line.forPeriod) } };
+    return {
+      key: cause === 'late_lop' ? 'lateLop' : cause === 'reversal' ? 'lopTakenBack' : 'arrears',
+      params: { period: monthWords(line.forPeriod) },
+    };
   if (line.code === 'pf.employee' && result.facts.pf)
     return { key: 'pf', params: { wage: T(result.facts.pf.contributionWage) } };
   if (line.code === 'tds' && result.facts.tax)
@@ -304,24 +324,33 @@ export async function getPersonSheet(
   }
   const sections: PersonSheet['sections'] = [];
   const bySection = new Map<string, SheetLine[]>();
+  const known = {
+    lateLop: (extras?.time.lateLop ?? []).map((l) => l.payPeriodFrom),
+    reversals: (extras?.time.reversals ?? []).map((l) => l.payPeriodFrom),
+  };
   for (const line of result.lines) {
-    const list = bySection.get(line.section) ?? [];
+    const cause: ArrearsCause =
+      line.section === 'arrears'
+        ? arrearsCauseOf(arrearsPeriodOf(line.code) ?? line.forPeriod ?? null, known, line.amount)
+        : 'revision';
+    const section = line.section === 'arrears' ? ARREARS_SECTION[cause] : line.section;
+    const list = bySection.get(section) ?? [];
     list.push({
       code: line.code,
-      section: line.section,
+      section,
       effect: line.effect,
-      label: lineWords(line, monthWords),
+      label: lineWords(line, monthWords, cause),
       amount: T(line.amount),
       requested: line.requested !== undefined ? T(line.requested) : null,
       taxable: line.taxable ?? null,
       forPeriod: line.forPeriod ?? null,
-      sentence: sentenceFor(line, result),
+      sentence: sentenceFor(line, result, cause),
       explain: line.explain.map((b) => ({
         title: blockWords(b.title),
         steps: formatExplainSteps(b.steps),
       })),
     });
-    bySection.set(line.section, list);
+    bySection.set(section, list);
   }
   for (const [section, lines] of bySection)
     sections.push({ section, heading: SECTION_WORDS[section] ?? section, lines });
@@ -385,7 +414,7 @@ export async function getPersonSheet(
     })),
     tax: sheet
       ? {
-          law: sheet.law,
+          law: lawWords(sheet.law),
           taxYear: sheet.taxYear,
           regime: {
             requested: sheet.regime.requested,
@@ -483,6 +512,19 @@ export interface LockedPerson {
   versionIds: string[];
   /** The earlier run's row this one releases, if any. */
   releasesRowId: string | null;
+  /**
+   * Held, released and paid apart, by date paid. `paidOn` is the day this run was paid (null until it
+   * is). `ownNet` is the net of this run's own calculation; `heldNet` is the part of it held back (not
+   * paid by this run, tax and statutory deductions already taken in this run's period); `releasedNet`
+   * is an earlier held net paid by this run, with `releasedFrom` naming the run it was calculated in.
+   * For a held row, `releasedIn` names the locked run that paid it, or null while it is still held.
+   */
+  paidOn: string | null;
+  ownNet: string;
+  heldNet: string;
+  releasedNet: string;
+  releasedFrom: { runId: string; periodFrom: string; payDate: string } | null;
+  releasedIn: { runId: string; paidOn: string | null } | null;
 }
 
 async function lockedRun(s: ScopedSession, runId: string) {
@@ -561,6 +603,7 @@ export async function runPeopleLocked(
     if (r.resultEnc)
       result = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, r.resultEnc));
     let released = 0n;
+    let releasedFrom: LockedPerson['releasedFrom'] = null;
     if (r.releasesRowId) {
       const [held] = await s.tx
         .select()
@@ -569,8 +612,29 @@ export async function runPeopleLocked(
       if (held?.resultEnc)
         released = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, held.resultEnc)).totals
           .net;
+      if (held) {
+        const [from] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, held.runId));
+        if (from)
+          releasedFrom = { runId: from.id, periodFrom: from.periodFrom, payDate: from.payDate };
+      }
     }
-    const own = result && result.status === 'ok' && r.state === 'included' ? result.totals.net : 0n;
+    let releasedIn: LockedPerson['releasedIn'] = null;
+    if (r.state === 'held') {
+      const [later] = await s.tx
+        .select({ runId: payrollRuns.id, paidOn: payrollRuns.paidOn })
+        .from(payrollRunPeople)
+        .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+        .where(
+          and(
+            eq(payrollRunPeople.releasesRowId, r.id),
+            inArray(payrollRuns.status, ['locked', 'paid']),
+          ),
+        )
+        .limit(1);
+      if (later) releasedIn = { runId: later.runId, paidOn: later.paidOn ?? null };
+    }
+    const computed = result && result.status === 'ok' ? result.totals.net : 0n;
+    const own = r.state === 'included' ? computed : 0n;
     out.push({
       personId: r.personId,
       employmentId: r.employmentId,
@@ -610,6 +674,12 @@ export async function runPeopleLocked(
         : null,
       versionIds: result ? [...result.pin.versionIds] : [],
       releasesRowId: r.releasesRowId,
+      paidOn: run.paidOn ?? null,
+      ownNet: T(computed),
+      heldNet: T(r.state === 'held' ? computed : 0n),
+      releasedNet: T(released),
+      releasedFrom,
+      releasedIn,
     });
   }
   return out;

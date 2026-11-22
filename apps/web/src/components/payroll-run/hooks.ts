@@ -92,11 +92,10 @@ export const STATUS_TONE = {
 
 /** Paise given as text → money in rupees with Indian digit grouping (the transport carries no bigint). */
 export function useMoney() {
-  const locale = useLocale();
   return useCallback(
     (paise: string | bigint | null | undefined): string =>
-      paise === null || paise === undefined ? '' : formatMoney(BigInt(paise), { locale }),
-    [locale],
+      paise === null || paise === undefined ? '' : formatMoney(BigInt(paise)),
+    [],
   );
 }
 

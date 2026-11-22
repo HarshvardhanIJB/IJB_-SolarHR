@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  changedPins,
   reasonsFor,
   runVariance,
   varianceFor,
@@ -33,6 +34,38 @@ const base = (over: Partial<PersonSnapshot> = {}): PersonSnapshot => ({
 const feb = (over: Partial<PersonSnapshot> = {}) =>
   base({ period: { from: '2027-02-01', to: '2027-02-28' }, ...over });
 const thresholds: Thresholds = { percentBp: 1000n, amount: 5_000_00n };
+
+describe('variance reasons: last month was the unusual one', () => {
+  it('names a part month last month for someone who joined then', () => {
+    const previous = feb({ joiningDate: '2027-02-10', pinIds: ['v1', 'v2'] });
+    const current = base({ pinIds: ['v1', 'v2'] });
+    expect(reasonsFor(current, previous)).toEqual(['previous_joined']);
+  });
+
+  it('names loss of pay last month and this month apart', () => {
+    expect(reasonsFor(base(), feb({ lopDays: '3' }))).toEqual(['previous_loss_of_pay']);
+    expect(reasonsFor(base({ lopDays: '2' }), feb())).toEqual(['loss_of_pay']);
+    expect(reasonsFor(base({ lopDays: '2' }), feb({ lopDays: '3' }))).toEqual([
+      'loss_of_pay',
+      'previous_loss_of_pay',
+    ]);
+    expect(reasonsFor(base({ lopDays: '2' }), feb({ lopDays: '2' }))).toEqual([]);
+  });
+
+  it('names pay that was held last month', () => {
+    expect(reasonsFor(base(), feb({ state: 'held' }))).toEqual(['previous_held']);
+  });
+
+  it('keeps the rules that changed, so each can be named', () => {
+    expect(changedPins(['v1', 'v3', 'v4'], ['v1', 'v2'])).toEqual(['v3', 'v4']);
+    expect(changedPins(['v1'], ['v1', 'v2'])).toEqual(['v2']);
+    expect(changedPins(['v1'], ['v1'])).toEqual([]);
+    const v = varianceFor('p', base({ pinIds: ['v1', 'v3'] }), feb(), thresholds);
+    expect(v.reasons).toContain('rule_version');
+    expect(v.changedPins).toEqual(['v3']);
+    expect(varianceFor('p', base(), feb(), thresholds).changedPins).toEqual([]);
+  });
+});
 
 describe('variance reasons', () => {
   it('names a joiner, a leaver and a person new to the run', () => {
@@ -129,5 +162,26 @@ describe('variance and its threshold', () => {
     expect(totals.net.current).toBe(202_000_00n);
     expect(totals.net.change).toBe(-38_000_00n);
     expect(totals.flagged).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('variance reasons: arrears say what they are', () => {
+  const arrearsLine = {
+    code: 'arrears.2027-02-01.earning.basic',
+    section: 'arrears',
+    amount: -1_000_00n,
+  };
+  it('names late loss of pay, not arrears, for a period the run knows it for', () => {
+    const current = base({ lines: [...base().lines, arrearsLine], lateLopPeriods: ['2027-02-01'] });
+    const reasons = reasonsFor(current, feb());
+    expect(reasons).toContain('late_loss_of_pay');
+    expect(reasons).not.toContain('arrears');
+  });
+
+  it('keeps arrears for a correction nothing in the run explains', () => {
+    const current = base({ lines: [...base().lines, arrearsLine] });
+    const reasons = reasonsFor(current, feb());
+    expect(reasons).toContain('arrears');
+    expect(reasons).not.toContain('late_loss_of_pay');
   });
 });

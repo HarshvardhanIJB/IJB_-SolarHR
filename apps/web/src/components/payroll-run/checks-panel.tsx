@@ -17,16 +17,17 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
   if (checks.isError) return <Banner tone="negative" title={errorText(checks.error)} />;
   const data = checks.data;
   if (!data) return null;
+  const cards = data.checks.filter((c) => c.key !== 'unverified_rules');
   return (
     <section aria-labelledby="checks-heading" className="flex flex-col gap-3">
       <h2 id="checks-heading" className="text-title-3">
         {t('title')}
       </h2>
-      {data.checks.length === 0 ? (
+      {cards.length === 0 ? (
         <Banner tone="positive" title={t('allClear')} />
       ) : (
         <ul className="flex flex-col gap-3" data-testid="checks">
-          {data.checks.map((check) => (
+          {cards.map((check) => (
             <CheckCard key={check.key} check={check} onTab={onTab} />
           ))}
         </ul>

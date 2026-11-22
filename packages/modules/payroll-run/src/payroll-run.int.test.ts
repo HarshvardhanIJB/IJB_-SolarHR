@@ -56,6 +56,9 @@ import {
   verifyRun,
   addMonths,
 } from './index';
+import { computeEmployee, salaryTaxCalculator } from '@solarhr/payroll';
+import { loadEnv } from './gather';
+import { fullMonthInput } from './pure';
 import { loadReplayRows } from './stages';
 import {
   addTeamKyc,
@@ -376,6 +379,21 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(T(who(rows, 'dev').net!)).toBeGreaterThan(0n);
     });
 
+    it('says once, on the run and by name, which rules are not yet verified; no person carries the chip', async () => {
+      const rows = await rowsOf(runId);
+      for (const r of rows) expect(r.flags).not.toContain('unverified');
+      const checks = await as(preparer, (s) => runChecks(s, { runId }));
+      const unverified = checks.checks.find((c) => c.key === 'unverified_rules')!;
+      expect(unverified.count).toBeGreaterThan(0);
+      expect(unverified.rules.length).toBeGreaterThan(0);
+      for (const name of unverified.rules) expect(name).not.toMatch(/[_.]/);
+      // The sheet keeps its note.
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'asha').personId }),
+      );
+      expect(sheet.issues.some((i) => i.code === 'RULE_UNVERIFIED')).toBe(true);
+    });
+
     it('explains a part-month: days payable of days in the month, and the pay for them', async () => {
       const rows = await rowsOf(runId);
       const asha = await as(preparer, (s) =>
@@ -422,6 +440,36 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
           .flatMap((s) => s.lines)
           .some((l) => l.label === 'Spot award' && l.amount === '500000'),
       ).toBe(true);
+    });
+
+    it('prices overtime from the ordinary monthly wage: a part month does not lower the rate', async () => {
+      const [row] = await db().select().from(payrollRuns).where(eq(payrollRuns.id, runId));
+      const stored = await as(preparer, (s) => loadReplayRows(s, runId));
+      const rows = await rowsOf(runId);
+      const bala = stored.find((r) => r.personId === who(rows, 'bala').personId)!.input!;
+      const env = await as(preparer, (s) => loadEnv(s, row!, { withSnapshot: false }));
+      const wageOf = (input: typeof bala) =>
+        computeEmployee(env.book, input, { taxCalculator: salaryTaxCalculator }).facts.wageBases?.[
+          'ordinary_rate_wage'
+        ];
+      const monthly = wageOf(fullMonthInput(bala));
+      expect(monthly).toBeGreaterThan(0n);
+      // The same person and pay, but joined on the 10th with four days of loss of pay.
+      const partMonth = {
+        ...bala,
+        employment: { joiningDate: '2026-08-10' },
+        salary: bala.salary.map((v, i) => (i === 0 ? { ...v, effectiveFrom: '2026-08-10' } : v)),
+        time: { ...bala.time, lopDays: '4' },
+        oneOffEarnings: [],
+      };
+      expect(wageOf(partMonth)!).toBeLessThan(monthly!);
+      expect(wageOf(fullMonthInput(partMonth))).toBe(monthly);
+      // What the sheet shows: the full monthly wage went into the formula.
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: who(rows, 'bala').personId }),
+      );
+      const rupees = (Number(monthly) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+      expect(sheet.priced[0]!.explain.join('\n')).toContain(`ordinary_monthly_wage = ₹${rupees}`);
     });
 
     it('explains income tax with the tax sheet, for the person whose pay is taxed', async () => {
@@ -832,15 +880,21 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(detail.compute.state).toBe('done');
       const rows = await rowsOf(run2Id);
       for (const r of rows) expect(r.resultStatus).toBe('ok');
-      expect(who(rows, 'bala').flags).toEqual(expect.arrayContaining(['arrears', 'loss_of_pay']));
+      expect(who(rows, 'bala').flags).toEqual(
+        expect.arrayContaining(['late_loss_of_pay', 'loss_of_pay']),
+      );
+      expect(who(rows, 'bala').flags).not.toContain('arrears');
       const bala = await as(preparer, (s) =>
         getPersonSheet(s, { runId: run2Id, personId: who(rows, 'bala').personId }),
       );
-      const arrears = bala.sections.find((s) => s.section === 'arrears')!.lines;
+      expect(bala.sections.find((s) => s.section === 'arrears')).toBeUndefined();
+      const lateSection = bala.sections.find((s) => s.section === 'late_loss_of_pay')!;
+      expect(lateSection.heading).toBe('Late loss of pay');
+      const arrears = lateSection.lines;
       expect(arrears.length).toBeGreaterThan(0);
       expect(arrears.every((l) => T(l.amount) < 0n)).toBe(true);
-      expect(arrears[0]!.label).toMatch(/^Arrears for August 2026: /);
-      expect(arrears[0]!.sentence).toEqual({ key: 'arrears', params: { period: 'August 2026' } });
+      expect(arrears[0]!.label).toMatch(/^Late loss of pay for August 2026: /);
+      expect(arrears[0]!.sentence).toEqual({ key: 'lateLop', params: { period: 'August 2026' } });
       // The stored input carries the late loss of pay against August (the pay period of the 26 July to 25 August cycle).
       const stored = await as(preparer, (s) => loadReplayRows(s, run2Id));
       const balaInput = stored.find((r) => r.personId === team.fx.persons.bala)!.input!;
@@ -872,10 +926,26 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(variance.thresholds).toEqual({ percentBp: '1000', amount: '500000' });
       const byName = (key: 'bala' | 'asha' | 'chetan') =>
         variance.people.find((p) => p.personId === team.fx.persons[key])!;
-      expect(byName('bala').reasons).toEqual(expect.arrayContaining(['loss_of_pay', 'arrears']));
+      expect(byName('bala').reasons).toEqual(
+        expect.arrayContaining(['loss_of_pay', 'late_loss_of_pay']),
+      );
+      expect(byName('bala').reasons).not.toContain('arrears');
       // Asha was absent in August and not in September; Chetan joined in August, no longer "joined".
-      expect(byName('asha').reasons).toContain('loss_of_pay');
+      expect(byName('asha').reasons).toContain('previous_loss_of_pay');
+      expect(byName('asha').reasons).not.toContain('loss_of_pay');
       expect(byName('chetan').reasons).not.toContain('joined');
+      // His August was a part month, and that is named; the rule that changed is named with its day.
+      expect(byName('chetan').reasons).toContain('previous_joined');
+      expect(byName('chetan').rules).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: expect.stringContaining('Provident fund'),
+            from: '2026-09-17',
+          }),
+        ]),
+      );
+      for (const person of variance.people)
+        for (const rule of person.rules) expect(rule.name).not.toMatch(/[_.]/);
       // Dev was held in August and is paid in September: the change is shown, not hidden.
       expect(variance.totals.net.current).not.toBe(variance.totals.net.previous);
       expect(variance.flagged).toBeGreaterThan(0);
@@ -1041,6 +1111,21 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       const dev = people.find((p) => p.personId === team.fx.persons.dev)!;
       expect(dev).toMatchObject({ mode: 'release', paidHere: true });
       expect(T(dev.payNet)).toBeGreaterThan(0n);
+      // A later package can tell held, released and paid apart, and by what date.
+      const devAugust = (await as(preparer, (s) => runPeopleLocked(s, { runId }))).find(
+        (p) => p.personId === team.fx.persons.dev,
+      )!;
+      expect(T(devAugust.heldNet)).toBeGreaterThan(0n);
+      expect(devAugust).toMatchObject({ paidHere: false, payNet: '0', paidOn: '2026-08-31' });
+      expect(devAugust.releasedIn).toEqual({ runId: suppId, paidOn: null });
+      expect(dev).toMatchObject({
+        ownNet: '0',
+        heldNet: '0',
+        releasedNet: devAugust.heldNet,
+        releasedFrom: expect.objectContaining({ runId, periodFrom: '2026-08-01' }),
+        paidOn: null,
+        releasedIn: null,
+      });
       const replay = await as(preparer, (s) => replayStoredRun(s, locked));
       expect(replay.identical).toBe(true);
       resetPayrollInputSources();

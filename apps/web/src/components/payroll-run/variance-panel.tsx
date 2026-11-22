@@ -19,6 +19,7 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import {
+  useDayLabel,
   useErrorText,
   useMoney,
   useMonthLabel,
@@ -38,6 +39,7 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   const access = useRunAccess();
   const money = useMoney();
   const month = useMonthLabel();
+  const day = useDayLabel();
   const utils = trpc.useUtils();
   const smooth = usePreset('smooth');
   const variance = trpc.payrollRun.runs.variance.useQuery({ runId: run.id }, { retry: false });
@@ -152,9 +154,19 @@ export function VariancePanel({ run }: { run: RunDetail }) {
                 )}
               </span>
               <span className="mt-1 flex flex-wrap gap-1">
-                {row.reasons.map((reason) => (
-                  <Tag key={reason}>{t(`reason.${reason}` as never)}</Tag>
-                ))}
+                {row.reasons.flatMap((reason) =>
+                  // The change of a rule is named: one chip per rule, with the day it took effect.
+                  reason === 'rule_version' && row.rules.length > 0
+                    ? row.rules.map((rule) => (
+                        <Tag
+                          key={`rule-${rule.name}`}
+                          className="h-auto min-h-6 max-w-full whitespace-normal py-0.5"
+                        >
+                          {t('ruleChanged', { rule: rule.name, date: day(rule.from) })}
+                        </Tag>
+                      ))
+                    : [<Tag key={reason}>{t(`reason.${reason}` as never)}</Tag>],
+                )}
               </span>
             </span>
             <span className="min-w-0">

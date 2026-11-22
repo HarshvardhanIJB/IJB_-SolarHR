@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { payrollAdjustments, payrollHolds, payrollRunPeople } from '@solarhr/db';
+import { and, eq, inArray } from '@solarhr/db/orm';
+import { payrollAdjustments, payrollHolds, payrollRunPeople, rulePacks } from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
@@ -53,6 +53,8 @@ export interface Check {
   items: CheckItem[];
   /** How many people (or things) the check concerns when it does not list them. */
   count: number;
+  /** The rules a check is about, by their names (only the unverified-rules check names any). */
+  rules: string[];
   link: CheckLink;
 }
 
@@ -73,6 +75,26 @@ const item = (
   detail,
 });
 
+/** The names of the rules the computed run used that are not yet verified, read from the sealed totals (names only). */
+async function unverifiedRuleNames(s: ScopedSession, totalsEnc: string | null): Promise<string[]> {
+  if (!totalsEnc) return [];
+  const cipher = getFieldCipher();
+  const stored = fromJson<{ unverifiedPacks?: string[] }>(
+    await cipher.decrypt(totalsEnc, { orgId: s.actor.orgId, purpose: SEAL.totals }),
+  );
+  const keys = stored.unverifiedPacks ?? [];
+  if (keys.length === 0) return [];
+  const packs = await s.tx
+    .select({ key: rulePacks.key, label: rulePacks.label })
+    .from(rulePacks)
+    .where(and(eq(rulePacks.orgId, s.actor.orgId), inArray(rulePacks.key, keys)));
+  const labels = new Map(packs.map((x) => [x.key, x.label]));
+  return keys
+    .map((k) => labels.get(k) ?? '')
+    .filter((x) => x !== '')
+    .sort();
+}
+
 /** The checks of a run. Needs `payroll.run.read`; no figure is returned. */
 export async function runChecks(s: ScopedSession, input: { runId: string }): Promise<RunChecks> {
   require_(s, p['payroll.run.read']);
@@ -87,8 +109,8 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   );
   const checks: Check[] = [];
   const draft = run.status === 'draft';
-  const out = (c: Check) => {
-    if (c.count > 0 || c.items.length > 0) checks.push(c);
+  const out = (c: Omit<Check, 'rules'> & { rules?: string[] }) => {
+    if (c.count > 0 || c.items.length > 0) checks.push({ ...c, rules: c.rules ?? [] });
   };
   const live = rows.filter((r) => r.state === 'included' && r.mode !== 'release');
   const counted = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
@@ -262,6 +284,7 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       severity: 'warning',
       items: [],
       count: counted.filter((r) => r.issueCodes.includes('RULE_UNVERIFIED')).length,
+      rules: await unverifiedRuleNames(s, run.totalsEnc),
       link: { kind: 'compute' },
     });
   }

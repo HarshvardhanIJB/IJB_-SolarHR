@@ -49,6 +49,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
 import {
   assembleInput,
+  fullMonthInput,
   priceExtras,
   salaryKeyOf,
   sumRun,
@@ -477,13 +478,13 @@ async function computeInTransaction(
     throw new Error('errors.payrollRun.attendanceNotClosed');
   const { built, members } = await buildRows(s, run, env, rows, options.onProgress);
 
-  // First pass for people with overtime or holiday work: price them from their own ordinary wage.
+  // First pass for people with overtime or holiday work: price them from their ordinary monthly wage (a full month on the same pay).
   const calculator = { taxCalculator: salaryTaxCalculator };
   for (const b of built) {
     if (!b.input || !b.extras) continue;
     const t = b.extras.time;
     if (t.overtimeMinutes === 0 && t.holidayClaims === 0) continue;
-    const first = computeEmployee(env.book, b.input, calculator);
+    const first = computeEmployee(env.book, fullMonthInput(b.input), calculator);
     const wage = first.facts.wageBases?.['ordinary_rate_wage'] ?? 0n;
     const priced = priceExtras({
       book: env.book,
@@ -570,6 +571,15 @@ async function computeInTransaction(
       releasedNet: nets.get(r.id) ?? 0n,
     });
   const totals = sumRun(forTotals);
+  // The rules this calculation used that nobody has verified yet, by pack key (no figures): named once on the run.
+  const unverifiedPacks = [
+    ...new Set(
+      [...byEmployee.values()]
+        .flatMap((r) => r.issues)
+        .filter((i) => i.code === 'RULE_UNVERIFIED' && typeof i.params['pack'] === 'string')
+        .map((i) => String(i.params['pack']).split(':')[0]!),
+    ),
+  ].sort();
   const fingerprint = await fingerprintOf(s, run, env, rows, built, members);
   await s.tx
     .update(payrollRuns)
@@ -591,6 +601,7 @@ async function computeInTransaction(
           issues: result.issues,
           pin: result.pin,
           policyVersionIds: env.policy.versionIds,
+          unverifiedPacks,
         }),
       ),
       personCount: rows.filter((r) => r.state !== 'excluded').length,
