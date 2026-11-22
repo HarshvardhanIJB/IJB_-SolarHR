@@ -247,7 +247,8 @@
       "done": "Done",
       "not_needed": "Not needed",
       "cancelled": "Cancelled"
-    }
+    },
+    "search": "Search by person, position or task"
   },
   "policy": {
     "summary": "{signed} of {total} signed",

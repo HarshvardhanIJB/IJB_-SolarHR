@@ -37,15 +37,15 @@ export interface DemoJoiner {
 }
 /** Every joiner has an account (they sign in with their phone) and an application on an opening of their own. */
 export const JOINERS: Record<string, DemoJoiner> = {
-  screens: { key: 'screens', name: 'Sana Demo-Joiner', phone: '9000180101' },
-  flow: { key: 'flow', name: 'Maya Demo-Joiner', phone: '9000180102' },
-  keyboard: { key: 'keyboard', name: 'Kiran Demo-Joiner', phone: '9000180103' },
-  employee: { key: 'employee', name: 'Eshan Demo-Joiner', phone: '9000180104' },
-  refusal: { key: 'refusal', name: 'Uma Demo-Joiner', phone: '9000180105', verified: false },
-  absent: { key: 'absent', name: 'Asha Demo-Joiner', phone: '9000180106' },
+  screens: { key: 'screens', name: 'Sana Demo-Joining', phone: '9000180101' },
+  flow: { key: 'flow', name: 'Maya Demo-Joining', phone: '9000180102' },
+  keyboard: { key: 'keyboard', name: 'Kiran Demo-Joining', phone: '9000180103' },
+  employee: { key: 'employee', name: 'Eshan Demo-Joining', phone: '9000180104' },
+  refusal: { key: 'refusal', name: 'Uma Demo-Joining', phone: '9000180105', verified: false },
+  absent: { key: 'absent', name: 'Asha Demo-Joining', phone: '9000180106' },
   site: {
     key: 'site',
-    name: 'Sunil Demo-Joiner',
+    name: 'Sunil Demo-Joining',
     phone: '9000180107',
     locationKind: 'project_site',
   },

@@ -8,6 +8,7 @@ import {
   EmptyState,
   Page,
   PageHeader,
+  SearchField,
   Skeleton,
   toast,
 } from '@solarhr/ui';
@@ -29,6 +30,7 @@ export function MyTasksPage() {
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
   const [closed, setClosed] = useState(false);
+  const [search, setSearch] = useState('');
   const query = trpc.joining.task.mine.useQuery({ includeClosed: closed }, { retry: false });
   const [dialog, setDialog] = useState<{ task: MyTaskItem; kind: 'done' | 'notNeeded' } | null>(
     null,
@@ -38,7 +40,10 @@ export function MyTasksPage() {
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const refresh = () => void utils.joining.invalidate();
 
-  const tasks = query.data?.tasks ?? [];
+  const q = search.trim().toLowerCase();
+  const tasks = (query.data?.tasks ?? []).filter(
+    (x) => !q || `${x.title} ${x.joinerName} ${x.positionTitle}`.toLowerCase().includes(q),
+  );
   const open = tasks.filter((x) => x.status === 'open');
   const finished = tasks.filter((x) => x.status !== 'open');
 
@@ -115,6 +120,14 @@ export function MyTasksPage() {
         }
       />
       <JoiningSectionNav />
+      <div className="mb-4 max-w-sm">
+        <SearchField
+          value={search}
+          onValueChange={setSearch}
+          placeholder={t('search')}
+          aria-label={t('search')}
+        />
+      </div>
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : query.isError ? (

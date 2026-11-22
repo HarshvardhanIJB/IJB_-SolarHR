@@ -42,7 +42,7 @@ async function noRawKeys(page: Page) {
   expect(text.match(/\berrors\.[a-z]+\./)?.[0] ?? '').toBe('');
 }
 
-async function check(page: Page, name: string, theme: string) {
+async function check(page: Page, name: string, theme: string, extraMasks: Locator[] = []) {
   await ready(page);
   await noRawKeys(page);
   await expectNoAxeViolations(page, `${name} ${theme}`);
@@ -56,7 +56,7 @@ async function check(page: Page, name: string, theme: string) {
   await ready(page);
   await expect(page).toHaveScreenshot(`${name}-${theme}.png`, {
     fullPage: true,
-    mask: volatile(page),
+    mask: [...volatile(page), ...extraMasks],
   });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -100,6 +100,9 @@ for (const theme of THEMES) {
       await expect(
         page.getByText(JOINERS.refusal!.name).filter({ visible: true }).first(),
       ).toBeVisible();
+      // Other packages' joiners may be in the list while the whole suite runs: narrow it to this package's.
+      await page.getByPlaceholder('Search joiners').fill('Demo-Joining');
+      await expect(page.getByRole('row', { name: /Demo-Offer/ })).toHaveCount(0);
       await check(page, 'joiners', theme);
     });
 
@@ -148,11 +151,13 @@ for (const theme of THEMES) {
       await expect(
         page.getByText(JOINERS.screens!.name).filter({ visible: true }).first(),
       ).toBeVisible();
+      await page.getByPlaceholder('Search people or policies').fill('Demo-Joining');
       await check(page, 'policies-tracker', theme);
       await page.getByRole('radio', { name: 'Library' }).click();
       await expect(page.getByTestId('library')).toBeVisible();
       await expect(page.getByTestId('policy-card').first()).toContainText('Code of conduct');
-      await check(page, 'policies-library', theme);
+      // The counts include everyone asked: the joiners of other packages move them.
+      await check(page, 'policies-library', theme, [page.getByTestId('policy-counts')]);
     });
 
     test('the settings: numbers, task templates and plans', async ({
@@ -213,6 +218,7 @@ for (const theme of THEMES) {
       await page.goto('/staff/joining/tasks');
       await expect(page.getByRole('heading', { name: 'My joining tasks', level: 1 })).toBeVisible();
       await expect(page.getByTestId('my-task').first()).toBeVisible();
+      await page.getByPlaceholder('Search by person, position or task').fill('Demo-Joining');
       await check(page, 'my-tasks', theme);
       await context.close();
     });

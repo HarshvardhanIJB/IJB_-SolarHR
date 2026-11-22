@@ -184,7 +184,9 @@ function Library({ canManage }: { canManage: boolean }) {
               <span>{t('withinDays', { count: p.dueDaysAfterJoining })}</span>
             )}
             {p.versionNo && <span>{t('currentVersion', { n: p.versionNo })}</span>}
-            <span className="num">{t('signedOf', { signed: p.signed, asked: p.asked })}</span>
+            <span className="num" data-testid="policy-counts">
+              {t('signedOf', { signed: p.signed, asked: p.asked })}
+            </span>
           </p>
         </Card>
       ))}
