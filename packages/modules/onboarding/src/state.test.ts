@@ -11,6 +11,7 @@ import {
   reminderLeadReached,
   remindersDue,
   toFollowDueDate,
+  hasWorkFor,
   waitingOn,
   type ItemState,
 } from './state';
@@ -106,6 +107,30 @@ describe('case state', () => {
     expect(waitingOn('in_review', [item('submitted'), item('accepted')])).toBe('hr');
     expect(waitingOn('verified', [item('accepted')])).toBe('nobody');
     expect(candidateIsDone([item('submitted'), item('not_started', false)])).toBe(true);
+  });
+
+  it('both sides can have work at once: sent documents are HR work while the candidate has more to do', () => {
+    const mixed = [item('submitted'), item('in_progress')];
+    expect(waitingOn('open', mixed)).toBe('candidate'); // the column keeps one name
+    expect(hasWorkFor('candidate', 'open', mixed)).toBe(true);
+    expect(hasWorkFor('hr', 'open', mixed)).toBe(true);
+    // nothing sent yet: only the candidate
+    expect(hasWorkFor('hr', 'open', [item('in_progress'), item('not_started')])).toBe(false);
+    // everything sent: only HR
+    const sent = [item('submitted'), item('accepted')];
+    expect(hasWorkFor('hr', 'in_review', sent)).toBe(true);
+    expect(hasWorkFor('candidate', 'in_review', sent)).toBe(false);
+    // a sent-back item is the candidate's; an optional untouched item is nobody's
+    expect(hasWorkFor('candidate', 'open', [item('accepted'), item('rejected')])).toBe(true);
+    expect(hasWorkFor('hr', 'open', [item('accepted'), item('rejected')])).toBe(false);
+    expect(
+      hasWorkFor('candidate', 'in_review', [item('submitted'), item('not_started', false)]),
+    ).toBe(false);
+    // a case with no items is waiting on HR (nothing for the candidate to do)
+    expect(hasWorkFor('hr', 'open', [])).toBe(true);
+    // verified and cancelled cases need nobody
+    expect(hasWorkFor('hr', 'verified', [item('accepted')])).toBe(false);
+    expect(hasWorkFor('candidate', 'cancelled', [item('in_progress')])).toBe(false);
   });
 });
 

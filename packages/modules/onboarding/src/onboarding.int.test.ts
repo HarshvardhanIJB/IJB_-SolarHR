@@ -367,6 +367,14 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(mine[0]!.waitingOn).toBe('candidate');
     expect(mine[0]!.daysToJoining).toBe(30);
     expect(mine[0]!.counts.not_started).toBeGreaterThan(5);
+    // Nothing is with HR yet: the "HR" tab holds none of them, the "candidate" tab all of them.
+    const ids = new Set(mine.map((c) => c.caseId));
+    const inTab = async (waitingOn: 'hr' | 'candidate') =>
+      (await as(hr, (s) => listCases(s, { waitingOn }))).cases
+        .filter((c) => ids.has(c.caseId))
+        .map((c) => c.caseId);
+    expect(await inTab('hr')).toEqual([]);
+    expect(await inTab('candidate')).toHaveLength(3);
   });
 
   it('saves the personal step, and the first-job answer decides which documents apply', async () => {
@@ -390,6 +398,13 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     expect(section.problems).toEqual([]);
     const sent = await submitMyItem(t.client.db, actor, 'personal');
     expect(sent.status).toBe('submitted');
+    // One step is with HR while the candidate has many more to do: the case is in both tabs, and the
+    // "Waiting on" column keeps its single answer (the candidate).
+    const mainId = (await caseIdOf('main'))!;
+    const tab = async (waitingOn: 'hr' | 'candidate') =>
+      (await as(hr, (s) => listCases(s, { waitingOn }))).cases.find((c) => c.caseId === mainId);
+    expect((await tab('hr'))?.counts.submitted).toBe(1);
+    expect((await tab('candidate'))?.waitingOn).toBe('candidate');
     // Marital status "married" asks for the date of marriage.
     await saveMySection(t.client.db, actor, 'personal', {
       dateOfBirth: '1995-04-12',
@@ -800,9 +815,10 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
 
   it('picks nominees from the family already entered, adds anyone new to the family list, and refuses shares that do not total 100 % or a minor without a guardian', async () => {
     const actor = await cand('main');
+    const caseId = (await caseIdOf('main'))!;
     const family = (
       (await getMySection(t.client.db, actor, 'family')).data as {
-        rows: { id: string; relation: string }[];
+        rows: { id: string; relation: string; fullName: string }[];
       }
     ).rows;
     const id = (relation: string) => family.find((f) => f.relation === relation)!.id;
@@ -917,6 +933,48 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     // Changing the family put the step back with the candidate: it is sent again.
     expect((await getMySection(t.client.db, actor, 'family')).status).toBe('in_progress');
     await send(actor, 'family');
+    // When HR has accepted the family step, someone new cannot be added from here: the message says what
+    // is locked, and nothing is half-saved (the nominees and the family list stay as they were).
+    const nomineesNow = () =>
+      q(
+        `select nomination_type, full_name, share_bp from person_nominees where person_id = $1 and effective_to is null order by nomination_type, full_name`,
+        [personId],
+      );
+    const kept = await nomineesNow();
+    await as(hr, (s) => decideItem(s, caseId, 'family', { decision: 'accept' }));
+    expect(
+      await codeOf(
+        save(actor, 'pf_nomination', {
+          nominees: [
+            pick(id('father'), 5000),
+            { newMember: { fullName: 'Uma Demo-Aunt', relation: 'aunt' }, shareBp: 5000 },
+          ],
+          pension: [],
+        }),
+      ),
+    ).toBe('errors.onboarding.familyLocked');
+    expect(
+      await codeOf(
+        save(actor, 'gratuity_nomination', {
+          nominees: [
+            { newMember: { fullName: 'Uma Demo-Aunt', relation: 'aunt' }, shareBp: 10000 },
+          ],
+        }),
+      ),
+    ).toBe('errors.onboarding.familyLocked');
+    expect(await nomineesNow()).toEqual(kept);
+    expect(
+      ((await getMySection(t.client.db, actor, 'family')).data as { rows: unknown[] }).rows,
+    ).toHaveLength(before);
+    // Someone who is already on the list is not "new": picking, or naming them again, still works.
+    const spouse = family.find((f) => f.relation === 'spouse')!;
+    await save(actor, 'pf_nomination', {
+      nominees: [
+        pick(id('father'), 5000),
+        { newMember: { fullName: spouse.fullName, relation: 'spouse' }, shareBp: 5000 },
+      ],
+      pension: [{ fullName: 'Asha Demo-Onboard', relation: 'spouse', dateOfBirth: '1996-03-09' }],
+    });
   });
 
   it('makes each declaration from the record, previews it, has the candidate sign it, and asks again when the data changes', async () => {
