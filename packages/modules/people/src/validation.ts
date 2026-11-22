@@ -57,6 +57,8 @@ export const detailsInput = z.object({
     .enum(['single', 'married', 'divorced', 'widowed', 'undisclosed'])
     .nullable()
     .optional(),
+  /** Date of marriage (asked when the person is married). */
+  dateOfMarriage: optionalDate,
   bloodGroup: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']).nullable().optional(),
   nationality: optionalText(60),
   personalEmail: emailAddress.nullable().optional(),
@@ -98,6 +100,10 @@ export const nomineeInput = z.object({
   dateOfBirth: optionalDate,
   /** Share in basis points: 100 % = 10 000. */
   shareBp: z.number().int().min(1, 'errors.people.badShare').max(10_000, 'errors.people.badShare'),
+  /** Guardian of a nominee who is a minor. */
+  guardianName: optionalText(120),
+  guardianRelation: optionalText(40),
+  guardianAddress: optionalText(300),
 });
 export type NomineeInput = z.infer<typeof nomineeInput>;
 
@@ -165,6 +171,13 @@ export const bankInput = z.object({
   bankName: text(120),
   branch: optionalText(120),
   ifsc: z.string().trim().toUpperCase().regex(IFSC, 'errors.people.badIfsc'),
+  /** Nine-digit MICR code of the branch (optional: not every proof shows one). */
+  micr: z
+    .string()
+    .trim()
+    .regex(/^\d{9}$/, 'errors.people.badMicr')
+    .nullable()
+    .optional(),
   accountType: z.enum(['savings', 'current']).default('savings'),
   accountNumber: z.string().trim().min(1, 'errors.people.required').max(40),
   effectiveFrom: isoDate,
@@ -196,3 +209,73 @@ export function dayBefore(date: string): string {
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Joiner data (onboarding): identity documents, earlier provident fund, nomination lists,
+// references and declarations.
+
+export const identityDocumentInput = z.object({
+  kind: z.enum(['passport', 'driving_licence']),
+  /** The number as typed; sealed, never stored in clear. */
+  number: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9][A-Z0-9 /-]{4,24}$/, 'errors.people.badIdentityNumber'),
+  expiryDate: isoDate.nullable().optional(),
+  issuingCountry: optionalText(60),
+  effectiveFrom: isoDate,
+});
+export type IdentityDocumentInput = z.infer<typeof identityDocumentInput>;
+
+export const pfHistoryInput = z
+  .object({
+    previousMember: z.boolean(),
+    previousAccount: optionalText(40),
+    previousEstablishment: optionalText(160),
+    dateOfLeaving: optionalDate,
+    schemeCertificateNo: optionalText(40),
+    pensionWithdrawn: z.boolean().nullable().optional(),
+    internationalWorker: z.boolean(),
+    country: optionalText(60),
+    effectiveFrom: isoDate,
+  })
+  .refine(
+    (value) => !value.internationalWorker || !!value.country,
+    'errors.people.countryRequired',
+  );
+export type PfHistoryInput = z.infer<typeof pfHistoryInput>;
+
+export const nominationMemberInput = z.object({
+  fullName: text(120),
+  relation: text(40),
+  dateOfBirth: optionalDate,
+  residingWithMember: z.boolean().nullable().optional(),
+  residence: optionalText(200),
+});
+export const nominationMembersInput = z.object({
+  kind: z.enum(['pension', 'esi']),
+  members: z.array(nominationMemberInput).max(12),
+  effectiveFrom: isoDate,
+});
+export type NominationMembersInput = z.infer<typeof nominationMembersInput>;
+
+export const referenceInput = z.object({
+  id: z.uuid().optional(),
+  fullName: text(120),
+  relationship: text(60),
+  organisation: optionalText(160),
+  phone: mobile,
+  email: emailAddress.nullable().optional(),
+});
+export type ReferenceInput = z.infer<typeof referenceInput>;
+
+export const declarationInput = z
+  .object({
+    kind: z.enum(['health', 'legal']),
+    hasItems: z.boolean(),
+    details: optionalText(1000),
+    declaredOn: isoDate,
+  })
+  .refine((value) => !value.hasItems || !!value.details, 'errors.people.detailsRequired');
+export type DeclarationInput = z.infer<typeof declarationInput>;

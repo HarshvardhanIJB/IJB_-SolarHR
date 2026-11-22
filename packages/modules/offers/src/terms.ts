@@ -12,6 +12,7 @@ import {
 import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { AUDIT, offersPermissions as p } from './permissions';
 import { loadSeat, requirePermission } from './context';
+import { openBreakdown } from './compute';
 import { loadOfferByApplication, openPay, type OfferRow, type VersionRow } from './views';
 
 /*
@@ -152,4 +153,39 @@ export async function offerTermsFor(s: ScopedSession, applicationId: string): Pr
     probationMonths: version.probationMonths,
     noticeDays: version.noticeDays,
   };
+}
+
+export interface OfferStatutoryCover {
+  /** The offered pay falls under the employees' state insurance scheme (the esi rule pack produced a line for it). */
+  esi: boolean;
+}
+
+/**
+ * Which statutory covers apply to the pay of the accepted offer of an application, for joining (no amount
+ * leaves this module). ESI applies when the stored breakdown of the accepted version, which the esi rule
+ * pack produced for the offered pay on the joining date, carries an ESI line. Same permission, scope and
+ * audit as `offerTermsFor`.
+ */
+export async function offerStatutoryCover(
+  s: ScopedSession,
+  applicationId: string,
+): Promise<OfferStatutoryCover> {
+  requirePermission(s, p['offers.terms.read']);
+  const offer = await loadOfferByApplication(s, applicationId, p['offers.terms.read']);
+  if (!offer) throw new NotFoundError();
+  if (offer.state !== 'accepted' || !offer.acceptedVersionId)
+    throw new ConflictError('errors.offers.notAccepted');
+  const [version] = await s.tx
+    .select({ enc: offerVersions.breakdownEnc, versionNo: offerVersions.versionNo })
+    .from(offerVersions)
+    .where(and(eq(offerVersions.id, offer.acceptedVersionId)));
+  if (!version) throw new NotFoundError();
+  const stored = await openBreakdown(s.actor.orgId, version.enc);
+  await s.audit({
+    action: 'offers.cover.read',
+    entityType: AUDIT.offer,
+    entityId: offer.id,
+    metadata: { versionNo: version.versionNo },
+  });
+  return { esi: stored.lines.some((line) => /^esi\./.test(line.code) && BigInt(line.amount) > 0n) };
 }

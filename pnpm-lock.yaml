@@ -65,6 +65,9 @@ importers:
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
+      '@solarhr/module-onboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/onboarding
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../../packages/modules/org
@@ -174,6 +177,9 @@ importers:
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
+      '@solarhr/module-onboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/onboarding
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../../packages/modules/period-close
@@ -366,6 +372,46 @@ importers:
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      pdfjs-dist:
+        specifier: 6.5.438
+        version: 6.5.438
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/onboarding:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-offers':
+        specifier: workspace:*
+        version: link:../offers
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-recruitment':
+        specifier: workspace:*
+        version: link:../recruitment
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
       zod:
         specifier: 4.6.7
         version: 4.6.7

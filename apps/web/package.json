@@ -24,6 +24,7 @@
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-compensation": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
+    "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-people": "workspace:*",

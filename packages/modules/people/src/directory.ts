@@ -1,4 +1,4 @@
-import { or, sql, type SQL } from '@solarhr/db/orm';
+import { and, or, sql, type SQL } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
 import { getSubjectResolver, grantsFor, type ScopedSession } from '@solarhr/core';
 import { maskPhone } from '@solarhr/module-org';
@@ -56,7 +56,15 @@ async function visibility(
     grantsFor(s.actor, 'org.person.contact.read').length > 0
       ? await personCondition(s, 'org.person.contact.read')
       : null;
-  return { any: parts.length > 0 ? (or(...parts) as SQL) : sql`false`, full, contact };
+  // A record made before joining (a candidate being onboarded) is not a colleague yet: it stays out
+  // of the directory, search and the palette until an employment exists.
+  const notPreJoining = sql`not (exists (select 1 from person_pre_joining pj where pj.person_id = ${people.id})
+    and not exists (select 1 from employments e where e.person_id = ${people.id}))`;
+  return {
+    any: parts.length > 0 ? (and(or(...parts), notPreJoining) as SQL) : sql`false`,
+    full,
+    contact,
+  };
 }
 
 /** People the actor may see, filtered. Sorted by name. */

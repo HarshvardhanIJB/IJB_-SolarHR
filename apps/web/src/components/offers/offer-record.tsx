@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard } from '../hiring/approval-card';
+import { OnboardingLink } from '../onboarding/offer-link';
 import {
   loose,
   stateTone,
@@ -479,6 +480,7 @@ export function OfferRecord({
                 {t('takeBack')}
               </Button>
             )}
+            {offer.state === 'accepted' && <OnboardingLink applicationId={offer.applicationId} />}
             {offer.can.issueAppointment && (
               <Button onClick={() => setDialog('appointment')} data-testid="issue-appointment">
                 {t('issueAppointment')}

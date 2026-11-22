@@ -47,6 +47,7 @@ import {
   listMyOffers,
   listOffers,
   loadDraft,
+  offerStatutoryCover,
   offerTermsFor,
   registerOfferAcceptedHook,
   requestOfferRevision,
@@ -64,6 +65,7 @@ import {
 import { addDays } from './state';
 import { seedOffersForTest } from './testing';
 import { LINE_NAMES, lineKeyOf, lineName } from './line-names';
+import { BREAKDOWN_PURPOSE } from './permissions';
 import { pdfText } from './pdf-text';
 
 registerOrgModule();
@@ -681,6 +683,44 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     ).toBe('errors.offers.notOpen');
   });
 
+  it('tells joining which statutory covers apply, without an amount, from the esi pack own line', async () => {
+    const none = await as('hradmin', (s) => offerStatutoryCover(s, apps.main!.id));
+    expect(none).toEqual({ esi: false });
+    // Not accepted, or no permission: refused.
+    expect(await codeOf(as('hradmin', (s) => offerStatutoryCover(s, apps.band!.id)))).toBeDefined();
+    expect(await codeOf(as(maker, (s) => offerStatutoryCover(s, apps.main!.id)))).toBeDefined();
+    // A breakdown that carries an ESI line (put there for the test, and put back) says so.
+    const { getFieldCipher } = await import('@solarhr/core');
+    const [row] = await q<{ id: string; enc: string }>(
+      `select v.id, v.breakdown_enc as enc from offer_versions v join offers o on o.accepted_version_id = v.id where o.application_id = $1`,
+      [apps.main!.id],
+    );
+    const cipher = getFieldCipher();
+    const ctx = { orgId: t.orgId, purpose: BREAKDOWN_PURPOSE };
+    const stored = JSON.parse(await cipher.decrypt(row!.enc, ctx));
+    stored.lines.push({
+      code: 'esi.employee',
+      label: 'payroll.line.esi.employee',
+      section: 'statutory',
+      effect: 'deduction',
+      amount: '15000',
+    });
+    const patched = await cipher.encrypt(JSON.stringify(stored), ctx);
+    const swap = async (enc: string) => {
+      await q(`alter table offer_versions disable trigger offer_versions_guard`);
+      await q(`update offer_versions set breakdown_enc = $2 where id = $1`, [row!.id, enc]);
+      await q(`alter table offer_versions enable trigger offer_versions_guard`);
+    };
+    await swap(patched);
+    try {
+      const cover = await as('hradmin', (s) => offerStatutoryCover(s, apps.main!.id));
+      expect(cover).toEqual({ esi: true });
+      expect(JSON.stringify(cover)).not.toMatch(/\d{4}/);
+    } finally {
+      await swap(row!.enc);
+    }
+  });
+
   it('gives joining the agreed terms, with the pay as a figure it can pass on, and nothing sets hired', async () => {
     const terms = await as('hradmin', (s) => offerTermsFor(s, apps.main!.id));
     expect(terms.annualPay).toBe(INSIDE);
@@ -790,6 +830,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       revealOffer: () =>
         as(plain, (s) => revealOffer(s, offerId, { reason: 'Checking the figure.' })),
       offerTermsFor: () => as(plain, (s) => offerTermsFor(s, id)),
+      offerStatutoryCover: () => as(plain, (s) => offerStatutoryCover(s, id)),
       issueAppointmentLetter: () =>
         as(plain, (s) => issueAppointmentLetter(s, { applicationId: id })),
       updateOfferSettings: () =>

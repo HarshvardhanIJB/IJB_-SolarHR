@@ -19,6 +19,7 @@ export * from './timeline';
 export * from './completeness';
 export * from './directory';
 export * from './documents';
+export * from './joiner';
 export * from './activity';
 export { employeeImportSpec, statutoryImportSpec } from './imports';
 export type { EmployeeImportSummary, StatutoryImportSummary } from './imports';

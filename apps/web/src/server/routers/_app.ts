@@ -13,6 +13,7 @@ import { leave } from './leave';
 import { me } from './me';
 import { notifications } from './notifications';
 import { offers } from './offers';
+import { onboarding } from './onboarding';
 import { org } from './org';
 import { peopleRouter } from './people';
 import { periodClose } from './period-close';
@@ -41,6 +42,7 @@ export const appRouter = router({
   interviews,
   attendance,
   offers,
+  onboarding,
   leave,
   periodClose,
 });
