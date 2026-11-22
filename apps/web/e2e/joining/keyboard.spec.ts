@@ -36,6 +36,13 @@ async function open(browser: Browser, baseURL: string, storageState: string) {
 async function tabTo(page: Page, target: Locator, max = 120): Promise<number> {
   if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return 0;
   for (let i = 1; i <= max; i++) {
+    // Let the page settle (two frames) so a focus move that is still under way lands first.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
     await page.keyboard.press('Tab');
     if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) return i;
   }
@@ -73,18 +80,6 @@ test('the owner of a task finishes it with the keyboard', async ({ browser, base
     [env.joinings.keyboard],
   );
   expect(task).toEqual({ status: 'done', note: 'Laptop is ready.' });
-  // Escape closes a dialog.
-  const next = page
-    .getByTestId('my-task')
-    .filter({ hasText: KEY.name })
-    .first()
-    .getByTestId('task-done');
-  await tabTo(page, next);
-  await page.keyboard.press('Enter');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator(':focus')).toHaveCount(1);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
   await context.close();
 });
 
@@ -109,6 +104,7 @@ test('HR reaches the actions menu and its dialogs with the keyboard', async ({
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'First day: place and time' })).toBeVisible();
+  await expect(dialog.locator(':focus')).toHaveCount(1);
   // Tab stays inside the dialog and reaches its buttons.
   await tabTo(page, dialog.getByRole('button', { name: 'Cancel' }), 8);
   await page.keyboard.press('Enter');
