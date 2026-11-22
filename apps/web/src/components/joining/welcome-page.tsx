@@ -114,8 +114,10 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
 
       <Card padding="md" data-testid="welcome-when">
         <CardHeader title={view.joined ? t('joinedOn') : t('youJoin')} />
-        <p className="text-title-2 num" data-testid="welcome-joining-date">
-          {formatDate(view.joining.date)}
+        <p data-testid="welcome-joining-date">
+          <time dateTime={view.joining.date} className="num inline-block text-title-2">
+            {formatDate(view.joining.date)}
+          </time>
         </p>
         <p className="mt-1 text-callout text-text-2">
           {view.joined

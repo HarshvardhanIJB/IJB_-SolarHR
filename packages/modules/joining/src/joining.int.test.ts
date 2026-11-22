@@ -178,19 +178,6 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     await as(hr2, (s) => confirmJoiningReport(s, j.joiningId));
   };
 
-  const convert = async (key: string, email: string, extra: Record<string, unknown> = {}) => {
-    const j = joiners[key]!;
-    const prepared = await as(hr, (s) =>
-      prepareConversion(s, j.joiningId, {
-        workEmail: email,
-        employmentType: 'permanent',
-        ...extra,
-      }),
-    );
-    await as(approver, (s) => approveRequest(s, prepared.approvalRequestId));
-    return prepared;
-  };
-
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedRecruitmentForTest(t);

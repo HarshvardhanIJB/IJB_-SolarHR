@@ -234,7 +234,7 @@ export async function listMyTasks(
         inArray(joinings.status, ['preparing', 'joined']),
       ),
     )
-    .orderBy(asc(joiningTasks.dueDate), asc(joiningTasks.key));
+    .orderBy(asc(joiningTasks.dueDate), asc(joiningTasks.key), asc(joiningTasks.createdAt));
   const views = await viewTasks(
     t,
     rows.map((r) => r.task),

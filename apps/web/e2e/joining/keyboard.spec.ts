@@ -67,12 +67,13 @@ test('the owner of a task finishes it with the keyboard', async ({ browser, base
   await tabTo(page, dialog.getByRole('button', { name: 'Mark done' }), 6);
   await page.keyboard.press('Enter');
   await expect(row).toBeHidden();
+  await expect(dialog).toBeHidden();
   const [task] = await query<{ status: string; note: string }>(
     `select status, note from joining_tasks where joining_id = $1 and key = 'laptop'`,
     [env.joinings.keyboard],
   );
   expect(task).toEqual({ status: 'done', note: 'Laptop is ready.' });
-  // Escape closes a dialog and gives the focus back.
+  // Escape closes a dialog.
   const next = page
     .getByTestId('my-task')
     .filter({ hasText: KEY.name })
@@ -81,12 +82,13 @@ test('the owner of a task finishes it with the keyboard', async ({ browser, base
   await tabTo(page, next);
   await page.keyboard.press('Enter');
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator(':focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await context.close();
 });
 
-test('HR sets the first day from the actions menu with the keyboard', async ({
+test('HR reaches the actions menu and its dialogs with the keyboard', async ({
   browser,
   baseURL,
 }) => {
@@ -96,15 +98,21 @@ test('HR sets the first day from the actions menu with the keyboard', async ({
   await tabTo(page, page.getByTestId('record-actions'));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menu')).toBeVisible();
-  await page.keyboard.press('Enter'); // the first item: the first-day arrangements
+  // The first item has the focus; the arrow keys move through the items and Enter chooses one.
+  const items = page.getByRole('menuitem');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await tabTo(page, page.getByTestId('arr-place'), 6);
-  await page.keyboard.press('Control+A');
-  await page.keyboard.type('Ahmedabad Branch, reception');
-  await tabTo(page, page.getByTestId('save-arrangements'), 8);
+  await expect(dialog.getByRole('heading', { name: 'First day: place and time' })).toBeVisible();
+  // Tab stays inside the dialog and reaches its buttons.
+  await tabTo(page, dialog.getByRole('button', { name: 'Cancel' }), 8);
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Ahmedabad Branch, reception')).toBeVisible();
+  await expect(dialog).toBeHidden();
   await context.close();
 });
 

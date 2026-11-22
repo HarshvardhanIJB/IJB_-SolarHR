@@ -261,6 +261,8 @@ export interface AckView {
   policyKey: string;
   policyTitle: string;
   policyDescription: string;
+  /** Where the policy stands in the library's own order (data), so the list never shuffles. */
+  sortOrder: number;
   kind: 'document' | 'undertaking';
   versionNo: number;
   summary: string;
@@ -276,6 +278,12 @@ export interface AckView {
   signedAt: string | null;
   signedAs: 'candidate' | 'employee' | null;
 }
+
+/** Earliest due first; the library's own order breaks a tie (rows made together share a time). */
+const byDueThenLibrary = (a: AckView, b: AckView) =>
+  (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
+  a.sortOrder - b.sortOrder ||
+  a.policyTitle.localeCompare(b.policyTitle);
 
 async function viewAcks(
   t: ScopedSession,
@@ -315,6 +323,7 @@ async function viewAcks(
       policyKey: policy.key,
       policyTitle: policy.title,
       policyDescription: policy.description,
+      sortOrder: policy.sortOrder,
       kind: policy.kind as 'document' | 'undertaking',
       versionNo: version.versionNo,
       summary: version.summary,
@@ -351,6 +360,7 @@ export async function listMyAcknowledgements(
     )
     .orderBy(asc(joiningAcknowledgements.dueDate), asc(joiningAcknowledgements.createdAt));
   const views = await viewAcks(who.t, rows, today);
+  views.sort(byDueThenLibrary);
   views.sort((a, b) => Number(a.status === 'signed') - Number(b.status === 'signed'));
   return { today, policies: views };
 }
@@ -370,7 +380,7 @@ export async function acknowledgementViewsFor(
       ),
     )
     .orderBy(asc(joiningAcknowledgements.dueDate), asc(joiningAcknowledgements.createdAt));
-  return viewAcks(t, rows, today);
+  return (await viewAcks(t, rows, today)).sort(byDueThenLibrary);
 }
 
 // ------------------------------------------------------------------------------ the joiner acts
@@ -676,7 +686,10 @@ export async function policyTracker(
   out.sort(
     (a, b) =>
       Number(a.status === 'signed') - Number(b.status === 'signed') ||
-      Number(b.overdue) - Number(a.overdue),
+      Number(b.overdue) - Number(a.overdue) ||
+      (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
+      a.personName.localeCompare(b.personName) ||
+      a.policyTitle.localeCompare(b.policyTitle),
   );
   const policies = await policiesAsOf(s.tx, s.actor.orgId, today);
   return { today, rows: out, policies: policies.map((x) => ({ id: x.id, title: x.title })) };
