@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { eq } from '@solarhr/db/orm';
 import { onboardingItems, type FormKind } from '@solarhr/db';
-import { ValidationError } from '@solarhr/core';
+import { ConflictError, ValidationError } from '@solarhr/core';
 import {
   saveIdentityDocument,
   saveListRow,
@@ -103,6 +103,17 @@ async function resolveNominees(
   }[]
 > {
   const family = await familyOptions(access);
+  // Someone new goes onto the family list. When HR has already accepted that list it cannot take new
+  // people: say so before anything is written (the nomination must not be half-saved).
+  const isNew = (row: (typeof rows)[number]) =>
+    'newMember' in row &&
+    !family.some(
+      (m) =>
+        m.fullName.trim().toLowerCase() === row.newMember.fullName.trim().toLowerCase() &&
+        m.relation === row.newMember.relation,
+    );
+  if (rows.some(isNew) && (await getItem(access, 'family')).status === 'accepted')
+    throw new ConflictError('errors.onboarding.familyLocked');
   const out = [];
   let addedToFamily = false;
   for (const row of rows) {

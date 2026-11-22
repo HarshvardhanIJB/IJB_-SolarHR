@@ -51,6 +51,7 @@ import {
   caseDueDate,
   caseStateFrom,
   daysToJoining,
+  hasWorkFor,
   isOverdue,
   waitingOn,
   type CaseState,
@@ -444,6 +445,11 @@ function summarise(row: CaseRow, items: ItemRow[], today: string): CaseSummary {
 
 export interface CaseFilter {
   status?: CaseState[] | undefined;
+  /**
+   * 'hr': cases with something HR can act on now (items to check, or the case waiting on HR).
+   * 'candidate': cases where the candidate still has something to do. A case can be in both.
+   * 'nobody': verified or cancelled cases.
+   */
   waitingOn?: WaitingOn | undefined;
   search?: string | undefined;
   overdueOnly?: boolean | undefined;
@@ -487,8 +493,18 @@ export async function listCases(
     list.push(item);
     byCase.set(item.caseId, list);
   }
+  const likeOf = (rowId: string) =>
+    (byCase.get(rowId) ?? []).map((i) => ({
+      status: i.status as ItemState,
+      mandatory: i.mandatory,
+    }));
   let cases = rows.map((r) => summarise(r, byCase.get(r.id) ?? [], today));
-  if (filter.waitingOn) cases = cases.filter((c) => c.waitingOn === filter.waitingOn);
+  const who = filter.waitingOn;
+  if (who === 'hr' || who === 'candidate') {
+    cases = cases.filter((c) => hasWorkFor(who, c.status, likeOf(c.caseId)));
+  } else if (who) {
+    cases = cases.filter((c) => c.waitingOn === who);
+  }
   if (filter.overdueOnly) cases = cases.filter((c) => c.overdue || c.followOverdue > 0);
   const q = filter.search?.trim().toLowerCase();
   if (q) {
