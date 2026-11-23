@@ -1,4 +1,3 @@
-import { getEnv } from '@solarhr/core';
 import { getTranslations } from 'next-intl/server';
 
 /**
@@ -6,7 +5,9 @@ import { getTranslations } from 'next-intl/server';
  * rendered at all when demo mode is off.
  */
 export async function DemoBanner() {
-  if (!getEnv().DEMO_MODE) return null;
+  // Read straight from the environment (not through getEnv): this renders in the root layout, which
+  // also builds without any environment, and getEnv rejects an empty production environment.
+  if (process.env['DEMO_MODE'] !== 'true') return null;
   const t = await getTranslations('demo.banner');
   return (
     <div

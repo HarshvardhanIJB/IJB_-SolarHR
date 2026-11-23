@@ -1,5 +1,6 @@
 import { browserThemeColor, themeScript } from '@solarhr/ui';
 import type { Metadata, Viewport } from 'next';
+import { connection } from 'next/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -26,6 +27,10 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  // A demo build (DEMO_MODE=true when the image is built, as the Dockerfile arranges) renders every
+  // page per request, so the demo banner is on all of them, including pages that would otherwise be
+  // prerendered. A normal build does not take this line and keeps its static pages.
+  if (process.env['DEMO_MODE'] === 'true') await connection();
   const locale = await getLocale();
   return (
     <html lang={locale} suppressHydrationWarning>

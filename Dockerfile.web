@@ -20,9 +20,12 @@ FROM base AS build
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
 RUN sed -i '/^use-node-version/d' .npmrc && pnpm fetch
 COPY . .
+# DEMO_MODE must be known when the image is built: a demo build renders every page per request so
+# the demo banner is on all of them. Railway passes the service's variables to the build as ARGs.
+ARG DEMO_MODE=false
 RUN sed -i '/^use-node-version/d' .npmrc \
  && pnpm install --offline --frozen-lockfile \
- && pnpm --filter @solarhr/web build \
+ && DEMO_MODE=$DEMO_MODE pnpm --filter @solarhr/web build \
  && rm -rf /root/.local/share/pnpm /root/.cache /pnpm/store
 
 FROM base AS run
