@@ -14,10 +14,13 @@ RUN npm install --global pnpm@10.34.9 --no-fund --no-audit && npm cache clean --
 WORKDIR /app
 
 FROM base AS build
+# Dependencies first (cached until the lockfile changes): fetch into pnpm's store, install offline later.
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
+RUN sed -i '/^use-node-version/d' .npmrc && pnpm fetch
 COPY . .
 RUN sed -i '/^use-node-version/d' .npmrc \
- && pnpm install --frozen-lockfile \
- && rm -rf /root/.local/share/pnpm /root/.cache
+ && pnpm install --offline --frozen-lockfile \
+ && rm -rf /root/.local/share/pnpm /root/.cache /pnpm/store
 # Chromium for playwright-core (same version as the lockfile), with its system libraries.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN node packages/core/node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell \

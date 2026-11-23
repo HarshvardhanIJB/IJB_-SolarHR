@@ -16,11 +16,14 @@ RUN npm install --global pnpm@10.34.9 --no-fund --no-audit && npm cache clean --
 WORKDIR /app
 
 FROM base AS build
+# Dependencies first (cached until the lockfile changes): fetch into pnpm's store, install offline later.
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
+RUN sed -i '/^use-node-version/d' .npmrc && pnpm fetch
 COPY . .
 RUN sed -i '/^use-node-version/d' .npmrc \
- && pnpm install --frozen-lockfile \
+ && pnpm install --offline --frozen-lockfile \
  && pnpm --filter @solarhr/web build \
- && rm -rf /root/.local/share/pnpm /root/.cache
+ && rm -rf /root/.local/share/pnpm /root/.cache /pnpm/store
 
 FROM base AS run
 ENV NODE_ENV=production

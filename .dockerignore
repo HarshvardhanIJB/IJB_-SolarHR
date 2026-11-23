@@ -16,7 +16,7 @@ node_modules
 *.log
 # Not needed to build or run
 docs
-apps/web/e2e
+apps/web/e2e/__screenshots__
 apps/web/scripts
 **/*.test.ts
 **/*.test.tsx

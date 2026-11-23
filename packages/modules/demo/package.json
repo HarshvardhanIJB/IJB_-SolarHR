@@ -10,7 +10,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "release": "tsx src/release-run.ts",
+    "release": "node --import tsx src/release-run.ts",
     "e2e:prepare": "tsx src/e2e-prepare.ts"
   },
   "dependencies": {
