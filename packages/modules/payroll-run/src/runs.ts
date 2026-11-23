@@ -1,0 +1,616 @@
+import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import {
+  legalEntities,
+  payrollPayGroups,
+  payrollRunEvents,
+  payrollRunPeople,
+  payrollRuns,
+  payrollVarianceReviews,
+} from '@solarhr/db';
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  getFieldCipher,
+  type ScopedSession,
+} from '@solarhr/core';
+import { fromJson } from '@solarhr/payroll';
+import { AUDIT, SEAL } from './constants';
+import { can, namesOf, require_, today, userNames } from './context';
+import {
+  writeRunEvent as event,
+  currentFingerprint,
+  syncRunPeople,
+  trustedInsert,
+} from './compute';
+import { attendancePeriodOf, loadMembers, loadRun, type RunRow } from './gather';
+import { settingsOn } from './groups';
+import { payrollRunPermissions as p } from './permissions';
+import { runPeopleResource, runsResource } from './resources';
+import {
+  isDate,
+  isPayMonth,
+  payDateFor,
+  payDateRuleOf,
+  payPeriodOf,
+  staleFindings,
+  stageOf,
+  type Fingerprint,
+  type RunKind,
+  type RunStatus,
+  totalsView,
+  type RunTotals,
+  type RunTotalsView,
+  type StaleFinding,
+} from './pure';
+
+/*
+ * Runs: opening one, listing them, and the decisions a preparer makes about people (leave one out
+ * with a reason). A regular run is one pay month of a pay group and needs the group's earlier regular
+ * runs to be locked, because carry-forwards and year-to-date figures come from locked results. A
+ * supplementary run is for a month already locked; an off-cycle run is one-off payments for chosen
+ * people.
+ */
+
+export type { RunRow };
+
+export interface CreateRunInput {
+  payGroupId: string;
+  kind: 'regular' | 'supplementary' | 'off_cycle';
+  /** `YYYY-MM`: the pay month (regular and supplementary). */
+  month?: string;
+  /** Off-cycle: the pay date. Supplementary: the pay date (default today). */
+  payDate?: string;
+  label?: string;
+  /** Off-cycle: the people paid. */
+  personIds?: string[];
+}
+
+export async function createRun(
+  s: ScopedSession,
+  input: CreateRunInput,
+  options: { now?: Date } = {},
+): Promise<RunRow> {
+  require_(s, p['payroll.run.prepare']);
+  const [group] = await s.tx
+    .select()
+    .from(payrollPayGroups)
+    .where(
+      and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, input.payGroupId)),
+    );
+  if (!group) throw new NotFoundError();
+  if (!group.active) throw new ConflictError('errors.payrollRun.groupInactive');
+  const label = input.label?.trim() || null;
+  if (label && label.length > 80) throw new ValidationError('errors.payrollRun.badLabel');
+  const todayDate = await today(s, options.now);
+
+  let periodFrom: string;
+  let periodTo: string;
+  let payDate: string;
+  if (input.kind === 'off_cycle') {
+    if (!input.payDate || !isDate(input.payDate))
+      throw new ValidationError('errors.payrollRun.badDate');
+    if (!input.personIds?.length) throw new ValidationError('errors.payrollRun.chooseSomeone');
+    periodFrom = periodTo = payDate = input.payDate;
+    if (!label) throw new ValidationError('errors.payrollRun.labelRequired');
+  } else {
+    if (!input.month || !isPayMonth(input.month))
+      throw new ValidationError('errors.payrollRun.badMonth');
+    const period = payPeriodOf(input.month);
+    periodFrom = period.from;
+    periodTo = period.to;
+    const version = await settingsOn(s, group.id, periodTo);
+    if (!version) throw new ConflictError('errors.payrollRun.noSettings');
+    payDate =
+      input.kind === 'supplementary' && input.payDate
+        ? input.payDate
+        : payDateFor(payDateRuleOf(version), period);
+    if (!isDate(payDate)) throw new ValidationError('errors.payrollRun.badDate');
+    if (input.kind === 'supplementary' && !label)
+      throw new ValidationError('errors.payrollRun.labelRequired');
+  }
+
+  if (input.kind === 'regular') {
+    const [clash] = await s.tx
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(
+        and(
+          eq(payrollRuns.orgId, s.actor.orgId),
+          eq(payrollRuns.payGroupId, group.id),
+          eq(payrollRuns.kind, 'regular'),
+          eq(payrollRuns.periodFrom, periodFrom),
+          ne(payrollRuns.status, 'cancelled'),
+        ),
+      );
+    if (clash) throw new ConflictError('errors.payrollRun.runExists');
+    const [open] = await s.tx
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(
+        and(
+          eq(payrollRuns.orgId, s.actor.orgId),
+          eq(payrollRuns.payGroupId, group.id),
+          eq(payrollRuns.kind, 'regular'),
+          sql`${payrollRuns.periodFrom} < ${periodFrom}`,
+          inArray(payrollRuns.status, ['draft', 'verifying', 'approving', 'approved']),
+        ),
+      );
+    if (open) throw new ConflictError('errors.payrollRun.earlierRunOpen');
+    const attendance = await attendancePeriodOf(s, {
+      legalEntityId: group.legalEntityId,
+      payGroupId: group.id,
+      periodFrom,
+      periodTo,
+    });
+    if (!attendance) throw new ConflictError('errors.payrollRun.noAttendanceCycle');
+  }
+  if (input.kind === 'supplementary') {
+    const [base] = await s.tx
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(
+        and(
+          eq(payrollRuns.orgId, s.actor.orgId),
+          eq(payrollRuns.payGroupId, group.id),
+          eq(payrollRuns.kind, 'regular'),
+          eq(payrollRuns.periodFrom, periodFrom),
+          inArray(payrollRuns.status, ['locked', 'paid']),
+        ),
+      );
+    if (!base) throw new ConflictError('errors.payrollRun.monthNotLocked');
+  }
+  const attendance =
+    input.kind === 'off_cycle'
+      ? null
+      : await attendancePeriodOf(s, {
+          legalEntityId: group.legalEntityId,
+          payGroupId: group.id,
+          periodFrom,
+          periodTo,
+        });
+  const run = await s.create(runsResource, {
+    payGroupId: group.id,
+    legalEntityId: group.legalEntityId,
+    kind: input.kind,
+    label,
+    periodFrom,
+    periodTo,
+    payDate,
+    status: 'draft',
+    attendancePeriodId: attendance?.id ?? null,
+  });
+  await event(s, run.id, 'created', { to: 'draft' });
+  if (input.kind === 'off_cycle') {
+    const members = await loadMembers(s, run);
+    const chosen = members.filter((m) => input.personIds!.includes(m.personId));
+    if (chosen.length !== new Set(input.personIds).size)
+      throw new ValidationError('errors.payrollRun.personNotMember');
+    await trustedInsert(s, run, chosen, 'one_off');
+  } else {
+    await syncRunPeople(s, run);
+  }
+  void todayDate;
+  return run;
+}
+
+/** Adds people of the pay group who were not in a supplementary run, for one-off payments only. */
+export async function addOneOffPeople(
+  s: ScopedSession,
+  input: { runId: string; personIds: string[] },
+): Promise<number> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.kind !== 'supplementary') throw new ConflictError('errors.payrollRun.notSupplementary');
+  const members = await loadMembers(s, run);
+  const have = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const haveIds = new Set(have.map((h) => h.personId));
+  const chosen = members.filter(
+    (m) => input.personIds.includes(m.personId) && !haveIds.has(m.personId),
+  );
+  await trustedInsert(s, run, chosen, 'one_off');
+  return chosen.length;
+}
+
+/** Leaves a person out of a draft run (they are not calculated or paid in it), with a reason. */
+export async function excludePerson(
+  s: ScopedSession,
+  input: { runId: string; personId: string; reason: string },
+): Promise<void> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState === 'running' || run.computeState === 'queued')
+    throw new ConflictError('errors.payrollRun.computing');
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.payrollRun.reasonRequired');
+  const [row] = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, input.personId)));
+  if (!row) throw new NotFoundError();
+  if (row.state !== 'included') throw new ConflictError('errors.payrollRun.personNotIncluded');
+  if (row.mode === 'release') throw new ConflictError('errors.payrollRun.releaseNotExcluded');
+  const [open] = await s.tx
+    .execute<{ n: number }>(
+      sql`select count(*)::int as n from payroll_holds where run_id = ${run.id}::uuid and person_id = ${input.personId}::uuid and status in ('pending', 'approved')`,
+    )
+    .then((r) => r.rows);
+  if ((open?.n ?? 0) > 0) throw new ConflictError('errors.payrollRun.holdOpen');
+  await s.tx
+    .update(payrollRunPeople)
+    .set({ state: 'excluded', reason })
+    .where(eq(payrollRunPeople.id, row.id));
+  await s.audit({
+    action: 'payroll.run.person_excluded',
+    entityType: AUDIT.person,
+    entityId: row.id,
+    after: { runId: run.id, personId: input.personId },
+  });
+}
+
+/** Puts an excluded person back into a draft run. */
+export async function includePerson(
+  s: ScopedSession,
+  input: { runId: string; personId: string },
+): Promise<void> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  const [row] = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, input.personId)));
+  if (!row || row.state !== 'excluded') throw new NotFoundError();
+  await s.tx
+    .update(payrollRunPeople)
+    .set({ state: 'included', reason: null })
+    .where(eq(payrollRunPeople.id, row.id));
+  await s.audit({
+    action: 'payroll.run.person_included',
+    entityType: AUDIT.person,
+    entityId: row.id,
+    after: { runId: run.id, personId: input.personId },
+  });
+}
+
+/** Cancels a draft run that was opened by mistake (it keeps its history). */
+export async function cancelRun(s: ScopedSession, input: { runId: string }): Promise<void> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState === 'running') throw new ConflictError('errors.payrollRun.computing');
+  await s.tx.update(payrollRuns).set({ status: 'cancelled' }).where(eq(payrollRuns.id, run.id));
+  await event(s, run.id, 'cancelled', { from: 'draft', to: 'cancelled' });
+  await s.audit({
+    action: 'payroll.run.cancelled',
+    entityType: AUDIT.run,
+    entityId: run.id,
+    before: { status: 'draft' },
+    after: { status: 'cancelled' },
+  });
+}
+
+export interface RunView {
+  id: string;
+  payGroupId: string;
+  groupCode: string;
+  groupName: string;
+  legalEntityId: string;
+  entityName: string;
+  kind: RunKind;
+  label: string | null;
+  periodFrom: string;
+  periodTo: string;
+  payDate: string;
+  status: RunStatus;
+  stage: ReturnType<typeof stageOf>;
+  people: number;
+  excluded: number;
+  held: number;
+  compute: {
+    state: RunRow['computeState'];
+    done: number;
+    total: number;
+    error: string | null;
+    at: string | null;
+  };
+  attendancePeriodId: string | null;
+  sentBack: string | null;
+  actors: {
+    preparedBy: string | null;
+    verifiedBy: string | null;
+    approvedBy: string | null;
+    lockedBy: string | null;
+    paidBy: string | null;
+  };
+  /** The logins behind `actors`, so a screen can say "you did this stage". */
+  actorIds: {
+    preparedBy: string | null;
+    verifiedBy: string | null;
+    approvedBy: string | null;
+    lockedBy: string | null;
+  };
+  paid: { on: string; reference: string } | null;
+  lockedAt: string | null;
+  /** Totals; null unless the reader holds `payroll.result.read` and the run has been computed. */
+  totals: RunTotalsView | null;
+}
+
+async function toViews(s: ScopedSession, runs: RunRow[]): Promise<RunView[]> {
+  if (runs.length === 0) return [];
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id, code: payrollPayGroups.code, name: payrollPayGroups.name })
+    .from(payrollPayGroups)
+    .where(eq(payrollPayGroups.orgId, s.actor.orgId));
+  const group = new Map(groups.map((g) => [g.id, g]));
+  const entities = await s.tx
+    .select({ id: legalEntities.id, name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(eq(legalEntities.orgId, s.actor.orgId));
+  const entity = new Map(entities.map((e) => [e.id, e.name]));
+  const counts = await s.tx
+    .select({
+      runId: payrollRunPeople.runId,
+      state: payrollRunPeople.state,
+      mode: payrollRunPeople.mode,
+      n: sql<number>`count(*)::int`,
+    })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(
+          payrollRunPeople.runId,
+          runs.map((r) => r.id),
+        ),
+      ),
+    )
+    .groupBy(payrollRunPeople.runId, payrollRunPeople.state, payrollRunPeople.mode);
+  const names = await userNames(
+    s,
+    runs.flatMap((r) => [r.sentBy, r.verifiedBy, r.approvedBy, r.lockedBy, r.paidBy]),
+  );
+  const seeAmounts = can(s, p['payroll.result.read']);
+  const cipher = getFieldCipher();
+  const out: RunView[] = [];
+  for (const run of runs) {
+    const mine = counts.filter((c) => c.runId === run.id);
+    const sum = (f: (c: (typeof mine)[number]) => boolean) =>
+      mine.filter(f).reduce((a, c) => a + c.n, 0);
+    let totals: RunTotalsView | null = null;
+    if (seeAmounts && run.totalsEnc) {
+      const stored = fromJson<{ totals: RunTotals }>(
+        await cipher.decrypt(run.totalsEnc, { orgId: s.actor.orgId, purpose: SEAL.totals }),
+      );
+      totals = totalsView(stored.totals);
+    }
+    const g = group.get(run.payGroupId);
+    out.push({
+      id: run.id,
+      payGroupId: run.payGroupId,
+      groupCode: g?.code ?? '',
+      groupName: g?.name ?? '',
+      legalEntityId: run.legalEntityId,
+      entityName: entity.get(run.legalEntityId) ?? '',
+      kind: run.kind as RunKind,
+      label: run.label,
+      periodFrom: run.periodFrom,
+      periodTo: run.periodTo,
+      payDate: run.payDate,
+      status: run.status as RunStatus,
+      stage: stageOf(run.status as RunStatus),
+      people: sum((c) => c.state !== 'excluded' && c.mode !== 'release'),
+      excluded: sum((c) => c.state === 'excluded'),
+      held: sum((c) => c.state === 'held'),
+      compute: {
+        state: run.computeState as RunRow['computeState'],
+        done: run.computeDone,
+        total: run.computeTotal,
+        error: run.computeError,
+        at: run.computedAt?.toISOString() ?? null,
+      },
+      attendancePeriodId: run.attendancePeriodId,
+      sentBack: run.sentBackComment,
+      actors: {
+        preparedBy: run.sentBy ? (names.get(run.sentBy) ?? '') : null,
+        verifiedBy: run.verifiedBy ? (names.get(run.verifiedBy) ?? '') : null,
+        approvedBy: run.approvedBy ? (names.get(run.approvedBy) ?? '') : null,
+        lockedBy: run.lockedBy ? (names.get(run.lockedBy) ?? '') : null,
+        paidBy: run.paidBy ? (names.get(run.paidBy) ?? '') : null,
+      },
+      actorIds: {
+        preparedBy: run.sentBy,
+        verifiedBy: run.verifiedBy,
+        approvedBy: run.approvedBy,
+        lockedBy: run.lockedBy,
+      },
+      paid: run.paidOn ? { on: run.paidOn, reference: run.bankReference ?? '' } : null,
+      lockedAt: run.lockedAt?.toISOString() ?? null,
+      totals,
+    });
+  }
+  return out;
+}
+
+/** The runs the actor may see, newest period first. Needs `payroll.run.read`. */
+export async function listRuns(
+  s: ScopedSession,
+  input: { payGroupId?: string | undefined; includeCancelled?: boolean | undefined } = {},
+): Promise<RunView[]> {
+  require_(s, p['payroll.run.read']);
+  const rows = await s.list(runsResource, {
+    where: and(
+      input.payGroupId ? eq(payrollRuns.payGroupId, input.payGroupId) : undefined,
+      input.includeCancelled ? undefined : ne(payrollRuns.status, 'cancelled'),
+    ),
+    orderBy: [desc(payrollRuns.periodFrom), desc(payrollRuns.createdAt)],
+    limit: 200,
+  });
+  return toViews(s, rows);
+}
+
+export interface RunDetail extends RunView {
+  /** Why the stored results no longer match the facts (draft runs only). */
+  stale: { reason: StaleFinding['reason']; people: { id: string; name: string }[] }[];
+  attendance: { id: string; from: string; to: string; status: string; version: number } | null;
+  events: {
+    action: string;
+    from: string | null;
+    to: string | null;
+    by: string;
+    at: string;
+    comment: string | null;
+  }[];
+  reviewed: string[];
+}
+
+/** One run with its stage history. Needs `payroll.run.read`. */
+export async function getRun(s: ScopedSession, input: { runId: string }): Promise<RunDetail> {
+  require_(s, p['payroll.run.read']);
+  const run = await s.get(runsResource, input.runId);
+  const [view] = await toViews(s, [run]);
+  let stale: RunDetail['stale'] = [];
+  if (run.status === 'draft' && run.computeState === 'done') {
+    const findings = staleFindings(
+      run.fingerprint as unknown as Fingerprint,
+      await currentFingerprint(s, run),
+    );
+    const names = await namesOf(
+      s,
+      findings.flatMap((f) => f.personIds),
+    );
+    stale = findings.map((f) => ({
+      reason: f.reason,
+      people: f.personIds.map((id) => ({ id, name: names.get(id) ?? '' })),
+    }));
+  }
+  const attendance = run.attendancePeriodId
+    ? ((
+        await s.tx.execute<{
+          id: string;
+          from: string;
+          to: string;
+          status: string;
+          version: number;
+        }>(
+          sql`select id, from_date::text as "from", to_date::text as "to", status, current_version as version
+                from period_close_periods where org_id = ${s.actor.orgId}::uuid and id = ${run.attendancePeriodId}::uuid`,
+        )
+      ).rows[0] ?? null)
+    : null;
+  const ev = await s.tx
+    .select()
+    .from(payrollRunEvents)
+    .where(and(eq(payrollRunEvents.orgId, s.actor.orgId), eq(payrollRunEvents.runId, run.id)))
+    .orderBy(asc(payrollRunEvents.at));
+  const who = await userNames(
+    s,
+    ev.map((e) => e.actorId),
+  );
+  const reviews = await s.tx
+    .select({ personId: payrollVarianceReviews.personId })
+    .from(payrollVarianceReviews)
+    .where(
+      and(
+        eq(payrollVarianceReviews.orgId, s.actor.orgId),
+        eq(payrollVarianceReviews.runId, run.id),
+      ),
+    );
+  return {
+    ...view!,
+    stale,
+    attendance,
+    events: ev.map((e) => ({
+      action: e.action,
+      from: e.fromStatus,
+      to: e.toStatus,
+      by: who.get(e.actorId ?? '') ?? '',
+      at: e.at.toISOString(),
+      comment: e.comment,
+    })),
+    reviewed: reviews.map((r) => r.personId),
+  };
+}
+
+export { loadRun, runPeopleResource };
+
+/** The people a pay group pays on a date (to choose who an off-cycle run pays). Needs `payroll.run.prepare`. */
+export async function payGroupMembers(
+  s: ScopedSession,
+  input: { payGroupId: string; asOf?: string | undefined },
+  options: { now?: Date } = {},
+): Promise<{ personId: string; personName: string; employeeCode: string | null }[]> {
+  require_(s, p['payroll.run.prepare']);
+  const [group] = await s.tx
+    .select()
+    .from(payrollPayGroups)
+    .where(
+      and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, input.payGroupId)),
+    );
+  if (!group) throw new NotFoundError();
+  await s
+    .allows(runsResource, p['payroll.run.prepare'], {
+      orgId: s.actor.orgId,
+      legalEntityId: group.legalEntityId,
+    })
+    .then((ok) => {
+      if (!ok) throw new NotFoundError();
+    });
+  const asOf = input.asOf && isDate(input.asOf) ? input.asOf : await today(s, options.now);
+  const members = await loadMembers(s, {
+    legalEntityId: group.legalEntityId,
+    payGroupId: group.id,
+    periodFrom: asOf,
+    periodTo: asOf,
+  });
+  return members.map((m) => ({
+    personId: m.personId,
+    personName: m.personName,
+    employeeCode: m.employeeCode,
+  }));
+}
+
+/** The runs (not cancelled) that read an attendance period, for the link from a closed period to its run. Needs `payroll.run.read`. */
+export async function runsForPeriod(
+  s: ScopedSession,
+  input: { periodId: string },
+): Promise<
+  {
+    id: string;
+    kind: RunKind;
+    label: string | null;
+    groupName: string;
+    periodFrom: string;
+    status: RunStatus;
+  }[]
+> {
+  require_(s, p['payroll.run.read']);
+  const rows = await s.list(runsResource, {
+    where: and(
+      eq(payrollRuns.attendancePeriodId, input.periodId),
+      ne(payrollRuns.status, 'cancelled'),
+    ),
+    orderBy: [desc(payrollRuns.periodFrom), desc(payrollRuns.createdAt)],
+    limit: 20,
+  });
+  if (rows.length === 0) return [];
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id, name: payrollPayGroups.name })
+    .from(payrollPayGroups)
+    .where(eq(payrollPayGroups.orgId, s.actor.orgId));
+  const name = new Map(groups.map((g) => [g.id, g.name]));
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind as RunKind,
+    label: r.label,
+    groupName: name.get(r.payGroupId) ?? '',
+    periodFrom: r.periodFrom,
+    status: r.status as RunStatus,
+  }));
+}

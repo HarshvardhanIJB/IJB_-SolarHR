@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarCheck,
   Clock,
+  Landmark,
   Home,
   Scale,
   UserPlus,
@@ -44,6 +45,7 @@ export function StaffShell({
   const ta = useTranslations('attendance.nav');
   const tl = useTranslations('leave.nav');
   const tj = useTranslations('joining.nav');
+  const tpr = useTranslations('payrollRun.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -73,6 +75,7 @@ export function StaffShell({
         { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         { id: 'leave', label: tl('leave'), href: '/staff/leave', icon: <CalendarCheck /> },
         { id: 'joining', label: tj('joining'), href: '/staff/joining', icon: <UserPlus /> },
+        { id: 'payroll', label: tpr('payroll'), href: '/staff/payroll', icon: <Landmark /> },
         {
           id: 'rules',
           label: `${tr('settings')}: ${tr('rules')}`,
@@ -171,6 +174,19 @@ export function StaffShell({
       label: tl(id),
       group: tl('leave'),
       icon: <CalendarCheck />,
+      onRun: () => router.push(href),
+    });
+  }
+  for (const [id, href] of [
+    ['runs', '/staff/payroll'],
+    ['groups', '/staff/payroll/groups'],
+    ['settings', '/staff/payroll/settings'],
+  ] as const) {
+    commands.push({
+      id: `payroll-${id}`,
+      label: tpr(id),
+      group: tpr('payroll'),
+      icon: <Landmark />,
       onRun: () => router.push(href),
     });
   }

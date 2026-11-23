@@ -29,6 +29,7 @@ async function main(): Promise<void> {
     offersLetterPollMs: 5_000,
     onboardingFormPollMs: 5_000,
     joiningPollMs: 5_000,
+    payrollRunPollMs: 3_000,
   });
   console.info(
     '[worker] ready: pg-boss started; health, approvals, notification, document, e-sign and PDF jobs registered',

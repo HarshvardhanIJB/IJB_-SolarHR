@@ -1,0 +1,312 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  EmptyState,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  Stagger,
+  formatMoney,
+  toast,
+} from '@solarhr/ui';
+import { Plus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useMemo, useState } from 'react';
+import { trpc } from '../../trpc/client';
+import {
+  STATUS_TONE,
+  useDayLabel,
+  useErrorText,
+  useRunAccess,
+  useRunTitle,
+  type RunListItem,
+} from './hooks';
+import { PayrollSectionNav } from './section-nav';
+
+/** The pay runs: each month's pay for each pay group, newest first, with where each one stands. */
+export function RunsPage() {
+  const t = useTranslations('payrollRun.runs');
+  const errorText = useErrorText();
+  const access = useRunAccess();
+  const [cancelled, setCancelled] = useState(false);
+  const runs = trpc.payrollRun.runs.list.useQuery(
+    { includeCancelled: cancelled },
+    { retry: false },
+  );
+  const groups = trpc.payrollRun.groups.list.useQuery(undefined, {
+    retry: false,
+    enabled: access.groupRead,
+  });
+  const [opening, setOpening] = useState(false);
+  return (
+    <Page>
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        actions={
+          access.prepare ? (
+            <Button
+              variant="primary"
+              leading={<Plus />}
+              onClick={() => setOpening(true)}
+              data-testid="open-run"
+            >
+              {t('open')}
+            </Button>
+          ) : undefined
+        }
+      />
+      <PayrollSectionNav />
+      {runs.isLoading && <Skeleton className="h-64" rounded="card" />}
+      {runs.isError && <Banner tone="negative" title={errorText(runs.error)} />}
+      {runs.data && (
+        <>
+          {runs.data.length === 0 ? (
+            groups.data && groups.data.length === 0 ? (
+              <EmptyState
+                illustration="documents"
+                title={t('noGroupTitle')}
+                description={t('noGroupText')}
+                action={
+                  <Button asChild variant="primary">
+                    <Link href="/staff/payroll/groups">{t('makeGroup')}</Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                illustration="documents"
+                title={t('emptyTitle')}
+                description={t('emptyText')}
+              />
+            )
+          ) : (
+            <RunList runs={runs.data} />
+          )}
+          <div className="mt-4">
+            <Checkbox
+              checked={cancelled}
+              onCheckedChange={(v) => setCancelled(v === true)}
+              label={t('includeCancelled')}
+            />
+          </div>
+        </>
+      )}
+      {opening && <NewRunDialog onClose={() => setOpening(false)} />}
+    </Page>
+  );
+}
+
+function RunList({ runs }: { runs: RunListItem[] }) {
+  const t = useTranslations('payrollRun.runs');
+  const ts = useTranslations('payrollRun.status');
+  const title = useRunTitle();
+  const day = useDayLabel();
+  return (
+    <Stagger as="ul" className="flex flex-col gap-3" role="list">
+      {runs.map((run) => (
+        <Card
+          key={run.id}
+          interactive
+          padding="md"
+          data-testid="run-row"
+          data-status={run.status}
+          data-kind={run.kind}
+        >
+          <Link
+            href={`/staff/payroll/runs/${run.id}`}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+          >
+            <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+              <span className="block text-headline sm:truncate">{title(run)}</span>
+              <span className="block text-callout text-text-2">
+                {t('payDate', { date: day(run.payDate) })} · {t('people', { count: run.people })}
+              </span>
+            </span>
+            <Badge tone="neutral" icon={false}>
+              {t(`kind.${run.kind}`)}
+            </Badge>
+            <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
+            {run.totals && (
+              <span className="num w-32 text-right" title={t('net')}>
+                <span className="block text-headline">
+                  {formatMoney(BigInt(run.totals.payNet))}
+                </span>
+                <span className="block text-caption text-text-2">{t('net')}</span>
+              </span>
+            )}
+          </Link>
+        </Card>
+      ))}
+    </Stagger>
+  );
+}
+
+const KINDS = ['regular', 'supplementary', 'off_cycle'] as const;
+
+function NewRunDialog({ onClose }: { onClose: () => void }) {
+  const t = useTranslations('payrollRun.runs.new');
+  const errorText = useErrorText();
+  const router = useRouter();
+  const utils = trpc.useUtils();
+  const groups = trpc.payrollRun.groups.list.useQuery(undefined, { retry: false });
+  const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
+  const tk = useTranslations('payrollRun.runs.kind');
+  const [groupId, setGroupId] = useState('');
+  const [kind, setKind] = useState<(typeof KINDS)[number]>('regular');
+  const today = clock.data?.today ?? '';
+  const [month, setMonth] = useState('');
+  const [payDate, setPayDate] = useState('');
+  const [label, setLabel] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const usable = (groups.data ?? []).filter((g) => g.active);
+  const group = usable.find((g) => g.id === groupId) ?? usable[0];
+  const monthValue = month || (today ? today.slice(0, 7) : '');
+  const payDateValue = payDate || today;
+  const create = trpc.payrollRun.runs.create.useMutation({
+    onSuccess: (run) => {
+      toast({ title: t('opened'), tone: 'positive' });
+      void utils.payrollRun.invalidate();
+      router.push(`/staff/payroll/runs/${run.id}`);
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const submit = () => {
+    if (!group) return;
+    create.mutate({
+      payGroupId: group.id,
+      kind,
+      ...(kind !== 'off_cycle' ? { month: monthValue } : {}),
+      ...(kind !== 'regular' && payDateValue ? { payDate: payDateValue } : {}),
+      ...(kind !== 'regular' ? { label: label.trim() } : {}),
+      ...(kind === 'off_cycle' ? { personIds: chosen } : {}),
+    });
+  };
+  const ready =
+    !!group &&
+    (kind === 'off_cycle'
+      ? !!payDateValue && label.trim().length > 1 && chosen.length > 0
+      : !!monthValue && (kind === 'regular' || label.trim().length > 1));
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={t('title')}
+        description={t('text')}
+        size="md"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={!ready}
+              loading={create.isPending}
+              onClick={submit}
+              data-testid="open-run-confirm"
+            >
+              {t('action')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('group')}>
+            <Select
+              value={group?.id ?? ''}
+              onValueChange={setGroupId}
+              options={usable.map((g) => ({ value: g.id, label: g.name }))}
+              aria-label={t('group')}
+            />
+          </Field>
+          <Field label={t('kind')}>
+            <Select
+              value={kind}
+              onValueChange={(v) => setKind(v as (typeof KINDS)[number])}
+              options={KINDS.map((k) => ({ value: k, label: tk(k) }))}
+              aria-label={t('kind')}
+            />
+          </Field>
+          {kind !== 'off_cycle' && (
+            <Field label={t('month')} hint={t('monthHint')}>
+              <Input type="month" value={monthValue} onChange={(e) => setMonth(e.target.value)} />
+            </Field>
+          )}
+          {kind !== 'regular' && (
+            <>
+              <Field label={t('label')} hint={t('labelHint')}>
+                <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
+              </Field>
+              <Field label={t('payDate')}>
+                <Input
+                  type="date"
+                  value={payDateValue}
+                  onChange={(e) => setPayDate(e.target.value)}
+                />
+              </Field>
+            </>
+          )}
+          {kind === 'off_cycle' && group && (
+            <PeoplePicker
+              payGroupId={group.id}
+              date={payDateValue}
+              chosen={chosen}
+              onChange={setChosen}
+            />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The people of a pay group on a date, to choose who an off-cycle run pays. */
+function PeoplePicker({
+  chosen,
+  onChange,
+  payGroupId,
+  date,
+}: {
+  payGroupId: string;
+  date: string;
+  chosen: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const t = useTranslations('payrollRun.runs.new');
+  const members = trpc.payrollRun.groups.members.useQuery(
+    { payGroupId, ...(date ? { asOf: date } : {}) },
+    { retry: false },
+  );
+  const list = useMemo(() => members.data ?? [], [members.data]);
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-callout font-medium">{t('people')}</legend>
+      <p className="text-callout text-text-2">{t('peopleHint')}</p>
+      <ul className="max-h-48 overflow-y-auto rounded-control border border-border p-2">
+        {list.map((m) => (
+          <li key={m.personId}>
+            <Checkbox
+              checked={chosen.includes(m.personId)}
+              onCheckedChange={(v) =>
+                onChange(
+                  v === true ? [...chosen, m.personId] : chosen.filter((id) => id !== m.personId),
+                )
+              }
+              label={m.personName}
+            />
+          </li>
+        ))}
+      </ul>
+    </fieldset>
+  );
+}

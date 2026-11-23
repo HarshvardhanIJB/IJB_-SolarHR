@@ -27,6 +27,7 @@
     "@solarhr/module-joining": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-payroll-run": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-people": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",

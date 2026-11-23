@@ -15,6 +15,7 @@ import { OFFERS_HR_STATE } from './e2e/offers/env';
 import { ONB_HR_STATE } from './e2e/onboarding/env';
 import { JNG_HR_STATE } from './e2e/joining/env';
 import { CLOSE_CLOCK_FILE } from './e2e/period-close/env';
+import { PAYROLL_CLOCK_FILE, PREPARER_STATE as PAYROLL_PREPARER_STATE } from './e2e/payroll/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -937,6 +938,70 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Monthly payroll run (WP-33). Need the database: DATABASE_URL points at an e2e database. `payroll-setup`
+    // makes this package's own legal entity, team, paid August and September 2026, October's closed attendance
+    // and a supplementary run in draft, and signs in four payroll people and a reader; the screen checks run
+    // first (1440 and 360 px, light and dark), then the main flow, then the keyboard-only check, one after
+    // another. `payroll-cleanup` (teardown) removes the team and the runs. E2E_PAYROLL_ONLY=true skips the
+    // other packages' projects before it (it uses none of their data).
+    {
+      name: 'payroll-setup',
+      testMatch: /payroll\/setup\.spec\.ts/,
+      teardown: 'payroll-cleanup',
+      dependencies: process.env.E2E_PAYROLL_ONLY ? [] : ['joining-keyboard'],
+    },
+    { name: 'payroll-cleanup', testMatch: /payroll\/cleanup\.spec\.ts/ },
+    {
+      name: 'payroll',
+      testMatch: /payroll\/screens\.spec\.ts/,
+      dependencies: ['payroll-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: PAYROLL_PREPARER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payroll-phone',
+      testMatch: /payroll\/screens\.spec\.ts/,
+      dependencies: ['payroll-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: PAYROLL_PREPARER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'payroll-flow',
+      testMatch: /payroll\/flow\.spec\.ts/,
+      dependencies: ['payroll', 'payroll-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payroll-keyboard',
+      testMatch: /payroll\/keyboard\.spec\.ts/,
+      dependencies: ['payroll-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
   ],
   webServer: {
     command: `pnpm exec next dev --port ${port}`,
@@ -956,6 +1021,8 @@ export default defineConfig({
       LEAVE_TEST_CLOCK_FILE: LEAVE_CLOCK_FILE,
       // Period-close browser tests tell the server what time it is for verification and close (ignored in production).
       CLOSE_TEST_CLOCK_FILE: CLOSE_CLOCK_FILE,
+      // Payroll-run browser tests tell the server what time it is for the run (ignored in production).
+      PAYROLL_TEST_CLOCK_FILE: PAYROLL_CLOCK_FILE,
       // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
       // extractor in the test process; the web server never calls the service.
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

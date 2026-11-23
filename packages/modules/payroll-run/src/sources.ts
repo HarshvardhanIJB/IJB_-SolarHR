@@ -1,0 +1,65 @@
+import type { ScopedSession } from '@solarhr/core';
+
+/*
+ * The seam later packages plug into: loans, reimbursements, incentives, benefit premiums. A source
+ * returns, for the people of a run, one-off earnings, deductions and recoveries; the run adds them to
+ * each person's engine input and shows every item on the run with the source's label. Sources are
+ * registered once when their package is imported. This package knows none of them.
+ */
+
+export interface PayrollInputItem {
+  /** Unique among this source's items for one person in one run (lowercase letters, digits, `_`, `.`, `-`). */
+  code: string;
+  /** Words shown on the calculation sheet. */
+  label: string;
+  kind: 'earning' | 'deduction' | 'recovery';
+  /** Paise, positive. */
+  amount: bigint;
+  /** Earnings: the pay category (a `wages_definition.bases` variable) and whether it is taxable. */
+  category?: string;
+  taxable?: boolean;
+  /** Deductions and recoveries: the priority type the policy ranks, and whether it is paid to a cooperative society. */
+  recoveryType?: string;
+  cooperative?: boolean;
+}
+
+export interface PayrollSourceRun {
+  id: string;
+  kind: 'regular' | 'supplementary' | 'off_cycle';
+  legalEntityId: string;
+  periodFrom: string;
+  periodTo: string;
+  payDate: string;
+}
+
+export interface PayrollInputSource {
+  /** Stable key, lowercase letters, digits and `_`. Part of every item's line code. */
+  key: string;
+  /** Words shown next to the source's items. */
+  label: string;
+  /**
+   * The items for the people of a run. Called with the session of the person computing (its scope
+   * and permissions apply) and must give the same answer for the same facts: the run stores what it
+   * got, and a recompute asks again.
+   */
+  load(
+    s: ScopedSession,
+    input: { run: PayrollSourceRun; people: { personId: string; employmentId: string }[] },
+  ): Promise<ReadonlyMap<string, readonly PayrollInputItem[]>>;
+}
+
+const sources = new Map<string, PayrollInputSource>();
+
+export function registerPayrollInputSource(source: PayrollInputSource): void {
+  if (!/^[a-z][a-z0-9_]{0,31}$/.test(source.key))
+    throw new Error(`Invalid source key "${source.key}".`);
+  sources.set(source.key, source);
+}
+
+export function listPayrollInputSources(): PayrollInputSource[] {
+  return [...sources.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+}
+
+export function resetPayrollInputSources(): void {
+  sources.clear();
+}

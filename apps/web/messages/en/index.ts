@@ -14,6 +14,7 @@ import onboarding from './onboarding.json';
 import leave from './leave.json';
 import org from './org.json';
 import people from './people.json';
+import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
 import rules from './rules.json';
@@ -34,6 +35,7 @@ const en = {
   leave,
   org,
   people,
+  payrollRun,
   periodClose,
   pipeline,
   rules,

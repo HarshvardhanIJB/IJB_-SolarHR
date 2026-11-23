@@ -34,6 +34,7 @@ import {
   type ChecksView,
   type CloseRequest,
 } from './hooks';
+import { PayrollRunLinks } from '../payroll-run/period-link';
 import { PeriodNav } from './period-nav';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -406,6 +407,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
   const [raising, setRaising] = useState(false);
   return (
     <div className="flex flex-col gap-6">
+      <PayrollRunLinks periodId={periodId} />
       {versions.data && versions.data.length > 0 && (
         <section aria-labelledby="versions-heading" className="flex flex-col gap-3">
           <h2 id="versions-heading" className="text-title-3">

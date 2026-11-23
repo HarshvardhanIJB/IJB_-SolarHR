@@ -1,0 +1,732 @@
+{
+  "nav": {
+    "payroll": "Payroll",
+    "runs": "Pay runs",
+    "groups": "Pay groups",
+    "settings": "Settings",
+    "label": "Payroll sections"
+  },
+  "runs": {
+    "title": "Pay runs",
+    "subtitle": "Each month’s pay for each pay group, from the checks to the payment.",
+    "open": "Open a run",
+    "emptyTitle": "No pay runs yet",
+    "emptyText": "Open the first run for a pay group once its attendance period is closed.",
+    "noGroupTitle": "No pay group yet",
+    "noGroupText": "A pay group says who is paid together and when. Make one first.",
+    "makeGroup": "Make a pay group",
+    "listLabel": "Pay runs",
+    "people": "{count, plural, one {# person} other {# people}}",
+    "net": "Net pay",
+    "payDate": "Pays on {date}",
+    "includeCancelled": "Show cancelled runs",
+    "kind": {
+      "regular": "Monthly",
+      "supplementary": "Supplementary",
+      "off_cycle": "Off-cycle"
+    },
+    "new": {
+      "title": "Open a pay run",
+      "text": "A monthly run pays a pay month in full. A supplementary run adds to a month that is already locked. An off-cycle run pays chosen people one-off amounts.",
+      "group": "Pay group",
+      "kind": "Kind of run",
+      "month": "Pay month",
+      "payDate": "Pay date",
+      "label": "Name of the run",
+      "labelHint": "For example “Released holds and late awards”",
+      "people": "People to pay",
+      "peopleHint": "Choose the people this run pays.",
+      "choosePeople": "Choose people",
+      "action": "Open the run",
+      "cancel": "Cancel",
+      "opened": "The run is open.",
+      "monthHint": "The pay month decides which attendance period is read."
+    }
+  },
+  "status": {
+    "draft": "Draft",
+    "verifying": "With the verifier",
+    "approving": "With the approver",
+    "approved": "Approved",
+    "locked": "Locked",
+    "paid": "Paid",
+    "cancelled": "Cancelled"
+  },
+  "stage": {
+    "label": "Stages of the pay run",
+    "draft": "Prepare",
+    "verify": "Cross-verify",
+    "approve": "Approve",
+    "lock": "Lock",
+    "pay": "Pay",
+    "by": "by {name}",
+    "waiting": "Waiting",
+    "doing": "In progress",
+    "done": "Done"
+  },
+  "run": {
+    "back": "All pay runs",
+    "tabs": {
+      "label": "Parts of the pay run",
+      "overview": "Overview",
+      "people": "People",
+      "variance": "Variance",
+      "adjustments": "Adjustments and holds"
+    },
+    "title": "{group} · {period}",
+    "supplementaryTitle": "{group} · {period} · {label}",
+    "offCycleTitle": "{group} · {label}",
+    "subtitle": "Pays on {date}",
+    "attendance": "Reads attendance {from} to {to}",
+    "attendanceLink": "Open the attendance period",
+    "stale": {
+      "title": "The figures are out of date",
+      "text": "Something changed after the last compute. Compute again before sending the run for checking.",
+      "reason": {
+        "snapshot_changed": "Attendance was closed again with new figures.",
+        "period_reopened": "The attendance period was reopened.",
+        "adjustment_changed": "A one-off earning or deduction was approved or withdrawn.",
+        "hold_changed": "A hold was approved or lifted.",
+        "pay_changed": "Pay or contribution settings changed for {names}.",
+        "source_changed": "Items from another part of payroll changed for {names}.",
+        "people_changed": "The people in the run changed.",
+        "policy_changed": "The payroll policy changed."
+      }
+    },
+    "sentBack": {
+      "title": "Sent back",
+      "text": "{comment}"
+    },
+    "tiles": {
+      "gross": "Gross pay",
+      "deductions": "Deductions",
+      "net": "Net pay",
+      "employerCost": "Cost to the company",
+      "payNet": "Paid by this run",
+      "heldNet": "Held back",
+      "released": "Released from earlier runs",
+      "people": "People",
+      "blocked": "Cannot be calculated",
+      "label": "Totals of the run"
+    },
+    "notComputed": {
+      "title": "Not calculated yet",
+      "text": "Compute the run to see what each person is paid."
+    },
+    "computing": {
+      "title": "Calculating",
+      "text": "{done} of {total} people done.",
+      "queued": "Waiting for the calculation to start."
+    },
+    "computeFailed": {
+      "title": "The calculation did not finish",
+      "text": "Try again. If it keeps failing, tell the person who looks after the system."
+    },
+    "history": {
+      "title": "What has happened",
+      "created": "Opened",
+      "compute_queued": "Calculation requested",
+      "computed": "Calculated",
+      "sent_for_verification": "Sent for checking",
+      "verified": "Verified",
+      "approved": "Approved",
+      "sent_back": "Sent back",
+      "locked": "Locked",
+      "paid": "Payment recorded",
+      "cancelled": "Cancelled",
+      "by": "{who} · {when}"
+    },
+    "paid": {
+      "title": "Paid",
+      "on": "Paid on {date}.",
+      "reference": "Bank reference {reference}"
+    },
+    "locked": {
+      "title": "Locked",
+      "text": "This run is locked: its figures cannot change. A later correction arrives in a later run."
+    },
+    "noFigures": "You can see where this run stands, but not what people are paid.",
+    "unverifiedRules": {
+      "title": "Some rules are not yet verified",
+      "text": "The pay was worked out with rules nobody has signed off yet. Each person’s sheet says so too.",
+      "textNamed": "The pay was worked out with rules nobody has signed off yet: {rules}. Each person’s sheet says so too."
+    }
+  },
+  "actions": {
+    "label": "What to do next",
+    "compute": "Calculate",
+    "recompute": "Calculate again",
+    "send": "Send for checking",
+    "sendHint": "A second person looks at the changes and passes the run on.",
+    "verify": "Pass to approval",
+    "verifyHint": "You have looked at the changes against last month.",
+    "approve": "Approve",
+    "approveHint": "A third person approves; nobody approves a run they prepared or verified.",
+    "sendBack": "Send back",
+    "lock": "Hold to lock",
+    "lockHint": "The run is checked once more, then frozen. Press and hold.",
+    "locking": "Locking",
+    "pay": "Record payment",
+    "cancel": "Cancel this run",
+    "cancelTitle": "Cancel this run?",
+    "cancelText": "The run is closed without paying anyone. It stays in the list as cancelled.",
+    "cancelAction": "Cancel the run",
+    "keep": "Keep it",
+    "waitingFor": {
+      "verifying": "Waiting for the verifier.",
+      "approving": "Waiting for the approver.",
+      "approved": "Waiting for someone else to lock it.",
+      "locked": "Waiting for the payment."
+    },
+    "youPrepared": "You sent this run for checking, so someone else verifies it.",
+    "youVerified": "You verified this run, so someone else approves it.",
+    "youApproved": "You approved this run, so someone else locks it.",
+    "youLocked": "You locked this run, so someone else records the payment.",
+    "blocked": "Fix the checks that stop the run before sending it.",
+    "sendBackTitle": "Send the run back",
+    "sendBackText": "It returns to draft with your comment, and whoever prepared it fixes what you found.",
+    "sendBackComment": "What needs changing",
+    "payTitle": "Record the payment",
+    "payText": "Say when the money was paid and give the bank’s reference. The bank file itself comes from a later part of the payroll system.",
+    "paidOn": "Paid on",
+    "reference": "Bank reference",
+    "payAction": "Record payment",
+    "cancelDialog": "Cancel",
+    "done": {
+      "computeQueued": "The calculation has started.",
+      "sent": "Sent for checking.",
+      "verified": "Passed to approval.",
+      "approved": "Approved.",
+      "sentBack": "Sent back to draft.",
+      "locked": "Locked.",
+      "paid": "Payment recorded.",
+      "cancelled": "The run is cancelled."
+    },
+    "reviewFirst": "Mark every person who needs a look as looked at before you pass the run on.",
+    "toVariance": "Open the changes"
+  },
+  "checks": {
+    "title": "Before the run can go on",
+    "allClear": "Nothing stops this run.",
+    "blocking": "{count, plural, one {# thing stops the run} other {# things stop the run}}",
+    "severity": {
+      "blocking": "Stops the run",
+      "warning": "Look at this",
+      "info": "For your information"
+    },
+    "people": "{count, plural, one {# person} other {# people}}",
+    "show": "Show who",
+    "hide": "Hide",
+    "fix": "Open",
+    "item": {
+      "attendance_open": {
+        "title": "Attendance is not closed",
+        "text": "The attendance period this pay month reads must be closed before the run can be calculated."
+      },
+      "attendance_reopened": {
+        "title": "Attendance changed after the last calculation",
+        "text": "The attendance period was reopened or closed again. Close it, then calculate again."
+      },
+      "not_computed": {
+        "title": "Not calculated yet",
+        "text": "Calculate the run to see the pay."
+      },
+      "compute_failed": {
+        "title": "The last calculation failed",
+        "text": "Calculate again."
+      },
+      "stale": {
+        "title": "The figures are out of date",
+        "text": "Something changed after the last calculation. Calculate again."
+      },
+      "incomplete_people": {
+        "title": "Details missing on a person’s record",
+        "text": "Payroll needs these before it can pay someone. Add them, or hold or leave out the person."
+      },
+      "no_pay": {
+        "title": "No approved pay or contribution settings",
+        "text": "Someone has no pay approved, or no provident fund, ESI or tax settings. Add them, or hold or leave out the person."
+      },
+      "engine_blocked": {
+        "title": "The calculation could not finish for a person",
+        "text": "The reason is shown with each name. Fix it and calculate again, or hold or leave out the person."
+      },
+      "pending_adjustments": {
+        "title": "A one-off earning or deduction is waiting for approval",
+        "text": "It does not count until someone else approves it. Approve, reject or withdraw it."
+      },
+      "pending_holds": {
+        "title": "A hold is waiting for approval",
+        "text": "The person is not held until someone else approves it."
+      },
+      "unverified_rules": {
+        "title": "Some rules are not yet verified",
+        "text": "The calculation used rules nobody has signed off yet. They are shown on each person’s sheet."
+      },
+      "joiners": {
+        "title": "People who joined this month",
+        "text": "Their pay starts on their joining date."
+      },
+      "leavers": {
+        "title": "People who left this month",
+        "text": "Their pay stops on their last day. Hold them here if their final settlement is to follow."
+      },
+      "not_in_attendance": {
+        "title": "No attendance record",
+        "text": "These people have no record in the attendance period."
+      }
+    },
+    "detail": {
+      "bankAccount": "No bank account",
+      "pan": "No PAN",
+      "employeeCode": "No employee code",
+      "dateOfJoining": "No joining date",
+      "NO_PAY_ASSIGNMENT": "No approved pay",
+      "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
+      "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)"
+    }
+  },
+  "people": {
+    "title": "People",
+    "searchLabel": "Find a person",
+    "tableLabel": "People in the run",
+    "person": "Person",
+    "state": "Pay",
+    "gross": "Gross",
+    "deductions": "Deductions",
+    "net": "Net pay",
+    "employerCost": "Cost",
+    "flags": "Notes",
+    "open": "Open the calculation",
+    "empty": "Nobody is in this run yet.",
+    "state_included": "Paid",
+    "state_excluded": "Left out",
+    "state_held": "Held",
+    "mode_one_off": "One-off only",
+    "mode_release": "Release of held pay",
+    "blocked": "Cannot be calculated",
+    "noFigures": "Figures are not shown to you.",
+    "sortBy": "Sort by",
+    "sort": {
+      "name": "Name",
+      "net": "Net pay",
+      "gross": "Gross pay"
+    },
+    "exclude": "Leave out",
+    "include": "Put back",
+    "excludeTitle": "Leave {name} out of this run",
+    "excludeText": "They are not calculated or paid in this run. Say why.",
+    "reason": "Reason",
+    "excludeAction": "Leave out",
+    "flag": {
+      "loss_of_pay": "Loss of pay",
+      "joined": "Joined",
+      "left": "Left",
+      "overtime": "Overtime",
+      "adjustment": "One-off",
+      "arrears": "Arrears",
+      "late_loss_of_pay": "Late loss of pay",
+      "loss_of_pay_taken_back": "Loss of pay taken back",
+      "held": "Held",
+      "release": "Releases held pay"
+    }
+  },
+  "variance": {
+    "title": "Change from last month",
+    "subtitle": "Compared with the {period} run.",
+    "none": "There is no earlier locked run to compare with.",
+    "threshold": "A change in net pay of {percent} of last month’s, or {amount}, is marked to look at.",
+    "tableLabel": "Change in pay by person",
+    "person": "Person",
+    "reasons": "Why",
+    "gross": "Gross",
+    "deductions": "Deductions",
+    "net": "Net pay",
+    "change": "Change",
+    "was": "Was",
+    "now": "Now",
+    "flagged": "{count, plural, one {# person to look at} other {# people to look at}}",
+    "unreviewed": "{count, plural, one {# not yet looked at} other {# not yet looked at}}",
+    "reviewed": "Looked at",
+    "lookedAt": "Mark as looked at",
+    "markAll": "Mark all as looked at",
+    "marked": "Marked.",
+    "lookAt": "Look at this",
+    "total": "Whole run",
+    "sortLabel": "Sort by",
+    "sort": {
+      "change": "Biggest change",
+      "name": "Name"
+    },
+    "onlyFlagged": "Only people to look at",
+    "mustReview": "Mark every person to look at before you pass the run on.",
+    "reason": {
+      "joined": "Joined",
+      "left": "Left",
+      "loss_of_pay": "Loss of pay this month",
+      "overtime": "Overtime",
+      "pay_revision": "Pay revision",
+      "adjustment": "One-off earning or deduction",
+      "arrears": "Arrears",
+      "late_loss_of_pay": "Late loss of pay",
+      "loss_of_pay_taken_back": "Loss of pay taken back",
+      "tax": "Income tax",
+      "rule_version": "A rule changed",
+      "held": "Held",
+      "released": "Released",
+      "new_in_run": "New in this run",
+      "not_in_run": "Not in this run",
+      "previous_joined": "Part month last month (joined)",
+      "previous_loss_of_pay": "Loss of pay last month",
+      "previous_held": "Held last month"
+    },
+    "flagReason": {
+      "threshold_amount": "Large change",
+      "threshold_percent": "Large change",
+      "joined": "Joined",
+      "left": "Left",
+      "held": "Held",
+      "blocked": "Cannot be calculated"
+    },
+    "ruleChanged": "{rule} rule changed on {date}"
+  },
+  "adjustments": {
+    "title": "One-off earnings and deductions",
+    "text": "An amount for one person in this run only. Another person approves it before it counts.",
+    "add": "Add one",
+    "empty": "None in this run.",
+    "person": "Person",
+    "type": "Kind",
+    "amount": "Amount",
+    "amountHint": "In rupees, for example 5000 or 5000.50",
+    "reason": "Reason",
+    "status": "Status",
+    "by": "Asked by {name}",
+    "withdraw": "Withdraw",
+    "dialogTitle": "Add a one-off",
+    "action": "Send for approval",
+    "sent": "Sent for approval.",
+    "status_pending": "Waiting for approval",
+    "status_approved": "Approved",
+    "status_rejected": "Rejected",
+    "status_withdrawn": "Withdrawn",
+    "status_sent_back": "Sent back",
+    "kind_earning": "Earning",
+    "kind_deduction": "Deduction",
+    "kind_recovery": "Recovery",
+    "approval": {
+      "makerCannotApprove": "You asked for this one-off, so someone else approves it.",
+      "rejectTitle": "Reject this one-off",
+      "rejectBody": "It will not count in the run.",
+      "sendBackTitle": "Send this one-off back",
+      "sendBackBody": "It returns to whoever asked for it, with your comment."
+    },
+    "noFigures": "The amount is shown only to people who may see pay."
+  },
+  "holds": {
+    "title": "Held pay",
+    "text": "A held person is calculated and shown but not paid in this run. Another person approves the hold. It is released in a later run.",
+    "hold": "Hold pay",
+    "empty": "Nobody is held in this run.",
+    "dialogTitle": "Hold {name}’s pay",
+    "reason": "Reason",
+    "action": "Send for approval",
+    "sent": "Sent for approval.",
+    "lift": "Lift the hold",
+    "lifted": "The hold is lifted.",
+    "releaseTitle": "Pay held pay from earlier runs",
+    "releaseText": "The net pay held earlier is paid in this run. It is not calculated again.",
+    "releaseEmpty": "No held pay is waiting to be released.",
+    "release": "Pay in this run",
+    "undo": "Take out",
+    "chosen": "Will be paid in this run",
+    "heldIn": "Held in {period}",
+    "released": "Released",
+    "status_pending": "Waiting for approval",
+    "status_approved": "Held",
+    "status_rejected": "Rejected",
+    "status_withdrawn": "Withdrawn",
+    "status_sent_back": "Sent back",
+    "status_released": "Released",
+    "approval": {
+      "makerCannotApprove": "You asked for this hold, so someone else approves it.",
+      "rejectTitle": "Reject this hold",
+      "rejectBody": "The person is paid in the run as usual.",
+      "sendBackTitle": "Send this hold back",
+      "sendBackBody": "It returns to whoever asked for it, with your comment."
+    }
+  },
+  "sheet": {
+    "back": "Back to the run",
+    "title": "{name}",
+    "subtitle": "{period}",
+    "heroLabel": "Net pay",
+    "heroHeld": "Net pay, held",
+    "heroNotPaid": "Not paid in this run",
+    "days": {
+      "label": "Days in the pay",
+      "employed": "Employed",
+      "payable": "Paid",
+      "lop": "Loss of pay",
+      "basis": "Days in the month",
+      "attendance": "Attendance read",
+      "overtime": "Overtime",
+      "afterCutoff": "Days after the attendance cut-off are paid as present."
+    },
+    "summary": {
+      "gross": "Gross pay",
+      "deductions": "Deductions",
+      "net": "Net pay",
+      "employer": "Paid by the employer",
+      "cost": "Cost to the company"
+    },
+    "tabs": {
+      "label": "Parts of the calculation",
+      "lines": "Pay and deductions",
+      "tax": "Income tax",
+      "notes": "Notes"
+    },
+    "line": {
+      "show": "How it was worked out",
+      "hide": "Hide",
+      "was": "Due {amount}, deducted {paid}",
+      "arrearsFor": "For {period}",
+      "taxable": "Taxable",
+      "sentence": {
+        "prorated": "Paid for {payable} of {basis} days.",
+        "arrears": "Pay for {period} worked out again with today’s facts, less what was paid then.",
+        "lateLop": "Days of loss of pay for {period} that were not known when it was paid, taken off now.",
+        "lopTakenBack": "Loss of pay for {period} that has been taken back: the pay for those days is given now.",
+        "pf": "Worked out on a provident fund wage of {wage}.",
+        "tds": "Income tax under the {regime} regime, spread over the months left in the tax year.",
+        "overtime": "Overtime hours from attendance, paid by the statutory formula."
+      }
+    },
+    "section": {
+      "earnings": "Earnings",
+      "arrears": "Arrears",
+      "late_loss_of_pay": "Late loss of pay",
+      "loss_of_pay_taken_back": "Loss of pay taken back",
+      "adjustments": "Adjustments",
+      "employer": "Paid by the employer",
+      "statutory": "Statutory deductions",
+      "deductions": "Deductions",
+      "recoveries": "Recoveries"
+    },
+    "carry": {
+      "title": "Carried to the next month",
+      "text": "{type}: {amount}",
+      "reason": {
+        "DEDUCTION_CAP": "More than the law lets be deducted in a month.",
+        "NET_PAY_INSUFFICIENT": "Net pay was not enough.",
+        "NEGATIVE_NET": "Deductions were more than pay."
+      }
+    },
+    "issues": {
+      "title": "What the calculation says",
+      "blocking": "Stops the run",
+      "warning": "Look at this"
+    },
+    "tax": {
+      "title": "Income tax",
+      "intro": "{law} · tax year {year}. Regime applied: {regime}.",
+      "regimeNew": "new regime",
+      "regimeOld": "old regime",
+      "compare": "Tax for the year: new regime {new}, old regime {old}. The lower is the {lower}, by {difference}.",
+      "compareEqual": "Tax for the year is the same under both regimes: {new}.",
+      "lower": {
+        "new": "new regime",
+        "old": "old regime"
+      },
+      "regimeLabel": "Computation under the {regime}",
+      "thisMonth": "Deducted this month",
+      "tdsHeading": "How this month’s tax was worked out",
+      "annual": "Tax for the year",
+      "section": "Section {section}",
+      "proofsOnly": "Only claims with proof are counted this month.",
+      "regimeChanged": "The regime was changed during the year.",
+      "regimeRefused": "A change of regime was asked for and is not allowed now."
+    },
+    "notes": {
+      "title": "Where the figures came from",
+      "adjustments": "One-off earnings and deductions",
+      "sources": "From other parts of payroll",
+      "priced": "Priced from the statutory formula",
+      "lateLop": "Loss of pay found late, for {period}: {days} {days, plural, one {day} other {days}}",
+      "reversal": "Loss of pay taken back, for {period}: {days} {days, plural, one {day} other {days}}",
+      "release": "Releases held pay of {amount} from an earlier run.",
+      "none": "Nothing to add.",
+      "rules": "Rule versions used",
+      "ruleCount": "{count, plural, one {# rule version} other {# rule versions}} fixed for this calculation."
+    },
+    "noResult": "This person has not been calculated yet.",
+    "held": "Held",
+    "excluded": "Left out"
+  },
+  "groups": {
+    "title": "Pay groups",
+    "subtitle": "A pay group is the people one legal entity pays together, with the calendar it follows.",
+    "new": "Make a pay group",
+    "empty": "No pay groups yet.",
+    "entity": "Legal entity",
+    "code": "Code",
+    "name": "Name",
+    "payDate": "Pay date",
+    "attendance": "Attendance read",
+    "narrowing": "Who belongs",
+    "everyone": "Everyone in the legal entity",
+    "grades": "Grades {grades}",
+    "current": "In force now",
+    "from": "From {date}",
+    "history": "Earlier settings",
+    "change": "Change settings",
+    "inactive": "Switched off",
+    "switchOff": "Switch off",
+    "switchOn": "Switch on",
+    "rule": {
+      "last_day": "On the last day of the month",
+      "day_of_month": "On day {day} of the month",
+      "days_after_end": "{days} days after the month ends"
+    },
+    "attendanceRule": {
+      "period_ending_in_month": "The attendance period that ends in the pay month",
+      "period_starting_in_month": "The attendance period that starts in the pay month"
+    },
+    "attendanceHelp": "Loss of pay comes from this attendance period. Days of the pay month after it ends are paid as present; a correction arrives in the next run.",
+    "form": {
+      "titleNew": "Make a pay group",
+      "titleChange": "Change the settings of {name}",
+      "text": "The pay period is monthly. Settings apply from a date; runs already made keep what they were made with.",
+      "effectiveFrom": "From",
+      "payDateKind": "The pay date falls",
+      "payDay": "Day of the month",
+      "payDays": "Days after the month ends",
+      "attendanceRule": "Attendance period read",
+      "grades": "Only these grades (leave empty for everyone)",
+      "gradesHint": "Grade codes separated by commas, for example L5, L6",
+      "action": "Save",
+      "cancel": "Cancel",
+      "saved": "Saved."
+    },
+    "noEntity": "Every legal entity you can manage already has a pay group."
+  },
+  "settings": {
+    "title": "Payroll settings",
+    "subtitle": "The catalogue of one-off earnings and deductions, and the policy payroll runs by.",
+    "catalogue": {
+      "title": "One-off earnings and deductions",
+      "text": "What a person can be given or charged in a single run. Each kind says how it counts for provident fund, ESI and tax.",
+      "add": "Add a kind",
+      "name": "Name",
+      "kind": "Kind",
+      "counts": "Counts as",
+      "taxable": "Taxable",
+      "yes": "Yes",
+      "no": "No",
+      "switchOff": "Switch off",
+      "switchOn": "Switch on",
+      "inactive": "Switched off",
+      "edit": "Change",
+      "dialogTitle": "A kind of one-off",
+      "key": "Short code",
+      "keyHint": "Lowercase letters, digits and _, for example spot_award",
+      "category": "Pay category",
+      "categoryHint": "The statutory pay category it counts in, for example other_allowances",
+      "recoveryType": "Recovery order",
+      "recoveryHint": "Where it sits in the order deductions are recovered, for example advance",
+      "action": "Save",
+      "saved": "Saved.",
+      "kind_earning": "Earning",
+      "kind_deduction": "Deduction",
+      "kind_recovery": "Recovery"
+    },
+    "policy": {
+      "title": "Payroll policy",
+      "text": "How a part month is prorated, the rounding of every amount the statutory rules leave open, the order deductions are recovered in, the tax options and when a change needs a second look. It is edited in the rules studio, with its own approval and effective date.",
+      "open": "Open the payroll policy"
+    }
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again.",
+    "accessDenied": "You cannot do this.",
+    "notFound": "That could not be found.",
+    "stage": {
+      "verifierIsPreparer": "You sent this run for checking, so someone else must verify it.",
+      "approverActedBefore": "You prepared or verified this run, so someone else must approve it.",
+      "lockerIsApprover": "You approved this run, so someone else must lock it.",
+      "payerIsLocker": "You locked this run, so someone else must record the payment.",
+      "notThisStage": "The run is not at that stage."
+    },
+    "badDate": "That is not a valid date.",
+    "badMonth": "Choose a pay month.",
+    "badPayDay": "Choose a day between 1 and 28.",
+    "badAttendanceRule": "Choose which attendance period is read.",
+    "badGroupCode": "Use 2 to 30 capital letters, digits, – or _ for the code.",
+    "badGroupName": "Give the pay group a name of 2 to 120 letters.",
+    "groupCodeTaken": "That code is already used by another pay group.",
+    "groupInactive": "This pay group is switched off.",
+    "settingsNotLater": "New settings must start after the settings already made.",
+    "noSettings": "The pay group has no settings for that month.",
+    "noAttendanceCycle": "The legal entity has no attendance cycle covering that month. Set one up in attendance first.",
+    "attendanceNotClosed": "The attendance period for this month is not closed yet.",
+    "runExists": "This pay group already has a run for that month.",
+    "earlierRunOpen": "An earlier month’s run is still open. Lock it first: this month depends on its figures.",
+    "monthNotLocked": "The month has no locked run to add to.",
+    "notDraft": "The run has moved on and can no longer be changed.",
+    "notSupplementary": "Only a supplementary run takes this.",
+    "computing": "The run is being calculated. Wait for it to finish.",
+    "notComputed": "Calculate the run first.",
+    "blockingChecks": "Something still stops this run. Fix the checks first.",
+    "stale": "Something changed since the run was calculated. Calculate again.",
+    "blockedPeople": "Someone in the run cannot be calculated. Fix them, or hold or leave them out.",
+    "replayDiffers": "The run could not be reproduced exactly, so it was not locked.",
+    "notVerifying": "The run is not with the verifier.",
+    "notApproving": "The run is not with the approver.",
+    "notApproved": "The run has not been approved.",
+    "notLocked": "The run is not locked.",
+    "cannotSendBack": "The run cannot be sent back from here.",
+    "flaggedNotReviewed": "Mark every person who needs a look as looked at first.",
+    "commentRequired": "Say what needs changing.",
+    "reasonRequired": "Give a reason of at least 5 letters.",
+    "badAmount": "Give an amount in rupees above zero.",
+    "badReference": "Give the bank’s reference (3 to 60 characters).",
+    "paidInFuture": "The payment date cannot be in the future.",
+    "chooseSomeone": "Choose at least one person.",
+    "labelRequired": "Give the run a name.",
+    "badLabel": "The name is too long.",
+    "personNotMember": "That person is not in this pay group for that date.",
+    "personNotIncluded": "That person is already left out or held.",
+    "holdOpen": "There is already a hold for this person.",
+    "holdNotReleasable": "That hold cannot be released.",
+    "holdOtherGroup": "That hold belongs to another pay group.",
+    "releaseLater": "Held pay is released in a later month’s run, or in a supplementary run.",
+    "holdAlreadyChosen": "That held pay is already chosen for another run.",
+    "offCycleNoRelease": "An off-cycle run does not release held pay.",
+    "releaseTakesNoAdjustment": "Held pay being released takes no one-off.",
+    "releaseNotExcluded": "A person whose held pay is released cannot be left out.",
+    "notPending": "That is no longer waiting for approval.",
+    "noResult": "This person has not been calculated yet.",
+    "badTypeKey": "Use lowercase letters, digits and _ for the code.",
+    "badTypeLabel": "Give the kind a name.",
+    "typeNeedsCategory": "An earning needs a pay category.",
+    "typeNeedsRecovery": "A deduction needs a recovery order.",
+    "typeKindFixed": "The kind of an existing entry cannot change.",
+    "computeFailed": "The calculation did not finish. Try again."
+  },
+  "common": {
+    "loading": "Loading",
+    "cancel": "Cancel",
+    "save": "Save",
+    "close": "Close",
+    "open": "Open",
+    "yes": "Yes",
+    "no": "No",
+    "none": "None",
+    "month": "{month} {year}"
+  },
+  "periodLink": {
+    "title": "Payroll",
+    "text": "This attendance period is read by:",
+    "open": "Open the pay run"
+  }
+}
