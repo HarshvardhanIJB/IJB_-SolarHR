@@ -28,14 +28,15 @@ COPY . .
 ARG DEMO_MODE=false
 RUN sed -i '/^use-node-version/d' .npmrc \
  && pnpm install --offline --frozen-lockfile \
- && DEMO_MODE=$DEMO_MODE pnpm --filter @solarhr/web build
+ && DEMO_MODE=$DEMO_MODE pnpm --filter @solarhr/web build \
+ && rm -rf apps/web/.next/cache
 
 FROM base AS run
 ENV NODE_ENV=production
 ENV NODE_OPTIONS=--max-old-space-size=320
 COPY --from=build /app /app
-# Everything is read-only to the app except Next's own cache folder.
-RUN mkdir -p /app/apps/web/.next/cache && chown -R node:node /app/apps/web/.next/cache
+# Everything is read-only to the app except Next's own (empty) cache folder.
+RUN mkdir -p /app/apps/web/.next/cache && chown node:node /app/apps/web/.next/cache
 USER node
 WORKDIR /app/apps/web
 EXPOSE 3000
