@@ -2,7 +2,7 @@ import { betterAuth, type BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { phoneNumber, twoFactor } from 'better-auth/plugins';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
-import { and, eq, isNotNull } from '@solarhr/db/orm';
+import { and, eq } from '@solarhr/db/orm';
 import {
   accounts,
   orgs,
@@ -294,7 +294,7 @@ export function createAuth(options: CreateAuthOptions) {
         verifyOTP: createHashedOtpVerifier(otpHasher, policy.otpAllowedAttempts, canResetPassword),
         sendOTP: ({ phoneNumber: phone, code }) =>
           otpSender.send({ phoneNumber: phone, code, purpose: 'verify' }),
-        // Only staff who already have a password may reset it by OTP. Anyone else (candidates,
+        // Only active staff may reset a password by OTP (a new employee sets the first one this way). Anyone else (candidates,
         // disabled users) is treated like an unknown number: same response, no code sent.
         sendPasswordResetOTP: async ({ phoneNumber: phone, code }) => {
           if (!(await canResetPassword(phone))) return;
@@ -316,7 +316,11 @@ export function createAuth(options: CreateAuthOptions) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-/** Active staff in this org who already have a password credential. */
+/**
+ * Active staff in this org with this phone number, whether or not they have a password yet: a new
+ * employee's login is made without one, and sets the first with the phone code (then the second factor).
+ * Candidates, unknown numbers and disabled users are not eligible.
+ */
 export async function isPasswordResetEligible(
   db: Database,
   orgId: string,
@@ -325,14 +329,12 @@ export async function isPasswordResetEligible(
   const [row] = await db
     .select({ id: users.id })
     .from(users)
-    .innerJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.providerId, 'credential')))
     .where(
       and(
         eq(users.orgId, orgId),
         eq(users.phoneNumber, phone),
         eq(users.userType, 'staff'),
         eq(users.status, 'active'),
-        isNotNull(accounts.password),
       ),
     )
     .limit(1);
