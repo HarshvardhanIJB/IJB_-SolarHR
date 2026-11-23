@@ -65,9 +65,24 @@ const seedEnv = {
   // The panel signs people in without a password; this one is never shown anywhere.
   SEED_PASSWORD: env.SEED_PASSWORD ?? randomBytes(18).toString('base64url'),
 };
-for (const step of seedSteps(root)) {
+// A seed step that fails on a database people have already used (for example a reviewer added a legal
+// entity that the period-close seed also wants to give a cycle) must not stop a new version from going
+// live. The organisation's own seed (first step) is required; the others are reported and skipped.
+const failedSteps: string[] = [];
+for (const [index, step] of seedSteps(root).entries()) {
   console.info(`[release] seed ${step.name}`);
-  run(process.execPath, step.args, step.cwd, seedEnv);
+  try {
+    run(process.execPath, step.args, step.cwd, seedEnv);
+  } catch (error) {
+    if (index === 0) throw error;
+    failedSteps.push(step.name);
+    console.warn(`[release] SEED FAILED (continuing): ${step.name}`);
+  }
+}
+if (failedSteps.length > 0) {
+  console.warn(
+    `[release] ${failedSteps.length} seed step(s) failed: ${failedSteps.join(', ')}. The site still goes live; use DEMO_RESET (docs/DEPLOY.md) for a clean demo database.`,
+  );
 }
 
 const client = createDb(env.DATABASE_URL, { max: 2 });

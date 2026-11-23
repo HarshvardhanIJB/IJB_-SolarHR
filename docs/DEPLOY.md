@@ -179,6 +179,10 @@ To change the site password: change `SITE_PASSWORD` on `web`. Everyone has to en
 
 ## 8. Resetting the demo data
 
+A reviewer who adds records of their own (a new legal entity, say) can make one demo seed step refuse to
+run on the next deploy. The deploy still goes ahead and the release log says `SEED FAILED (continuing)`.
+A reset gives a clean demo database again.
+
 On `web`, add the variable `DEMO_RESET` = `true` and redeploy. The release step empties the database
 and seeds the invented organisation again. **Then delete the variable**, or the next deploy will empty
 it again. (It only works while `DEMO_MODE` is `true`.)
@@ -191,7 +195,7 @@ vCPU-month, taken as 720 hours).** Measured with the real images limited to 0.5 
 | Part       | Working memory                                         | CPU while awake                 |
 | ---------- | ------------------------------------------------------ | ------------------------------- |
 | `web`      | 140 MB idle, 208 MB while loading pages (about 245 MB with file cache) | about 0.01 vCPU |
-| `worker`   | 222 MB while running; about 266 MB while it renders a PDF (the browser is closed afterwards) | about 0.02 vCPU polling |
+| `worker`   | 213 to 222 MB while running; about 232 MB while it computes a payroll run (7 people, 4.6 s); about 266 MB while it renders a PDF (the browser is closed afterwards) | about 0.02 vCPU polling |
 | `Postgres` | assumed 150 MB (not measurable here)                   | assumed 0.01 vCPU               |
 
 All three awake cost about **$0.009 to $0.011 per hour** (memory $0.0079 to $0.0097, CPU about $0.0011).
