@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { trpc } from '../../trpc/client';
 import { JOINING_PATHS, useCan, useT } from './hooks';
 
-/** Links between the joining screens (one row, scrolls on phones). */
+/** Links between the joining screens (wraps onto a second row on phones, so no link is cut off). */
 export function JoiningSectionNav() {
   const t = useT('nav');
   const pathname = usePathname();
@@ -26,10 +26,7 @@ export function JoiningSectionNav() {
     { id: 'settings', href: JOINING_PATHS.settings, show: can('joining.settings.manage') },
   ].filter((i) => i.show);
   return (
-    <nav
-      aria-label={t('section')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
+    <nav aria-label={t('section')} className="mb-6 flex flex-wrap gap-1">
       {items.map((item) => {
         const active =
           item.id === 'joiners'

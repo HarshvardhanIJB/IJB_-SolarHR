@@ -83,7 +83,7 @@ export function JoinersPage() {
         cell: (c) => {
           const r = c.row.original;
           return (
-            <span className="flex flex-col">
+            <span className="flex flex-col py-2">
               <span className="num">
                 {r.tasksTotal - r.tasksOpen}/{r.tasksTotal}
               </span>
@@ -103,7 +103,7 @@ export function JoinersPage() {
           return lines.length === 0 ? (
             '—'
           ) : (
-            <span className="flex flex-col text-callout" data-testid="waiting-on">
+            <span className="flex flex-col py-2 text-callout" data-testid="waiting-on">
               {lines.map((l) => (
                 <span key={l.key} className="whitespace-nowrap">
                   {l.text}

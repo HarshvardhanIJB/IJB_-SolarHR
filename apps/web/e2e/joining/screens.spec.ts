@@ -49,7 +49,7 @@ async function check(page: Page, name: string, theme: string, extraMasks: Locato
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
   await page.setViewportSize({
     width: page.viewportSize()!.width,
-    height: Math.min(Math.max(height, 600), 5000),
+    height: Math.min(Math.max(height, 600), 12000),
   });
   // A page scrolled to reach an item would show its fixed bars part-way down the picture.
   await page.evaluate(() => window.scrollTo(0, 0));
