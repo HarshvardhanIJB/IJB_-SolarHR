@@ -166,8 +166,15 @@
     {
       "idx": 23,
       "version": "7",
-      "when": 1795344634364,
-      "tag": "0023_payroll_run",
+      "when": 1795367729667,
+      "tag": "0023_joining",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795415050174,
+      "tag": "0024_payroll_run",
       "breakpoints": true
     }
   ]

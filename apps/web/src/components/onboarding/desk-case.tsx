@@ -35,6 +35,7 @@ import {
   type DeskItem,
 } from './hooks';
 import { SectionData } from './section-data';
+import { JoiningLinks } from '../joining/entry';
 
 /*
  * The verification desk (ONB-07): a case with its items on the left and, for the item chosen, the
@@ -192,6 +193,7 @@ function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
                 : t('joined')}
             </span>
             {view.caseInfo.esiApplies && <Badge tone="neutral">{t('esi')}</Badge>}
+            <JoiningLinks personId={summary.personId} />
           </span>
         }
         actions={

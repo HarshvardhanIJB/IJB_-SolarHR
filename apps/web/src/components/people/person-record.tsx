@@ -27,6 +27,7 @@ import { NoAccess } from '../org/no-access';
 import { ActivityTab } from './activity-tab';
 import { DocumentsTab } from './documents-tab';
 import { IdentifiersTab } from './identifiers-tab';
+import { JoiningLinks } from '../joining/entry';
 import { JobTab } from './job-tab';
 import { ProfileTab } from './profile-tab';
 import type { FullProfile } from './hooks';
@@ -43,7 +44,16 @@ const statusTone = {
  * and Activity. What shows depends on the viewer's access: a manager's reduced view has the job
  * facts only. `own` is a person reading their own record at /staff/me (read-only here).
  */
-export function PersonRecord({ personId, own = false }: { personId: string; own?: boolean }) {
+export function PersonRecord({
+  personId,
+  own = false,
+  initialTab,
+}: {
+  personId: string;
+  own?: boolean;
+  /** A tab to open first (from `?tab=`); ignored when the viewer has no such tab. */
+  initialTab?: string;
+}) {
   const t = useTranslations('people.record');
   const tm = useTranslations('people.items');
   const td = useTranslations('people.directory');
@@ -126,6 +136,9 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
         ),
       }}
       tabs={tabs}
+      {...(initialTab && tabs.some((x) => x.value === initialTab)
+        ? { defaultTab: initialTab }
+        : {})}
       aside={
         full && completeness.data ? (
           <Card>
@@ -168,6 +181,7 @@ export function PersonRecord({ personId, own = false }: { personId: string; own?
         )}
       </TabPanel>
       <TabPanel value="job">
+        {!own && <JoiningLinks personId={personId} />}
         <JobTab personId={personId} profile={data} />
       </TabPanel>
       {full && (access.identifiers || access.bank) && (

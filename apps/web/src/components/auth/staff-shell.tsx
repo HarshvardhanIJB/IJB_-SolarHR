@@ -9,6 +9,7 @@ import {
   Landmark,
   Home,
   Scale,
+  UserPlus,
   ShieldCheck,
   UserRound,
   Users,
@@ -43,6 +44,7 @@ export function StaffShell({
   const tpl = useTranslations('pipeline.nav');
   const ta = useTranslations('attendance.nav');
   const tl = useTranslations('leave.nav');
+  const tj = useTranslations('joining.nav');
   const tpr = useTranslations('payrollRun.nav');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
@@ -72,6 +74,7 @@ export function StaffShell({
         },
         { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
         { id: 'leave', label: tl('leave'), href: '/staff/leave', icon: <CalendarCheck /> },
+        { id: 'joining', label: tj('joining'), href: '/staff/joining', icon: <UserPlus /> },
         { id: 'payroll', label: tpr('payroll'), href: '/staff/payroll', icon: <Landmark /> },
         {
           id: 'rules',

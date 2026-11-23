@@ -28,6 +28,7 @@ async function main(): Promise<void> {
     extractionPollMs: 5_000,
     offersLetterPollMs: 5_000,
     onboardingFormPollMs: 5_000,
+    joiningPollMs: 5_000,
     payrollRunPollMs: 3_000,
   });
   console.info(

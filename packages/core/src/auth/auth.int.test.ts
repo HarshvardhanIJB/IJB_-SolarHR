@@ -10,10 +10,12 @@ import {
   TEST_PASSWORD,
   type SeededTestDatabase,
 } from '../testing';
+import { systemActor } from '../access/actor';
 import { createFieldCipher, keyringFromString } from '../crypto/field-cipher';
 import { getFieldCipher } from '../crypto/sensitive';
 import { createAuth, type Auth, type SignInPolicy } from './auth';
 import { createOtpHasher } from './otp-hash';
+import { provisionStaffUser } from './provision';
 import { createDevOtpSender, type DevOtpSender } from './otp-sender';
 
 const BASE = 'http://localhost:3000';
@@ -266,6 +268,30 @@ describe.skipIf(!gate.available)('auth (database)', () => {
       entityId: t.userId('payroll'),
     });
     expect(json(entry)).not.toContain(newPassword);
+  });
+
+  it('lets a new employee set the first password with the phone code, then sign in', async () => {
+    const phone = '+919000000601';
+    const email = 'first.password@demo.solarhr.test';
+    await provisionStaffUser(t.client.db, systemActor(t.orgId), {
+      name: 'First Password',
+      email,
+      phoneNumber: phone,
+    });
+    expect(
+      (await call('/phone-number/request-password-reset', { phoneNumber: phone })).status,
+    ).toBe(200);
+    const code = sender.latestCode(phone)!;
+    expect(code).toBeTruthy();
+    const password = 'my-first-password-456';
+    const reset = await call('/phone-number/reset-password', {
+      phoneNumber: phone,
+      otp: code,
+      newPassword: password,
+    });
+    expect(reset.status).toBe(200);
+    const signIn = await call('/sign-in/email', { email, password });
+    expect(signIn.status).toBe(200);
   });
 
   it('does not let a candidate (or an unknown number) create a password by reset', async () => {
