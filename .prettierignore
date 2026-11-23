@@ -4,6 +4,7 @@ CLAUDE.md
 pnpm-lock.yaml
 node_modules/
 .next/
+.next-demo/
 dist/
 coverage/
 playwright-report/

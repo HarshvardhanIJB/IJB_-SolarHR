@@ -9,6 +9,7 @@ data/
 node_modules
 **/node_modules
 **/.next
+**/.next-demo
 **/dist
 **/coverage
 **/test-results
