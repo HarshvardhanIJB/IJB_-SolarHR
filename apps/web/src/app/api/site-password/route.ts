@@ -5,6 +5,7 @@ import {
   SITE_COOKIE_MAX_AGE,
   SITE_PASSWORD_PAGE,
   siteCookieValue,
+  siteGateSecret,
   sitePasswordMatches,
 } from '../../../lib/site-gate';
 
@@ -46,7 +47,7 @@ export async function POST(request: Request): Promise<Response> {
     return redirect(retry);
   }
   const secure = env.NODE_ENV === 'production' ? '; Secure' : '';
-  const value = siteCookieValue(expected, env.BETTER_AUTH_SECRET);
+  const value = siteCookieValue(expected, siteGateSecret());
   return redirect(next, {
     'set-cookie': `${SITE_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SITE_COOKIE_MAX_AGE}${secure}`,
   });

@@ -26,6 +26,11 @@ export function isGateExempt(pathname: string): boolean {
   );
 }
 
+/** The key the gate cookie is made with: the auth secret (always set in production). */
+export function siteGateSecret(): string {
+  return process.env['BETTER_AUTH_SECRET'] || 'solarhr-site-gate';
+}
+
 export function siteCookieValue(password: string, secret: string): string {
   return createHmac('sha256', secret).update(`site-password:${password}`).digest('hex');
 }

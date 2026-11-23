@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1.7
+#
+# SolarHR web app (Next.js) for a hosted dev site. Build context: the repository root.
+# On Railway set the service variable RAILWAY_DOCKERFILE_PATH=Dockerfile.web (see docs/DEPLOY.md).
+# The image carries the whole workspace because the release step (migrations and the demo seed,
+# `pnpm release`) runs in it before each deploy; the web server itself is `next start`.
+# Runs as the unprivileged `node` user, inside 0.5 GB (heap capped at 320 MB).
+
+FROM node:24.22.3-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm
+ENV PATH="$PNPM_HOME:$PATH"
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV CI=true
+# The image already holds the pinned Node; pnpm must not fetch another one (.npmrc use-node-version).
+RUN npm install --global pnpm@10.34.9 --no-fund --no-audit && npm cache clean --force
+WORKDIR /app
+
+FROM base AS build
+COPY . .
+RUN sed -i '/^use-node-version/d' .npmrc \
+ && pnpm install --frozen-lockfile \
+ && pnpm --filter @solarhr/web build \
+ && rm -rf /root/.local/share/pnpm /root/.cache
+
+FROM base AS run
+ENV NODE_ENV=production
+ENV NODE_OPTIONS=--max-old-space-size=320
+COPY --from=build /app /app
+# Everything is read-only to the app except Next's own cache folder.
+RUN mkdir -p /app/apps/web/.next/cache && chown -R node:node /app/apps/web/.next/cache
+USER node
+WORKDIR /app/apps/web
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# `exec` so SIGTERM reaches Next (it finishes open requests and exits). PORT is set by the host.
+CMD ["sh", "-c", "exec node node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT:-3000}"]

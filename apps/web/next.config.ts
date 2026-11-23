@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
     '@solarhr/payroll',
     '@solarhr/rules',
   ],
+  // A second dev server on the same checkout (browser tests of demo mode) needs its own folder.
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: repoRoot,
   turbopack: { root: repoRoot },
   poweredByHeader: false,

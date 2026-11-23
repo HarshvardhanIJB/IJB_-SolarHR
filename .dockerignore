@@ -1,0 +1,23 @@
+# Never in an image: real company files, secrets, git history, local build output.
+data/
+.git
+.github
+.claude
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+*.log
+# Not needed to build or run
+docs
+apps/web/e2e
+apps/web/scripts
+**/*.test.ts
+**/*.test.tsx
+**/*.int.test.ts

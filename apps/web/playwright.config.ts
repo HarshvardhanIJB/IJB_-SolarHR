@@ -18,6 +18,22 @@ import { CLOSE_CLOCK_FILE } from './e2e/period-close/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
+// Demo mode (project `demo`): its own server and database (demo mode turns the staff second
+// factor off for the organisation; the other projects need it on). Started only when the project
+// is asked for (`--project=demo`, or E2E_DEMO=true), so the other projects pay nothing for it.
+const demoPort = port + 1;
+const demoRun =
+  process.env.E2E_DEMO === 'true' ||
+  process.argv.some((argument) => argument === 'demo' || argument === '--project=demo');
+const demoDatabaseUrl = (() => {
+  const url = new URL(
+    process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
+  );
+  url.pathname = `${url.pathname}_demo`;
+  return url.toString();
+})();
+if (demoRun) process.env.E2E_DEMO_BASE = `http://localhost:${demoPort}`;
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -40,7 +56,11 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${port}`, trace: 'on-first-retry' },
   projects: [
     // Needs the database (WP-00 smoke test).
-    { name: 'chromium', testMatch: /smoke\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'chromium',
+      testMatch: /(smoke|demo-off)\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // Showcase: no database needed.
     {
       name: 'desktop',
@@ -937,28 +957,61 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
-  ],
-  webServer: {
-    command: `pnpm exec next dev --port ${port}`,
-    url: `http://localhost:${port}/showcase`,
-    reuseExistingServer: false,
-    timeout: 180_000,
-    // The sign-in tests need Better Auth to see the server's own origin, and read the one-time
-    // codes the test-only sender writes to OTP_FILE (impossible in production, see
-    // src/server/test-otp-sender.ts). DATABASE_URL comes from the caller (use a dedicated database).
-    env: {
-      ...(process.env as Record<string, string>),
-      APP_URL: `http://localhost:${port}`,
-      SOLARHR_E2E_OTP_FILE: OTP_FILE,
-      // Attendance browser tests tell the server what time it is (ignored in production).
-      ATTENDANCE_TEST_CLOCK_FILE: ATTENDANCE_CLOCK_FILE,
-      // Leave browser tests tell the server what time it is for leave (ignored in production).
-      LEAVE_TEST_CLOCK_FILE: LEAVE_CLOCK_FILE,
-      // Period-close browser tests tell the server what time it is for verification and close (ignored in production).
-      CLOSE_TEST_CLOCK_FILE: CLOSE_CLOCK_FILE,
-      // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
-      // extractor in the test process; the web server never calls the service.
-      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',
+    // Demo mode of the hosted dev site (own server and database; see above). Appended last.
+    {
+      name: 'demo',
+      testMatch: /demo\/.*\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${demoPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
     },
-  },
+  ],
+  webServer: [
+    {
+      command: `pnpm exec next dev --port ${port}`,
+      url: `http://localhost:${port}/showcase`,
+      reuseExistingServer: false,
+      timeout: 180_000,
+      // The sign-in tests need Better Auth to see the server's own origin, and read the one-time
+      // codes the test-only sender writes to OTP_FILE (impossible in production, see
+      // src/server/test-otp-sender.ts). DATABASE_URL comes from the caller (use a dedicated database).
+      env: {
+        ...(process.env as Record<string, string>),
+        APP_URL: `http://localhost:${port}`,
+        SOLARHR_E2E_OTP_FILE: OTP_FILE,
+        // Attendance browser tests tell the server what time it is (ignored in production).
+        ATTENDANCE_TEST_CLOCK_FILE: ATTENDANCE_CLOCK_FILE,
+        // Leave browser tests tell the server what time it is for leave (ignored in production).
+        LEAVE_TEST_CLOCK_FILE: LEAVE_CLOCK_FILE,
+        // Period-close browser tests tell the server what time it is for verification and close (ignored in production).
+        CLOSE_TEST_CLOCK_FILE: CLOSE_CLOCK_FILE,
+        // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
+        // extractor in the test process; the web server never calls the service.
+        ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',
+      },
+    },
+    ...(demoRun
+      ? [
+          {
+            command: `pnpm --filter @solarhr/module-demo e2e:prepare && pnpm exec next dev --port ${demoPort}`,
+            url: `http://localhost:${demoPort}/api/health`,
+            reuseExistingServer: false,
+            timeout: 600_000,
+            env: {
+              ...(process.env as Record<string, string>),
+              DATABASE_URL: demoDatabaseUrl,
+              DEMO_DATABASE_URL: demoDatabaseUrl,
+              APP_URL: `http://localhost:${demoPort}`,
+              NEXT_DIST_DIR: '.next-demo',
+              DEMO_MODE: 'true',
+              SITE_PASSWORD: 'e2e-site-password',
+            },
+          },
+        ]
+      : []),
+  ],
 });

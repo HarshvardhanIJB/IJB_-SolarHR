@@ -1,7 +1,7 @@
 import { getSessionCookie } from 'better-auth/cookies';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isPublicPath, PATH_HEADER, signInUrl } from './lib/route-access';
-import { siteGate } from './lib/site-gate';
+import { siteGate, siteGateSecret } from './lib/site-gate';
 
 /*
  * Request interception (Next.js 16 `proxy`, formerly `middleware`). Optimistic gate only: a
@@ -17,11 +17,7 @@ export function proxy(request: NextRequest) {
   // from the process environment because this file stays light; core's env schema validates it.
   const sitePassword = process.env['SITE_PASSWORD'];
   if (sitePassword) {
-    const blocked = siteGate(
-      request,
-      sitePassword,
-      process.env['BETTER_AUTH_SECRET'] ?? 'solarhr-site-gate',
-    );
+    const blocked = siteGate(request, sitePassword, siteGateSecret());
     if (blocked) return blocked;
   }
 
