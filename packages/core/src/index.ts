@@ -54,6 +54,8 @@ export * from './geo';
 // Auth
 export * from './auth/auth';
 export * from './auth/otp-sender';
+export * from './auth/demo';
+export * from './auth/demo-marker';
 export * from './auth/provision';
 export { consumeRateLimit, type RateLimitRule } from './auth/rate-limit';
 

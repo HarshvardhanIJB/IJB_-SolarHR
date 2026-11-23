@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { signalWorker } from './worker-signal';
 import {
   consumeRateLimit,
   DomainError,
@@ -54,6 +55,9 @@ export async function handleResumeUpload(request: Request): Promise<Response> {
     request: ctx.request,
   });
   if (!actor.active) return fail(401, 'errors.auth.signedOut');
+
+  // An upload queues resume reading: tell a quiet worker someone is here.
+  signalWorker('queued');
 
   const limit = await consumeRateLimit(
     db,

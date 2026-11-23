@@ -1,0 +1,27 @@
+{
+  "name": "@solarhr/module-demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts",
+    "./labels": "./src/labels.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "release": "node --import tsx src/release-run.ts",
+    "e2e:prepare": "tsx src/e2e-prepare.ts"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15",
+    "@types/pg": "8.23.1"
+  }
+}

@@ -5,6 +5,7 @@ import app from './app.json';
 import attendance from './attendance.json';
 import auth from './auth.json';
 import compensation from './compensation.json';
+import demo from './demo.json';
 import documents from './documents.json';
 import hiring from './hiring.json';
 import interviews from './interviews.json';
@@ -26,6 +27,7 @@ const en = {
   attendance,
   auth,
   compensation,
+  demo,
   documents,
   hiring,
   interviews,

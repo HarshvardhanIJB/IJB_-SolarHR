@@ -18,6 +18,7 @@ import { SignaturePad, type SignaturePadHandle } from '../offers/signature-pad';
 import { BOX } from './fields';
 import { useFlow, type FormKind } from './flow';
 import { errorCode, useOnboardingError, useT } from './hooks';
+import { useUserActive } from '../../lib/user-activity';
 
 interface FormStatus {
   id: string | null;
@@ -64,11 +65,12 @@ export function FormSignPanel({
 
   // While the signature page is being made, look again every few seconds.
   const waiting = form?.renderState === 'queued' || form?.renderState === 'rendering';
+  const active = useUserActive();
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting || !active) return;
     const timer = setInterval(() => void query.refetch(), 2500);
     return () => clearInterval(timer);
-  }, [waiting, query]);
+  }, [waiting, active, query]);
 
   const review = async () => {
     setBusy(true);

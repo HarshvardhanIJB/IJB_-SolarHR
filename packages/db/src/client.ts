@@ -7,6 +7,15 @@ import * as schema from './schema/index';
 
 export interface DbClientOptions {
   max?: number;
+  /** Close a connection that has been idle this long (pg default 10 s). */
+  idleTimeoutMillis?: number;
+  /** Fail a connect that takes longer (default 3 s; a database waking from sleep needs longer). */
+  connectionTimeoutMillis?: number;
+  /**
+   * Log one line when the pool goes from no connections to one and back ("[label] database
+   * connections: 0"), so a host's sleeping can be watched in the logs.
+   */
+  activityLabel?: string;
 }
 
 export type Schema = typeof schema;
@@ -23,8 +32,20 @@ export function createDb(connectionString: string, options: DbClientOptions = {}
   const pool = new pg.Pool({
     connectionString,
     max: options.max ?? 10,
-    connectionTimeoutMillis: 3000,
+    connectionTimeoutMillis: options.connectionTimeoutMillis ?? 3000,
+    ...(options.idleTimeoutMillis === undefined
+      ? {}
+      : { idleTimeoutMillis: options.idleTimeoutMillis }),
   });
+  if (options.activityLabel) {
+    const label = options.activityLabel;
+    pool.on('connect', () => {
+      if (pool.totalCount === 1) console.info(`[${label}] database connections: opened (active)`);
+    });
+    pool.on('remove', () => {
+      if (pool.totalCount === 0) console.info(`[${label}] database connections: 0 (idle)`);
+    });
+  }
   const db: Database = drizzle(pool, { schema });
 
   async function ping(): Promise<{ latencyMs: number }> {

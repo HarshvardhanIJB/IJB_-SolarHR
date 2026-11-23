@@ -31,6 +31,7 @@ import {
   usePipelineErrorText,
   type RouterOutputs,
 } from './pipeline-hooks';
+import { usePollEvery } from '../../lib/user-activity';
 
 type Board = RouterOutputs['pipeline']['board']['get'];
 type Card = Board['cards'][number];
@@ -134,13 +135,14 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
   const [search, setSearch] = useState('');
   const [knockoutOnly, setKnockoutOnly] = useState(false);
   const deferredSearch = useDeferredValue(search.trim());
+  const pollEvery = usePollEvery(30_000);
   const query = trpc.pipeline.board.get.useQuery(
     {
       openingId,
       ...(deferredSearch ? { search: deferredSearch } : {}),
       ...(knockoutOnly ? { knockout: true } : {}),
     },
-    { retry: false, refetchOnWindowFocus: true, refetchInterval: 30_000 },
+    { retry: false, refetchOnWindowFocus: true, refetchInterval: pollEvery },
   );
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());

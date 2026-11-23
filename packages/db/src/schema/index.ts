@@ -25,3 +25,4 @@ export * from './period-close';
 export * from './onboarding';
 export * from './joining';
 export * from './payroll-run';
+export * from './demo-suggestions';

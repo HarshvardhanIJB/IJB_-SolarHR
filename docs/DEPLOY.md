@@ -1,0 +1,295 @@
+# Dev site on Railway (free plan)
+
+A hosted copy of `main` that follows every push, so you can watch progress without running anything,
+and two or three HR people and a few test candidates can click through it and leave suggestions.
+
+> **Only invented data belongs on this site.** It is a demo: statutory values in it are unverified and
+> security hardening has not been done. Never put a real person, a real salary, a real Aadhaar, PAN or
+> bank number, or any file from `data/private/` on it. Anyone who has the address and the site password
+> can sign in as any of the demo people, by design.
+>
+> **Demo mode only runs on a database that was empty when it was first used.** The first release with
+> `DEMO_MODE=true` marks its database as a demo (a row in `demo_database_marker`), and only if that
+> database holds no organisation, person or login. A release with `DEMO_MODE=true` against a database
+> that has data and no mark is refused before it changes anything; the web app and the worker refuse to
+> start with `DEMO_MODE=true` on an unmarked database. So use the new, empty `Postgres` service this
+> checklist creates, and never point a demo at a database that holds real data.
+
+Everything below is done in the Railway dashboard. Nothing in this checklist needs a credit card. Allow about fifteen minutes.
+
+## What you are setting up
+
+| Part                                                      | What it is                                                      |
+| --------------------------------------------------------- | --------------------------------------------------------------- |
+| `web` service                                             | The website. Built from `Dockerfile.web`. Public address.        |
+| `worker` service                                          | Background jobs (reminders, expiry, PDF letters). `Dockerfile.worker`. No public address. |
+| `Postgres` service                                        | The database.                                                   |
+| `Bucket`                                                  | File storage (uploaded documents, generated PDFs).              |
+
+That is exactly three services (the free plan allows three) and one bucket (it allows one).
+
+**Why it can live on the free plan.** Railway puts a free service to sleep after 5 to 10 minutes
+without outbound network traffic, and wakes it on the next request. So the site is built to be silent
+when nobody is there: with `QUIET_WHEN_IDLE=true` the web app keeps no database connection open and
+sends nothing, and the worker stops all polling and closes its connections five minutes after the last
+visitor (the web app tells it "someone is here" while people use the site). Then all three services
+sleep, and you pay nothing while they do. See "How much it costs" below.
+
+## 1. Accounts
+
+1. Sign in at railway.com with the GitHub account that has access to this repository. Railway needs a
+   GitHub account with contributor access to the repository for deploy-on-push to work.
+2. Verify your Railway account if it asks. An unverified account runs as a "Limited Trial" with
+   restricted network access and no buckets, which will not work for this site.
+
+## 2. Project and services
+
+1. **New Project → Deploy from GitHub repo →** pick this repository. When it asks, do not accept the
+   automatic settings; you will set them below. Rename the service to **`web`**.
+2. In the project, **+ New → Database → Add PostgreSQL.** Leave its name as **`Postgres`**.
+3. **+ New → GitHub Repo →** the same repository again. Rename this service to **`worker`**.
+4. **+ New → Bucket.** Name it **`Bucket`**. (Railway picks the region; you cannot choose one on the
+   free plan. That is fine for invented data.)
+
+Names matter: the variables below refer to `Postgres`, `Bucket`, `web` and `worker` exactly.
+
+## 3. Service settings (Settings tab of each service)
+
+Railway's "config as code" files (`railway.json`) are being retired on 2026-12-01 and the replacement
+does not yet describe Dockerfile builds, so this setup uses dashboard settings only.
+
+**`web`**
+
+- Source → **Branch connected to production:** `main` (this is what makes it redeploy on every push).
+  Leave **Root Directory** empty (the build needs the whole repository).
+- Variables → `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.web` (it is in the variable list below).
+- Deploy → **Pre-deploy Command:** `pnpm release`
+  (migrates the database and, in demo mode, seeds the invented organisation; safe to repeat).
+- Deploy → **Healthcheck Path:** `/api/health`
+- Deploy → **Serverless:** switch **on**.
+- Networking → **Generate Domain.** This is the address you share.
+
+**`worker`**
+
+- Source → branch `main`, Root Directory empty.
+- Variables → `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.worker`.
+- Deploy → **Serverless:** switch **on**. No domain, no pre-deploy command, no healthcheck path.
+
+**`Postgres`**
+
+- Settings → **Serverless:** switch **on**, if the toggle is offered for the database. (The Free plan
+  page says databases sleep like services; if you do not see a switch, nothing needs doing.)
+
+The Serverless switch only takes effect after the service has been deployed once more; the first
+deploys below do that.
+
+## 4. Variables
+
+Names only are in `.env.deploy.example`. Put the shared ones in **Project → Settings → Shared
+Variables** and add them to both `web` and `worker`, or type them into each service. The
+`${{...}}` values are Railway reference variables: type them exactly, they fill themselves in.
+
+Secrets you make yourself (run each on your own machine; paste the result, never commit it):
+
+| Variable                | Make it with                                         |
+| ----------------------- | ---------------------------------------------------- |
+| `BETTER_AUTH_SECRET`    | `openssl rand -base64 32`                            |
+| `FIELD_ENCRYPTION_KEYS` | `echo "k1:$(openssl rand -base64 32)"`               |
+| `BLIND_INDEX_KEY`       | `openssl rand -base64 32`                            |
+| `WORKER_WAKE_TOKEN`     | `openssl rand -hex 24`                               |
+| `SITE_PASSWORD`         | Choose one (at least 8 characters). Easy to say aloud. |
+
+Both services (`web` and `worker`):
+
+| Variable                                                                 | What it is                                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `APP_URL` = `https://${{web.RAILWAY_PUBLIC_DOMAIN}}`                     | The site's own address.                                                  |
+| `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`                            | Database, over Railway's private network.                                |
+| `S3_ENDPOINT` = `${{Bucket.ENDPOINT}}`                                   | Storage address.                                                         |
+| `S3_REGION` = `${{Bucket.REGION}}`                                       |                                                                          |
+| `S3_BUCKET` = `${{Bucket.BUCKET}}`                                       |                                                                          |
+| `S3_ACCESS_KEY_ID` = `${{Bucket.ACCESS_KEY_ID}}`                         |                                                                          |
+| `S3_SECRET_ACCESS_KEY` = `${{Bucket.SECRET_ACCESS_KEY}}`                 |                                                                          |
+| `S3_FORCE_PATH_STYLE` = `false`                                          | Railway buckets use virtual-host style addresses. (If the bucket's Credentials tab says path style, use `true`.) |
+| `AUTH_ORG_SLUG` = `demo`                                                 | Which organisation people sign in to (the invented demo one).           |
+| `BETTER_AUTH_SECRET`, `FIELD_ENCRYPTION_KEYS`, `BLIND_INDEX_KEY`         | Secrets above. Same value on both services.                              |
+| `WORKER_WAKE_TOKEN`                                                      | Secret above. Same value on both: the web app uses it to wake the worker. |
+| `QUIET_WHEN_IDLE` = `true`                                               | Go quiet when nobody is using the site (what keeps it free).             |
+| `QUIET_IDLE_MINUTES` = `5`                                               | How long the worker keeps working after the last visitor.                |
+| `DEMO_MODE` = `true`                                                     | Banner, codes shown on screen, "sign in as" panel, suggestions.          |
+
+Only `web`:
+
+| Variable                                                   | What it is                                       |
+| ---------------------------------------------------------- | ------------------------------------------------ |
+| `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.web`               | Which Dockerfile to build.                       |
+| `SITE_PASSWORD`                                            | The password the whole site asks for, once.      |
+| `WORKER_URL` = `http://${{worker.RAILWAY_PRIVATE_DOMAIN}}:8080` | Where the web app wakes the worker, privately.   |
+
+Only `worker`:
+
+| Variable                                       | What it is                          |
+| ---------------------------------------------- | ----------------------------------- |
+| `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.worker` | Which Dockerfile to build.          |
+| `WORKER_PORT` = `8080`                         | Port of the wake and health endpoint. |
+
+Set the variables **before the first deploy** (and `DEMO_MODE` in particular): the web image reads it
+while it is built, so that every page, including ones that would otherwise be prerendered, carries the
+demo banner. Changing it later rebuilds the image, which Railway does by itself.
+
+Never set `ANTHROPIC_API_KEY` on this site: in demo mode nothing is sent to any outside service.
+
+## 5. Storage settings (browser uploads)
+
+Uploading a document from the browser goes straight to the bucket, so the bucket must allow the site's
+address (a CORS rule). **The release step sets it for you** on every deploy, for `APP_URL`, through the
+storage settings the site already has: the release log says `storage upload rule: set` (or `unchanged`
+on later deploys). Nothing for you to do.
+
+If the log instead says `WARNING storage upload rule: failed ... the bucket refused the upload rule`,
+the bucket did not accept the call, and uploads from the browser will not work until the rule is set by
+hand (the rest of the site works). Once, on your own machine, with the AWS command line installed and
+the bucket's values from Railway (Bucket → Credentials):
+
+```bash
+export AWS_ACCESS_KEY_ID=...        # from the bucket's Credentials tab
+export AWS_SECRET_ACCESS_KEY=...    # from the bucket's Credentials tab
+cat > cors.json <<'JSON'
+{ "CORSRules": [ {
+    "ID": "solarhr-app",
+    "AllowedOrigins": ["https://YOUR-WEB-ADDRESS.up.railway.app"],
+    "AllowedMethods": ["GET", "PUT", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3000
+} ] }
+JSON
+aws s3api put-bucket-cors --bucket BUCKET_NAME --endpoint-url BUCKET_ENDPOINT \
+  --cors-configuration file://cors.json
+```
+
+## 6. Deploy, and the first sign-in
+
+1. Deploy `Postgres`, then `web` and `worker` (Railway deploys them when you add variables; click
+   **Deploy** on each if it has not). The first build takes several minutes. The `web` deploy runs
+   `pnpm release` first: you will see "migrating" and "demo ready" in its logs.
+2. Turn the **Serverless** switches on (step 3) and redeploy each service once, so they take effect.
+3. Open the web address. It asks for the **site password**. Then you land on the staff sign-in, with
+   a **Sign in as a demo person** list underneath: pick **HR admin**.
+4. From now on every push to `main` deploys by itself.
+
+## 7. Inviting a reviewer
+
+Send them the web address and the site password, and nothing else. They pick a role from the list on
+the sign-in screen (or, for the candidate side, open **Applying for a job? Sign in with your phone**,
+type any phone number and use the code that appears on the screen). Every screen shows a **Suggest a
+change** button. Their suggestions appear for HR admins under **Demo suggestions** (newest first, with
+the page, the role and the time, a page filter, an export and "Mark as noted").
+
+To change the site password: change `SITE_PASSWORD` on `web`. Everyone has to enter it again.
+
+## 8. Resetting the demo data
+
+A reviewer who adds records of their own (a new legal entity, say) can make one demo seed step refuse to
+run on the next deploy. The deploy still goes ahead and the release log says `SEED FAILED (continuing)`.
+A reset gives a clean demo database again.
+
+On `web`, add the variable `DEMO_RESET` = `true` and redeploy. The release step empties the database
+and seeds the invented organisation again. **Then delete the variable**, or the next deploy will empty
+it again. (It only works while `DEMO_MODE` is `true` and only on a database marked as a demo: it refuses on any
+other, before it deletes anything.)
+
+## 9. How much it costs, how much of the $1 is used, and what happens when it runs out
+
+**Estimate (measured here, priced at Railway's listed rates: memory $10 per GB-month, CPU $20 per
+vCPU-month, taken as 720 hours).** Measured with the real images limited to 0.5 GB each:
+
+| Part       | Working memory                                         | CPU while awake                 |
+| ---------- | ------------------------------------------------------ | ------------------------------- |
+| `web`      | 140 MB idle, 208 MB while loading pages (about 245 MB with file cache) | about 0.01 vCPU |
+| `worker`   | 213 to 222 MB while running; about 232 MB while it computes a payroll run (7 people, 4.6 s); about 266 MB while it renders a PDF (the browser is closed afterwards) | about 0.02 vCPU polling |
+| `Postgres` | assumed 150 MB (not measurable here)                   | assumed 0.01 vCPU               |
+
+All three awake cost about **$0.009 to $0.011 per hour** (memory $0.0079 to $0.0097, CPU about $0.0011).
+The volume (0.5 GB, $0.15 per GB-month) is about $0.08 a month, the bucket and network are cents or
+less. So **about $0.92 of the $1 buys roughly 85 to 100 hours of everything being awake each month.**
+
+What counts as "awake" is longer than the time people spend: after the last click the web app stays
+awake 5 to 10 minutes, the worker works 5 minutes more and then needs 5 to 10 minutes to be put to
+sleep, and the database sleeps 5 to 10 minutes after the worker stops. Count about **11 minutes of
+extra awake time per burst of use.** For example, two bursts a day on 22 working days, 3 hours of use
+a day in total, is 66 hours of use plus 8 hours of tail: about 74 awake hours, about $0.70. Four hours
+a day in two bursts is about 96 hours: right at the limit. Many short visits cost more than a few long
+ones (six 20-minute visits a day is 44 hours of use but about 68 awake hours).
+
+Assumptions: the three services are awake together; every visit starts a fresh tail; nobody keeps working
+through the tail (screens that refresh themselves, such as the organisation chart and the hiring board,
+stop refreshing after 3 minutes without a mouse, key or touch and when the tab is in the background, so
+a forgotten tab no longer keeps everything awake; the next input resumes them); memory
+is billed on what the container actually uses. Railway's own numbers decide: check them (next point).
+
+- Railway dashboard → **Usage** (workspace or project; usage is listed per service, with the amount
+  against your included $1). Check it after the first few days.
+- When the $1 is used up, **your services stop until the next billing month** (or until you upgrade).
+  The database volume and bucket files are kept; bucket access is paused meanwhile. Nothing is lost,
+  and no card is charged on the free plan.
+- To see what is eating usage, look at the logs: a service that never goes quiet shows no
+  `quiet:` lines (below), and Railway's usage graph shows it running around the clock.
+
+### Seeing that it is working
+
+In each service's logs:
+
+- worker: `[worker] quiet: no activity for 5 min; polling stopped and database connections closed (the worker and the database can sleep)` when it goes quiet, and `[worker] waking (wake call): starting queues and catching up` then `caught up: ran N sweeps for whatever fell due` when someone arrives.
+- web: `[web] database connections: 0 (idle)` a few seconds after the last request, `[web] database connections: opened (active)` on the next one, and `[web] active: told the worker someone is here` when it wakes the worker after a quiet spell.
+- Railway marks a sleeping service as "Sleeping" on the project canvas.
+
+The first visit after a quiet spell is slow (the website, the worker and the database each wake up) and
+may briefly show an error page: wait ten seconds and refresh.
+
+## If the build fails on Railway
+
+`next build` of the web app needs about 3 GB of memory. If the free plan cannot build it (the deploy
+log ends with `JavaScript heap out of memory` or the build is killed), build the two images on GitHub
+instead and point Railway at them. Nothing runs on GitHub unless you start it.
+
+1. On GitHub: the repository's **Actions** tab → **Dev site images** → **Run workflow** (leave "demo
+   mode" ticked) → wait for both jobs (`web`, `worker`) to finish. They push
+   `ghcr.io/<owner>/<repo>-web` and `ghcr.io/<owner>/<repo>-worker` (all lower case), built for amd64.
+2. Let Railway pull them. The images contain the source code, so by default they are private: either
+   (a) on GitHub open your profile → **Packages** → each image → **Package settings** → **Change
+   visibility** → Public (fine only if the code may be public), or (b) create a GitHub personal access
+   token with the `read:packages` permission and give it to Railway in the next step.
+3. In Railway, for **`web`**: Settings → Source → **Disconnect** the repository → **Connect Image** →
+   `ghcr.io/<owner>/<repo>-web:latest` (for (b) add your GitHub user name and the token as the registry
+   credentials). Do the same for **`worker`** with the `-worker` image. Delete the
+   `RAILWAY_DOCKERFILE_PATH` variable on both. The pre-deploy command (`pnpm release`), the healthcheck
+   path, the variables and the Serverless switch stay as they are.
+4. Deploy each service. An image source does not redeploy by itself when a new image is pushed: after
+   each **Run workflow**, press **Redeploy** on `web` and `worker` (or let Railway pull `latest`).
+
+Going back to building on Railway: Source → Disconnect image → connect the repository again.
+
+## 10. If the free plan is too tight
+
+Move the same project to **Hobby** ($5 a month, with $5 of usage included): Workspace → **Billing**
+→ upgrade. Nothing is rebuilt and nothing changes in the project. After that you may also switch
+**Serverless** off on `web` (always on, no first-visit delay), choose a region and add a custom domain.
+
+## Known gaps (not verified without a Railway account)
+
+These were taken from Railway's documentation and could not be tried from here: that deploy-on-push is
+available on the free plan (the documentation does not say otherwise); that the Serverless switch is
+offered on all three services of a free project; that waking over the private network behaves as the
+documentation says (its first request can fail with a 502, which is why the web app retries on the next
+click); which Postgres version the template installs (the code is tested on 17); and the memory Railway gives a build on the free plan. `next build` of this app needs a Node heap of
+more than 2 GB (the Dockerfile asks for 4 GB; building here used about 3 GB). If the web build is killed
+for memory, tell me: the image can be built elsewhere (for example in GitHub Actions) and Railway told
+to run that image instead.
+
+The images were built and run for `linux/amd64` (what Railway runs), but only under emulation on an
+Apple-silicon machine, which roughly doubles memory use and made the PDF render 15 times slower: there
+the worker rendered a PDF with a 1 GB limit (peak 552 MB) and was killed by the 512 MB limit, and the
+release step peaked at about 600 MB. On a real amd64 host expect the native numbers in the table above
+(release about 310 MB, worker 266 MB while rendering). If Railway's 0.5 GB limit does kill the release
+step or a render, say so: both have headroom to trim.

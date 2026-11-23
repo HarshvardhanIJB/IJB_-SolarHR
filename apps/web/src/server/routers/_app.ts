@@ -4,6 +4,7 @@ import { attendance } from './attendance';
 import { audit } from './audit';
 import { careers } from './careers';
 import { compensation } from './compensation';
+import { demo } from './demo';
 import { documents } from './documents';
 import { health } from './health';
 import { hiring } from './hiring';
@@ -49,6 +50,7 @@ export const appRouter = router({
   leave,
   periodClose,
   payrollRun,
+  demo,
 });
 
 export type AppRouter = typeof appRouter;

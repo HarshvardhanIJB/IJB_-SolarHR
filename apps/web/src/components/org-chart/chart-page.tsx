@@ -38,6 +38,7 @@ import { ReparentSheet } from './reparent-sheet';
 import { RequisitionDraftSheet } from './requisition-sheet';
 import { SeatInspector } from './seat-inspector';
 import type { SeatActions } from './seat-card';
+import { usePollEvery } from '../../lib/user-activity';
 
 type ViewMode = 'chart' | 'outline';
 
@@ -100,9 +101,10 @@ export function ChartPage() {
     writeParams({ asOf: next === todayISO() ? null : next });
   };
 
+  const pollEvery = usePollEvery(20_000);
   const chart = trpc.org.chart.get.useQuery(asOf ? { asOf } : undefined, {
     retry: false,
-    refetchInterval: 20_000,
+    refetchInterval: pollEvery,
     refetchOnWindowFocus: true,
   });
   const nodes = chart.data?.nodes;
