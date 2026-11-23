@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from '@solarhr/db/orm';
 import { auditLog, sessions, users } from '@solarhr/db';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
+import { systemActor } from '../access/actor';
 import { getFieldCipher } from '../crypto/sensitive';
 import { createAuth, type Auth } from './auth';
 import {
@@ -117,15 +118,23 @@ describe.skipIf(!gate.available)('demo mode (database)', () => {
     expect(
       (await call(demoAuth, '/demo/sign-in', { email: 'admin@demo.solarhr.test' })).status,
     ).toBe(400);
-    // A real (non-demo-domain) staff account cannot be reached through the panel.
-    await provisionStaffUser(t.client.db, {
-      orgId: t.orgId,
-      email: 'real.person@example.test',
+    // A real (non-demo-domain) staff account cannot be reached through the panel: only the fixed
+    // list of keys works, and each means `<key>@demo.solarhr.test`.
+    const real = await provisionStaffUser(t.client.db, systemActor(t.orgId), {
       name: 'Real Person',
+      email: 'real.person@example.test',
       password: 'a-long-enough-password-1',
       phoneNumber: '+919000000777',
-    } as never).catch(() => undefined);
+    });
     expect((await call(demoAuth, '/demo/sign-in', { key: 'real.person' })).status).toBe(400);
+    expect(
+      (
+        await t.client.db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.userId, real.id))
+      ).length,
+    ).toBe(0);
 
     const countSessions = async () =>
       (
