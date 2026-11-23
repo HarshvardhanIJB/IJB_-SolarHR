@@ -38,9 +38,11 @@ COPY --from=build /app /app
 # Everything is read-only to the app except Next's own (empty) cache folder.
 RUN mkdir -p /app/apps/web/.next/cache && chown node:node /app/apps/web/.next/cache
 USER node
-WORKDIR /app/apps/web
+# The working folder is the repository root, so the host's pre-deploy command `pnpm release` finds the
+# root script; the server starts from apps/web.
+WORKDIR /app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 # `exec` so SIGTERM reaches Next (it finishes open requests and exits). PORT is set by the host.
-CMD ["sh", "-c", "exec node node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT:-3000}"]
+CMD ["sh", "-c", "cd apps/web && exec node node_modules/next/dist/bin/next start -H 0.0.0.0 -p ${PORT:-3000}"]
