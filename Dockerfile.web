@@ -15,18 +15,20 @@ ENV CI=true
 RUN npm install --global pnpm@10.34.9 --no-fund --no-audit && npm cache clean --force
 WORKDIR /app
 
-FROM base AS build
 # Dependencies first (cached until the lockfile changes): fetch into pnpm's store, install offline later.
+# The store lives outside /app and stays in this stage: it is not part of the final image.
+FROM base AS deps
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
 RUN sed -i '/^use-node-version/d' .npmrc && pnpm fetch
+
+FROM deps AS build
 COPY . .
 # DEMO_MODE must be known when the image is built: a demo build renders every page per request so
 # the demo banner is on all of them. Railway passes the service's variables to the build as ARGs.
 ARG DEMO_MODE=false
 RUN sed -i '/^use-node-version/d' .npmrc \
  && pnpm install --offline --frozen-lockfile \
- && DEMO_MODE=$DEMO_MODE pnpm --filter @solarhr/web build \
- && rm -rf /root/.local/share/pnpm /root/.cache /pnpm/store
+ && DEMO_MODE=$DEMO_MODE pnpm --filter @solarhr/web build
 
 FROM base AS run
 ENV NODE_ENV=production
