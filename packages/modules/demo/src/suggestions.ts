@@ -99,6 +99,9 @@ export async function markSuggestionNoted(s: ScopedSession, id: string): Promise
   return s.update(suggestionsResource, id, { notedAt: new Date(), notedBy: s.actor.userId });
 }
 
+/** Byte order mark: tells Excel the file is UTF-8. */
+const BOM = String.fromCharCode(0xfeff);
+
 function csvCell(value: string): string {
   // A spreadsheet runs a cell that starts with = + - @ as a formula: make it text.
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
@@ -125,5 +128,5 @@ export async function exportSuggestionsCsv(
         .join(','),
     ),
   ];
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return `${BOM}${lines.join('\r\n')}\r\n`;
 }
