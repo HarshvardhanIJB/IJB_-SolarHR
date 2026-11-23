@@ -20,7 +20,7 @@
     "db:down": "docker compose down",
     "db:generate": "pnpm --filter @solarhr/db generate",
     "db:migrate": "pnpm --filter @solarhr/db migrate",
-    "db:seed": "pnpm --filter @solarhr/core seed && pnpm --filter @solarhr/module-rules seed && pnpm --filter @solarhr/module-recruitment seed && pnpm --filter @solarhr/module-compensation seed && pnpm --filter @solarhr/module-attendance seed && pnpm --filter @solarhr/module-leave seed && pnpm --filter @solarhr/module-offers seed && pnpm --filter @solarhr/module-period-close seed && pnpm --filter @solarhr/module-onboarding seed && pnpm --filter @solarhr/module-joining seed",
+    "db:seed": "pnpm --filter @solarhr/core seed && pnpm --filter @solarhr/module-rules seed && pnpm --filter @solarhr/module-recruitment seed && pnpm --filter @solarhr/module-compensation seed && pnpm --filter @solarhr/module-attendance seed && pnpm --filter @solarhr/module-leave seed && pnpm --filter @solarhr/module-offers seed && pnpm --filter @solarhr/module-period-close seed && pnpm --filter @solarhr/module-payroll-run seed && pnpm --filter @solarhr/module-onboarding seed && pnpm --filter @solarhr/module-joining seed",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "release": "cd packages/modules/demo && node --import tsx src/release-run.ts"
   },

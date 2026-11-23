@@ -1,0 +1,45 @@
+/*
+ * Plain constants safe to import from browser code.
+ */
+export const POLICY_PACK = 'payroll_policy';
+export const COUNTRY = 'IN';
+
+/** Approval entity types. Each is one step held as data in a workflow. */
+export const VERIFY_ENTITY = 'payroll.run_verification';
+export const APPROVE_ENTITY = 'payroll.run_approval';
+export const ADJUSTMENT_ENTITY = 'payroll.adjustment';
+export const HOLD_ENTITY = 'payroll.hold';
+
+/** Audit entity types. */
+export const AUDIT = {
+  group: 'payroll.pay_group',
+  groupVersion: 'payroll.pay_group_version',
+  run: 'payroll.run',
+  person: 'payroll.run_person',
+  adjustmentType: 'payroll.adjustment_type',
+  adjustment: 'payroll.adjustment',
+  hold: 'payroll.hold',
+  review: 'payroll.variance_review',
+  result: 'payroll.result',
+} as const;
+
+/** Notification event keys. */
+export const EVENTS = {
+  sentBack: 'payroll.run_sent_back',
+  waiting: 'payroll.run_waiting',
+} as const;
+
+/** The queue the worker reads compute jobs from. The payload carries ids only, never an amount. */
+export const COMPUTE_QUEUE = 'payroll-run.compute';
+
+/** Purposes of the sealed columns (`<table>.<column>`). */
+export const SEAL = {
+  input: 'payroll_run_people.input',
+  result: 'payroll_run_people.result',
+  extras: 'payroll_run_people.extras',
+  totals: 'payroll_runs.totals',
+  adjustment: 'payroll_adjustments.amount',
+} as const;
+
+/** Longest list of people in one run. */
+export const MAX_RUN_PEOPLE = 2000;

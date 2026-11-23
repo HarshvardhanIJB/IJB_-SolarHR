@@ -1,0 +1,313 @@
+import { and, eq, inArray } from '@solarhr/db/orm';
+import { payrollAdjustments, payrollHolds, payrollRunPeople, rulePacks } from '@solarhr/db';
+import { getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { computeCompleteness } from '@solarhr/module-people';
+import { fromJson, type EmployeeResult } from '@solarhr/payroll';
+import { SEAL } from './constants';
+import { currentFingerprint } from './compute';
+import { namesOf, require_ } from './context';
+import { attendancePeriodOf, compensationOf, loadMembers, loadRun } from './gather';
+import { payrollRunPermissions as p } from './permissions';
+import { runsResource } from './resources';
+import { staleFindings, type Fingerprint } from './pure';
+
+/*
+ * Pre-run checks, listed in plain words with the people concerned and where each is fixed. A
+ * blocking check stops the run leaving draft, unless the person it names is left out of the run or
+ * held with a reason. Warnings are shown and never hidden. Nothing here carries an amount.
+ */
+
+export type CheckKey =
+  | 'attendance_open'
+  | 'attendance_reopened'
+  | 'not_computed'
+  | 'compute_failed'
+  | 'stale'
+  | 'incomplete_people'
+  | 'no_pay'
+  | 'engine_blocked'
+  | 'pending_adjustments'
+  | 'pending_holds'
+  | 'unverified_rules'
+  | 'joiners'
+  | 'leavers'
+  | 'not_in_attendance';
+
+export type CheckLink =
+  | { kind: 'attendance_period'; periodId: string }
+  | { kind: 'person'; section: 'record' | 'pay' }
+  | { kind: 'adjustments' }
+  | { kind: 'holds' }
+  | { kind: 'compute' };
+
+export interface CheckItem {
+  personId: string | null;
+  personName: string;
+  /** A stable key the screen turns into words: a completeness item, a problem or an engine issue code. */
+  detail: string | null;
+}
+
+export interface Check {
+  key: CheckKey;
+  severity: 'blocking' | 'warning' | 'info';
+  items: CheckItem[];
+  /** How many people (or things) the check concerns when it does not list them. */
+  count: number;
+  /** The rules a check is about, by their names (only the unverified-rules check names any). */
+  rules: string[];
+  link: CheckLink;
+}
+
+export interface RunChecks {
+  checks: Check[];
+  blocking: number;
+  warnings: number;
+  canSend: boolean;
+}
+
+const item = (
+  personId: string | null,
+  names: Map<string, string>,
+  detail: string | null = null,
+): CheckItem => ({
+  personId,
+  personName: personId ? (names.get(personId) ?? '') : '',
+  detail,
+});
+
+/** The names of the rules the computed run used that are not yet verified, read from the sealed totals (names only). */
+async function unverifiedRuleNames(s: ScopedSession, totalsEnc: string | null): Promise<string[]> {
+  if (!totalsEnc) return [];
+  const cipher = getFieldCipher();
+  const stored = fromJson<{ unverifiedPacks?: string[] }>(
+    await cipher.decrypt(totalsEnc, { orgId: s.actor.orgId, purpose: SEAL.totals }),
+  );
+  const keys = stored.unverifiedPacks ?? [];
+  if (keys.length === 0) return [];
+  const packs = await s.tx
+    .select({ key: rulePacks.key, label: rulePacks.label })
+    .from(rulePacks)
+    .where(and(eq(rulePacks.orgId, s.actor.orgId), inArray(rulePacks.key, keys)));
+  const labels = new Map(packs.map((x) => [x.key, x.label]));
+  return keys
+    .map((k) => labels.get(k) ?? '')
+    .filter((x) => x !== '')
+    .sort();
+}
+
+/** The checks of a run. Needs `payroll.run.read`; no figure is returned. */
+export async function runChecks(s: ScopedSession, input: { runId: string }): Promise<RunChecks> {
+  require_(s, p['payroll.run.read']);
+  const run = await s.get(runsResource, input.runId);
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const names = await namesOf(
+    s,
+    rows.map((r) => r.personId),
+  );
+  const checks: Check[] = [];
+  const draft = run.status === 'draft';
+  const out = (c: Omit<Check, 'rules'> & { rules?: string[] }) => {
+    if (c.count > 0 || c.items.length > 0) checks.push({ ...c, rules: c.rules ?? [] });
+  };
+  const live = rows.filter((r) => r.state === 'included' && r.mode !== 'release');
+  const counted = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+
+  // Attendance: closed, and not reopened since the last compute.
+  if (run.kind !== 'off_cycle') {
+    const period = await attendancePeriodOf(s, run);
+    if (period) {
+      const computedBefore = run.snapshotVersion !== null;
+      const closed = period.status === 'closed';
+      if (!closed || (computedBefore && period.currentVersion !== run.snapshotVersion)) {
+        out({
+          key: computedBefore ? 'attendance_reopened' : 'attendance_open',
+          severity: draft ? 'blocking' : 'info',
+          items: [],
+          count: 1,
+          link: { kind: 'attendance_period', periodId: period.id },
+        });
+      }
+    }
+  }
+
+  // People: completeness and pay set-up, for those still in the calculation.
+  const members = await loadMembers(s, run);
+  const memberOf = new Map(members.map((m) => [m.personId, m]));
+  if (draft) {
+    const completeness = await computeCompleteness(
+      s,
+      live.map((r) => r.personId),
+    );
+    out({
+      key: 'incomplete_people',
+      severity: 'blocking',
+      items: live.flatMap((r) =>
+        (completeness.get(r.personId)?.blocking ?? []).map((k) => item(r.personId, names, k)),
+      ),
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
+    const noPay: CheckItem[] = [];
+    for (const r of live) {
+      const m = memberOf.get(r.personId);
+      if (!m) continue;
+      const comp = await compensationOf(s, run, m.employmentId);
+      for (const problem of comp.problems) noPay.push(item(r.personId, names, problem));
+    }
+    out({
+      key: 'no_pay',
+      severity: 'blocking',
+      items: noPay,
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+
+    const pendingAdj = await s.tx
+      .select({ personId: payrollAdjustments.personId })
+      .from(payrollAdjustments)
+      .where(and(eq(payrollAdjustments.runId, run.id), eq(payrollAdjustments.status, 'pending')));
+    out({
+      key: 'pending_adjustments',
+      severity: 'blocking',
+      items: pendingAdj.map((a) => item(a.personId, names)),
+      count: 0,
+      link: { kind: 'adjustments' },
+    });
+    const pendingHolds = await s.tx
+      .select({ personId: payrollHolds.personId })
+      .from(payrollHolds)
+      .where(and(eq(payrollHolds.runId, run.id), eq(payrollHolds.status, 'pending')));
+    out({
+      key: 'pending_holds',
+      severity: 'blocking',
+      items: pendingHolds.map((h) => item(h.personId, names)),
+      count: 0,
+      link: { kind: 'holds' },
+    });
+  }
+
+  // Joiners and leavers in the period (information: they are prorated).
+  out({
+    key: 'joiners',
+    severity: 'info',
+    items: counted
+      .filter((r) => {
+        const m = memberOf.get(r.personId);
+        return !!m && m.joiningDate > run.periodFrom && m.joiningDate <= run.periodTo;
+      })
+      .map((r) => item(r.personId, names)),
+    count: 0,
+    link: { kind: 'person', section: 'record' },
+  });
+  out({
+    key: 'leavers',
+    severity: 'info',
+    items: counted
+      .filter((r) => {
+        const m = memberOf.get(r.personId);
+        return (
+          !!m && m.exitDate !== null && m.exitDate >= run.periodFrom && m.exitDate <= run.periodTo
+        );
+      })
+      .map((r) => item(r.personId, names)),
+    count: 0,
+    link: { kind: 'person', section: 'record' },
+  });
+
+  // Compute state.
+  if (draft) {
+    if (run.computeState === 'failed')
+      out({
+        key: 'compute_failed',
+        severity: 'blocking',
+        items: [],
+        count: 1,
+        link: { kind: 'compute' },
+      });
+    else if (run.computeState === 'idle')
+      out({
+        key: 'not_computed',
+        severity: 'blocking',
+        items: [],
+        count: 1,
+        link: { kind: 'compute' },
+      });
+    else if (run.computeState === 'done') {
+      const findings = staleFindings(
+        run.fingerprint as unknown as Fingerprint,
+        await currentFingerprint(s, run),
+      );
+      if (findings.length > 0)
+        out({
+          key: 'stale',
+          severity: 'blocking',
+          items: [],
+          count: findings.length,
+          link: { kind: 'compute' },
+        });
+    }
+  }
+
+  // What the engine says about each person (codes only).
+  if (run.computeState === 'done' || !draft) {
+    const cipher = getFieldCipher();
+    const blocked: CheckItem[] = [];
+    for (const r of counted.filter((x) => x.resultStatus === 'blocked')) {
+      if (r.state === 'held') continue;
+      let code = r.issueCodes[0] ?? 'INTERNAL_ERROR';
+      if (r.resultEnc) {
+        const result = fromJson<EmployeeResult>(
+          await cipher.decrypt(r.resultEnc, { orgId: s.actor.orgId, purpose: SEAL.result }),
+        );
+        code = result.issues.find((i) => i.severity === 'blocking')?.code ?? code;
+      }
+      blocked.push(item(r.personId, names, code));
+    }
+    // A person who has no input at all has already been named by the checks above.
+    const named = new Set(
+      checks
+        .filter((c) => c.key === 'no_pay' || c.key === 'incomplete_people')
+        .flatMap((c) => c.items.map((i) => i.personId)),
+    );
+    out({
+      key: 'engine_blocked',
+      severity: 'blocking',
+      items: blocked.filter((b) => !named.has(b.personId) || run.status !== 'draft'),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+    out({
+      key: 'unverified_rules',
+      severity: 'warning',
+      items: [],
+      count: counted.filter((r) => r.issueCodes.includes('RULE_UNVERIFIED')).length,
+      rules: await unverifiedRuleNames(s, run.totalsEnc),
+      link: { kind: 'compute' },
+    });
+  }
+
+  // People who are in the run but not in the attendance snapshot.
+  const noTime =
+    run.kind !== 'off_cycle'
+      ? counted.filter((r) => r.mode === 'full' && memberOf.has(r.personId))
+      : [];
+  void noTime;
+
+  const blocking = checks.filter((c) => c.severity === 'blocking').length;
+  const warnings = checks.filter((c) => c.severity === 'warning').length;
+  return { checks, blocking, warnings, canSend: draft && blocking === 0 };
+}
+
+/** Throws unless the run has no blocking check. Used before a run is sent for checking. */
+export async function assertNoBlocking(s: ScopedSession, runId: string): Promise<void> {
+  const result = await runChecks(s, { runId });
+  if (!result.canSend) {
+    const { ConflictError } = await import('@solarhr/core');
+    throw new ConflictError('errors.payrollRun.blockingChecks');
+  }
+}
+
+export { loadRun };

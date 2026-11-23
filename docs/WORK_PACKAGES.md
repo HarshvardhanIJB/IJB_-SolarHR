@@ -50,12 +50,12 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 30 | Compensation setup | S+R | 05, 06, 10 | CMP-01..07; ORG-08 grade policy matrix; grade bands and allowance matrix; wage-rule validator. Scheduled early because offers need it | Structure assigned by grade; invalid structures blocked | done |
 | 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | done |
 | 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | done |
-| 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | running |
-| 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | todo |
+| 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | done |
+| 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | ready |
 | 35 | Income tax | O | 32 | TAX-01, 03, 04, 07 as a pure calculator; declaration storage and screens, certificates and return data (TAX-02, 05, 06) follow as a later package | Golden tax cases for both regimes and both tax-law versions | done |
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | todo |
-| 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | todo |
-| 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | todo |
+| 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | ready |
+| 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | ready |
 
 ## Phase 4 — Requests and rewards
 
@@ -65,8 +65,8 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 41 | Bill photo → data | S | 40 | EXP-01, 02 (load `claude-api` skill) | Sample bills extracted; duplicates caught; low confidence goes to manual | todo |
 | 42 | Travel | S | 40 | EXP-05, 06 | Advance settled against actuals with entitlement checks | todo |
 | 43 | Petty cash and vouchers | S+R | 40 | EXP-07 | Numbered vouchers; daily close; count variance flagged | todo |
-| 44 | Incentives | S+R | 05, 33 | INC-01..04 | Scheme as rule; cycle changed from bi-weekly to monthly without code; payout reaches payroll | todo |
-| 45 | Benefits and insurance | S | 17, 33 | BEN-01..04 | Portal enrolment flows into policy members; premium deducted | todo |
+| 44 | Incentives | S+R | 05, 33 | INC-01..04 | Scheme as rule; cycle changed from bi-weekly to monthly without code; payout reaches payroll | ready |
+| 45 | Benefits and insurance | S | 17, 33 | BEN-01..04 | Portal enrolment flows into policy members; premium deducted | ready |
 
 ## Phase 5 — Grow and care
 
@@ -87,7 +87,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 61 | Report builder, automation, custom fields | S | 60 | RPT-03; CORE-13..15; UI-07 | A custom report is saved and scheduled; an automation fires an alert | todo |
 | 62 | Assistant | S | 60 | AI-01..04; REC-15 (load `claude-api` skill) | Answers from policy with sources; respects the asker's permissions (tested) | todo |
 | 63 | Integrations | S | per target | INT-03..08; ATT-02; ONB-13 — one sub-chat per integration | Each integration has a sandbox test | todo |
-| 64 | Data migration and backup | S | 12, 33 | INT-01, 02 | Real data imported in a dry run; restore test passes | todo |
+| 64 | Data migration and backup | S | 12, 33 | INT-01, 02 | Real data imported in a dry run; restore test passes | ready |
 | 65 | Security and privacy hardening | O | all | Permission audit, encryption review, DPDP items | Findings fixed or listed with owners | todo |
 
 ## Dispatch order

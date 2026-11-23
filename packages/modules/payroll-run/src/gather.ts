@@ -1,0 +1,571 @@
+import { and, asc, eq, gte, inArray } from '@solarhr/db/orm';
+import { legalEntities, payrollRunPeople, payrollRuns, type Database } from '@solarhr/db';
+import { NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
+import {
+  employmentFactsList,
+  payrollInputFor,
+  type EmploymentFacts,
+  type PayrollInputParts,
+} from '@solarhr/module-compensation';
+import { joiningTaxDeclaration } from '@solarhr/module-onboarding';
+import {
+  payableDays,
+  periodsFor,
+  type PayableDaysResult,
+  type PeriodRow,
+} from '@solarhr/module-period-close';
+import {
+  fromJson,
+  toJson,
+  type DeductionInput,
+  type EmployeeResult,
+  type OneOffEarning,
+  type PeriodInput,
+} from '@solarhr/payroll';
+import { compileFormula, evaluateFormula, toDecimal, type RuleBook } from '@solarhr/rules';
+import { approvedAdjustments } from './adjustments';
+import { COUNTRY, SEAL } from './constants';
+import { delegated, unseal } from './context';
+import { ageBandOf, policyBook, readPolicy, type PolicySettings } from './policy';
+import {
+  addMonths,
+  attendancePeriodsFor,
+  monthOf,
+  payMonthOfAttendance,
+  payPeriodOf,
+  textToMilli,
+  type AttendanceRule,
+  type EarlierRow,
+  type TaxFacts,
+  type TimeFacts,
+} from './pure';
+import { settingsOn } from './groups';
+import { listPayrollInputSources, type PayrollInputItem } from './sources';
+
+/*
+ * Loading what a run needs, through the other modules' exported functions only, under a session that
+ * keeps the actor's user id and adds just the grants each read needs. The checks, the compute and
+ * the stale test all read through here, so they agree.
+ */
+
+export type RunRow = typeof payrollRuns.$inferSelect;
+export type RunPersonRow = typeof payrollRunPeople.$inferSelect;
+
+export const READ_GRANTS = {
+  comp: ['compensation.payroll_input.read'],
+  period: ['period.period.read', 'period.snapshot.read'],
+  tax: ['onboarding.case.read', 'sensitive.salary.reveal'],
+} as const;
+
+/** The plain-words content kept with each person's row (sealed). */
+export interface RowExtras {
+  format: 'solarhr.payroll-run-extras/1';
+  historyRefs: { rowId: string; periodFrom: string; lopDays: string }[];
+  reversalsApplied: { payPeriodFrom: string; milli: number }[];
+  unplaced: { payPeriodFrom: string; kind: 'late_lop' | 'reversal' }[];
+  sources: {
+    key: string;
+    label: string;
+    items: { code: string; label: string; kind: string; amount: bigint }[];
+  }[];
+  adjustments: { id: string; label: string; kind: string; amount: bigint; reason: string }[];
+  priced: { code: string; label: string; explain: string[]; versionIds: string[] }[];
+  time: {
+    attendanceFrom: string | null;
+    attendanceTo: string | null;
+    inSnapshot: boolean;
+    daysAfterCutOff: number;
+    overtimeMinutes: number;
+    holidayClaims: number;
+    lateLop: { payPeriodFrom: string; milli: number }[];
+    reversals: { payPeriodFrom: string; milli: number }[];
+  };
+  notes: string[];
+}
+
+export interface Member {
+  employmentId: string;
+  personId: string;
+  personName: string;
+  employeeCode: string | null;
+  joiningDate: string;
+  exitDate: string | null;
+  gradeCode: string;
+  departmentId: string;
+  dateOfBirth: string | null;
+}
+
+/** The people a pay group pays for a period: employed any day of it, in the group's entity, within its narrowing. */
+export async function loadMembers(
+  s: ScopedSession,
+  run: Pick<RunRow, 'legalEntityId' | 'periodFrom' | 'periodTo' | 'payGroupId'>,
+): Promise<Member[]> {
+  const version = await settingsOn(s, run.payGroupId, run.periodTo);
+  const narrowing = version?.narrowing ?? {};
+  const facts = await employmentFactsList(
+    delegated(s, READ_GRANTS.comp),
+    run.periodTo,
+    'compensation.payroll_input.read',
+  );
+  return facts
+    .filter(
+      (f: EmploymentFacts) =>
+        f.legalEntityId === run.legalEntityId &&
+        f.startDate <= run.periodTo &&
+        (f.endDate === null || f.endDate >= run.periodFrom) &&
+        (!narrowing.gradeCodes?.length || narrowing.gradeCodes.includes(f.gradeCode)) &&
+        (!narrowing.departmentIds?.length || narrowing.departmentIds.includes(f.departmentId)),
+    )
+    .map((f) => ({
+      employmentId: f.employmentId,
+      personId: f.personId,
+      personName: f.personName,
+      employeeCode: f.employeeCode,
+      joiningDate: f.startDate,
+      exitDate: f.endDate,
+      gradeCode: f.gradeCode,
+      departmentId: f.departmentId,
+      dateOfBirth: f.dateOfBirth,
+    }))
+    .sort((a, b) => (a.personName < b.personName ? -1 : a.personName > b.personName ? 1 : 0));
+}
+
+export interface AttendanceEnv {
+  period: PeriodRow | null;
+  payable: PayableDaysResult | null;
+  /** True when the attendance period has the same dates as the pay period (working-day counts then apply). */
+  aligned: boolean;
+  rule: AttendanceRule;
+  /** The pay period an attendance period (given by its first day) is paid in. */
+  payPeriodFromOf(attendanceFrom: string): Promise<string | null>;
+}
+
+export interface RunEnv {
+  book: RuleBook;
+  policy: PolicySettings;
+  taxYear: { start: string; end: string; label: string | null };
+  defaultRegime: 'new' | 'old';
+  esiPeriodNumber: string | null;
+  attendance: AttendanceEnv;
+}
+
+/** Reads the facts every person of the run shares: rules, policy, tax year, the attendance period and its snapshot. */
+export async function loadEnv(
+  s: ScopedSession,
+  run: RunRow,
+  options: { withSnapshot: boolean },
+): Promise<RunEnv> {
+  const book = await policyBook(s);
+  const policy = readPolicy(book, run.payDate);
+  let taxYear: RunEnv['taxYear'] = { start: run.periodFrom, end: run.periodTo, label: null };
+  let defaultRegime: 'new' | 'old' = 'new';
+  try {
+    const r = book.resolve('income_tax', { date: run.payDate, scope: { country: COUNTRY } });
+    taxYear = {
+      start: r.date('tax_year_start'),
+      end: r.date('tax_year_end'),
+      label: r.text('tax_year'),
+    };
+    defaultRegime = r.text('default_regime') === 'old' ? 'old' : 'new';
+  } catch {
+    // The engine reports the missing rule for each person.
+  }
+  let esiPeriodNumber: string | null = null;
+  try {
+    const resolution = book.resolve('esi', { date: run.payDate, scope: { country: COUNTRY } });
+    const spec = book.pack('esi').fields.find((f) => f.name === 'contribution_period');
+    if (spec?.kind === 'formula') {
+      const compiled = compileFormula(
+        resolution.formula('contribution_period').source,
+        book.formulaEnv(spec.variables),
+        {
+          result: spec.result,
+        },
+      );
+      const out = evaluateFormula(compiled, {
+        date: run.payDate,
+        variables: { pay_date: run.payDate },
+        rules: book.session().rules({ date: run.payDate, scope: { country: COUNTRY } }),
+      });
+      if (out.value.t === 'number') esiPeriodNumber = toDecimal(out.value.v, 4).text;
+    }
+  } catch {
+    esiPeriodNumber = null;
+  }
+
+  const version = await settingsOn(s, run.payGroupId, run.periodTo);
+  const rule = (version?.attendanceRule ?? 'period_ending_in_month') as AttendanceRule;
+  const d = delegated(s, READ_GRANTS.period);
+  let period: PeriodRow | null = null;
+  if (run.attendancePeriodId) {
+    const rows = await periodsFor(d, {
+      legalEntityId: run.legalEntityId,
+      from: run.periodFrom,
+      to: run.periodTo,
+    });
+    period = rows.find((r) => r.id === run.attendancePeriodId) ?? null;
+    if (!period) {
+      const all = await periodsFor(d, {
+        legalEntityId: run.legalEntityId,
+        from: addMonths(monthOf(run.periodFrom), -2) + '-01',
+        to: payPeriodOf(addMonths(monthOf(run.periodFrom), 2)).to,
+      });
+      period = all.find((r) => r.id === run.attendancePeriodId) ?? null;
+    }
+  }
+  let payable: PayableDaysResult | null = null;
+  if (options.withSnapshot && period && period.status === 'closed') {
+    payable = await payableDays(d, { periodId: period.id });
+  }
+  const cache = new Map<string, string | null>();
+  return {
+    book,
+    policy,
+    taxYear,
+    defaultRegime,
+    esiPeriodNumber,
+    attendance: {
+      period,
+      payable,
+      aligned: !!period && period.fromDate === run.periodFrom && period.toDate === run.periodTo,
+      rule,
+      async payPeriodFromOf(attendanceFrom: string) {
+        if (cache.has(attendanceFrom)) return cache.get(attendanceFrom) ?? null;
+        const rows = await periodsFor(d, {
+          legalEntityId: run.legalEntityId,
+          from: attendanceFrom,
+          to: attendanceFrom,
+        });
+        const att = rows.find((r) => r.fromDate === attendanceFrom);
+        const out = att
+          ? payPeriodOf(payMonthOfAttendance({ from: att.fromDate, to: att.toDate }, rule)).from
+          : null;
+        cache.set(attendanceFrom, out);
+        return out;
+      },
+    },
+  };
+}
+
+/** The attendance period a pay month reads, by the group's rule (null when no cycle covers it). */
+export async function attendancePeriodOf(
+  s: ScopedSession,
+  input: { legalEntityId: string; payGroupId: string; periodFrom: string; periodTo: string },
+): Promise<PeriodRow | null> {
+  const version = await settingsOn(s, input.payGroupId, input.periodTo);
+  const rule = (version?.attendanceRule ?? 'period_ending_in_month') as AttendanceRule;
+  const d = delegated(s, READ_GRANTS.period);
+  const rows = await periodsFor(d, {
+    legalEntityId: input.legalEntityId,
+    from: input.periodFrom,
+    to: input.periodTo,
+  });
+  const picked = attendancePeriodsFor(
+    rows.map((r) => ({ from: r.fromDate, to: r.toDate, row: r })),
+    monthOf(input.periodFrom),
+    rule,
+  );
+  return picked[0]?.row ?? null;
+}
+
+/** What period close handed over for a person, mapped to the pay periods it belongs to. */
+export async function timeFactsOf(
+  env: RunEnv,
+  run: Pick<RunRow, 'periodTo'>,
+  personId: string,
+): Promise<{
+  time: TimeFacts | null;
+  overtimeMinutes: number;
+  holidayClaims: number;
+  inSnapshot: boolean;
+}> {
+  const payable = env.attendance.payable;
+  const row = payable?.people.find((p) => p.personId === personId);
+  if (!row) return { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false };
+  const late = new Map<string, number>();
+  for (const l of row.lateLop) {
+    const at = await env.attendance.payPeriodFromOf(l.periodFrom);
+    if (at) late.set(at, (late.get(at) ?? 0) + l.milliDays);
+  }
+  const rev = new Map<string, number>();
+  for (const r of row.earlierReversals) {
+    const at = await env.attendance.payPeriodFromOf(r.periodFrom);
+    if (at) rev.set(at, (rev.get(at) ?? 0) + r.milliDays);
+  }
+  void run;
+  return {
+    time: {
+      lopMilli: row.milli.lop,
+      workingDays: env.attendance.aligned
+        ? {
+            inPeriodMilli: row.milli.workingDaysInPeriod,
+            employedMilli: row.milli.workingDaysEmployed,
+          }
+        : null,
+      lateLop: [...late.entries()].map(([payPeriodFrom, milli]) => ({ payPeriodFrom, milli })),
+      reversals: [...rev.entries()].map(([payPeriodFrom, milli]) => ({ payPeriodFrom, milli })),
+    },
+    overtimeMinutes: row.overtimeMinutes,
+    holidayClaims: row.holidayWorkExtraPay.length,
+    inSnapshot: true,
+  };
+}
+
+/** Tax regime and declared amounts: the joining declaration where there is one, else the pack's default regime. */
+export async function taxFactsOf(
+  s: ScopedSession,
+  env: RunEnv,
+  member: Member,
+  run: Pick<RunRow, 'periodTo'>,
+): Promise<TaxFacts> {
+  const declaration = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
+    reason: 'Tax set-up for a payroll run',
+  });
+  return {
+    regime:
+      declaration?.regime === 'old' || declaration?.regime === 'new'
+        ? declaration.regime
+        : env.defaultRegime,
+    ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
+    resident: env.policy.resident,
+    taxYear: env.taxYear.label,
+    claims: declaration ? { ...declaration.heads } : {},
+    previousEmployers: declaration?.previousEmployer
+      ? [
+          {
+            grossSalary: declaration.previousEmployer.incomePaise,
+            exemptions: 0n,
+            professionalTax: 0n,
+            tds: declaration.previousEmployer.taxDeductedPaise,
+          },
+        ]
+      : [],
+  };
+}
+
+export interface OneOffs {
+  earnings: OneOffEarning[];
+  deductions: DeductionInput[];
+  adjustments: RowExtras['adjustments'];
+  sources: RowExtras['sources'];
+}
+
+/** The one-offs of every person: approved adjustments and registered input sources. */
+export async function loadOneOffs(
+  s: ScopedSession,
+  run: RunRow,
+  people: readonly { personId: string; employmentId: string }[],
+): Promise<Map<string, OneOffs>> {
+  const out = new Map<string, OneOffs>();
+  const get = (id: string): OneOffs => {
+    let o = out.get(id);
+    if (!o) {
+      o = { earnings: [], deductions: [], adjustments: [], sources: [] };
+      out.set(id, o);
+    }
+    return o;
+  };
+  const seq = new Map<string, number>();
+  const next = (personId: string, key: string) => {
+    const k = `${personId}:${key}`;
+    const n = (seq.get(k) ?? 0) + 1;
+    seq.set(k, n);
+    return n;
+  };
+  for (const a of await approvedAdjustments(s, run.id)) {
+    const o = get(a.personId);
+    const code = `adj.${a.type.key}.${next(a.personId, a.type.key)}`;
+    if (a.type.kind === 'earning') {
+      o.earnings.push({
+        code,
+        labelKey: a.type.label,
+        amount: a.amount,
+        category: a.type.category ?? 'other_allowances',
+        taxable: a.type.taxable,
+      });
+    } else {
+      o.deductions.push({
+        code,
+        labelKey: a.type.label,
+        amount: a.amount,
+        type: a.type.recoveryType ?? 'other',
+        section: a.type.kind === 'deduction' ? 'deduction' : 'recovery',
+        ...(a.type.cooperative ? { cooperative: true } : {}),
+      });
+    }
+    o.adjustments.push({
+      id: a.id,
+      label: a.type.label,
+      kind: a.type.kind,
+      amount: a.amount,
+      reason: a.reason,
+    });
+  }
+  for (const source of listPayrollInputSources()) {
+    const loaded = await source.load(s, {
+      run: {
+        id: run.id,
+        kind: run.kind as 'regular' | 'supplementary' | 'off_cycle',
+        legalEntityId: run.legalEntityId,
+        periodFrom: run.periodFrom,
+        periodTo: run.periodTo,
+        payDate: run.payDate,
+      },
+      people: [...people],
+    });
+    for (const [personId, items] of loaded) {
+      if (items.length === 0) continue;
+      const o = get(personId);
+      o.sources.push({
+        key: source.key,
+        label: source.label,
+        items: items.map((i) => ({ code: i.code, label: i.label, kind: i.kind, amount: i.amount })),
+      });
+      for (const item of items) applyItem(o, source.key, item);
+    }
+  }
+  return out;
+}
+
+function applyItem(o: OneOffs, sourceKey: string, item: PayrollInputItem): void {
+  const code = `src.${sourceKey}.${item.code}`;
+  if (item.kind === 'earning') {
+    o.earnings.push({
+      code,
+      labelKey: item.label,
+      amount: item.amount,
+      category: item.category ?? 'other_allowances',
+      taxable: item.taxable ?? true,
+    });
+  } else {
+    o.deductions.push({
+      code,
+      labelKey: item.label,
+      amount: item.amount,
+      type: item.recoveryType ?? 'other',
+      section: item.kind === 'deduction' ? 'deduction' : 'recovery',
+      ...(item.cooperative ? { cooperative: true } : {}),
+    });
+  }
+}
+
+/** Compensation parts for one person (salary, statutory settings, scope, problems). */
+export function compensationOf(
+  s: ScopedSession,
+  run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'payDate'>,
+  employmentId: string,
+  range?: { from: string },
+): Promise<PayrollInputParts> {
+  return payrollInputFor(delegated(s, READ_GRANTS.comp), employmentId, {
+    from: range?.from ?? run.periodFrom,
+    to: run.periodTo,
+    payDate: run.payDate,
+  });
+}
+
+/** Earlier locked rows of people, newest periods last, decoded for assembly. */
+export async function loadEarlier(
+  s: ScopedSession,
+  run: Pick<RunRow, 'id' | 'periodFrom'>,
+  personIds: readonly string[],
+): Promise<Map<string, EarlierRow[]>> {
+  const out = new Map<string, EarlierRow[]>();
+  if (personIds.length === 0) return out;
+  const since = `${addMonths(monthOf(run.periodFrom), -36)}-01`;
+  const rows = await s.tx
+    .select({ row: payrollRunPeople, run: payrollRuns })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.personId, [...personIds]),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        gte(payrollRuns.periodFrom, since),
+      ),
+    )
+    .orderBy(asc(payrollRuns.periodFrom), asc(payrollRuns.lockedAt));
+  for (const { row, run: r } of rows) {
+    if (row.mode === 'release' || !row.inputEnc || !row.resultEnc || r.id === run.id) continue;
+    if (row.state === 'excluded') continue;
+    const input = fromJson<PeriodInput>(await unseal(s, SEAL.input, row.inputEnc));
+    const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc));
+    const extras = row.extrasEnc
+      ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc))
+      : null;
+    const list = out.get(row.personId) ?? [];
+    list.push({
+      rowId: row.id,
+      runId: r.id,
+      kind: r.kind as EarlierRow['kind'],
+      mode: row.mode as EarlierRow['mode'],
+      lockedAt: r.lockedAt?.toISOString() ?? '',
+      input,
+      result,
+      reversalsApplied: extras?.reversalsApplied ?? [],
+    });
+    out.set(row.personId, list);
+  }
+  return out;
+}
+
+/** A keyed hash of a value (a fingerprint that reveals nothing about the amounts in it). */
+export function keyedHash(orgId: string, value: unknown): string {
+  return getFieldCipher().blindIndex(toJson(value), { orgId, kind: 'salary' });
+}
+
+export async function loadRun(s: ScopedSession, runId: string): Promise<RunRow> {
+  const [run] = await s.tx
+    .select()
+    .from(payrollRuns)
+    .where(and(eq(payrollRuns.orgId, s.actor.orgId), eq(payrollRuns.id, runId)));
+  if (!run) throw new NotFoundError();
+  return run;
+}
+
+export async function entityOf(s: ScopedSession, legalEntityId: string) {
+  const [row] = await s.tx
+    .select({ id: legalEntities.id, code: legalEntities.code, name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, s.actor.orgId), eq(legalEntities.id, legalEntityId)));
+  return row ?? null;
+}
+
+export type { Database };
+export { textToMilli };
+
+/** Earlier rows by id (the history a run's input refers to), decoded. They are immutable, so this is always what the run used. */
+export async function loadEarlierByIds(
+  s: ScopedSession,
+  ids: readonly string[],
+): Promise<Map<string, EarlierRow>> {
+  const out = new Map<string, EarlierRow>();
+  if (ids.length === 0) return out;
+  const rows = await s.tx
+    .select({ row: payrollRunPeople, run: payrollRuns })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.id, [...new Set(ids)]),
+      ),
+    );
+  for (const { row, run } of rows) {
+    if (!row.inputEnc || !row.resultEnc) continue;
+    const extras = row.extrasEnc
+      ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc))
+      : null;
+    out.set(row.id, {
+      rowId: row.id,
+      runId: run.id,
+      kind: run.kind as EarlierRow['kind'],
+      mode: row.mode as EarlierRow['mode'],
+      lockedAt: run.lockedAt?.toISOString() ?? '',
+      input: fromJson<PeriodInput>(await unseal(s, SEAL.input, row.inputEnc)),
+      result: fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc)),
+      reversalsApplied: extras?.reversalsApplied ?? [],
+    });
+  }
+  return out;
+}
