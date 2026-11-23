@@ -85,6 +85,17 @@ test('banner and "sign in as" panel: every listed role gets in', async ({ page }
   expect(errors.filter((m) => !/status of 4\d\d/.test(m))).toEqual([]);
 });
 
+test('front page: in demo mode the staff sign-in says demo people can be chosen', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'SolarHR' })).toBeVisible();
+  await expect(page.getByTestId('home-demo-hint')).toContainText('demo people');
+  await page.getByTestId('home-staff').click();
+  await expect(page).toHaveURL(/\/staff\/sign-in$/);
+  await expect(page.locator('[data-demo-panel]')).toBeVisible();
+});
+
 test('candidate signs in with the code shown on the screen', async ({ page }) => {
   await page.goto('/candidate/sign-in');
   await page.getByLabel('Mobile number').fill('9000044501');
@@ -172,9 +183,13 @@ for (const [name, width, height] of [
       test.setTimeout(180_000);
       await page.setViewportSize({ width, height });
       await setTheme(page, theme);
-      await page.goto('/staff/sign-in');
+      // The front page in demo mode (with the demo hint under "Staff sign in").
+      await page.goto('/');
       await settle(page);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page).toHaveScreenshot(`home-${name}-${theme}.png`, { fullPage: true });
+      await page.goto('/staff/sign-in');
+      await settle(page);
       expect(await page.locator('body').innerText()).not.toMatch(RAW_ROLE_KEY);
       await expect(page).toHaveScreenshot(`panel-${name}-${theme}.png`, { fullPage: true });
       await expect(page.locator('[data-demo-banner]')).toHaveScreenshot(

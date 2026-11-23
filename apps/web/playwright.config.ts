@@ -75,7 +75,7 @@ export default defineConfig({
     // Sign-in and account screens (WP-07). Need the database: set DATABASE_URL to an e2e database.
     {
       name: 'auth',
-      testMatch: /auth\/(staff|reset|routes|keyboard|a11y|visual)\.spec\.ts/,
+      testMatch: /auth\/(staff|reset|routes|keyboard|a11y|visual|home)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -84,7 +84,7 @@ export default defineConfig({
     },
     {
       name: 'auth-phone',
-      testMatch: /auth\/(candidate|a11y|visual)\.spec\.ts/,
+      testMatch: /auth\/(candidate|a11y|visual|home)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },

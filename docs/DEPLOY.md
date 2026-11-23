@@ -170,6 +170,10 @@ aws s3api put-bucket-cors --bucket BUCKET_NAME --endpoint-url BUCKET_ENDPOINT \
 
 ## 6. Deploy, and the first sign-in
 
+On a first deploy the worker and the web service start together. The worker waits (it logs `waiting for
+the release step to prepare the demo database`, checking every 30 seconds for up to 15 minutes) until the
+web service's release step has prepared the database, then starts by itself; it does not restart in a loop.
+
 1. Deploy `Postgres`, then `web` and `worker` (Railway deploys them when you add variables; click
    **Deploy** on each if it has not). The first build takes several minutes. The `web` deploy runs
    `pnpm release` first: you will see "migrating" and "demo ready" in its logs.
@@ -179,6 +183,10 @@ aws s3api put-bucket-cors --bucket BUCKET_NAME --endpoint-url BUCKET_ENDPOINT \
 4. From now on every push to `main` deploys by itself.
 
 ## 7. Inviting a reviewer
+
+The address to share is the web address followed by `/staff/sign-in` until a deploy that includes the new
+front page is live; after that the plain web address works (it offers staff sign-in, candidate sign-in and
+the open positions).
 
 Send them the web address and the site password, and nothing else. They pick a role from the list on
 the sign-in screen (or, for the candidate side, open **Applying for a job? Sign in with your phone**,

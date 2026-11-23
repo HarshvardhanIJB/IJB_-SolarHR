@@ -58,6 +58,9 @@ test('signed-in people do not see sign-in screens and cannot enter the other are
   await expect(page).toHaveURL(/\/candidate$/);
   await page.goto('/candidate/sign-in');
   await expect(page).toHaveURL(/\/candidate$/);
+  // The front page sends a signed-in person to their own home.
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/candidate$/);
   await page.goto('/staff/sign-in');
   await expect(page).toHaveURL(/\/candidate$/);
   await page.goto('/staff/account/security');
