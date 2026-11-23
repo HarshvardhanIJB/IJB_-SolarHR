@@ -26,6 +26,9 @@ COPY . .
 # DEMO_MODE must be known when the image is built: a demo build renders every page per request so
 # the demo banner is on all of them. Railway passes the service's variables to the build as ARGs.
 ARG DEMO_MODE=false
+# `next build` of this app needs more than Node's default heap (it ran out at the default); the limit
+# applies to the build step only, not to the running server.
+ENV NODE_OPTIONS=--max-old-space-size=4096
 RUN sed -i '/^use-node-version/d' .npmrc \
  && pnpm install --offline --frozen-lockfile \
  && DEMO_MODE=$DEMO_MODE pnpm --filter @solarhr/web build \

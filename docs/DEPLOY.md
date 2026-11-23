@@ -242,6 +242,7 @@ These were taken from Railway's documentation and could not be tried from here: 
 available on the free plan (the documentation does not say otherwise); that the Serverless switch is
 offered on all three services of a free project; that waking over the private network behaves as the
 documentation says (its first request can fail with a 502, which is why the web app retries on the next
-click); which Postgres version the template installs (the code is tested on 17); and the exact build
-memory available on the free plan for `next build` (if the build is killed, say so and the image can be
-built elsewhere and pulled in).
+click); which Postgres version the template installs (the code is tested on 17); and the memory Railway gives a build on the free plan. `next build` of this app needs a Node heap of
+more than 2 GB (the Dockerfile asks for 4 GB; building here used about 3 GB). If the web build is killed
+for memory, tell me: the image can be built elsewhere (for example in GitHub Actions) and Railway told
+to run that image instead.
