@@ -1,5 +1,5 @@
 import type { BetterAuthPlugin } from 'better-auth';
-import { createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { and, eq, like } from '@solarhr/db/orm';
 import { users, type Database } from '@solarhr/db';
@@ -113,12 +113,10 @@ export function demoPlugin(options: {
               ),
             )
             .limit(1);
-          if (!user) {
-            return ctx.json({ ok: false as const, redirect: null }, { status: 404 });
-          }
+          if (!user) throw new APIError('NOT_FOUND', { message: 'demo.person.notFound' });
           // Runs the same session rules as any sign-in (disabled users, policy, audit entry).
           const session = await ctx.context.internalAdapter.createSession(user.id);
-          if (!session) return ctx.json({ ok: false as const, redirect: null }, { status: 403 });
+          if (!session) throw new APIError('FORBIDDEN', { message: 'demo.person.refused' });
           await setSessionCookie(ctx, { session, user });
           return ctx.json({
             ok: true as const,

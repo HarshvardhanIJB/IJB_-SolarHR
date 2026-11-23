@@ -1,3 +1,5 @@
+import { TRPCError } from '@trpc/server';
+import { hasPermission } from '@solarhr/core';
 import { z } from 'zod';
 import {
   createSuggestion,
@@ -8,7 +10,7 @@ import {
   MAX_SUGGESTION_LENGTH,
   requireDemoMode,
 } from '@solarhr/module-demo';
-import { authedProcedure, permissionProcedure, router } from '../trpc';
+import { authedProcedure, router } from '../trpc';
 
 /*
  * Demo site suggestions. Every procedure refuses (NOT_FOUND) unless DEMO_MODE is on: with it off
@@ -21,8 +23,21 @@ const filter = z.object({
   status: z.enum(['new', 'noted']).optional(),
 });
 
-const read = permissionProcedure('demo.suggestion.read');
-const manage = permissionProcedure('demo.suggestion.manage');
+/** Signed in, demo mode on (checked first: off means not found for everyone), then the permission. */
+const demoPermission = (permission: string) =>
+  authedProcedure
+    .use(({ next }) => {
+      requireDemoMode();
+      return next();
+    })
+    .use(({ ctx, next }) => {
+      if (!hasPermission(ctx.actor, permission)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
+      }
+      return next();
+    });
+const read = demoPermission('demo.suggestion.read');
+const manage = demoPermission('demo.suggestion.manage');
 
 const view = (row: Awaited<ReturnType<typeof listSuggestions>>[number]) => ({
   id: row.id,
