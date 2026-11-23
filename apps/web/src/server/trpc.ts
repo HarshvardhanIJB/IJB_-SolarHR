@@ -71,7 +71,13 @@ const domainErrors = t.middleware(async ({ next }) => {
 
 export const router = t.router;
 export const createCallerFactory = t.createCallerFactory;
-export const publicProcedure = t.procedure.use(domainErrors);
+/** A change made without signing in (a careers application) may queue work: tell a quiet worker. */
+const signalOnPublicChange = t.middleware(({ type, next }) => {
+  if (type === 'mutation') signalWorker('queued');
+  return next();
+});
+
+export const publicProcedure = t.procedure.use(domainErrors).use(signalOnPublicChange);
 
 /**
  * Signed-in users only. Loads the actor (roles, scopes) and enforces TOTP enrolment for staff when
