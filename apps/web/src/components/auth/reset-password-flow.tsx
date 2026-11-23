@@ -7,7 +7,9 @@ import { useTranslations } from 'next-intl';
 import { useRef, useState, type FormEvent } from 'react';
 import { authClient } from '../../lib/auth-client';
 import { authErrorKey, type AuthErrorKey } from '../../lib/auth-errors';
+import { demoCodeOf } from '../../lib/demo-code';
 import { formatPhone, toE164 } from '../../lib/phone';
+import { DemoCodeNotice } from '../demo/demo-code-notice';
 import { AuthError } from './auth-error';
 import { AuthFrame } from './auth-frame';
 import { OtpInput } from './otp-input';
@@ -38,6 +40,7 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
   const phoneRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const { remaining, restart } = useCountdown(RESEND_SECONDS, false);
 
   const lengthOk = password.length >= minLength;
@@ -47,11 +50,14 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
     setPending(true);
     setServerError(null);
     try {
-      const { error } = await authClient.phoneNumber.requestPasswordReset({ phoneNumber: target });
+      const { data, error } = await authClient.phoneNumber.requestPasswordReset({
+        phoneNumber: target,
+      });
       if (error) {
         setServerError(authErrorKey(error));
         return false;
       }
+      setDemoCode(demoCodeOf(data));
       restart();
       if (resend) {
         setCode('');
@@ -215,6 +221,7 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
     >
       <form onSubmit={onSubmitReset} noValidate className="flex flex-col gap-5">
         <AuthError error={serverError} />
+        <DemoCodeNotice code={demoCode} />
         <OtpInput
           key={boxes}
           label={t('code')}

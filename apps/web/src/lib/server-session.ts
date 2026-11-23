@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { getAuth } from '../server/auth';
 import { createContext } from '../server/context';
+import { signalWorker } from '../server/worker-signal';
 import { appRouter } from '../server/routers/_app';
 import { createCallerFactory } from '../server/trpc';
 import { HOME, PATH_HEADER, SIGN_IN, signInUrl, type Area } from './route-access';
@@ -32,6 +33,8 @@ export const getServerSession = cache(async (): Promise<ServerSession | null> =>
     status?: string;
   };
   if (!user.orgId || user.status === 'disabled') return null;
+  // A signed-in page view: tell the worker someone is here (a no-op unless the quiet switch is on).
+  signalWorker('activity');
   return {
     userId: user.id,
     orgId: user.orgId,

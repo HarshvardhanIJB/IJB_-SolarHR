@@ -1,6 +1,8 @@
 import {
   createAuth,
+  createDemoOtpSender,
   createDevOtpSender,
+  demoPlugin,
   findOrgIdBySlug,
   getEnv,
   getFieldCipher,
@@ -45,13 +47,18 @@ function defaultOtpSender(): OtpSender {
 async function buildAuth(): Promise<Auth> {
   const env = getEnv();
   const { db } = getDb();
+  const orgId = await findOrgIdBySlug(db, env.AUTH_ORG_SLUG);
+  // Demo mode only (DEMO_MODE=true): codes are shown on screen instead of being sent, and the
+  // "sign in as" panel can start a session for a seeded demo person. With it off, neither exists.
+  const demoSender = env.DEMO_MODE ? createDemoOtpSender() : null;
   return createAuth({
     db,
-    orgId: await findOrgIdBySlug(db, env.AUTH_ORG_SLUG),
+    orgId,
     baseURL: env.APP_URL,
     secret: env.BETTER_AUTH_SECRET,
     production: env.NODE_ENV === 'production',
-    otpSender: otpSender ?? defaultOtpSender(),
+    otpSender: demoSender ?? otpSender ?? defaultOtpSender(),
+    ...(demoSender ? { extraPlugins: [demoPlugin({ db, orgId, sender: demoSender })] } : {}),
     cipher: getFieldCipher(),
     ...(signInPolicy ? { signInPolicy } : {}),
   });

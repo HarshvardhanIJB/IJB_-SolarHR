@@ -24,3 +24,4 @@ export * from './leave';
 export * from './period-close';
 export * from './onboarding';
 export * from './joining';
+export * from './demo-suggestions';

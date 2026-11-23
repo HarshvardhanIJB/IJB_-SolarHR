@@ -15,6 +15,7 @@ import {
 } from '@solarhr/core';
 import { eq } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
+import { signalWorker } from './worker-signal';
 
 /** The signed-in user as far as the transport knows (from the Better Auth session). */
 export interface SessionUser {
@@ -76,9 +77,11 @@ export const publicProcedure = t.procedure.use(domainErrors);
  * Signed-in users only. Loads the actor (roles, scopes) and enforces TOTP enrolment for staff when
  * the org requires it. Adds `ctx.actor`, `ctx.db` and `ctx.scope(work)` (a withScope shortcut).
  */
-export const authedProcedure = publicProcedure.use(async ({ ctx, next }) => {
+export const authedProcedure = publicProcedure.use(async ({ ctx, next, type }) => {
   const session = await ctx.getSessionUser();
   if (!session) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'errors.auth.signedOut' });
+  // Quiet-when-idle deployments: tell the worker someone is here (a change may have queued work).
+  signalWorker(type === 'mutation' ? 'queued' : 'activity');
   const db = ctx.getDb();
   // Unknown, disabled or other-org users are treated as signed out.
   const actor: Actor = await loadActor(db, {

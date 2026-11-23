@@ -1,0 +1,84 @@
+{
+  "banner": {
+    "label": "Demo.",
+    "text": "Everything here is invented data for trying the product. Nothing is sent to anyone."
+  },
+  "sitePassword": {
+    "title": "Site password",
+    "subtitle": "This is a private demo site. Enter the password you were given to continue.",
+    "label": "Site password",
+    "submit": "Continue",
+    "wrong": "That isn't the site password. Check it and try again."
+  },
+  "signInAs": {
+    "title": "Sign in as a demo person",
+    "subtitle": "Demo only. Pick a role to look around; no password needed.",
+    "candidateNote": "Candidate portal",
+    "staffNote": "Staff",
+    "action": "Sign in as {role}",
+    "failed": "Couldn't sign in as that person. Try again.",
+    "roles": {
+      "hradmin": "HR admin",
+      "hrexec": "HR executive",
+      "payroll": "Payroll",
+      "manager": "Manager",
+      "employee": "Employee",
+      "director": "Director",
+      "admin": "System administrator",
+      "interviewer": "Interviewer",
+      "candidate": "Candidate"
+    },
+    "signIn": "Sign in"
+  },
+  "code": {
+    "label": "Demo code",
+    "text": "No message is sent in this demo. Your code is",
+    "use": "Fill it in"
+  },
+  "suggest": {
+    "button": "Suggest a change",
+    "title": "Suggest a change",
+    "subtitle": "Tell us what could be better on this screen. We record the page, your role and the time.",
+    "label": "Your suggestion",
+    "placeholder": "What would you change, and why?",
+    "send": "Send suggestion",
+    "cancel": "Cancel",
+    "thanks": "Thank you. Your suggestion was saved.",
+    "failed": "Couldn't save that. Try again.",
+    "tooShort": "Write a few words first.",
+    "tooLong": "That's too long. Keep it under 2,000 characters."
+  },
+  "suggestions": {
+    "title": "Demo suggestions",
+    "subtitle": "What reviewers suggested while trying the demo, newest first.",
+    "filterPage": "Page",
+    "allPages": "All pages",
+    "statusFilter": "Show",
+    "statusAll": "All",
+    "statusNew": "Not yet noted",
+    "statusNoted": "Noted",
+    "export": "Export to Excel",
+    "markNoted": "Mark as noted",
+    "noted": "Noted",
+    "empty": "No suggestions yet.",
+    "emptyFiltered": "No suggestions for this page.",
+    "columns": {
+      "when": "When",
+      "page": "Page",
+      "role": "Role",
+      "text": "Suggestion",
+      "status": "Status"
+    },
+    "count": "{count, plural, one {# suggestion} other {# suggestions}}",
+    "exportFailed": "Couldn't export. Try again.",
+    "navLabel": "Demo suggestions"
+  },
+  "errors": {
+    "notAvailable": "This isn't available here.",
+    "empty": "Write a few words first.",
+    "tooLong": "That's too long. Keep it under 2,000 characters.",
+    "badPage": "Couldn't tell which page this was.",
+    "accessDenied": "You don't have access to this.",
+    "generic": "Something went wrong. Please try again."
+  }
+}

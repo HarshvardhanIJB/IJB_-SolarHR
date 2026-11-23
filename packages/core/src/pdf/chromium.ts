@@ -25,53 +25,79 @@ const FOOTER_STYLE =
   'font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #6E6E73; width: 100%; padding: 0 18mm; display: flex; justify-content: space-between;';
 
 export function createChromiumPdfRenderer(
-  options: { executablePath?: string } = {},
+  options: {
+    executablePath?: string;
+    /** Extra browser flags (a container with a small memory limit passes its own). */
+    args?: string[];
+    /** Close the browser after each render that leaves none running (starts again on the next). */
+    closeWhenIdle?: boolean;
+  } = {},
 ): ChromiumPdfRenderer {
+  let active = 0;
   let browser: Promise<Browser> | undefined;
   const launch = () =>
     (browser ??= chromium.launch({
       headless: true,
       ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+      ...(options.args ? { args: options.args } : {}),
     }));
 
   return {
     fontCss: offlineFontCss(),
     async render({ html, footerLeft }) {
-      const instance = await launch();
-      const context = await instance.newContext({
-        javaScriptEnabled: false,
-        serviceWorkers: 'block',
-      });
+      active += 1;
       try {
-        const page = await context.newPage();
-        let blocked: string | undefined;
-        await page.route('**/*', (route) => {
-          const url = route.request().url();
-          if (url.startsWith('data:') || url === 'about:blank') return route.continue();
-          blocked ??= url;
-          return route.abort();
-        });
-        await page.setContent(html, { waitUntil: 'load' });
-        const pdf = await page.pdf({
-          format: 'A4',
-          printBackground: true,
-          displayHeaderFooter: true,
-          headerTemplate: '<div></div>',
-          footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(footerLeft ?? '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
-          margin: { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' },
-        });
-        if (blocked) throw new RemoteResourceError(blocked);
-        return Buffer.from(pdf);
+        return await renderOnce({ html, footerLeft });
       } finally {
-        await context.close();
+        active -= 1;
+        if (options.closeWhenIdle && active === 0) await closeBrowser().catch(() => undefined);
       }
     },
-    async close() {
-      if (browser) {
-        const instance = await browser;
-        browser = undefined;
-        await instance.close();
-      }
-    },
+    close: closeBrowser,
   };
+
+  async function renderOnce({
+    html,
+    footerLeft,
+  }: {
+    html: string;
+    footerLeft?: string | undefined;
+  }) {
+    const instance = await launch();
+    const context = await instance.newContext({
+      javaScriptEnabled: false,
+      serviceWorkers: 'block',
+    });
+    try {
+      const page = await context.newPage();
+      let blocked: string | undefined;
+      await page.route('**/*', (route) => {
+        const url = route.request().url();
+        if (url.startsWith('data:') || url === 'about:blank') return route.continue();
+        blocked ??= url;
+        return route.abort();
+      });
+      await page.setContent(html, { waitUntil: 'load' });
+      const pdf = await page.pdf({
+        format: 'A4',
+        printBackground: true,
+        displayHeaderFooter: true,
+        headerTemplate: '<div></div>',
+        footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(footerLeft ?? '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
+        margin: { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' },
+      });
+      if (blocked) throw new RemoteResourceError(blocked);
+      return Buffer.from(pdf);
+    } finally {
+      await context.close();
+    }
+  }
+
+  async function closeBrowser() {
+    if (browser) {
+      const instance = await browser;
+      browser = undefined;
+      await instance.close();
+    }
+  }
 }

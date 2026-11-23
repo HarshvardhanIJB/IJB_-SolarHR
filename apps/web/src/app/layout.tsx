@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { DemoBanner } from '../components/demo/demo-banner';
 import { Providers } from '../components/providers';
 import './globals.css';
 
@@ -34,6 +35,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body>
         <NextIntlClientProvider>
+          <DemoBanner />
           <Providers>{children}</Providers>
         </NextIntlClientProvider>
       </body>

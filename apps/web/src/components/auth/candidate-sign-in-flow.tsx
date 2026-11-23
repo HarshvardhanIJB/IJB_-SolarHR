@@ -7,7 +7,9 @@ import { useRef, useState, type FormEvent } from 'react';
 import { authClient } from '../../lib/auth-client';
 import { goTo } from '../../lib/navigation';
 import { authErrorKey, type AuthErrorKey } from '../../lib/auth-errors';
+import { demoCodeOf } from '../../lib/demo-code';
 import { formatPhone, toE164 } from '../../lib/phone';
+import { DemoCodeNotice } from '../demo/demo-code-notice';
 import { AuthError } from './auth-error';
 import { AuthFrame } from './auth-frame';
 import { OtpInput } from './otp-input';
@@ -33,17 +35,19 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
   const [pending, setPending] = useState(false);
   const phoneRef = useRef<HTMLInputElement>(null);
   const [code, setCode] = useState('');
+  const [demoCode, setDemoCode] = useState<string | null>(null);
   const { remaining, restart } = useCountdown(RESEND_SECONDS, false);
 
   async function sendCode(target: string, resend: boolean) {
     setPending(true);
     setServerError(null);
     try {
-      const { error } = await authClient.phoneNumber.sendOtp({ phoneNumber: target });
+      const { data, error } = await authClient.phoneNumber.sendOtp({ phoneNumber: target });
       if (error) {
         setServerError(authErrorKey(error));
         return false;
       }
+      setDemoCode(demoCodeOf(data));
       restart();
       setStatus('idle');
       setCode('');
@@ -186,6 +190,7 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
         className="flex flex-col gap-6"
       >
         <AuthError error={serverError} />
+        <DemoCodeNotice code={demoCode} />
         <OtpInput
           key={boxes}
           size="lg"

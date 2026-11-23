@@ -1,45 +1,46 @@
 import '../../../scripts/assert-node.mjs';
 import { getEnv } from '@solarhr/core';
-import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb } from '@solarhr/db';
-import { extractionConfigFrom } from '@solarhr/module-recruitment';
-import { createClaudeResumeExtractor } from '@solarhr/module-recruitment/extraction/claude';
-import { PgBoss } from 'pg-boss';
-import { registerJobs, stopJobTimers } from './jobs';
+import { createActivityGate } from './quiet';
+import { startRuntime } from './runtime';
+import { createWakeServer } from './wake-server';
 
 async function main(): Promise<void> {
   const env = getEnv();
-  const boss = new PgBoss(env.DATABASE_URL);
-  boss.on('error', (error) => console.error('[worker] pg-boss error:', error));
 
-  const client = createDb(env.DATABASE_URL, { max: 5 });
+  if (!env.QUIET_WHEN_IDLE) {
+    // Normal behaviour: queues and sweeps run for as long as the process does.
+    const runtime = await startRuntime({ env, quiet: false });
+    const shutdown = async (signal: string) => {
+      console.info(`[worker] ${signal} received, stopping`);
+      await runtime.stop();
+      process.exit(0);
+    };
+    process.on('SIGINT', () => void shutdown('SIGINT'));
+    process.on('SIGTERM', () => void shutdown('SIGTERM'));
+    return;
+  }
 
-  await boss.start();
-  // The browser starts on the first PDF; every other job needs none.
-  const renderer = createChromiumPdfRenderer();
-  // The key and model come from the environment only. Without a key, queued resume extractions are
-  // marked skipped and the screens say extraction is not set up.
-  const extraction = extractionConfigFrom(process.env);
-  await registerJobs(boss, {
-    db: client.db,
-    renderer,
-    pdfRenderPollMs: 5_000,
-    resumeExtractor: extraction.apiKey ? createClaudeResumeExtractor(extraction) : null,
-    extractionPollMs: 5_000,
-    offersLetterPollMs: 5_000,
-    onboardingFormPollMs: 5_000,
-    joiningPollMs: 5_000,
+  // Quiet when idle: run only while the web app says someone is here.
+  const gate = createActivityGate({
+    idleMs: env.QUIET_IDLE_MINUTES * 60_000,
+    start: () => startRuntime({ env, quiet: true }),
   });
+  const server = createWakeServer({
+    token: env.WORKER_WAKE_TOKEN ?? '',
+    touch: (reason) => gate.touch(reason),
+    state: gate.state,
+  });
+  await new Promise<void>((resolve) => server.listen(env.WORKER_PORT, resolve));
   console.info(
-    '[worker] ready: pg-boss started; health, approvals, notification, document, e-sign and PDF jobs registered',
+    `[worker] quiet mode: listening on :${env.WORKER_PORT}, idle stop after ${env.QUIET_IDLE_MINUTES} min`,
   );
+  // The container was started by a deploy or by traffic: work until the idle time passes.
+  await gate.touch('boot');
 
   const shutdown = async (signal: string) => {
     console.info(`[worker] ${signal} received, stopping`);
-    stopJobTimers();
-    await boss.stop();
-    await renderer.close();
-    await client.close();
+    server.close();
+    await gate.shutdown();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));

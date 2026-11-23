@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   Clock,
   Home,
+  MessageSquareText,
   Scale,
   UserPlus,
   ShieldCheck,
@@ -18,6 +19,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { SuggestButton } from '../demo/suggest-button';
 import { HydrationMarker } from './hydration-marker';
 import { useSignOut } from './sign-out';
 
@@ -28,10 +30,13 @@ import { useSignOut } from './sign-out';
 export function StaffShell({
   name,
   role,
+  demo = false,
   children,
 }: {
   name: string;
   role: string | null;
+  /** Demo mode (DEMO_MODE): adds the "Suggest a change" button, and the suggestions page for admins. */
+  demo?: boolean;
   children: ReactNode;
 }) {
   const t = useTranslations('auth.landing');
@@ -44,6 +49,7 @@ export function StaffShell({
   const ta = useTranslations('attendance.nav');
   const tl = useTranslations('leave.nav');
   const tj = useTranslations('joining.nav');
+  const td = useTranslations('demo.suggestions');
   const router = useRouter();
   const { signOut } = useSignOut('staff');
   const nav: NavSection[] = [
@@ -79,6 +85,16 @@ export function StaffShell({
           href: '/staff/settings/rules',
           icon: <Scale />,
         },
+        ...(demo && (role === 'hr_admin' || role === 'admin')
+          ? [
+              {
+                id: 'demo-suggestions',
+                label: td('navLabel'),
+                href: '/staff/settings/suggestions',
+                icon: <MessageSquareText />,
+              },
+            ]
+          : []),
         {
           id: 'security',
           label: t('navSecurity'),
@@ -220,6 +236,7 @@ export function StaffShell({
     >
       <HydrationMarker />
       {children}
+      {demo && <SuggestButton />}
     </AppShell>
   );
 }

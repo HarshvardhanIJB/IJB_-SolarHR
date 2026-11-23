@@ -4,6 +4,11 @@ import { z } from 'zod';
  * The only place that reads process.env. Everything else calls getEnv().
  * Keep .env.example in sync with this schema.
  */
+const flag = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((value) => value === 'true');
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   APP_URL: z.url(),
@@ -43,9 +48,41 @@ export const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  /**
+   * Dev-site switch (off by default): the worker and the web app go quiet when nobody is using the
+   * site, so a host that sleeps idle services can sleep them. See docs/DEPLOY.md.
+   */
+  QUIET_WHEN_IDLE: flag,
+  /** Minutes the worker keeps working after the last "someone is here" call. */
+  QUIET_IDLE_MINUTES: z.coerce.number().int().min(1).max(240).default(5),
+  /** Where the web app reaches the worker's wake endpoint, e.g. http://worker.railway.internal:8080. */
+  WORKER_URL: z.url().optional(),
+  /** Shared secret for the wake call (web → worker). At least 16 characters. */
+  WORKER_WAKE_TOKEN: z.string().min(16).optional(),
+  /** Port of the worker's wake and health endpoint (only listening when QUIET_WHEN_IDLE is true). */
+  WORKER_PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  /**
+   * Demo mode (off by default): banner, codes shown on screen, "sign in as" panel, suggestions.
+   * For a hosted dev site with invented data only. See docs/DEPLOY.md.
+   */
+  DEMO_MODE: flag,
+  /** When set, the whole site asks for this password once, before any page or API route. */
+  SITE_PASSWORD: z.string().min(8).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+/** Rules that span several variables; applied by parseEnv. */
+function crossChecks(env: Env): string[] {
+  const problems: string[] = [];
+  if (env.QUIET_WHEN_IDLE && !env.WORKER_WAKE_TOKEN) {
+    problems.push('WORKER_WAKE_TOKEN: required when QUIET_WHEN_IDLE is true');
+  }
+  if (env.WORKER_URL && !env.WORKER_WAKE_TOKEN) {
+    problems.push('WORKER_WAKE_TOKEN: required when WORKER_URL is set');
+  }
+  return problems;
+}
 
 // Local-development values that match docker-compose.yml. Never applied in production.
 const developmentDefaults = {
@@ -78,6 +115,12 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
       .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('\n');
     throw new Error(`Invalid environment configuration:\n${problems}\nSee .env.example.`);
+  }
+  const crossProblems = crossChecks(result.data);
+  if (crossProblems.length) {
+    throw new Error(
+      `Invalid environment configuration:\n${crossProblems.map((p) => `  - ${p}`).join('\n')}\nSee .env.example.`,
+    );
   }
   return result.data;
 }

@@ -1,3 +1,4 @@
+import { getEnv } from '@solarhr/core';
 import type { ReactNode } from 'react';
 import { StaffShell } from '../../components/auth/staff-shell';
 import { OrgTodayProvider } from '../../components/org-today';
@@ -10,7 +11,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
   const { role } = await loadStaffProfile();
   const today = await loadOrgToday(session.orgId);
   return (
-    <StaffShell name={session.name} role={role}>
+    <StaffShell name={session.name} role={role} demo={getEnv().DEMO_MODE}>
       <OrgTodayProvider today={today}>{children}</OrgTodayProvider>
     </StaffShell>
   );
