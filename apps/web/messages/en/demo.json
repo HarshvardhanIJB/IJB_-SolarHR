@@ -57,7 +57,7 @@
     "statusAll": "All",
     "statusNew": "Not yet noted",
     "statusNoted": "Noted",
-    "export": "Export to Excel",
+    "export": "Export (CSV)",
     "markNoted": "Mark as noted",
     "noted": "Noted",
     "empty": "No suggestions yet.",
@@ -71,7 +71,19 @@
     },
     "count": "{count, plural, one {# suggestion} other {# suggestions}}",
     "exportFailed": "Couldn't export. Try again.",
-    "navLabel": "Demo suggestions"
+    "navLabel": "Demo suggestions",
+    "roles": {
+      "admin": "System administrator",
+      "hr_admin": "HR admin",
+      "hr_executive": "HR executive",
+      "hiring_manager": "Manager",
+      "interviewer": "Interviewer",
+      "payroll": "Payroll",
+      "director": "Director",
+      "employee": "Employee",
+      "candidate": "Candidate",
+      "staff": "Staff"
+    }
   },
   "errors": {
     "notAvailable": "This isn't available here.",

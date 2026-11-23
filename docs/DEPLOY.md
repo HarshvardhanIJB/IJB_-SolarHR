@@ -127,6 +127,10 @@ Only `worker`:
 | `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.worker` | Which Dockerfile to build.          |
 | `WORKER_PORT` = `8080`                         | Port of the wake and health endpoint. |
 
+Set the variables **before the first deploy** (and `DEMO_MODE` in particular): the web image reads it
+while it is built, so that every page, including ones that would otherwise be prerendered, carries the
+demo banner. Changing it later rebuilds the image, which Railway does by itself.
+
 Never set `ANTHROPIC_API_KEY` on this site: in demo mode nothing is sent to any outside service.
 
 ## 5. Storage settings (browser uploads)
@@ -179,7 +183,33 @@ On `web`, add the variable `DEMO_RESET` = `true` and redeploy. The release step 
 and seeds the invented organisation again. **Then delete the variable**, or the next deploy will empty
 it again. (It only works while `DEMO_MODE` is `true`.)
 
-## 9. How much of the month's $1 is used, and what happens when it runs out
+## 9. How much it costs, how much of the $1 is used, and what happens when it runs out
+
+**Estimate (measured here, priced at Railway's listed rates: memory $10 per GB-month, CPU $20 per
+vCPU-month, taken as 720 hours).** Measured with the real images limited to 0.5 GB each:
+
+| Part       | Working memory                                         | CPU while awake                 |
+| ---------- | ------------------------------------------------------ | ------------------------------- |
+| `web`      | 140 MB idle, 208 MB while loading pages (about 245 MB with file cache) | about 0.01 vCPU |
+| `worker`   | 222 MB while running; about 266 MB while it renders a PDF (the browser is closed afterwards) | about 0.02 vCPU polling |
+| `Postgres` | assumed 150 MB (not measurable here)                   | assumed 0.01 vCPU               |
+
+All three awake cost about **$0.009 to $0.011 per hour** (memory $0.0079 to $0.0097, CPU about $0.0011).
+The volume (0.5 GB, $0.15 per GB-month) is about $0.08 a month, the bucket and network are cents or
+less. So **about $0.92 of the $1 buys roughly 85 to 100 hours of everything being awake each month.**
+
+What counts as "awake" is longer than the time people spend: after the last click the web app stays
+awake 5 to 10 minutes, the worker works 5 minutes more and then needs 5 to 10 minutes to be put to
+sleep, and the database sleeps 5 to 10 minutes after the worker stops. Count about **11 minutes of
+extra awake time per burst of use.** For example, two bursts a day on 22 working days, 3 hours of use
+a day in total, is 66 hours of use plus 8 hours of tail: about 74 awake hours, about $0.70. Four hours
+a day in two bursts is about 96 hours: right at the limit. Many short visits cost more than a few long
+ones (six 20-minute visits a day is 44 hours of use but about 68 awake hours).
+
+Assumptions: the three services are awake together; every visit starts a fresh tail; nobody leaves a
+tab open on a screen that refreshes itself (the organisation chart and the hiring board refresh every
+20 to 30 seconds while their tab is in front, which keeps everything awake; background tabs do not); memory
+is billed on what the container actually uses. Railway's own numbers decide: check them (next point).
 
 - Railway dashboard → **Usage** (workspace or project; usage is listed per service, with the amount
   against your included $1). Check it after the first few days.

@@ -1,7 +1,15 @@
 import { readFile } from 'node:fs/promises';
-import { collectErrors, expect, setTheme, settle, test, type Page } from '../auth/fixtures';
+import {
+  collectErrors,
+  expect,
+  hydrated,
+  setTheme,
+  settle,
+  test,
+  type Page,
+} from '../auth/fixtures';
 import { typeCode } from '../auth/flows';
-import { PEOPLE, siteCookie, SITE_PASSWORD } from './env';
+import { PEOPLE, SCREENS_PAGE, seedScreenSuggestions, siteCookie, SITE_PASSWORD } from './env';
 
 // Browser story of demo mode (the hosted dev site): site password, banner, "sign in as" panel,
 // phone code shown on screen, suggestions from every kind of person, read and exported by an admin.
@@ -12,6 +20,8 @@ const signInAs = async (page: Page, key: string) => {
   await page.goto('/staff/sign-in');
   await page.locator(`[data-demo-person="${key}"]`).click();
   await expect(page).toHaveURL(key === 'candidate' ? /\/candidate$/ : /\/staff$/);
+  // A full navigation: typing or clicking before React has taken over loses the input.
+  await hydrated(page);
 };
 
 test.beforeEach(async ({ context, baseURL }) => {
@@ -28,8 +38,8 @@ test('site password: everything asks for it once, API routes included', async ({
   expect(api.status()).toBe(401);
   expect((await context.request.get('/api/health')).status()).toBe(200);
 
-  await page.goto('/staff/sign-in');
-  await expect(page).toHaveURL(/\/site-password\?next=%2Fstaff%2Fsign-in/);
+  await page.goto('/staff/leave');
+  await expect(page).toHaveURL(/\/site-password\?next=%2Fstaff%2Fleave/);
   await expect(page.getByRole('heading', { name: 'Site password' })).toBeVisible();
   // The banner is on this screen too.
   await expect(page.locator('[data-demo-banner]')).toContainText('invented data');
@@ -40,7 +50,8 @@ test('site password: everything asks for it once, API routes included', async ({
 
   await page.getByLabel('Site password').fill(SITE_PASSWORD);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page).toHaveURL(/\/staff\/sign-in$/);
+  // Through the gate: the visitor goes on to where they were headed (and is sent to sign in).
+  await expect(page).toHaveURL(/\/staff\/sign-in\?next=%2Fstaff%2Fleave$/);
   expect((await context.request.get('/api/trpc/health')).status()).toBe(200);
   await context.close();
 });
@@ -164,22 +175,20 @@ for (const [name, width, height] of [
         await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
       ).toBeLessThanOrEqual(0);
 
-      // Suggestions list as an admin, with fixed, invented rows made through the app itself.
+      // Suggestions list as an admin, on a page only this test writes to (fixed rows and times).
+      await seedScreenSuggestions();
       await signInAs(page, 'hradmin');
       await page.goto('/staff/settings/suggestions');
       await expect(page.getByRole('heading', { name: 'Demo suggestions' })).toBeVisible();
+      await page.getByRole('combobox', { name: 'Page' }).click();
+      await page.getByRole('option', { name: new RegExp(`^${SCREENS_PAGE} `) }).click();
+      await expect(page.getByText('Nice and clear.').filter({ visible: true })).toHaveCount(1);
       await settle(page);
-      // Times and the free text of earlier tests vary between runs: mask them.
-      await expect(page).toHaveScreenshot(`suggestions-${name}-${theme}.png`, {
-        mask: [page.getByRole('row'), page.locator('[data-testid="suggest-open"]')],
-        fullPage: false,
-      });
+      await expect(page).toHaveScreenshot(`suggestions-${name}-${theme}.png`);
       // The suggestion box dialog on this screen.
       await page.getByTestId('suggest-open').click();
       await expect(page.getByTestId('suggest-text')).toBeVisible();
-      await expect(page).toHaveScreenshot(`suggest-dialog-${name}-${theme}.png`, {
-        mask: [page.getByRole('row')],
-      });
+      await expect(page).toHaveScreenshot(`suggest-dialog-${name}-${theme}.png`);
     });
   }
 }

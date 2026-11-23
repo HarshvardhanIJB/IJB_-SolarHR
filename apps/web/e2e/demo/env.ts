@@ -1,13 +1,17 @@
-import { siteCookieValue, siteGateSecret, SITE_COOKIE } from '../../src/lib/site-gate';
+import { createHmac } from 'node:crypto';
+import { findOrgIdBySlug } from '@solarhr/core';
+import { createDb, demoSuggestions } from '@solarhr/db';
 
 /** The site password the `demo` project's server is started with (see playwright.config.ts). */
 export const SITE_PASSWORD = 'e2e-site-password';
 
 /** Cookie that proves the visitor knows the site password (what the password screen sets). */
 export function siteCookie(baseURL: string) {
+  // Same recipe as src/lib/site-gate.ts (kept here because Playwright cannot load Next's modules).
+  const secret = process.env['BETTER_AUTH_SECRET'] || 'solarhr-site-gate';
   return {
-    name: SITE_COOKIE,
-    value: siteCookieValue(SITE_PASSWORD, siteGateSecret()),
+    name: 'solarhr-site',
+    value: createHmac('sha256', secret).update(`site-password:${SITE_PASSWORD}`).digest('hex'),
     url: baseURL,
   };
 }
@@ -24,3 +28,55 @@ export const PEOPLE = [
   ['interviewer', 'Interviewer'],
   ['candidate', 'Candidate'],
 ] as const;
+
+/** The demo project's own database (playwright.config.ts derives the same name). */
+function demoDatabaseUrl(): string {
+  const url = new URL(
+    process.env['DATABASE_URL'] ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
+  );
+  url.pathname = `${url.pathname}_demo`;
+  return url.toString();
+}
+
+/** Fixed page the screen baselines filter on: no other test leaves suggestions there. */
+export const SCREENS_PAGE = '/staff/people';
+
+/** Three invented suggestions with fixed times, so the list looks the same on every run. */
+export async function seedScreenSuggestions(): Promise<void> {
+  const client = createDb(demoDatabaseUrl(), { max: 1 });
+  try {
+    const orgId = await findOrgIdBySlug(client.db, 'demo');
+    await client.db
+      .insert(demoSuggestions)
+      .values([
+        {
+          id: '00000000-0000-4000-8000-0000000000a1',
+          orgId,
+          pagePath: SCREENS_PAGE,
+          roleKey: 'hr_admin',
+          body: 'Add a filter for the department.',
+          createdAt: new Date('2026-11-20T09:30:00Z'),
+        },
+        {
+          id: '00000000-0000-4000-8000-0000000000a2',
+          orgId,
+          pagePath: SCREENS_PAGE,
+          roleKey: 'employee',
+          body: 'The list is slow to open on my phone. It would help to show fewer columns by default.',
+          createdAt: new Date('2026-11-21T05:10:00Z'),
+        },
+        {
+          id: '00000000-0000-4000-8000-0000000000a3',
+          orgId,
+          pagePath: SCREENS_PAGE,
+          roleKey: 'director',
+          body: 'Nice and clear.',
+          createdAt: new Date('2026-11-22T11:45:00Z'),
+          notedAt: new Date('2026-11-22T12:00:00Z'),
+        },
+      ])
+      .onConflictDoNothing();
+  } finally {
+    await client.close();
+  }
+}

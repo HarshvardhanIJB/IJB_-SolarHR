@@ -36,7 +36,7 @@ type Status = 'all' | 'new' | 'noted';
 /** Admins: the suggestions reviewers left on the demo site, newest first, with page filter and export. */
 export function SuggestionsPage() {
   const t = useTranslations('demo.suggestions');
-  const tr = useTranslations('demo.signInAs.roles');
+  const tr = useTranslations('demo.suggestions.roles');
   const errorText = useDemoErrorText();
   const [pagePath, setPagePath] = useState(ALL);
   const [status, setStatus] = useState<Status>('all');
