@@ -33,7 +33,9 @@ export function PayrollRunLinks({ periodId }: { periodId: string }) {
         {runs.data.map((run) => (
           <li key={run.id}>
             <Card padding="sm" className="flex flex-wrap items-center gap-3">
-              <span className="min-w-0 flex-1 text-headline">{title({ ...run })}</span>
+              <span className="min-w-0 basis-full text-headline sm:basis-0 sm:flex-1">
+                {title({ ...run })}
+              </span>
               <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
               <Button asChild size="sm">
                 <Link href={`/staff/payroll/runs/${run.id}`}>{t('open')}</Link>

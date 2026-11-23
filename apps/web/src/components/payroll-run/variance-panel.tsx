@@ -54,9 +54,12 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   });
   const rows = useMemo(() => {
     const list = (variance.data?.people ?? []).filter((p) => !onlyFlagged || p.flagged);
-    return sort === 'name'
-      ? [...list].sort((a, b) => a.personName.localeCompare(b.personName))
-      : list;
+    // The biggest change first; people with the same change keep a fixed order (by name), never by id.
+    return [...list].sort((a, b) => {
+      if (sort === 'name') return a.personName.localeCompare(b.personName);
+      const x = absBig(b.net.change) - absBig(a.net.change);
+      return x > 0n ? 1 : x < 0n ? -1 : a.personName.localeCompare(b.personName);
+    });
   }, [variance.data, sort, onlyFlagged]);
   if (variance.isLoading) return <Skeleton className="h-64" rounded="card" />;
   if (variance.isError) return <Banner tone="negative" title={errorText(variance.error)} />;

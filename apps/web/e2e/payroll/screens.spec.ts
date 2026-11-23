@@ -172,7 +172,11 @@ const screens: Screen[] = [
       await expect(page.getByTestId('totals')).toHaveCount(0);
       await expect(page.getByText('not what people are paid')).toBeVisible();
     },
-    mask: (page) => [page.getByTestId('history').locator('time')],
+    // The bank reference is made at random by the setup.
+    mask: (page) => [
+      page.getByTestId('history').locator('time'),
+      page.getByTestId('bank-reference'),
+    ],
   },
   {
     name: 'groups',

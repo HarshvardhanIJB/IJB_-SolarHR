@@ -60,7 +60,7 @@ function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => 
     <li>
       <Card padding="md" data-testid="check" data-key={check.key} data-severity={check.severity}>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
             <p className="text-headline">{t(`item.${check.key}.title`)}</p>
             <p className="text-callout text-text-2">{t(`item.${check.key}.text`)}</p>
           </div>

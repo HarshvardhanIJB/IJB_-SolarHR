@@ -129,8 +129,8 @@ function RunList({ runs }: { runs: RunListItem[] }) {
             href={`/staff/payroll/runs/${run.id}`}
             className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
           >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-headline">{title(run)}</span>
+            <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+              <span className="block text-headline sm:truncate">{title(run)}</span>
               <span className="block text-callout text-text-2">
                 {t('payDate', { date: day(run.payDate) })} · {t('people', { count: run.people })}
               </span>
