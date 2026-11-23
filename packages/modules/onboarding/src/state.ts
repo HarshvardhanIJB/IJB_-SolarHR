@@ -101,6 +101,21 @@ export function waitingOn(state: CaseState, items: readonly ItemLike[]): Waiting
   return candidateIsDone(items) ? 'hr' : 'candidate';
 }
 
+/**
+ * Whether `who` has something to do on the case right now. Unlike `waitingOn` (the one name shown in
+ * the "Waiting on" column), both can be true at once: documents already sent for checking are work for
+ * HR while the candidate still has other steps to finish. A verified or cancelled case needs nobody.
+ */
+export function hasWorkFor(
+  who: 'candidate' | 'hr',
+  state: CaseState,
+  items: readonly ItemLike[],
+): boolean {
+  if (state === 'verified' || state === 'cancelled') return false;
+  if (who === 'candidate') return !candidateIsDone(items);
+  return items.some((i) => i.status === 'submitted') || waitingOn(state, items) === 'hr';
+}
+
 // ---------------------------------------------------------------------------------------- dates
 
 const DAY = 86_400_000;
