@@ -23,6 +23,7 @@ import {
   type EditState,
   type FieldKey,
 } from './profile-fields';
+import { useUserActive } from '../../lib/user-activity';
 
 type Choice = 'accepted' | 'edited' | 'rejected' | 'pending';
 
@@ -44,12 +45,13 @@ export function ExtractionPanel({
   const summary = useFieldSummary();
   const errorText = usePipelineErrorText();
   const utils = trpc.useUtils();
+  const active = useUserActive();
   const query = trpc.pipeline.extraction.get.useQuery(
     { applicationId },
     {
       retry: false,
       refetchInterval: (q) =>
-        ['queued', 'running'].includes(q.state.data?.run?.status ?? '') ? 3_000 : false,
+        active && ['queued', 'running'].includes(q.state.data?.run?.status ?? '') ? 3_000 : false,
     },
   );
   const request = trpc.pipeline.extraction.request.useMutation({

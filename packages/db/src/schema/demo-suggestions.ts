@@ -31,3 +31,22 @@ export const demoSuggestions = pgTable(
     index('demo_suggestions_org_page_idx').on(t.orgId, t.pagePath),
   ],
 );
+
+/*
+ * "This database is a demo." Written once by the release step, only on a freshly migrated database
+ * that holds no organisation, person or login (see packages/core/src/auth/demo-marker.ts). Demo
+ * mode (DEMO_MODE=true) refuses to start, and the release step refuses to run, against a database
+ * without it, so the demo switches can never be turned on against real data. `org_id` is the demo
+ * organisation's stable id; it has no foreign key because the marker is written before that
+ * organisation exists.
+ */
+export const demoDatabaseMarker = pgTable(
+  'demo_database_marker',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull(),
+    markedAt: timestamp('marked_at', { withTimezone: true }).notNull().defaultNow(),
+    note: text('note').notNull().default('demo database: invented data only'),
+  },
+  (t) => [orgIsolation(t.orgId)],
+);

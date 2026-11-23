@@ -1,4 +1,5 @@
 import {
+  assertDemoDatabase,
   createAuth,
   createDemoOtpSender,
   createDevOtpSender,
@@ -50,6 +51,8 @@ async function buildAuth(): Promise<Auth> {
   const orgId = await findOrgIdBySlug(db, env.AUTH_ORG_SLUG);
   // Demo mode only (DEMO_MODE=true): codes are shown on screen instead of being sent, and the
   // "sign in as" panel can start a session for a seeded demo person. With it off, neither exists.
+  // The demo interlock: neither is built unless the database is marked as a demo database.
+  if (env.DEMO_MODE) await assertDemoDatabase(db);
   const demoSender = env.DEMO_MODE ? createDemoOtpSender() : null;
   return createAuth({
     db,

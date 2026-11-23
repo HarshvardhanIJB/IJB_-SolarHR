@@ -9,6 +9,7 @@ import { NoAccess } from '../hiring/no-access';
 import { loose, OFFER_PATHS, stateTone, useApprovalTexts } from './hooks';
 import { OfferRecord } from './offer-record';
 import { ProposalBuilder } from './proposal-builder';
+import { useUserActive } from '../../lib/user-activity';
 
 /**
  * The offer of one application. For an application ready for an offer it opens the builder; once a
@@ -21,13 +22,15 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
   const utils = trpc.useUtils();
   const approvalTexts = useApprovalTexts();
   const workspace = trpc.offers.draft.workspace.useQuery({ applicationId }, { retry: false });
+  const active = useUserActive();
   const offer = trpc.offers.forApplication.useQuery(
     { applicationId },
     {
       retry: false,
       refetchInterval: (q) => {
         const current = q.state.data?.versions[0];
-        return current &&
+        return active &&
+          current &&
           current.status === 'approved' &&
           ['queued', 'rendering'].includes(current.letterState)
           ? 3000

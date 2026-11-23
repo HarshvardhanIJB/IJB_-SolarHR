@@ -1,5 +1,5 @@
 {
-  "id": "90d05d73-a676-4278-910a-0fc6171a0d9c",
+  "id": "2b6a6fb3-60fd-491d-84e1-1b3987a24f73",
   "prevId": "5669297c-297d-4ae0-9989-78845fea7e06",
   "version": "7",
   "dialect": "postgresql",
@@ -37073,6 +37073,57 @@
           ],
           "using": "\"payroll_variance_reviews\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"payroll_variance_reviews\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.demo_database_marker": {
+      "name": "demo_database_marker",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marked_at": {
+          "name": "marked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'demo database: invented data only'"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"demo_database_marker\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"demo_database_marker\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},

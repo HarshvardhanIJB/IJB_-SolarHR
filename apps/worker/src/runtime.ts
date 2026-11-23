@@ -1,5 +1,5 @@
 import type { Env } from '@solarhr/core';
-import { createDevOutboxSender, registerChannelSender } from '@solarhr/core';
+import { assertDemoDatabase, createDevOutboxSender, registerChannelSender } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import type { PdfRenderer } from '@solarhr/core/templates';
 import { createDb } from '@solarhr/db';
@@ -62,6 +62,8 @@ export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHand
     );
 
   try {
+    // The demo interlock: demo behaviour (in-memory senders) only on a database marked as a demo.
+    if (env.DEMO_MODE) await assertDemoDatabase(client.db);
     await boss.start();
     // Demo deployment: nothing leaves the system. Email, SMS and WhatsApp deliveries are "sent" to
     // an in-memory outbox, and resumes are not read by an outside service.

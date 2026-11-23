@@ -33,6 +33,7 @@ import {
 } from './hooks';
 import { ReasonDialog } from './reason-dialog';
 import { RevealDialog } from './reveal-dialog';
+import { useUserActive } from '../../lib/user-activity';
 
 /** One line of "what changed", worded from the data the server kept (never an amount). */
 function ChangeLine({ change }: { change: OfferVersion['changes'][number] }) {
@@ -133,13 +134,16 @@ export function OfferRecord({
     onSuccess: () => done(t('letterRequeued')),
     onError: fail,
   });
+  const active = useUserActive();
   const appointments = trpc.offers.appointment.list.useQuery(
     { offerId: offer.id },
     {
       enabled: offer.state === 'accepted' || offer.state === 'withdrawal_pending',
       retry: false,
       refetchInterval: (q) =>
-        q.state.data?.some((l) => l.status === 'queued' || l.status === 'rendering') ? 4000 : false,
+        active && q.state.data?.some((l) => l.status === 'queued' || l.status === 'rendering')
+          ? 4000
+          : false,
     },
   );
   const issue = trpc.offers.appointment.issue.useMutation({

@@ -22,6 +22,7 @@ import { trpc } from '../../trpc/client';
 import { Dated, DATE_TOKEN } from './dated';
 import { SignBox, type Signature } from './sign-box';
 import { clock, useJoiningError, useT, type Welcome } from './hooks';
+import { useUserActive } from '../../lib/user-activity';
 
 type PolicyView = Welcome['policies'][number];
 
@@ -35,11 +36,12 @@ export function WelcomePage({ side }: { side: 'candidate' | 'staff' }) {
   const t = useT('welcome');
   const query = trpc.joining.me.welcome.useQuery(undefined, { retry: false });
   const preparing = query.data?.policies.some((p) => p.preparing) ?? false;
+  const active = useUserActive();
   useEffect(() => {
-    if (!preparing) return;
+    if (!preparing || !active) return;
     const timer = setInterval(() => void query.refetch(), 3000);
     return () => clearInterval(timer);
-  }, [preparing, query]);
+  }, [preparing, active, query]);
   if (query.isLoading)
     return (
       <div className="flex flex-col gap-4">

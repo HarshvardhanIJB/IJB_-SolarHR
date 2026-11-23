@@ -3,14 +3,22 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findOrgIdBySlug, getEnv } from '@solarhr/core';
+import {
+  demoReleaseDecision,
+  findOrgIdBySlug,
+  getEnv,
+  markDemoDatabase,
+  NOT_A_DEMO_MESSAGE,
+} from '@solarhr/core';
 import { createDb } from '@solarhr/db';
 import pg from 'pg';
-import { grantDemoPermissions, prepareDemoOrg } from './release';
+import { configureBucketCors, grantDemoPermissions, prepareDemoOrg } from './release';
 import { seedSteps } from './seed-steps';
 
 /*
  * Release step of a deployment (`pnpm release`, run by the host before each new version goes live):
+ *   0. DEMO_MODE=true needs a demo database: an empty one (it is marked here) or one already marked.
+ *      Otherwise this step refuses before changing anything.
  *   1. DEMO_RESET=true (and DEMO_MODE=true): empties the database first. Remove the variable after.
  *   2. Migrates the database (drizzle-kit migrate, as `pnpm db:migrate` does), always.
  *   3. Only when DEMO_MODE=true: the idempotent demo seed (the packages listed in the root
@@ -27,6 +35,29 @@ const env = getEnv();
 
 function run(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}) {
   execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...extraEnv } });
+}
+
+// The demo interlock, before anything is changed: DEMO_MODE=true only ever acts on a database that is
+// empty (it is marked as a demo below) or already marked as one. A database that holds data and has
+// no marker is refused, loudly, and nothing is touched: no reset, no migration, no seed, no 2FA change.
+if (env.DEMO_MODE) {
+  const probe = createDb(env.DATABASE_URL, { max: 1 });
+  try {
+    const decision = await demoReleaseDecision(probe.db);
+    if (decision === 'refused') {
+      console.error(`[release] REFUSED. ${NOT_A_DEMO_MESSAGE}`);
+      console.error('[release] Nothing was changed.');
+      process.exit(1);
+    }
+    if (process.env['DEMO_RESET'] === 'true' && decision !== 'marked') {
+      console.error(
+        '[release] REFUSED. DEMO_RESET empties the database and only works on a database marked as a demo. Nothing was changed.',
+      );
+      process.exit(1);
+    }
+  } finally {
+    await probe.close();
+  }
 }
 
 if (process.env['DEMO_RESET'] === 'true') {
@@ -54,9 +85,28 @@ run(
   join(root, 'packages/db'),
 );
 
+// Browser uploads go straight to the bucket: allow this site's address. Never stops a release.
+{
+  const cors = await configureBucketCors();
+  const line = `[release] storage upload rule: ${cors.status}: ${cors.detail}`;
+  if (cors.status === 'failed') console.warn(line.replace('[release]', '[release] WARNING'));
+  else console.info(line);
+}
+
 if (!env.DEMO_MODE) {
   console.info('[release] demo mode is off: no demo data');
   process.exit(0);
+}
+
+// The schema exists now: mark this database as a demo (only possible while it holds no data).
+{
+  const marker = createDb(env.DATABASE_URL, { max: 1 });
+  try {
+    const result = await markDemoDatabase(marker.db);
+    if (result === 'marked') console.info('[release] database marked as a demo database');
+  } finally {
+    await marker.close();
+  }
 }
 
 console.info('[release] seeding the demo organisation (invented data)');

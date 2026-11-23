@@ -37,6 +37,7 @@ import { PayrollSectionNav } from './section-nav';
 import { StageRail } from './stage-rail';
 import { UnverifiedRulesBanner } from './unverified-banner';
 import { VariancePanel } from './variance-panel';
+import { useUserActive } from '../../lib/user-activity';
 
 const TABS = ['overview', 'people', 'variance', 'adjustments'] as const;
 type Tab = (typeof TABS)[number];
@@ -53,13 +54,14 @@ export function RunPage({ runId }: { runId: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const active = useUserActive();
   const run = trpc.payrollRun.runs.get.useQuery(
     { runId },
     {
       retry: false,
       refetchInterval: (query) => {
         const state = query.state.data?.compute.state;
-        return state === 'queued' || state === 'running' ? 1500 : false;
+        return active && (state === 'queued' || state === 'running') ? 1500 : false;
       },
     },
   );

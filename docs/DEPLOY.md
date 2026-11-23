@@ -7,9 +7,15 @@ and two or three HR people and a few test candidates can click through it and le
 > security hardening has not been done. Never put a real person, a real salary, a real Aadhaar, PAN or
 > bank number, or any file from `data/private/` on it. Anyone who has the address and the site password
 > can sign in as any of the demo people, by design.
+>
+> **Demo mode only runs on a database that was empty when it was first used.** The first release with
+> `DEMO_MODE=true` marks its database as a demo (a row in `demo_database_marker`), and only if that
+> database holds no organisation, person or login. A release with `DEMO_MODE=true` against a database
+> that has data and no mark is refused before it changes anything; the web app and the worker refuse to
+> start with `DEMO_MODE=true` on an unmarked database. So use the new, empty `Postgres` service this
+> checklist creates, and never point a demo at a database that holds real data.
 
-Everything below is done in the Railway dashboard (and one command on your own machine for storage
-settings). Nothing in this checklist needs a credit card. Allow about fifteen minutes.
+Everything below is done in the Railway dashboard. Nothing in this checklist needs a credit card. Allow about fifteen minutes.
 
 ## What you are setting up
 
@@ -136,14 +142,21 @@ Never set `ANTHROPIC_API_KEY` on this site: in demo mode nothing is sent to any 
 ## 5. Storage settings (browser uploads)
 
 Uploading a document from the browser goes straight to the bucket, so the bucket must allow the site's
-address. Once, on your own machine, with the AWS command line installed and the bucket's values from
-Railway (Bucket → Credentials):
+address (a CORS rule). **The release step sets it for you** on every deploy, for `APP_URL`, through the
+storage settings the site already has: the release log says `storage upload rule: set` (or `unchanged`
+on later deploys). Nothing for you to do.
+
+If the log instead says `WARNING storage upload rule: failed ... the bucket refused the upload rule`,
+the bucket did not accept the call, and uploads from the browser will not work until the rule is set by
+hand (the rest of the site works). Once, on your own machine, with the AWS command line installed and
+the bucket's values from Railway (Bucket → Credentials):
 
 ```bash
 export AWS_ACCESS_KEY_ID=...        # from the bucket's Credentials tab
 export AWS_SECRET_ACCESS_KEY=...    # from the bucket's Credentials tab
 cat > cors.json <<'JSON'
 { "CORSRules": [ {
+    "ID": "solarhr-app",
     "AllowedOrigins": ["https://YOUR-WEB-ADDRESS.up.railway.app"],
     "AllowedMethods": ["GET", "PUT", "HEAD"],
     "AllowedHeaders": ["*"],
@@ -154,8 +167,6 @@ JSON
 aws s3api put-bucket-cors --bucket BUCKET_NAME --endpoint-url BUCKET_ENDPOINT \
   --cors-configuration file://cors.json
 ```
-
-Skipping this only breaks uploads from the browser; the rest of the site works.
 
 ## 6. Deploy, and the first sign-in
 
@@ -185,7 +196,8 @@ A reset gives a clean demo database again.
 
 On `web`, add the variable `DEMO_RESET` = `true` and redeploy. The release step empties the database
 and seeds the invented organisation again. **Then delete the variable**, or the next deploy will empty
-it again. (It only works while `DEMO_MODE` is `true`.)
+it again. (It only works while `DEMO_MODE` is `true` and only on a database marked as a demo: it refuses on any
+other, before it deletes anything.)
 
 ## 9. How much it costs, how much of the $1 is used, and what happens when it runs out
 
@@ -210,9 +222,10 @@ a day in total, is 66 hours of use plus 8 hours of tail: about 74 awake hours, a
 a day in two bursts is about 96 hours: right at the limit. Many short visits cost more than a few long
 ones (six 20-minute visits a day is 44 hours of use but about 68 awake hours).
 
-Assumptions: the three services are awake together; every visit starts a fresh tail; nobody leaves a
-tab open on a screen that refreshes itself (the organisation chart and the hiring board refresh every
-20 to 30 seconds while their tab is in front, which keeps everything awake; background tabs do not); memory
+Assumptions: the three services are awake together; every visit starts a fresh tail; nobody keeps working
+through the tail (screens that refresh themselves, such as the organisation chart and the hiring board,
+stop refreshing after 3 minutes without a mouse, key or touch and when the tab is in the background, so
+a forgotten tab no longer keeps everything awake; the next input resumes them); memory
 is billed on what the container actually uses. Railway's own numbers decide: check them (next point).
 
 - Railway dashboard → **Usage** (workspace or project; usage is listed per service, with the amount
@@ -233,6 +246,29 @@ In each service's logs:
 
 The first visit after a quiet spell is slow (the website, the worker and the database each wake up) and
 may briefly show an error page: wait ten seconds and refresh.
+
+## If the build fails on Railway
+
+`next build` of the web app needs about 3 GB of memory. If the free plan cannot build it (the deploy
+log ends with `JavaScript heap out of memory` or the build is killed), build the two images on GitHub
+instead and point Railway at them. Nothing runs on GitHub unless you start it.
+
+1. On GitHub: the repository's **Actions** tab → **Dev site images** → **Run workflow** (leave "demo
+   mode" ticked) → wait for both jobs (`web`, `worker`) to finish. They push
+   `ghcr.io/<owner>/<repo>-web` and `ghcr.io/<owner>/<repo>-worker` (all lower case), built for amd64.
+2. Let Railway pull them. The images contain the source code, so by default they are private: either
+   (a) on GitHub open your profile → **Packages** → each image → **Package settings** → **Change
+   visibility** → Public (fine only if the code may be public), or (b) create a GitHub personal access
+   token with the `read:packages` permission and give it to Railway in the next step.
+3. In Railway, for **`web`**: Settings → Source → **Disconnect** the repository → **Connect Image** →
+   `ghcr.io/<owner>/<repo>-web:latest` (for (b) add your GitHub user name and the token as the registry
+   credentials). Do the same for **`worker`** with the `-worker` image. Delete the
+   `RAILWAY_DOCKERFILE_PATH` variable on both. The pre-deploy command (`pnpm release`), the healthcheck
+   path, the variables and the Serverless switch stay as they are.
+4. Deploy each service. An image source does not redeploy by itself when a new image is pushed: after
+   each **Run workflow**, press **Redeploy** on `web` and `worker` (or let Railway pull `latest`).
+
+Going back to building on Railway: Source → Disconnect image → connect the repository again.
 
 ## 10. If the free plan is too tight
 

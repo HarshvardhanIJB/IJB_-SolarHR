@@ -22,6 +22,7 @@ import {
   markSuggestionNoted,
 } from './suggestions';
 import { grantDemoPermissions, prepareDemoOrg } from './release';
+import { markDemoDatabaseForTest } from './testing';
 
 const gate = await databaseTestGate();
 
@@ -40,6 +41,7 @@ describe.skipIf(!gate.available)('demo suggestions (database)', () => {
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     setDemo('true');
+    await markDemoDatabaseForTest(t.client.db);
     await grantDemoPermissions(t.client.db, t.orgId);
   });
   afterAll(async () => {

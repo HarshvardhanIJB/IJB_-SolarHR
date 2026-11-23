@@ -6,7 +6,11 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { grantDemoPermissions, prepareDemoOrg } from '@solarhr/module-demo/testing';
+import {
+  grantDemoPermissions,
+  markDemoDatabaseForTest,
+  prepareDemoOrg,
+} from '@solarhr/module-demo/testing';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 import { GET as exportSuggestions } from '../../app/api/demo/suggestions/export/route';
@@ -52,6 +56,7 @@ describe.skipIf(!gate.available)(
 
     beforeAll(async () => {
       t = await createSeededTestDatabase();
+      await markDemoDatabaseForTest(t.client.db);
       await grantDemoPermissions(t.client.db, t.orgId);
       await prepareDemoOrg(t.client.db, t.orgId);
     }, 120_000);
