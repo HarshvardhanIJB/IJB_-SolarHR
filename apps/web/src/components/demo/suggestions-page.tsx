@@ -18,6 +18,7 @@ import { Check, Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { roleDisplayName } from '@solarhr/module-demo/labels';
 import { useDemoErrorText } from './suggest-button';
 
 interface Row {
@@ -51,7 +52,8 @@ export function SuggestionsPage() {
   const rows = useMemo(() => list.data ?? [], [list.data]);
   const denied = list.error instanceof TRPCClientError && list.error.data?.code === 'FORBIDDEN';
 
-  const roleLabel = (key: string) => (tr.has(key as never) ? tr(key as never) : key);
+  const roleLabel = (key: string) =>
+    tr.has(key as never) ? tr(key as never) : roleDisplayName(key);
   const when = (iso: string) =>
     new Intl.DateTimeFormat('en-IN', {
       dateStyle: 'medium',

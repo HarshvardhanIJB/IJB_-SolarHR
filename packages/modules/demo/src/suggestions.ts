@@ -1,7 +1,10 @@
 import { getEnv, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { and, desc, eq, isNotNull, isNull } from '@solarhr/db/orm';
 import { demoSuggestions } from '@solarhr/db';
+import { roleDisplayName } from './labels';
 import { suggestionsResource, SUGGESTION_AUDIT } from './resources';
+
+export { roleDisplayName };
 
 export const MAX_SUGGESTION_LENGTH = 2000;
 export const MAX_PAGE_PATH_LENGTH = 300;
@@ -120,7 +123,7 @@ export async function exportSuggestionsCsv(
       [
         row.createdAt.toISOString(),
         row.pagePath,
-        row.roleKey,
+        roleDisplayName(row.roleKey),
         row.body,
         row.notedAt ? row.notedAt.toISOString() : '',
       ]

@@ -9,7 +9,14 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { typeCode } from '../auth/flows';
-import { PEOPLE, SCREENS_PAGE, seedScreenSuggestions, siteCookie, SITE_PASSWORD } from './env';
+import {
+  PEOPLE,
+  RAW_ROLE_KEY,
+  SCREENS_PAGE,
+  seedScreenSuggestions,
+  siteCookie,
+  SITE_PASSWORD,
+} from './env';
 
 // Browser story of demo mode (the hosted dev site): site password, banner, "sign in as" panel,
 // phone code shown on screen, suggestions from every kind of person, read and exported by an admin.
@@ -130,6 +137,7 @@ test('suggestions: left from any screen, read and exported by an admin, marked a
   await expect(rows.filter({ hasText: note })).toContainText('/staff/leave');
   await expect(rows.filter({ hasText: note })).toContainText('Employee');
   await expect(rows.filter({ hasText: candidateNote })).toContainText('Candidate');
+  expect(await page.locator('body').innerText()).not.toMatch(RAW_ROLE_KEY);
   const order = await page.getByRole('row').allInnerTexts();
   expect(order.findIndex((r) => r.includes(candidateNote))).toBeLessThan(
     order.findIndex((r) => r.includes(note)),
@@ -167,6 +175,7 @@ for (const [name, width, height] of [
       await page.goto('/staff/sign-in');
       await settle(page);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.locator('body').innerText()).not.toMatch(RAW_ROLE_KEY);
       await expect(page).toHaveScreenshot(`panel-${name}-${theme}.png`, { fullPage: true });
       await expect(page.locator('[data-demo-banner]')).toHaveScreenshot(
         `banner-${name}-${theme}.png`,
@@ -184,6 +193,11 @@ for (const [name, width, height] of [
       await page.getByRole('option', { name: new RegExp(`^${SCREENS_PAGE} `) }).click();
       await expect(page.getByText('Nice and clear.').filter({ visible: true })).toHaveCount(1);
       await settle(page);
+      // Role names are shown as names (HR admin, Manager), never as stored keys (hr_admin).
+      const listText = await page.locator('body').innerText();
+      expect(listText).not.toMatch(RAW_ROLE_KEY);
+      expect(listText).toContain('HR admin');
+      expect(listText).toContain('Manager');
       await expect(page).toHaveScreenshot(`suggestions-${name}-${theme}.png`);
       // The suggestion box dialog on this screen.
       await page.getByTestId('suggest-open').click();

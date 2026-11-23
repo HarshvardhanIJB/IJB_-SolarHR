@@ -74,9 +74,24 @@ export async function seedScreenSuggestions(): Promise<void> {
           createdAt: new Date('2026-11-22T11:45:00Z'),
           notedAt: new Date('2026-11-22T12:00:00Z'),
         },
+        {
+          id: '00000000-0000-4000-8000-0000000000a4',
+          orgId,
+          pagePath: SCREENS_PAGE,
+          roleKey: 'hiring_manager',
+          body: 'Show the open positions on the home screen.',
+          createdAt: new Date('2026-11-22T08:20:00Z'),
+        },
       ])
       .onConflictDoNothing();
   } finally {
     await client.close();
   }
 }
+
+/**
+ * No stored role key may be visible on a screen: not snake_case (hr_admin) and not a bare lower-case
+ * key standing alone (employee), outside page addresses such as /staff/people and the display name "HR admin".
+ */
+export const RAW_ROLE_KEY =
+  /\b(hr_admin|hr_executive|hiring_manager)\b|(?<![\w/]|HR )(admin|employee|director|payroll|candidate|interviewer)(?![\w/])/;

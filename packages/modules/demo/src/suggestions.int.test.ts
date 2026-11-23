@@ -21,6 +21,7 @@ import {
   listSuggestions,
   markSuggestionNoted,
 } from './suggestions';
+import { roleDisplayName } from './labels';
 import { grantDemoPermissions, prepareDemoOrg } from './release';
 import { markDemoDatabaseForTest } from './testing';
 
@@ -178,10 +179,20 @@ describe.skipIf(!gate.available)('demo suggestions (database)', () => {
     const csv = await as('hradmin', (s) => exportSuggestionsCsv(s));
     expect(csv.startsWith('﻿"When (UTC)","Page","Role","Suggestion","Noted"')).toBe(true);
     // A formula is made into text, quotes are doubled, the line break stays inside its cell.
+    // The role column shows display names, never the stored key.
+    expect(csv).toContain('"Director"');
+    expect(csv).not.toMatch(/"(hr_admin|hiring_manager|hr_executive)"/);
     expect(csv).toContain(`"'=HYPERLINK(""http://x"",""click""), with ""quotes""\nand a line"`);
     const only = await as('hradmin', (s) => exportSuggestionsCsv(s, { pagePath: '/staff/offers' }));
     expect(only.trim().split('\r\n')).toHaveLength(2);
     expect(only).not.toContain('/staff/people');
+  });
+
+  it('spells every role out, and a key it does not know, never raw', () => {
+    expect(roleDisplayName('hr_admin')).toBe('HR admin');
+    expect(roleDisplayName('hiring_manager')).toBe('Manager');
+    expect(roleDisplayName('site_supervisor')).toBe('Site supervisor');
+    expect(roleDisplayName('unknown')).toBe('Unknown');
   });
 
   it('is entirely unavailable when demo mode is off', async () => {
