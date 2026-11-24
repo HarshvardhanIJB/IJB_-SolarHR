@@ -79,16 +79,21 @@ const createCaller = createCallerFactory(appRouter);
  * who have not enrolled two-step verification when the organisation requires it; they are sent to
  * the set-up screen.
  */
-export async function loadStaffProfile(): Promise<{ role: string | null }> {
+export async function loadStaffProfile(): Promise<{
+  role: string | null;
+  nav: Awaited<ReturnType<ReturnType<typeof createCaller>['home']['nav']>> | null;
+}> {
   const requestHeaders = await headers();
   const caller = createCaller(
     createContext({ req: new Request('http://localhost/api/trpc', { headers: requestHeaders }) }),
   );
   let role: string | null = null;
+  let nav: Awaited<ReturnType<typeof caller.home.nav>> | null = null;
   let destination: string | null = null;
   try {
     const me = await caller.me.get();
     role = me.grants[0]?.role ?? null;
+    nav = await caller.home.nav();
   } catch (error) {
     if (error instanceof TRPCError && error.code === 'FORBIDDEN') {
       if (error.message === 'errors.auth.mfaEnrolmentRequired')
@@ -99,5 +104,5 @@ export async function loadStaffProfile(): Promise<{ role: string | null }> {
     } else throw error;
   }
   if (destination) redirect(destination);
-  return { role };
+  return { role, nav };
 }

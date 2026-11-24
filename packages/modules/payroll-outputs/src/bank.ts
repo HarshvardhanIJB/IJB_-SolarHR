@@ -753,3 +753,13 @@ async function voidFile({
 
 void bankAccountsResource;
 void getRun;
+
+/** The run a bank file belongs to, for the inbox's link to a release waiting for its decision. Needs `payroll.bankfile.read`. */
+export async function bankFileRun(
+  s: ScopedSession,
+  input: { fileId: string },
+): Promise<{ runId: string }> {
+  require_(s, 'payroll.bankfile.read');
+  const file = await fileOf(s, input.fileId);
+  return { runId: file.runId };
+}

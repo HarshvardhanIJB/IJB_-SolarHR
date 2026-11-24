@@ -16,6 +16,7 @@ import { ONB_HR_STATE } from './e2e/onboarding/env';
 import { JNG_HR_STATE } from './e2e/joining/env';
 import { CLOSE_CLOCK_FILE } from './e2e/period-close/env';
 import { PAYROLL_CLOCK_FILE, PREPARER_STATE as PAYROLL_PREPARER_STATE } from './e2e/payroll/env';
+import { EMPLOYEE_STATE as HOME_EMPLOYEE_STATE } from './e2e/home/env';
 import {
   ASHA_STATE as PAYOUT_ASHA_STATE,
   MAKER_STATE as PAYOUT_MAKER_STATE,
@@ -1027,6 +1028,71 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Home, team and organisation spaces and the approvals inbox (WP-24). Need the database:
+    // DATABASE_URL points at an e2e database, E2E_PORT=3200. `home-setup` makes this package's own legal
+    // entity, a lead with three people, leave and corrections waiting for her and for HR, and signs in two
+    // HR administrators, the lead and an employee; the server's attendance and leave clocks are fixed on
+    // Friday 6 November 2026. The screen checks (1440 and 360 px, light and dark) change nothing; the story
+    // and the keyboard checks run one after another. `home-cleanup` (teardown) removes the team and puts the
+    // clocks back. E2E_HOME_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'home-setup',
+      testMatch: /home\/setup\.spec\.ts/,
+      teardown: 'home-cleanup',
+      dependencies: process.env.E2E_HOME_ONLY ? [] : ['payroll-keyboard'],
+    },
+    { name: 'home-cleanup', testMatch: /home\/cleanup\.spec\.ts/ },
+    {
+      name: 'home',
+      testMatch: /home\/screens\.spec\.ts/,
+      dependencies: ['home-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: HOME_EMPLOYEE_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'home-phone',
+      testMatch: /home\/screens\.spec\.ts/,
+      dependencies: ['home-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: HOME_EMPLOYEE_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'home-flow',
+      testMatch: /home\/flow\.spec\.ts/,
+      dependencies: ['home', 'home-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'home-keyboard',
+      testMatch: /home\/(keyboard|palette)\.spec\.ts/,
+      dependencies: ['home-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Payroll outputs (WP-34): payslips, the register, bank files and payment status, the journal and cost
     // reports. `payout-setup` makes its own legal entity, team, locked August, September and supplementary runs
     // and the worker's outputs, and signs in the people; the screens run first (1440 and 360 px, light and
@@ -1037,7 +1103,7 @@ export default defineConfig({
       name: 'payout-setup',
       testMatch: /payroll-outputs\/setup\.spec\.ts/,
       teardown: 'payout-cleanup',
-      dependencies: process.env.E2E_PAYOUT_ONLY ? [] : ['payroll-keyboard'],
+      dependencies: process.env.E2E_PAYOUT_ONLY ? [] : ['home-keyboard'],
     },
     { name: 'payout-cleanup', testMatch: /payroll-outputs\/cleanup\.spec\.ts/ },
     {

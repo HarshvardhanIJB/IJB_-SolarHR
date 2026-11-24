@@ -1,5 +1,6 @@
 export const packageName = '@solarhr/core' as const;
-export { envSchema, getEnv, parseEnv, resetEnvCache } from './env';
+export { envSchema, getEnv, mergeEnvSource, parseEnv, resetEnvCache } from './env';
+export * from './config-check';
 export type { Env } from './env';
 export * from './errors';
 

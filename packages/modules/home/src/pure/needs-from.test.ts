@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import {
+  acknowledgementRows,
+  onboardingRows,
+  payrollRows,
+  probationRows,
+  taskRows,
+  verificationRows,
+  type RunFact,
+} from './needs-from';
+
+const task = (id: string, over: Partial<Parameters<typeof taskRows>[0][number]> = {}) => ({
+  id,
+  status: 'open',
+  dueDate: '2026-12-01',
+  overdue: false,
+  title: `Task ${id}`,
+  ...over,
+});
+
+describe('rows from other modules’ work', () => {
+  it('joining tasks: only open ones, own first-day tasks open the welcome page, owned ones the task list, at most five', () => {
+    const rows = taskRows(
+      [task('a'), task('closed', { status: 'done' })],
+      [
+        { ...task('b'), joinerName: 'Uma' },
+        { ...task('c', { dueDate: '2026-11-01' }), joinerName: 'Uma' },
+        ...['d', 'e', 'f', 'g'].map((id) => ({ ...task(id), joinerName: 'Uma' })),
+      ],
+      '2026-11-06',
+    );
+    expect(rows).toHaveLength(5);
+    expect(rows.find((r) => r.id.endsWith(':a'))).toMatchObject({
+      href: '/staff/welcome',
+      detail: 'Task a',
+    });
+    expect(rows.find((r) => r.id.endsWith(':c'))).toMatchObject({
+      href: '/staff/joining/tasks',
+      overdue: true,
+      detail: 'Uma: Task c',
+    });
+    expect(rows.some((r) => r.id.endsWith(':closed'))).toBe(false);
+    expect(rows[0]!.overdue).toBe(true); // overdue first
+  });
+
+  it('acknowledgement: one row for what is not signed, the nearest due date, the title when there is one', () => {
+    expect(
+      acknowledgementRows(
+        [{ status: 'signed', dueDate: null, overdue: false, policyTitle: 'A' }],
+        '2026-11-06',
+      ),
+    ).toEqual([]);
+    const one = acknowledgementRows(
+      [
+        {
+          status: 'requested',
+          dueDate: '2026-11-01',
+          overdue: false,
+          policyTitle: 'Code of conduct',
+        },
+      ],
+      '2026-11-06',
+    );
+    expect(one[0]).toMatchObject({
+      count: 1,
+      overdue: true,
+      detail: 'Code of conduct',
+      dueOn: '2026-11-01',
+    });
+    const two = acknowledgementRows(
+      [
+        { status: 'ready', dueDate: '2026-12-01', overdue: false, policyTitle: 'A' },
+        { status: 'requested', dueDate: '2026-11-20', overdue: false, policyTitle: 'B' },
+      ],
+      '2026-11-06',
+    );
+    expect(two[0]).toMatchObject({ count: 2, dueOn: '2026-11-20', overdue: false, detail: null });
+  });
+
+  it('onboarding: one row with the number of files, urgent when one is overdue, none when there are none', () => {
+    expect(onboardingRows([])).toEqual([]);
+    expect(onboardingRows([{ overdue: false }, { overdue: true }])[0]).toMatchObject({
+      count: 2,
+      overdue: true,
+      href: '/staff/hiring/onboarding',
+    });
+  });
+
+  it('payroll stage: approved runs to lock, locked runs to pay, only with the right, never for the person who acted before', () => {
+    const run = (id: string, status: string, over: Record<string, string | null> = {}) => ({
+      id,
+      status,
+      payDate: '2026-11-30',
+      groupName: 'Head office',
+      actorIds: { preparedBy: 'p', verifiedBy: 'v', approvedBy: 'a', lockedBy: 'l', ...over },
+    });
+    const refuse = (action: 'lock' | 'pay', actor: string, who: RunFact['actorIds']) =>
+      (action === 'lock' && actor === who.approvedBy) ||
+      (action === 'pay' && actor === who.lockedBy)
+        ? 'no'
+        : null;
+    const runs = [run('1', 'approved'), run('2', 'locked'), run('3', 'draft'), run('4', 'paid')];
+    expect(
+      payrollRows(runs, 'x', { lock: true, pay: true }, refuse).map((r) => [r.id, r.params]),
+    ).toEqual([
+      ['payroll_stage:1:lock', { action: 'lock' }],
+      ['payroll_stage:2:pay', { action: 'pay' }],
+    ]);
+    expect(payrollRows(runs, 'x', { lock: true, pay: false }, refuse)).toHaveLength(1);
+    expect(payrollRows(runs, 'x', { lock: false, pay: false }, refuse)).toEqual([]);
+    expect(payrollRows(runs, 'a', { lock: true, pay: true }, refuse).map((r) => r.id)).toEqual([
+      'payroll_stage:2:pay',
+    ]);
+    expect(payrollRows(runs, 'l', { lock: true, pay: true }, refuse).map((r) => r.id)).toEqual([
+      'payroll_stage:1:lock',
+    ]);
+  });
+
+  it('verification: the manager’s own level while people are left and nothing holds them up; HR’s close; nothing otherwise', () => {
+    const period = {
+      id: 'p1',
+      from: '2026-10-26',
+      to: '2026-11-25',
+      cutOffDate: '2026-11-27',
+      status: 'verification',
+    };
+    const team = (over: Record<string, unknown>) => ({
+      period,
+      group: { unconfirmed: 2, stale: 1, total: 4 },
+      blocked: null,
+      ...over,
+    });
+    const rows = verificationRows({ team: team({}), readyToClose: [] }, '2026-11-26');
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: 'verification:p1',
+        count: 3,
+        dueOn: '2026-11-27',
+        overdue: false,
+        href: '/staff/attendance/verification',
+      }),
+    ]);
+    expect(verificationRows({ team: team({}), readyToClose: [] }, '2026-11-28')[0]!.overdue).toBe(
+      true,
+    );
+    for (const none of [
+      null,
+      team({ blocked: 'not_ended' }),
+      team({ blocked: 'waiting_for_below' }),
+      team({ group: null }),
+      team({ group: { unconfirmed: 0, stale: 0, total: 4 } }),
+      team({ period: { ...period, status: 'closed' } }),
+    ])
+      expect(verificationRows({ team: none, readyToClose: [] }, '2026-11-26')).toEqual([]);
+    const close = verificationRows(
+      { team: null, readyToClose: [{ ...period, status: 'ready' }] },
+      '2026-11-26',
+    );
+    expect(close).toEqual([
+      expect.objectContaining({
+        id: 'verification:close:p1',
+        href: '/staff/attendance/periods/p1/close',
+        params: expect.objectContaining({ work: 'close' }),
+      }),
+    ]);
+  });
+
+  it('probation: reviews for whoever may review, decisions for whoever may decide, the earliest end date, overdue once it has passed', () => {
+    const item = (endDate: string, state: string, review: unknown = null) => ({
+      endDate,
+      state,
+      review,
+    });
+    const items = [
+      item('2026-11-20', 'overdue'),
+      item('2026-11-12', 'ending_soon'),
+      item('2026-11-30', 'ending_soon', { id: 'r' }),
+      item('2027-01-01', 'on_track'),
+    ];
+    const both = probationRows(items, { review: true, decide: true }, '2026-11-06');
+    expect(both.map((r) => [r.id, r.count, r.dueOn, r.overdue])).toEqual([
+      ['probation:review', 2, '2026-11-12', false],
+      ['probation:decision', 1, '2026-11-30', false],
+    ]);
+    expect(probationRows(items, { review: true, decide: false }, '2026-11-13')[0]).toMatchObject({
+      overdue: true,
+      href: '/staff/people/probation',
+    });
+    expect(
+      probationRows(items, { review: false, decide: true }, '2026-11-06').map((r) => r.id),
+    ).toEqual(['probation:decision']);
+    expect(probationRows(items, { review: false, decide: false }, '2026-11-06')).toEqual([]);
+    expect(probationRows([], { review: true, decide: true }, '2026-11-06')).toEqual([]);
+  });
+});

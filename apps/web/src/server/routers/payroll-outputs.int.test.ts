@@ -48,6 +48,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       debitAccountId: ID,
       valueDate: '2026-08-31',
     }),
+  'payrollOutputs.bank.locate': (c) => c.payrollOutputs.bank.locate({ fileId: ID }),
   'payrollOutputs.bank.release': (c) => c.payrollOutputs.bank.release({ fileId: ID }),
   'payrollOutputs.bank.reject': (c) =>
     c.payrollOutputs.bank.reject({ fileId: ID, comment: 'Router test' }),
@@ -110,6 +111,7 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.layouts.list',
     'payrollOutputs.bank.accounts',
     'payrollOutputs.bank.files',
+    'payrollOutputs.bank.locate',
     'payrollOutputs.bank.release',
     'payrollOutputs.bank.reject',
     'payrollOutputs.payments.list',

@@ -41,8 +41,12 @@ test('the verifier, the approver, the preparer and the payer take a run through 
   await expect(ver.page.getByRole('dialog')).toBeVisible();
   // Focus moves into the dialog before it can be dismissed from the keyboard.
   await ver.page.waitForFunction(() => !!document.activeElement?.closest('[role=dialog]'));
-  await ver.page.keyboard.press('Escape');
-  await expect(ver.page.getByRole('dialog')).toHaveCount(0);
+  // A dialog ignores Escape for a few milliseconds after it mounts (its layer is not yet the top one),
+  // so the key is pressed again until the dialog is gone; a second Escape on the page does nothing.
+  await expect(async () => {
+    await ver.page.keyboard.press('Escape');
+    await expect(ver.page.getByRole('dialog')).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
   await expect(ver.page.getByTestId('send-back')).toBeFocused();
   await press(ver.page, 'verify');
   await expect(ver.page.getByTestId('run-status')).toHaveText('With the approver');

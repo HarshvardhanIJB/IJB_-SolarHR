@@ -8,11 +8,13 @@ export { gatherRun, figuresOf, type GatheredRun } from './gather';
 export {
   downloadPayslip,
   listRunPayslips,
+  myLatestPayslip,
   myPayslips,
   openPayslip,
   readPayslipFile,
   regeneratePayslip,
   renderQueuedSlips,
+  type LatestPayslip,
   type MyPayslip,
   type PayslipView,
   type RunSlipRow,
@@ -39,6 +41,7 @@ export {
 } from './register';
 export {
   debitAccounts,
+  bankFileRun,
   downloadBankFile,
   generateBankFiles,
   listBankFiles,

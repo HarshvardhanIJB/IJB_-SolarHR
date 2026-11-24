@@ -1,2 +1,10 @@
 @import 'tailwindcss';
 @import '@solarhr/ui/styles.css';
+
+/* Installed on a phone (standalone, edge to edge): keep content out of the notch and rounded corners. */
+@media (display-mode: standalone) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+}

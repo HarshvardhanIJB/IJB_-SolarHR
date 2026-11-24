@@ -1,0 +1,211 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TRPCError } from '@trpc/server';
+import { orgs } from '@solarhr/db';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { ist, pinClocks, seedHomeForTest } from '@solarhr/module-home/testing';
+import { navigationFromIds } from '@solarhr/module-home/pure';
+import { createCallerFactory, type Context, type SessionUser } from '../trpc';
+import { appRouter } from './_app';
+
+const createCaller = createCallerFactory(appRouter);
+const gate = await databaseTestGate();
+
+type Caller = ReturnType<typeof createCaller>;
+
+const ID = '00000000-0000-4000-8000-000000000001';
+const FROM = '2026-11-06';
+const TO = '2026-11-20';
+
+/** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
+const calls: Record<string, (c: Caller) => Promise<unknown>> = {
+  'home.get': (c) => c.home.get(),
+  'home.team': (c) => c.home.team(),
+  'home.organisation': (c) => c.home.organisation(),
+  'home.nav': (c) => c.home.nav(),
+  'home.inbox.list': (c) => c.home.inbox.list(),
+  'home.inbox.bulkApprove': (c) => c.home.inbox.bulkApprove({ ids: [ID] }),
+  'home.inbox.detail': (c) => c.home.inbox.detail({ id: ID }),
+  'home.inbox.mine': (c) => c.home.inbox.mine(),
+  'home.delegations.list': (c) => c.home.delegations.list(),
+  'home.delegations.candidates': (c) => c.home.delegations.candidates({ q: 'Kavita' }),
+};
+
+/**
+ * What each navigation entry opens first: one read through the module's own router, which applies
+ * the permission. A shown entry must not be refused; an entry with no wide-scope rule that is not
+ * shown must be refused (a self-only grant may still read its own rows through a shared procedure).
+ */
+const probes: Record<string, (c: Caller) => Promise<unknown>> = {
+  'my-attendance': (c) => c.attendance.me.status(),
+  'my-leave': (c) => c.leave.me.balances(),
+  'team-attendance': (c) => c.attendance.team.grid({ from: FROM, to: TO }),
+  'team-leave': (c) => c.leave.team.calendar({ from: FROM, to: TO }),
+  verification: (c) => c.periodClose.team.get({ periodId: ID }),
+  'org-chart': (c) => c.org.chart.get({}),
+  headcount: (c) => c.org.headcount.get({}),
+  positions: (c) => c.org.positions.list({}),
+  requisitions: (c) => c.hiring.requisitions.list({}),
+  openings: (c) => c.hiring.openings.list(),
+  candidates: (c) => c.pipeline.candidates.list({}),
+  interviews: (c) => c.interviews.list({ from: FROM, to: TO }),
+  'my-interviews': (c) => c.interviews.mine.list(),
+  offers: (c) => c.offers.list({}),
+  onboarding: (c) => c.onboarding.list({}),
+  directory: (c) => c.people.directory.list({}),
+  joining: (c) => c.joining.list({}),
+  probation: (c) => c.joining.probation.tracker({}),
+  compensation: (c) => c.compensation.structures.list(),
+  regularisations: (c) => c.attendance.regularisations.list(),
+  'holiday-work': (c) => c.attendance.claims.list({ from: FROM, to: TO }),
+  'leave-requests': (c) => c.leave.requests.list({}),
+  holidays: (c) => c.leave.calendars.list({}),
+  rosters: (c) => c.attendance.roster.list(),
+  payroll: (c) => c.payrollRun.runs.list(),
+  'my-payslips': (c) => c.payrollOutputs.slips.mine(),
+  'cost-reports': (c) => c.payrollOutputs.cost.settings(),
+  rules: (c) => c.rules.packs.list({ asOf: FROM }),
+  grades: (c) => c.org.grades.list(),
+};
+
+/**
+ * Entries that are not in a role's navigation although the server would answer them: the read behind
+ * them is shared with the person's own screens (it returns only their own rows) or is reference data
+ * every staff member may read. They are left out because the screen would show a person nothing of use.
+ */
+const OPEN_BUT_NOT_LISTED = new Set([
+  'team-leave',
+  'regularisations',
+  'holiday-work',
+  'leave-requests',
+  'directory',
+  'holidays',
+  'grades',
+]);
+
+const ROLES = [
+  'admin',
+  'hradmin',
+  'hrexec',
+  'manager',
+  'interviewer',
+  'payroll',
+  'director',
+  'employee',
+] as const;
+
+describe.skipIf(!gate.available)('home router (database)', () => {
+  let t: SeededTestDatabase;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await t.client.db.update(orgs).set({ requireStaffMfa: false });
+    await seedHomeForTest(t);
+    pinClocks(() => ist(FROM, '10:00'));
+  }, 300_000);
+  afterAll(() => {
+    pinClocks(null);
+    return t?.drop();
+  });
+
+  const contextFor = (session: SessionUser | null): Context => ({
+    pingDb: () => t.client.ping(),
+    getDb: () => t.client.db,
+    getSessionUser: async () => session,
+    request: { requestId: 'test-request', ipAddress: '10.1.1.1' },
+  });
+  const as = (key: string) =>
+    createCaller(
+      contextFor({
+        userId: t.userId(key),
+        orgId: t.orgId,
+        userType: key === 'candidate' ? 'candidate' : 'staff',
+        twoFactorEnabled: true,
+      }),
+    );
+  const code = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+      return 'OK';
+    } catch (error) {
+      return error instanceof TRPCError ? error.code : String(error);
+    }
+  };
+  const paths = () => Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('home.'));
+
+  it('has a permission case for every procedure', () => {
+    expect(paths().sort()).toEqual(Object.keys(calls).sort());
+  });
+
+  it('refuses signed-out callers on every procedure', async () => {
+    const signedOut = createCaller(contextFor(null));
+    for (const path of paths()) {
+      expect(await code(calls[path]!(signedOut)), path).toBe('UNAUTHORIZED');
+    }
+  });
+
+  it('refuses a candidate everywhere: candidates have no staff home', async () => {
+    const candidate = as('candidate');
+    for (const path of paths()) {
+      expect(await code(calls[path]!(candidate)), path).toBe('FORBIDDEN');
+    }
+  });
+
+  it('lets every seeded staff role open its own home, inbox and delegations', async () => {
+    for (const role of ROLES) {
+      const c = as(role);
+      for (const path of [
+        'home.get',
+        'home.nav',
+        'home.inbox.list',
+        'home.inbox.mine',
+        'home.delegations.list',
+        'home.organisation',
+        'home.team',
+      ]) {
+        expect(await code(calls[path]!(c)), `${role}: ${path}`).toBe('OK');
+      }
+    }
+  }, 120_000);
+
+  it('refuses a bulk approval of anything but routine kinds, per item, without touching it', async () => {
+    const results = await as('hradmin').home.inbox.bulkApprove({ ids: [ID] });
+    expect(results).toEqual([{ id: ID, ok: false, error: 'errors.home.notBulkSafe' }]);
+  });
+
+  describe('navigation of each seeded role', () => {
+    const entriesOf = async (role: string): Promise<string[]> =>
+      (await as(role).home.nav()).entries;
+
+    it('builds from the person’s grants, reports and person record, and carries no permission key', async () => {
+      const manager = await as('manager').home.nav();
+      expect(manager.entries).toContain('team');
+      expect(JSON.stringify(manager)).not.toMatch(/\b[a-z_]+\.[a-z_]+\.[a-z_]+\b/);
+      const employee = await entriesOf('employee');
+      expect(employee).not.toContain('team');
+      expect(employee).toContain('my-record');
+      expect(navigationFromIds(employee).map((g) => g.id)).toContain('my_space');
+      expect(await entriesOf('hradmin')).toContain('company');
+    });
+
+    for (const role of ROLES) {
+      it(`${role}: every entry shown opens, and every entry hidden is refused`, async () => {
+        const shown = new Set(await entriesOf(role));
+        const c = as(role);
+        const refused: string[] = [];
+        const opened: string[] = [];
+        for (const [entry, probe] of Object.entries(probes)) {
+          const result = await code(probe(c));
+          const forbidden = result === 'FORBIDDEN';
+          if (shown.has(entry) && forbidden) refused.push(`${entry} is shown but refused`);
+          if (!shown.has(entry) && !forbidden && !OPEN_BUT_NOT_LISTED.has(entry))
+            opened.push(`${entry} is hidden but opens (${result})`);
+        }
+        expect({ refused, opened }).toEqual({ refused: [], opened: [] });
+      });
+    }
+  });
+});

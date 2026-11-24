@@ -4,8 +4,7 @@
     "runs": "Pay runs",
     "groups": "Pay groups",
     "settings": "Settings",
-    "label": "Payroll sections",
-    "payslips": "Payslips"
+    "label": "Payroll sections"
   },
   "runs": {
     "title": "Pay runs",

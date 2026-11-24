@@ -4,6 +4,7 @@ import { hasPermission } from '@solarhr/core';
 import {
   costReport,
   costReportWorkbook,
+  bankFileRun,
   debitAccounts,
   downloadBankFile,
   downloadPayslip,
@@ -131,6 +132,9 @@ const bank = router({
       }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => generateBankFiles(s, input))),
+  locate: bankRead
+    .input(z.object({ fileId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => bankFileRun(s, input))),
   release: bankRelease
     .input(z.object({ fileId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => releaseBankFile(s, input))),

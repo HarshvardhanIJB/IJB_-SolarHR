@@ -39,6 +39,8 @@ interface Screen {
   path: () => string | Promise<string>;
   prepare: (page: Page) => Promise<void>;
   mask?: (page: Page) => ReturnType<Page['locator']>[];
+  /** Take the picture of one element instead of the page. */
+  shot?: (page: Page) => ReturnType<Page['locator']>;
 }
 
 const screens: Screen[] = [
@@ -63,6 +65,23 @@ const screens: Screen[] = [
       await expect(page.getByTestId('slip-words')).toContainText('Rupees');
       await expect(page.getByTestId('slip-tax')).toBeVisible();
     },
+  },
+  {
+    name: 'home-payslip',
+    state: ASHA_STATE,
+    size: 'phone',
+    path: () => '/staff',
+    prepare: async (page) => {
+      await expect(page.getByTestId('home-payslip')).toBeVisible();
+      await expect(page.getByTestId('home-payslip')).toContainText(
+        'September 2026 payslip is ready',
+      );
+      await expect(page.getByTestId('home-payslip')).toContainText('Paid on 30 Sep 2026');
+      // The amount is never on the home.
+      await expect(page.getByTestId('home-payslip')).not.toContainText('₹');
+    },
+    // The rest of the home holds the date, the greeting, holidays and leave of the day: the card is the picture.
+    shot: (page) => page.getByTestId('home-payslip'),
   },
   {
     name: 'run-payslips',
@@ -145,11 +164,14 @@ const screens: Screen[] = [
     size: 'desktop',
     path: () => '/staff/payroll/reports',
     prepare: async (page) => {
+      // One run of this package's own, so what other packages leave in the database cannot change it.
+      await page.getByText('One run', { exact: true }).click();
+      await page.getByRole('combobox', { name: 'Run' }).click();
+      await page.getByRole('option', { name: /^WPY monthly payroll · August 2026$/ }).click();
       await expect(page.getByTestId('cost-table')).toBeVisible();
       await expect(page.getByTestId('cost-chart')).toBeVisible();
+      await expect(page.getByTestId('cost-row')).toHaveCount(1);
     },
-    // The range ends in the month of today's date, which moves with the day.
-    mask: (page) => [page.locator('input[type=month]').last()],
   },
 ];
 
@@ -177,10 +199,14 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoRawKeys(page, name);
         await expectIndianGrouping(page, name);
         if (phone) await fitViewportToPage(page);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-          fullPage: true,
-          ...(screen.mask ? { mask: screen.mask(page) } : {}),
-        });
+        if (screen.shot) {
+          await expect(screen.shot(page)).toHaveScreenshot(`${screen.name}-${theme}.png`);
+        } else {
+          await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
+            fullPage: true,
+            ...(screen.mask ? { mask: screen.mask(page) } : {}),
+          });
+        }
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );

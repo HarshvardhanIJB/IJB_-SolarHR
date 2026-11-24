@@ -342,7 +342,8 @@
       "missingText": "Nothing was made. Add or approve their bank details, then try again.",
       "problemsTitle": "The file cannot be written",
       "nothing": "Nobody is waiting for a file."
-    }
+    },
+    "toInbox": "Back to approvals"
   },
   "journal": {
     "title": "Journal",

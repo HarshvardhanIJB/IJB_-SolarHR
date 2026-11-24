@@ -1,0 +1,209 @@
+import { devices, expect, test } from '@playwright/test';
+import { hydrated, settle } from '../auth/fixtures';
+import { EMPLOYEE_STATE, HR2_STATE, HR_STATE, MANAGER_STATE, PEOPLE } from './env';
+import { closeAllHomeDbs } from './support';
+
+/*
+ * The story, with the people of the setup and the server's clocks fixed on Friday 6 November 2026.
+ * An employee on a phone-width screen punches in from the home, sees her leave balance and a task, and
+ * opens it. Her manager sees who is in and who is on leave, a leave request and a correction waiting,
+ * approves the leave from the inbox with a comment and sends the correction back. The employee's home
+ * shows the outcome. An HR administrator sees approvals of four kinds from different parts of the company
+ * in one list, approves two leave requests together, opens a bank change through its link (it is decided
+ * in People, never from the inbox), and hands her approvals to the other HR administrator, who then sees
+ * the work marked as delegated.
+ */
+
+test.describe.configure({ mode: 'serial' });
+
+test.afterAll(async () => {
+  await closeAllHomeDbs();
+});
+
+const phone = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 360, height: 780 },
+  hasTouch: true,
+  deviceScaleFactor: 2,
+};
+
+test('the employee punches in from the home, sees her leave and a task, and opens it', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({
+    ...phone,
+    storageState: EMPLOYEE_STATE,
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto('/staff');
+  await hydrated(page);
+  await expect(page.getByRole('heading', { name: 'Hello, Asha' })).toBeVisible();
+  await expect(page.getByTestId('home-punch-state')).toHaveText('Not punched in yet');
+  await expect(page.getByTestId('home-leave-balances')).toContainText('Earned leave');
+  // The tasks of the joiner for IT support, which she holds.
+  const task = page.getByTestId('need-joining_task').first();
+  await expect(task).toContainText('Demo-Joining');
+  await page.getByTestId('home-punch-button').click();
+  await expect(page.getByTestId('home-punch-state')).toContainText('In since 10:00 am');
+  await task.click();
+  await expect(page).toHaveURL(/\/staff\/joining\/tasks$/);
+  await expect(page.getByText('Issue a laptop').first()).toBeVisible();
+  await context.close();
+});
+
+test('the manager sees who is in, approves the leave with a comment and sends the correction back', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({
+    storageState: MANAGER_STATE,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto('/staff');
+  await hydrated(page);
+  await expect(page.getByTestId('need-approvals')).toHaveCount(2);
+
+  await page.goto('/staff/team');
+  await hydrated(page);
+  await expect(page.getByTestId('team-member-in').filter({ hasText: PEOPLE.asha })).toBeVisible();
+  await expect(
+    page.getByTestId('team-member-on_leave').filter({ hasText: PEOPLE.bala }),
+  ).toBeVisible();
+  await expect(page.getByTestId('team-waiting').getByRole('link')).toHaveCount(2);
+  await expect(page.getByTestId('team-calendar')).toContainText(PEOPLE.chetan);
+
+  await page.goto('/staff/approvals');
+  await hydrated(page);
+  await page.getByTestId('inbox-open-leave.request').click();
+  const detail = page.getByTestId('request-detail');
+  await expect(detail).toContainText(`Asked by ${PEOPLE.asha}`);
+  await page.getByTestId('decision-comment').fill('Enjoy the break, the team is covered.');
+  await page.getByTestId('decision-approve').click();
+  await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('inbox-open-leave.request')).toHaveCount(0);
+
+  await page.getByTestId('inbox-open-attendance.regularisation').click();
+  await page.getByTestId('decision-send-back').click();
+  const confirm = page.getByTestId('decision-confirm');
+  await expect(confirm).toBeDisabled();
+  await page.getByTestId('decision-comment').fill('Please attach the note from the site engineer.');
+  await confirm.click();
+  await expect(page.getByTestId('inbox-row')).toHaveCount(0);
+  await context.close();
+});
+
+test('the employee’s home shows the outcome', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({
+    ...phone,
+    storageState: EMPLOYEE_STATE,
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto('/staff');
+  await hydrated(page);
+  await expect(page.getByTestId('need-sent_back')).toContainText('Sent back to you');
+  await expect(page.getByTestId('home-leave-balances')).toBeVisible();
+  await expect(page.getByText('Waiting for a decision')).toHaveCount(0);
+  const requests = page.getByTestId('home-requests');
+  await expect(requests).toContainText('Approved');
+  await expect(requests).toContainText('Sent back');
+  await page.getByTestId('need-sent_back').click();
+  await expect(page.getByTestId('request-detail')).toContainText(
+    'Please attach the note from the site engineer.',
+  );
+  await context.close();
+});
+
+test('HR sees four kinds in one list, approves two leave requests together and opens the bank change', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({
+    storageState: HR_STATE,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto('/staff/approvals');
+  await hydrated(page);
+  for (const kind of [
+    'leave.request',
+    'attendance.regularisation',
+    'org.position_change',
+    'people.bank_change',
+  ]) {
+    await expect(page.getByTestId(`inbox-open-${kind}`).first(), kind).toBeVisible();
+  }
+  // Only routine kinds can be ticked.
+  await expect(
+    page
+      .getByTestId('inbox-open-people.bank_change')
+      .locator('xpath=ancestor::li')
+      .getByRole('checkbox'),
+  ).toHaveCount(0);
+  const leaveRows = page
+    .getByTestId('inbox-row')
+    .filter({ has: page.getByTestId('inbox-open-leave.request') });
+  await expect(leaveRows).toHaveCount(2);
+  for (const row of await leaveRows.all()) await row.getByRole('checkbox').check();
+  await page.getByTestId('bulk-approve').click();
+  await expect(page.getByText('2 requests approved')).toBeVisible();
+  await expect(page.getByTestId('inbox-open-leave.request')).toHaveCount(0);
+
+  // A bank account change is decided in People: the inbox shows it and opens that screen.
+  await page.getByTestId('inbox-open-people.bank_change').click();
+  await expect(page.getByTestId('request-detail')).toContainText('This one is decided in People');
+  await expect(page.getByTestId('decision-approve')).toHaveCount(0);
+  await page.getByTestId('open-in-module').click();
+  await expect(page).toHaveURL(/\/staff\/people$/);
+
+  // Hands the approvals to the other HR administrator.
+  await page.goto('/staff/approvals?tab=delegations');
+  await hydrated(page);
+  await page.getByTestId('delegation-new').click();
+  await page.getByTestId('delegate-search').fill('Rohit');
+  await page
+    .getByTestId('delegate-results')
+    .getByRole('button', { name: new RegExp(PEOPLE.hr2) })
+    .click();
+  await expect(page.getByTestId('delegate-picked')).toHaveText(PEOPLE.hr2);
+  await page.getByTestId('delegation-save').click();
+  await expect(page.getByTestId('delegation-list')).toContainText(
+    `You hand your approvals to ${PEOPLE.hr2}`,
+  );
+  await settle(page);
+  await context.close();
+});
+
+test('the delegate sees the work marked as delegated, and what they asked for says someone else decides', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const context = await browser.newContext({
+    storageState: HR2_STATE,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto('/staff/approvals');
+  await hydrated(page);
+  await expect(
+    page.getByTestId('inbox-row').getByText(`Delegated by ${PEOPLE.hr}`).first(),
+  ).toBeVisible();
+  await page.goto('/staff/approvals?tab=mine');
+  await hydrated(page);
+  await expect(page.getByTestId('mine-list')).toContainText(
+    'You asked for this, someone else decides.',
+  );
+  await page
+    .getByTestId('mine-list')
+    .getByRole('button', { name: /Freeze position/ })
+    .click();
+  await expect(page.getByTestId('maker-cannot-approve')).toBeVisible();
+  await context.close();
+});

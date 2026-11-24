@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, lt } from '@solarhr/db/orm';
 import { payrollPayslips, payrollRegisterRows, payrollRuns } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   getFieldCipher,
   legalEntitiesResource,
@@ -590,6 +591,36 @@ export async function myPayslips(
     });
   }
   return out;
+}
+
+export interface LatestPayslip {
+  id: string;
+  /** First day of the month the slip is for. */
+  month: string;
+  kind: PayslipData['kind'];
+  payDate: string;
+  link: string;
+}
+
+/**
+ * The signed-in person's latest ready payslip, for the home: month, pay date and a link, never the
+ * amount (the home is glanced at in the open; the amount is read on the slip, where the open is logged).
+ * Null when there is none, or when the person has no right to payslips.
+ */
+export async function myLatestPayslip(s: ScopedSession): Promise<LatestPayslip | null> {
+  const [first] = await myPayslips(s, { limit: 1 }).catch((error) => {
+    if (error instanceof AccessDeniedError) return [];
+    throw error;
+  });
+  return first
+    ? {
+        id: first.id,
+        month: first.month,
+        kind: first.kind,
+        payDate: first.payDate,
+        link: first.link,
+      }
+    : null;
 }
 
 export interface RunSlipRow {

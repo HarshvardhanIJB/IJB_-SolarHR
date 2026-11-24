@@ -34,8 +34,11 @@ test('a bank file is made and released by keyboard', async ({ browser, baseURL }
   await expect(maker.page.getByRole('dialog')).toBeVisible();
   // Focus moves into the dialog before it can be dismissed from the keyboard.
   await maker.page.waitForFunction(() => !!document.activeElement?.closest('[role=dialog]'));
-  await maker.page.keyboard.press('Escape');
-  await expect(maker.page.getByRole('dialog')).toHaveCount(0);
+  // A dialog ignores Escape for a few milliseconds after it mounts: the key is pressed again until it is gone.
+  await expect(async () => {
+    await maker.page.keyboard.press('Escape');
+    await expect(maker.page.getByRole('dialog')).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
   await expect(maker.page.getByTestId('make-file')).toBeFocused();
   await maker.page.keyboard.press('Enter');
   await expect(maker.page.getByRole('dialog')).toBeVisible();

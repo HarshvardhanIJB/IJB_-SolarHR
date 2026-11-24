@@ -3,6 +3,7 @@ import type { PgTransaction } from 'drizzle-orm/pg-core';
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres';
 import type { ExtractTablesWithRelations } from 'drizzle-orm';
 import pg from 'pg';
+import { retryConnect } from './connection-retry';
 import * as schema from './schema/index';
 
 export interface DbClientOptions {
@@ -16,6 +17,15 @@ export interface DbClientOptions {
    * connections: 0"), so a host's sleeping can be watched in the logs.
    */
   activityLabel?: string;
+  /**
+   * A connect that fails because the database is not answering (refused, timed out, still starting
+   * up: a host's sleeping database waking) is tried again for about this long before the query fails.
+   * Only the connect is retried, never a statement. Off when not set. One plain line per retry is
+   * logged, prefixed with `activityLabel` (default "db").
+   */
+  connectRetryMillis?: number;
+  /** First and largest wait between those tries (default 0.5 s and 5 s; shorter in tests). */
+  connectRetryDelayMs?: { first: number; max: number };
 }
 
 export type Schema = typeof schema;
@@ -45,6 +55,38 @@ export function createDb(connectionString: string, options: DbClientOptions = {}
     pool.on('remove', () => {
       if (pool.totalCount === 0) console.info(`[${label}] database connections: 0 (idle)`);
     });
+  }
+  if (options.connectRetryMillis) {
+    const totalMs = options.connectRetryMillis;
+    const label = options.activityLabel ?? 'db';
+    const log = (line: string) => console.info(`[${label}] ${line}`);
+    const delays = options.connectRetryDelayMs
+      ? {
+          firstDelayMs: options.connectRetryDelayMs.first,
+          maxDelayMs: options.connectRetryDelayMs.max,
+        }
+      : {};
+    // `pool.query` and `pool.connect()` (transactions) both come through `connect`, in its callback
+    // or promise form, so wrapping it covers every query.
+    const connect = pool.connect.bind(pool) as (cb?: unknown) => unknown;
+    (pool as unknown as { connect: (cb?: unknown) => unknown }).connect = (cb?: unknown) => {
+      if (typeof cb !== 'function')
+        return retryConnect(() => connect() as Promise<unknown>, { totalMs, log, ...delays });
+      const done = cb as (err?: unknown, client?: unknown, release?: unknown) => void;
+      retryConnect(
+        () =>
+          new Promise<{ client: unknown; release: unknown }>((resolve, reject) => {
+            connect((err: unknown, client: unknown, release: unknown) =>
+              err ? reject(err) : resolve({ client, release }),
+            );
+          }),
+        { totalMs, log, ...delays },
+      ).then(
+        ({ client, release }) => done(undefined, client, release),
+        (error: unknown) => done(error),
+      );
+      return undefined;
+    };
   }
   const db: Database = drizzle(pool, { schema });
 

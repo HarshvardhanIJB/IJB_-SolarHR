@@ -1,0 +1,43 @@
+import type { SeededTestDatabase } from '@solarhr/core/testing';
+import { setClockOverride } from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { setLeaveClockOverride } from '@solarhr/module-leave';
+import { seedJoiningForTest } from '@solarhr/module-joining/testing';
+import { seedOffersForTest } from '@solarhr/module-offers/testing';
+import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
+import { seedPayrollOutputsForTest } from '@solarhr/module-payroll-outputs/testing';
+import { seedRecruitmentForTest } from '@solarhr/module-recruitment/testing';
+
+export { addEmployeeLogin, grantRole } from '@solarhr/module-payroll-run/testing';
+export {
+  TEAM_KEYS,
+  addWorkedDay,
+  createTeamFixture,
+  removeTeamFixture,
+  teamNames,
+  type TeamFixture,
+  type TeamKey,
+} from '@solarhr/module-period-close/testing';
+
+/**
+ * Everything the home reads from, in the order `pnpm db:seed` runs it: statutory packs, compensation,
+ * attendance, leave, period close, payroll run, recruitment, offers, onboarding and joining
+ * (their permissions, workflows, policies and demo data) on top of the base seed.
+ */
+export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
+  await seedPayrollOutputsForTest(t);
+  await seedRecruitmentForTest(t);
+  await seedOffersForTest(t);
+  await seedOnboardingForTest(t);
+  await seedJoiningForTest(t);
+}
+
+export const TZ = 'Asia/Kolkata';
+/** An instant in the organisation's zone, for pinning the clocks in tests. */
+export const ist = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, TZ));
+
+/** Fixes the clocks the home reads (attendance and leave); pass null to restore the real ones. */
+export function pinClocks(fn: (() => Date) | null): void {
+  setClockOverride(fn);
+  setLeaveClockOverride(fn);
+}

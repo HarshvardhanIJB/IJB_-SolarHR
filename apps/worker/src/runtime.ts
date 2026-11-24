@@ -16,9 +16,18 @@ import type { RuntimeHandle } from './quiet';
 export const CONTAINER_BROWSER_ARGS = [
   '--no-sandbox',
   '--disable-gpu',
+  '--disable-software-rasterizer',
   '--disable-dev-shm-usage',
-  '--renderer-process-limit=1',
-  '--js-flags=--max-old-space-size=192',
+  // One browser process instead of a browser, a zygote and a renderer: the PDF is made from a page
+  // with no script and no network, so there is nothing to isolate and the memory matters more.
+  '--single-process',
+  '--no-zygote',
+  '--disable-site-isolation-trials',
+  '--disable-features=site-per-process,IsolateOrigins,Translate',
+  '--disable-extensions',
+  '--disable-background-networking',
+  '--mute-audio',
+  '--js-flags=--max-old-space-size=128',
 ];
 
 export interface RuntimeOptions {
