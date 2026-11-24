@@ -162,3 +162,9 @@ export function exitOnBadConfig(
   console.error(formatConfigProblems(problems, who));
   process.exit(1);
 }
+
+/** Prints one plain line and exits non-zero, so the host restarts the process instead of leaving a dead server up. */
+export function stopProcess(line: string): never {
+  console.error(line);
+  process.exit(1);
+}
