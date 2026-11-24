@@ -1,0 +1,304 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from '@solarhr/db/orm';
+import { approvalRequests, people } from '@solarhr/db';
+import {
+  approveRequest,
+  createDelegation,
+  sendBackRequest,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import {
+  punch,
+  registerAttendanceApprovals,
+  requestRegularisation,
+} from '@solarhr/module-attendance';
+import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
+import {
+  addEmployeeLogin,
+  grantRole,
+  ist,
+  pinClocks,
+  seedHomeForTest,
+} from './testing';
+import {
+  delegateCandidates,
+  delegationsView,
+  inboxView,
+  loadHome,
+  loadOrganisation,
+  loadTeam,
+  mineView,
+  navAccess,
+  visibleEntryIds,
+  type HomeData,
+} from './index';
+
+/*
+ * Database tests: what each person's home, team and organisation spaces gather, and that every read
+ * keeps to the person's scope. Dates are fixed and the clocks pinned (Friday 6 November 2026,
+ * 10:00 in the organisation's zone), so the tests pass at any hour and on any day. People are the
+ * invented demo staff: Sameer (employee) reports to Farhan (manager); Kavita is HR.
+ */
+
+const gate = await databaseTestGate();
+const NOW = ist('2026-11-06', '10:00');
+const TODAY = '2026-11-06';
+
+/** Keys that would carry pay or an identifier: none may appear anywhere in what the spaces return. */
+const FORBIDDEN_KEY = /(^|_|[a-z])(pan|aadhaar|aadhar|uan|esic|bank|salary|ctc|amount|ifsc|passport)/i;
+function leakedKeys(value: unknown, path = ''): string[] {
+  if (Array.isArray(value)) return value.flatMap((v, i) => leakedKeys(v, `${path}[${i}]`));
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.entries(value).flatMap(([k, v]) => [
+      ...(FORBIDDEN_KEY.test(k) ? [`${path}.${k}`] : []),
+      ...leakedKeys(v, `${path}.${k}`),
+    ]);
+  }
+  return [];
+}
+
+describe.skipIf(!gate.available)('home, team and organisation spaces (database)', () => {
+  let t: SeededTestDatabase;
+  let sameer: Actor;
+  let farhan: Actor;
+  let kavita: Actor;
+  let lakshmi: Actor;
+  let sameerPerson: string;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(t.client.db, actor, work);
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedHomeForTest(t);
+    registerLeaveSeams();
+    registerAttendanceApprovals();
+    pinClocks(() => NOW);
+    sameer = await grantRole(t, 'employee', 'employee');
+    farhan = await grantRole(t, 'manager', 'hiring_manager', { type: 'all' });
+    kavita = await t.actor('hradmin');
+    sameerPerson = t.id('person:POS-0005');
+    lakshmi = await addEmployeeLogin(t, {
+      name: 'Lakshmi Demo-Test',
+      personId: t.id('person:POS-0007'),
+    });
+    await as(kavita, (s) =>
+      runAccrual(s, { from: '2026-01-01', to: TODAY }, { now: NOW }),
+    );
+  }, 300_000);
+  afterAll(() => {
+    pinClocks(null);
+    return t?.drop();
+  });
+
+  const typeId = async (code: string) => {
+    const { leaveTypes } = await import('@solarhr/db');
+    const [row] = await t.client.db
+      .select({ id: leaveTypes.id })
+      .from(leaveTypes)
+      .where(and(eq(leaveTypes.orgId, t.orgId), eq(leaveTypes.code, code)));
+    return row!.id;
+  };
+
+  it('gives an employee a home with their own punch, leave balances and holidays, and nothing about others', async () => {
+    const home = await as(sameer, (s) => loadHome(s, { now: NOW }));
+    expect(home.today).toBe(TODAY);
+    expect(home.hasPerson).toBe(true);
+    expect(home.firstName).toBe('Sameer');
+    expect(home.punch).toMatchObject({ next: 'in', count: 0 });
+    expect(home.leave!.balances.length).toBeGreaterThan(0);
+    expect(home.leave!.balances.every((b) => b.availableMilli >= 0)).toBe(true);
+    expect(leakedKeys(home)).toEqual([]);
+    expect(home.payslip).toBeNull();
+  });
+
+  it('punches from the home and shows the state change', async () => {
+    await as(sameer, (s) =>
+      punch(s, { idempotencyKey: 'home-test-punch-1', source: 'web' }, { now: NOW }),
+    );
+    const home = await as(sameer, (s) => loadHome(s, { now: NOW }));
+    expect(home.punch).toMatchObject({ next: 'out', count: 1 });
+  });
+
+  describe('work waiting for the manager', () => {
+    let leaveRequestId: string;
+    it('puts a leave request and a regularisation in the manager’s inbox and home, each with who asked', async () => {
+      const row = await as(sameer, async (s) =>
+        applyForLeave(s, {
+          leaveTypeId: await typeId('EL'),
+          fromDate: '2026-11-10',
+          toDate: '2026-11-11',
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'Family function out of town',
+        }),
+      );
+      leaveRequestId = row.id;
+      await as(sameer, (s) =>
+        requestRegularisation(
+          s,
+          { workDate: '2026-11-05', kind: 'wfh', reason: 'Worked from home on Thursday' },
+          { now: NOW },
+        ),
+      );
+      const inbox = await as(farhan, (s) => inboxView(s, { now: NOW }));
+      expect(inbox.rows.map((r) => r.entityType).sort()).toEqual([
+        'attendance.regularisation',
+        'leave.request',
+      ]);
+      expect(inbox.rows.every((r) => r.makerName === 'Sameer Demo-Patil')).toBe(true);
+      expect(inbox.rows.every((r) => r.delegatedBy === null)).toBe(true);
+      const home = await as(farhan, (s) => loadHome(s, { now: NOW }));
+      const kinds = home.needsOrdered.filter((n) => n.kind === 'approvals');
+      expect(kinds.map((n) => n.entityType).sort()).toEqual([
+        'attendance.regularisation',
+        'leave.request',
+      ]);
+      expect(home.needs.total).toBeGreaterThanOrEqual(2);
+    });
+
+    it('shows the employee where each request stands, and the engine refuses the maker', async () => {
+      const mine = await as(sameer, (s) => mineView(s));
+      expect(mine.map((r) => r.status)).toEqual(['pending', 'pending']);
+      expect(mine.every((r) => r.stepName !== null)).toBe(true);
+      expect(mine.every((r) => r.canWithdraw)).toBe(true);
+      const own = await as(sameer, (s) => inboxView(s, { now: NOW }));
+      expect(own.rows).toEqual([]);
+      const [request] = await t.client.db
+        .select()
+        .from(approvalRequests)
+        .where(eq(approvalRequests.entityId, leaveRequestId));
+      await expect(
+        as(sameer, (s) => approveRequest(s, request!.id, { comment: null })),
+      ).rejects.toThrow();
+    });
+
+    it('shows the team space: only the manager’s own line, who is in, the leave waiting and the work waiting', async () => {
+      const team = await as(farhan, (s) => loadTeam(s, { now: NOW }));
+      expect(team.today).toBe(TODAY);
+      const names = team.members.map((m) => m.name);
+      expect(names).toContain('Sameer Demo-Patil');
+      expect(names).not.toContain('Kavita Demo-Rao');
+      expect(names).not.toContain('Farhan Demo-Sheikh');
+      const me = team.members.find((m) => m.name === 'Sameer Demo-Patil')!;
+      expect(me.presence).toBe('in');
+      expect(me.level).toBe('basic');
+      expect(team.counts.in).toBeGreaterThanOrEqual(1);
+      expect(team.waiting.map((w) => w.entityType).sort()).toEqual([
+        'attendance.regularisation',
+        'leave.request',
+      ]);
+      expect(team.waiting.every((w) => w.makerName === 'Sameer Demo-Patil')).toBe(true);
+      const leave = team.calendar.days.flatMap((d) => d.entries).find((e) => e.kind === 'leave_waiting');
+      expect(leave?.title).toBe('Sameer Demo-Patil');
+      expect(leakedKeys(team)).toEqual([]);
+    });
+
+    it('keeps the employee out of the team space and the manager’s inbox', async () => {
+      const team = await as(sameer, (s) => loadTeam(s, { now: NOW }));
+      expect(team.members).toEqual([]);
+      expect(team.waiting).toEqual([]);
+      const access = await as(sameer, (s) => navAccess(s));
+      expect(access.hasReports).toBe(false);
+      expect(visibleEntryIds(access)).not.toContain('team');
+      const other = await as(lakshmi, (s) => inboxView(s, { now: NOW }));
+      expect(other.rows).toEqual([]);
+    });
+
+    it('sends the regularisation back and approves the leave; the employee’s home shows the outcome', async () => {
+      const inbox = await as(farhan, (s) => inboxView(s, { now: NOW }));
+      const reg = inbox.rows.find((r) => r.entityType === 'attendance.regularisation')!;
+      const leave = inbox.rows.find((r) => r.entityType === 'leave.request')!;
+      await as(farhan, (s) =>
+        sendBackRequest(s, reg.requestId, { comment: 'Please attach the manager note' }, { now: NOW }),
+      );
+      await as(farhan, (s) =>
+        approveRequest(s, leave.requestId, { comment: 'Enjoy the break' }, { now: NOW }),
+      );
+      const home: HomeData = await as(sameer, (s) => loadHome(s, { now: NOW }));
+      expect(home.needs.now.map((n) => n.kind)).toContain('sent_back');
+      expect(home.leave!.next).toMatchObject({ fromDate: '2026-11-10', status: 'approved' });
+      expect(home.requests.map((r) => r.status).sort()).toEqual(['approved', 'sent_back']);
+      expect((await as(farhan, (s) => inboxView(s, { now: NOW }))).rows).toEqual([]);
+    });
+  });
+
+  describe('delegation', () => {
+    it('lists the work for the delegate marked as delegated, and keeps others out', async () => {
+      const home = await as(sameer, (s) => loadHome(s, { now: NOW }));
+      expect(home.hasPerson).toBe(true);
+      await as(sameer, async (s) =>
+        applyForLeave(s, {
+          leaveTypeId: await typeId('EL'),
+          fromDate: '2026-11-17',
+          toDate: '2026-11-17',
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'Personal errand to run',
+        }),
+      );
+      await as(farhan, (s) =>
+        createDelegation(s, {
+          delegateId: kavita.userId!,
+          startsOn: TODAY,
+          endsOn: '2026-11-20',
+          reason: 'On site visit',
+        }),
+      );
+      const delegate = await as(kavita, (s) => inboxView(s, { now: NOW }));
+      const delegated = delegate.rows.filter((r) => r.delegatedBy !== null);
+      expect(delegated).toHaveLength(1);
+      expect(delegated[0]).toMatchObject({ entityType: 'leave.request', delegatedBy: 'Farhan Demo-Sheikh' });
+      const view = await as(kavita, (s) => delegationsView(s, { now: NOW }));
+      expect(view.delegations[0]).toMatchObject({ direction: 'received', state: 'active', otherName: 'Farhan Demo-Sheikh' });
+      const mine = await as(farhan, (s) => delegationsView(s, { now: NOW }));
+      expect(mine.delegations[0]).toMatchObject({ direction: 'given', otherName: 'Kavita Demo-Rao' });
+      // The delegate's own home counts it; a stranger's does not.
+      const kavitaHome = await as(kavita, (s) => loadHome(s, { now: NOW }));
+      expect(kavitaHome.needsOrdered.some((n) => n.kind === 'approvals')).toBe(true);
+      expect((await as(lakshmi, (s) => inboxView(s, { now: NOW }))).rows).toEqual([]);
+    });
+
+    it('offers colleagues with a login as delegates, never the person themselves', async () => {
+      const found = await as(kavita, (s) => delegateCandidates(s, 'Farhan'));
+      expect(found.map((f) => f.name)).toContain('Farhan Demo-Sheikh');
+      const self = await as(kavita, (s) => delegateCandidates(s, 'Kavita'));
+      expect(self.map((f) => f.name)).not.toContain('Kavita Demo-Rao');
+    });
+  });
+
+  describe('organisation space', () => {
+    it('lists holidays at the viewer’s place, open vacancies and policies; headcount only with position access', async () => {
+      const employee = await as(sameer, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+      expect(employee.today).toBe(TODAY);
+      expect(employee.headcount).toBeNull();
+      expect(employee.holidays.every((h) => h.date >= TODAY)).toBe(true);
+      expect(leakedKeys(employee)).toEqual([]);
+      const hr = await as(kavita, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+      expect(hr.headcount!.approved).toBeGreaterThan(0);
+      expect(hr.headcount!.filled + hr.headcount!.open).toBe(hr.headcount!.approved);
+      expect(hr.vacancies.length).toBe(employee.vacancies.length);
+    });
+  });
+
+  describe('HR administrator', () => {
+    it('sees the whole organisation’s work and no pay or identifier anywhere in the home', async () => {
+      const home = await as(kavita, (s) => loadHome(s, { now: NOW }));
+      expect(leakedKeys(home)).toEqual([]);
+      const access = await as(kavita, (s) => navAccess(s));
+      expect(access.hasPerson).toBe(true);
+    });
+  });
+
+  it('never reads another person’s person row for an employee’s team query', async () => {
+    const rows = await t.client.db.select({ id: people.id }).from(people);
+    expect(rows.length).toBeGreaterThan(5);
+    const team = await as(sameer, (s) => loadTeam(s, { now: NOW }));
+    expect(team.members.map((m) => m.personId)).not.toContain(sameerPerson);
+  });
+});

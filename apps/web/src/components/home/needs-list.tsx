@@ -1,0 +1,121 @@
+'use client';
+
+import { Card, CardHeader, CountBadge, EmptyState, Stagger, cn, formatDate } from '@solarhr/ui';
+import {
+  CalendarClock,
+  ChevronRight,
+  ClipboardCheck,
+  FileSignature,
+  Hourglass,
+  ListChecks,
+  ShieldCheck,
+  Undo2,
+  UserPlus,
+  Wallet,
+} from 'lucide-react';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
+import { kindKey } from '../approvals/kinds';
+import type { HomeData } from './hooks';
+
+type Need = HomeData['needsOrdered'][number];
+
+const ICONS: Record<Need['kind'], ReactNode> = {
+  approvals: <ClipboardCheck />,
+  sent_back: <Undo2 />,
+  payroll_stage: <Wallet />,
+  verification: <ShieldCheck />,
+  joining_task: <ListChecks />,
+  acknowledgement: <FileSignature />,
+  onboarding: <UserPlus />,
+  probation: <Hourglass />,
+};
+
+/** What needs the person today: each row says what, how many, and opens the place it is done. */
+export function NeedsList({ needs }: { needs: HomeData['needs'] }) {
+  const t = useTranslations('home.needs');
+  const rows = [...needs.now, ...needs.today];
+  return (
+    <section aria-labelledby="home-needs">
+      <div className="mb-3 flex items-center gap-2">
+        <h2 id="home-needs" className="text-title-2">
+          {t('title')}
+        </h2>
+        {needs.total > 0 && <CountBadge count={needs.total} tone="accent" label={t('total', { count: needs.total })} />}
+      </div>
+      {rows.length === 0 ? (
+        <Card>
+          <EmptyState compact illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
+        </Card>
+      ) : (
+        <Card padding="none">
+          <Stagger as="ul" className="divide-y divide-border">
+            {rows.map((row) => (
+              <li key={row.id}>
+                <NeedRowLink row={row} urgent={needs.now.includes(row)} />
+              </li>
+            ))}
+          </Stagger>
+        </Card>
+      )}
+    </section>
+  );
+}
+
+function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
+  const t = useTranslations('home.needs');
+  const tk = useTranslations('home.inbox.kinds');
+  const title =
+    row.kind === 'approvals'
+      ? tk(`${kindKey(row.entityType ?? '')}.needs` as never, { count: row.count })
+      : row.kind === 'payroll_stage'
+        ? t(`payroll_stage_${row.params?.action === 'pay' ? 'pay' : 'lock'}` as never, { group: row.detail ?? '' })
+        : row.kind === 'sent_back'
+          ? t('sent_back', { title: row.detail ?? '' })
+          : t(row.kind as never, { count: row.count, detail: row.detail ?? '' });
+  const when = row.overdue
+    ? t('overdue')
+    : row.dueOn && row.kind !== 'approvals'
+      ? t('due', { date: formatDate(row.dueOn.slice(0, 10), 'en-IN', 'short') })
+      : null;
+  return (
+    <Link
+      href={row.href}
+      data-testid={`need-${row.kind}`}
+      className="group flex min-h-16 items-center gap-4 px-5 py-4 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+    >
+      <span
+        className={cn(
+          'grid size-10 shrink-0 place-items-center rounded-card [&_svg]:size-5',
+          urgent ? 'bg-warning-soft text-warning-ink' : 'bg-accent-soft text-accent',
+        )}
+      >
+        {ICONS[row.kind]}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-body font-medium">{title}</span>
+        {when && (
+          <span
+            className={cn(
+              'flex items-center gap-1 text-callout',
+              row.overdue ? 'text-warning-ink' : 'text-text-2',
+            )}
+          >
+            <CalendarClock aria-hidden="true" className="size-3.5" />
+            {when}
+          </span>
+        )}
+      </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 text-text-3 transition-transform group-hover:translate-x-0.5"
+      />
+    </Link>
+  );
+}
+
+export function NeedsHeader() {
+  const t = useTranslations('home.needs');
+  return <CardHeader title={t('title')} />;
+}

@@ -1,0 +1,292 @@
+'use client';
+
+import {
+  Avatar,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Page,
+  PageHeader,
+  PageSkeleton,
+  SearchField,
+  StatTile,
+  Stagger,
+  formatDate,
+} from '@solarhr/ui';
+import { ChevronRight, ExternalLink, Megaphone } from 'lucide-react';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useDeferredValue, useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { useHomeErrorText, type OrganisationData } from './hooks';
+
+/** The organisation space (ESS-03): joiners, holidays, policies, vacancies, directory, headcount. */
+export function OrganisationPage() {
+  const t = useTranslations('home.company');
+  const errorText = useHomeErrorText();
+  const query = trpc.home.organisation.useQuery(undefined, { retry: false });
+  if (query.isError) {
+    return (
+      <Page>
+        <PageHeader title={t('title')} />
+        <Card>
+          <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
+        </Card>
+      </Page>
+    );
+  }
+  if (!query.data) return <PageSkeleton kind="dashboard" label={t('loading')} />;
+  const data = query.data;
+  return (
+    <Page>
+      <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <DirectorySearch />
+          {data.headcount && <Headcount headcount={data.headcount} />}
+          <Joiners joiners={data.joiners} />
+          <Policies policies={data.policies} />
+          <Vacancies vacancies={data.vacancies} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-6">
+          <Holidays holidays={data.holidays} />
+          <Announcements />
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+function DirectorySearch() {
+  const t = useTranslations('home.company.directory');
+  const [q, setQ] = useState('');
+  const deferred = useDeferredValue(q.trim());
+  const results = trpc.people.directory.search.useQuery(
+    { q: deferred },
+    { enabled: deferred.length >= 2, retry: false },
+  );
+  return (
+    <Card>
+      <CardHeader
+        title={t('title')}
+        action={
+          <Button asChild size="sm" variant="ghost">
+            <Link href="/staff/people">{t('open')}</Link>
+          </Button>
+        }
+      />
+      <SearchField
+        value={q}
+        onValueChange={setQ}
+        placeholder={t('placeholder')}
+        aria-label={t('title')}
+        data-testid="company-directory-search"
+      />
+      {deferred.length >= 2 && (
+        <ul className="mt-3 flex flex-col gap-1" data-testid="company-directory-results">
+          {(results.data ?? []).length === 0 && !results.isLoading && (
+            <li className="px-1 py-2 text-callout text-text-2">{t('none', { query: deferred })}</li>
+          )}
+          {(results.data ?? []).map((p) => (
+            <li key={p.personId}>
+              <Link
+                href={`/staff/people/${p.personId}`}
+                className="flex min-h-12 items-center gap-3 rounded-card px-2 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <Avatar name={p.fullName} size="sm" decorative />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium">{p.fullName}</span>
+                  <span className="block truncate text-callout text-text-2">
+                    {[p.title, p.department].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 text-text-3" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Headcount({ headcount }: { headcount: NonNullable<OrganisationData['headcount']> }) {
+  const t = useTranslations('home.company.headcount');
+  return (
+    <section aria-labelledby="company-headcount">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 id="company-headcount" className="text-title-2">
+          {t('title')}
+        </h2>
+        <Button asChild size="sm" variant="ghost">
+          <Link href="/staff/organisation/headcount">{t('open')}</Link>
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <StatTile label={t('approved')} value={headcount.approved} />
+        <StatTile label={t('filled')} value={headcount.filled} />
+        <StatTile label={t('openSeats')} value={headcount.open} />
+        <StatTile label={t('frozen')} value={headcount.frozen} />
+      </div>
+    </section>
+  );
+}
+
+function Joiners({ joiners }: { joiners: OrganisationData['joiners'] }) {
+  const t = useTranslations('home.company.joiners');
+  return (
+    <Card>
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {joiners.length === 0 ? (
+        <p className="text-callout text-text-2">{t('none')}</p>
+      ) : (
+        <ul className="flex flex-col gap-3" data-testid="company-joiners">
+          {joiners.map((j) => (
+            <li key={j.personId} className="flex items-center gap-3">
+              <Avatar name={j.name} size="md" decorative />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium">{j.name}</span>
+                <span className="block truncate text-callout text-text-2">
+                  {[j.title, j.department].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+              <span className="flex flex-col items-end gap-1">
+                <span className="num text-callout text-text-2">
+                  {formatDate(j.joiningDate, 'en-IN', 'short')}
+                </span>
+                <Badge tone={j.joined ? 'positive' : 'neutral'}>
+                  {j.joined ? t('joined') : t('upcoming')}
+                </Badge>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Policies({ policies }: { policies: OrganisationData['policies'] }) {
+  const t = useTranslations('home.company.policies');
+  if (policies === null) return null;
+  const open = policies.filter((p) => p.status !== 'signed');
+  return (
+    <Card>
+      <CardHeader
+        title={t('title')}
+        subtitle={open.length > 0 ? t('toAcknowledge', { count: open.length }) : t('allDone')}
+      />
+      {policies.length === 0 ? (
+        <p className="text-callout text-text-2">{t('none')}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border" data-testid="company-policies">
+          {policies.map((p) => (
+            <li key={p.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium">{p.title}</span>
+                {p.dueDate && p.status !== 'signed' && (
+                  <span className="num block text-callout text-text-2">
+                    {t('due', { date: formatDate(p.dueDate, 'en-IN', 'short') })}
+                  </span>
+                )}
+              </span>
+              {p.status === 'signed' ? (
+                <Badge tone="positive">{t('signed')}</Badge>
+              ) : (
+                <Button asChild size="sm" variant="primary">
+                  <Link href="/staff/welcome">{t('acknowledge')}</Link>
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Vacancies({ vacancies }: { vacancies: OrganisationData['vacancies'] }) {
+  const t = useTranslations('home.company.vacancies');
+  return (
+    <Card>
+      <CardHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        action={
+          <Button asChild size="sm" variant="ghost" trailing={<ExternalLink />}>
+            <Link href="/careers">{t('open')}</Link>
+          </Button>
+        }
+      />
+      {vacancies.length === 0 ? (
+        <p className="text-callout text-text-2">{t('none')}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border" data-testid="company-vacancies">
+          {vacancies.map((v) => (
+            <li key={v.slug}>
+              <Link
+                href={`/careers/${v.slug}`}
+                className="flex min-h-12 items-center gap-3 py-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium">{v.title}</span>
+                  <span className="block truncate text-callout text-text-2">
+                    {v.department} · {v.location}
+                  </span>
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 text-text-3" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Holidays({ holidays }: { holidays: OrganisationData['holidays'] }) {
+  const t = useTranslations('home.company.holidays');
+  return (
+    <Card>
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {holidays.length === 0 ? (
+        <p className="text-callout text-text-2">{t('none')}</p>
+      ) : (
+        <Stagger as="ul" className="flex flex-col gap-3">
+          {holidays.map((h) => (
+            <li key={h.id} className="flex items-center gap-3">
+              <span className="grid size-11 shrink-0 place-items-center rounded-card bg-surface-2 leading-none">
+                <span className="num text-headline">{Number(h.date.slice(8, 10))}</span>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium">{h.label}</span>
+                <span className="num block text-callout text-text-2">
+                  {formatDate(h.date, 'en-IN', 'long')}
+                </span>
+              </span>
+            </li>
+          ))}
+        </Stagger>
+      )}
+    </Card>
+  );
+}
+
+/** A slot kept for announcements, which arrive in a later package. */
+function Announcements() {
+  const t = useTranslations('home.company.announcements');
+  return (
+    <Card>
+      <CardHeader title={t('title')} />
+      <Banner tone="info" title={t('laterTitle')}>
+        <span className="inline-flex items-center gap-2">
+          <Megaphone aria-hidden="true" className="size-4" />
+          {t('laterBody')}
+        </span>
+      </Banner>
+    </Card>
+  );
+}
