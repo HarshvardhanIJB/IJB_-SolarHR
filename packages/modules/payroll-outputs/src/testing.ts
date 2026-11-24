@@ -172,7 +172,7 @@ export async function startStory(
     const pan = await as(st, team.hr, (s) =>
       proposeIdentifier(s, personId, {
         kind: 'pan',
-        value: `ZZZP${String.fromCharCode(65 + (salt % 26))}${String(7000 + n).padStart(4, '0')}Q`,
+        value: `ZZZY${String.fromCharCode(65 + (salt % 26))}${String(8000 + n).padStart(4, '0')}Q`,
         effectiveFrom: '2026-01-01',
       }),
     );
