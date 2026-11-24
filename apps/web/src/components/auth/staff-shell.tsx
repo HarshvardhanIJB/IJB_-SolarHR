@@ -1,12 +1,7 @@
 'use client';
 
 import { AppShell, useShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import {
-  buildNavigation,
-  phoneBarIds,
-  type NavAccess,
-  type NavEntryDef,
-} from '@solarhr/module-home/pure';
+import { buildNavigation, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
 import {
   Briefcase,
   Building2,
@@ -30,9 +25,11 @@ import {
   UsersRound,
   Wallet,
 } from 'lucide-react';
+import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { AppRouter } from '../../server/routers/_app';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { SuggestButton } from '../demo/suggest-button';
@@ -40,7 +37,7 @@ import { HydrationMarker } from './hydration-marker';
 import { useSignOut } from './sign-out';
 
 /** What the server worked out for the signed-in person: grants, reports, a person, the inbox count. */
-export type StaffNavAccess = NavAccess & { approvals: number };
+export type StaffNavAccess = inferRouterOutputs<AppRouter>['home']['nav'];
 
 /** Icons by entry id: the registry in the home package knows ids and addresses, not pictures. */
 const ICONS: Record<string, ReactNode> = {

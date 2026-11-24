@@ -33,6 +33,12 @@ import { RequestStatus } from './status';
 import { usePlainTitle } from './use-plain-title';
 
 type Row = HomeOutputs['inbox']['list']['rows'][number];
+/** What the lists need of a query: the answer, whether it failed and why. */
+interface Answer<T> {
+  data: T | undefined;
+  isError: boolean;
+  error: unknown;
+}
 type Mine = HomeOutputs['inbox']['mine'][number];
 type Tab = 'waiting' | 'mine' | 'delegations';
 
@@ -151,7 +157,7 @@ function WaitingList({
   openId,
   onOpen,
 }: {
-  query: ReturnType<typeof trpc.home.inbox.list.useQuery>;
+  query: Answer<HomeOutputs['inbox']['list']>;
   kind: string;
   onKind: (kind: string) => void;
   openId: string | null;
@@ -379,7 +385,7 @@ function RowBody({ row }: { row: Row }) {
         <Badge>{row.stepName}</Badge>
         {row.overdue && <Badge tone="warning">{t('row.overdue')}</Badge>}
         {row.delegatedBy && (
-          <Badge tone="info">{t('row.delegatedBy', { name: row.delegatedBy })}</Badge>
+          <Badge tone="accent">{t('row.delegatedBy', { name: row.delegatedBy })}</Badge>
         )}
       </span>
     </span>
@@ -391,7 +397,7 @@ function MineList({
   openId,
   onOpen,
 }: {
-  query: ReturnType<typeof trpc.home.inbox.mine.useQuery>;
+  query: Answer<HomeOutputs['inbox']['mine']>;
   openId: string | null;
   onOpen: (id: string | null) => void;
 }) {

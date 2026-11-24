@@ -48,7 +48,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   headcount: (c) => c.org.headcount.get({}),
   positions: (c) => c.org.positions.list({}),
   requisitions: (c) => c.hiring.requisitions.list({}),
-  openings: (c) => c.hiring.openings.list({}),
+  openings: (c) => c.hiring.openings.list(),
   candidates: (c) => c.pipeline.candidates.list({}),
   interviews: (c) => c.interviews.list({ from: FROM, to: TO }),
   'my-interviews': (c) => c.interviews.mine.list(),
@@ -64,7 +64,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   holidays: (c) => c.leave.calendars.list({}),
   rosters: (c) => c.attendance.roster.list(),
   payroll: (c) => c.payrollRun.runs.list(),
-  rules: (c) => c.rules.packs.list({}),
+  rules: (c) => c.rules.packs.list({ asOf: FROM }),
   grades: (c) => c.org.grades.list(),
 };
 

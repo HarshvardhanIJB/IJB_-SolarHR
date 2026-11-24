@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import en from '../../messages/en/app.json';
 
 vi.mock('next-intl/server', () => ({
-  getTranslations: async () => (key: string) => (en as Record<string, string>)[key] ?? key,
+  getTranslations: async () => (key: string) =>
+    (en as unknown as Record<string, string>)[key] ?? key,
 }));
 
 const { default: manifest } = await import('./manifest');

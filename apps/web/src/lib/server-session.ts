@@ -81,7 +81,7 @@ const createCaller = createCallerFactory(appRouter);
  */
 export async function loadStaffProfile(): Promise<{
   role: string | null;
-  nav: Awaited<ReturnType<typeof createCaller>['home']['nav']> | null;
+  nav: Awaited<ReturnType<ReturnType<typeof createCaller>['home']['nav']>> | null;
 }> {
   const requestHeaders = await headers();
   const caller = createCaller(

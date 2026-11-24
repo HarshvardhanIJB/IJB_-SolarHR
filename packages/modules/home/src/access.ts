@@ -3,10 +3,15 @@ import { people } from '@solarhr/db';
 import { inboxCounts, type ScopedSession } from '@solarhr/core';
 import { settle } from './context';
 import { hasReports } from './team';
-import { visibleEntryIds, type NavAccess } from './pure';
+import { visibleEntryIds, type NavGrant } from './pure';
 
 /** What the navigation is built from, for the signed-in person (grants plus two live facts). */
-export async function navAccess(s: ScopedSession): Promise<NavAccess & { approvals: number }> {
+export async function navAccess(s: ScopedSession): Promise<{
+  grants: NavGrant[];
+  hasReports: boolean;
+  hasPerson: boolean;
+  approvals: number;
+}> {
   const [reports, person, counts] = await Promise.all([
     settle(() => hasReports(s)),
     s.actor.userId

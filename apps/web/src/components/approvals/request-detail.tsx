@@ -131,7 +131,7 @@ export function RequestDetail({
             stepName={activeStep?.name ?? null}
             className="max-w-full"
           />
-          {delegatedBy && <Badge tone="info">{t('delegatedBy', { name: delegatedBy })}</Badge>}
+          {delegatedBy && <Badge tone="accent">{t('delegatedBy', { name: delegatedBy })}</Badge>}
         </div>
         <p className="text-title-3">{plain(request.title)}</p>
         <p className="text-callout text-text-2">

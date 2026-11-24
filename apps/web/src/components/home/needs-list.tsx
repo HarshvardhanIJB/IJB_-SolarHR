@@ -77,16 +77,19 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
   const t = useTranslations('home.needs');
   const tk = useTranslations('home.inbox.kinds');
   const plain = usePlainTitle();
+  // Keys here are built from the row's kind: the message test checks the whole set (needs, kinds).
+  const say = t as unknown as (key: string, values?: Record<string, string | number>) => string;
+  const sayKind = tk as unknown as typeof say;
   const title =
     row.kind === 'approvals'
-      ? tk(`${kindKey(row.entityType ?? '')}.needs` as never, { count: row.count })
+      ? sayKind(`${kindKey(row.entityType ?? '')}.needs`, { count: row.count })
       : row.kind === 'payroll_stage'
-        ? t(`payroll_stage_${row.params?.action === 'pay' ? 'pay' : 'lock'}` as never, {
+        ? say(`payroll_stage_${row.params?.action === 'pay' ? 'pay' : 'lock'}`, {
             group: row.detail ?? '',
           })
         : row.kind === 'sent_back'
-          ? t('sent_back', { title: plain(row.detail ?? '') })
-          : t(row.kind as never, { count: row.count, detail: row.detail ?? '' });
+          ? say('sent_back', { title: plain(row.detail ?? '') })
+          : say(row.kind, { count: row.count, detail: row.detail ?? '' });
   const when = row.overdue
     ? t('overdue')
     : row.dueOn && row.kind !== 'approvals'
