@@ -80,3 +80,13 @@ export const moduleKey = (entityType: string): ModuleKey | null => kindOf(entity
 export const screenFor = (entityType: string, entityId: string): string | null =>
   kindOf(entityType)?.screen(entityId) ?? null;
 export { decidesInline, isBulkSafe };
+
+/**
+ * A request's title in plain words: modules write dates as 2026-11-18; the screen shows "18 Nov", and
+ * a range of one day ("2026-11-18 to 2026-11-18") as the single day.
+ */
+export function plainTitle(title: string, format: (isoDate: string) => string): string {
+  return title
+    .replace(/(\d{4}-\d{2}-\d{2}) to \1/g, '$1')
+    .replace(/\d{4}-\d{2}-\d{2}/g, (date) => format(date));
+}

@@ -88,22 +88,22 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   { id: 'offers', group: 'hiring', href: '/staff/hiring/offers', anyOf: ['offers.offer.read'] },
   { id: 'onboarding', group: 'hiring', href: '/staff/hiring/onboarding', anyOf: ['onboarding.case.read'] },
   // People
-  { id: 'directory', group: 'people', href: '/staff/people', anyOf: ['people.profile.read', 'people.profile.basic.read'], matchPrefix: false },
+  { id: 'directory', group: 'people', href: '/staff/people', wideAnyOf: ['people.profile.read', 'people.profile.basic.read'], matchPrefix: false },
   { id: 'joining', group: 'people', href: '/staff/joining', anyOf: ['joining.record.read'], matchPrefix: false },
   { id: 'probation', group: 'people', href: '/staff/people/probation', anyOf: ['joining.probation.read'] },
   { id: 'compensation', group: 'people', href: '/staff/compensation', anyOf: ['compensation.structure.read', 'compensation.pay.read'] },
   // Time
-  { id: 'regularisations', group: 'time', href: '/staff/attendance/regularisations', anyOf: ['attendance.regularisation.read'] },
-  { id: 'holiday-work', group: 'time', href: '/staff/attendance/holiday-work', anyOf: ['attendance.holiday_work.read'] },
+  { id: 'regularisations', group: 'time', href: '/staff/attendance/regularisations', wideAnyOf: ['attendance.regularisation.read'] },
+  { id: 'holiday-work', group: 'time', href: '/staff/attendance/holiday-work', wideAnyOf: ['attendance.holiday_work.read'] },
   { id: 'periods', group: 'time', href: '/staff/attendance/periods', anyOf: ['period.period.read', 'period.verify.line'] },
   { id: 'leave-requests', group: 'time', href: '/staff/leave/requests', wideAnyOf: ['leave.request.read'] },
-  { id: 'holidays', group: 'time', href: '/staff/leave/holidays', anyOf: ['leave.holiday.read'] },
+  { id: 'holidays', group: 'time', href: '/staff/leave/holidays', anyOf: ['leave.holiday.manage'] },
   { id: 'rosters', group: 'time', href: '/staff/attendance/rosters', anyOf: ['attendance.roster.read'] },
   // Pay
   { id: 'payroll', group: 'pay', href: '/staff/payroll', anyOf: ['payroll.run.read'], matchPrefix: true },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
-  { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.read'] },
+  { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
 ];
 

@@ -1,0 +1,158 @@
+import {
+  collectErrors,
+  expect,
+  expectNoAxeViolations,
+  setTheme,
+  settle,
+  test,
+  type Page,
+} from '../auth/fixtures';
+import { EMPLOYEE_STATE, HR_STATE, MANAGER_STATE, PEOPLE } from './env';
+import { closeHomeDb } from './support';
+
+/*
+ * Every screen of the package in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
+ * with no violations, a visual baseline, no horizontal scroll, and no raw key on the page (no
+ * translation key, role key or approval entity type). The data is this package's own invented people
+ * and work made by the setup project; the server's attendance and leave clocks are fixed on
+ * Friday 6 November 2026, so nothing here depends on the day the tests run. These checks only read.
+ */
+
+test.afterAll(async () => {
+  await closeHomeDb();
+});
+
+interface Screen {
+  name: string;
+  state: string;
+  path: string;
+  prepare: (page: Page) => Promise<void>;
+}
+
+const screens: Screen[] = [
+  {
+    name: 'home-employee',
+    state: EMPLOYEE_STATE,
+    path: '/staff',
+    prepare: async (page) => {
+      await expect(page.getByTestId('home-punch-state')).toBeVisible();
+      await expect(page.getByTestId('home-leave-balances')).toBeVisible();
+      await expect(page.getByTestId('home-requests')).toContainText('Leave');
+    },
+  },
+  {
+    name: 'home-manager',
+    state: MANAGER_STATE,
+    path: '/staff',
+    prepare: async (page) => {
+      await expect(page.getByTestId('need-approvals').first()).toBeVisible();
+    },
+  },
+  {
+    name: 'home-hr',
+    state: HR_STATE,
+    path: '/staff',
+    prepare: async (page) => {
+      await expect(page.getByTestId('need-approvals').first()).toBeVisible();
+    },
+  },
+  {
+    name: 'team',
+    state: MANAGER_STATE,
+    path: '/staff/team',
+    prepare: async (page) => {
+      await expect(page.getByText(PEOPLE.asha).first()).toBeVisible();
+      await expect(page.getByTestId('team-calendar')).toBeVisible();
+      await expect(page.getByTestId('team-waiting')).toBeVisible();
+    },
+  },
+  {
+    name: 'company',
+    state: HR_STATE,
+    path: '/staff/company',
+    prepare: async (page) => {
+      await expect(page.getByTestId('company-joiners')).toBeVisible();
+      await expect(page.getByText('Approved seats')).toBeVisible();
+    },
+  },
+  {
+    name: 'company-employee',
+    state: EMPLOYEE_STATE,
+    path: '/staff/company',
+    prepare: async (page) => {
+      await expect(page.getByRole('heading', { name: 'Holidays at your place' })).toBeVisible();
+    },
+  },
+  {
+    name: 'inbox',
+    state: HR_STATE,
+    path: '/staff/approvals',
+    prepare: async (page) => {
+      await expect(page.getByTestId('inbox-row').first()).toBeVisible();
+    },
+  },
+  {
+    name: 'inbox-detail',
+    state: MANAGER_STATE,
+    path: '/staff/approvals',
+    prepare: async (page) => {
+      await page.getByTestId('inbox-open-leave.request').click();
+      await expect(page.getByTestId('request-detail')).toBeVisible();
+    },
+  },
+  {
+    name: 'inbox-mine',
+    state: EMPLOYEE_STATE,
+    path: '/staff/approvals?tab=mine',
+    prepare: async (page) => {
+      await expect(page.getByTestId('mine-list')).toBeVisible();
+    },
+  },
+  {
+    name: 'inbox-delegations',
+    state: HR_STATE,
+    path: '/staff/approvals?tab=delegations',
+    prepare: async (page) => {
+      await expect(page.getByTestId('delegation-new')).toBeVisible();
+    },
+  },
+];
+
+test.describe.configure({ mode: 'parallel' });
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const screen of screens) {
+    test.describe(`${screen.name} (${theme})`, () => {
+      test.use({ storageState: screen.state });
+      test('looks right, has no accessibility violations and shows no raw key', async ({ page }, info) => {
+        test.setTimeout(120_000);
+        await setTheme(page, theme);
+        await page.goto(screen.path);
+        await screen.prepare(page);
+        await settle(page);
+        await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
+        const text = await page.locator('main').innerText();
+        expect(text).not.toMatch(/\b(?:offers|leave|attendance|payroll|org|people|recruitment|period_close|compensation|joining|rules|templates)\.[a-z_]+\b/);
+        expect(text).not.toMatch(/\b(?:hr_admin|hiring_manager|hr_executive|it_support)\b/);
+        expect(text).not.toMatch(/\bhome\.[a-zA-Z]+\.[a-zA-Z]+/);
+        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true });
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+    });
+  }
+}
+
+test.describe('no console errors', () => {
+  test.use({ storageState: EMPLOYEE_STATE });
+  test('the employee’s home logs no errors', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = collectErrors(page);
+    await page.goto('/staff');
+    await expect(page.getByTestId('home-punch-state')).toBeVisible();
+    await settle(page);
+    expect(errors).toEqual([]);
+  });
+});

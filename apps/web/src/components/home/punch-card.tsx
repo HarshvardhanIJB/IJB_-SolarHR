@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { currentPosition } from '../attendance/selfie';
 import { formatTimeOfDay, useHomeErrorText, type HomeData } from './hooks';
 
 /**
@@ -26,12 +27,14 @@ export function PunchCard({ punch, timeZone }: { punch: NonNullable<HomeData['pu
   const press = async () => {
     attempt.current ??= `home-${crypto.randomUUID()}`;
     try {
+      const position = punch.location && punch.next === 'in' ? await currentPosition() : null;
       const result = await mutation.mutateAsync({
         idempotencyKey: attempt.current,
         source: isPhone ? 'phone' : 'web',
         kind: 'office',
         clientTime: new Date().toISOString(),
         expect: punch.next,
+        ...(position ? { position } : {}),
       });
       attempt.current = null;
       setDone(true);
@@ -70,7 +73,7 @@ export function PunchCard({ punch, timeZone }: { punch: NonNullable<HomeData['pu
         </div>
         <Badge tone={inNow ? 'positive' : 'neutral'}>{inNow ? t('in') : t('out')}</Badge>
       </div>
-      {punch.capture ? (
+      {punch.selfieRequired ? (
         <Button asChild variant="primary" size="lg" className="w-full" leading={<Fingerprint />}>
           <Link href="/staff/attendance" data-testid="home-punch-open">
             {t('openAttendance')}
@@ -89,7 +92,7 @@ export function PunchCard({ punch, timeZone }: { punch: NonNullable<HomeData['pu
           {inNow ? t('punchOut') : t('punchIn')}
         </Button>
       )}
-      <p className="text-caption font-normal text-text-2">{punch.capture ? t('captureHint') : t('hint')}</p>
+      <p className="text-caption font-normal text-text-2">{punch.selfieRequired ? t('captureHint') : t('hint')}</p>
     </Card>
   );
 }

@@ -19,6 +19,7 @@ import { trpc } from '../../trpc/client';
 import { useHomeErrorText } from '../home/hooks';
 import { decidesInline, kindKey, moduleKey, screenFor } from './kinds';
 import { RequestStatus } from './status';
+import { usePlainTitle } from './use-plain-title';
 
 type Mode = 'approve' | 'sendBack' | 'reject' | 'withdraw';
 
@@ -41,6 +42,7 @@ export function RequestDetail({
   const tm = useTranslations('home.inbox.modules');
   const tt = useTranslations('home.inbox.trail');
   const errorText = useHomeErrorText();
+  const plain = usePlainTitle();
   const utils = trpc.useUtils();
   const detail = trpc.approvals.request.get.useQuery({ id: requestId }, { retry: false });
   const [comment, setComment] = useState('');
@@ -123,7 +125,7 @@ export function RequestDetail({
           <RequestStatus status={request.status} stepName={activeStep?.name ?? null} />
           {delegatedBy && <Badge tone="info">{t('delegatedBy', { name: delegatedBy })}</Badge>}
         </div>
-        <p className="text-title-3">{request.title}</p>
+        <p className="text-title-3">{plain(request.title)}</p>
         <p className="text-callout text-text-2">
           {t('askedBy', {
             name: request.makerName ?? t('someone'),

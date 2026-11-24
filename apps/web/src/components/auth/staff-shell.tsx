@@ -1,6 +1,6 @@
 'use client';
 
-import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
+import { AppShell, useShell, type CommandItem, type NavSection } from '@solarhr/ui';
 import {
   buildNavigation,
   phoneBarIds,
@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { SuggestButton } from '../demo/suggest-button';
@@ -98,6 +98,13 @@ const DEEP_COMMANDS: { entry: string; id: string; href: string; group: string; l
   { entry: 'payroll', id: 'groups', href: '/staff/payroll/groups', group: 'payrollRun.nav.payroll', labelKey: 'payrollRun.nav.groups' },
   { entry: 'payroll', id: 'settings', href: '/staff/payroll/settings', group: 'payrollRun.nav.payroll', labelKey: 'payrollRun.nav.settings' },
 ];
+
+/** Tells the frame whether the search palette is open (the palette's state lives inside the shell). */
+function PaletteWatcher({ onChange }: { onChange: (open: boolean) => void }) {
+  const open = useShell().paletteOpen;
+  useEffect(() => onChange(open), [open, onChange]);
+  return null;
+}
 
 /**
  * The staff app frame: a grouped navigation built from what the signed-in person may open (the
@@ -182,15 +189,22 @@ export function StaffShell({
       onRun: () => router.push(`/staff/people/${person.personId}`),
     })),
   );
+  // While the palette is open its list does not change: the people names arrive when they arrive, and
+  // a result must never appear, move or take the selection under a person who is typing. What loaded
+  // meanwhile is there the next time the palette opens (it is loaded long before that in practice).
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const closedCommands = useRef<CommandItem[]>(commands);
+  if (!paletteOpen) closedCommands.current = commands;
   return (
     <AppShell
       nav={nav}
       primaryNavIds={phoneBarIds(shown)}
-      commands={commands}
+      commands={paletteOpen ? closedCommands.current : commands}
       user={{ name, role: role ?? t('staffRoleFallback') }}
       onSignOut={() => void signOut()}
     >
       <HydrationMarker />
+      <PaletteWatcher onChange={setPaletteOpen} />
       {children}
       {demo && <SuggestButton />}
     </AppShell>

@@ -21,7 +21,6 @@ import { useTranslations } from 'next-intl';
 import { useDeferredValue, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText, type HomeOutputs } from '../home/hooks';
-import { useOrgToday } from '../org-today';
 
 type Delegation = HomeOutputs['delegations']['list']['delegations'][number];
 
@@ -81,7 +80,7 @@ export function DelegationsPanel() {
           </ul>
         </Card>
       )}
-      <DelegationDialog open={creating} onOpenChange={setCreating} />
+      <DelegationDialog open={creating} onOpenChange={setCreating} today={list.data.today} />
     </div>
   );
 }
@@ -111,10 +110,18 @@ function DelegationRow({ row }: { row: Delegation }) {
   );
 }
 
-function DelegationDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function DelegationDialog({
+  open,
+  onOpenChange,
+  today,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** The organisation's date, from the server. */
+  today: string;
+}) {
   const t = useTranslations('home.inbox.delegations');
   const errorText = useHomeErrorText();
-  const today = useOrgToday();
   const utils = trpc.useUtils();
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<{ userId: string; name: string } | null>(null);

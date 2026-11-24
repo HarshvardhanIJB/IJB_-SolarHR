@@ -30,6 +30,7 @@ import { DelegationsPanel } from './delegations';
 import { isBulkSafe, kindKey } from './kinds';
 import { RequestDetail } from './request-detail';
 import { RequestStatus } from './status';
+import { usePlainTitle } from './use-plain-title';
 
 type Row = HomeOutputs['inbox']['list']['rows'][number];
 type Mine = HomeOutputs['inbox']['mine'][number];
@@ -152,6 +153,7 @@ function WaitingList({
   const t = useTranslations('home.inbox');
   const tk = useTranslations('home.inbox.kinds');
   const errorText = useHomeErrorText();
+  const plain = usePlainTitle();
   const utils = trpc.useUtils();
   const [age, setAge] = useState<string>('0');
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -273,7 +275,7 @@ function WaitingList({
                   <span className="grid w-12 shrink-0 place-items-center">
                     {isBulkSafe(row.entityType) ? (
                       <Checkbox
-                        aria-label={t('bulk.pick', { title: row.title })}
+                        aria-label={t('bulk.pick', { title: plain(row.title) })}
                         checked={picked.has(row.requestId)}
                         onCheckedChange={() => toggle(row.requestId)}
                       />
@@ -337,9 +339,10 @@ function WaitingList({
 function RowBody({ row }: { row: Row }) {
   const t = useTranslations('home.inbox');
   const tk = useTranslations('home.inbox.kinds');
+  const plain = usePlainTitle();
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="truncate text-body font-medium">{row.title}</span>
+      <span className="truncate text-body font-medium">{plain(row.title)}</span>
       <span className="truncate text-callout text-text-2">
         {tk(`${kindKey(row.entityType)}.name` as never)}
         {' · '}
@@ -370,6 +373,7 @@ function MineList({
   const t = useTranslations('home.inbox');
   const tk = useTranslations('home.inbox.kinds');
   const errorText = useHomeErrorText();
+  const plain = usePlainTitle();
   const keys = useRowKeys();
   if (query.isError) {
     return (
@@ -399,15 +403,16 @@ function MineList({
                   className="group flex min-h-20 w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
                   <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-body font-medium">{row.title}</span>
+                    <span className="truncate text-body font-medium">{plain(row.title)}</span>
                     <span className="truncate text-callout text-text-2">
                       {tk(`${kindKey(row.entityType)}.name` as never)}
                       {' · '}
                       {formatDate(row.submittedOn, 'en-IN', 'short')}
+                      {row.status === 'pending' && row.stepName ? ` · ${row.stepName}` : ''}
                     </span>
                     <span className="text-caption font-normal text-text-2">{t('mine.someoneElse')}</span>
                   </span>
-                  <RequestStatus status={row.status} stepName={row.stepName} />
+                  <RequestStatus status={row.status} />
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-3" />
                 </button>
               </li>

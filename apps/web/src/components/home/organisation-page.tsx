@@ -257,7 +257,7 @@ function Holidays({ holidays }: { holidays: OrganisationData['holidays'] }) {
       ) : (
         <Stagger as="ul" className="flex flex-col gap-3">
           {holidays.map((h) => (
-            <li key={h.id} className="flex items-center gap-3">
+            <div key={h.id} className="flex items-center gap-3">
               <span className="grid size-11 shrink-0 place-items-center rounded-card bg-surface-2 leading-none">
                 <span className="num text-headline">{Number(h.date.slice(8, 10))}</span>
               </span>
@@ -267,7 +267,7 @@ function Holidays({ holidays }: { holidays: OrganisationData['holidays'] }) {
                   {formatDate(h.date, 'en-IN', 'long')}
                 </span>
               </span>
-            </li>
+            </div>
           ))}
         </Stagger>
       )}

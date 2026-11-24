@@ -23,6 +23,7 @@ import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { kindKey } from '../approvals/kinds';
+import { usePlainTitle } from '../approvals/use-plain-title';
 import { useHomeErrorText, type TeamData } from './hooks';
 
 type Member = TeamData['members'][number];
@@ -119,7 +120,7 @@ function Presence({ data }: { data: TeamData }) {
       <Card padding="none">
         <Stagger as="ul" className="divide-y divide-border" >
           {data.members.map((m) => (
-            <li key={m.personId} data-testid={`team-member-${m.presence}`}>
+            <div key={m.personId} data-testid={`team-member-${m.presence}`}>
               <Link
                 href={`/staff/people/${m.personId}`}
                 className="group flex min-h-16 items-center gap-3 px-5 py-3 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
@@ -137,7 +138,7 @@ function Presence({ data }: { data: TeamData }) {
                   className="size-4 text-text-3 transition-transform group-hover:translate-x-0.5"
                 />
               </Link>
-            </li>
+            </div>
           ))}
         </Stagger>
       </Card>
@@ -148,6 +149,7 @@ function Presence({ data }: { data: TeamData }) {
 function Waiting({ data }: { data: TeamData }) {
   const t = useTranslations('home.team.waiting');
   const tk = useTranslations('home.inbox.kinds');
+  const plain = usePlainTitle();
   return (
     <section aria-labelledby="team-waiting">
       <div className="mb-3 flex items-center gap-2">
@@ -168,7 +170,7 @@ function Waiting({ data }: { data: TeamData }) {
                   className="flex min-h-14 items-center gap-3 px-5 py-3 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium">{w.title}</span>
+                    <span className="block truncate text-body font-medium">{plain(w.title)}</span>
                     <span className="block truncate text-callout text-text-2">
                       {tk(`${kindKey(w.entityType)}.name` as never)}
                       {w.makerName ? ` · ${w.makerName}` : ''}

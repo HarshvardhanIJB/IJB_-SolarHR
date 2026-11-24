@@ -68,6 +68,21 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   grades: (c) => c.org.grades.list(),
 };
 
+/**
+ * Entries that are not in a role's navigation although the server would answer them: the read behind
+ * them is shared with the person's own screens (it returns only their own rows) or is reference data
+ * every staff member may read. They are left out because the screen would show a person nothing of use.
+ */
+const OPEN_BUT_NOT_LISTED = new Set([
+  'team-leave',
+  'regularisations',
+  'holiday-work',
+  'leave-requests',
+  'directory',
+  'holidays',
+  'grades',
+]);
+
 const ROLES = ['admin', 'hradmin', 'hrexec', 'manager', 'interviewer', 'payroll', 'director', 'employee'] as const;
 
 describe.skipIf(!gate.available)('home router (database)', () => {
@@ -168,8 +183,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
           const result = await code(probe(c));
           const forbidden = result === 'FORBIDDEN';
           if (shown.has(entry) && forbidden) refused.push(`${entry} is shown but refused`);
-          const wide = /^(team-|leave-requests)/.test(entry);
-          if (!shown.has(entry) && !forbidden && !wide) opened.push(`${entry} is hidden but opens (${result})`);
+          if (!shown.has(entry) && !forbidden && !OPEN_BUT_NOT_LISTED.has(entry)) opened.push(`${entry} is hidden but opens (${result})`);
         }
         expect({ refused, opened }).toEqual({ refused: [], opened: [] });
       });

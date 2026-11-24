@@ -18,18 +18,17 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
-import { useOrgToday } from '../org-today';
 import { NeedsList } from './needs-list';
-import { PunchCard, PunchSkeleton } from './punch-card';
+import { PunchCard } from './punch-card';
 import { formatDays, useHomeErrorText, type HomeData } from './hooks';
 import { RequestStatus } from '../approvals/status';
 import { kindKey } from '../approvals/kinds';
+import { usePlainTitle } from '../approvals/use-plain-title';
 
 /** The home (ESS-01): what needs me today, my punch, my leave, holidays and where my requests stand. */
 export function HomePage() {
   const t = useTranslations('home.me');
   const errorText = useHomeErrorText();
-  const today = useOrgToday();
   const query = trpc.home.get.useQuery(undefined, {
     refetchInterval: usePollEvery(60_000),
     retry: false,
@@ -37,7 +36,7 @@ export function HomePage() {
   if (query.isError) {
     return (
       <Page>
-        <PageHeader title={t('titleFallback')} subtitle={formatDate(today, 'en-IN', 'long')} />
+        <PageHeader title={t('titleFallback')} />
         <Card>
           <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
         </Card>
@@ -52,27 +51,39 @@ export function HomePage() {
         title={data.firstName ? t('greeting', { name: data.firstName }) : t('titleFallback')}
         subtitle={formatDate(data.today, 'en-IN', 'long')}
       />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="flex min-w-0 flex-col gap-6">
-          {data.welcome && <WelcomeCard welcome={data.welcome} />}
-          <NeedsList needs={data.needs} />
-          <MyRequests requests={data.requests} />
+      {/* One column on a phone, in the order a person needs it (the punch first); two columns from the
+          large breakpoint, where each wrapper becomes a real column and the order is the page's own. */}
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+          {data.welcome && (
+            <div className="order-1 lg:order-none">
+              <WelcomeCard welcome={data.welcome} />
+            </div>
+          )}
+          <div className="order-3 lg:order-none">
+            <NeedsList needs={data.needs} />
+          </div>
+          <div className="order-5 empty:hidden lg:order-none">
+            <MyRequests requests={data.requests} />
+          </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-6">
-          {data.punch ? <PunchCard punch={data.punch} timeZone={data.timeZone} /> : null}
-          {data.leave && <LeaveCard leave={data.leave} />}
-          <HolidaysCard holidays={data.holidays} />
+        <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+          {data.punch && (
+            <div className="order-2 lg:order-none">
+              <PunchCard punch={data.punch} timeZone={data.timeZone} />
+            </div>
+          )}
+          {data.leave && (
+            <div className="order-4 lg:order-none">
+              <LeaveCard leave={data.leave} />
+            </div>
+          )}
+          <div className="order-6 lg:order-none">
+            <HolidaysCard holidays={data.holidays} />
+          </div>
         </div>
       </div>
     </Page>
-  );
-}
-
-export function HomeSkeleton() {
-  return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <PunchSkeleton />
-    </div>
   );
 }
 
@@ -128,11 +139,16 @@ function LeaveCard({ leave }: { leave: NonNullable<HomeData['leave']> }) {
         <p className="mt-4 flex items-center gap-2 rounded-card bg-surface-2 px-3 py-2 text-callout">
           <CalendarCheck aria-hidden="true" className="size-4 text-text-2" />
           <span>
-            {t('next', {
-              type: leave.next.typeName,
-              from: formatDate(leave.next.fromDate, 'en-IN', 'short'),
-              to: formatDate(leave.next.toDate, 'en-IN', 'short'),
-            })}
+            {leave.next.fromDate === leave.next.toDate
+              ? t('nextOne', {
+                  type: leave.next.typeName,
+                  date: formatDate(leave.next.fromDate, 'en-IN', 'short'),
+                })
+              : t('next', {
+                  type: leave.next.typeName,
+                  from: formatDate(leave.next.fromDate, 'en-IN', 'short'),
+                  to: formatDate(leave.next.toDate, 'en-IN', 'short'),
+                })}
           </span>
           {leave.next.status === 'pending' && <Badge tone="warning">{t('waiting')}</Badge>}
         </p>
@@ -151,7 +167,7 @@ function HolidaysCard({ holidays }: { holidays: HomeData['holidays'] }) {
       ) : (
         <Stagger as="ul" className="flex flex-col gap-3">
           {holidays.map((h) => (
-            <li key={h.id} className="flex items-center gap-3">
+            <div key={h.id} className="flex items-center gap-3">
               <span className="grid size-11 shrink-0 place-items-center rounded-card bg-surface-2 leading-none">
                 <span className="num text-headline">{Number(h.date.slice(8, 10))}</span>
               </span>
@@ -162,7 +178,7 @@ function HolidaysCard({ holidays }: { holidays: HomeData['holidays'] }) {
                 </span>
               </span>
               {h.kind === 'optional' && <Badge>{t('optional')}</Badge>}
-            </li>
+            </div>
           ))}
         </Stagger>
       )}
@@ -173,6 +189,7 @@ function HolidaysCard({ holidays }: { holidays: HomeData['holidays'] }) {
 function MyRequests({ requests }: { requests: HomeData['requests'] }) {
   const t = useTranslations('home.me.requests');
   const tk = useTranslations('home.inbox.kinds');
+  const plain = usePlainTitle();
   if (requests.length === 0) return null;
   return (
     <section aria-labelledby="home-requests">
@@ -194,13 +211,14 @@ function MyRequests({ requests }: { requests: HomeData['requests'] }) {
               >
                 <Avatar name={tk(`${kindKey(r.entityType)}.name` as never)} size="sm" decorative />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-medium">{r.title}</span>
+                  <span className="block truncate text-body font-medium">{plain(r.title)}</span>
                   <span className="block truncate text-callout text-text-2">
                     {tk(`${kindKey(r.entityType)}.name` as never)} ·{' '}
                     {formatDate(r.submittedOn, 'en-IN', 'short')}
+                    {r.status === 'pending' && r.stepName ? ` · ${r.stepName}` : ''}
                   </span>
                 </span>
-                <RequestStatus status={r.status} stepName={r.stepName} />
+                <RequestStatus status={r.status} />
               </Link>
             </li>
           ))}

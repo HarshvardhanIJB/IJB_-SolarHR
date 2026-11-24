@@ -1,0 +1,99 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../auth/fixtures';
+import { HR_STATE } from './env';
+import { closeHomeDb } from './support';
+
+/*
+ * The search palette: typing quickly and pressing Enter must open what the person saw selected, never
+ * a result that arrived a moment later and took the selection. The people names load in the
+ * background; these tests hold that answer back, type at once, and let it arrive between keys and
+ * before Enter, then check that Enter opened the page that was selected when it was pressed and
+ * that the list did not change under the typist.
+ */
+
+test.afterAll(async () => {
+  await closeHomeDb();
+});
+
+test.use({ storageState: HR_STATE });
+
+const NAMES = '**/api/trpc/people.directory.names*';
+
+/** Holds the people names back until `release()`; the rest of the app answers as usual. */
+async function holdNames(page: Page) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(NAMES, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+const selected = (page: Page) => page.locator('[cmdk-item][aria-selected="true"]');
+const names = (page: Page) => page.locator('[cmdk-item]').allInnerTexts();
+
+async function open(page: Page) {
+  await page.goto('/staff/approvals');
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.locator('[cmdk-input]').waitFor();
+}
+
+test.describe('Enter acts on the selected result', () => {
+  test('typing at once and pressing Enter before the people arrive opens the page that was typed', async ({ page }) => {
+    test.setTimeout(120_000);
+    const release = await holdNames(page);
+    await open(page);
+    await page.keyboard.type('Pay groups', { delay: 0 });
+    await expect(selected(page)).toContainText('Pay groups');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/staff\/payroll\/groups$/);
+    release();
+  });
+
+  test('people arriving after the last key change neither the list nor the selection, and Enter opens the selected page', async ({ page }) => {
+    test.setTimeout(120_000);
+    const release = await holdNames(page);
+    await open(page);
+    await page.keyboard.type('payroll', { delay: 0 });
+    const before = await names(page);
+    const visible = (await selected(page).innerText()).split('\n')[0];
+    expect(visible).toBe('Payroll');
+    release();
+    await page.waitForResponse((response) => response.url().includes('people.directory.names'));
+    // Another frame so the late answer has been rendered if it ever is.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await names(page)).toEqual(before);
+    expect((await selected(page).innerText()).split('\n')[0]).toBe(visible);
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/staff\/payroll$/);
+  });
+
+  test('people arriving between two keys do not take the selection from the page being typed', async ({ page }) => {
+    test.setTimeout(120_000);
+    const release = await holdNames(page);
+    await open(page);
+    await page.keyboard.type('pay', { delay: 0 });
+    release();
+    await page.waitForResponse((response) => response.url().includes('people.directory.names'));
+    await page.keyboard.type('roll', { delay: 0 });
+    const visible = (await selected(page).innerText()).split('\n')[0];
+    expect(visible).toBe('Payroll');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/staff\/payroll$/);
+  });
+
+  test('a person loaded before the palette opens is found by name and opened', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/staff/approvals');
+    // The names are in the list the next time the palette opens, once they have loaded and rendered.
+    await expect(async () => {
+      await page.keyboard.press('ControlOrMeta+k');
+      await page.locator('[cmdk-input]').waitFor();
+      await page.keyboard.type('Vikram', { delay: 0 });
+      await expect(selected(page)).toContainText('Vikram', { timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/staff\/people\/[0-9a-f-]{36}$/);
+  });
+});

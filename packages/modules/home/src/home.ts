@@ -60,7 +60,16 @@ export interface HomeData {
   firstName: string;
   hasPerson: boolean;
   /** Today's punch state (null when the person cannot punch). */
-  punch: { next: 'in' | 'out'; firstIn: string | null; lastAt: string | null; count: number; capture: boolean } | null;
+  punch: {
+    next: 'in' | 'out';
+    firstIn: string | null;
+    lastAt: string | null;
+    count: number;
+    /** The workplace requires a selfie: the attendance screen takes it. */
+    selfieRequired: boolean;
+    /** The workplace checks the location: the punch sends the device position when it has one. */
+    location: boolean;
+  } | null;
   needs: NeedGroups;
   /** The same rows in order, for a phone's short list. */
   needsOrdered: NeedRow[];
@@ -290,7 +299,8 @@ async function punchPart(s: ScopedSession, now: Date): Promise<HomeData['punch']
     firstIn: first?.at ?? null,
     lastAt: last?.at ?? null,
     count: status.punches.length,
-    capture: status.capture.selfie !== 'off' || status.capture.location !== 'off',
+    selfieRequired: status.capture.selfie === 'required',
+    location: status.capture.location !== 'off',
   };
 }
 

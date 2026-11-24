@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { kindKey } from '../approvals/kinds';
+import { usePlainTitle } from '../approvals/use-plain-title';
 import type { HomeData } from './hooks';
 
 type Need = HomeData['needsOrdered'][number];
@@ -52,9 +53,7 @@ export function NeedsList({ needs }: { needs: HomeData['needs'] }) {
         <Card padding="none">
           <Stagger as="ul" className="divide-y divide-border">
             {rows.map((row) => (
-              <li key={row.id}>
-                <NeedRowLink row={row} urgent={needs.now.includes(row)} />
-              </li>
+              <NeedRowLink key={row.id} row={row} urgent={needs.now.includes(row)} />
             ))}
           </Stagger>
         </Card>
@@ -66,13 +65,14 @@ export function NeedsList({ needs }: { needs: HomeData['needs'] }) {
 function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
   const t = useTranslations('home.needs');
   const tk = useTranslations('home.inbox.kinds');
+  const plain = usePlainTitle();
   const title =
     row.kind === 'approvals'
       ? tk(`${kindKey(row.entityType ?? '')}.needs` as never, { count: row.count })
       : row.kind === 'payroll_stage'
         ? t(`payroll_stage_${row.params?.action === 'pay' ? 'pay' : 'lock'}` as never, { group: row.detail ?? '' })
         : row.kind === 'sent_back'
-          ? t('sent_back', { title: row.detail ?? '' })
+          ? t('sent_back', { title: plain(row.detail ?? '') })
           : t(row.kind as never, { count: row.count, detail: row.detail ?? '' });
   const when = row.overdue
     ? t('overdue')

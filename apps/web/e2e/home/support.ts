@@ -1,0 +1,262 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { approveRequest, findOrgIdBySlug, getEnv, loadActor, withScope, type Actor } from '@solarhr/core';
+import { createDb } from '@solarhr/db';
+import { proposeChange } from '@solarhr/module-org';
+import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
+import { applyForLeave, listLeaveTypes, runAccrual, setLeaveClockOverride } from '@solarhr/module-leave';
+import {
+  createTeamFixture,
+  removeTeamFixture,
+  type TeamFixture,
+} from '@solarhr/module-period-close/testing';
+import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
+import { LEAVE_CLOCK_FILE } from '../leave/env';
+import {
+  ATTENDANCE_CLOCK_BACKUP,
+  DAYS,
+  IDS_FILE,
+  LEAVE_CLOCK_BACKUP,
+  NOW,
+  PREFIX,
+  SUFFIX,
+  TODAY,
+} from './env';
+
+/*
+ * Database access for the home browser tests only (the e2e database, never production). Everything
+ * this package creates sits under a prefix of its own (the legal entity `HMW`, its seats `HMW-…`,
+ * people named `… Demo-Home`) and is found again by id, so removing it never touches another
+ * package's rows. The server reads the attendance and leave clocks from files: the setup fixes both
+ * on one instant and the cleanup puts them back.
+ */
+
+for (const set of [setClockOverride, setLeaveClockOverride]) set(() => new Date(NOW));
+
+let client: ReturnType<typeof createDb> | undefined;
+function database() {
+  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  return client;
+}
+export async function closeHomeDb(): Promise<void> {
+  await client?.close();
+  client = undefined;
+}
+async function orgId(): Promise<string> {
+  return findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
+}
+export async function actorOf(userId: string): Promise<Actor> {
+  return loadActor(database().db, { orgId: await orgId(), userId });
+}
+const asActor = async <R>(userId: string, work: Parameters<typeof withScope<R>>[2]) =>
+  withScope(database().db, await actorOf(userId), work);
+
+export function pinClocks(): void {
+  for (const [file, backup] of [
+    [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
+    [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
+  ] as const) {
+    mkdirSync(dirname(backup), { recursive: true });
+    if (!existsSync(backup)) writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
+    writeFileSync(file, NOW);
+  }
+}
+
+export function restoreClocks(): void {
+  for (const [file, backup] of [
+    [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
+    [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
+  ] as const) {
+    if (existsSync(backup)) {
+      const before = readFileSync(backup, 'utf8');
+      if (before) writeFileSync(file, before);
+    }
+  }
+}
+
+/** Permissions, workflows and policies that other packages' browser tests can reset. All idempotent. */
+export function restoreHomeSeed(): void {
+  for (const pkg of [
+    '@solarhr/module-attendance',
+    '@solarhr/module-leave',
+    '@solarhr/module-period-close',
+    '@solarhr/module-joining',
+  ]) {
+    execFileSync('pnpm', ['--filter', pkg, 'seed'], {
+      cwd: join(import.meta.dirname, '../../../..'),
+      env: { ...process.env },
+      stdio: 'pipe',
+    });
+  }
+}
+
+export interface HomeLogins {
+  hr: string;
+  hr2: string;
+  lead: string;
+  asha: string;
+  bala: string;
+}
+
+export interface HomeIds {
+  fixture: TeamFixture;
+  logins: HomeLogins;
+  /** Approval request ids the story refers to. */
+  requests: {
+    ashaLeave: string;
+    ashaCorrection: string;
+    lataLeave1: string;
+    lataLeave2: string;
+    lataCorrection: string;
+    positionChange: string;
+  };
+}
+
+export async function removeHomeData(): Promise<void> {
+  const org = await orgId();
+  const { pool } = database();
+  // Position changes proposed on this package's seats, with their approvals (picked by seat code).
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query('set local session_replication_role = replica');
+    const changes = `select c.id from position_change_requests c join positions p on p.id = c.position_id where p.code like $1`;
+    const requests = `select id from approval_requests where entity_id in (${changes})`;
+    for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {
+      await c.query(`delete from ${table} where request_id in (${requests})`, [`${PREFIX}-%`]);
+    }
+    await c.query(`delete from approval_requests where entity_id in (${changes})`, [`${PREFIX}-%`]);
+    await c.query(`delete from position_change_requests where id in (${changes})`, [`${PREFIX}-%`]);
+    await c.query('commit');
+  } catch (error) {
+    await c.query('rollback');
+    throw error;
+  } finally {
+    c.release();
+  }
+  await removeTeamFixture(database().db, org, PREFIX);
+}
+
+/**
+ * Creates the team (a line of three with a vacant seat and a joiner), links the people to the given
+ * logins, accrues leave, and makes the work the story is about: Asha's leave and correction waiting
+ * for her lead; Bala on approved leave today; the lead's own requests waiting for HR (nobody above
+ * her has a login, so HR is the fallback); and a change to a seat proposed by the second HR person.
+ */
+export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
+  const { db, pool } = database();
+  const org = await orgId();
+  const fixture = await createTeamFixture(db, org, {
+    prefix: PREFIX,
+    joinerStart: DAYS.joins,
+    managerGrade: 'L3',
+    // An office grade: no selfie, no location check, so a punch from the home needs nothing else.
+    staffGrade: 'L5',
+  });
+  // The fixture names its people for period close; this package's tests search by its own suffix.
+  await pool.query(
+    `update people set full_name = replace(full_name, 'Demo-Close', $2) where id = any($1::uuid[])`,
+    [Object.values(fixture.persons), SUFFIX],
+  );
+  for (const key of ['lead', 'asha', 'bala'] as const) {
+    await pool.query(`update people set user_id = $1 where id = $2`, [logins[key], fixture.persons[key]]);
+  }
+  const at = { now: new Date(NOW) };
+  /** An instant some days before the story's, so a request has already waited. */
+  const daysBefore = (days: number) => ({ now: new Date(Date.parse(NOW) - days * 86_400_000) });
+  // Everybody's leave is accrued as HR would run it.
+  await asActor(logins.hr, (s) => runAccrual(s, { from: '2026-01-01', to: TODAY }, at));
+  const typeId = async (userId: string) =>
+    asActor(userId, async (s) => {
+      const types = await listLeaveTypes(s, { asOf: TODAY });
+      return (types.find((x) => x.code === 'EL') ?? types[0]!).id;
+    });
+  const apply = async (
+    userId: string,
+    from: string,
+    to: string,
+    reason: string,
+    when: { now: Date } = at,
+  ) =>
+    asActor(userId, async (s) =>
+      applyForLeave(
+        s,
+        {
+          leaveTypeId: await typeId(userId),
+          fromDate: from,
+          toDate: to,
+          startPortion: 'full',
+          endPortion: 'full',
+          reason,
+        },
+        when,
+      ),
+    );
+  const approvalOf = async (entityId: string): Promise<string> => {
+    const { rows } = await pool.query<{ id: string }>(
+      `select id from approval_requests where entity_id = $1 order by created_at desc limit 1`,
+      [entityId],
+    );
+    return rows[0]!.id;
+  };
+
+  // Bala is on leave today, approved by the lead, so the team shows one person on leave.
+  const bala = await apply(logins.bala, DAYS.balaLeave, DAYS.balaLeave, 'Family function in town.');
+  await asActor(logins.lead, async (s) =>
+    approveRequest(s, await approvalOf(bala.id), { comment: null }, at),
+  );
+  // Asha's work for her lead.
+  const ashaLeave = await apply(logins.asha, DAYS.leaveFrom, DAYS.leaveTo, 'Visiting family out of town.');
+  const ashaCorrection = await asActor(logins.asha, (s) =>
+    requestRegularisation(
+      s,
+      { workDate: DAYS.correction, kind: 'wfh', reason: 'Worked from home on Thursday.' },
+      at,
+    ),
+  );
+  // The lead's own requests wait for HR: two leave days and a correction.
+  const lataLeave1 = await apply(logins.lead, DAYS.lataLeave1, DAYS.lataLeave1, 'Dentist appointment.');
+  const lataLeave2 = await apply(
+    logins.lead,
+    DAYS.lataLeave2,
+    DAYS.lataLeave2,
+    'Moving house, one day.',
+    daysBefore(4),
+  );
+  const lataCorrection = await asActor(logins.lead, (s) =>
+    requestRegularisation(
+      s,
+      { workDate: DAYS.correction, kind: 'wfh', reason: 'Worked from home on Thursday.' },
+      daysBefore(1),
+    ),
+  );
+  // A seat change proposed by the second HR person: it waits for the first.
+  const change = await asActor(logins.hr2, (s) =>
+    proposeChange(s, {
+      kind: 'freeze',
+      positionId: fixture.seats.vacant,
+      effectiveFrom: DAYS.leaveFrom,
+      reason: 'Hiring paused for this seat.',
+    }),
+  );
+  const ids: HomeIds = {
+    fixture,
+    logins,
+    requests: {
+      ashaLeave: await approvalOf(ashaLeave.id),
+      ashaCorrection: await approvalOf(ashaCorrection.id),
+      lataLeave1: await approvalOf(lataLeave1.id),
+      lataLeave2: await approvalOf(lataLeave2.id),
+      lataCorrection: await approvalOf(lataCorrection.id),
+      positionChange: change.approvalRequestId,
+    },
+  };
+  mkdirSync(dirname(IDS_FILE), { recursive: true });
+  writeFileSync(IDS_FILE, JSON.stringify(ids));
+  return ids;
+}
+
+export function readIds(): HomeIds {
+  return JSON.parse(readFileSync(IDS_FILE, 'utf8')) as HomeIds;
+}

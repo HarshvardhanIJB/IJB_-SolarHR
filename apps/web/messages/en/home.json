@@ -19,8 +19,8 @@
     "items": {
       "home": "Home",
       "approvals": "Approvals",
-      "my-attendance": "My attendance",
-      "my-leave": "My leave",
+      "my-attendance": "Attendance",
+      "my-leave": "Leave",
       "my-record": "My record",
       "team": "Team today",
       "team-attendance": "Team attendance",
@@ -45,7 +45,7 @@
       "holiday-work": "Holiday work",
       "periods": "Periods",
       "leave-requests": "Leave requests",
-      "holidays": "Holidays",
+      "holidays": "Holiday calendars",
       "rosters": "Rosters",
       "payroll": "Payroll",
       "rules": "Rules",
@@ -90,7 +90,8 @@
       "none": "No leave balances to show.",
       "days": "{count, plural, one {# day} other {# days}}",
       "next": "{type}: {from} to {to}",
-      "waiting": "Waiting for a decision"
+      "waiting": "Waiting for a decision",
+      "nextOne": "{type}: {date}"
     },
     "holidays": {
       "title": "Coming holidays",
@@ -115,7 +116,7 @@
     "doneIn": "Punched in at {time}",
     "doneOut": "Punched out at {time}",
     "hint": "Your time is taken from the server clock.",
-    "captureHint": "This workplace asks for a selfie or your location, which the attendance screen takes care of."
+    "captureHint": "This workplace asks for a selfie, which the attendance screen takes."
   },
   "needs": {
     "title": "What needs you today",
