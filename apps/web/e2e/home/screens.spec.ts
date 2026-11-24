@@ -50,7 +50,7 @@ async function hideOthersData(page: Page) {
 async function hideOthersNeeds(page: Page) {
   await page.addStyleTag({
     content:
-      '[data-testid="need-onboarding"], [data-testid="need-payroll_stage"], [data-testid="need-verification"], [data-testid="need-probation"], [data-testid="need-acknowledgement"], [data-testid="need-joining_task"] { display: none !important; }',
+      '[data-testid="need-onboarding"], [data-testid="need-payroll_stage"], [data-testid="need-acknowledgement"], [data-testid="need-joining_task"] { display: none !important; }',
   });
 }
 

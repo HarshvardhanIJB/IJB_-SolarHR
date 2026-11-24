@@ -20,7 +20,16 @@ import { listCases } from '@solarhr/module-onboarding';
 import { headcountAsOf } from '@solarhr/module-org';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
 import { dateIn, firstWord, orgDay, ownPersonOrNull, settle } from './context';
-import { groupNeeds, isPast, orderNeeds, type NeedGroups, type NeedRow } from './pure';
+import {
+  acknowledgementRows,
+  groupNeeds,
+  onboardingRows,
+  orderNeeds,
+  payrollRows,
+  taskRows,
+  type NeedGroups,
+  type NeedRow,
+} from './pure';
 
 /*
  * The home (ESS-01): everything one person needs at the start of the day, gathered from the
@@ -93,7 +102,6 @@ export interface HomeData {
 
 const UPCOMING_HOLIDAYS = 4;
 const MY_REQUESTS = 6;
-const TASK_ROWS = 5;
 
 /** Needs from the approval inbox: one row per kind of approval, with the oldest wait and any SLA passed. */
 export async function approvalNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
@@ -137,100 +145,31 @@ async function taskNeeds(
   today: string,
   welcome: WelcomeView | null,
 ): Promise<NeedRow[]> {
-  const rows: NeedRow[] = [];
-  for (const task of welcome?.tasks ?? []) {
-    if (task.status !== 'open') continue;
-    rows.push({
-      id: `joining_task:${task.id}`,
-      kind: 'joining_task',
-      count: 1,
-      href: '/staff/welcome',
-      dueOn: task.dueDate,
-      overdue: task.overdue,
-      detail: task.title,
-    });
-  }
   const mine = await listMyTasks(s);
-  for (const task of mine.tasks) {
-    if (task.status !== 'open') continue;
-    rows.push({
-      id: `joining_task:${task.id}`,
-      kind: 'joining_task',
-      count: 1,
-      href: '/staff/joining/tasks',
-      dueOn: task.dueDate,
-      overdue: task.overdue || isPast(task.dueDate, today),
-      detail: `${task.joinerName}: ${task.title}`,
-    });
-  }
-  return orderNeeds(rows).slice(0, TASK_ROWS);
+  return taskRows(welcome?.tasks ?? [], mine.tasks, today);
 }
 
 async function acknowledgementNeeds(s: ScopedSession, today: string): Promise<NeedRow[]> {
-  const { policies } = await listMyAcknowledgements(s);
-  const open = policies.filter((p) => p.status !== 'signed');
-  if (open.length === 0) return [];
-  const due = open
-    .map((p) => p.dueDate)
-    .filter((d): d is string => d !== null)
-    .sort()[0];
-  return [
-    {
-      id: 'acknowledgement:policies',
-      kind: 'acknowledgement',
-      count: open.length,
-      href: '/staff/welcome',
-      dueOn: due ?? null,
-      overdue: open.some((p) => p.overdue) || isPast(due, today),
-      detail: open.length === 1 ? open[0]!.policyTitle : null,
-    },
-  ];
+  return acknowledgementRows((await listMyAcknowledgements(s)).policies, today);
 }
 
 async function onboardingNeeds(s: ScopedSession): Promise<NeedRow[]> {
-  const { cases } = await listCases(s, { waitingOn: 'hr' });
-  if (cases.length === 0) return [];
-  return [
-    {
-      id: 'onboarding:desk',
-      kind: 'onboarding',
-      count: cases.length,
-      href: '/staff/hiring/onboarding',
-      overdue: cases.some((c) => c.overdue),
-    },
-  ];
+  return onboardingRows((await listCases(s, { waitingOn: 'hr' })).cases);
 }
 
-/**
- * Payroll stages that are not approvals: the run waits for someone to lock it, or to record the
- * payment. Verify and approve arrive as approvals in the inbox already. The engine's own rule on who
- * may act (never the person who acted just before) is applied.
- */
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
   const runs = await listRuns(s);
-  const rows: NeedRow[] = [];
-  for (const run of runs) {
-    const action =
-      run.status === 'approved' && hasPermission(s.actor, 'payroll.run.lock')
-        ? 'lock'
-        : run.status === 'locked' && hasPermission(s.actor, 'payroll.run.pay')
-          ? 'pay'
-          : null;
-    if (!action) continue;
-    if (refuseActor(action, me, { ...run.actorIds }) !== null) continue;
-    rows.push({
-      id: `payroll_stage:${run.id}:${action}`,
-      kind: 'payroll_stage',
-      count: 1,
-      href: `/staff/payroll/runs/${run.id}`,
-      dueOn: run.payDate,
-      detail: run.groupName,
-      params: { action },
-    });
-  }
-  return rows;
+  return payrollRows(
+    runs,
+    me,
+    {
+      lock: hasPermission(s.actor, 'payroll.run.lock'),
+      pay: hasPermission(s.actor, 'payroll.run.pay'),
+    },
+    (action, actor, who) => refuseActor(action, actor, { ...who }),
+  );
 }
 
 async function leavePart(

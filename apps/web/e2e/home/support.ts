@@ -261,7 +261,8 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     requestRegularisation(
       s,
       { workDate: DAYS.correction, kind: 'wfh', reason: 'Worked from home on Thursday.' },
-      at,
+      // A minute after the leave request, so lists ordered by time never tie (a tie sorts by id).
+      { now: new Date(Date.parse(NOW) + 60_000) },
     ),
   );
   // The lead's own requests wait for HR: two leave days and a correction.

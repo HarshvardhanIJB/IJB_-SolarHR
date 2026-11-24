@@ -6,9 +6,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   FileSignature,
-  Hourglass,
   ListChecks,
-  ShieldCheck,
   Undo2,
   UserPlus,
   Wallet,
@@ -26,11 +24,9 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   approvals: <ClipboardCheck />,
   sent_back: <Undo2 />,
   payroll_stage: <Wallet />,
-  verification: <ShieldCheck />,
   joining_task: <ListChecks />,
   acknowledgement: <FileSignature />,
   onboarding: <UserPlus />,
-  probation: <Hourglass />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

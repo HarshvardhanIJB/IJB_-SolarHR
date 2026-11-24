@@ -138,8 +138,6 @@
     "joining_task": "{detail}",
     "acknowledgement": "{count, plural, one {# policy to acknowledge} other {# policies to acknowledge}}",
     "onboarding": "{count, plural, one {# new joiner file to check} other {# new joiner files to check}}",
-    "probation": "{count, plural, one {# probation to review} other {# probations to review}}",
-    "verification": "Confirm your team's attendance",
     "approvals": "{count} to decide"
   },
   "team": {

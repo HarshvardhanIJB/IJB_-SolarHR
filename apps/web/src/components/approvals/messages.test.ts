@@ -75,8 +75,6 @@ describe('home messages', () => {
       'joining_task',
       'acknowledgement',
       'onboarding',
-      'probation',
-      'verification',
     ]) {
       expect(needs[kind], kind).toBeTruthy();
     }
