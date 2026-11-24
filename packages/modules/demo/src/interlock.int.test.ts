@@ -56,8 +56,8 @@ describe.skipIf(!gate.available)('demo interlock: release step (database)', () =
     for (const extra of [{}, { DEMO_RESET: 'true' }]) {
       const result = release(extra);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('REFUSED');
-      expect(result.stderr).toContain('Nothing was changed');
+      expect(result.stderr).toContain('STOPPED: refused by the demo lock');
+      expect(result.stderr.trim().split('\n').at(-1)).toContain('Nothing was changed');
       expect(result.stdout).not.toContain('migrating');
       expect(await snapshot()).toEqual(before);
     }

@@ -72,14 +72,17 @@ export const envSchema = z.object({
 
 export type Env = z.infer<typeof envSchema>;
 
-/** Rules that span several variables; applied by parseEnv. */
-function crossChecks(env: Env): string[] {
-  const problems: string[] = [];
+/** Rules that span several variables; applied by parseEnv and the configuration check. */
+export function crossChecks(env: Env): { name: string; message: string }[] {
+  const problems: { name: string; message: string }[] = [];
   if (env.QUIET_WHEN_IDLE && !env.WORKER_WAKE_TOKEN) {
-    problems.push('WORKER_WAKE_TOKEN: required when QUIET_WHEN_IDLE is true');
+    problems.push({
+      name: 'WORKER_WAKE_TOKEN',
+      message: 'required when QUIET_WHEN_IDLE is true',
+    });
   }
   if (env.WORKER_URL && !env.WORKER_WAKE_TOKEN) {
-    problems.push('WORKER_WAKE_TOKEN: required when WORKER_URL is set');
+    problems.push({ name: 'WORKER_WAKE_TOKEN', message: 'required when WORKER_URL is set' });
   }
   return problems;
 }
@@ -102,13 +105,19 @@ const developmentDefaults = {
   SEED_PASSWORD: 'solarhr-demo-password',
 } as const;
 
-export function parseEnv(source: Record<string, string | undefined>): Env {
+/** The variables as the schema sees them: development defaults outside production, empty values dropped. */
+export function mergeEnvSource(source: Record<string, string | undefined>): Record<string, string> {
   const nodeEnv = source.NODE_ENV || 'development';
   const defaults = nodeEnv === 'production' ? {} : developmentDefaults;
   const merged: Record<string, string> = { ...defaults, NODE_ENV: nodeEnv };
   for (const [key, value] of Object.entries(source)) {
     if (value !== undefined && value !== '') merged[key] = value;
   }
+  return merged;
+}
+
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  const merged = mergeEnvSource(source);
   const result = envSchema.safeParse(merged);
   if (!result.success) {
     const problems = result.error.issues
@@ -119,7 +128,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   const crossProblems = crossChecks(result.data);
   if (crossProblems.length) {
     throw new Error(
-      `Invalid environment configuration:\n${crossProblems.map((p) => `  - ${p}`).join('\n')}\nSee .env.example.`,
+      `Invalid environment configuration:\n${crossProblems.map((p) => `  - ${p.name}: ${p.message}`).join('\n')}\nSee .env.example.`,
     );
   }
   return result.data;
