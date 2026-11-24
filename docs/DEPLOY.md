@@ -343,7 +343,7 @@ to run that image instead.
 
 The images were built and run for `linux/amd64` (what Railway runs), but only under emulation on an
 Apple-silicon machine, which roughly doubles memory use and made the PDF render 15 times slower: there
-the worker rendered a PDF with a 1 GB limit (peak 552 MB) and was killed by the 512 MB limit, and the
-release step peaked at about 600 MB. On a real amd64 host expect the native numbers in the table above
+the worker rendered a PDF (peak 440 MB with the single-process browser flags) inside the 512 MB limit, and the
+release step peaked at about 600 MB (run with a 1 GB limit). On a real amd64 host expect the native numbers in the table above
 (release about 310 MB, worker 266 MB while rendering). If Railway's 0.5 GB limit does kill the release
 step or a render, say so: both have headroom to trim.
