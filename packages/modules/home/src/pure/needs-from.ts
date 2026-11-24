@@ -1,0 +1,249 @@
+import { isPast, orderNeeds, type NeedRow } from './needs';
+
+/*
+ * How the other modules' reads become rows of "what needs you today". Each mapper takes the plain
+ * facts the read returns (no database), so what appears for whom is tested exactly; who may read is
+ * decided by the module's own read before the mapper sees anything.
+ */
+
+export const TASK_ROWS = 5;
+
+export interface TaskFact {
+  id: string;
+  status: string;
+  dueDate: string;
+  overdue: boolean;
+  title: string;
+}
+
+/** The joiner's own first-day tasks (welcome page) and the tasks the person owns for other joiners. */
+export function taskRows(
+  own: readonly TaskFact[],
+  owned: readonly (TaskFact & { joinerName: string })[],
+  today: string,
+): NeedRow[] {
+  const rows: NeedRow[] = [
+    ...own
+      .filter((task) => task.status === 'open')
+      .map((task) => ({
+        id: `joining_task:${task.id}`,
+        kind: 'joining_task' as const,
+        count: 1,
+        href: '/staff/welcome',
+        dueOn: task.dueDate,
+        overdue: task.overdue,
+        detail: task.title,
+      })),
+    ...owned
+      .filter((task) => task.status === 'open')
+      .map((task) => ({
+        id: `joining_task:${task.id}`,
+        kind: 'joining_task' as const,
+        count: 1,
+        href: '/staff/joining/tasks',
+        dueOn: task.dueDate,
+        overdue: task.overdue || isPast(task.dueDate, today),
+        detail: `${task.joinerName}: ${task.title}`,
+      })),
+  ];
+  return orderNeeds(rows).slice(0, TASK_ROWS);
+}
+
+export interface PolicyFact {
+  status: string;
+  dueDate: string | null;
+  overdue: boolean;
+  policyTitle: string;
+}
+
+/** One row for the policies still to acknowledge (the person's own, by the joining module's read). */
+export function acknowledgementRows(policies: readonly PolicyFact[], today: string): NeedRow[] {
+  const open = policies.filter((p) => p.status !== 'signed');
+  if (open.length === 0) return [];
+  const due = open
+    .map((p) => p.dueDate)
+    .filter((d): d is string => d !== null)
+    .sort()[0];
+  return [
+    {
+      id: 'acknowledgement:policies',
+      kind: 'acknowledgement',
+      count: open.length,
+      href: '/staff/welcome',
+      dueOn: due ?? null,
+      overdue: open.some((p) => p.overdue) || isPast(due, today),
+      detail: open.length === 1 ? open[0]!.policyTitle : null,
+    },
+  ];
+}
+
+/** One row for the new-joiner files waiting on HR (the onboarding desk's own queue). */
+export function onboardingRows(cases: readonly { overdue: boolean }[]): NeedRow[] {
+  if (cases.length === 0) return [];
+  return [
+    {
+      id: 'onboarding:desk',
+      kind: 'onboarding',
+      count: cases.length,
+      href: '/staff/hiring/onboarding',
+      overdue: cases.some((c) => c.overdue),
+    },
+  ];
+}
+
+export interface RunFact {
+  id: string;
+  status: string;
+  payDate: string;
+  groupName: string;
+  actorIds: {
+    preparedBy: string | null;
+    verifiedBy: string | null;
+    approvedBy: string | null;
+    lockedBy: string | null;
+  };
+}
+
+/**
+ * Payroll stages that are not approvals: an approved run waits for someone to lock it, a locked one for
+ * someone to record the payment. Verify and approve arrive as approvals in the inbox already. `may`
+ * says what the person holds; `refuse` is the payroll module's own rule on who may act (never the
+ * person who acted just before).
+ */
+export function payrollRows(
+  runs: readonly RunFact[],
+  me: string,
+  may: { lock: boolean; pay: boolean },
+  refuse: (action: 'lock' | 'pay', actor: string, who: RunFact['actorIds']) => unknown,
+): NeedRow[] {
+  const rows: NeedRow[] = [];
+  for (const run of runs) {
+    const action =
+      run.status === 'approved' && may.lock
+        ? 'lock'
+        : run.status === 'locked' && may.pay
+          ? 'pay'
+          : null;
+    if (!action) continue;
+    if (refuse(action, me, run.actorIds) !== null) continue;
+    rows.push({
+      id: `payroll_stage:${run.id}:${action}`,
+      kind: 'payroll_stage',
+      count: 1,
+      href: `/staff/payroll/runs/${run.id}`,
+      dueOn: run.payDate,
+      detail: run.groupName,
+      params: { action },
+    });
+  }
+  return rows;
+}
+
+export interface PeriodFact {
+  id: string;
+  from: string;
+  to: string;
+  cutOffDate: string;
+  status: string;
+}
+
+/**
+ * Attendance verification, the two things with a deadline that only a manager or HR can do. A manager
+ * gets one row while their own level has people left to confirm and they may confirm now (the period
+ * has ended, nothing below them holds them up); the due date is the period's cut-off. An HR person
+ * with the right to close gets one row per period that is ready to close.
+ */
+export function verificationRows(
+  input: {
+    team: {
+      period: PeriodFact;
+      group: { unconfirmed: number; stale: number; total: number } | null;
+      /** Why the person cannot confirm yet (period not over, people below not done...), or null. */
+      blocked: string | null;
+    } | null;
+    readyToClose: readonly PeriodFact[];
+  },
+  today: string,
+): NeedRow[] {
+  const rows: NeedRow[] = [];
+  const t = input.team;
+  if (
+    t &&
+    t.group &&
+    t.group.total > 0 &&
+    t.group.unconfirmed + t.group.stale > 0 &&
+    t.blocked === null &&
+    t.period.status !== 'closed'
+  ) {
+    rows.push({
+      id: `verification:${t.period.id}`,
+      kind: 'verification',
+      count: t.group.unconfirmed + t.group.stale,
+      href: '/staff/attendance/verification',
+      dueOn: t.period.cutOffDate,
+      overdue: isPast(t.period.cutOffDate, today),
+      params: { work: 'verify', from: t.period.from, to: t.period.to },
+    });
+  }
+  for (const period of input.readyToClose) {
+    rows.push({
+      id: `verification:close:${period.id}`,
+      kind: 'verification',
+      count: 1,
+      href: `/staff/attendance/periods/${period.id}/close`,
+      dueOn: period.cutOffDate,
+      overdue: isPast(period.cutOffDate, today),
+      params: { work: 'close', from: period.from, to: period.to },
+    });
+  }
+  return rows;
+}
+
+export interface ProbationFact {
+  endDate: string;
+  state: string;
+  /** A review recorded and waiting for a decision. */
+  review: unknown | null;
+}
+
+/**
+ * Probation work waiting on this person, one row per kind: a review due from the manager (the
+ * probation is ending, due or over and no review is recorded) and a decision due from whoever may
+ * decide (a review is waiting). Count and the earliest end date; overdue when one has passed.
+ */
+export function probationRows(
+  items: readonly ProbationFact[],
+  may: { review: boolean; decide: boolean },
+  today: string,
+): NeedRow[] {
+  const open = items.filter((i) => ['ending_soon', 'due', 'overdue'].includes(i.state));
+  const row = (work: 'review' | 'decision', list: readonly ProbationFact[]): NeedRow[] => {
+    if (list.length === 0) return [];
+    const earliest = [...list].map((i) => i.endDate).sort()[0]!;
+    return [
+      {
+        id: `probation:${work}`,
+        kind: 'probation',
+        count: list.length,
+        href: '/staff/people/probation',
+        dueOn: earliest,
+        overdue: isPast(earliest, today),
+        params: { work },
+      },
+    ];
+  };
+  return [
+    ...(may.review
+      ? row(
+          'review',
+          open.filter((i) => i.review === null),
+        )
+      : []),
+    ...(may.decide
+      ? row(
+          'decision',
+          items.filter((i) => i.review !== null),
+        )
+      : []),
+  ];
+}

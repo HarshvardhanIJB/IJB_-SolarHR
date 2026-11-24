@@ -8,10 +8,15 @@ import { loadStaffProfile, requireSession } from '../../lib/server-session';
 /** Everything under /staff that needs a signed-in staff user (and, if required, two-step verification). */
 export default async function StaffLayout({ children }: { children: ReactNode }) {
   const session = await requireSession('staff');
-  const { role } = await loadStaffProfile();
+  const { role, nav } = await loadStaffProfile();
   const today = await loadOrgToday(session.orgId);
   return (
-    <StaffShell name={session.name} role={role} demo={getEnv().DEMO_MODE}>
+    <StaffShell
+      name={session.name}
+      role={role}
+      demo={getEnv().DEMO_MODE}
+      access={nav ?? { entries: ['home', 'approvals', 'security'], approvals: 0 }}
+    >
       <OrgTodayProvider today={today}>{children}</OrgTodayProvider>
     </StaffShell>
   );

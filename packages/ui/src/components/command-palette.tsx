@@ -9,6 +9,7 @@ import { cn } from '../lib/cn';
 import { MODAL_SCALE } from '../motion/presets';
 import { usePreset } from '../motion/provider';
 import { useUiT } from '../i18n/use-ui-t';
+import { rankCommand, scoreCommand } from './command-score';
 import { Kbd } from './kbd';
 
 export interface CommandItem {
@@ -58,6 +59,22 @@ export function CommandPalette({
     return names.map((n) => [n, map.get(n) ?? []] as const);
   }, [items, groupOrder]);
 
+  // Each item's place in the list as shown (groups in order, then items as given): equal scores keep it.
+  const positions = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const [, list] of groups) for (const it of list) map.set(`${it.group}:${it.id}`, map.size);
+    return map;
+  }, [groups]);
+  // cmdk hands the filter the item's value (used here only as a key for its place) and its keywords,
+  // whose first entry is the label and the rest the hint and keywords: the matching never reads the value.
+  const filter = useMemo(
+    () => (value: string, search: string, keywords?: string[]) => {
+      const [label = '', ...others] = keywords ?? [];
+      return rankCommand(scoreCommand(search, { label, others }), positions.get(value) ?? 0);
+    },
+    [positions],
+  );
+
   return (
     <D.Root
       open={open}
@@ -88,7 +105,12 @@ export function CommandPalette({
                   transition={spring}
                 >
                   <D.Title className="sr-only">{t('palette.title')}</D.Title>
-                  <Command loop label={t('palette.title')} className="flex flex-col">
+                  <Command
+                    loop
+                    filter={filter}
+                    label={t('palette.title')}
+                    className="flex flex-col"
+                  >
                     <div className="flex items-center gap-3 border-b border-border px-4">
                       <Search aria-hidden="true" className="size-5 text-text-2" />
                       <Command.Input

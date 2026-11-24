@@ -62,7 +62,12 @@ for (const [timezoneId, utcTime] of [
     const std = await structureIdByCode('STD');
     await page.goto(`/staff/compensation/structures/${std}`);
     await expect(page.getByTestId('versions')).toBeVisible();
-    const version = await page.getByRole('link', { name: /^Open/ }).first().getAttribute('href');
+    // Inside the versions list: the navigation now has links of its own that start with "Open".
+    const version = await page
+      .getByTestId('versions')
+      .getByRole('link', { name: /^Open/ })
+      .first()
+      .getAttribute('href');
     await page.goto(version!);
     await expect(page.getByTestId('breakdown')).toBeVisible();
     await expect(page.locator('button', { hasText: shown(orgToday) }).first()).toBeVisible();

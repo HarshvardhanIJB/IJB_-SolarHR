@@ -8,6 +8,7 @@ import compensation from './compensation.json';
 import demo from './demo.json';
 import documents from './documents.json';
 import hiring from './hiring.json';
+import home from './home.json';
 import interviews from './interviews.json';
 import joining from './joining.json';
 import offers from './offers.json';
@@ -30,6 +31,7 @@ const en = {
   demo,
   documents,
   hiring,
+  home,
   interviews,
   joining,
   offers,

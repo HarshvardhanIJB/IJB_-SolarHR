@@ -38,7 +38,9 @@ test('staff: sign in, enrol two-step verification, sign out, sign in with a code
 
   const { secret } = await enrolTotp(page, staff);
   await finishEnrolment(page);
-  await expect(page.getByRole('heading', { name: `Welcome, ${staff.name}` })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: `Hello, ${staff.name.split(' ')[0]}` }),
+  ).toBeVisible();
 
   await signOutStaff(page);
 
@@ -66,7 +68,9 @@ test('staff: sign in, enrol two-step verification, sign out, sign in with a code
 
   // The landing greets by name.
   await page.getByRole('link', { name: 'Home' }).first().click();
-  await expect(page.getByRole('heading', { name: `Welcome, ${staff.name}` })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: `Hello, ${staff.name.split(' ')[0]}` }),
+  ).toBeVisible();
 });
 
 test('staff: a wrong two-step code is refused with a clear message and a backup code works', async ({

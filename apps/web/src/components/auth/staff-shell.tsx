@@ -1,251 +1,281 @@
 'use client';
 
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
+import { navigationFromIds, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
 import {
   Briefcase,
   Building2,
   CalendarCheck,
+  CalendarClock,
+  CalendarRange,
+  CheckCheck,
+  ClipboardCheck,
   Clock,
-  Landmark,
+  FileClock,
+  Gauge,
   Home,
+  Landmark,
   MessageSquareText,
   Scale,
-  UserPlus,
   ShieldCheck,
+  Sun,
+  UserPlus,
   UserRound,
   Users,
+  UsersRound,
   Wallet,
 } from 'lucide-react';
+import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
+import type { AppRouter } from '../../server/routers/_app';
+import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { SuggestButton } from '../demo/suggest-button';
 import { HydrationMarker } from './hydration-marker';
 import { useSignOut } from './sign-out';
 
+/** What the server worked out for the signed-in person: the entries they may open, the inbox count. */
+export type StaffNavAccess = inferRouterOutputs<AppRouter>['home']['nav'];
+
+/** Icons by entry id: the registry in the home package knows ids and addresses, not pictures. */
+const ICONS: Record<string, ReactNode> = {
+  home: <Home />,
+  approvals: <CheckCheck />,
+  'my-attendance': <Clock />,
+  'my-leave': <CalendarCheck />,
+  'my-record': <UserRound />,
+  team: <UsersRound />,
+  'team-attendance': <Clock />,
+  'team-leave': <CalendarRange />,
+  verification: <ClipboardCheck />,
+  company: <Building2 />,
+  'org-chart': <Building2 />,
+  headcount: <Gauge />,
+  positions: <Building2 />,
+  requisitions: <Briefcase />,
+  openings: <Briefcase />,
+  candidates: <Users />,
+  interviews: <CalendarClock />,
+  'my-interviews': <CalendarClock />,
+  offers: <FileClock />,
+  onboarding: <UserPlus />,
+  directory: <Users />,
+  joining: <UserPlus />,
+  probation: <ClipboardCheck />,
+  compensation: <Wallet />,
+  regularisations: <Clock />,
+  'holiday-work': <Sun />,
+  periods: <CalendarRange />,
+  'leave-requests': <CalendarCheck />,
+  holidays: <Sun />,
+  rosters: <CalendarClock />,
+  payroll: <Landmark />,
+  rules: <Scale />,
+  grades: <Scale />,
+  security: <ShieldCheck />,
+  suggestions: <MessageSquareText />,
+};
+
+/** Extra palette commands, each shown only when the entry that opens it is in the person's navigation. */
+const DEEP_COMMANDS: {
+  entry: string;
+  id: string;
+  href: string;
+  group: string;
+  labelKey: string;
+}[] = [
+  {
+    entry: 'positions',
+    id: 'departments',
+    href: '/staff/organisation/departments',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.departments',
+  },
+  {
+    entry: 'positions',
+    id: 'changes',
+    href: '/staff/organisation/changes',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.changes',
+  },
+  {
+    entry: 'positions',
+    id: 'import',
+    href: '/staff/organisation/import',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.import',
+  },
+  {
+    entry: 'grades',
+    id: 'designations',
+    href: '/staff/settings/designations',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.designations',
+  },
+  {
+    entry: 'grades',
+    id: 'cost-centres',
+    href: '/staff/settings/cost-centres',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.costCentres',
+  },
+  {
+    entry: 'requisitions',
+    id: 'new-requisition',
+    href: '/staff/hiring/requisitions/new',
+    group: 'hiring.nav.hiring',
+    labelKey: 'hiring.nav.newRequisition',
+  },
+  {
+    entry: 'requisitions',
+    id: 'jd',
+    href: '/staff/hiring/job-descriptions',
+    group: 'hiring.nav.hiring',
+    labelKey: 'hiring.nav.jd',
+  },
+  {
+    entry: 'requisitions',
+    id: 'sources',
+    href: '/staff/hiring/sources',
+    group: 'hiring.nav.hiring',
+    labelKey: 'hiring.nav.sources',
+  },
+  {
+    entry: 'candidates',
+    id: 'pool',
+    href: '/staff/hiring/talent-pool',
+    group: 'hiring.nav.hiring',
+    labelKey: 'pipeline.nav.pool',
+  },
+  {
+    entry: 'compensation',
+    id: 'structures',
+    href: '/staff/compensation/structures',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.structures',
+  },
+  {
+    entry: 'compensation',
+    id: 'policy',
+    href: '/staff/compensation/policy',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.policy',
+  },
+  {
+    entry: 'compensation',
+    id: 'assignments',
+    href: '/staff/compensation/assignments',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.assignments',
+  },
+  {
+    entry: 'payroll',
+    id: 'groups',
+    href: '/staff/payroll/groups',
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollRun.nav.groups',
+  },
+  {
+    entry: 'payroll',
+    id: 'settings',
+    href: '/staff/payroll/settings',
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollRun.nav.settings',
+  },
+];
+
 /**
- * The staff app frame: sidebar, top bar and sign-out. Later packages add their navigation here
- * (or replace this with a role-aware shell); the screens inside it do not change.
+ * The staff app frame: a grouped navigation built from what the signed-in person may open (the
+ * server worked that out from their permissions and their place in the reporting line), the phone's
+ * bottom bar and its "More" sheet, the search palette and sign-out. Every screen inside it is
+ * unchanged. The inbox entry carries the number of approvals waiting.
  */
 export function StaffShell({
   name,
   role,
   demo = false,
+  access,
   children,
 }: {
   name: string;
   role: string | null;
   /** Demo mode (DEMO_MODE): adds the "Suggest a change" button, and the suggestions page for admins. */
   demo?: boolean;
+  access: StaffNavAccess;
   children: ReactNode;
 }) {
   const t = useTranslations('auth.landing');
-  const to = useTranslations('org.nav');
-  const tr = useTranslations('rules.nav');
-  const tp = useTranslations('people.nav');
-  const th = useTranslations('hiring.nav');
-  const tcomp = useTranslations('compensation.nav');
-  const tpl = useTranslations('pipeline.nav');
-  const ta = useTranslations('attendance.nav');
-  const tl = useTranslations('leave.nav');
-  const tj = useTranslations('joining.nav');
+  const tg = useTranslations('home.nav.groups');
+  const ti = useTranslations('home.nav.items');
   const td = useTranslations('demo.suggestions');
-  const tpr = useTranslations('payrollRun.nav');
+  const tp = useTranslations('people.nav');
+  const tx = useTranslations();
   const router = useRouter();
   const { signOut } = useSignOut('staff');
-  const nav: NavSection[] = [
-    {
-      id: 'main',
-      items: [
-        { id: 'home', label: t('navHome'), href: '/staff', icon: <Home />, matchPrefix: false },
-        { id: 'people', label: tp('people'), href: '/staff/people', icon: <Users /> },
-        {
-          id: 'hiring',
-          label: th('hiring'),
-          href: '/staff/hiring',
-          icon: <Briefcase />,
-        },
-        {
-          id: 'compensation',
-          label: tcomp('compensation'),
-          href: '/staff/compensation',
-          icon: <Wallet />,
-        },
-        {
-          id: 'organisation',
-          label: to('organisation'),
-          href: '/staff/organisation',
-          icon: <Building2 />,
-        },
-        { id: 'attendance', label: ta('attendance'), href: '/staff/attendance', icon: <Clock /> },
-        { id: 'leave', label: tl('leave'), href: '/staff/leave', icon: <CalendarCheck /> },
-        { id: 'joining', label: tj('joining'), href: '/staff/joining', icon: <UserPlus /> },
-        { id: 'payroll', label: tpr('payroll'), href: '/staff/payroll', icon: <Landmark /> },
-        {
-          id: 'rules',
-          label: `${tr('settings')}: ${tr('rules')}`,
-          href: '/staff/settings/rules',
-          icon: <Scale />,
-        },
-        ...(demo && (role === 'hr_admin' || role === 'admin')
-          ? [
-              {
-                id: 'demo-suggestions',
-                label: td('navLabel'),
-                href: '/staff/settings/suggestions',
-                icon: <MessageSquareText />,
-              },
-            ]
-          : []),
-        {
-          id: 'security',
-          label: t('navSecurity'),
-          href: '/staff/account/security',
-          icon: <ShieldCheck />,
-        },
-      ],
-    },
-  ];
-  const commands: CommandItem[] = (
-    [
-      ['positions', '/staff/organisation'],
-      ['departments', '/staff/organisation/departments'],
-      ['changes', '/staff/organisation/changes'],
-      ['import', '/staff/organisation/import'],
-      ['grades', '/staff/settings/grades'],
-      ['designations', '/staff/settings/designations'],
-      ['costCentres', '/staff/settings/cost-centres'],
-    ] as const
-  ).map(([id, href]) => ({
-    id: `org-${id}`,
-    label: to(id),
-    group: to('organisation'),
-    icon: <Building2 />,
-    onRun: () => router.push(href),
-  }));
-  for (const [id, href] of [
-    ['requisitions', '/staff/hiring/requisitions'],
-    ['newRequisition', '/staff/hiring/requisitions/new'],
-    ['openings', '/staff/hiring/openings'],
-    ['jd', '/staff/hiring/job-descriptions'],
-    ['sources', '/staff/hiring/sources'],
-  ] as const) {
-    commands.push({
-      id: `hiring-${id}`,
-      label: th(id),
-      group: th('hiring'),
-      icon: <Briefcase />,
-      onRun: () => router.push(href),
-    });
-  }
-  for (const [id, href] of [
-    ['structures', '/staff/compensation/structures'],
-    ['policy', '/staff/compensation/policy'],
-    ['assignments', '/staff/compensation/assignments'],
-  ] as const) {
-    commands.push({
-      id: `compensation-${id}`,
-      label: `${tcomp('compensation')}: ${tcomp(id)}`,
-      group: tcomp('compensation'),
-      icon: <Wallet />,
-      onRun: () => router.push(href),
-    });
-  }
-  for (const [id, href] of [
-    ['candidates', '/staff/hiring/candidates'],
-    ['pool', '/staff/hiring/talent-pool'],
-    ['settings', '/staff/hiring/pipeline-settings'],
-  ] as const) {
-    commands.push({
-      id: `hiring-${id}`,
-      label: tpl(id),
-      group: th('hiring'),
-      icon: <Briefcase />,
-      onRun: () => router.push(href),
-    });
-  }
-  for (const [id, href] of [
-    ['me', '/staff/attendance'],
-    ['team', '/staff/attendance/team'],
-    ['requests', '/staff/attendance/regularisations'],
-    ['claims', '/staff/attendance/holiday-work'],
-  ] as const) {
-    commands.push({
-      id: `attendance-${id}`,
-      label: ta(id),
-      group: ta('attendance'),
-      icon: <Clock />,
-      onRun: () => router.push(href),
-    });
-  }
-  for (const [id, href] of [
-    ['me', '/staff/leave'],
-    ['team', '/staff/leave/team'],
-    ['requests', '/staff/leave/requests'],
-    ['holidays', '/staff/leave/holidays'],
-  ] as const) {
-    commands.push({
-      id: `leave-${id}`,
-      label: tl(id),
-      group: tl('leave'),
-      icon: <CalendarCheck />,
-      onRun: () => router.push(href),
-    });
-  }
-  for (const [id, href] of [
-    ['runs', '/staff/payroll'],
-    ['groups', '/staff/payroll/groups'],
-    ['settings', '/staff/payroll/settings'],
-  ] as const) {
-    commands.push({
-      id: `payroll-${id}`,
-      label: tpr(id),
-      group: tpr('payroll'),
-      icon: <Landmark />,
-      onRun: () => router.push(href),
-    });
-  }
-  commands.push({
-    id: 'rules-settings',
-    label: `${tr('settings')}: ${tr('rules')}`,
-    group: tr('settings'),
-    icon: <Scale />,
-    onRun: () => router.push('/staff/settings/rules'),
+
+  // The inbox count follows the person: refreshed now and then while they are here, never idle.
+  const live = trpc.home.nav.useQuery(undefined, {
+    initialData: access,
+    staleTime: 30_000,
+    refetchInterval: usePollEvery(60_000),
+    retry: false,
   });
-  // People are found from the palette too: the names are loaded once and filtered as you type.
+  const current = live.data ?? access;
+
+  const groups = useMemo(() => {
+    const suggestions = demo && (role === 'hr_admin' || role === 'admin');
+    const extra: NavEntryDef[] = suggestions
+      ? [{ id: 'suggestions', group: 'settings', href: '/staff/settings/suggestions' }]
+      : [];
+    return navigationFromIds([...current.entries, ...extra.map((e) => e.id)], extra);
+  }, [current.entries, demo, role]);
+
+  const nav: NavSection[] = groups.map((group) => ({
+    id: group.id,
+    label: tg(group.id as never),
+    items: group.entries.map((entry) => ({
+      id: entry.id,
+      label: entry.id === 'suggestions' ? td('navLabel') : ti(entry.id as never),
+      href: entry.href,
+      icon: ICONS[entry.id] ?? <Home />,
+      ...(entry.matchPrefix === false ? { matchPrefix: false } : {}),
+      ...(entry.id === 'approvals' && current.approvals > 0 ? { badge: current.approvals } : {}),
+    })),
+  }));
+  const shown = useMemo(() => groups.flatMap((g) => g.entries.map((e) => e.id)), [groups]);
+
+  const commands: CommandItem[] = DEEP_COMMANDS.filter((c) => shown.includes(c.entry)).map((c) => ({
+    id: `${c.entry}-${c.id}`,
+    label: tx(c.labelKey as never),
+    group: tx(c.group as never),
+    icon: <Briefcase />,
+    onRun: () => router.push(c.href),
+  }));
+
+  // People are found from the palette too, by name or employee code only: the names load in the
+  // background and join the list when they arrive. They are never matched on title or department, so
+  // a page typed by name ("payroll") can never be outranked by a person who merely works in payroll
+  // when the answer arrives between two key presses (which opened a person on Enter).
   const people = trpc.people.directory.names.useQuery(undefined, {
     staleTime: 120_000,
     retry: false,
   });
   commands.push(
-    {
-      id: 'people-directory',
-      label: tp('directory'),
-      group: tp('people'),
-      icon: <Users />,
-      onRun: () => router.push('/staff/people'),
-    },
-    {
-      id: 'people-me',
-      label: tp('me'),
-      group: tp('people'),
-      icon: <UserRound />,
-      onRun: () => router.push('/staff/me'),
-    },
     ...(people.data ?? []).map((person) => ({
       id: `person-${person.personId}`,
       label: person.fullName,
       group: tp('people'),
       icon: <UserRound />,
-      hint: [person.employeeCode, person.title, person.department].filter(Boolean).join(' · '),
-      keywords: [person.employeeCode ?? '', person.title ?? '', person.department ?? ''],
+      ...(person.employeeCode ? { hint: person.employeeCode } : {}),
       onRun: () => router.push(`/staff/people/${person.personId}`),
     })),
   );
   return (
     <AppShell
       nav={nav}
+      primaryNavIds={phoneBarIds(shown)}
       commands={commands}
       user={{ name, role: role ?? t('staffRoleFallback') }}
       onSignOut={() => void signOut()}

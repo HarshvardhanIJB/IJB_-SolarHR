@@ -8,6 +8,7 @@ import { demo } from './demo';
 import { documents } from './documents';
 import { health } from './health';
 import { hiring } from './hiring';
+import { home } from './home';
 import { imports } from './imports';
 import { interviews } from './interviews';
 import { leave } from './leave';
@@ -51,6 +52,7 @@ export const appRouter = router({
   periodClose,
   payrollRun,
   demo,
+  home,
 });
 
 export type AppRouter = typeof appRouter;

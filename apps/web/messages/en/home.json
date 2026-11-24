@@ -1,0 +1,624 @@
+{
+  "meta": {
+    "home": "Home",
+    "team": "Team",
+    "company": "Company",
+    "approvals": "Approvals"
+  },
+  "nav": {
+    "groups": {
+      "my_space": "My space",
+      "team": "Team",
+      "organisation": "Organisation",
+      "hiring": "Hiring",
+      "people": "People",
+      "time": "Time",
+      "pay": "Pay",
+      "settings": "Settings"
+    },
+    "items": {
+      "home": "Home",
+      "approvals": "Approvals",
+      "my-attendance": "Attendance",
+      "my-leave": "Leave",
+      "my-record": "My record",
+      "team": "Team today",
+      "team-attendance": "Team attendance",
+      "team-leave": "Team leave",
+      "verification": "Verify attendance",
+      "company": "Company",
+      "org-chart": "Org chart",
+      "headcount": "Headcount",
+      "positions": "Positions",
+      "requisitions": "Requisitions",
+      "openings": "Openings",
+      "candidates": "Candidates",
+      "interviews": "Interviews",
+      "my-interviews": "My interviews",
+      "offers": "Offers",
+      "onboarding": "Onboarding",
+      "directory": "Directory",
+      "joining": "Joining",
+      "probation": "Probation",
+      "compensation": "Compensation",
+      "regularisations": "Corrections",
+      "holiday-work": "Holiday work",
+      "periods": "Periods",
+      "leave-requests": "Leave requests",
+      "holidays": "Holiday calendars",
+      "rosters": "Rosters",
+      "payroll": "Payroll",
+      "rules": "Rules",
+      "grades": "Grades",
+      "security": "Security",
+      "suggestions": "Suggestions"
+    },
+    "more": "More",
+    "approvalsCount": "{count} waiting"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "accessDenied": "You do not have access to this.",
+    "home_notBulkSafe": "This kind of request has to be opened and decided one at a time.",
+    "approvals_alreadyApproved": "You have already approved this.",
+    "approvals_commentRequired": "Please add a comment.",
+    "approvals_delegateNotStaff": "That person cannot receive approvals.",
+    "approvals_delegationDates": "The end date must not be before the start date.",
+    "approvals_makerChecker": "You asked for this, so someone else has to decide it.",
+    "approvals_noActiveStep": "This request is no longer waiting for a decision.",
+    "approvals_notAnApprover": "It is not your turn to decide this.",
+    "approvals_notOpen": "This request is no longer open.",
+    "approvals_notPending": "This request is no longer waiting for a decision.",
+    "approvals_notSentBack": "This request was not sent back.",
+    "approvals_selfDelegation": "You cannot delegate to yourself.",
+    "core_notFound": "This could not be found."
+  },
+  "me": {
+    "greeting": "Hello, {name}",
+    "titleFallback": "Home",
+    "loading": "Loading your day",
+    "loadFailed": "Your home could not be loaded",
+    "welcome": {
+      "title": "Welcome to the team as {role}",
+      "body": "Everything for your first days is in one place.",
+      "bodyWithManager": "{manager} is your manager. Everything for your first days is in one place.",
+      "open": "Open"
+    },
+    "leave": {
+      "title": "My leave",
+      "open": "Open",
+      "none": "No leave balances to show.",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "next": "{type}: {from} to {to}",
+      "waiting": "Waiting for a decision",
+      "nextOne": "{type}: {date}"
+    },
+    "holidays": {
+      "title": "Coming holidays",
+      "none": "No holidays are listed for your place.",
+      "optional": "Optional"
+    },
+    "requests": {
+      "title": "My requests",
+      "all": "All requests"
+    },
+    "company": {
+      "title": "The company today",
+      "open": "Company",
+      "filled": "Seats filled",
+      "onLeave": "On leave today",
+      "vacant": "Seats open"
+    }
+  },
+  "punch": {
+    "title": "Today",
+    "in": "In",
+    "out": "Out",
+    "notYet": "Not punched in yet",
+    "inSince": "In since {time}",
+    "outAt": "Out at {time}",
+    "punchIn": "Punch in",
+    "punchOut": "Punch out",
+    "openAttendance": "Open attendance",
+    "doneIn": "Punched in at {time}",
+    "doneOut": "Punched out at {time}",
+    "hint": "Your time is taken from the server clock.",
+    "captureHint": "This workplace asks for a selfie, which the attendance screen takes."
+  },
+  "needs": {
+    "title": "What needs you today",
+    "total": "{count} to do",
+    "emptyTitle": "You are all caught up",
+    "emptyBody": "Nothing is waiting for you right now.",
+    "overdue": "Overdue",
+    "due": "Due {date}",
+    "sent_back": "Sent back to you: {title}",
+    "payroll_stage_lock": "Lock the payroll run for {group}",
+    "payroll_stage_pay": "Record the payment of the run for {group}",
+    "joining_task": "{detail}",
+    "acknowledgement": "{count, plural, one {# policy to acknowledge} other {# policies to acknowledge}}",
+    "onboarding": "{count, plural, one {# new joiner file to check} other {# new joiner files to check}}",
+    "verification_verify": "Confirm attendance for {period}: {count, plural, one {# person} other {# people}} left",
+    "verification_close": "Prepare the close of the attendance period {period}",
+    "probation_review": "{count, plural, one {# probation to review} other {# probations to review}}",
+    "probation_decision": "{count, plural, one {# probation to decide} other {# probations to decide}}",
+    "approvals": "{count} to decide"
+  },
+  "team": {
+    "title": "Team",
+    "loading": "Loading your team",
+    "loadFailed": "Your team could not be loaded",
+    "emptyTitle": "Nobody reports to you",
+    "emptyBody": "When people report to your seat, you will see who is in and what is waiting for you here.",
+    "noAttendance": "Attendance for your team is not available to you, so presence is not shown.",
+    "whoIsIn": "Who is in today",
+    "counts": {
+      "in": "{count} in",
+      "notYet": "{count} not yet in",
+      "onLeave": "{count} on leave",
+      "absent": "{count} absent"
+    },
+    "presence": {
+      "in": "In",
+      "wfh": "Working from home",
+      "on_duty": "On duty",
+      "half_day": "Half day",
+      "on_leave": "On leave",
+      "not_yet": "Not in yet",
+      "absent": "Absent",
+      "off": "Day off",
+      "unknown": "No record"
+    },
+    "level": {
+      "full": "Full record",
+      "basic": "Manager view"
+    },
+    "waiting": {
+      "title": "Waiting for your decision",
+      "emptyTitle": "Nothing from your team is waiting"
+    },
+    "calendar": {
+      "title": "Coming weeks",
+      "range": "{from} to {to}",
+      "none": "Nothing is planned for the coming weeks.",
+      "open": "Team leave",
+      "kind": {
+        "leave": "on leave",
+        "leave_waiting": "leave, waiting",
+        "holiday": "holiday",
+        "joiner": "joins",
+        "probation_end": "probation ends"
+      }
+    },
+    "verification": {
+      "title": "Attendance verification",
+      "none": "There is no open period to verify.",
+      "period": "{from} to {to}",
+      "progress": "{confirmed} of {total} people confirmed",
+      "stale": "{count, plural, one {# confirmation needs a second look} other {# confirmations need a second look}}",
+      "cutOff": "Cut-off {date}",
+      "open": "Open verification"
+    }
+  },
+  "company": {
+    "title": "Company",
+    "loading": "Loading the company page",
+    "loadFailed": "The company page could not be loaded",
+    "directory": {
+      "title": "Find a colleague",
+      "open": "Full directory",
+      "placeholder": "Search by name, code or role",
+      "none": "Nobody matches {query}."
+    },
+    "headcount": {
+      "title": "Headcount at a glance",
+      "open": "Details",
+      "approved": "Approved seats",
+      "filled": "Filled",
+      "frozen": "Frozen",
+      "details": "Details",
+      "openSeats": "Open"
+    },
+    "joiners": {
+      "title": "New joiners",
+      "subtitle": "This month and coming soon",
+      "none": "No joiners this month or in the coming weeks.",
+      "joined": "Joined",
+      "upcoming": "Joining soon"
+    },
+    "policies": {
+      "title": "Policies",
+      "toAcknowledge": "{count, plural, one {# to acknowledge} other {# to acknowledge}}",
+      "allDone": "Nothing left to acknowledge",
+      "none": "No policies to show.",
+      "due": "Due {date}",
+      "signed": "Acknowledged",
+      "acknowledge": "Acknowledge"
+    },
+    "vacancies": {
+      "title": "Open vacancies",
+      "subtitle": "Open to everyone here and on the careers page",
+      "open": "Careers page",
+      "none": "No vacancies are open right now."
+    },
+    "holidays": {
+      "title": "Holidays at your place",
+      "subtitle": "The next ones in your location",
+      "none": "No holidays are listed for your place."
+    },
+    "announcements": {
+      "title": "Announcements",
+      "laterTitle": "Announcements are coming",
+      "laterBody": "Company news will appear here in a later release."
+    }
+  },
+  "inbox": {
+    "title": "Approvals",
+    "subtitle": "Everything waiting for your decision, from every part of the company.",
+    "loading": "Loading approvals",
+    "loadFailed": "Approvals could not be loaded",
+    "tabs": {
+      "waiting": "To decide",
+      "mine": "My requests",
+      "delegations": "Delegation"
+    },
+    "emptyTitle": "Nothing is waiting for you",
+    "emptyBody": "New approvals appear here as soon as someone asks.",
+    "noMatchTitle": "Nothing matches these filters",
+    "noMatchBody": "Change the kind or the age to see more.",
+    "filter": {
+      "kind": "Kind",
+      "allKinds": "All kinds",
+      "age": "Waiting time",
+      "anyAge": "Any time",
+      "olderThan": "{days, plural, one {Over # day} other {Over # days}}"
+    },
+    "row": {
+      "askedBy": "Asked by {name}",
+      "someone": "someone",
+      "waiting": "{count, plural, =0 {Since today} one {Waiting # day} other {Waiting # days}}",
+      "overdue": "Overdue",
+      "delegatedBy": "Delegated by {name}",
+      "summaryLeave": "{type}, {days}: {reason}",
+      "summaryCancellation": "{type}, ends from {date}: {reason}",
+      "summaryCorrection": "{kind}: {reason}"
+    },
+    "bulk": {
+      "help": "Routine requests with no effect on pay (leave, attendance corrections) can be approved together. Everything else is opened first.",
+      "selectRoutine": "Select {count} routine",
+      "clear": "Clear",
+      "pick": "Select {title}",
+      "bar": "Approve together",
+      "selected": "{count, plural, one {# request selected} other {# requests selected}}",
+      "approve": "Approve {count}",
+      "done": "{count, plural, one {# request approved} other {# requests approved}}",
+      "partial": "{ok} approved, {failed} left for you to open"
+    },
+    "status": {
+      "pending": "Waiting",
+      "pendingAt": "Waiting: {step}",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "sent_back": "Sent back",
+      "withdrawn": "Taken back"
+    },
+    "mine": {
+      "emptyTitle": "You have not asked for anything",
+      "emptyBody": "Leave, corrections and other requests you make show up here.",
+      "someoneElse": "You asked for this, someone else decides."
+    },
+    "detail": {
+      "title": "Approval",
+      "loadFailed": "This request could not be loaded",
+      "delegatedBy": "For {name}",
+      "askedBy": "Asked by {name} on {date}",
+      "someone": "someone",
+      "stepsTitle": "Where it stands",
+      "trailTitle": "What happened",
+      "nobody": "Nobody yet",
+      "fallbackStep": "HR review",
+      "system": "The system",
+      "onBehalf": "for {name}",
+      "step": {
+        "approved": "Approved",
+        "pending": "Waiting",
+        "rejected": "Stopped",
+        "waiting": "Later"
+      },
+      "sentBackTitle": "Sent back with a comment",
+      "makerCannotApprove": "You asked for this, so someone else decides it.",
+      "waiting": "Waiting for someone else to decide.",
+      "decideInTitle": "This one is decided in {module}",
+      "decideInBody": "Its details and checks are there, so it is not decided from the inbox.",
+      "itsOwnScreen": "its own screen",
+      "comment": "Comment",
+      "commentRequired": "Comment (required)",
+      "optional": "Optional",
+      "approve": "Approve",
+      "sendBack": "Send back",
+      "reject": "Reject",
+      "cancel": "Cancel",
+      "takeBack": "Take back",
+      "approved": "Approved",
+      "sentBack": "Sent back",
+      "rejected": "Rejected",
+      "withdrawn": "Taken back",
+      "openIn": "Open in {module}",
+      "openScreen": "Open"
+    },
+    "trail": {
+      "submit": "asked",
+      "resubmit": "asked again",
+      "approve": "approved",
+      "reject": "rejected",
+      "send_back": "sent back",
+      "withdraw": "took it back",
+      "reassign": "handed over",
+      "remind": "was reminded",
+      "escalate": "was escalated",
+      "step_skipped": "step not needed",
+      "step_unassigned": "step has nobody yet",
+      "other": "updated",
+      "system": {
+        "step_skipped": "A step was skipped: not needed",
+        "step_unassigned": "A step has nobody assigned yet",
+        "remind": "A reminder was sent",
+        "escalate": "The request was escalated"
+      }
+    },
+    "modules": {
+      "leave": "Leave",
+      "attendance": "Attendance",
+      "period_close": "Attendance periods",
+      "payroll": "Payroll",
+      "hiring": "Hiring",
+      "offers": "Offers",
+      "joining": "Joining",
+      "people": "People",
+      "org": "Organisation",
+      "compensation": "Compensation",
+      "rules": "Rules",
+      "templates": "Templates"
+    },
+    "kinds": {
+      "leave_request": {
+        "name": "Leave request",
+        "needs": "{count, plural, one {# leave request} other {# leave requests}} to decide"
+      },
+      "leave_cancellation": {
+        "name": "Leave cancellation",
+        "needs": "{count, plural, one {# leave cancellation} other {# leave cancellations}} to decide"
+      },
+      "leave_adjustment": {
+        "name": "Leave balance adjustment",
+        "needs": "{count, plural, one {# leave balance adjustment} other {# leave balance adjustments}} to decide"
+      },
+      "leave_holiday_calendar": {
+        "name": "Holiday calendar",
+        "needs": "{count, plural, one {# holiday calendar} other {# holiday calendars}} to decide"
+      },
+      "attendance_regularisation": {
+        "name": "Attendance correction",
+        "needs": "{count, plural, one {# attendance correction} other {# attendance corrections}} to decide"
+      },
+      "attendance_holiday_work": {
+        "name": "Holiday work claim",
+        "needs": "{count, plural, one {# holiday work claim} other {# holiday work claims}} to decide"
+      },
+      "period_close_close": {
+        "name": "Attendance period close",
+        "needs": "{count, plural, one {# attendance period to close} other {# attendance periods to close}} to decide"
+      },
+      "period_close_reopen": {
+        "name": "Attendance period reopening",
+        "needs": "{count, plural, one {# attendance period to reopen} other {# attendance periods to reopen}} to decide"
+      },
+      "period_close_overtime": {
+        "name": "Overtime",
+        "needs": "{count, plural, one {# overtime approval} other {# overtime approvals}} to decide"
+      },
+      "period_close_adjustment": {
+        "name": "Late loss of pay",
+        "needs": "{count, plural, one {# late loss of pay} other {# late loss of pay requests}} to decide"
+      },
+      "payroll_run_verification": {
+        "name": "Payroll run check",
+        "needs": "{count, plural, one {# payroll run to check} other {# payroll runs to check}} to decide"
+      },
+      "payroll_run_approval": {
+        "name": "Payroll run approval",
+        "needs": "{count, plural, one {# payroll run to approve} other {# payroll runs to approve}} to decide"
+      },
+      "payroll_adjustment": {
+        "name": "Payroll adjustment",
+        "needs": "{count, plural, one {# payroll adjustment} other {# payroll adjustments}} to decide"
+      },
+      "payroll_hold": {
+        "name": "Payroll hold",
+        "needs": "{count, plural, one {# payroll hold} other {# payroll holds}} to decide"
+      },
+      "recruitment_requisition": {
+        "name": "Requisition",
+        "needs": "{count, plural, one {# requisition} other {# requisitions}} to decide"
+      },
+      "recruitment_hiring_decision": {
+        "name": "Hiring decision",
+        "needs": "{count, plural, one {# hiring decision} other {# hiring decisions}} to decide"
+      },
+      "offers_offer_version": {
+        "name": "Offer",
+        "needs": "{count, plural, one {# offer} other {# offers}} to decide"
+      },
+      "offers_offer_withdrawal": {
+        "name": "Offer withdrawal",
+        "needs": "{count, plural, one {# offer withdrawal} other {# offer withdrawals}} to decide"
+      },
+      "joining_conversion": {
+        "name": "Conversion to employee",
+        "needs": "{count, plural, one {# conversion to employee} other {# conversions to employee}} to decide"
+      },
+      "joining_probation_decision": {
+        "name": "Probation decision",
+        "needs": "{count, plural, one {# probation decision} other {# probation decisions}} to decide"
+      },
+      "people_identifier_change": {
+        "name": "Identifier change",
+        "needs": "{count, plural, one {# identifier change} other {# identifier changes}} to decide"
+      },
+      "people_bank_change": {
+        "name": "Bank account change",
+        "needs": "{count, plural, one {# bank account change} other {# bank account changes}} to decide"
+      },
+      "org_position_change": {
+        "name": "Position change",
+        "needs": "{count, plural, one {# position change} other {# position changes}} to decide"
+      },
+      "org_import_batch": {
+        "name": "Organisation import",
+        "needs": "{count, plural, one {# organisation import} other {# organisation imports}} to decide"
+      },
+      "compensation_structure_version": {
+        "name": "Salary structure",
+        "needs": "{count, plural, one {# salary structure} other {# salary structures}} to decide"
+      },
+      "compensation_grade_structure": {
+        "name": "Grade pay structure",
+        "needs": "{count, plural, one {# grade pay structure} other {# grade pay structures}} to decide"
+      },
+      "compensation_pay_assignment": {
+        "name": "Pay assignment",
+        "needs": "{count, plural, one {# pay assignment} other {# pay assignments}} to decide"
+      },
+      "compensation_contribution_setting": {
+        "name": "Contribution setting",
+        "needs": "{count, plural, one {# contribution setting} other {# contribution settings}} to decide"
+      },
+      "compensation_allowance_exception": {
+        "name": "Allowance exception",
+        "needs": "{count, plural, one {# allowance exception} other {# allowance exceptions}} to decide"
+      },
+      "rules_version": {
+        "name": "Rule change",
+        "needs": "{count, plural, one {# rule change} other {# rule changes}} to decide"
+      },
+      "templates_template_version": {
+        "name": "Template change",
+        "needs": "{count, plural, one {# template change} other {# template changes}} to decide"
+      },
+      "unknown": {
+        "name": "Request",
+        "needs": "{count, plural, one {# request} other {# requests}} to decide"
+      }
+    },
+    "delegations": {
+      "intro": "Hand your approvals to a colleague while you are away. They see your work marked as delegated.",
+      "set": "Set a delegation",
+      "emptyTitle": "No delegations",
+      "emptyBody": "When you hand your approvals to someone, or someone hands theirs to you, it shows here.",
+      "loadFailed": "Delegations could not be loaded",
+      "given": "You hand your approvals to {name}",
+      "received": "{name} handed their approvals to you",
+      "someone": "someone",
+      "allKinds": "All kinds of request",
+      "state": {
+        "upcoming": "Starts later",
+        "active": "Active",
+        "ended": "Ended",
+        "revoked": "Revoked"
+      },
+      "revoke": "Revoke",
+      "revoked": "Delegation revoked",
+      "created": "Delegation set",
+      "dialogTitle": "Set a delegation",
+      "dialogBody": "Pick a colleague and the days you will be away.",
+      "delegate": "Who decides for you",
+      "searchPlaceholder": "Search by name",
+      "noMatch": "Nobody found",
+      "change": "Change",
+      "from": "From",
+      "to": "Until",
+      "reason": "Reason",
+      "optional": "Optional",
+      "cancel": "Cancel",
+      "save": "Save delegation"
+    },
+    "facts": {
+      "title": "What is asked",
+      "unavailableTitle": "The details are not available to you",
+      "unavailableBody": "This request is outside what you can read in its own area, so only its title is shown. You can still decide it, or open its screen.",
+      "type": "Type",
+      "unpaidType": "{type} (unpaid)",
+      "dates": "Dates",
+      "range": "{from} to {to}",
+      "length": "Length",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "startsIn": "starts in the {part}",
+      "endsIn": "ends in the {part}",
+      "portion": {
+        "full": "full day",
+        "first_half": "first half",
+        "second_half": "second half"
+      },
+      "balance": "Available now",
+      "balanceUnknown": "Not shown to you",
+      "reason": "Reason",
+      "endsFrom": "Ends from",
+      "change": "Change",
+      "added": "{days} added",
+      "removed": "{days} taken off",
+      "day": "Day",
+      "correction": "Correction",
+      "recorded": "Recorded",
+      "asked": "Asked",
+      "nothingRecorded": "Nothing recorded",
+      "inAt": "in {time}",
+      "outAt": "out {time}",
+      "status": {
+        "present": "Present",
+        "half_day": "Half day",
+        "absent": "Absent",
+        "weekly_off": "Weekly off",
+        "holiday": "Holiday",
+        "on_leave": "On leave",
+        "work_from_home": "Working from home",
+        "on_duty": "On duty"
+      },
+      "dayKind": {
+        "holiday": "A holiday",
+        "weekly_off": "A weekly off"
+      },
+      "worked": "Worked",
+      "hours": "{hours} h {minutes} min",
+      "earns": "Earns",
+      "outcome": {
+        "comp_off": "A compensatory day off",
+        "extra_pay": "Extra pay",
+        "none": "Nothing"
+      },
+      "position": "Position",
+      "effective": "From",
+      "changeKind": {
+        "create": "A new position",
+        "update": "A change to the position",
+        "move": "A move of the position",
+        "reporting_line": "A change of reporting line",
+        "freeze": "Freeze the position",
+        "unfreeze": "Unfreeze the position",
+        "close": "Close the position"
+      },
+      "correctionKind": {
+        "missed_punch": "A missed punch",
+        "wrong_time": "A wrong time",
+        "wfh": "Work from home",
+        "on_duty": "On duty"
+      },
+      "correctionCounts": {
+        "missed_punch": "The punches above",
+        "wrong_time": "The times above",
+        "wfh": "The day counts as work from home",
+        "on_duty": "The day counts as on duty"
+      },
+      "dayType": "Kind of day"
+    }
+  }
+}
