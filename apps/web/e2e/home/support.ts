@@ -210,7 +210,11 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
   /** An instant some days before the story's, so a request has already waited. */
   const daysBefore = (days: number) => ({ now: new Date(Date.parse(NOW) - days * 86_400_000) });
   // Everybody's leave is accrued as HR would run it.
-  await asActor(logins.hr, (s) => runAccrual(s, { from: '2026-01-01', to: TODAY }, at));
+  // Only this package's people are accrued: an organisation-wide run would credit the seeded people
+  // too and change what other packages' leave screens list.
+  await asActor(logins.hr, (s) =>
+    runAccrual(s, { from: '2026-01-01', to: TODAY, personIds: Object.values(fixture.persons) }, at),
+  );
   const typeId = async (userId: string) =>
     asActor(userId, async (s) => {
       const types = await listLeaveTypes(s, { asOf: TODAY });
