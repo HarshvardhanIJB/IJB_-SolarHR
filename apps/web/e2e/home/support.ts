@@ -308,7 +308,7 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     }),
   );
   // A joiner (made through the services by the joining package's own helper) whose first-day tasks
-  // belong to the IT support role, which the employee holds: the home shows them.
+  // are given to the employee below: the home shows them.
   const dates = runDates();
   const joiner = await joinerFor(
     'screens',
@@ -317,6 +317,8 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     await actorOf(logins.hr),
     '',
   );
+  // The three tasks are given to the employee by name, not by role: other packages' joiners keep tasks
+  // for the same role in the shared database, and those must never show on this employee's home.
   // The tasks' due dates follow the day the tests run (the joining package works from today). The
   // home's rows are shot as they are, so this package's joiner gets fixed, distinct dates far ahead:
   // nothing is overdue, nothing moves, and the rows keep their order.
@@ -329,9 +331,10 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
          when 'laptop' then date '2031-01-12'
          when 'email_account' then date '2031-01-13'
          when 'sim_card' then date '2031-01-14'
-         else due_date end
-       where joining_id = $1`,
-      [joiner.joiningId],
+         else due_date end,
+         assignee_user_id = $2
+       where joining_id = $1 and key in ('laptop', 'email_account', 'sim_card')`,
+      [joiner.joiningId, logins.asha],
     );
     await c.query('commit');
   } catch (error) {

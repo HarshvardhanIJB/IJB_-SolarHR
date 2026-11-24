@@ -44,11 +44,13 @@ export function NeedsList({ needs }: { needs: HomeData['needs'] }) {
           {t('title')}
         </h2>
         {needs.total > 0 && (
-          <CountBadge
-            count={needs.total}
-            tone="accent"
-            label={t('total', { count: needs.total })}
-          />
+          <span data-testid="needs-total">
+            <CountBadge
+              count={needs.total}
+              tone="accent"
+              label={t('total', { count: needs.total })}
+            />
+          </span>
         )}
       </div>
       {rows.length === 0 ? (

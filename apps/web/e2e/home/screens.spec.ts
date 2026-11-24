@@ -41,6 +41,19 @@ async function hideOthersData(page: Page) {
   await page.addStyleTag({ content: '[data-volatile="list"] { display: none !important; }' });
 }
 
+/**
+ * The home also lists work other packages' tests leave behind in the shared database (new joiner files
+ * for HR, tasks of other joiners): not this package's data, so those rows are taken out of the picture
+ * and the total beside the heading, which counts them, is masked. The rows that are this package's
+ * (approvals, what was sent back, the employee's own tasks) stay.
+ */
+async function hideOthersNeeds(page: Page) {
+  await page.addStyleTag({
+    content:
+      '[data-testid="need-onboarding"], [data-testid="need-payroll_stage"], [data-testid="need-verification"], [data-testid="need-probation"], [data-testid="need-acknowledgement"], [data-testid="need-joining_task"] { display: none !important; }',
+  });
+}
+
 const screens: Screen[] = [
   {
     name: 'home-employee',
@@ -59,7 +72,9 @@ const screens: Screen[] = [
     path: '/staff',
     prepare: async (page) => {
       await expect(page.getByTestId('need-approvals').first()).toBeVisible();
+      await hideOthersNeeds(page);
     },
+    mask: (page) => [page.getByTestId('needs-total')],
   },
   {
     name: 'home-hr',
@@ -67,8 +82,12 @@ const screens: Screen[] = [
     path: '/staff',
     prepare: async (page) => {
       await expect(page.getByTestId('need-approvals').first()).toBeVisible();
+      await hideOthersNeeds(page);
     },
-    mask: (page) => [page.locator('[data-volatile="number"] .text-title-1')],
+    mask: (page) => [
+      page.locator('[data-volatile="number"] .text-title-1'),
+      page.getByTestId('needs-total'),
+    ],
   },
   {
     name: 'team',

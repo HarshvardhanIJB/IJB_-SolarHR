@@ -38,7 +38,7 @@ setup('remove earlier data, create the people and sign in', async ({ browser, ba
     [HR_STATE, PEOPLE.hr, ['hr_admin', 'employee'], 'hr'],
     [HR2_STATE, PEOPLE.hr2, ['hr_admin', 'employee'], 'hr2'],
     [MANAGER_STATE, PEOPLE.lead, ['hiring_manager', 'employee'], 'lead'],
-    [EMPLOYEE_STATE, PEOPLE.asha, ['employee', 'it_support'], 'asha'],
+    [EMPLOYEE_STATE, PEOPLE.asha, ['employee'], 'asha'],
   ] as const) {
     const context = await browser.newContext(own(baseURL!));
     staff[key] = await signInAs(context, baseURL!, name, [...roles]);
