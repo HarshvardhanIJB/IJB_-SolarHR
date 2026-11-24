@@ -20,3 +20,6 @@ export {
   type DelegateCandidate,
 } from './inbox';
 export { navAccess, navigationFor, visibleNavigation } from './access';
+export { requestDetailView, type RequestDetailView } from './detail';
+export { bulkApprove, type BulkResult } from './bulk';
+export type { RequestFacts, FactsAnswer, RowSummary } from './facts';

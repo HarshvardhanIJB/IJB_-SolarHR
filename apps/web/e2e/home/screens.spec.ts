@@ -28,7 +28,7 @@ interface Screen {
   state: string;
   path: string;
   prepare: (page: Page) => Promise<void>;
-  /** Values that move with the real day (the due dates of the joiner's tasks): masked, narrowly. */
+  /** Values that other packages' leftovers change (seat counts): masked, only the numbers. */
   mask?: (page: Page) => Locator[];
 }
 
@@ -52,7 +52,6 @@ const screens: Screen[] = [
       await expect(page.getByTestId('home-requests')).toContainText('Leave');
       await expect(page.getByTestId('need-joining_task').first()).toBeVisible();
     },
-    mask: (page) => [page.getByTestId('need-joining_task')],
   },
   {
     name: 'home-manager',
@@ -69,7 +68,7 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('need-approvals').first()).toBeVisible();
     },
-    mask: (page) => [page.locator('[data-volatile="number"]')],
+    mask: (page) => [page.locator('[data-volatile="number"] .text-title-1')],
   },
   {
     name: 'team',
@@ -90,7 +89,7 @@ const screens: Screen[] = [
       await expect(page.getByText('Approved seats')).toBeVisible();
       await hideOthersData(page);
     },
-    mask: (page) => [page.locator('[data-volatile="number"]')],
+    mask: (page) => [page.locator('[data-volatile="number"] .text-title-1')],
   },
   {
     name: 'company-employee',

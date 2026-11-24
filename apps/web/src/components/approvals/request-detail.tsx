@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText } from '../home/hooks';
 import { decidesInline, kindKey, moduleKey, screenFor } from './kinds';
+import { FactsBlock } from './facts-block';
 import { RequestStatus } from './status';
 import { usePlainTitle } from './use-plain-title';
 
@@ -44,7 +45,7 @@ export function RequestDetail({
   const errorText = useHomeErrorText();
   const plain = usePlainTitle();
   const utils = trpc.useUtils();
-  const detail = trpc.approvals.request.get.useQuery({ id: requestId }, { retry: false });
+  const detail = trpc.home.inbox.detail.useQuery({ id: requestId }, { retry: false });
   const [comment, setComment] = useState('');
   const [mode, setMode] = useState<Mode | null>(null);
 
@@ -82,7 +83,7 @@ export function RequestDetail({
       </Banner>
     );
   }
-  const { request, steps, assignments, trail, can } = detail.data;
+  const { request, steps, assignments, trail, can, facts } = detail.data;
   const type = request.entityType;
   const moduleId = moduleKey(type);
   const screen = screenFor(type, request.entityId);
@@ -137,10 +138,12 @@ export function RequestDetail({
         <p className="text-callout text-text-2">
           {t('askedBy', {
             name: request.makerName ?? t('someone'),
-            date: formatDate(String(request.submittedAt).slice(0, 10), 'en-IN', 'medium'),
+            date: formatDate(request.submittedOn, 'en-IN', 'medium'),
           })}
         </p>
       </div>
+
+      {decidesInline(type) && <FactsBlock facts={facts} />}
 
       <ApprovalTrail
         label={t('stepsTitle')}
@@ -156,9 +159,7 @@ export function RequestDetail({
             role: step.name.startsWith('approvals.') ? t('fallbackStep') : step.name,
             state,
             stateLabel: t(`step.${state}`),
-            ...(step.completedAt
-              ? { time: formatDate(String(step.completedAt).slice(0, 10)) }
-              : {}),
+            ...(step.completedOn ? { time: formatDate(step.completedOn) } : {}),
           };
         })}
       />
@@ -169,17 +170,27 @@ export function RequestDetail({
           <ol className="flex flex-col gap-2" data-testid="request-trail">
             {trail.map((item) => (
               <li key={item.seq} className="rounded-card bg-surface-2 px-3 py-2 text-callout">
-                <span className="font-medium">
-                  {item.actorName && !SYSTEM_ACTIONS.has(item.action)
-                    ? item.actorName
-                    : t('system')}
-                  {item.onBehalfOfName ? ` ${t('onBehalf', { name: item.onBehalfOfName })}` : ''}
-                </span>{' '}
-                <span className="text-text-2">
-                  {tt((item.action in ACTIONS ? item.action : 'other') as never)}
-                  {' · '}
-                  {formatDate(String(item.occurredAt).slice(0, 10), 'en-IN', 'short')}
-                </span>
+                {SYSTEM_ACTIONS.has(item.action) ? (
+                  <span className="text-text-2">
+                    {tt(`system.${item.action}` as never)}
+                    {' · '}
+                    {formatDate(item.occurredOn, 'en-IN', 'short')}
+                  </span>
+                ) : (
+                  <>
+                    <span className="font-medium">
+                      {item.actorName ?? t('system')}
+                      {item.onBehalfOfName
+                        ? ` ${t('onBehalf', { name: item.onBehalfOfName })}`
+                        : ''}
+                    </span>{' '}
+                    <span className="text-text-2">
+                      {tt((item.action in ACTIONS ? item.action : 'other') as never)}
+                      {' · '}
+                      {formatDate(item.occurredOn, 'en-IN', 'short')}
+                    </span>
+                  </>
+                )}
                 {item.comment && <p className="mt-1 text-body">{item.comment}</p>}
               </li>
             ))}

@@ -117,4 +117,58 @@ describe('home messages', () => {
       expect(errors[code], code).toBeTruthy();
     }
   });
+
+  it('has words for every fact label, every kind of correction, day, outcome and change, and system step', () => {
+    const f = en.inbox.facts as Record<string, unknown>;
+    for (const key of [
+      'type',
+      'dates',
+      'length',
+      'balance',
+      'reason',
+      'endsFrom',
+      'change',
+      'day',
+      'correction',
+      'recorded',
+      'asked',
+      'dayType',
+      'worked',
+      'earns',
+      'position',
+      'effective',
+    ]) {
+      expect(typeof f[key], key).toBe('string');
+    }
+    const group = (name: string) => f[name] as Record<string, string>;
+    for (const k of ['missed_punch', 'wrong_time', 'wfh', 'on_duty']) {
+      expect(group('correctionKind')[k], k).toBeTruthy();
+      expect(group('correctionCounts')[k], k).toBeTruthy();
+    }
+    for (const k of ['holiday', 'weekly_off']) expect(group('dayKind')[k], k).toBeTruthy();
+    for (const k of ['comp_off', 'extra_pay']) expect(group('outcome')[k], k).toBeTruthy();
+    for (const k of ['create', 'update', 'move', 'reporting_line', 'freeze', 'unfreeze', 'close'])
+      expect(group('changeKind')[k], k).toBeTruthy();
+    for (const k of [
+      'present',
+      'half_day',
+      'absent',
+      'weekly_off',
+      'holiday',
+      'on_leave',
+      'work_from_home',
+      'on_duty',
+    ])
+      expect(group('status')[k], k).toBeTruthy();
+    const system = en.inbox.trail.system as Record<string, string>;
+    for (const k of ['step_skipped', 'step_unassigned', 'remind', 'escalate'])
+      expect(system[k], k).toBeTruthy();
+    // A skipped step reads as a sentence, not as a person who did something.
+    expect(system['step_skipped']).toBe('A step was skipped: not needed');
+  });
+
+  it('words the waiting time as waiting, not as a length', () => {
+    expect(en.inbox.row.waiting).toContain('Waiting #');
+    expect(en.inbox.row.waiting).toContain('Since today');
+  });
 });

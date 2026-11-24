@@ -1,9 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { approveRequest, DomainError, withScope } from '@solarhr/core';
 import {
+  bulkApprove,
   delegateCandidates,
-  isBulkSafe,
   delegationsView,
   inboxView,
   loadHome,
@@ -11,6 +10,7 @@ import {
   loadTeam,
   mineView,
   navigationFor,
+  requestDetailView,
 } from '@solarhr/module-home';
 import { authedProcedure, router } from '../trpc';
 
@@ -48,12 +48,7 @@ export const home = router({
     list: staffProcedure
       .input(z.object({ entityType: z.string().max(80).optional() }).optional())
       .query(({ ctx, input }) => ctx.scope((s) => inboxView(s, { entityType: input?.entityType }))),
-    /**
-     * Approves several waiting requests at once, only of the kinds the inbox marks as safe in bulk
-     * (routine, no effect on pay: see `pure/kinds.ts`). Anything else is refused per item and left
-     * untouched: it has to be opened. Each item is decided in its own transaction by the engine,
-     * which still refuses the maker; the result says what happened to each.
-     */
+    /** Approves several waiting requests of the safe kinds at once (see the module's `bulkApprove`). */
     bulkApprove: staffProcedure
       .input(
         z.object({
@@ -61,28 +56,11 @@ export const home = router({
           comment: z.string().trim().max(2000).optional(),
         }),
       )
-      .mutation(async ({ ctx, input }) => {
-        const waiting = await ctx.scope((s) => inboxView(s));
-        const typeOf = new Map(waiting.rows.map((row) => [row.requestId, row.entityType]));
-        const results: { id: string; ok: boolean; status?: string; error?: string }[] = [];
-        for (const requestId of [...new Set(input.ids)]) {
-          const type = typeOf.get(requestId);
-          if (!type || !isBulkSafe(type)) {
-            results.push({ id: requestId, ok: false, error: 'errors.home.notBulkSafe' });
-            continue;
-          }
-          try {
-            const request = await withScope(ctx.db, ctx.actor, (s) =>
-              approveRequest(s, requestId, { comment: input.comment || null }),
-            );
-            results.push({ id: requestId, ok: true, status: request.status });
-          } catch (error) {
-            if (!(error instanceof DomainError)) throw error;
-            results.push({ id: requestId, ok: false, error: error.code });
-          }
-        }
-        return results;
-      }),
+      .mutation(({ ctx, input }) => bulkApprove(ctx.db, ctx.actor, input)),
+    /** One request for the sheet: dates in the organisation's days, and the facts the module gives. */
+    detail: staffProcedure
+      .input(z.object({ id }))
+      .query(({ ctx, input }) => ctx.scope((s) => requestDetailView(s, input.id))),
     mine: staffProcedure
       .input(z.object({ status: status.optional() }).optional())
       .query(({ ctx, input }) => ctx.scope((s) => mineView(s, { status: input?.status }))),

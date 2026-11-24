@@ -9,6 +9,7 @@ import {
 } from '@solarhr/core';
 import { listDirectory } from '@solarhr/module-people';
 import { dateIn, daysBetween, orgDay } from './context';
+import { rowSummaries, type RowSummary } from './facts';
 
 /*
  * The approvals inbox (ESS-04): the engine's own reads (inbox, my requests, delegations) with the
@@ -47,6 +48,8 @@ export interface InboxRow {
   makerName: string | null;
   /** Set when the item is in this inbox because someone delegated it. */
   delegatedBy: string | null;
+  /** One line of fact for the kinds that can be approved together (null for the others). */
+  summary: RowSummary | null;
 }
 
 export async function inboxView(
@@ -63,6 +66,7 @@ export async function inboxView(
     s,
     items.flatMap((i) => [i.makerId, i.onBehalfOfId]),
   );
+  const summaries = await rowSummaries(s, items);
   return {
     today: day.today,
     rows: items.map((item) => ({
@@ -80,6 +84,7 @@ export async function inboxView(
       waitingDays: Math.max(0, daysBetween(dateIn(day.timeZone, item.submittedAt), day.today)),
       makerName: names.get(item.makerId) ?? null,
       delegatedBy: item.onBehalfOfId ? (names.get(item.onBehalfOfId) ?? null) : null,
+      summary: summaries.get(item.requestId) ?? null,
     })),
   };
 }

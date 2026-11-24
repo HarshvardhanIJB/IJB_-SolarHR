@@ -19,13 +19,13 @@ import {
   formatDate,
   toast,
 } from '@solarhr/ui';
-import { CheckCheck, ChevronRight, Clock, Info } from 'lucide-react';
+import { CheckCheck, ChevronRight, Info } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
-import { useHomeErrorText, type HomeOutputs } from '../home/hooks';
+import { formatDays, useHomeErrorText, type HomeOutputs } from '../home/hooks';
 import { DelegationsPanel } from './delegations';
 import { isBulkSafe, kindKey } from './kinds';
 import { RequestDetail } from './request-detail';
@@ -364,6 +364,31 @@ function WaitingList({
   );
 }
 
+/** One line of fact under a request that can be approved together (type, days, start of the reason). */
+function RowSummaryLine({ summary }: { summary: Row['summary'] }) {
+  const t = useTranslations('home.inbox.row');
+  const tf = useTranslations('home.inbox.facts');
+  if (!summary) return null;
+  const say = t as unknown as (key: string, values: Record<string, string | number>) => string;
+  const kinds = tf as unknown as (key: string) => string;
+  const reason = summary.reason.length > 80 ? `${summary.reason.slice(0, 77)}…` : summary.reason;
+  const text =
+    summary.kind === 'leave_request'
+      ? say('summaryLeave', {
+          type: summary.typeName ?? '',
+          days: tf('days', { count: Number(formatDays(summary.milliDays ?? 0)) }),
+          reason,
+        })
+      : summary.kind === 'leave_cancellation'
+        ? say('summaryCancellation', {
+            type: summary.typeName ?? '',
+            date: formatDate(summary.cancelFrom ?? '', 'en-IN', 'short'),
+            reason,
+          })
+        : say('summaryCorrection', { kind: kinds(`correctionKind.${summary.correction}`), reason });
+  return <span className="truncate text-callout text-text-2">{text}</span>;
+}
+
 function RowBody({ row }: { row: Row }) {
   const t = useTranslations('home.inbox');
   const tk = useTranslations('home.inbox.kinds');
@@ -376,9 +401,9 @@ function RowBody({ row }: { row: Row }) {
         {' · '}
         {t('row.askedBy', { name: row.makerName ?? t('row.someone') })}
       </span>
+      <RowSummaryLine summary={row.summary} />
       <span className="flex flex-wrap items-center gap-2">
-        <span className="num inline-flex items-center gap-1 text-callout text-text-2">
-          <Clock aria-hidden="true" className="size-3.5" />
+        <span className="num text-callout text-text-2">
           {t('row.waiting', { count: row.waitingDays })}
         </span>
         <Badge>{row.stepName}</Badge>

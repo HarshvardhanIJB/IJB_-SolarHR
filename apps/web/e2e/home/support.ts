@@ -310,7 +310,36 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
   // A joiner (made through the services by the joining package's own helper) whose first-day tasks
   // belong to the IT support role, which the employee holds: the home shows them.
   const dates = runDates();
-  await joinerFor('screens', dates, await actorOf(logins.hr2), await actorOf(logins.hr), '');
+  const joiner = await joinerFor(
+    'screens',
+    dates,
+    await actorOf(logins.hr2),
+    await actorOf(logins.hr),
+    '',
+  );
+  // The tasks' due dates follow the day the tests run (the joining package works from today). The
+  // home's rows are shot as they are, so this package's joiner gets fixed, distinct dates far ahead:
+  // nothing is overdue, nothing moves, and the rows keep their order.
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query('set local session_replication_role = replica');
+    await c.query(
+      `update joining_tasks set due_date = case key
+         when 'laptop' then date '2031-01-12'
+         when 'email_account' then date '2031-01-13'
+         when 'sim_card' then date '2031-01-14'
+         else due_date end
+       where joining_id = $1`,
+      [joiner.joiningId],
+    );
+    await c.query('commit');
+  } catch (error) {
+    await c.query('rollback');
+    throw error;
+  } finally {
+    c.release();
+  }
   const ids: HomeIds = {
     fixture,
     logins,

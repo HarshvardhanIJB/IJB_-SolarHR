@@ -274,9 +274,12 @@
     "row": {
       "askedBy": "Asked by {name}",
       "someone": "someone",
-      "waiting": "{count, plural, =0 {Since today} one {# day} other {# days}}",
+      "waiting": "{count, plural, =0 {Since today} one {Waiting # day} other {Waiting # days}}",
       "overdue": "Overdue",
-      "delegatedBy": "Delegated by {name}"
+      "delegatedBy": "Delegated by {name}",
+      "summaryLeave": "{type}, {days}: {reason}",
+      "summaryCancellation": "{type}, ends from {date}: {reason}",
+      "summaryCorrection": "{kind}: {reason}"
     },
     "bulk": {
       "help": "Routine requests with no effect on pay (leave, attendance corrections) can be approved together. Everything else is opened first.",
@@ -353,7 +356,13 @@
       "escalate": "was escalated",
       "step_skipped": "step not needed",
       "step_unassigned": "step has nobody yet",
-      "other": "updated"
+      "other": "updated",
+      "system": {
+        "step_skipped": "A step was skipped: not needed",
+        "step_unassigned": "A step has nobody assigned yet",
+        "remind": "A reminder was sent",
+        "escalate": "The request was escalated"
+      }
     },
     "modules": {
       "leave": "Leave",
@@ -530,6 +539,84 @@
       "optional": "Optional",
       "cancel": "Cancel",
       "save": "Save delegation"
+    },
+    "facts": {
+      "title": "What is asked",
+      "unavailableTitle": "The details are not available to you",
+      "unavailableBody": "This request is outside what you can read in its own area, so only its title is shown. You can still decide it, or open its screen.",
+      "type": "Type",
+      "unpaidType": "{type} (unpaid)",
+      "dates": "Dates",
+      "range": "{from} to {to}",
+      "length": "Length",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "startsIn": "starts in the {part}",
+      "endsIn": "ends in the {part}",
+      "portion": {
+        "full": "full day",
+        "first_half": "first half",
+        "second_half": "second half"
+      },
+      "balance": "Available now",
+      "balanceUnknown": "Not shown to you",
+      "reason": "Reason",
+      "endsFrom": "Ends from",
+      "change": "Change",
+      "added": "{days} added",
+      "removed": "{days} taken off",
+      "day": "Day",
+      "correction": "Correction",
+      "recorded": "Recorded",
+      "asked": "Asked",
+      "nothingRecorded": "Nothing recorded",
+      "inAt": "in {time}",
+      "outAt": "out {time}",
+      "status": {
+        "present": "Present",
+        "half_day": "Half day",
+        "absent": "Absent",
+        "weekly_off": "Weekly off",
+        "holiday": "Holiday",
+        "on_leave": "On leave",
+        "work_from_home": "Working from home",
+        "on_duty": "On duty"
+      },
+      "dayKind": {
+        "holiday": "A holiday",
+        "weekly_off": "A weekly off"
+      },
+      "worked": "Worked",
+      "hours": "{hours} h {minutes} min",
+      "earns": "Earns",
+      "outcome": {
+        "comp_off": "A compensatory day off",
+        "extra_pay": "Extra pay",
+        "none": "Nothing"
+      },
+      "position": "Position",
+      "effective": "From",
+      "changeKind": {
+        "create": "A new position",
+        "update": "A change to the position",
+        "move": "A move of the position",
+        "reporting_line": "A change of reporting line",
+        "freeze": "Freeze the position",
+        "unfreeze": "Unfreeze the position",
+        "close": "Close the position"
+      },
+      "correctionKind": {
+        "missed_punch": "A missed punch",
+        "wrong_time": "A wrong time",
+        "wfh": "Work from home",
+        "on_duty": "On duty"
+      },
+      "correctionCounts": {
+        "missed_punch": "The punches above",
+        "wrong_time": "The times above",
+        "wfh": "The day counts as work from home",
+        "on_duty": "The day counts as on duty"
+      },
+      "dayType": "Kind of day"
     }
   }
 }

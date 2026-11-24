@@ -23,8 +23,10 @@ import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-l
 import { addEmployeeLogin, grantRole, ist, pinClocks, seedHomeForTest } from './testing';
 import {
   delegateCandidates,
+  bulkApprove,
   delegationsView,
   inboxView,
+  requestDetailView,
   loadHome,
   loadOrganisation,
   loadTeam,
@@ -354,6 +356,104 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       }
       const after = await countQueries(() => as(farhan, (s) => loadHome(s, { now: NOW })));
       expect(after).toBe(before);
+    });
+  });
+
+  describe('the sheet: dates in the organisation’s days, facts from the owning module', () => {
+    it('shows the organisation’s date for a request made just after local midnight (never the UTC day)', async () => {
+      const lateNight = ist('2026-11-06', '00:30');
+      expect(lateNight.toISOString().slice(0, 10)).toBe('2026-11-05');
+      await as(sameer, (s) =>
+        requestRegularisation(
+          s,
+          {
+            workDate: '2026-11-04',
+            kind: 'missed_punch',
+            requestedIn: ist('2026-11-04', '09:00').toISOString(),
+            requestedOut: ist('2026-11-04', '18:00').toISOString(),
+            reason: 'Forgot to punch on the site visit',
+          },
+          { now: lateNight },
+        ),
+      );
+      const row = (await as(farhan, (s) => inboxView(s, { now: lateNight }))).rows.find(
+        (r) => r.entityType === 'attendance.regularisation' && r.title.includes('2026-11-04'),
+      )!;
+      expect(row.submittedOn).toBe('2026-11-06');
+      const detail = await as(farhan, (s) =>
+        requestDetailView(s, row.requestId, { now: lateNight }),
+      );
+      expect(detail.request.submittedOn).toBe('2026-11-06');
+      expect(detail.trail[0]!.occurredOn).toBe('2026-11-06');
+      expect(JSON.stringify(detail)).not.toContain('2026-11-05');
+      await as(farhan, (s) =>
+        sendBackRequest(
+          s,
+          row.requestId,
+          { comment: 'Please add the site note' },
+          { now: lateNight },
+        ),
+      );
+      const after = await as(sameer, (s) =>
+        requestDetailView(s, row.requestId, { now: lateNight }),
+      );
+      expect(after.trail.at(-1)!.occurredOn).toBe('2026-11-06');
+    });
+
+    it('gives the approver the leave facts: type, dates, length, reason and what is available', async () => {
+      const row = (await as(farhan, (s) => inboxView(s, { now: NOW }))).rows.find(
+        (r) => r.entityType === 'leave.request',
+      )!;
+      expect(row.summary).toMatchObject({ kind: 'leave_request', typeName: 'Earned leave' });
+      const detail = await as(farhan, (s) => requestDetailView(s, row.requestId, { now: NOW }));
+      expect(detail.facts.state).toBe('ok');
+      const facts = (detail.facts as Extract<typeof detail.facts, { state: 'ok' }>).facts;
+      expect(facts).toMatchObject({
+        kind: 'leave_request',
+        typeName: 'Earned leave',
+        startPortion: 'full',
+      });
+      expect((facts as { availableMilli: number | null }).availableMilli).toBeGreaterThan(0);
+      expect((facts as { reason: string }).reason.length).toBeGreaterThan(5);
+      expect(leakedKeys(detail)).toEqual([]);
+    });
+
+    it('keeps the decision for a delegate who cannot read the request, and says the details are not available', async () => {
+      await as(farhan, (s) =>
+        createDelegation(s, {
+          delegateId: lakshmi.userId!,
+          startsOn: TODAY,
+          endsOn: '2026-11-20',
+          reason: 'Cover',
+        }),
+      );
+      const row = (await as(lakshmi, (s) => inboxView(s, { now: NOW }))).rows.find(
+        (r) => r.entityType === 'leave.request' && r.delegatedBy,
+      )!;
+      const detail = await as(lakshmi, (s) => requestDetailView(s, row.requestId, { now: NOW }));
+      expect(detail.can.decide).toBe(true);
+      expect(detail.facts).toEqual({ state: 'unavailable' });
+      // HR can read it, so the same request shows its facts there.
+      const hr = await as(kavita, (s) => requestDetailView(s, row.requestId, { now: NOW }));
+      expect(hr.facts.state).toBe('ok');
+    });
+  });
+
+  describe('approving together (the module’s own service)', () => {
+    it('approves the routine kinds, refuses what is not in the caller’s inbox, and never goes around the safe list', async () => {
+      const waiting = (await as(farhan, (s) => inboxView(s, { now: NOW }))).rows.filter(
+        (r) => r.entityType === 'leave.request',
+      );
+      expect(waiting.length).toBeGreaterThanOrEqual(2);
+      const stranger = '00000000-0000-4000-8000-000000000001';
+      const results = await bulkApprove(
+        t.client.db,
+        farhan,
+        { ids: [waiting[0]!.requestId, waiting[1]!.requestId, stranger], comment: 'Fine' },
+        { now: NOW },
+      );
+      expect(results.map((r) => r.ok)).toEqual([true, true, false]);
+      expect(results[2]).toMatchObject({ error: 'errors.home.notBulkSafe' });
     });
   });
 

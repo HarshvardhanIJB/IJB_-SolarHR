@@ -28,6 +28,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'home.nav': (c) => c.home.nav(),
   'home.inbox.list': (c) => c.home.inbox.list(),
   'home.inbox.bulkApprove': (c) => c.home.inbox.bulkApprove({ ids: [ID] }),
+  'home.inbox.detail': (c) => c.home.inbox.detail({ id: ID }),
   'home.inbox.mine': (c) => c.home.inbox.mine(),
   'home.delegations.list': (c) => c.home.delegations.list(),
   'home.delegations.candidates': (c) => c.home.delegations.candidates({ q: 'Kavita' }),
