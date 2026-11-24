@@ -34,6 +34,7 @@ import {
   IDS_FILE,
   LEAVE_CLOCK_BACKUP,
   NOW,
+  PEOPLE,
   PREFIX,
   SUFFIX,
   TODAY,
@@ -200,6 +201,11 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     `update people set full_name = replace(full_name, 'Demo-Close', $2) where id = any($1::uuid[])`,
     [Object.values(fixture.persons), SUFFIX],
   );
+  // Dev has no part in a story: the name the palette tests need in the list of people (see PEOPLE.fuzzy).
+  await pool.query(`update people set full_name = $2 where id = $1`, [
+    fixture.persons.dev,
+    PEOPLE.fuzzy,
+  ]);
   for (const key of ['lead', 'asha', 'bala'] as const) {
     await pool.query(`update people set user_id = $1 where id = $2`, [
       logins[key],

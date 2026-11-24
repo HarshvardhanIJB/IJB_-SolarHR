@@ -36,6 +36,12 @@ export const PEOPLE = {
   asha: `Asha Pillai ${SUFFIX}`,
   bala: `Bala Menon ${SUFFIX}`,
   chetan: `Chetan Iyer ${SUFFIX}`,
+  /**
+   * Nobody the stories use: a name whose letters p-a-y-r-o-l-l occur in this order ("Payal Rao Lalli"), which
+   * cmdk's own fuzzy scorer matched to the query "payroll" and ranked among the pages. The palette tests
+   * rely on it being in the list of people.
+   */
+  fuzzy: `Payal Rao Lalli ${SUFFIX}`,
 } as const;
 
 /** The days of the story. */

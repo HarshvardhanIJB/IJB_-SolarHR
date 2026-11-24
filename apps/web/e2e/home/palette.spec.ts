@@ -1,16 +1,19 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
-import { HR_STATE } from './env';
+import { HR_STATE, PEOPLE } from './env';
 import { closeHomeDb } from './support';
 
 /*
  * The search palette: typing quickly and pressing Enter must open what the person saw selected, never
  * a person who arrived a moment later and took the selection. The people names load in the
- * background and join the list when they arrive; people are matched by name or employee code only,
- * so a page typed by name ("payroll") is never outranked by someone who merely works in payroll.
- * These tests hold the names back, type at once, and let them arrive between keys and before Enter,
- * then check that no person appeared among the results and that Enter opened the page that was
- * selected when it was pressed.
+ * background and join the list when they arrive. The palette matches words, never letters scattered
+ * over a string (cmdk's own scorer did, over the item's id too): a page typed by name ("payroll") is
+ * never outranked by a person whose name merely contains those letters in that order. The home's
+ * setup names one person for that, "Payal Rao Lalli" (p-a-y-r-o-l-l in order), who is in the list for
+ * every test here and was among the results for "payroll" with the old scorer, whatever else is in
+ * the database. These tests hold the names back, type at once, and let them arrive between keys and
+ * before Enter, then check who is among the results and that Enter opened the page that was selected
+ * when it was pressed.
  */
 
 test.afterAll(async () => {
@@ -72,7 +75,7 @@ test.describe('Enter acts on the selected result', () => {
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     expect(await names(page)).toEqual(before);
-    expect((await names(page)).join(' ')).not.toContain('Vikram');
+    expect((await names(page)).join(' ')).not.toContain('Payal');
     expect((await selected(page).innerText()).split('\n')[0]).toBe(visible);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/staff\/payroll$/);
@@ -87,12 +90,36 @@ test.describe('Enter acts on the selected result', () => {
     await page.keyboard.type('pay', { delay: 0 });
     release();
     await page.waitForResponse((response) => response.url().includes('people.directory.names'));
+    // "Payal" starts with "pay" too: equal to the page, so the page given first keeps the selection.
+    await expect(page.locator('[cmdk-item]', { hasText: 'Payal' })).toHaveCount(1);
+    expect((await selected(page).innerText()).split('\n')[0]).toBe('Payroll');
     await page.keyboard.type('roll', { delay: 0 });
-    expect((await names(page)).join(' ')).not.toContain('Vikram');
+    // With the whole word typed, the person whose name only holds its letters is gone.
+    await expect(page.locator('[cmdk-item]', { hasText: 'Payal' })).toHaveCount(0);
     const visible = (await selected(page).innerText()).split('\n')[0];
     expect(visible).toBe('Payroll');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/staff\/payroll$/);
+  });
+
+  test('a person whose name holds the letters of a page in order is not a result for it', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/staff/approvals');
+    // The names are in the list once they have loaded and rendered: "Payal" is found by "payal".
+    await expect(async () => {
+      await page.keyboard.press('ControlOrMeta+k');
+      await page.locator('[cmdk-input]').waitFor();
+      await page.keyboard.type('payal', { delay: 0 });
+      await expect(selected(page)).toContainText(PEOPLE.fuzzy, { timeout: 1500 });
+    }).toPass({ timeout: 30_000 });
+    await page.locator('[cmdk-input]').fill('payroll');
+    await expect(selected(page)).toContainText('Payroll');
+    expect((await names(page)).join(' ')).not.toContain('Payal');
+    await page.locator('[cmdk-input]').fill('pay groups');
+    await expect(selected(page)).toContainText('Pay groups');
+    expect((await names(page)).join(' ')).not.toContain('Payal');
   });
 
   test('a person loaded before the palette opens is found by name and opened', async ({ page }) => {
