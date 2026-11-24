@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import net from 'node:net';
 import pg from 'pg';
 import { createDb, type DbClient } from './client';
 import { migrateDatabase } from './migrate';
@@ -89,6 +90,63 @@ export async function createTestDatabase(
     drop: async () => {
       await client.close().catch(() => undefined);
       await adminQuery(baseUrl, [`drop database if exists "${name}" with (force)`]);
+    },
+  };
+}
+
+export interface WakingDatabase {
+  /** A connection string for the database as it is while "asleep": the port refuses connections. */
+  url: string;
+  /** Starts forwarding to the real database (the database "wakes"). */
+  wake: () => Promise<void>;
+  /** Number of connections accepted since the wake. */
+  accepted: () => number;
+  close: () => Promise<void>;
+}
+
+/**
+ * A database that is asleep until `wake()`: a free local port that refuses connections (ECONNREFUSED,
+ * as a sleeping host's database does), then forwards every connection to the real database at
+ * `targetUrl`. Lets a test see what the code does when the connection is refused first and works
+ * later. Call `close()` in `afterAll`.
+ */
+export async function createWakingDatabase(targetUrl: string): Promise<WakingDatabase> {
+  const target = new URL(targetUrl);
+  // Find a free port, then release it: until the wake nothing listens there.
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const port = (probe.address() as net.AddressInfo).port;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+
+  let accepted = 0;
+  const sockets = new Set<net.Socket>();
+  const proxy = net.createServer((client) => {
+    accepted += 1;
+    const upstream = net.connect(Number(target.port || 5432), target.hostname);
+    sockets.add(client);
+    sockets.add(upstream);
+    client.pipe(upstream);
+    upstream.pipe(client);
+    const end = () => {
+      client.destroy();
+      upstream.destroy();
+    };
+    client.on('error', end);
+    upstream.on('error', end);
+    client.on('close', end);
+    upstream.on('close', end);
+  });
+
+  const url = new URL(targetUrl);
+  url.hostname = '127.0.0.1';
+  url.port = String(port);
+  return {
+    url: url.toString(),
+    wake: () => new Promise<void>((resolve) => proxy.listen(port, '127.0.0.1', resolve)),
+    accepted: () => accepted,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      if (proxy.listening) await new Promise<void>((resolve) => proxy.close(() => resolve()));
     },
   };
 }
