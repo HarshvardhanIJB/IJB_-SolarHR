@@ -81,12 +81,20 @@ export async function listLayouts(s: ScopedSession): Promise<LayoutRow[]> {
 /** Adds a layout or changes one (a new version; files already made keep the layout they were made with). */
 export async function saveLayout(
   s: ScopedSession,
-  input: { id?: string; key: string; name: string; definition: unknown; active?: boolean },
+  input: {
+    id?: string | undefined;
+    key: string;
+    name: string;
+    definition: unknown;
+    active?: boolean | undefined;
+  },
 ): Promise<LayoutRow> {
   require_(s, 'payroll.layout.manage');
-  if (!/^[a-z][a-z0-9_]{1,40}$/.test(input.key)) throw new ValidationError('errors.payrollOutputs.layoutKey');
+  if (!/^[a-z][a-z0-9_]{1,40}$/.test(input.key))
+    throw new ValidationError('errors.payrollOutputs.layoutKey');
   const name = input.name.trim();
-  if (name.length < 2 || name.length > 80) throw new ValidationError('errors.payrollOutputs.layoutName');
+  if (name.length < 2 || name.length > 80)
+    throw new ValidationError('errors.payrollOutputs.layoutName');
   const parsed = layoutSchema.safeParse(input.definition);
   if (!parsed.success) throw new ValidationError('errors.payrollOutputs.layoutInvalid');
   if (validateLayout(parsed.data).length > 0)
@@ -113,7 +121,9 @@ export async function saveLayout(
     const [dup] = await s.tx
       .select({ id: payrollBankLayouts.id })
       .from(payrollBankLayouts)
-      .where(and(eq(payrollBankLayouts.orgId, s.actor.orgId), eq(payrollBankLayouts.key, input.key)));
+      .where(
+        and(eq(payrollBankLayouts.orgId, s.actor.orgId), eq(payrollBankLayouts.key, input.key)),
+      );
     if (dup) throw new ConflictError('errors.payrollOutputs.layoutKeyTaken');
     [saved] = await s.tx
       .insert(payrollBankLayouts)
@@ -207,7 +217,12 @@ export type GenerateResult =
   | {
       ok: false;
       reason: 'file_problems';
-      problems: { code: FileProblem['code']; field: string; personId: string | null; name: string | null }[];
+      problems: {
+        code: FileProblem['code'];
+        field: string;
+        personId: string | null;
+        name: string | null;
+      }[];
     };
 
 const KIND_LETTER = { regular: 'R', supplementary: 'S', off_cycle: 'O' } as const;
@@ -225,25 +240,28 @@ export async function generateBankFiles(
     layoutId: string;
     debitAccountId: string;
     valueDate: string;
-    personIds?: readonly string[];
+    personIds?: readonly string[] | undefined;
   },
   deps: DocumentDeps = {},
 ): Promise<GenerateResult> {
   require_(s, 'payroll.bankfile.generate');
   require_(s, 'payroll.result.read');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.valueDate)) throw new ValidationError('errors.core.badDate');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.valueDate))
+    throw new ValidationError('errors.core.badDate');
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'locked' && run.status !== 'paid')
     throw new ConflictError('errors.payrollOutputs.notLocked');
   const [layoutRow] = await s.tx
     .select()
     .from(payrollBankLayouts)
-    .where(and(eq(payrollBankLayouts.orgId, s.actor.orgId), eq(payrollBankLayouts.id, input.layoutId)));
+    .where(
+      and(eq(payrollBankLayouts.orgId, s.actor.orgId), eq(payrollBankLayouts.id, input.layoutId)),
+    );
   if (!layoutRow || !layoutRow.active) throw new NotFoundError();
   const layout = layoutSchema.parse(layoutRow.definition);
   const debitRow = (
-    await delegated(s, ['core.bank_account.read']).tx
-      .select()
+    await delegated(s, ['core.bank_account.read'])
+      .tx.select()
       .from(legalEntityBankAccounts)
       .where(
         and(
@@ -273,7 +291,7 @@ export async function generateBankFiles(
   }
   const payable = register.filter((p) => p.state === 'included' && p.payNet > 0n);
   const reissue = input.personIds !== undefined;
-  let chosen = payable;
+  let chosen: typeof payable;
   if (reissue) {
     const wanted = new Set(input.personIds);
     chosen = payable.filter((p) => wanted.has(p.personId));
@@ -347,9 +365,10 @@ export async function generateBankFiles(
   });
   const debitBank = debitRow.ifsc.slice(0, 4);
   const groups: (typeof rows)[] = layout.splitSameBank
-    ? [rows.filter((r) => r.ifsc.slice(0, 4) === debitBank), rows.filter((r) => r.ifsc.slice(0, 4) !== debitBank)].filter(
-        (g) => g.length > 0,
-      )
+    ? [
+        rows.filter((r) => r.ifsc.slice(0, 4) === debitBank),
+        rows.filter((r) => r.ifsc.slice(0, 4) !== debitBank),
+      ].filter((g) => g.length > 0)
     : [rows];
 
   const ctxOf = (part: number) => ({
@@ -472,8 +491,8 @@ async function viewsOf(
     .from(payrollBankLayouts)
     .where(eq(payrollBankLayouts.orgId, s.actor.orgId));
   const layoutName = new Map(layouts.map((l) => [l.id, l.name]));
-  const accounts = await delegated(s, ['core.bank_account.read']).tx
-    .select()
+  const accounts = await delegated(s, ['core.bank_account.read'])
+    .tx.select()
     .from(legalEntityBankAccounts)
     .where(eq(legalEntityBankAccounts.orgId, s.actor.orgId));
   const account = new Map(accounts.map((a) => [a.id, a]));
@@ -491,7 +510,10 @@ async function viewsOf(
       ),
     );
   const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
-  const users = await userNamesOf(s, [...rows.map((r) => r.madeBy), ...rows.map((r) => r.releasedBy)]);
+  const users = await userNamesOf(s, [
+    ...rows.map((r) => r.madeBy),
+    ...rows.map((r) => r.releasedBy),
+  ]);
   const showTotal = can(s, 'payroll.result.read');
   return Promise.all(
     rows.map(async (r) => {
@@ -511,7 +533,9 @@ async function viewsOf(
         madeAt: r.madeAt.toISOString(),
         releasedBy: r.releasedBy ? (users.get(r.releasedBy) ?? null) : null,
         releasedAt: r.releasedAt?.toISOString() ?? null,
-        debit: acc ? { accountName: acc.accountName, masked: `XXXXXX${acc.accountNumberLast4}` } : null,
+        debit: acc
+          ? { accountName: acc.accountName, masked: `XXXXXX${acc.accountNumberLast4}` }
+          : null,
         approvalRequestId: requestOf.get(r.id) ?? null,
       };
     }),
@@ -530,7 +554,10 @@ async function userNamesOf(s: ScopedSession, ids: readonly (string | null)[]) {
 }
 
 /** The bank files of a run (counts, totals, control hash, who made and released them). Needs `payroll.bankfile.read`. */
-export async function listBankFiles(s: ScopedSession, input: { runId: string }): Promise<BankFileView[]> {
+export async function listBankFiles(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<BankFileView[]> {
   require_(s, 'payroll.bankfile.read');
   await s.get(runsResource, input.runId);
   const rows = await s.tx
@@ -545,7 +572,10 @@ export async function listBankFiles(s: ScopedSession, input: { runId: string }):
 // Release and download
 
 /** Releases a file made by someone else (the approval engine refuses its maker). Needs `payroll.bankfile.release`. */
-export async function releaseBankFile(s: ScopedSession, input: { fileId: string }): Promise<BankFileView> {
+export async function releaseBankFile(
+  s: ScopedSession,
+  input: { fileId: string },
+): Promise<BankFileView> {
   require_(s, 'payroll.bankfile.release');
   const file = await fileOf(s, input.fileId);
   if (file.status !== 'generated') throw new ConflictError('errors.payrollOutputs.notWaiting');
@@ -612,7 +642,12 @@ export async function downloadBankFile(
     action: 'payroll.bankfile.downloaded',
     entityType: AUDIT.bankFile,
     entityId: file.id,
-    metadata: { runId: file.runId, batch: file.batchNo, part: file.part, controlHash: file.controlHash },
+    metadata: {
+      runId: file.runId,
+      batch: file.batchNo,
+      part: file.part,
+      controlHash: file.controlHash,
+    },
   });
   return { url: link.url, fileName: link.fileName };
 }
@@ -631,8 +666,10 @@ export function registerBankApprovals(): void {
         .from(payrollBankFiles)
         .where(eq(payrollBankFiles.id, request.entityId))
         .for('update');
-      if (!file || file.status !== 'generated') throw new ConflictError('errors.payrollOutputs.notWaiting');
-      if (file.madeBy === session.actor.userId) throw new ConflictError('errors.payrollOutputs.makerCannotRelease');
+      if (!file || file.status !== 'generated')
+        throw new ConflictError('errors.payrollOutputs.notWaiting');
+      if (file.madeBy === session.actor.userId)
+        throw new ConflictError('errors.payrollOutputs.makerCannotRelease');
       await trusted.tx
         .update(payrollBankFiles)
         .set({ status: 'released', releasedBy: session.actor.userId, releasedAt: new Date() })
@@ -654,7 +691,13 @@ export function registerBankApprovals(): void {
         action: 'payroll.bankfile.released',
         entityType: AUDIT.bankFile,
         entityId: file.id,
-        metadata: { runId: file.runId, batch: file.batchNo, part: file.part, count: file.personCount, controlHash: file.controlHash },
+        metadata: {
+          runId: file.runId,
+          batch: file.batchNo,
+          part: file.part,
+          count: file.personCount,
+          controlHash: file.controlHash,
+        },
       });
     },
     onRejected: voidFile,

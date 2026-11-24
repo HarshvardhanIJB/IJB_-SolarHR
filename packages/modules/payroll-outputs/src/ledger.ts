@@ -1,7 +1,12 @@
 import { and, asc, desc, eq, isNull, lte, or, sql } from '@solarhr/db/orm';
 import { payrollLedgerMappings, payrollOutputFiles } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
-import { exportToBuffer, type CellValue, type ColumnDef, type ImportSpec } from '@solarhr/core/excel';
+import {
+  exportToBuffer,
+  type CellValue,
+  type ColumnDef,
+  type ImportSpec,
+} from '@solarhr/core/excel';
 import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
 import { getRun, runsResource } from '@solarhr/module-payroll-run';
 import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
@@ -28,6 +33,8 @@ import { loadRegisterPeople, storeOutputFile } from './register';
 export interface MappingView {
   id: string;
   key: string;
+  /** The words for the key when it was mapped, or null. */
+  label: string | null;
   ledger: string;
   splitDepartment: boolean;
   splitCostCentre: boolean;
@@ -38,6 +45,7 @@ export interface MappingView {
 const toView = (r: typeof payrollLedgerMappings.$inferSelect): MappingView => ({
   id: r.id,
   key: r.key,
+  label: r.label,
   ledger: r.ledgerName,
   splitDepartment: r.splitDepartment,
   splitCostCentre: r.splitCostCentre,
@@ -56,7 +64,10 @@ export async function listMappings(s: ScopedSession): Promise<MappingView[]> {
 }
 
 /** The mapping in force on a date, by key. */
-export async function mappingOn(s: ScopedSession, date: string): Promise<Map<string, LedgerMapping>> {
+export async function mappingOn(
+  s: ScopedSession,
+  date: string,
+): Promise<Map<string, LedgerMapping>> {
   const rows = await s.tx
     .select()
     .from(payrollLedgerMappings)
@@ -64,7 +75,10 @@ export async function mappingOn(s: ScopedSession, date: string): Promise<Map<str
       and(
         eq(payrollLedgerMappings.orgId, s.actor.orgId),
         lte(payrollLedgerMappings.effectiveFrom, date),
-        or(isNull(payrollLedgerMappings.effectiveTo), sql`${payrollLedgerMappings.effectiveTo} >= ${date}`),
+        or(
+          isNull(payrollLedgerMappings.effectiveTo),
+          sql`${payrollLedgerMappings.effectiveTo} >= ${date}`,
+        ),
       ),
     );
   return new Map(
@@ -85,6 +99,7 @@ export async function saveMapping(
   s: ScopedSession,
   input: {
     key: string;
+    label?: string | undefined;
     ledger: string;
     splitDepartment: boolean;
     splitCostCentre: boolean;
@@ -93,16 +108,23 @@ export async function saveMapping(
 ): Promise<MappingView[]> {
   require_(s, 'payroll.mapping.manage');
   const ledger = input.ledger.trim();
-  if (ledger.length < 2 || ledger.length > 100) throw new ValidationError('errors.payrollOutputs.ledgerName');
-  if (!/^[\w.:|-]{1,120}$/.test(input.key)) throw new ValidationError('errors.payrollOutputs.mappingKey');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom)) throw new ValidationError('errors.core.badDate');
+  if (ledger.length < 2 || ledger.length > 100)
+    throw new ValidationError('errors.payrollOutputs.ledgerName');
+  if (!/^[\w.:|-]{1,120}$/.test(input.key))
+    throw new ValidationError('errors.payrollOutputs.mappingKey');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
+    throw new ValidationError('errors.core.badDate');
   const rows = await s.tx
     .select()
     .from(payrollLedgerMappings)
-    .where(and(eq(payrollLedgerMappings.orgId, s.actor.orgId), eq(payrollLedgerMappings.key, input.key)));
+    .where(
+      and(eq(payrollLedgerMappings.orgId, s.actor.orgId), eq(payrollLedgerMappings.key, input.key)),
+    );
   if (rows.some((r) => r.effectiveFrom >= input.effectiveFrom))
     throw new ConflictError('errors.payrollOutputs.mappingLater');
-  for (const open of rows.filter((r) => r.effectiveTo === null || r.effectiveTo >= input.effectiveFrom)) {
+  for (const open of rows.filter(
+    (r) => r.effectiveTo === null || r.effectiveTo >= input.effectiveFrom,
+  )) {
     const before = new Date(`${input.effectiveFrom}T00:00:00Z`);
     before.setUTCDate(before.getUTCDate() - 1);
     await s.tx
@@ -115,6 +137,7 @@ export async function saveMapping(
     .values({
       orgId: s.actor.orgId,
       key: input.key,
+      label: input.label?.trim().slice(0, 120) || null,
       ledgerName: ledger,
       splitDepartment: input.splitDepartment,
       splitCostCentre: input.splitCostCentre,
@@ -147,7 +170,8 @@ export interface JournalView {
 
 async function build(s: ScopedSession, runId: string) {
   const run = await getRun(s, { runId });
-  if (run.status !== 'locked' && run.status !== 'paid') throw new ConflictError('errors.payrollOutputs.notLocked');
+  if (run.status !== 'locked' && run.status !== 'paid')
+    throw new ConflictError('errors.payrollOutputs.notLocked');
   const people = await loadRegisterPeople(s, runId);
   if (people.length === 0) throw new ConflictError('errors.payrollOutputs.notReady');
   const mapping = await mappingOn(s, run.payDate);
@@ -161,7 +185,13 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
   const { run, journal, unmapped } = await build(s, input.runId);
   const names = await unitNames(s);
   return {
-    run: { id: run.id, periodFrom: run.periodFrom, payDate: run.payDate, kind: run.kind, status: run.status },
+    run: {
+      id: run.id,
+      periodFrom: run.periodFrom,
+      payDate: run.payDate,
+      kind: run.kind,
+      status: run.status,
+    },
     unmapped: unmapped.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     lines: (journal?.lines ?? []).map((l) => ({
       ledger: l.ledger,
@@ -190,10 +220,7 @@ export async function mappingNeeds(s: ScopedSession, input: { runId: string }): 
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-async function journalBytes(
-  s: ScopedSession,
-  view: JournalView,
-): Promise<Buffer> {
+async function journalBytes(s: ScopedSession, view: JournalView): Promise<Buffer> {
   const columns: ColumnDef[] = [
     { key: 'ledger', header: 'Ledger', type: 'text', example: '', allowFormulaChars: true },
     { key: 'department', header: 'Department', type: 'text', example: '' },
@@ -228,7 +255,7 @@ async function journalBytes(
 /** The journal as Excel or as a Tally voucher file. Refused (listing what is unmapped) until every code has a ledger. */
 export async function exportJournal(
   s: ScopedSession,
-  input: { runId: string; format: 'xlsx' | 'tally'; company?: string },
+  input: { runId: string; format: 'xlsx' | 'tally'; company?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
   require_(s, 'payroll.journal.read');
@@ -255,7 +282,10 @@ export async function exportJournal(
       date: run.payDate,
       narration: `Salary ${monthLabel(run.periodFrom)}${run.kind === 'regular' ? '' : ` (${run.kind.replace('_', '-')})`}`,
       costName: (d, c) => {
-        const parts = [d ? names.departments.get(d) : null, c ? names.costCentres.get(c) : null].filter(Boolean);
+        const parts = [
+          d ? names.departments.get(d) : null,
+          c ? names.costCentres.get(c) : null,
+        ].filter(Boolean);
         return parts.length ? parts.join(' / ') : null;
       },
     });

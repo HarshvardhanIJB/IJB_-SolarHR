@@ -211,7 +211,9 @@ export interface TaxSheetLike {
 export function taxSummaryOf(sheet: TaxSheetLike): SlipTax {
   const applied = sheet.regimes.find((r) => r.regime === sheet.regime.applied) ?? sheet.regimes[0];
   const find = (lines: { key: string; amount: string }[], suffix: string) => {
-    const line = lines.find((l) => l.key === suffix || l.key.endsWith(`.${suffix}`) || l.key.endsWith(suffix));
+    const line = lines.find(
+      (l) => l.key === suffix || l.key.endsWith(`.${suffix}`) || l.key.endsWith(suffix),
+    );
     return line ? BigInt(line.amount) : null;
   };
   const here = find(sheet.tds.lines, 'deducted_here');

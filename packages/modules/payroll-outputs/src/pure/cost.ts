@@ -46,7 +46,9 @@ export function rollUp(
       employerContributions: sum(g.rows.map((r) => r.employerContributions)),
       cost: sum(g.rows.map((r) => r.cost)),
     }))
-    .sort((a, b) => (a.cost === b.cost ? a.label.localeCompare(b.label) : a.cost > b.cost ? -1 : 1));
+    .sort((a, b) =>
+      a.cost === b.cost ? a.label.localeCompare(b.label) : a.cost > b.cost ? -1 : 1,
+    );
 }
 
 /** Merges groups with fewer than `minimum` people into one group (kept apart when it would be alone). */

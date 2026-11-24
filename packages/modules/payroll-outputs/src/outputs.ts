@@ -1,9 +1,13 @@
-import { and, asc, eq, notInArray, sql } from '@solarhr/db/orm';
+import { and, asc, eq, sql } from '@solarhr/db/orm';
 import { payrollOutputFiles, payrollOutputs, type Database } from '@solarhr/db';
 import { systemActor, withScope, type ScopedSession } from '@solarhr/core';
-import { registerRunLockedHook, registerRunPaidHook } from '@solarhr/module-payroll-run';
+import {
+  registerRunLockedHook,
+  registerRunPaidHook,
+  runsResource,
+} from '@solarhr/module-payroll-run';
 import { AUDIT, OUTPUT_ERRORS } from './constants';
-import type { OutputDeps } from './context';
+import { require_, type OutputDeps } from './context';
 import { gatherRun } from './gather';
 import { createSlips, renderQueuedSlips } from './payslips';
 import { checkAgainstRun } from './pure';
@@ -151,9 +155,7 @@ export async function runOutputsSweep(
   }
 
   if (deps.renderer) {
-    const orgs = await db
-      .selectDistinct({ orgId: payrollOutputs.orgId })
-      .from(payrollOutputs);
+    const orgs = await db.selectDistinct({ orgId: payrollOutputs.orgId }).from(payrollOutputs);
     for (const { orgId } of orgs) {
       // Register PDFs the lock-time pass could not draw (no renderer then).
       const missing = await db
@@ -180,4 +182,25 @@ export async function runOutputsSweep(
   return result;
 }
 
-void notInArray;
+export interface OutputsStatus {
+  /** Nothing is queued for a run that is not locked yet. */
+  status: 'not_locked' | 'queued' | 'running' | 'ready' | 'failed';
+  /** Stable code of why it failed (no figures). */
+  errorCode: string | null;
+}
+
+/** Whether the register and the slips of a run have been made. Needs `payroll.run.read`. */
+export async function outputsStatus(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<OutputsStatus> {
+  require_(s, 'payroll.run.read');
+  await s.get(runsResource, input.runId);
+  const [row] = await s.tx
+    .select({ status: payrollOutputs.status, errorCode: payrollOutputs.errorCode })
+    .from(payrollOutputs)
+    .where(and(eq(payrollOutputs.orgId, s.actor.orgId), eq(payrollOutputs.runId, input.runId)));
+  return row
+    ? { status: row.status as OutputsStatus['status'], errorCode: row.errorCode }
+    : { status: 'not_locked', errorCode: null };
+}

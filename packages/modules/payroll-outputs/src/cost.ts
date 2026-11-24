@@ -29,16 +29,18 @@ export type Dimension = (typeof DIMENSIONS)[number];
 export interface CostReportInput {
   dimension: Dimension;
   /** One run, or a range of months (first day of each, inclusive). */
-  runId?: string;
-  from?: string;
-  to?: string;
+  runId?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
   /** Narrow to one legal entity. */
-  legalEntityId?: string;
+  legalEntityId?: string | undefined;
 }
 
 export interface CostReport {
   dimension: Dimension;
-  scope: { kind: 'run'; runId: string; periodFrom: string } | { kind: 'range'; from: string; to: string };
+  scope:
+    | { kind: 'run'; runId: string; periodFrom: string }
+    | { kind: 'range'; from: string; to: string };
   previous: { from: string; to: string } | null;
   minGroup: number;
   groups: {
@@ -105,16 +107,14 @@ interface Row {
   cost: bigint;
 }
 
-async function rowsFor(
-  s: ScopedSession,
-  runIds: string[],
-  dimension: Dimension,
-): Promise<Row[]> {
+async function rowsFor(s: ScopedSession, runIds: string[], dimension: Dimension): Promise<Row[]> {
   if (runIds.length === 0) return [];
   const rows = await s.tx
     .select()
     .from(payrollRegisterRows)
-    .where(and(eq(payrollRegisterRows.orgId, s.actor.orgId), inArray(payrollRegisterRows.runId, runIds)));
+    .where(
+      and(eq(payrollRegisterRows.orgId, s.actor.orgId), inArray(payrollRegisterRows.runId, runIds)),
+    );
   const out: Row[] = [];
   for (const r of rows) {
     const body = await unsealJson<Pick<RegisterPerson, 'totals'>>(s, SEAL.row, r.rowEnc);
@@ -188,7 +188,11 @@ export async function costReport(s: ScopedSession, input: CostReportInput): Prom
     // The earlier regular run of the same pay group.
     const [before] = (
       await s.tx
-        .select({ id: payrollRuns.id, periodFrom: payrollRuns.periodFrom, periodTo: payrollRuns.periodTo })
+        .select({
+          id: payrollRuns.id,
+          periodFrom: payrollRuns.periodFrom,
+          periodTo: payrollRuns.periodTo,
+        })
         .from(payrollRuns)
         .where(
           and(
@@ -209,7 +213,8 @@ export async function costReport(s: ScopedSession, input: CostReportInput): Prom
     if (!input.from || !input.to) throw new ValidationError('errors.payrollOutputs.range');
     const from = monthStart(input.from);
     const to = monthStart(input.to);
-    if (to < from || monthsBetween(from, to) > 36) throw new ValidationError('errors.payrollOutputs.range');
+    if (to < from || monthsBetween(from, to) > 36)
+      throw new ValidationError('errors.payrollOutputs.range');
     current = await lockedRunsIn(s, from, to, input.legalEntityId);
     const span = monthsBetween(from, to);
     const prevFrom = addMonths(from, -span);
@@ -225,7 +230,11 @@ export async function costReport(s: ScopedSession, input: CostReportInput): Prom
     'Other',
   );
   const before = previous
-    ? suppressSmall(rollUp(await rowsFor(s, previous, input.dimension), labelOf), costMinGroup, 'Other')
+    ? suppressSmall(
+        rollUp(await rowsFor(s, previous, input.dimension), labelOf),
+        costMinGroup,
+        'Other',
+      )
     : null;
   const change = changeFrom(groups, before);
   const totals = costTotals(groups);
@@ -260,7 +269,10 @@ export async function costReport(s: ScopedSession, input: CostReportInput): Prom
 }
 
 /** The report as an Excel workbook (aggregates only), through core's kit. */
-export async function costReportWorkbook(s: ScopedSession, input: CostReportInput): Promise<Buffer> {
+export async function costReportWorkbook(
+  s: ScopedSession,
+  input: CostReportInput,
+): Promise<Buffer> {
   const report = await costReport(s, input);
   const columns: ColumnDef[] = [
     { key: 'group', header: 'Group', type: 'text', example: '', allowFormulaChars: true },
@@ -295,5 +307,6 @@ export async function costReportWorkbook(s: ScopedSession, input: CostReportInpu
     commit: async () => undefined,
     exportRows: async () => rows,
   };
-  return (await exportToBuffer(spec, { s: delegated(s, []), now: new Date() }, { reveal: true })).bytes;
+  return (await exportToBuffer(spec, { s: delegated(s, []), now: new Date() }, { reveal: true }))
+    .bytes;
 }

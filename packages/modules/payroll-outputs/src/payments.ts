@@ -38,7 +38,10 @@ export interface PaymentView {
   latest: boolean;
 }
 
-export async function listPayments(s: ScopedSession, input: { runId: string }): Promise<PaymentView[]> {
+export async function listPayments(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<PaymentView[]> {
   require_(s, 'payroll.bankfile.read');
   await s.get(runsResource, input.runId);
   const rows = await s.tx
@@ -82,7 +85,12 @@ const NEEDS_REASON = new Set<PaymentStatus>(['failed', 'returned']);
 async function apply(
   s: ScopedSession,
   payment: Payment,
-  change: { status: PaymentStatus; reason: string | null; date: string | null; bankReference?: string | null },
+  change: {
+    status: PaymentStatus;
+    reason: string | null;
+    date: string | null;
+    bankReference?: string | null;
+  },
   source: 'manual' | 'import',
 ): Promise<boolean> {
   if (payment.status === 'prepared' || payment.status === 'void')
@@ -120,7 +128,10 @@ async function apply(
   return true;
 }
 
-function checkChange(change: { status: PaymentStatus; reason: string | null; date: string | null }, today: string) {
+function checkChange(
+  change: { status: PaymentStatus; reason: string | null; date: string | null },
+  today: string,
+) {
   if (change.status === 'sent') {
     return;
   }
@@ -134,7 +145,12 @@ function checkChange(change: { status: PaymentStatus; reason: string | null; dat
 /** Marks one payment paid, failed or returned (with the bank's reason and the date), by hand. */
 export async function recordPaymentStatus(
   s: ScopedSession,
-  input: { paymentId: string; status: PaymentStatus; reason?: string | null; date?: string | null },
+  input: {
+    paymentId: string;
+    status: PaymentStatus;
+    reason?: string | null | undefined;
+    date?: string | null | undefined;
+  },
   options: { now?: Date } = {},
 ): Promise<PaymentView[]> {
   require_(s, 'payroll.payment.record');
@@ -161,7 +177,13 @@ export interface ResponseImportResult {
   unchanged: number;
   unknownReferences: string[];
   problems: { line: number; code: string }[];
-  rows: { reference: string; personName: string; status: PaymentStatus; reason: string | null; date: string | null }[];
+  rows: {
+    reference: string;
+    personName: string;
+    status: PaymentStatus;
+    reason: string | null;
+    date: string | null;
+  }[];
 }
 
 /**
@@ -179,7 +201,9 @@ export async function importPaymentResponse(
   const [layoutRow] = await s.tx
     .select()
     .from(payrollBankLayouts)
-    .where(and(eq(payrollBankLayouts.orgId, s.actor.orgId), eq(payrollBankLayouts.id, input.layoutId)));
+    .where(
+      and(eq(payrollBankLayouts.orgId, s.actor.orgId), eq(payrollBankLayouts.id, input.layoutId)),
+    );
   if (!layoutRow) throw new NotFoundError();
   const layout = layoutSchema.parse(layoutRow.definition);
   if (!layout.response) throw new ValidationError('errors.payrollOutputs.noResponseLayout');
@@ -211,7 +235,15 @@ export async function importPaymentResponse(
     problems: parsed.problems.map((p) => ({ line: p.line, code: p.code })),
     rows: [],
   };
-  const todo: { payment: Payment; change: { status: PaymentStatus; reason: string | null; date: string | null; bankReference: string | null } }[] = [];
+  const todo: {
+    payment: Payment;
+    change: {
+      status: PaymentStatus;
+      reason: string | null;
+      date: string | null;
+      bankReference: string | null;
+    };
+  }[] = [];
   for (const row of parsed.rows) {
     const payment = byRef.get(row.reference);
     if (!payment) {
@@ -316,9 +348,14 @@ export async function settlement(s: ScopedSession, input: { runId: string }): Pr
  * Records the run's "pay" stage once everyone payable is paid. Called after every status change when
  * the caller may (the payer cannot be the person who locked the run); also callable on its own.
  */
-export async function recordRunPaid(s: ScopedSession, input: { runId: string }, options: { now?: Date } = {}) {
+export async function recordRunPaid(
+  s: ScopedSession,
+  input: { runId: string },
+  options: { now?: Date } = {},
+) {
   const state = await settlement(s, input);
-  if (!state.allPaid || !state.lastPaidOn) throw new ConflictError('errors.payrollOutputs.notEveryonePaid');
+  if (!state.allPaid || !state.lastPaidOn)
+    throw new ConflictError('errors.payrollOutputs.notEveryonePaid');
   const files = await s.tx
     .select({ batchNo: payrollBankFiles.batchNo })
     .from(payrollBankFiles)

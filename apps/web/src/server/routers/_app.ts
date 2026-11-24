@@ -18,6 +18,7 @@ import { onboarding } from './onboarding';
 import { joining } from './joining';
 import { org } from './org';
 import { peopleRouter } from './people';
+import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
@@ -50,6 +51,7 @@ export const appRouter = router({
   leave,
   periodClose,
   payrollRun,
+  payrollOutputs,
   demo,
 });
 

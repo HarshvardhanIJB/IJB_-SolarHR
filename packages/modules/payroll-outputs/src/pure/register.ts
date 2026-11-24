@@ -165,10 +165,7 @@ export interface RunFigures extends FigureTotals {
 }
 
 /** Differences between the register and the run's own stored totals; empty when they agree to the paisa. */
-export function checkAgainstRun(
-  people: readonly RegisterPerson[],
-  run: RunFigures,
-): Mismatch[] {
+export function checkAgainstRun(people: readonly RegisterPerson[], run: RunFigures): Mismatch[] {
   const totals = sumTotals(people);
   const actual: Record<string, bigint> = {
     ...totals,
@@ -185,7 +182,12 @@ export function checkAgainstRun(
     const earnings = sum(p.lines.filter((l) => l.effect === 'earning').map((l) => l.amount));
     const deductions = sum(p.lines.filter((l) => l.effect === 'deduction').map((l) => l.amount));
     if (earnings !== p.totals.gross)
-      out.push({ field: 'lines.gross', expected: p.totals.gross, actual: earnings, personId: p.personId });
+      out.push({
+        field: 'lines.gross',
+        expected: p.totals.gross,
+        actual: earnings,
+        personId: p.personId,
+      });
     if (deductions !== p.totals.deductions)
       out.push({
         field: 'lines.deductions',

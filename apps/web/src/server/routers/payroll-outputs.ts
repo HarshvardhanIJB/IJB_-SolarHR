@@ -1,0 +1,254 @@
+import { TRPCError } from '@trpc/server';
+import { z } from 'zod';
+import { hasPermission } from '@solarhr/core';
+import {
+  costReport,
+  costReportWorkbook,
+  debitAccounts,
+  downloadBankFile,
+  downloadPayslip,
+  exportJournal,
+  exportRegister,
+  generateBankFiles,
+  getJournal,
+  getOutputSettings,
+  getRegister,
+  importPaymentResponse,
+  listBankFiles,
+  listLayouts,
+  listMappings,
+  listPayments,
+  listRunPayslips,
+  mappingNeeds,
+  myPayslips,
+  openPayslip,
+  outputsStatus,
+  recordPaymentStatus,
+  recordRunPaid,
+  regeneratePayslip,
+  rejectBankFile,
+  releaseBankFile,
+  saveLayout,
+  saveMapping,
+  saveOutputSettings,
+  settlement,
+  DIMENSIONS,
+  PAYMENT_STATUSES,
+} from '@solarhr/module-payroll-outputs';
+import { payrollRunNow, payrollRunToday } from '@solarhr/module-payroll-run';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
+
+/*
+ * The outputs of a locked payroll run (WP-34): payslips, the salary register, bank files and payment
+ * status, the accounting journal and cost reports. Every procedure goes through the module's
+ * services, which apply permission and scope; this file validates the shape of the input. Files are
+ * never sent through here: a procedure that makes one answers with a short-lived signed link.
+ * Amounts that travel in are text paise in mutations; no amount is ever part of a URL.
+ */
+
+const id = z.uuid();
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const text = (max: number) => z.string().max(max);
+
+const anyOf = (...permissions: string[]) =>
+  authedProcedure.use(({ ctx, next }) => {
+    if (!permissions.some((p) => hasPermission(ctx.actor, p)))
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
+    return next();
+  });
+
+const own = permissionProcedure('payroll.payslip.own');
+const slipRead = permissionProcedure('payroll.payslip.read');
+const slipRegenerate = permissionProcedure('payroll.payslip.regenerate');
+const registerRead = permissionProcedure('payroll.register.read');
+const bankRead = permissionProcedure('payroll.bankfile.read');
+const bankGenerate = permissionProcedure('payroll.bankfile.generate');
+const bankRelease = permissionProcedure('payroll.bankfile.release');
+const bankDownload = permissionProcedure('payroll.bankfile.download');
+const paymentRecord = permissionProcedure('payroll.payment.record');
+const layoutManage = permissionProcedure('payroll.layout.manage');
+const journalRead = permissionProcedure('payroll.journal.read');
+const mappingManage = permissionProcedure('payroll.mapping.manage');
+const costRead = permissionProcedure('payroll.cost.read');
+const runRead = permissionProcedure('payroll.run.read');
+const runPay = permissionProcedure('payroll.run.pay');
+
+const slips = router({
+  mine: own.query(({ ctx }) => ctx.scope((s) => myPayslips(s))),
+  open: anyOf('payroll.payslip.own', 'payroll.payslip.read')
+    .input(z.object({ slipId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => openPayslip(s, input))),
+  download: anyOf('payroll.payslip.own', 'payroll.payslip.read')
+    .input(z.object({ slipId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => downloadPayslip(s, input))),
+  forRun: slipRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => listRunPayslips(s, input))),
+  regenerate: slipRegenerate
+    .input(z.object({ slipId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => regeneratePayslip(s, input))),
+});
+
+const register = router({
+  get: registerRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => getRegister(s, input))),
+  export: registerRead
+    .input(z.object({ runId: id, format: z.enum(['xlsx', 'pdf']) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => exportRegister(s, input))),
+});
+
+const layouts = router({
+  list: bankRead.query(({ ctx }) => ctx.scope((s) => listLayouts(s))),
+  save: layoutManage
+    .input(
+      z.object({
+        id: id.optional(),
+        key: text(40),
+        name: text(80),
+        definition: z.unknown(),
+        active: z.boolean().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveLayout(s, input))),
+});
+
+const bank = router({
+  accounts: bankRead
+    .input(z.object({ runId: id, onDate: date }))
+    .query(({ ctx, input }) => ctx.scope((s) => debitAccounts(s, input))),
+  files: bankRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => listBankFiles(s, input))),
+  generate: bankGenerate
+    .input(
+      z.object({
+        runId: id,
+        layoutId: id,
+        debitAccountId: id,
+        valueDate: date,
+        personIds: z.array(id).min(1).max(2000).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => generateBankFiles(s, input))),
+  release: bankRelease
+    .input(z.object({ fileId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => releaseBankFile(s, input))),
+  reject: bankRelease
+    .input(z.object({ fileId: id, comment: text(300).min(3) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => rejectBankFile(s, input))),
+  download: bankDownload
+    .input(z.object({ fileId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => downloadBankFile(s, input))),
+});
+
+const payments = router({
+  list: bankRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => listPayments(s, input))),
+  settlement: bankRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => settlement(s, input))),
+  record: paymentRecord
+    .input(
+      z.object({
+        paymentId: id,
+        status: z.enum(PAYMENT_STATUSES),
+        reason: text(200).nullish(),
+        date: date.nullish(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => recordPaymentStatus(s, input, { now: payrollRunNow() })),
+    ),
+  importResponse: paymentRecord
+    .input(
+      z.object({
+        runId: id,
+        layoutId: id,
+        text: z.string().max(2_000_000),
+        commit: z.boolean(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => importPaymentResponse(s, input, { now: payrollRunNow() })),
+    ),
+  recordRunPaid: runPay
+    .input(z.object({ runId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => recordRunPaid(s, input, { now: payrollRunNow() })),
+    ),
+});
+
+const journal = router({
+  get: journalRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => getJournal(s, input))),
+  export: journalRead
+    .input(
+      z.object({ runId: id, format: z.enum(['xlsx', 'tally']), company: text(120).optional() }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => exportJournal(s, input))),
+});
+
+const mapping = router({
+  list: journalRead.query(({ ctx }) => ctx.scope((s) => listMappings(s))),
+  needs: mappingManage
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => mappingNeeds(s, input))),
+  save: mappingManage
+    .input(
+      z.object({
+        key: text(120),
+        label: text(120).optional(),
+        ledger: text(100),
+        splitDepartment: z.boolean(),
+        splitCostCentre: z.boolean(),
+        effectiveFrom: date,
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveMapping(s, input))),
+});
+
+const costInput = z.object({
+  dimension: z.enum(DIMENSIONS),
+  runId: id.optional(),
+  from: date.optional(),
+  to: date.optional(),
+  legalEntityId: id.optional(),
+});
+
+const cost = router({
+  report: costRead
+    .input(costInput)
+    .query(({ ctx, input }) => ctx.scope((s) => costReport(s, input))),
+  export: costRead.input(costInput).mutation(({ ctx, input }) =>
+    ctx.scope(async (s) => ({
+      fileName: 'payroll-cost.xlsx',
+      base64: (await costReportWorkbook(s, input)).toString('base64'),
+    })),
+  ),
+  settings: costRead.query(({ ctx }) => ctx.scope((s) => getOutputSettings(s))),
+  saveSettings: mappingManage
+    .input(z.object({ costMinGroup: z.number().int().min(1).max(50) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveOutputSettings(s, input))),
+});
+
+const outputs = router({
+  status: runRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => outputsStatus(s, input))),
+});
+
+export const payrollOutputs = router({
+  outputs,
+  today: runRead.query(({ ctx }) => ctx.scope((s) => payrollRunToday(s, payrollRunNow()))),
+  slips,
+  register,
+  layouts,
+  bank,
+  payments,
+  journal,
+  mapping,
+  cost,
+});

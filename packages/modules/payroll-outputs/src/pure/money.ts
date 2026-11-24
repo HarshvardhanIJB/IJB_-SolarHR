@@ -40,7 +40,12 @@ export function parsePaise(text: string): bigint {
 export function parseRupees(text: string): bigint {
   const match = /^(-?)(\d{1,16})(?:\.(\d{1,2}))?$/.exec(text.trim());
   if (!match) throw new RangeError('Not an amount in rupees');
-  const [, sign, whole, fraction] = match as unknown as [string, string, string, string | undefined];
+  const [, sign, whole, fraction] = match as unknown as [
+    string,
+    string,
+    string,
+    string | undefined,
+  ];
   const value = BigInt(whole) * 100n + BigInt((fraction ?? '').padEnd(2, '0') || '0');
   return sign ? -value : value;
 }

@@ -15,6 +15,7 @@ import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerJoiningJobs } from './joining-jobs';
 import { registerLeaveJobs } from './leave-jobs';
+import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 
@@ -68,6 +69,7 @@ export interface JobDeps {
     leaveCompOff?: string;
     periodCloseReminders?: string;
     payrollRunCompute?: string;
+    payrollOutputs?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -97,6 +99,7 @@ const offersTimer: { current?: ReturnType<typeof setInterval> | undefined } = {}
 const onboardingTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const joiningTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const payrollTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
+const outputsTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 
 /** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
@@ -112,6 +115,8 @@ export function stopJobTimers(): void {
   joiningTimer.current = undefined;
   if (payrollTimer.current) clearInterval(payrollTimer.current);
   payrollTimer.current = undefined;
+  if (outputsTimer.current) clearInterval(outputsTimer.current);
+  outputsTimer.current = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -271,6 +276,11 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     boss,
     { db: deps.db, now, pollMs: deps.payrollRunPollMs, schedules },
     payrollTimer,
+  );
+  await registerPayrollOutputsJobs(
+    boss,
+    { db: deps.db, now, renderer: deps.renderer, pollMs: deps.payrollRunPollMs, schedules },
+    outputsTimer,
   );
 
   if (schedules) {

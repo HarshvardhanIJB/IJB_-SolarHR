@@ -82,6 +82,7 @@ export function StaffShell({
         { id: 'leave', label: tl('leave'), href: '/staff/leave', icon: <CalendarCheck /> },
         { id: 'joining', label: tj('joining'), href: '/staff/joining', icon: <UserPlus /> },
         { id: 'payroll', label: tpr('payroll'), href: '/staff/payroll', icon: <Landmark /> },
+        { id: 'payslips', label: tpr('payslips'), href: '/staff/me/payslips', icon: <Wallet /> },
         {
           id: 'rules',
           label: `${tr('settings')}: ${tr('rules')}`,

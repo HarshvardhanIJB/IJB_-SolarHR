@@ -47,9 +47,11 @@ describe.skipIf(!gate.available)('payout accounts for a set of people (database)
     );
     await as('hradmin', (s) => approveRequest(s, proposed.approvalRequestId));
     // The dedicated permission goes to the payroll role only.
-    await t.client.db
-      .insert(rolePermissions)
-      .values({ orgId: t.orgId, roleId: t.id('role:payroll'), permission: 'people.bank.payout.read' });
+    await t.client.db.insert(rolePermissions).values({
+      orgId: t.orgId,
+      roleId: t.id('role:payroll'),
+      permission: 'people.bank.payout.read',
+    });
   });
   afterAll(() => t?.drop());
 
@@ -79,10 +81,7 @@ describe.skipIf(!gate.available)('payout accounts for a set of people (database)
     });
     expect(result.missing).toEqual([tarun()]);
     const entries = (
-      await t.client.db
-        .select()
-        .from(auditLog)
-        .where(eq(auditLog.action, 'reveal_payout_accounts'))
+      await t.client.db.select().from(auditLog).where(eq(auditLog.action, 'reveal_payout_accounts'))
     ).slice(before.length);
     expect(entries).toHaveLength(1);
     expect(entries[0]!.metadata).toMatchObject({ people: 2, found: 1, reason });

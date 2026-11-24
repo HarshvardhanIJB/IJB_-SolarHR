@@ -10,9 +10,7 @@ import {
 } from './journal';
 import { tallyVoucher } from './tally';
 
-const map = (
-  rows: [string, string, boolean, boolean][],
-): Map<string, LedgerMapping> =>
+const map = (rows: [string, string, boolean, boolean][]): Map<string, LedgerMapping> =>
   new Map(
     rows.map(([key, ledger, splitDepartment, splitCostCentre]) => [
       key,
@@ -77,7 +75,9 @@ describe('journal', () => {
       ['dB', 'cC', 3_000_000n],
     ]);
     // Unsplit ledgers are one line.
-    expect(journal!.lines.filter((l) => l.ledger === 'PF payable' && l.side === 'credit')).toHaveLength(1);
+    expect(
+      journal!.lines.filter((l) => l.ledger === 'PF payable' && l.side === 'credit'),
+    ).toHaveLength(1);
   });
   it('a negative total flips to the other side, never a negative amount', () => {
     const only = [person('1', 'dA', 'cA', [line('earning.basic', 'earning', -10n)])];
@@ -124,13 +124,19 @@ describe('tally voucher', () => {
     expect(xml).toContain('<SVCURRENTCOMPANY>Demo Helios &amp; Co</SVCURRENTCOMPANY>');
     expect(xml).toContain('<NARRATION>Salary August 2026 &lt;demo&gt;</NARRATION>');
     expect(xml).toContain('<DATE>20260831</DATE>');
-    expect(xml).toMatch(/<LEDGERNAME>Basic salary<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE>\s*<AMOUNT>-50000.00<\/AMOUNT>/);
-    expect(xml).toMatch(/<LEDGERNAME>Salary payable<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE>/);
+    expect(xml).toMatch(
+      /<LEDGERNAME>Basic salary<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>Yes<\/ISDEEMEDPOSITIVE>\s*<AMOUNT>-50000.00<\/AMOUNT>/,
+    );
+    expect(xml).toMatch(
+      /<LEDGERNAME>Salary payable<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>No<\/ISDEEMEDPOSITIVE>/,
+    );
   });
   it('entries sum to zero in Tally terms', () => {
-    const amounts = [...xml.matchAll(/<ALLLEDGERENTRIES\.LIST>\s*<LEDGERNAME>[^<]*<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>\w+<\/ISDEEMEDPOSITIVE>\s*<AMOUNT>(-?\d+\.\d{2})<\/AMOUNT>/g)].map(
-      (m) => BigInt(m[1]!.replace('.', '')),
-    );
+    const amounts = [
+      ...xml.matchAll(
+        /<ALLLEDGERENTRIES\.LIST>\s*<LEDGERNAME>[^<]*<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>\w+<\/ISDEEMEDPOSITIVE>\s*<AMOUNT>(-?\d+\.\d{2})<\/AMOUNT>/g,
+      ),
+    ].map((m) => BigInt(m[1]!.replace('.', '')));
     expect(amounts.length).toBe(journal!.lines.length);
     expect(amounts.reduce((a, b) => a + b, 0n)).toBe(0n);
   });

@@ -103,7 +103,9 @@ async function decide(st: Story, actor: Actor, entityType: string, entityId: str
   const [approval] = await db(st)
     .select()
     .from(approvalRequests)
-    .where(and(eq(approvalRequests.entityType, entityType), eq(approvalRequests.entityId, entityId)))
+    .where(
+      and(eq(approvalRequests.entityType, entityType), eq(approvalRequests.entityId, entityId)),
+    )
     .orderBy(desc(approvalRequests.createdAt));
   await as(st, actor, (s) => approveRequest(s, approval!.id, { comment: null }, { now: st.clock }));
 }
@@ -171,7 +173,8 @@ export async function addBank(
       bankName: 'Demo Bank',
       ifsc: options.ifsc ?? 'DEMO0000001',
       accountType: 'savings',
-      accountNumber: options.accountNumber ?? `5000${String(salt).padStart(4, '0')}${String(900000 + n)}`,
+      accountNumber:
+        options.accountNumber ?? `5000${String(salt).padStart(4, '0')}${String(900000 + n)}`,
       effectiveFrom: '2026-01-01',
     }),
   );
@@ -212,11 +215,18 @@ const compute = async (st: Story, runId: string) => {
 };
 
 async function spotAwardType(st: Story): Promise<string> {
-  return (await as(st, st.preparer, (s) => listAdjustmentTypes(s))).find((x) => x.key === 'spot_award')!
-    .id;
+  return (await as(st, st.preparer, (s) => listAdjustmentTypes(s))).find(
+    (x) => x.key === 'spot_award',
+  )!.id;
 }
 
-async function award(st: Story, runId: string, personKey: 'bala' | 'asha', amount: string, reason: string) {
+async function award(
+  st: Story,
+  runId: string,
+  personKey: 'bala' | 'asha',
+  amount: string,
+  reason: string,
+) {
   await as(st, st.preparer, async (s) =>
     requestAdjustment(s, {
       runId,
@@ -318,7 +328,9 @@ export async function lockSeptember(st: Story): Promise<string> {
 /** A supplementary run for August: releases the held person and pays Bala a late award. */
 export async function lockSupplementary(st: Story): Promise<string> {
   const { team } = st;
-  const holds = await as(st, st.preparer, (s) => releasableHolds(s, { payGroupId: team.payGroupId }));
+  const holds = await as(st, st.preparer, (s) =>
+    releasableHolds(s, { payGroupId: team.payGroupId }),
+  );
   const run = await as(st, st.preparer, (s) =>
     createRun(s, {
       payGroupId: team.payGroupId,

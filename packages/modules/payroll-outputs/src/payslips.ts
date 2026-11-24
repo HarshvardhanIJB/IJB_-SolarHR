@@ -17,10 +17,24 @@ import {
 } from '@solarhr/core/documents';
 import { buildDocumentHtml, type LetterEntity, type PdfRenderer } from '@solarhr/core/templates';
 import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
-import { loadSummaries, listBankAccounts, listIdentifiers, personCondition } from '@solarhr/module-people';
+import {
+  loadSummaries,
+  listBankAccounts,
+  listIdentifiers,
+  personCondition,
+} from '@solarhr/module-people';
 import { runChecks, runsResource } from '@solarhr/module-payroll-run';
 import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
-import { can, delegated, namesOf, require_, sealJson, T, unsealJson, type OutputDeps } from './context';
+import {
+  can,
+  delegated,
+  namesOf,
+  require_,
+  sealJson,
+  T,
+  unsealJson,
+  type OutputDeps,
+} from './context';
 import type { GatheredRun } from './gather';
 import {
   PAYSLIP_LAYOUT_VERSION,
@@ -55,9 +69,11 @@ export async function employerOf(s: ScopedSession, legalEntityId: string): Promi
   return {
     name: entity.tradeName || entity.legalName,
     legalName: entity.legalName,
-    addressLines: [entity.addressLine1, entity.addressLine2, `${entity.city} ${entity.pincode}`].filter(
-      (l): l is string => Boolean(l),
-    ),
+    addressLines: [
+      entity.addressLine1,
+      entity.addressLine2,
+      `${entity.city} ${entity.pincode}`,
+    ].filter((l): l is string => Boolean(l)),
   };
 }
 
@@ -200,7 +216,12 @@ async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerso
   const [row] = await s.tx
     .select()
     .from(payrollRegisterRows)
-    .where(and(eq(payrollRegisterRows.runId, from.runId), eq(payrollRegisterRows.personId, person.personId)));
+    .where(
+      and(
+        eq(payrollRegisterRows.runId, from.runId),
+        eq(payrollRegisterRows.personId, person.personId),
+      ),
+    );
   if (!row) return null;
   const body = await unsealJson<Pick<RegisterPerson, 'lines' | 'totals' | 'time'>>(
     s,
@@ -235,9 +256,11 @@ export async function letterheadOf(
       legalName: entity.legalName,
       tradeName: entity.tradeName,
       cin: entity.cin,
-      addressLines: [entity.addressLine1, entity.addressLine2, `${entity.city} ${entity.pincode}`].filter(
-        (l): l is string => Boolean(l),
-      ),
+      addressLines: [
+        entity.addressLine1,
+        entity.addressLine2,
+        `${entity.city} ${entity.pincode}`,
+      ].filter((l): l is string => Boolean(l)),
     },
     logo: await fetch(entity.logoFileKey),
     letterhead: await fetch(entity.letterheadFileKey),
@@ -414,7 +437,9 @@ function toView(row: SlipRow, d: PayslipData): PayslipView {
     earnings: d.earnings.map(lineView),
     deductions: d.deductions.map(lineView),
     employerLines: d.employerLines.map(lineView),
-    totals: Object.fromEntries(Object.entries(d.totals).map(([k, v]) => [k, T(v as bigint)])) as PayslipView['totals'],
+    totals: Object.fromEntries(
+      Object.entries(d.totals).map(([k, v]) => [k, T(v as bigint)]),
+    ) as PayslipView['totals'],
     netInWords: d.netInWords,
     tax: d.tax
       ? {
@@ -442,7 +467,11 @@ async function openable(s: ScopedSession, slipId: string): Promise<SlipRow> {
   if (!row) throw new NotFoundError();
   if (can(s, 'payroll.payslip.own') && row.userId !== null && row.userId === s.actor.userId)
     return row;
-  if (can(s, 'payroll.payslip.read') && can(s, 'payroll.run.read')) {
+  if (
+    can(s, 'payroll.payslip.read') &&
+    can(s, 'payroll.run.read') &&
+    can(s, 'payroll.result.read')
+  ) {
     await s.get(runsResource, row.runId); // the run's scope (entity) applies; out of scope is "not found"
     return row;
   }
@@ -450,7 +479,10 @@ async function openable(s: ScopedSession, slipId: string): Promise<SlipRow> {
 }
 
 /** Opens a payslip (audited). */
-export async function openPayslip(s: ScopedSession, input: { slipId: string }): Promise<PayslipView> {
+export async function openPayslip(
+  s: ScopedSession,
+  input: { slipId: string },
+): Promise<PayslipView> {
   const row = await openable(s, input.slipId);
   const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
   await s.audit({
@@ -469,7 +501,8 @@ export async function downloadPayslip(
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
   const row = await openable(s, input.slipId);
-  if (!row.documentId || row.status !== 'ready') throw new ConflictError('errors.payrollOutputs.notReady');
+  if (!row.documentId || row.status !== 'ready')
+    throw new ConflictError('errors.payrollOutputs.notReady');
   const link = await requestDownload(
     delegated(s, [FILE_ACCESS.payslip, 'documents.document.read', 'documents.sensitive.read']),
     row.documentId,
@@ -492,7 +525,8 @@ export async function readPayslipFile(
   deps: DocumentDeps = {},
 ): Promise<Buffer> {
   const row = await openable(s, input.slipId);
-  if (!row.documentId || row.status !== 'ready') throw new ConflictError('errors.payrollOutputs.notReady');
+  if (!row.documentId || row.status !== 'ready')
+    throw new ConflictError('errors.payrollOutputs.notReady');
   const file = await readDocument(
     delegated(s, [FILE_ACCESS.payslip, 'documents.document.read', 'documents.sensitive.read']),
     row.documentId,
@@ -524,7 +558,10 @@ export interface MyPayslip {
  * The signed-in person's own payslips, newest month first: month, net and a link. For the home screen
  * and the payslips list. Needs `payroll.payslip.own`; never another person's.
  */
-export async function myPayslips(s: ScopedSession, input: { limit?: number } = {}): Promise<MyPayslip[]> {
+export async function myPayslips(
+  s: ScopedSession,
+  input: { limit?: number } = {},
+): Promise<MyPayslip[]> {
   require_(s, 'payroll.payslip.own');
   if (!s.actor.userId) return [];
   const rows = await s.tx
@@ -565,7 +602,10 @@ export interface RunSlipRow {
 }
 
 /** The slips of a run, by person: state only, no figure. Needs `payroll.payslip.read`. */
-export async function listRunPayslips(s: ScopedSession, input: { runId: string }): Promise<RunSlipRow[]> {
+export async function listRunPayslips(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<RunSlipRow[]> {
   require_(s, 'payroll.payslip.read');
   require_(s, 'payroll.run.read');
   await s.get(runsResource, input.runId);
@@ -591,7 +631,10 @@ export async function listRunPayslips(s: ScopedSession, input: { runId: string }
 }
 
 /** Makes a slip again with the current layout; refused when the layout is the one it was made with. The figures are never touched. */
-export async function regeneratePayslip(s: ScopedSession, input: { slipId: string }): Promise<void> {
+export async function regeneratePayslip(
+  s: ScopedSession,
+  input: { slipId: string },
+): Promise<void> {
   require_(s, 'payroll.payslip.regenerate');
   const row = await openable(s, input.slipId);
   if (row.layoutVersion === PAYSLIP_LAYOUT_VERSION)

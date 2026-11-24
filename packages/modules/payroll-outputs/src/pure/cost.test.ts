@@ -29,15 +29,23 @@ describe('cost roll-ups', () => {
   });
   it('shows an other group when enough people sit in the small ones', () => {
     const many = rollUp(
-      ['a', 'b', 'c', 'd', 'e', 'f'].map((p, i) => ({
-        personId: p,
-        dimensionKey: `d${i}`,
-        gross: 1n,
-        employerContributions: 0n,
-        cost: 1n,
-      })).concat(
-        ['g', 'h', 'i'].map((p) => ({ personId: p, dimensionKey: 'big', gross: 1n, employerContributions: 0n, cost: 1n })),
-      ),
+      ['a', 'b', 'c', 'd', 'e', 'f']
+        .map((p, i) => ({
+          personId: p,
+          dimensionKey: `d${i}`,
+          gross: 1n,
+          employerContributions: 0n,
+          cost: 1n,
+        }))
+        .concat(
+          ['g', 'h', 'i'].map((p) => ({
+            personId: p,
+            dimensionKey: 'big',
+            gross: 1n,
+            employerContributions: 0n,
+            cost: 1n,
+          })),
+        ),
       (k) => k,
     );
     const merged = suppressSmall(many, 3, 'Other');

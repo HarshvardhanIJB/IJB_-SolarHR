@@ -22,7 +22,9 @@ export {
   OutputsError,
   generateRunOutputs,
   registerOutputHooks,
+  outputsStatus,
   runOutputsSweep,
+  type OutputsStatus,
   type OutputDeps,
   type SweepResult,
 } from './outputs';

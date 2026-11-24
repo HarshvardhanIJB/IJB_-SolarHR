@@ -14,7 +14,11 @@ const source = (before = ytdBefore([])): PayslipSource => ({
   kind: 'regular',
   period: { from: '2026-08-01', to: '2026-08-31' },
   payDate: '2026-08-31',
-  employer: { name: 'Demo Helios', legalName: 'Demo Helios Energy Pvt Ltd', addressLines: ['1 Test Road'] },
+  employer: {
+    name: 'Demo Helios',
+    legalName: 'Demo Helios Energy Pvt Ltd',
+    addressLines: ['1 Test Road'],
+  },
   employee: {
     name: 'Person 2',
     employeeCode: 'C2',
@@ -68,9 +72,14 @@ describe('payslip assembly', () => {
       { periodFrom: '2026-05-01', lockedAt: '2026-05-31T10:00:00Z', id: 'may' },
       { periodFrom: '2026-06-01', lockedAt: '2026-06-30T10:00:00Z', id: 'jun-later' },
     ];
-    const got = selectEarlier(slips, { taxYearStart: '2026-04-01', lockedAt: '2026-06-01T00:00:00Z' });
+    const got = selectEarlier(slips, {
+      taxYearStart: '2026-04-01',
+      lockedAt: '2026-06-01T00:00:00Z',
+    });
     expect(got.map((s) => s.id)).toEqual(['apr', 'may']);
-    expect(selectEarlier(slips, { taxYearStart: null, lockedAt: '2026-07-01T00:00:00Z' })).toEqual([]);
+    expect(selectEarlier(slips, { taxYearStart: null, lockedAt: '2026-07-01T00:00:00Z' })).toEqual(
+      [],
+    );
   });
   it('the tax summary comes from the stored sheet', () => {
     const tax = taxSummaryOf({
@@ -78,7 +87,11 @@ describe('payslip assembly', () => {
       regime: { applied: 'new' },
       regimes: [
         { regime: 'old', annualTax: '999', lines: [] },
-        { regime: 'new', annualTax: '123456', lines: [{ key: 'income.taxable', amount: '2000000' }] },
+        {
+          regime: 'new',
+          annualTax: '123456',
+          lines: [{ key: 'income.taxable', amount: '2000000' }],
+        },
       ],
       tds: {
         amount: '10000',

@@ -1,11 +1,6 @@
 import { and, eq, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
 import { people, personBankAccounts } from '@solarhr/db';
-import {
-  getFieldCipher,
-  NotFoundError,
-  ValidationError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { getFieldCipher, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { peoplePermissions as p } from './permissions';
 import { personCondition } from './scope';
 

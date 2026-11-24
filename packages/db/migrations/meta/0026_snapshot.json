@@ -1,5 +1,5 @@
 {
-  "id": "3ff8bde4-b5d1-4f7c-a49e-de94f9a50047",
+  "id": "f0673986-8617-4770-a2c5-e72ecf5404ed",
   "prevId": "2b6a6fb3-60fd-491d-84e1-1b3987a24f73",
   "version": "7",
   "dialect": "postgresql",
@@ -37472,6 +37472,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "ledger_name": {
           "name": "ledger_name",

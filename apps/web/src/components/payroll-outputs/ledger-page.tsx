@@ -1,0 +1,304 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  Dialog,
+  DialogContent,
+  EmptyState,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Skeleton,
+  toast,
+} from '@solarhr/ui';
+import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
+import { PayrollSectionNav } from '../payroll-run/section-nav';
+import { useDayLabel, useErrorText, useOutputsAccess, type MappingRow } from './hooks';
+import { SettingsLinks } from './settings-links';
+
+interface Draft {
+  key: string;
+  label: string | null;
+  ledger: string;
+  splitDepartment: boolean;
+  splitCostCentre: boolean;
+}
+
+/** Which ledger each pay line posts to, from a date, and whether it is split by department and cost centre. */
+export function LedgerPage() {
+  const t = useTranslations('payrollOutputs.ledgers');
+  const errorText = useErrorText();
+  const access = useOutputsAccess();
+  const day = useDayLabel();
+  const params = useSearchParams();
+  const runId = params.get('run');
+  const list = trpc.payrollOutputs.mapping.list.useQuery(undefined, { retry: false });
+  const needs = trpc.payrollOutputs.mapping.needs.useQuery(
+    { runId: runId ?? '' },
+    { retry: false, enabled: !!runId && access.mapping },
+  );
+  const settings = trpc.payrollOutputs.cost.settings.useQuery(undefined, {
+    retry: false,
+    enabled: access.cost,
+  });
+  const [editing, setEditing] = useState<Draft | null>(null);
+  const current = (list.data ?? []).filter((m) => m.effectiveTo === null);
+  const mapped = new Set((list.data ?? []).map((m) => m.key));
+  const missing = (needs.data ?? []).filter((n) => !mapped.has(n.key));
+  const labelOf = (m: MappingRow) => m.label ?? t('unnamed');
+  return (
+    <Page>
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        {...(runId
+          ? { back: { href: `/staff/payroll/runs/${runId}/journal`, label: t('backToJournal') } }
+          : {})}
+      />
+      <PayrollSectionNav />
+      <SettingsLinks />
+      {list.isLoading && <Skeleton className="h-48" rounded="card" />}
+      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {missing.length > 0 && (
+        <Card padding="md" className="mb-6" data-testid="needed-list">
+          <h2 className="text-headline">{t('neededTitle', { count: missing.length })}</h2>
+          <p className="mt-1 text-callout text-text-2">{t('neededText')}</p>
+          <ul className="mt-3 flex flex-col gap-2">
+            {missing.map((n) => (
+              <li
+                key={n.key}
+                className="flex flex-wrap items-center justify-between gap-2"
+                data-testid="needed-row"
+              >
+                <span>{n.label}</span>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    setEditing({
+                      key: n.key,
+                      label: n.label,
+                      ledger: '',
+                      splitDepartment: n.kind === 'earning' || n.kind === 'employer',
+                      splitCostCentre: n.kind === 'earning',
+                    })
+                  }
+                >
+                  {t('map')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {list.data && current.length === 0 && missing.length === 0 && (
+        <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
+      )}
+      {current.length > 0 && (
+        <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
+          <table
+            className="w-full min-w-[40rem] border-collapse text-callout"
+            aria-label={t('tableLabel')}
+            data-testid="mappings"
+          >
+            <thead>
+              <tr className="bg-surface-2 text-left text-caption text-text-2">
+                <th scope="col" className="px-4 py-2">
+                  {t('line')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('ledger')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('split')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('from')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  <span className="sr-only">{t('actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {current.map((m) => (
+                <tr key={m.id} className="border-t border-border" data-testid="mapping-row">
+                  <td className="px-4 py-2">{labelOf(m)}</td>
+                  <td className="px-3 py-2 font-medium">{m.ledger}</td>
+                  <td className="px-3 py-2 text-text-2">
+                    {[
+                      m.splitDepartment ? t('byDepartment') : null,
+                      m.splitCostCentre ? t('byCostCentre') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || t('noSplit')}
+                  </td>
+                  <td className="px-3 py-2 text-text-2">{day(m.effectiveFrom)}</td>
+                  <td className="px-3 py-2 text-right">
+                    {access.mapping && (
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          setEditing({
+                            key: m.key,
+                            label: m.label,
+                            ledger: m.ledger,
+                            splitDepartment: m.splitDepartment,
+                            splitCostCentre: m.splitCostCentre,
+                          })
+                        }
+                        aria-label={t('changeFor', { line: labelOf(m) })}
+                      >
+                        {t('change')}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {access.cost && settings.data && (
+        <MinGroup value={settings.data.costMinGroup} canEdit={access.mapping} />
+      )}
+      {editing && <MappingDialog draft={editing} onClose={() => setEditing(null)} />}
+      <p className="mt-6 text-callout text-text-2">
+        <Link href="/staff/payroll" className="text-accent">
+          {t('toRuns')}
+        </Link>
+      </p>
+    </Page>
+  );
+}
+
+function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
+  const t = useTranslations('payrollOutputs.ledgers.minGroup');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [n, setN] = useState(String(value));
+  const save = trpc.payrollOutputs.cost.saveSettings.useMutation({
+    onSuccess: () => {
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.payrollOutputs.cost.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <Card padding="md" className="mt-6">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      <div className="mt-3 flex items-end gap-3">
+        <Field label={t('label')}>
+          <Input
+            type="number"
+            min={1}
+            max={50}
+            value={n}
+            disabled={!canEdit}
+            onChange={(e) => setN(e.target.value)}
+            className="w-24"
+          />
+        </Field>
+        {canEdit && (
+          <Button
+            loading={save.isPending}
+            disabled={!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 50}
+            onClick={() => save.mutate({ costMinGroup: Number(n) })}
+          >
+            {t('save')}
+          </Button>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function MappingDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
+  const t = useTranslations('payrollOutputs.ledgers.dialog');
+  const errorText = useErrorText();
+  const today = useOrgToday();
+  const utils = trpc.useUtils();
+  const [ledger, setLedger] = useState(draft.ledger);
+  const key = draft.key;
+  const [dept, setDept] = useState(draft.splitDepartment);
+  const [cc, setCc] = useState(draft.splitCostCentre);
+  const [from, setFrom] = useState(today);
+  const save = trpc.payrollOutputs.mapping.save.useMutation({
+    onSuccess: () => {
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.payrollOutputs.mapping.invalidate();
+      void utils.payrollOutputs.journal.invalidate();
+      onClose();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={draft.label ?? t('title')}
+        description={t('text')}
+        size="md"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={ledger.trim().length < 2 || key.trim() === '' || !from}
+              loading={save.isPending}
+              onClick={() =>
+                save.mutate({
+                  key: key.trim(),
+                  ...(draft.label ? { label: draft.label } : {}),
+                  ledger: ledger.trim(),
+                  splitDepartment: dept,
+                  splitCostCentre: cc,
+                  effectiveFrom: from,
+                })
+              }
+              data-testid="mapping-save"
+            >
+              {t('save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('ledger')}>
+            <Input
+              value={ledger}
+              onChange={(e) => setLedger(e.target.value)}
+              maxLength={100}
+              data-testid="mapping-ledger"
+            />
+          </Field>
+          <Checkbox
+            checked={dept}
+            onCheckedChange={(v) => setDept(v === true)}
+            label={t('byDepartment')}
+          />
+          <Checkbox
+            checked={cc}
+            onCheckedChange={(v) => setCc(v === true)}
+            label={t('byCostCentre')}
+          />
+          <Field label={t('from')} hint={t('fromHint')}>
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Badge tone="neutral" icon={false}>
+            {t('effective')}
+          </Badge>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

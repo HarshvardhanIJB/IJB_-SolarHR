@@ -297,6 +297,8 @@ export const payrollLedgerMappings = pgTable(
     id: id(),
     orgId: orgRef(),
     key: text('key').notNull(),
+    /** The words for the key when it was mapped (the screens show these, never the key). */
+    label: text('label'),
     ledgerName: text('ledger_name').notNull(),
     splitDepartment: boolean('split_department').notNull().default(false),
     splitCostCentre: boolean('split_cost_centre').notNull().default(false),
@@ -332,4 +334,3 @@ export const payrollOutputSettings = pgTable(
     orgIsolation(t.orgId),
   ],
 );
-

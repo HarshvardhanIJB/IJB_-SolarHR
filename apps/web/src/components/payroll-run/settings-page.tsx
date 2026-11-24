@@ -24,6 +24,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useErrorText, useRunAccess, type AdjustmentType } from './hooks';
+import { SettingsLinks } from '../payroll-outputs/settings-links';
 import { PayrollSectionNav } from './section-nav';
 
 /** The catalogue of one-off earnings and deductions, and the way into the payroll policy (a rule pack). */
@@ -40,6 +41,7 @@ export function SettingsPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <PayrollSectionNav />
+      <SettingsLinks />
       <div className="flex flex-col gap-6">
         <Card padding="md" data-testid="catalogue">
           <CardHeader

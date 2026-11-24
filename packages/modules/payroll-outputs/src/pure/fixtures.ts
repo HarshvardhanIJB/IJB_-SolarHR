@@ -33,7 +33,9 @@ export function person(
   extra: Partial<RegisterPerson> = {},
 ): RegisterPerson {
   const gross = lines.filter((l) => l.effect === 'earning').reduce((a, l) => a + l.amount, 0n);
-  const deductions = lines.filter((l) => l.effect === 'deduction').reduce((a, l) => a + l.amount, 0n);
+  const deductions = lines
+    .filter((l) => l.effect === 'deduction')
+    .reduce((a, l) => a + l.amount, 0n);
   const employer = lines.filter((l) => l.effect === 'employer').reduce((a, l) => a + l.amount, 0n);
   const net = gross - deductions;
   return {
@@ -46,7 +48,13 @@ export function person(
     dims: dims(d, c),
     time: { employedDays: '31', basisDays: '31', payableDays: '31', lopDays: '0' },
     lines,
-    totals: { gross, deductions, net, employerContributions: employer, employerCost: gross + employer },
+    totals: {
+      gross,
+      deductions,
+      net,
+      employerContributions: employer,
+      employerCost: gross + employer,
+    },
     payNet: net,
     ownNet: net,
     heldNet: 0n,

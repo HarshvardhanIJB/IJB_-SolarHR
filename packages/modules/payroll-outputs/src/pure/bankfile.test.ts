@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DEMO_DELIMITED_LAYOUT, DEMO_FIXED_LAYOUT } from '../demo-layouts';
-import { parseResponse, renderBankFile, splitDelimited, type BankFileContext, type PayoutRow } from './bankfile';
+import {
+  parseResponse,
+  renderBankFile,
+  splitDelimited,
+  type BankFileContext,
+  type PayoutRow,
+} from './bankfile';
 import { layoutSchema, validateLayout } from './layout';
 
 const ctx: BankFileContext = {
@@ -110,14 +116,17 @@ describe('fixed width file', () => {
       'D000001SAL2608-0001    ASHA RAO                      5000100000101     DEMO0000002000000004567890SALARY AUGUST 2026  ',
     );
     expect(lines[3]).toBe('T000002000000000004567990');
-    expect(lines.every((l) => l === '' || l.length === lines[1]!.length || l.length < 40)).toBe(true);
+    expect(lines.every((l) => l === '' || l.length === lines[1]!.length || l.length < 40)).toBe(
+      true,
+    );
     expect(built.total).toBe(4_567_990n);
   });
   it('refuses a name wider than its column', () => {
-    const refused = renderBankFile(layout, ctx, [
-      { ...rows[0]!, beneficiaryName: 'X'.repeat(31) },
-    ]);
-    expect(refused).toMatchObject({ ok: false, problems: [{ code: 'TOO_LONG', field: 'beneficiaryName' }] });
+    const refused = renderBankFile(layout, ctx, [{ ...rows[0]!, beneficiaryName: 'X'.repeat(31) }]);
+    expect(refused).toMatchObject({
+      ok: false,
+      problems: [{ code: 'TOO_LONG', field: 'beneficiaryName' }],
+    });
   });
 });
 

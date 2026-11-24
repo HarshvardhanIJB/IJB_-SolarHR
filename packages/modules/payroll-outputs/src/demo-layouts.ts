@@ -26,11 +26,7 @@ export const DEMO_DELIMITED_LAYOUT: LayoutDefinition = {
     { field: 'narration', heading: 'Narration', template: 'Salary {month}', maxLength: 30 },
     { field: 'valueDate', heading: 'Value date' },
   ],
-  trailer: [
-    { field: 'literal', literal: 'TOTAL' },
-    { field: 'count' },
-    { field: 'total' },
-  ],
+  trailer: [{ field: 'literal', literal: 'TOTAL' }, { field: 'count' }, { field: 'total' }],
   splitSameBank: false,
   fileExtension: 'csv',
   response: {

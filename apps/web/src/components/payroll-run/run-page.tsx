@@ -35,6 +35,7 @@ import { PeoplePanel } from './people-panel';
 import { RunActions } from './run-actions';
 import { PayrollSectionNav } from './section-nav';
 import { StageRail } from './stage-rail';
+import { RunOutputsNav } from '../payroll-outputs/run-outputs-nav';
 import { UnverifiedRulesBanner } from './unverified-banner';
 import { VariancePanel } from './variance-panel';
 import { useUserActive } from '../../lib/user-activity';
@@ -105,6 +106,9 @@ export function RunPage({ runId }: { runId: string }) {
         }
       />
       <PayrollSectionNav />
+      {data && (data.status === 'locked' || data.status === 'paid') && (
+        <RunOutputsNav runId={runId} />
+      )}
       {run.isLoading && <Skeleton className="h-96" rounded="card" />}
       {run.isError && <Banner tone="negative" title={errorText(run.error)} />}
       {data && (

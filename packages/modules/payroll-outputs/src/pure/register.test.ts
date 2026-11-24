@@ -33,9 +33,9 @@ describe('register', () => {
     expect(cols.find((c) => c.key === 'late_loss_of_pay:earning')!.label).toBe('Late loss of pay');
   });
   it('groups period lines into one column per section', () => {
-    expect(columnKey(line('arrears.2026-07.earning.basic', 'earning', 1n, { section: 'arrears' }))).toBe(
-      'arrears:earning',
-    );
+    expect(
+      columnKey(line('arrears.2026-07.earning.basic', 'earning', 1n, { section: 'arrears' })),
+    ).toBe('arrears:earning');
     expect(columnKey(line('earning.basic', 'earning', 1n))).toBe('earning.basic');
   });
   it('column totals add up to the people totals to the paisa', () => {
@@ -57,7 +57,12 @@ describe('register', () => {
   it('catches a person whose lines do not add to their own totals (a tampered row)', () => {
     const tampered = [
       ...TEAM.slice(0, 2),
-      { ...TEAM[2]!, lines: TEAM[2]!.lines.map((l) => (l.code === 'earning.basic' ? { ...l, amount: l.amount + 1n } : l)) },
+      {
+        ...TEAM[2]!,
+        lines: TEAM[2]!.lines.map((l) =>
+          l.code === 'earning.basic' ? { ...l, amount: l.amount + 1n } : l,
+        ),
+      },
     ];
     const mismatches = checkAgainstRun(tampered, runOf());
     expect(mismatches.map((m) => m.field)).toContain('lines.gross');

@@ -280,8 +280,7 @@ function lineOf(
   return layout.kind === 'fixed' ? parts.join('') : parts.join(layout.delimiter ?? ',');
 }
 
-const isNumeric = (field: string) =>
-  ['amount', 'total', 'count', 'sequence'].includes(field);
+const isNumeric = (field: string) => ['amount', 'total', 'count', 'sequence'].includes(field);
 
 /** Writes the file for these payments, or lists what is wrong with them. */
 export function renderBankFile(
@@ -290,12 +289,15 @@ export function renderBankFile(
   rows: readonly PayoutRow[],
 ): BuiltBankFile | RefusedBankFile {
   const problems: FileProblem[] = [];
-  if (rows.length === 0) return { ok: false, problems: [{ code: 'EMPTY_FILE', reference: null, field: '' }] };
+  if (rows.length === 0)
+    return { ok: false, problems: [{ code: 'EMPTY_FILE', reference: null, field: '' }] };
   const seen = new Set<string>();
   for (const r of rows) {
-    if (seen.has(r.reference)) problems.push({ code: 'DUPLICATE_REFERENCE', reference: r.reference, field: 'reference' });
+    if (seen.has(r.reference))
+      problems.push({ code: 'DUPLICATE_REFERENCE', reference: r.reference, field: 'reference' });
     seen.add(r.reference);
-    if (r.amount <= 0n) problems.push({ code: 'BAD_AMOUNT', reference: r.reference, field: 'amount' });
+    if (r.amount <= 0n)
+      problems.push({ code: 'BAD_AMOUNT', reference: r.reference, field: 'amount' });
   }
   const frame = { count: rows.length, total: sum(rows.map((r) => r.amount)) };
   const lines: string[] = [];

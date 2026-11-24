@@ -1,7 +1,12 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { payrollOutputFiles, payrollPayments, payrollRegisterRows } from '@solarhr/db';
 import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
-import { exportToBuffer, type CellValue, type ColumnDef, type ImportSpec } from '@solarhr/core/excel';
+import {
+  exportToBuffer,
+  type CellValue,
+  type ColumnDef,
+  type ImportSpec,
+} from '@solarhr/core/excel';
 import { requestDownload, storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import { buildDocumentHtml } from '@solarhr/core/templates';
 import { getObjectStore } from '@solarhr/core/storage';
@@ -95,7 +100,10 @@ export async function writeRegisterRows(
 }
 
 /** The stored people of a run. No permission check: the callers do theirs. */
-export async function loadRegisterPeople(s: ScopedSession, runId: string): Promise<RegisterPerson[]> {
+export async function loadRegisterPeople(
+  s: ScopedSession,
+  runId: string,
+): Promise<RegisterPerson[]> {
   const rows = await s.tx
     .select()
     .from(payrollRegisterRows)
@@ -176,13 +184,33 @@ export interface RegisterView {
     reference: string | null;
     payment: string | null;
   }[];
-  totals: { byColumn: Record<string, string>; gross: string; deductions: string; net: string; employerContributions: string; employerCost: string; payNet: string; heldNet: string };
-  byDepartment: { key: string; name: string; headcount: number; gross: string; deductions: string; net: string; employerContributions: string }[];
+  totals: {
+    byColumn: Record<string, string>;
+    gross: string;
+    deductions: string;
+    net: string;
+    employerContributions: string;
+    employerCost: string;
+    payNet: string;
+    heldNet: string;
+  };
+  byDepartment: {
+    key: string;
+    name: string;
+    headcount: number;
+    gross: string;
+    deductions: string;
+    net: string;
+    employerContributions: string;
+  }[];
   /** True when the register adds up to the run's own total (always, or it was not made). */
   ready: boolean;
 }
 
-export async function getRegister(s: ScopedSession, input: { runId: string }): Promise<RegisterView> {
+export async function getRegister(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<RegisterView> {
   require_(s, 'payroll.register.read');
   require_(s, 'payroll.result.read');
   const run = await getRun(s, { runId: input.runId });
@@ -232,8 +260,12 @@ function viewOf(
         personId: p.personId,
         code: p.employeeCode,
         name: p.name,
-        department: p.dims.departmentId ? (names.departments.get(p.dims.departmentId) ?? null) : null,
-        costCentre: p.dims.costCentreId ? (names.costCentres.get(p.dims.costCentreId) ?? null) : null,
+        department: p.dims.departmentId
+          ? (names.departments.get(p.dims.departmentId) ?? null)
+          : null,
+        costCentre: p.dims.costCentreId
+          ? (names.costCentres.get(p.dims.costCentreId) ?? null)
+          : null,
         grade: p.dims.gradeId ? (names.grades.get(p.dims.gradeId) ?? null) : null,
         state: registerState(p),
         employedDays: p.time?.employedDays ?? null,
@@ -277,7 +309,11 @@ function viewOf(
 // ---------------------------------------------------------------------------------------------
 // Files
 
-const STATE_WORDS: Record<RegisterState, string> = { paid: 'Paid', held: 'Held', released: 'Released' };
+const STATE_WORDS: Record<RegisterState, string> = {
+  paid: 'Paid',
+  held: 'Held',
+  released: 'Released',
+};
 
 /** The Excel register, through core's kit: one sheet, a row per person, a total row and department rows. */
 export async function registerWorkbook(
@@ -480,7 +516,12 @@ export async function makeRegisterFiles(
   const have = await s.tx
     .select({ kind: payrollOutputFiles.kind })
     .from(payrollOutputFiles)
-    .where(and(eq(payrollOutputFiles.runId, runId), inArray(payrollOutputFiles.kind, ['register_xlsx', 'register_pdf'])));
+    .where(
+      and(
+        eq(payrollOutputFiles.runId, runId),
+        inArray(payrollOutputFiles.kind, ['register_xlsx', 'register_pdf']),
+      ),
+    );
   const kinds = new Set(have.map((h) => h.kind));
   if (!kinds.has('register_xlsx')) {
     const { bytes, rows } = await registerWorkbook(s, view);
@@ -511,7 +552,10 @@ export async function makeRegisterFiles(
       letterheadDataUri: head.letterhead,
       fontCss: deps.renderer.fontCss,
     });
-    const pdf = await deps.renderer.render({ html, footerLeft: `${head.name} · Salary register ${month}` });
+    const pdf = await deps.renderer.render({
+      html,
+      footerLeft: `${head.name} · Salary register ${month}`,
+    });
     await storeOutputFile(
       s,
       {
@@ -574,7 +618,12 @@ export async function exportRegister(
       await s.tx
         .select()
         .from(payrollOutputFiles)
-        .where(and(eq(payrollOutputFiles.runId, input.runId), eq(payrollOutputFiles.kind, 'register_pdf')))
+        .where(
+          and(
+            eq(payrollOutputFiles.runId, input.runId),
+            eq(payrollOutputFiles.kind, 'register_pdf'),
+          ),
+        )
     ).slice(-1);
     if (!file) throw new ConflictError('errors.payrollOutputs.notReady');
     documentId = file.documentId;

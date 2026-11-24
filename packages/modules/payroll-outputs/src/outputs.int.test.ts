@@ -7,7 +7,6 @@ import {
   notifications,
   payrollBankFiles,
   payrollOutputs,
-  payrollPayments,
   payrollPayslips,
   payrollRegisterRows,
   payrollRunPeople,
@@ -28,7 +27,6 @@ import { approveRequest } from '@solarhr/core';
 import {
   addDebitAccount,
   as,
-  createCompStaff,
   lockAugust,
   lockSeptember,
   lockSupplementary,
@@ -39,11 +37,7 @@ import {
 } from './testing';
 import { DEMO_DELIMITED_LAYOUT, DEMO_FIXED_LAYOUT } from './demo-layouts';
 import { OutputsError, runOutputsSweep } from './outputs';
-import {
-  exportRegister,
-  getRegister,
-  loadRegisterPeople,
-} from './register';
+import { exportRegister, getRegister, loadRegisterPeople } from './register';
 import {
   downloadPayslip,
   listRunPayslips,
@@ -53,7 +47,6 @@ import {
   regeneratePayslip,
 } from './payslips';
 import {
-  debitAccounts,
   downloadBankFile,
   generateBankFiles,
   listBankFiles,
@@ -105,7 +98,8 @@ function golden(name: string, actual: string) {
     writeFileSync(file, actual);
     return;
   }
-  if (!existsSync(file)) throw new Error(`Golden file ${name} is missing: run with UPDATE_GOLDEN=true`);
+  if (!existsSync(file))
+    throw new Error(`Golden file ${name} is missing: run with UPDATE_GOLDEN=true`);
   expect(actual).toBe(readFileSync(file, 'utf8'));
 }
 
@@ -123,7 +117,10 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       .select()
       .from(payrollPayslips)
       .where(
-        and(eq(payrollPayslips.runId, id), eq(payrollPayslips.personId, st.team.fx.persons[personKey])),
+        and(
+          eq(payrollPayslips.runId, id),
+          eq(payrollPayslips.personId, st.team.fx.persons[personKey]),
+        ),
       );
     return row;
   };
@@ -148,14 +145,23 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
   // ---------------------------------------------------------------------------------------------
   describe('August: the worker makes the register and the payslips', () => {
     it('queues the run when it is locked, and the worker makes everything for it', async () => {
-      const [queued] = await db().select().from(payrollOutputs).where(eq(payrollOutputs.runId, runId()));
+      const [queued] = await db()
+        .select()
+        .from(payrollOutputs)
+        .where(eq(payrollOutputs.runId, runId()));
       expect(queued!.status).toBe('queued');
       const result = await sweep();
       expect(result).toMatchObject({ generated: 1, failed: 0, slips: 6 });
-      const [done] = await db().select().from(payrollOutputs).where(eq(payrollOutputs.runId, runId()));
+      const [done] = await db()
+        .select()
+        .from(payrollOutputs)
+        .where(eq(payrollOutputs.runId, runId()));
       expect(done).toMatchObject({ status: 'ready', peopleCount: 7, errorCode: null });
       // Seven people in the run, one held: six slips, all drawn. Nothing is made twice.
-      const slips = await db().select().from(payrollPayslips).where(eq(payrollPayslips.runId, runId()));
+      const slips = await db()
+        .select()
+        .from(payrollPayslips)
+        .where(eq(payrollPayslips.runId, runId()));
       expect(slips).toHaveLength(6);
       expect(slips.every((s) => s.status === 'ready' && s.documentId)).toBe(true);
       expect(await slipOf(runId(), 'dev')).toBeUndefined();
@@ -196,7 +202,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         exportRegister(s, { runId: runId(), format: 'xlsx' }, { store: store.store }),
       );
       const book = new ExcelJS.Workbook();
-      await book.xlsx.load(await fetchFile(link.url));
+      await book.xlsx.load((await fetchFile(link.url)) as never);
       const sheet = book.getWorksheet('Register')!;
       const header = (sheet.getRow(1).values as unknown[]).map(String);
       const netColumn = header.indexOf('Net pay');
@@ -228,7 +234,9 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(slip.kind).toBe('regular');
       expect(slip.period).toEqual({ from: '2026-08-01', to: '2026-08-31' });
       const labels = [...slip.earnings, ...slip.deductions].map((l) => l.label);
-      expect(labels).toEqual(expect.arrayContaining(['Basic', 'Spot award', 'Overtime', 'PF (employee)']));
+      expect(labels).toEqual(
+        expect.arrayContaining(['Basic', 'Spot award', 'Overtime', 'PF (employee)']),
+      );
       expect(slip.employerLines.map((l) => l.label)).toEqual(
         expect.arrayContaining(['PF (employer EPF)']),
       );
@@ -244,7 +252,9 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
 
     it('shows the joiner’s part month and the person with loss of pay', async () => {
       const chetan = (await as(st, st.employees.chetan, (s) => myPayslips(s)))[0]!;
-      const joiner = await as(st, st.employees.chetan, (s) => openPayslip(s, { slipId: chetan.id }));
+      const joiner = await as(st, st.employees.chetan, (s) =>
+        openPayslip(s, { slipId: chetan.id }),
+      );
       expect(joiner.days).toEqual({ employed: '22', payable: '22', lossOfPay: '0' });
       const asha = (await as(st, st.employees.asha, (s) => myPayslips(s)))[0]!;
       const lop = await as(st, st.employees.asha, (s) => openPayslip(s, { slipId: asha.id }));
@@ -272,7 +282,9 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       ).toBeInstanceOf(NotFoundError);
       expect(
         await refusal(
-          as(st, st.employees.bala, (s) => downloadPayslip(s, { slipId: ashaSlip.id }, { store: store.store })),
+          as(st, st.employees.bala, (s) =>
+            downloadPayslip(s, { slipId: ashaSlip.id }, { store: store.store }),
+          ),
         ),
       ).toBeInstanceOf(NotFoundError);
       expect(
@@ -283,13 +295,25 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         AccessDeniedError,
       );
       expect(
-        await refusal(as(st, st.team.managers.lead, (s) => openPayslip(s, { slipId: ashaSlip.id }))),
+        await refusal(
+          as(st, st.team.managers.lead, (s) => openPayslip(s, { slipId: ashaSlip.id })),
+        ),
       ).toBeInstanceOf(NotFoundError);
       // Payroll sees the slips of a run by person, without a figure.
       const list = await as(st, st.preparer, (s) => listRunPayslips(s, { runId: runId() }));
       expect(list).toHaveLength(6);
-      expect(Object.keys(list[0]!).sort()).toEqual(['id', 'kind', 'layoutCurrent', 'personId', 'personName', 'readyAt', 'status']);
-      expect(await as(st, st.preparer, (s) => openPayslip(s, { slipId: ashaSlip.id }))).toMatchObject({
+      expect(Object.keys(list[0]!).sort()).toEqual([
+        'id',
+        'kind',
+        'layoutCurrent',
+        'personId',
+        'personName',
+        'readyAt',
+        'status',
+      ]);
+      expect(
+        await as(st, st.preparer, (s) => openPayslip(s, { slipId: ashaSlip.id })),
+      ).toMatchObject({
         id: ashaSlip.id,
       });
     });
@@ -303,12 +327,21 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const entries = await db().select().from(auditLog).where(eq(auditLog.entityId, ashaSlip.id));
       const actions = entries.map((e) => e.action);
       expect(actions).toEqual(
-        expect.arrayContaining(['payroll.payslip.generated', 'payroll.payslip.opened', 'payroll.payslip.downloaded']),
+        expect.arrayContaining([
+          'payroll.payslip.generated',
+          'payroll.payslip.opened',
+          'payroll.payslip.downloaded',
+        ]),
       );
       const notice = await db()
         .select()
         .from(notifications)
-        .where(and(eq(notifications.userId, st.employees.asha.userId!), eq(notifications.eventKey, 'payroll.payslip.ready')));
+        .where(
+          and(
+            eq(notifications.userId, st.employees.asha.userId!),
+            eq(notifications.eventKey, 'payroll.payslip.ready'),
+          ),
+        );
       expect(notice).toHaveLength(1);
       expect(notice[0]!.body).toContain('August 2026');
       expect(notice[0]!.body).not.toMatch(/\d{4,}\.\d{2}/);
@@ -316,23 +349,33 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
 
     it('is made again only when the layout has changed, and the figures never change', async () => {
       const row = (await slipOf(runId(), 'asha'))!;
-      const error = await refusal(as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id })));
+      const error = await refusal(
+        as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id })),
+      );
       expect(error?.message).toBe('errors.payrollOutputs.layoutUnchanged');
       expect(
         await refusal(as(st, st.employees.asha, (s) => regeneratePayslip(s, { slipId: row.id }))),
       ).toBeInstanceOf(AccessDeniedError);
-      await db().update(payrollPayslips).set({ layoutVersion: 0 }).where(eq(payrollPayslips.id, row.id));
+      await db()
+        .update(payrollPayslips)
+        .set({ layoutVersion: 0 })
+        .where(eq(payrollPayslips.id, row.id));
       await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
       expect((await sweep()).rendered).toBe(1);
-      const [after] = await db().select().from(payrollPayslips).where(eq(payrollPayslips.id, row.id));
+      const [after] = await db()
+        .select()
+        .from(payrollPayslips)
+        .where(eq(payrollPayslips.id, row.id));
       expect(after).toMatchObject({ status: 'ready', layoutVersion: 1, dataEnc: row.dataEnc });
       // The database refuses a change to the figures, even for the table owner.
       expect(
-        await dbRefusal(db().update(payrollPayslips).set({ dataEnc: 'x' }).where(eq(payrollPayslips.id, row.id))),
+        await dbRefusal(
+          db().update(payrollPayslips).set({ dataEnc: 'x' }).where(eq(payrollPayslips.id, row.id)),
+        ),
       ).toMatch(/cannot be changed/);
-      expect(await dbRefusal(db().delete(payrollPayslips).where(eq(payrollPayslips.id, row.id)))).toMatch(
-        /never deleted/,
-      );
+      expect(
+        await dbRefusal(db().delete(payrollPayslips).where(eq(payrollPayslips.id, row.id))),
+      ).toMatch(/never deleted/);
     });
   });
 
@@ -340,16 +383,27 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
   describe('immutability and the totals check', () => {
     it('refuses to change or remove what a locked run produced', async () => {
       expect(
-        await dbRefusal(db().update(payrollRegisterRows).set({ state: 'held' }).where(eq(payrollRegisterRows.runId, runId()))),
+        await dbRefusal(
+          db()
+            .update(payrollRegisterRows)
+            .set({ state: 'held' })
+            .where(eq(payrollRegisterRows.runId, runId())),
+        ),
       ).toMatch(/append-only/);
-      expect(await dbRefusal(db().delete(payrollRegisterRows).where(eq(payrollRegisterRows.runId, runId())))).toMatch(
-        /append-only/,
-      );
       expect(
-        await dbRefusal(as(st, st.preparer, (s) => s.tx.update(payrollRegisterRows).set({ state: 'held' }))),
+        await dbRefusal(
+          db().delete(payrollRegisterRows).where(eq(payrollRegisterRows.runId, runId())),
+        ),
+      ).toMatch(/append-only/);
+      expect(
+        await dbRefusal(
+          as(st, st.preparer, (s) => s.tx.update(payrollRegisterRows).set({ state: 'held' })),
+        ),
       ).toMatch(/permission denied|append-only/);
       // Outputs exist only for a locked run.
-      const [draft] = await db().execute<{ id: string }>(sql`select id from payroll_runs where status = 'draft' limit 1`).then((r) => r.rows);
+      const [draft] = await db()
+        .execute<{ id: string }>(sql`select id from payroll_runs where status = 'draft' limit 1`)
+        .then((r) => r.rows);
       void draft;
     });
 
@@ -359,16 +413,27 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const [row] = await db()
         .select()
         .from(payrollRunPeople)
-        .where(and(eq(payrollRunPeople.runId, sepId), eq(payrollRunPeople.personId, st.team.fx.persons.asha)));
+        .where(
+          and(
+            eq(payrollRunPeople.runId, sepId),
+            eq(payrollRunPeople.personId, st.team.fx.persons.asha),
+          ),
+        );
       const purpose = { orgId: t.orgId, purpose: 'payroll_run_people.result' };
       const original = row!.resultEnc!;
       const result = fromJson<EmployeeResult>(await cipher.decrypt(original, purpose));
       const line = result.lines.find((l) => l.code === 'earning.basic')!;
-      const tampered = { ...result, lines: result.lines.map((l) => (l === line ? { ...l, amount: l.amount + 1n } : l)) };
+      const tampered = {
+        ...result,
+        lines: result.lines.map((l) => (l === line ? { ...l, amount: l.amount + 1n } : l)),
+      };
       const setResult = (enc: string) =>
         db().transaction(async (tx) => {
           await tx.execute(sql`set local session_replication_role = replica`);
-          await tx.update(payrollRunPeople).set({ resultEnc: enc }).where(eq(payrollRunPeople.id, row!.id));
+          await tx
+            .update(payrollRunPeople)
+            .set({ resultEnc: enc })
+            .where(eq(payrollRunPeople.id, row!.id));
         });
       await setResult(await cipher.encrypt(toJson(tampered), purpose));
       const failed = await sweep();
@@ -376,28 +441,41 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const [out] = await db().select().from(payrollOutputs).where(eq(payrollOutputs.runId, sepId));
       expect(out).toMatchObject({ status: 'failed', errorCode: 'TOTALS_MISMATCH' });
       // Nothing of it was written.
-      expect(await db().select().from(payrollRegisterRows).where(eq(payrollRegisterRows.runId, sepId))).toHaveLength(0);
-      expect(await db().select().from(payrollPayslips).where(eq(payrollPayslips.runId, sepId))).toHaveLength(0);
+      expect(
+        await db().select().from(payrollRegisterRows).where(eq(payrollRegisterRows.runId, sepId)),
+      ).toHaveLength(0);
+      expect(
+        await db().select().from(payrollPayslips).where(eq(payrollPayslips.runId, sepId)),
+      ).toHaveLength(0);
       // Put the figure back: the same run is made on the next pass.
       await setResult(original);
-      await db().update(payrollOutputs).set({ status: 'queued' }).where(eq(payrollOutputs.runId, sepId));
+      await db()
+        .update(payrollOutputs)
+        .set({ status: 'queued' })
+        .where(eq(payrollOutputs.runId, sepId));
       expect(await sweep()).toMatchObject({ generated: 1, failed: 0 });
       void OutputsError;
     }, 300_000);
 
     it('shows late loss of pay and a year to date that carries on from August on the September slip', async () => {
-      const bala = (await as(st, st.employees.bala, (s) => myPayslips(s))).find((m) => m.month === '2026-09-01')!;
+      const bala = (await as(st, st.employees.bala, (s) => myPayslips(s))).find(
+        (m) => m.month === '2026-09-01',
+      )!;
       const slip = await as(st, st.employees.bala, (s) => openPayslip(s, { slipId: bala.id }));
       const late = slip.earnings.find((l) => l.section === 'late_loss_of_pay');
       expect(late).toBeDefined();
       expect(late!.label).toMatch(/^Late loss of pay for August 2026: /);
       expect(late!.forPeriod).toBe('2026-08-01');
       expect(T(late!.amount)).toBeLessThan(0n);
-      const august = (await as(st, st.employees.bala, (s) => myPayslips(s))).find((m) => m.month === '2026-08-01')!;
+      const august = (await as(st, st.employees.bala, (s) => myPayslips(s))).find(
+        (m) => m.month === '2026-08-01',
+      )!;
       const aug = await as(st, st.employees.bala, (s) => openPayslip(s, { slipId: august.id }));
       expect(T(slip.totals.ytdGross)).toBe(T(aug.totals.gross) + T(slip.totals.gross));
       const basic = slip.earnings.find((l) => l.label === 'Basic')!;
-      expect(T(basic.ytd)).toBe(T(aug.earnings.find((l) => l.label === 'Basic')!.amount) + T(basic.amount));
+      expect(T(basic.ytd)).toBe(
+        T(aug.earnings.find((l) => l.label === 'Basic')!.amount) + T(basic.amount),
+      );
       expect((await as(st, st.employees.bala, (s) => myPayslips(s))).map((m) => m.month)).toEqual([
         '2026-09-01',
         '2026-08-01',
@@ -428,33 +506,67 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       );
       expect(added.version).toBe(1);
       const changed = await as(st, st.preparer, (s) =>
-        saveLayout(s, { id: added.id, key: added.key, name: added.name, definition: DEMO_DELIMITED_LAYOUT }),
+        saveLayout(s, {
+          id: added.id,
+          key: added.key,
+          name: added.name,
+          definition: DEMO_DELIMITED_LAYOUT,
+        }),
       );
       expect(changed.version).toBe(2);
-      expect((await refusal(as(st, st.preparer, (s) => saveLayout(s, { key: 'bad_one', name: 'Bad', definition: { ...DEMO_FIXED_LAYOUT, detail: [] } }))))?.message).toBe(
-        'errors.payrollOutputs.layoutInvalid',
-      );
       expect(
-        await refusal(as(st, st.employees.asha, (s) => saveLayout(s, { key: 'x_x', name: 'Nope', definition: DEMO_DELIMITED_LAYOUT }))),
+        (
+          await refusal(
+            as(st, st.preparer, (s) =>
+              saveLayout(s, {
+                key: 'bad_one',
+                name: 'Bad',
+                definition: { ...DEMO_FIXED_LAYOUT, detail: [] },
+              }),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollOutputs.layoutInvalid');
+      expect(
+        await refusal(
+          as(st, st.employees.asha, (s) =>
+            saveLayout(s, { key: 'x_x', name: 'Nope', definition: DEMO_DELIMITED_LAYOUT }),
+          ),
+        ),
       ).toBeInstanceOf(AccessDeniedError);
     });
 
     it('is made only by someone with the right, and refuses (listing them) when anyone has no account', async () => {
       const layout = layouts.find((l) => l.key === 'demo_delimited')!;
-      const input = { runId: runId(), layoutId: layout.id, debitAccountId: st.debitAccountId!, valueDate };
+      const input = {
+        runId: runId(),
+        layoutId: layout.id,
+        debitAccountId: st.debitAccountId!,
+        valueDate,
+      };
       expect(
-        await refusal(as(st, st.team.hr, (s) => generateBankFiles(s, input, { store: store.store }))),
+        await refusal(
+          as(st, st.team.hr, (s) => generateBankFiles(s, input, { store: store.store })),
+        ),
       ).toBeInstanceOf(AccessDeniedError);
       // Asha's account is withdrawn for a moment.
       const ashaId = st.team.fx.persons.asha;
-      await db().update(personBankAccounts).set({ status: 'withdrawn' }).where(eq(personBankAccounts.personId, ashaId));
-      const refused = await as(st, st.preparer, (s) => generateBankFiles(s, input, { store: store.store }));
+      await db()
+        .update(personBankAccounts)
+        .set({ status: 'withdrawn' })
+        .where(eq(personBankAccounts.personId, ashaId));
+      const refused = await as(st, st.preparer, (s) =>
+        generateBankFiles(s, input, { store: store.store }),
+      );
       expect(refused).toEqual({
         ok: false,
         reason: 'missing_accounts',
         people: [{ personId: ashaId, name: st.team.fx.names.asha }],
       });
-      await db().update(personBankAccounts).set({ status: 'active' }).where(eq(personBankAccounts.personId, ashaId));
+      await db()
+        .update(personBankAccounts)
+        .set({ status: 'active' })
+        .where(eq(personBankAccounts.personId, ashaId));
       expect(await as(st, st.preparer, (s) => listBankFiles(s, { runId: runId() }))).toEqual([]);
     });
 
@@ -472,44 +584,86 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const file = result.files[0]!;
       fileId = file.id;
       const reg = await as(st, st.preparer, (s) => getRegister(s, { runId: runId() }));
-      expect(file).toMatchObject({ people: 6, status: 'generated', kind: 'original', batchNo: 1, total: reg.totals.payNet });
+      expect(file).toMatchObject({
+        people: 6,
+        status: 'generated',
+        kind: 'original',
+        batchNo: 1,
+        total: reg.totals.payNet,
+      });
       expect(T(file.total!)).toBe(T(reg.totals.net) - T(reg.totals.heldNet));
       expect(file.controlHash).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){3}$/);
-      const entry = (await db().select().from(auditLog).where(eq(auditLog.action, 'payroll.bankfile.generated')))[0]!;
-      expect(entry.metadata).toMatchObject({ count: 6, total: file.total, controlHash: file.controlHash });
+      const entry = (
+        await db().select().from(auditLog).where(eq(auditLog.action, 'payroll.bankfile.generated'))
+      )[0]!;
+      expect(entry.metadata).toMatchObject({
+        count: 6,
+        total: file.total,
+        controlHash: file.controlHash,
+      });
       // The people table shows sent only after release; nobody is paid yet.
       const payments = await as(st, st.preparer, (s) => listPayments(s, { runId: runId() }));
       expect(payments.every((p) => p.status === 'prepared')).toBe(true);
       // The same people are not put in a second file.
       const again = await as(st, st.preparer, (s) =>
-        generateBankFiles(s, { runId: runId(), layoutId: layout.id, debitAccountId: st.debitAccountId!, valueDate }, { store: store.store }),
+        generateBankFiles(
+          s,
+          { runId: runId(), layoutId: layout.id, debitAccountId: st.debitAccountId!, valueDate },
+          { store: store.store },
+        ),
       );
       expect(again).toEqual({ ok: false, reason: 'nothing_to_pay' });
     });
 
     it('cannot be downloaded until a second person releases it; its maker cannot release it', async () => {
-      expect((await refusal(as(st, st.preparer, (s) => downloadBankFile(s, { fileId }, { store: store.store }))))?.message).toBe(
-        'errors.payrollOutputs.notReleased',
-      );
-      expect(await refusal(as(st, st.preparer, (s) => releaseBankFile(s, { fileId })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        (
+          await refusal(
+            as(st, st.preparer, (s) => downloadBankFile(s, { fileId }, { store: store.store })),
+          )
+        )?.message,
+      ).toBe('errors.payrollOutputs.notReleased');
+      expect(
+        await refusal(as(st, st.preparer, (s) => releaseBankFile(s, { fileId }))),
+      ).toBeInstanceOf(AccessDeniedError);
       // The HR administrator may release but may not download.
       const released = await as(st, st.releaser, (s) => releaseBankFile(s, { fileId }));
-      expect(released).toMatchObject({ status: 'released', releasedBy: expect.stringContaining('Rekha') });
-      expect(await refusal(as(st, st.releaser, (s) => releaseBankFile(s, { fileId })))).not.toBeNull();
+      expect(released).toMatchObject({
+        status: 'released',
+        releasedBy: expect.stringContaining('Rekha'),
+      });
       expect(
-        await refusal(as(st, st.approver, (s) => downloadBankFile(s, { fileId }, { store: store.store }))),
+        await refusal(as(st, st.releaser, (s) => releaseBankFile(s, { fileId }))),
+      ).not.toBeNull();
+      expect(
+        await refusal(
+          as(st, st.approver, (s) => downloadBankFile(s, { fileId }, { store: store.store })),
+        ),
       ).toBeInstanceOf(AccessDeniedError);
-      const link = await as(st, st.releaser, (s) => downloadBankFile(s, { fileId }, { store: store.store }));
+      const link = await as(st, st.releaser, (s) =>
+        downloadBankFile(s, { fileId }, { store: store.store }),
+      );
       releasedBytes = await fetchFile(link.url);
-      const [row] = await db().select().from(payrollBankFiles).where(eq(payrollBankFiles.id, fileId));
+      const [row] = await db()
+        .select()
+        .from(payrollBankFiles)
+        .where(eq(payrollBankFiles.id, fileId));
       const { createHash } = await import('node:crypto');
       expect(createHash('sha256').update(releasedBytes).digest('hex')).toBe(row!.fileSha256);
       // Each download is logged, with the control hash and no account number.
-      const logged = await db().select().from(auditLog).where(eq(auditLog.action, 'payroll.bankfile.downloaded'));
+      const logged = await db()
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, 'payroll.bankfile.downloaded'));
       expect(logged).toHaveLength(1);
       // The database refuses a file released by its own maker.
       expect(
-        await dbRefusal(db().update(payrollBankFiles).set({ status: 'released', releasedBy: row!.madeBy }).where(eq(payrollBankFiles.id, fileId))),
+        await dbRefusal(
+          db()
+            .update(payrollBankFiles)
+            .set({ status: 'released', releasedBy: row!.madeBy })
+            .where(eq(payrollBankFiles.id, fileId)),
+        ),
       ).toMatch(/cannot move|violates|check/);
     });
 
@@ -524,7 +678,9 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         .slice(1, -2)
         .map((line) => line.split(',')[2]!);
       expect(numbers).toHaveLength(6);
-      const audits = JSON.stringify(await db().select().from(auditLog), (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+      const audits = JSON.stringify(await db().select().from(auditLog), (_k, v) =>
+        typeof v === 'bigint' ? v.toString() : v,
+      );
       const other = JSON.stringify(
         (await db().execute(sql`select title, facts from approval_requests`)).rows,
       );
@@ -576,40 +732,116 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         'Ref,Status,Reason,Date,Bank ref\r\n' +
         others.map((p, i) => `${p.reference},SUCCESS,,31/08/2026,UTR${i}`).join('\r\n') +
         '\r\n';
-      const preview = await as(st, st.verifier, (s) => importPaymentResponse(s, { runId: runId(), layoutId: layout.id, text, commit: false }));
-      expect(preview).toMatchObject({ committed: false, applied: 0, unknownReferences: [], problems: [] });
+      const preview = await as(st, st.verifier, (s) =>
+        importPaymentResponse(s, { runId: runId(), layoutId: layout.id, text, commit: false }),
+      );
+      expect(preview).toMatchObject({
+        committed: false,
+        applied: 0,
+        unknownReferences: [],
+        problems: [],
+      });
       expect(preview.rows).toHaveLength(5);
-      expect((await as(st, st.preparer, (s) => listPayments(s, { runId: runId() }))).every((p) => p.status === 'sent')).toBe(true);
-      const done = await as(st, st.verifier, (s) => importPaymentResponse(s, { runId: runId(), layoutId: layout.id, text, commit: true }));
+      expect(
+        (await as(st, st.preparer, (s) => listPayments(s, { runId: runId() }))).every(
+          (p) => p.status === 'sent',
+        ),
+      ).toBe(true);
+      const done = await as(st, st.verifier, (s) =>
+        importPaymentResponse(s, { runId: runId(), layoutId: layout.id, text, commit: true }),
+      );
       expect(done.applied).toBe(5);
       // A response that names a reference this run does not know is refused whole.
       expect(
-        (await refusal(as(st, st.verifier, (s) => importPaymentResponse(s, { runId: runId(), layoutId: layout.id, text: 'Ref,Status,Reason,Date,Bank ref\r\nNOPE,SUCCESS,,31/08/2026,X\r\n', commit: true }))))?.message,
+        (
+          await refusal(
+            as(st, st.verifier, (s) =>
+              importPaymentResponse(s, {
+                runId: runId(),
+                layoutId: layout.id,
+                text: 'Ref,Status,Reason,Date,Bank ref\r\nNOPE,SUCCESS,,31/08/2026,X\r\n',
+                commit: true,
+              }),
+            ),
+          )
+        )?.message,
       ).toBe('errors.payrollOutputs.importHasProblems');
       const after = await as(st, st.verifier, (s) =>
-        recordPaymentStatus(s, { paymentId: returned, status: 'returned', reason: 'Account closed', date: '2026-09-02' }, { now: st.clock }),
+        recordPaymentStatus(
+          s,
+          { paymentId: returned, status: 'returned', reason: 'Account closed', date: '2026-09-02' },
+          { now: st.clock },
+        ),
       );
-      expect(after.find((p) => p.id === returned)).toMatchObject({ status: 'returned', reason: 'Account closed', statusDate: '2026-09-02' });
+      expect(after.find((p) => p.id === returned)).toMatchObject({
+        status: 'returned',
+        reason: 'Account closed',
+        statusDate: '2026-09-02',
+      });
       // A reason is required for a failure, and a date cannot be in the future.
       expect(
-        (await refusal(as(st, st.verifier, (s) => recordPaymentStatus(s, { paymentId: returned, status: 'failed', date: '2026-09-02' }, { now: st.clock }))))?.message,
+        (
+          await refusal(
+            as(st, st.verifier, (s) =>
+              recordPaymentStatus(
+                s,
+                { paymentId: returned, status: 'failed', date: '2026-09-02' },
+                { now: st.clock },
+              ),
+            ),
+          )
+        )?.message,
       ).toBe('errors.payrollOutputs.reasonNeeded');
       expect(
-        (await refusal(as(st, st.verifier, (s) => recordPaymentStatus(s, { paymentId: returned, status: 'paid', date: '2027-01-01' }, { now: st.clock }))))?.message,
+        (
+          await refusal(
+            as(st, st.verifier, (s) =>
+              recordPaymentStatus(
+                s,
+                { paymentId: returned, status: 'paid', date: '2027-01-01' },
+                { now: st.clock },
+              ),
+            ),
+          )
+        )?.message,
       ).toBe('errors.payrollOutputs.dateInFuture');
-      expect(await refusal(as(st, st.team.hr, (s) => recordPaymentStatus(s, { paymentId: returned, status: 'paid', date: '2026-09-02' })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await refusal(
+          as(st, st.team.hr, (s) =>
+            recordPaymentStatus(s, { paymentId: returned, status: 'paid', date: '2026-09-02' }),
+          ),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
       const state = await as(st, st.verifier, (s) => settlement(s, { runId: runId() }));
       expect(state).toMatchObject({ payable: 6, paid: 5, returned: 1, allPaid: false });
-      expect(await refusal(as(st, st.verifier, (s) => recordRunPaid(s, { runId: runId() })))).not.toBeNull();
+      expect(
+        await refusal(as(st, st.verifier, (s) => recordRunPaid(s, { runId: runId() }))),
+      ).not.toBeNull();
     });
 
     it('re-issues the returned payment in a new file for only that person, after the bank details are corrected', async () => {
       const layout = layouts.find((l) => l.key === 'demo_delimited')!;
       const balaId = st.team.fx.persons.bala;
-      const input = { runId: runId(), layoutId: layout.id, debitAccountId: st.debitAccountId!, valueDate: '2026-09-03', personIds: [balaId] };
+      const input = {
+        runId: runId(),
+        layoutId: layout.id,
+        debitAccountId: st.debitAccountId!,
+        valueDate: '2026-09-03',
+        personIds: [balaId],
+      };
       // Anyone else cannot be re-issued.
       expect(
-        (await refusal(as(st, st.preparer, (s) => generateBankFiles(s, { ...input, personIds: [st.team.fx.persons.asha] }, { store: store.store }))))?.message,
+        (
+          await refusal(
+            as(st, st.preparer, (s) =>
+              generateBankFiles(
+                s,
+                { ...input, personIds: [st.team.fx.persons.asha] },
+                { store: store.store },
+              ),
+            ),
+          )
+        )?.message,
       ).toBe('errors.payrollOutputs.notReissuable');
       const bank = await as(st, st.team.hr, (s) =>
         proposeBankAccount(s, balaId, {
@@ -622,12 +854,16 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         }),
       );
       await as(st, st.approver, (s) => approveRequest(s, bank.approvalRequestId));
-      const result = await as(st, st.preparer, (s) => generateBankFiles(s, input, { store: store.store }));
+      const result = await as(st, st.preparer, (s) =>
+        generateBankFiles(s, input, { store: store.store }),
+      );
       if (!result.ok) throw new Error(result.reason);
       const file = result.files[0]!;
       expect(file).toMatchObject({ people: 1, kind: 'reissue', batchNo: 2 });
       await as(st, st.releaser, (s) => releaseBankFile(s, { fileId: file.id }));
-      const link = await as(st, st.releaser, (s) => downloadBankFile(s, { fileId: file.id }, { store: store.store }));
+      const link = await as(st, st.releaser, (s) =>
+        downloadBankFile(s, { fileId: file.id }, { store: store.store }),
+      );
       const text = (await fetchFile(link.url)).toString('utf8');
       expect(text.split('\r\n').filter((l) => l.includes(st.team.fx.names.bala))).toHaveLength(1);
       expect(text).toContain('500088877766');
@@ -639,7 +875,13 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         [2, 'sent', true],
       ]);
       // Paid, and with everyone accounted for the run is recorded as paid from here.
-      const again = await as(st, st.verifier, (s) => recordPaymentStatus(s, { paymentId: mine[1]!.id, status: 'paid', date: '2026-09-03' }, { now: st.clock }));
+      const again = await as(st, st.verifier, (s) =>
+        recordPaymentStatus(
+          s,
+          { paymentId: mine[1]!.id, status: 'paid', date: '2026-09-03' },
+          { now: st.clock },
+        ),
+      );
       expect(again.find((p) => p.id === mine[1]!.id)!.status).toBe('paid');
       const run = await as(st, st.verifier, (s) => getRun(s, { runId: runId() }));
       expect(run).toMatchObject({ status: 'paid' });
@@ -658,17 +900,49 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(view.unmapped.length).toBeGreaterThan(10);
       expect(view.unmapped.every((u) => !/[_]/.test(u.label))).toBe(true);
       expect(
-        (await refusal(as(st, st.preparer, (s) => exportJournal(s, { runId: runId(), format: 'xlsx' }, { store: store.store }))))?.message,
+        (
+          await refusal(
+            as(st, st.preparer, (s) =>
+              exportJournal(s, { runId: runId(), format: 'xlsx' }, { store: store.store }),
+            ),
+          )
+        )?.message,
       ).toBe('errors.payrollOutputs.unmapped');
-      expect(await refusal(as(st, st.employees.asha, (s) => saveMapping(s, { key: 'tds', ledger: 'TDS', splitDepartment: false, splitCostCentre: false, effectiveFrom: '2026-04-01' })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await refusal(
+          as(st, st.employees.asha, (s) =>
+            saveMapping(s, {
+              key: 'tds',
+              ledger: 'TDS',
+              splitDepartment: false,
+              splitCostCentre: false,
+              effectiveFrom: '2026-04-01',
+            }),
+          ),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
     });
 
     it('balances to the paisa once mapped, and its net payable is the bank files plus what is held', async () => {
       for (const need of await as(st, st.preparer, (s) => mappingNeeds(s, { runId: runId() }))) {
         const ledger =
-          need.kind === 'earning' ? 'Salaries and wages' : need.kind === 'employer' ? 'Employer contributions' : need.kind === 'net' ? 'Salary payable' : need.kind === 'employer_payable' ? 'Statutory dues payable' : 'Deductions payable';
+          need.kind === 'earning'
+            ? 'Salaries and wages'
+            : need.kind === 'employer'
+              ? 'Employer contributions'
+              : need.kind === 'net'
+                ? 'Salary payable'
+                : need.kind === 'employer_payable'
+                  ? 'Statutory dues payable'
+                  : 'Deductions payable';
         await as(st, st.preparer, (s) =>
-          saveMapping(s, { key: need.key, ledger, splitDepartment: need.kind === 'earning' || need.kind === 'employer', splitCostCentre: need.kind === 'earning', effectiveFrom: '2026-04-01' }),
+          saveMapping(s, {
+            key: need.key,
+            ledger,
+            splitDepartment: need.kind === 'earning' || need.kind === 'employer',
+            splitCostCentre: need.kind === 'earning',
+            effectiveFrom: '2026-04-01',
+          }),
         );
       }
       const view = await as(st, st.preparer, (s) => getJournal(s, { runId: runId() }));
@@ -687,20 +961,45 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
     });
 
     it('is exported as Excel and as a Tally voucher file; a later mapping does not change an earlier pay date', async () => {
-      const xlsx = await as(st, st.preparer, (s) => exportJournal(s, { runId: runId(), format: 'xlsx' }, { store: store.store }));
+      const xlsx = await as(st, st.preparer, (s) =>
+        exportJournal(s, { runId: runId(), format: 'xlsx' }, { store: store.store }),
+      );
       const book = new ExcelJS.Workbook();
-      await book.xlsx.load(await fetchFile(xlsx.url));
+      await book.xlsx.load((await fetchFile(xlsx.url)) as never);
       expect(book.getWorksheet('Journal')!.rowCount).toBeGreaterThan(5);
-      const tally = await as(st, st.preparer, (s) => exportJournal(s, { runId: runId(), format: 'tally', company: 'Demo Helios' }, { store: store.store }));
+      const tally = await as(st, st.preparer, (s) =>
+        exportJournal(
+          s,
+          { runId: runId(), format: 'tally', company: 'Demo Helios' },
+          { store: store.store },
+        ),
+      );
       const xml = (await fetchFile(tally.url)).toString('utf8');
       expect(xml).toContain('<VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>');
       expect(xml).toContain('<LEDGERNAME>Salary payable</LEDGERNAME>');
-      golden('journal-tally-aug.xml', xml.replace(/<VOUCHERNUMBER>[^<]*<\/VOUCHERNUMBER>/, '<VOUCHERNUMBER>PAY</VOUCHERNUMBER>').replace(/<(NAME|SVCURRENTCOMPANY)>[^<]*<\/\1>/g, '<$1>X</$1>'));
-      await as(st, st.preparer, (s) => saveMapping(s, { key: 'net_payable', ledger: 'Salary payable (new)', splitDepartment: false, splitCostCentre: false, effectiveFrom: '2026-10-01' }));
+      golden(
+        'journal-tally-aug.xml',
+        xml
+          .replace(/<VOUCHERNUMBER>[^<]*<\/VOUCHERNUMBER>/, '<VOUCHERNUMBER>PAY</VOUCHERNUMBER>')
+          .replace(/<(NAME|SVCURRENTCOMPANY)>[^<]*<\/\1>/g, '<$1>X</$1>'),
+      );
+      await as(st, st.preparer, (s) =>
+        saveMapping(s, {
+          key: 'net_payable',
+          ledger: 'Salary payable (new)',
+          splitDepartment: false,
+          splitCostCentre: false,
+          effectiveFrom: '2026-10-01',
+        }),
+      );
       const still = await as(st, st.preparer, (s) => getJournal(s, { runId: runId() }));
       expect(still.lines.some((l) => l.ledger === 'Salary payable')).toBe(true);
       expect(still.lines.some((l) => l.ledger === 'Salary payable (new)')).toBe(false);
-      expect(await refusal(as(st, st.releaser, (s) => costReport(s, { dimension: 'department', runId: runId() })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await refusal(
+          as(st, st.releaser, (s) => costReport(s, { dimension: 'department', runId: runId() })),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
     });
   });
 
@@ -710,32 +1009,57 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const reg = await as(st, st.preparer, (s) => getRegister(s, { runId: runId() }));
       await as(st, st.preparer, (s) => saveOutputSettings(s, { costMinGroup: 1 }));
       for (const dimension of ['department', 'grade', 'entity', 'location'] as const) {
-        const report = await as(st, st.approver, (s) => costReport(s, { dimension, runId: runId() }));
-        expect(report.totals).toMatchObject({ headcount: 7, gross: reg.totals.gross, employerContributions: reg.totals.employerContributions, cost: reg.totals.employerCost });
+        const report = await as(st, st.approver, (s) =>
+          costReport(s, { dimension, runId: runId() }),
+        );
+        expect(report.totals).toMatchObject({
+          headcount: 7,
+          gross: reg.totals.gross,
+          employerContributions: reg.totals.employerContributions,
+          cost: reg.totals.employerCost,
+        });
         expect(report.groups.reduce((a, g) => a + T(g.cost), 0n)).toBe(T(reg.totals.employerCost));
       }
-      const byDepartment = await as(st, st.approver, (s) => costReport(s, { dimension: 'department', runId: runId() }));
-      for (const d of reg.byDepartment) expect(byDepartment.groups.find((g) => g.label === d.name)).toMatchObject({ gross: d.gross, headcount: d.headcount });
+      const byDepartment = await as(st, st.approver, (s) =>
+        costReport(s, { dimension: 'department', runId: runId() }),
+      );
+      for (const d of reg.byDepartment)
+        expect(byDepartment.groups.find((g) => g.label === d.name)).toMatchObject({
+          gross: d.gross,
+          headcount: d.headcount,
+        });
       // A group smaller than the minimum is not shown on its own.
       await as(st, st.preparer, (s) => saveOutputSettings(s, { costMinGroup: 8 }));
-      const merged = await as(st, st.approver, (s) => costReport(s, { dimension: 'department', runId: runId() }));
+      const merged = await as(st, st.approver, (s) =>
+        costReport(s, { dimension: 'department', runId: runId() }),
+      );
       expect(merged.groups.every((g) => g.headcount >= 8 || merged.groups.length === 1)).toBe(true);
       expect(merged.totals.cost).toBe(byDepartment.totals.cost);
       await as(st, st.preparer, (s) => saveOutputSettings(s, { costMinGroup: 1 }));
     });
 
     it('compares a range with the months before it, and gives an Excel file of aggregates', async () => {
-      const range = await as(st, st.approver, (s) => costReport(s, { dimension: 'department', from: '2026-09-01', to: '2026-09-30' }));
+      const range = await as(st, st.approver, (s) =>
+        costReport(s, { dimension: 'department', from: '2026-09-01', to: '2026-09-30' }),
+      );
       expect(range.scope).toEqual({ kind: 'range', from: '2026-09-01', to: '2026-09-01' });
       expect(range.previous).toEqual({ from: '2026-08-01', to: '2026-08-01' });
       expect(range.groups[0]!.change).not.toBeNull();
-      const run = await as(st, st.approver, (s) => costReport(s, { dimension: 'department', runId: st.runs.sep! }));
+      const run = await as(st, st.approver, (s) =>
+        costReport(s, { dimension: 'department', runId: st.runs.sep! }),
+      );
       expect(run.previous).toEqual({ from: '2026-08-01', to: '2026-08-31' });
-      const bytes = await as(st, st.approver, (s) => costReportWorkbook(s, { dimension: 'department', from: '2026-08-01', to: '2026-09-30' }));
+      const bytes = await as(st, st.approver, (s) =>
+        costReportWorkbook(s, { dimension: 'department', from: '2026-08-01', to: '2026-09-30' }),
+      );
       const book = new ExcelJS.Workbook();
-      await book.xlsx.load(bytes);
+      await book.xlsx.load(bytes as never);
       expect(book.getWorksheet('Cost')!.rowCount).toBe(1 + range.groups.length + 1);
-      expect(await refusal(as(st, st.preparer, (s) => costReport(s, { dimension: 'grade', runId: runId() })))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await refusal(
+          as(st, st.preparer, (s) => costReport(s, { dimension: 'grade', runId: runId() })),
+        ),
+      ).toBeInstanceOf(AccessDeniedError);
     });
   });
 
@@ -756,17 +1080,36 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       // The file of this run holds the released person and the award.
       const layouts = await as(st, st.preparer, (s) => listLayouts(s));
       const made = await as(st, st.preparer, (s) =>
-        generateBankFiles(s, { runId: supp, layoutId: layouts.find((l) => l.key === 'demo_fixed')!.id, debitAccountId: st.debitAccountId!, valueDate: '2026-09-28' }, { store: store.store }),
+        generateBankFiles(
+          s,
+          {
+            runId: supp,
+            layoutId: layouts.find((l) => l.key === 'demo_fixed')!.id,
+            debitAccountId: st.debitAccountId!,
+            valueDate: '2026-09-28',
+          },
+          { store: store.store },
+        ),
       );
       if (!made.ok) throw new Error(JSON.stringify(made));
       expect(made.files[0]).toMatchObject({ people: 2, total: summary.totals.payNet });
       await as(st, st.releaser, (s) => releaseBankFile(s, { fileId: made.files[0]!.id }));
       for (const p of await as(st, st.verifier, (s) => listPayments(s, { runId: supp })))
-        await as(st, st.verifier, (s) => recordPaymentStatus(s, { paymentId: p.id, status: 'paid', date: '2026-09-28' }, { now: st.clock }));
+        await as(st, st.verifier, (s) =>
+          recordPaymentStatus(
+            s,
+            { paymentId: p.id, status: 'paid', date: '2026-09-28' },
+            { now: st.clock },
+          ),
+        );
       expect((await as(st, st.verifier, (s) => getRun(s, { runId: supp }))).status).toBe('paid');
       await sweep();
       const devSlip = (await slipOf(supp, 'dev'))!;
-      expect(devSlip).toMatchObject({ kind: 'supplementary', status: 'ready', periodFrom: '2026-08-01' });
+      expect(devSlip).toMatchObject({
+        kind: 'supplementary',
+        status: 'ready',
+        periodFrom: '2026-08-01',
+      });
       const view = await as(st, st.preparer, (s) => openPayslip(s, { slipId: devSlip.id }));
       expect(view.releasedFrom).toBe('2026-08-01');
       const original = (await people(runId())).find((p) => p.name === st.team.fx.names.dev)!;

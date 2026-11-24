@@ -49,6 +49,7 @@ CREATE TABLE "payroll_ledger_mappings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
 	"key" text NOT NULL,
+	"label" text,
 	"ledger_name" text NOT NULL,
 	"split_department" boolean DEFAULT false NOT NULL,
 	"split_cost_centre" boolean DEFAULT false NOT NULL,

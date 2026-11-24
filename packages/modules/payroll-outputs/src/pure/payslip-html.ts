@@ -1,3 +1,4 @@
+/* eslint-disable solarhr-design/no-raw-design-values -- the printed payslip has no theme: its colours are paper's (ink, grey, hairline), as in core's own letter layout. */
 import { inr } from './money';
 import type { PayslipData, SlipLine } from './payslip';
 

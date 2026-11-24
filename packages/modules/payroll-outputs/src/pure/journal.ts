@@ -107,7 +107,8 @@ export function buildJournal(
     const id = `${natural}|${m.ledger}|${departmentId ?? ''}|${costCentreId ?? ''}`;
     const row = acc.get(id);
     if (row) row.amount += amount;
-    else acc.set(id, { ledger: m.ledger, side: natural, natural, departmentId, costCentreId, amount });
+    else
+      acc.set(id, { ledger: m.ledger, side: natural, natural, departmentId, costCentreId, amount });
   };
   for (const p of people) {
     const amounts = amountsOf(p);
@@ -147,5 +148,8 @@ export function buildJournal(
   const debit = sum(lines.filter((l) => l.side === 'debit').map((l) => l.amount));
   const credit = sum(lines.filter((l) => l.side === 'credit').map((l) => l.amount));
   const netPayable = sum(people.map((p) => p.totals.net + p.releasedNet));
-  return { journal: { lines, debit, credit, balanced: debit === credit, netPayable }, unmapped: [] };
+  return {
+    journal: { lines, debit, credit, balanced: debit === credit, netPayable },
+    unmapped: [],
+  };
 }
