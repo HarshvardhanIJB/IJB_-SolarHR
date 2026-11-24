@@ -41,7 +41,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 21 | Verification up the line and period close | S+R | 02, 20 | ATT-06, 07, 09 | Period cannot close until each level verifies; payable days produced | done |
 | 22 | Leave and holidays | S | 02, 05, 12 | LVE-01..05, 08 | Accrual by rule; holiday work creates comp-off; loss of pay reaches period close | done |
 | 23 | Timesheets and productivity | S | 20 | ATT-10, 11 | Time logged to projects, approved, reported | ready |
-| 24 | Home, team and organisation spaces, approvals inbox | S | 20, 22 | ESS-01..05 | Each role lands on a useful home; inbox approves across modules | ready |
+| 24 | Home, team and organisation spaces, approvals inbox | S | 20, 22 | ESS-01..05 | Each role lands on a useful home; inbox approves across modules | running |
 
 ## Phase 3 — Pay and comply
 
@@ -51,7 +51,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 31 | Statutory rule packs (data) | O | 05 | All packs in COMPLIANCE.md §2, seeded with sources and `verified=false` | Each pack loads with test cases; sign-off list produced | done |
 | 32 | Payroll engine | O | 05, 31 | PAY-04 as a pure package | Golden cases pass (mid-month join/exit, PF ceiling, ESI boundary, arrears, loss of pay, negative pay) | done |
 | 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | done |
-| 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | ready |
+| 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | running |
 | 35 | Income tax | O | 32 | TAX-01, 03, 04, 07 as a pure calculator; declaration storage and screens, certificates and return data (TAX-02, 05, 06) follow as a later package | Golden tax cases for both regimes and both tax-law versions | done |
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | todo |
 | 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | ready |
