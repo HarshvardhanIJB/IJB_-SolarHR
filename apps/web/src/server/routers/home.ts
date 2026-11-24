@@ -10,7 +10,7 @@ import {
   loadOrganisation,
   loadTeam,
   mineView,
-  navAccess,
+  navigationFor,
 } from '@solarhr/module-home';
 import { authedProcedure, router } from '../trpc';
 
@@ -41,8 +41,8 @@ export const home = router({
   organisation: staffProcedure.query(({ ctx }) =>
     ctx.scope((s) => loadOrganisation(s, { db: ctx.db })),
   ),
-  /** What the navigation is built from for this person, with the inbox count. */
-  nav: staffProcedure.query(({ ctx }) => ctx.scope((s) => navAccess(s))),
+  /** The navigation entries this person may open, and the inbox count (no permission keys). */
+  nav: staffProcedure.query(({ ctx }) => ctx.scope((s) => navigationFor(s))),
 
   inbox: router({
     list: staffProcedure

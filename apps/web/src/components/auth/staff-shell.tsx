@@ -1,7 +1,7 @@
 'use client';
 
-import { AppShell, useShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import { buildNavigation, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
+import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
+import { navigationFromIds, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
 import {
   Briefcase,
   Building2,
@@ -28,7 +28,7 @@ import {
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { AppRouter } from '../../server/routers/_app';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
@@ -36,7 +36,7 @@ import { SuggestButton } from '../demo/suggest-button';
 import { HydrationMarker } from './hydration-marker';
 import { useSignOut } from './sign-out';
 
-/** What the server worked out for the signed-in person: grants, reports, a person, the inbox count. */
+/** What the server worked out for the signed-in person: the entries they may open, the inbox count. */
 export type StaffNavAccess = inferRouterOutputs<AppRouter>['home']['nav'];
 
 /** Icons by entry id: the registry in the home package knows ids and addresses, not pictures. */
@@ -186,13 +186,6 @@ const DEEP_COMMANDS: {
   },
 ];
 
-/** Tells the frame whether the search palette is open (the palette's state lives inside the shell). */
-function PaletteWatcher({ onChange }: { onChange: (open: boolean) => void }) {
-  const open = useShell().paletteOpen;
-  useEffect(() => onChange(open), [open, onChange]);
-  return null;
-}
-
 /**
  * The staff app frame: a grouped navigation built from what the signed-in person may open (the
  * server worked that out from their permissions and their place in the reporting line), the phone's
@@ -231,12 +224,12 @@ export function StaffShell({
   const current = live.data ?? access;
 
   const groups = useMemo(() => {
-    const extra: NavEntryDef[] =
-      demo && (role === 'hr_admin' || role === 'admin')
-        ? [{ id: 'suggestions', group: 'settings', href: '/staff/settings/suggestions' }]
-        : [];
-    return buildNavigation(current, extra);
-  }, [current, demo, role]);
+    const suggestions = demo && (role === 'hr_admin' || role === 'admin');
+    const extra: NavEntryDef[] = suggestions
+      ? [{ id: 'suggestions', group: 'settings', href: '/staff/settings/suggestions' }]
+      : [];
+    return navigationFromIds([...current.entries, ...extra.map((e) => e.id)], extra);
+  }, [current.entries, demo, role]);
 
   const nav: NavSection[] = groups.map((group) => ({
     id: group.id,
@@ -260,7 +253,10 @@ export function StaffShell({
     onRun: () => router.push(c.href),
   }));
 
-  // People are found from the palette too: the names load once, as the person sees fit.
+  // People are found from the palette too, by name or employee code only: the names load in the
+  // background and join the list when they arrive. They are never matched on title or department, so
+  // a page typed by name ("payroll") can never be outranked by a person who merely works in payroll
+  // when the answer arrives between two key presses (which opened a person on Enter).
   const people = trpc.people.directory.names.useQuery(undefined, {
     staleTime: 120_000,
     retry: false,
@@ -271,27 +267,19 @@ export function StaffShell({
       label: person.fullName,
       group: tp('people'),
       icon: <UserRound />,
-      hint: [person.employeeCode, person.title, person.department].filter(Boolean).join(' · '),
-      keywords: [person.employeeCode ?? '', person.title ?? '', person.department ?? ''],
+      ...(person.employeeCode ? { hint: person.employeeCode } : {}),
       onRun: () => router.push(`/staff/people/${person.personId}`),
     })),
   );
-  // While the palette is open its list does not change: the people names arrive when they arrive, and
-  // a result must never appear, move or take the selection under a person who is typing. What loaded
-  // meanwhile is there the next time the palette opens (it is loaded long before that in practice).
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const closedCommands = useRef<CommandItem[]>(commands);
-  if (!paletteOpen) closedCommands.current = commands;
   return (
     <AppShell
       nav={nav}
       primaryNavIds={phoneBarIds(shown)}
-      commands={paletteOpen ? closedCommands.current : commands}
+      commands={commands}
       user={{ name, role: role ?? t('staffRoleFallback') }}
       onSignOut={() => void signOut()}
     >
       <HydrationMarker />
-      <PaletteWatcher onChange={setPaletteOpen} />
       {children}
       {demo && <SuggestButton />}
     </AppShell>

@@ -91,3 +91,27 @@ describe('navigation from permissions', () => {
     expect(entryVisible(NAV_ENTRIES[0]!, access())).toBe(true);
   });
 });
+
+describe('navigation from ids', () => {
+  it('groups the ids the server sent in registry order and drops empty groups', async () => {
+    const { navigationFromIds } = await import('./navigation');
+    const groups = navigationFromIds(['security', 'home', 'team', 'unknown']);
+    expect(groups.map((g) => g.id)).toEqual(['my_space', 'team', 'settings']);
+    expect(groups[0]!.entries.map((e) => e.id)).toEqual(['home']);
+  });
+
+  it('adds an extra entry when its id is named', async () => {
+    const { navigationFromIds } = await import('./navigation');
+    const extra = [
+      { id: 'suggestions', group: 'settings' as const, href: '/staff/settings/suggestions' },
+    ];
+    expect(
+      navigationFromIds(['home', 'suggestions'], extra)
+        .at(-1)!
+        .entries.map((e) => e.id),
+    ).toEqual(['suggestions']);
+    expect(navigationFromIds(['home'], extra).flatMap((g) => g.entries.map((e) => e.id))).toEqual([
+      'home',
+    ]);
+  });
+});

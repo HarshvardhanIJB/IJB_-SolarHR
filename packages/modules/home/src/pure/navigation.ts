@@ -255,6 +255,23 @@ export function buildNavigation(access: NavAccess, extra: readonly NavEntryDef[]
   })).filter((group) => group.entries.length > 0);
 }
 
+/**
+ * The groups for a list of entry ids the server already decided (so the page never carries the
+ * person's permissions): registry order, empty groups dropped. Extra entries (the demo's
+ * suggestions page) are added when named in `ids`.
+ */
+export function navigationFromIds(
+  ids: readonly string[],
+  extra: readonly NavEntryDef[] = [],
+): NavGroup[] {
+  const wanted = new Set(ids);
+  const all = [...NAV_ENTRIES, ...extra];
+  return NAV_GROUPS.map((id) => ({
+    id,
+    entries: all.filter((entry) => entry.group === id && wanted.has(entry.id)),
+  })).filter((group) => group.entries.length > 0);
+}
+
 /** Ids of the entries shown, flat, in display order. */
 export function visibleEntryIds(access: NavAccess, extra: readonly NavEntryDef[] = []): string[] {
   return buildNavigation(access, extra).flatMap((group) => group.entries.map((entry) => entry.id));

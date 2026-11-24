@@ -7,7 +7,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { ist, pinClocks, seedHomeForTest } from '@solarhr/module-home/testing';
-import { buildNavigation, visibleEntryIds, type NavAccess } from '@solarhr/module-home/pure';
+import { navigationFromIds } from '@solarhr/module-home/pure';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -174,25 +174,23 @@ describe.skipIf(!gate.available)('home router (database)', () => {
   });
 
   describe('navigation of each seeded role', () => {
-    const accessOf = async (role: string): Promise<NavAccess & { approvals: number }> =>
-      as(role).home.nav();
+    const entriesOf = async (role: string): Promise<string[]> =>
+      (await as(role).home.nav()).entries;
 
-    it('builds from the person’s grants, reports and person record', async () => {
-      const hr = await accessOf('hradmin');
-      expect(hr.hasPerson).toBe(true);
-      const manager = await accessOf('manager');
-      expect(manager.hasReports).toBe(true);
-      const employee = await accessOf('employee');
-      expect(employee.hasReports).toBe(false);
-      expect(visibleEntryIds(employee)).not.toContain('team');
-      expect(visibleEntryIds(manager)).toContain('team');
-      expect(buildNavigation(employee).map((g) => g.id)).toContain('my_space');
+    it('builds from the person’s grants, reports and person record, and carries no permission key', async () => {
+      const manager = await as('manager').home.nav();
+      expect(manager.entries).toContain('team');
+      expect(JSON.stringify(manager)).not.toMatch(/\b[a-z_]+\.[a-z_]+\.[a-z_]+\b/);
+      const employee = await entriesOf('employee');
+      expect(employee).not.toContain('team');
+      expect(employee).toContain('my-record');
+      expect(navigationFromIds(employee).map((g) => g.id)).toContain('my_space');
+      expect(await entriesOf('hradmin')).toContain('company');
     });
 
     for (const role of ROLES) {
       it(`${role}: every entry shown opens, and every entry hidden is refused`, async () => {
-        const access = await accessOf(role);
-        const shown = new Set(visibleEntryIds(access));
+        const shown = new Set(await entriesOf(role));
         const c = as(role);
         const refused: string[] = [];
         const opened: string[] = [];

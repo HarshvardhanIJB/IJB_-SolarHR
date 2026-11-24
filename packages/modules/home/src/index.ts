@@ -19,4 +19,4 @@ export {
   type DelegationView,
   type DelegateCandidate,
 } from './inbox';
-export { navAccess, visibleNavigation } from './access';
+export { navAccess, navigationFor, visibleNavigation } from './access';

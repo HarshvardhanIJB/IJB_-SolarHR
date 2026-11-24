@@ -5,10 +5,12 @@ import { closeHomeDb } from './support';
 
 /*
  * The search palette: typing quickly and pressing Enter must open what the person saw selected, never
- * a result that arrived a moment later and took the selection. The people names load in the
- * background; these tests hold that answer back, type at once, and let it arrive between keys and
- * before Enter, then check that Enter opened the page that was selected when it was pressed and
- * that the list did not change under the typist.
+ * a person who arrived a moment later and took the selection. The people names load in the
+ * background and join the list when they arrive; people are matched by name or employee code only,
+ * so a page typed by name ("payroll") is never outranked by someone who merely works in payroll.
+ * These tests hold the names back, type at once, and let them arrive between keys and before Enter,
+ * then check that no person appeared among the results and that Enter opened the page that was
+ * selected when it was pressed.
  */
 
 test.afterAll(async () => {
@@ -53,7 +55,7 @@ test.describe('Enter acts on the selected result', () => {
     release();
   });
 
-  test('people arriving after the last key change neither the list nor the selection, and Enter opens the selected page', async ({
+  test('people arriving after the last key add nobody to the results and do not move the selection', async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -70,6 +72,7 @@ test.describe('Enter acts on the selected result', () => {
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
     expect(await names(page)).toEqual(before);
+    expect((await names(page)).join(' ')).not.toContain('Vikram');
     expect((await selected(page).innerText()).split('\n')[0]).toBe(visible);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/staff\/payroll$/);
@@ -85,6 +88,7 @@ test.describe('Enter acts on the selected result', () => {
     release();
     await page.waitForResponse((response) => response.url().includes('people.directory.names'));
     await page.keyboard.type('roll', { delay: 0 });
+    expect((await names(page)).join(' ')).not.toContain('Vikram');
     const visible = (await selected(page).innerText()).split('\n')[0];
     expect(visible).toBe('Payroll');
     await page.keyboard.press('Enter');

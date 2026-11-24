@@ -36,6 +36,17 @@ export async function navAccess(s: ScopedSession): Promise<{
   };
 }
 
+/**
+ * What the page needs of the navigation: the entries this person may open (decided here, so no
+ * permission key reaches the browser) and the number of approvals waiting.
+ */
+export async function navigationFor(
+  s: ScopedSession,
+): Promise<{ entries: string[]; approvals: number }> {
+  const access = await navAccess(s);
+  return { entries: visibleEntryIds(access), approvals: access.approvals };
+}
+
 /** The entries this person's navigation shows, flat (for tests and the phone bar). */
 export async function visibleNavigation(s: ScopedSession): Promise<string[]> {
   return visibleEntryIds(await navAccess(s));
