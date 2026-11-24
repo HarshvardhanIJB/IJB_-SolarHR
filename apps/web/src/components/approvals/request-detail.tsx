@@ -84,9 +84,9 @@ export function RequestDetail({
   }
   const { request, steps, assignments, trail, can } = detail.data;
   const type = request.entityType;
-  const module = moduleKey(type);
+  const moduleId = moduleKey(type);
   const screen = screenFor(type, request.entityId);
-  const moduleName = module ? tm(module as never) : null;
+  const moduleName = moduleId ? tm(moduleId as never) : null;
   const round = Math.max(...steps.map((s) => s.round), 1);
   const current = steps.filter((s) => s.round === round && s.status !== 'skipped');
   const stateOf = (status: string) =>
@@ -106,7 +106,11 @@ export function RequestDetail({
   const submit = () => {
     const text = comment.trim();
     if (mode === 'approve') {
-      approve.mutate({ id: requestId, ...(text ? { comment: text } : {}), ...(onBehalfOf ? { onBehalfOf } : {}) });
+      approve.mutate({
+        id: requestId,
+        ...(text ? { comment: text } : {}),
+        ...(onBehalfOf ? { onBehalfOf } : {}),
+      });
     } else if (mode === 'reject' && text) {
       reject.mutate({ id: requestId, comment: text, ...(onBehalfOf ? { onBehalfOf } : {}) });
     } else if (mode === 'sendBack' && text) {
@@ -122,7 +126,11 @@ export function RequestDetail({
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{tk(`${kindKey(type)}.name` as never)}</Badge>
-          <RequestStatus status={request.status} stepName={activeStep?.name ?? null} />
+          <RequestStatus
+            status={request.status}
+            stepName={activeStep?.name ?? null}
+            className="max-w-full"
+          />
           {delegatedBy && <Badge tone="info">{t('delegatedBy', { name: delegatedBy })}</Badge>}
         </div>
         <p className="text-title-3">{plain(request.title)}</p>
@@ -148,7 +156,9 @@ export function RequestDetail({
             role: step.name.startsWith('approvals.') ? t('fallbackStep') : step.name,
             state,
             stateLabel: t(`step.${state}`),
-            ...(step.completedAt ? { time: formatDate(String(step.completedAt).slice(0, 10)) } : {}),
+            ...(step.completedAt
+              ? { time: formatDate(String(step.completedAt).slice(0, 10)) }
+              : {}),
           };
         })}
       />
@@ -160,7 +170,9 @@ export function RequestDetail({
             {trail.map((item) => (
               <li key={item.seq} className="rounded-card bg-surface-2 px-3 py-2 text-callout">
                 <span className="font-medium">
-                  {item.actorName ?? t('system')}
+                  {item.actorName && !SYSTEM_ACTIONS.has(item.action)
+                    ? item.actorName
+                    : t('system')}
                   {item.onBehalfOfName ? ` ${t('onBehalf', { name: item.onBehalfOfName })}` : ''}
                 </span>{' '}
                 <span className="text-text-2">
@@ -182,7 +194,10 @@ export function RequestDetail({
       )}
 
       {open && can.withdraw && !can.decide && (
-        <p className="rounded-card bg-surface-2 px-3 py-2 text-callout" data-testid="maker-cannot-approve">
+        <p
+          className="rounded-card bg-surface-2 px-3 py-2 text-callout"
+          data-testid="maker-cannot-approve"
+        >
           {t('makerCannotApprove')}
         </p>
       )}
@@ -225,6 +240,7 @@ export function RequestDetail({
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="primary"
+                  size="lg"
                   loading={approve.isPending}
                   disabled={busy}
                   data-testid="decision-approve"
@@ -238,11 +254,17 @@ export function RequestDetail({
                 >
                   {t('approve')}
                 </Button>
-                <Button disabled={busy} data-testid="decision-send-back" onClick={() => setMode('sendBack')}>
+                <Button
+                  size="lg"
+                  disabled={busy}
+                  data-testid="decision-send-back"
+                  onClick={() => setMode('sendBack')}
+                >
                   {t('sendBack')}
                 </Button>
                 <Button
                   variant="destructive"
+                  size="lg"
                   disabled={busy}
                   data-testid="decision-reject"
                   onClick={() => setMode('reject')}
@@ -285,7 +307,11 @@ export function RequestDetail({
               </div>
             </>
           ) : (
-            <Button className="self-start" onClick={() => setMode('withdraw')} data-testid="take-back">
+            <Button
+              className="self-start"
+              onClick={() => setMode('withdraw')}
+              data-testid="take-back"
+            >
               {t('takeBack')}
             </Button>
           )}
@@ -307,6 +333,9 @@ export function RequestDetail({
     </div>
   );
 }
+
+/** Things the engine does by itself: shown as the system, never as a person. */
+const SYSTEM_ACTIONS = new Set(['step_skipped', 'step_unassigned', 'remind', 'escalate']);
 
 const ACTIONS: Record<string, true> = {
   submit: true,

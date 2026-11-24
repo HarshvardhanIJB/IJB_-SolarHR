@@ -40,7 +40,9 @@ async function open(page: Page) {
 }
 
 test.describe('Enter acts on the selected result', () => {
-  test('typing at once and pressing Enter before the people arrive opens the page that was typed', async ({ page }) => {
+  test('typing at once and pressing Enter before the people arrive opens the page that was typed', async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     const release = await holdNames(page);
     await open(page);
@@ -51,7 +53,9 @@ test.describe('Enter acts on the selected result', () => {
     release();
   });
 
-  test('people arriving after the last key change neither the list nor the selection, and Enter opens the selected page', async ({ page }) => {
+  test('people arriving after the last key change neither the list nor the selection, and Enter opens the selected page', async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     const release = await holdNames(page);
     await open(page);
@@ -62,14 +66,18 @@ test.describe('Enter acts on the selected result', () => {
     release();
     await page.waitForResponse((response) => response.url().includes('people.directory.names'));
     // Another frame so the late answer has been rendered if it ever is.
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
     expect(await names(page)).toEqual(before);
     expect((await selected(page).innerText()).split('\n')[0]).toBe(visible);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/staff\/payroll$/);
   });
 
-  test('people arriving between two keys do not take the selection from the page being typed', async ({ page }) => {
+  test('people arriving between two keys do not take the selection from the page being typed', async ({
+    page,
+  }) => {
     test.setTimeout(120_000);
     const release = await holdNames(page);
     await open(page);

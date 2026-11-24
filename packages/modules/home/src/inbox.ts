@@ -1,4 +1,4 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, ilike, inArray } from '@solarhr/db/orm';
 import { approvalRequestSteps, people, users } from '@solarhr/db';
 import {
   listInbox,
@@ -191,23 +191,51 @@ export interface DelegateCandidate {
 }
 
 /**
- * Colleagues the person may hand approvals to: people the directory shows them (at either access
- * level) who have a staff login, never themselves. The engine checks again that the delegate is an
- * active staff member.
+ * Colleagues the person may hand approvals to: staff with a login, found by name (people the
+ * directory shows the viewer come with their role title), never themselves. Names only, no other
+ * detail, so a manager can pick a colleague in another team; the engine checks again that the
+ * delegate is an active staff member.
  */
 export async function delegateCandidates(
   s: ScopedSession,
   q: string,
 ): Promise<DelegateCandidate[]> {
-  const rows = await listDirectory(s, { q, limit: 20 });
+  const term = q.trim();
+  const escaped = term.replace(/[\\%_]/g, (c) => `\\${c}`);
+  const [rows, staff] = await Promise.all([
+    listDirectory(s, { q: term, limit: 20 }),
+    s.tx
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(
+        and(
+          eq(users.orgId, s.actor.orgId),
+          eq(users.userType, 'staff'),
+          eq(users.status, 'active'),
+          ilike(users.name, `%${escaped}%`),
+        ),
+      )
+      .orderBy(users.name)
+      .limit(20),
+  ]);
   const ids = rows.map((r) => r.personId);
-  if (ids.length === 0) return [];
-  const logins = await s.tx
-    .select({ id: people.id, userId: people.userId })
-    .from(people)
-    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, ids)));
+  const logins = ids.length
+    ? await s.tx
+        .select({ id: people.id, userId: people.userId })
+        .from(people)
+        .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, ids)))
+    : [];
   const userOf = new Map(logins.filter((l) => l.userId).map((l) => [l.id, l.userId as string]));
-  return rows
-    .filter((r) => userOf.has(r.personId) && userOf.get(r.personId) !== s.actor.userId)
-    .map((r) => ({ userId: userOf.get(r.personId)!, name: r.fullName, title: r.title }));
+  const out = new Map<string, DelegateCandidate>();
+  for (const r of rows) {
+    const userId = userOf.get(r.personId);
+    if (userId && userId !== s.actor.userId) {
+      out.set(userId, { userId, name: r.fullName, title: r.title });
+    }
+  }
+  for (const u of staff) {
+    if (u.id !== s.actor.userId && !out.has(u.id))
+      out.set(u.id, { userId: u.id, name: u.name, title: null });
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 20);
 }

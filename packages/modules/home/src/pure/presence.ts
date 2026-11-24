@@ -59,7 +59,9 @@ const DISPLAY_ORDER: readonly Presence[] = [
   'unknown',
 ];
 
-export function sortByPresence<T extends { presence: Presence; name: string }>(rows: readonly T[]): T[] {
+export function sortByPresence<T extends { presence: Presence; name: string }>(
+  rows: readonly T[],
+): T[] {
   return [...rows].sort(
     (a, b) =>
       DISPLAY_ORDER.indexOf(a.presence) - DISPLAY_ORDER.indexOf(b.presence) ||
@@ -78,9 +80,17 @@ export interface PresenceCounts {
 
 /** In covers working from home, on duty and half days (they are at work); unknown counts as nothing. */
 export function countPresence(states: readonly Presence[]): PresenceCounts {
-  const counts: PresenceCounts = { in: 0, onLeave: 0, absent: 0, notYet: 0, off: 0, total: states.length };
+  const counts: PresenceCounts = {
+    in: 0,
+    onLeave: 0,
+    absent: 0,
+    notYet: 0,
+    off: 0,
+    total: states.length,
+  };
   for (const state of states) {
-    if (state === 'in' || state === 'wfh' || state === 'on_duty' || state === 'half_day') counts.in += 1;
+    if (state === 'in' || state === 'wfh' || state === 'on_duty' || state === 'half_day')
+      counts.in += 1;
     else if (state === 'on_leave') counts.onLeave += 1;
     else if (state === 'absent') counts.absent += 1;
     else if (state === 'not_yet') counts.notYet += 1;

@@ -1,10 +1,6 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import {
-  approveRequest,
-  DomainError,
-  withScope,
-} from '@solarhr/core';
+import { approveRequest, DomainError, withScope } from '@solarhr/core';
 import {
   delegateCandidates,
   isBulkSafe,
@@ -51,9 +47,7 @@ export const home = router({
   inbox: router({
     list: staffProcedure
       .input(z.object({ entityType: z.string().max(80).optional() }).optional())
-      .query(({ ctx, input }) =>
-        ctx.scope((s) => inboxView(s, { entityType: input?.entityType })),
-      ),
+      .query(({ ctx, input }) => ctx.scope((s) => inboxView(s, { entityType: input?.entityType }))),
     /**
      * Approves several waiting requests at once, only of the kinds the inbox marks as safe in bulk
      * (routine, no effect on pay: see `pure/kinds.ts`). Anything else is refused per item and left
@@ -61,7 +55,12 @@ export const home = router({
      * which still refuses the maker; the result says what happened to each.
      */
     bulkApprove: staffProcedure
-      .input(z.object({ ids: z.array(id).min(1).max(100), comment: z.string().trim().max(2000).optional() }))
+      .input(
+        z.object({
+          ids: z.array(id).min(1).max(100),
+          comment: z.string().trim().max(2000).optional(),
+        }),
+      )
       .mutation(async ({ ctx, input }) => {
         const waiting = await ctx.scope((s) => inboxView(s));
         const typeOf = new Map(waiting.rows.map((row) => [row.requestId, row.entityType]));

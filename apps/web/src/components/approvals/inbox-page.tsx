@@ -22,7 +22,7 @@ import {
 import { CheckCheck, ChevronRight, Clock, Info } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText, type HomeOutputs } from '../home/hooks';
@@ -44,9 +44,11 @@ export function InboxPage() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab = (['waiting', 'mine', 'delegations'].includes(params.get('tab') ?? '')
-    ? params.get('tab')
-    : 'waiting') as Tab;
+  const tab = (
+    ['waiting', 'mine', 'delegations'].includes(params.get('tab') ?? '')
+      ? params.get('tab')
+      : 'waiting'
+  ) as Tab;
   const requestId = params.get('request');
   const kind = params.get('kind') ?? '';
 
@@ -112,7 +114,12 @@ function useRowKeys() {
   const ref = useRef<HTMLUListElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest('input, textarea, [role="checkbox"]') && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    if (
+      target.closest('input, textarea, [role="checkbox"]') &&
+      event.key !== 'ArrowDown' &&
+      event.key !== 'ArrowUp'
+    )
+      return;
     const rows = [...(ref.current?.querySelectorAll<HTMLElement>('[data-row-open]') ?? [])];
     const at = rows.indexOf(target.closest('[data-row-open]') as HTMLElement);
     const move = (to: number) => {
@@ -159,16 +166,25 @@ function WaitingList({
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const keys = useRowKeys();
   const bulk = trpc.home.inbox.bulkApprove.useMutation();
+  // After a decision the request is gone from the list: focus goes to the next one, not to the page top.
+  const refocus = useRef(false);
 
-  const rows = query.data?.rows ?? [];
-  const kinds = useMemo(
-    () => [...new Set(rows.map((r) => r.entityType))].sort(),
-    [rows],
-  );
+  const data = query.data;
+  const rows = useMemo(() => data?.rows ?? [], [data]);
+  const kinds = useMemo(() => [...new Set(rows.map((r) => r.entityType))].sort(), [rows]);
   const shown = rows.filter(
     (r) => (!kind || r.entityType === kind) && r.waitingDays >= Number(age),
   );
   const safeShown = shown.filter((r) => isBulkSafe(r.entityType));
+  const shownCount = shown.length;
+  useEffect(() => {
+    if (!refocus.current || openId !== null) return;
+    const first = keys.ref.current?.querySelector<HTMLElement>('[data-row-open]');
+    if (first) {
+      refocus.current = false;
+      first.focus();
+    }
+  }, [shownCount, openId, keys.ref]);
   const chosen = shown.filter((r) => picked.has(r.requestId));
   const open = rows.find((r) => r.requestId === openId) ?? null;
 
@@ -235,7 +251,9 @@ function WaitingList({
               leading={<CheckCheck />}
               onClick={() =>
                 setPicked(
-                  chosen.length === safeShown.length ? new Set() : new Set(safeShown.map((r) => r.requestId)),
+                  chosen.length === safeShown.length
+                    ? new Set()
+                    : new Set(safeShown.map((r) => r.requestId)),
                 )
               }
               data-testid="select-routine"
@@ -270,33 +288,33 @@ function WaitingList({
             className="divide-y divide-border"
             data-testid="inbox-list"
           >
-              {shown.map((row, index) => (
-                <li key={row.requestId} className="flex items-stretch" data-testid="inbox-row">
-                  <span className="grid w-12 shrink-0 place-items-center">
-                    {isBulkSafe(row.entityType) ? (
-                      <Checkbox
-                        aria-label={t('bulk.pick', { title: plain(row.title) })}
-                        checked={picked.has(row.requestId)}
-                        onCheckedChange={() => toggle(row.requestId)}
-                      />
-                    ) : null}
-                  </span>
-                  <button
-                    type="button"
-                    data-row-open
-                    data-testid={`inbox-open-${row.entityType}`}
-                    tabIndex={index === 0 || row.requestId === openId ? 0 : -1}
-                    onClick={() => onOpen(row.requestId)}
-                    className="group flex min-h-20 min-w-0 flex-1 items-center gap-3 py-3 pr-4 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-                  >
-                    <RowBody row={row} />
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-text-3 transition-transform group-hover:translate-x-0.5"
+            {shown.map((row, index) => (
+              <li key={row.requestId} className="flex items-stretch" data-testid="inbox-row">
+                <span className="grid w-12 shrink-0 place-items-center">
+                  {isBulkSafe(row.entityType) ? (
+                    <Checkbox
+                      aria-label={t('bulk.pick', { title: plain(row.title) })}
+                      checked={picked.has(row.requestId)}
+                      onCheckedChange={() => toggle(row.requestId)}
                     />
-                  </button>
-                </li>
-              ))}
+                  ) : null}
+                </span>
+                <button
+                  type="button"
+                  data-row-open
+                  data-testid={`inbox-open-${row.entityType}`}
+                  tabIndex={index === 0 || row.requestId === openId ? 0 : -1}
+                  onClick={() => onOpen(row.requestId)}
+                  className="group flex min-h-20 min-w-0 flex-1 items-center gap-3 py-3 pr-4 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                >
+                  <RowBody row={row} />
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-text-3 transition-transform group-hover:translate-x-0.5"
+                  />
+                </button>
+              </li>
+            ))}
           </ul>
         </Card>
       )}
@@ -308,7 +326,9 @@ function WaitingList({
           className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 rounded-card border border-border bg-surface p-3 shadow-popover md:bottom-6 md:left-1/2 md:right-auto md:w-[min(520px,calc(100vw-48px))] md:-translate-x-1/2"
         >
           <CountBadge count={chosen.length} tone="accent" />
-          <p className="min-w-0 flex-1 truncate text-body">{t('bulk.selected', { count: chosen.length })}</p>
+          <p className="min-w-0 flex-1 truncate text-body">
+            {t('bulk.selected', { count: chosen.length })}
+          </p>
           <Button onClick={() => setPicked(new Set())}>{t('bulk.clear')}</Button>
           <Button
             variant="primary"
@@ -327,7 +347,10 @@ function WaitingList({
             <RequestDetail
               requestId={open.requestId}
               delegatedBy={open.delegatedBy}
-              onDone={() => onOpen(null)}
+              onDone={() => {
+                refocus.current = true;
+                onOpen(null);
+              }}
             />
           </SheetContent>
         )}
@@ -355,7 +378,9 @@ function RowBody({ row }: { row: Row }) {
         </span>
         <Badge>{row.stepName}</Badge>
         {row.overdue && <Badge tone="warning">{t('row.overdue')}</Badge>}
-        {row.delegatedBy && <Badge tone="info">{t('row.delegatedBy', { name: row.delegatedBy })}</Badge>}
+        {row.delegatedBy && (
+          <Badge tone="info">{t('row.delegatedBy', { name: row.delegatedBy })}</Badge>
+        )}
       </span>
     </span>
   );
@@ -388,11 +413,20 @@ function MineList({
     <div className="flex flex-col gap-4">
       {rows.length === 0 ? (
         <Card>
-          <EmptyState illustration="inbox" title={t('mine.emptyTitle')} description={t('mine.emptyBody')} />
+          <EmptyState
+            illustration="inbox"
+            title={t('mine.emptyTitle')}
+            description={t('mine.emptyBody')}
+          />
         </Card>
       ) : (
         <Card padding="none">
-          <ul ref={keys.ref} onKeyDown={keys.onKeyDown} className="divide-y divide-border" data-testid="mine-list">
+          <ul
+            ref={keys.ref}
+            onKeyDown={keys.onKeyDown}
+            className="divide-y divide-border"
+            data-testid="mine-list"
+          >
             {rows.map((row, index) => (
               <li key={row.id}>
                 <button
@@ -410,7 +444,9 @@ function MineList({
                       {formatDate(row.submittedOn, 'en-IN', 'short')}
                       {row.status === 'pending' && row.stepName ? ` · ${row.stepName}` : ''}
                     </span>
-                    <span className="text-caption font-normal text-text-2">{t('mine.someoneElse')}</span>
+                    <span className="text-caption font-normal text-text-2">
+                      {t('mine.someoneElse')}
+                    </span>
                   </span>
                   <RequestStatus status={row.status} />
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-3" />

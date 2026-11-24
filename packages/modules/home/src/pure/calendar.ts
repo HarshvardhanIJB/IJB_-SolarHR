@@ -3,7 +3,13 @@
  * one list by day. Pure; the team service supplies the entries from the modules' reads.
  */
 
-export const CALENDAR_KINDS = ['leave', 'leave_waiting', 'holiday', 'joiner', 'probation_end'] as const;
+export const CALENDAR_KINDS = [
+  'leave',
+  'leave_waiting',
+  'holiday',
+  'joiner',
+  'probation_end',
+] as const;
 export type CalendarKind = (typeof CALENDAR_KINDS)[number];
 
 export interface CalendarEntry {

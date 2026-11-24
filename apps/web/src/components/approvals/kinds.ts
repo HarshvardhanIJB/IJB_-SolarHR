@@ -38,36 +38,152 @@ const to = (path: string) => () => path;
 
 export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
   'leave.request': { key: 'leave_request', module: 'leave', screen: to('/staff/leave/requests') },
-  'leave.cancellation': { key: 'leave_cancellation', module: 'leave', screen: to('/staff/leave/requests') },
-  'leave.adjustment': { key: 'leave_adjustment', module: 'leave', screen: to('/staff/leave/balances') },
-  'leave.holiday_calendar': { key: 'leave_holiday_calendar', module: 'leave', screen: to('/staff/leave/holidays') },
-  'attendance.regularisation': { key: 'attendance_regularisation', module: 'attendance', screen: to('/staff/attendance/regularisations') },
-  'attendance.holiday_work': { key: 'attendance_holiday_work', module: 'attendance', screen: to('/staff/attendance/holiday-work') },
-  'period_close.close': { key: 'period_close_close', module: 'period_close', screen: to('/staff/attendance/periods') },
-  'period_close.reopen': { key: 'period_close_reopen', module: 'period_close', screen: to('/staff/attendance/periods') },
-  'period_close.overtime': { key: 'period_close_overtime', module: 'period_close', screen: to('/staff/attendance/overtime') },
-  'period_close.adjustment': { key: 'period_close_adjustment', module: 'period_close', screen: to('/staff/attendance/periods') },
-  'payroll.run_verification': { key: 'payroll_run_verification', module: 'payroll', screen: (id) => `/staff/payroll/runs/${id}` },
-  'payroll.run_approval': { key: 'payroll_run_approval', module: 'payroll', screen: (id) => `/staff/payroll/runs/${id}` },
-  'payroll.adjustment': { key: 'payroll_adjustment', module: 'payroll', screen: to('/staff/payroll') },
+  'leave.cancellation': {
+    key: 'leave_cancellation',
+    module: 'leave',
+    screen: to('/staff/leave/requests'),
+  },
+  'leave.adjustment': {
+    key: 'leave_adjustment',
+    module: 'leave',
+    screen: to('/staff/leave/balances'),
+  },
+  'leave.holiday_calendar': {
+    key: 'leave_holiday_calendar',
+    module: 'leave',
+    screen: to('/staff/leave/holidays'),
+  },
+  'attendance.regularisation': {
+    key: 'attendance_regularisation',
+    module: 'attendance',
+    screen: to('/staff/attendance/regularisations'),
+  },
+  'attendance.holiday_work': {
+    key: 'attendance_holiday_work',
+    module: 'attendance',
+    screen: to('/staff/attendance/holiday-work'),
+  },
+  'period_close.close': {
+    key: 'period_close_close',
+    module: 'period_close',
+    screen: to('/staff/attendance/periods'),
+  },
+  'period_close.reopen': {
+    key: 'period_close_reopen',
+    module: 'period_close',
+    screen: to('/staff/attendance/periods'),
+  },
+  'period_close.overtime': {
+    key: 'period_close_overtime',
+    module: 'period_close',
+    screen: to('/staff/attendance/overtime'),
+  },
+  'period_close.adjustment': {
+    key: 'period_close_adjustment',
+    module: 'period_close',
+    screen: to('/staff/attendance/periods'),
+  },
+  'payroll.run_verification': {
+    key: 'payroll_run_verification',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/runs/${id}`,
+  },
+  'payroll.run_approval': {
+    key: 'payroll_run_approval',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/runs/${id}`,
+  },
+  'payroll.adjustment': {
+    key: 'payroll_adjustment',
+    module: 'payroll',
+    screen: to('/staff/payroll'),
+  },
   'payroll.hold': { key: 'payroll_hold', module: 'payroll', screen: to('/staff/payroll') },
-  'recruitment.requisition': { key: 'recruitment_requisition', module: 'hiring', screen: (id) => `/staff/hiring/requisitions/${id}` },
-  'recruitment.hiring_decision': { key: 'recruitment_hiring_decision', module: 'hiring', screen: to('/staff/hiring/candidates') },
-  'offers.offer_version': { key: 'offers_offer_version', module: 'offers', screen: to('/staff/hiring/offers') },
-  'offers.offer_withdrawal': { key: 'offers_offer_withdrawal', module: 'offers', screen: to('/staff/hiring/offers') },
-  'joining.conversion': { key: 'joining_conversion', module: 'joining', screen: to('/staff/joining') },
-  'joining.probation_decision': { key: 'joining_probation_decision', module: 'joining', screen: to('/staff/people/probation') },
-  'people.identifier_change': { key: 'people_identifier_change', module: 'people', screen: to('/staff/people') },
-  'people.bank_change': { key: 'people_bank_change', module: 'people', screen: to('/staff/people') },
-  'org.position_change': { key: 'org_position_change', module: 'org', screen: to('/staff/organisation/changes') },
-  'org.import_batch': { key: 'org_import_batch', module: 'org', screen: (id) => `/staff/organisation/import/${id}` },
-  'compensation.structure_version': { key: 'compensation_structure_version', module: 'compensation', screen: to('/staff/compensation/structures') },
-  'compensation.grade_structure': { key: 'compensation_grade_structure', module: 'compensation', screen: to('/staff/compensation/policy') },
-  'compensation.pay_assignment': { key: 'compensation_pay_assignment', module: 'compensation', screen: to('/staff/compensation/assignments') },
-  'compensation.contribution_setting': { key: 'compensation_contribution_setting', module: 'compensation', screen: to('/staff/compensation/assignments') },
-  'compensation.allowance_exception': { key: 'compensation_allowance_exception', module: 'compensation', screen: to('/staff/compensation/exceptions') },
-  'rules.version': { key: 'rules_version', module: 'rules', screen: (id) => `/staff/settings/rules/versions/${id}` },
-  'templates.template_version': { key: 'templates_template_version', module: 'templates', screen: () => null },
+  'recruitment.requisition': {
+    key: 'recruitment_requisition',
+    module: 'hiring',
+    screen: (id) => `/staff/hiring/requisitions/${id}`,
+  },
+  'recruitment.hiring_decision': {
+    key: 'recruitment_hiring_decision',
+    module: 'hiring',
+    screen: to('/staff/hiring/candidates'),
+  },
+  'offers.offer_version': {
+    key: 'offers_offer_version',
+    module: 'offers',
+    screen: to('/staff/hiring/offers'),
+  },
+  'offers.offer_withdrawal': {
+    key: 'offers_offer_withdrawal',
+    module: 'offers',
+    screen: to('/staff/hiring/offers'),
+  },
+  'joining.conversion': {
+    key: 'joining_conversion',
+    module: 'joining',
+    screen: to('/staff/joining'),
+  },
+  'joining.probation_decision': {
+    key: 'joining_probation_decision',
+    module: 'joining',
+    screen: to('/staff/people/probation'),
+  },
+  'people.identifier_change': {
+    key: 'people_identifier_change',
+    module: 'people',
+    screen: to('/staff/people'),
+  },
+  'people.bank_change': {
+    key: 'people_bank_change',
+    module: 'people',
+    screen: to('/staff/people'),
+  },
+  'org.position_change': {
+    key: 'org_position_change',
+    module: 'org',
+    screen: to('/staff/organisation/changes'),
+  },
+  'org.import_batch': {
+    key: 'org_import_batch',
+    module: 'org',
+    screen: (id) => `/staff/organisation/import/${id}`,
+  },
+  'compensation.structure_version': {
+    key: 'compensation_structure_version',
+    module: 'compensation',
+    screen: to('/staff/compensation/structures'),
+  },
+  'compensation.grade_structure': {
+    key: 'compensation_grade_structure',
+    module: 'compensation',
+    screen: to('/staff/compensation/policy'),
+  },
+  'compensation.pay_assignment': {
+    key: 'compensation_pay_assignment',
+    module: 'compensation',
+    screen: to('/staff/compensation/assignments'),
+  },
+  'compensation.contribution_setting': {
+    key: 'compensation_contribution_setting',
+    module: 'compensation',
+    screen: to('/staff/compensation/assignments'),
+  },
+  'compensation.allowance_exception': {
+    key: 'compensation_allowance_exception',
+    module: 'compensation',
+    screen: to('/staff/compensation/exceptions'),
+  },
+  'rules.version': {
+    key: 'rules_version',
+    module: 'rules',
+    screen: (id) => `/staff/settings/rules/versions/${id}`,
+  },
+  'templates.template_version': {
+    key: 'templates_template_version',
+    module: 'templates',
+    screen: () => null,
+  },
 };
 
 /** The entry for an entity type, or null for a type no module has added yet (shown as "a request"). */
@@ -76,7 +192,8 @@ export function kindOf(entityType: string): ApprovalKindDef | null {
 }
 
 export const kindKey = (entityType: string): string => kindOf(entityType)?.key ?? 'unknown';
-export const moduleKey = (entityType: string): ModuleKey | null => kindOf(entityType)?.module ?? null;
+export const moduleKey = (entityType: string): ModuleKey | null =>
+  kindOf(entityType)?.module ?? null;
 export const screenFor = (entityType: string, entityId: string): string | null =>
   kindOf(entityType)?.screen(entityId) ?? null;
 export { decidesInline, isBulkSafe };

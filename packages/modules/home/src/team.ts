@@ -148,7 +148,13 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
     }
   }
   for (const h of calendar?.holidays ?? []) {
-    entries.push({ id: `holiday:${h.id}`, kind: 'holiday', from: h.date, to: h.date, title: h.label });
+    entries.push({
+      id: `holiday:${h.id}`,
+      kind: 'holiday',
+      from: h.date,
+      to: h.date,
+      title: h.label,
+    });
   }
   for (const row of rosterRows) {
     if (row.dateOfJoining && row.dateOfJoining >= day.today && row.dateOfJoining <= horizon) {
@@ -184,12 +190,7 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
     ? await s.tx
         .select({ userId: people.userId, id: people.id })
         .from(people)
-        .where(
-          and(
-            eq(people.orgId, s.actor.orgId),
-            inArray(people.id, [...teamIds]),
-          ),
-        )
+        .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...teamIds])))
     : [];
   const personOfUser = new Map(
     makerUsers.filter((r) => r.userId).map((r) => [r.userId as string, r.id]),

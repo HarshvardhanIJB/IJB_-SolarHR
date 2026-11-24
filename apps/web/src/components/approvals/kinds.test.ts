@@ -27,7 +27,12 @@ function sourceFiles(dir: string): string[] {
 
 /** Entity types registered anywhere in the product code (tests and the engine's own fixture left out). */
 function registeredTypes(): string[] {
-  const packages = [join(root, 'packages/core/src'), ...readdirSync(join(root, 'packages/modules')).map((m) => join(root, 'packages/modules', m, 'src'))];
+  const packages = [
+    join(root, 'packages/core/src'),
+    ...readdirSync(join(root, 'packages/modules')).map((m) =>
+      join(root, 'packages/modules', m, 'src'),
+    ),
+  ];
   const found = new Set<string>();
   for (const dir of packages) {
     let files: string[];
@@ -39,13 +44,17 @@ function registeredTypes(): string[] {
     const texts = new Map(files.map((f) => [f, readFileSync(f, 'utf8')]));
     const constants = new Map<string, string>();
     for (const text of texts.values()) {
-      for (const m of text.matchAll(/(?:export )?const ([A-Z][A-Z0-9_]+)\s*(?::\s*string)?\s*=\s*'([a-z_]+\.[a-z_]+)'/g)) {
+      for (const m of text.matchAll(
+        /(?:export )?const ([A-Z][A-Z0-9_]+)\s*(?::\s*string)?\s*=\s*'([a-z_]+\.[a-z_]+)'/g,
+      )) {
         constants.set(m[1]!, m[2]!);
       }
     }
     for (const [file, text] of texts) {
       if (/registry\.ts$|test-fixture\.ts$/.test(file)) continue;
-      for (const call of text.matchAll(/defineApprovalEntity\(\{\s*entityType:\s*([A-Za-z_]+|'[^']+')/g)) {
+      for (const call of text.matchAll(
+        /defineApprovalEntity\(\{\s*entityType:\s*([A-Za-z_]+|'[^']+')/g,
+      )) {
         const ref = call[1]!;
         const value = ref.startsWith("'") ? ref.slice(1, -1) : constants.get(ref);
         expect(value, `${file}: entity type ${ref} could not be resolved`).toBeTruthy();

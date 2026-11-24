@@ -82,21 +82,111 @@ const ICONS: Record<string, ReactNode> = {
 };
 
 /** Extra palette commands, each shown only when the entry that opens it is in the person's navigation. */
-const DEEP_COMMANDS: { entry: string; id: string; href: string; group: string; labelKey: string }[] = [
-  { entry: 'positions', id: 'departments', href: '/staff/organisation/departments', group: 'org.nav.organisation', labelKey: 'org.nav.departments' },
-  { entry: 'positions', id: 'changes', href: '/staff/organisation/changes', group: 'org.nav.organisation', labelKey: 'org.nav.changes' },
-  { entry: 'positions', id: 'import', href: '/staff/organisation/import', group: 'org.nav.organisation', labelKey: 'org.nav.import' },
-  { entry: 'grades', id: 'designations', href: '/staff/settings/designations', group: 'org.nav.organisation', labelKey: 'org.nav.designations' },
-  { entry: 'grades', id: 'cost-centres', href: '/staff/settings/cost-centres', group: 'org.nav.organisation', labelKey: 'org.nav.costCentres' },
-  { entry: 'requisitions', id: 'new-requisition', href: '/staff/hiring/requisitions/new', group: 'hiring.nav.hiring', labelKey: 'hiring.nav.newRequisition' },
-  { entry: 'requisitions', id: 'jd', href: '/staff/hiring/job-descriptions', group: 'hiring.nav.hiring', labelKey: 'hiring.nav.jd' },
-  { entry: 'requisitions', id: 'sources', href: '/staff/hiring/sources', group: 'hiring.nav.hiring', labelKey: 'hiring.nav.sources' },
-  { entry: 'candidates', id: 'pool', href: '/staff/hiring/talent-pool', group: 'hiring.nav.hiring', labelKey: 'pipeline.nav.pool' },
-  { entry: 'compensation', id: 'structures', href: '/staff/compensation/structures', group: 'compensation.nav.compensation', labelKey: 'compensation.nav.structures' },
-  { entry: 'compensation', id: 'policy', href: '/staff/compensation/policy', group: 'compensation.nav.compensation', labelKey: 'compensation.nav.policy' },
-  { entry: 'compensation', id: 'assignments', href: '/staff/compensation/assignments', group: 'compensation.nav.compensation', labelKey: 'compensation.nav.assignments' },
-  { entry: 'payroll', id: 'groups', href: '/staff/payroll/groups', group: 'payrollRun.nav.payroll', labelKey: 'payrollRun.nav.groups' },
-  { entry: 'payroll', id: 'settings', href: '/staff/payroll/settings', group: 'payrollRun.nav.payroll', labelKey: 'payrollRun.nav.settings' },
+const DEEP_COMMANDS: {
+  entry: string;
+  id: string;
+  href: string;
+  group: string;
+  labelKey: string;
+}[] = [
+  {
+    entry: 'positions',
+    id: 'departments',
+    href: '/staff/organisation/departments',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.departments',
+  },
+  {
+    entry: 'positions',
+    id: 'changes',
+    href: '/staff/organisation/changes',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.changes',
+  },
+  {
+    entry: 'positions',
+    id: 'import',
+    href: '/staff/organisation/import',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.import',
+  },
+  {
+    entry: 'grades',
+    id: 'designations',
+    href: '/staff/settings/designations',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.designations',
+  },
+  {
+    entry: 'grades',
+    id: 'cost-centres',
+    href: '/staff/settings/cost-centres',
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.costCentres',
+  },
+  {
+    entry: 'requisitions',
+    id: 'new-requisition',
+    href: '/staff/hiring/requisitions/new',
+    group: 'hiring.nav.hiring',
+    labelKey: 'hiring.nav.newRequisition',
+  },
+  {
+    entry: 'requisitions',
+    id: 'jd',
+    href: '/staff/hiring/job-descriptions',
+    group: 'hiring.nav.hiring',
+    labelKey: 'hiring.nav.jd',
+  },
+  {
+    entry: 'requisitions',
+    id: 'sources',
+    href: '/staff/hiring/sources',
+    group: 'hiring.nav.hiring',
+    labelKey: 'hiring.nav.sources',
+  },
+  {
+    entry: 'candidates',
+    id: 'pool',
+    href: '/staff/hiring/talent-pool',
+    group: 'hiring.nav.hiring',
+    labelKey: 'pipeline.nav.pool',
+  },
+  {
+    entry: 'compensation',
+    id: 'structures',
+    href: '/staff/compensation/structures',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.structures',
+  },
+  {
+    entry: 'compensation',
+    id: 'policy',
+    href: '/staff/compensation/policy',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.policy',
+  },
+  {
+    entry: 'compensation',
+    id: 'assignments',
+    href: '/staff/compensation/assignments',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.assignments',
+  },
+  {
+    entry: 'payroll',
+    id: 'groups',
+    href: '/staff/payroll/groups',
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollRun.nav.groups',
+  },
+  {
+    entry: 'payroll',
+    id: 'settings',
+    href: '/staff/payroll/settings',
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollRun.nav.settings',
+  },
 ];
 
 /** Tells the frame whether the search palette is open (the palette's state lives inside the shell). */

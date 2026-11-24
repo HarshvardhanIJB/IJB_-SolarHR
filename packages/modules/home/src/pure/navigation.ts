@@ -56,8 +56,20 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   // My space
   { id: 'home', group: 'my_space', href: '/staff', matchPrefix: false },
   { id: 'approvals', group: 'my_space', href: '/staff/approvals' },
-  { id: 'my-attendance', group: 'my_space', href: '/staff/attendance', anyOf: ['attendance.punch.self'], matchPrefix: false },
-  { id: 'my-leave', group: 'my_space', href: '/staff/leave', anyOf: ['leave.balance.read'], matchPrefix: false },
+  {
+    id: 'my-attendance',
+    group: 'my_space',
+    href: '/staff/attendance',
+    anyOf: ['attendance.punch.self'],
+    matchPrefix: false,
+  },
+  {
+    id: 'my-leave',
+    group: 'my_space',
+    href: '/staff/leave',
+    anyOf: ['leave.balance.read'],
+    matchPrefix: false,
+  },
   { id: 'my-record', group: 'my_space', href: '/staff/me', needsPerson: true },
   // Team
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
@@ -76,31 +88,131 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   // Organisation
   { id: 'company', group: 'organisation', href: '/staff/company' },
-  { id: 'org-chart', group: 'organisation', href: '/staff/organisation/chart', anyOf: ['org.position.read'] },
-  { id: 'headcount', group: 'organisation', href: '/staff/organisation/headcount', anyOf: ['org.position.read'] },
-  { id: 'positions', group: 'organisation', href: '/staff/organisation', anyOf: ['org.position.read'], matchPrefix: false },
+  {
+    id: 'org-chart',
+    group: 'organisation',
+    href: '/staff/organisation/chart',
+    anyOf: ['org.position.read'],
+  },
+  {
+    id: 'headcount',
+    group: 'organisation',
+    href: '/staff/organisation/headcount',
+    anyOf: ['org.position.read'],
+  },
+  {
+    id: 'positions',
+    group: 'organisation',
+    href: '/staff/organisation',
+    anyOf: ['org.position.read'],
+    matchPrefix: false,
+  },
   // Hiring
-  { id: 'requisitions', group: 'hiring', href: '/staff/hiring/requisitions', anyOf: ['recruitment.requisition.read'] },
-  { id: 'openings', group: 'hiring', href: '/staff/hiring/openings', anyOf: ['recruitment.opening.read'] },
-  { id: 'candidates', group: 'hiring', href: '/staff/hiring/candidates', anyOf: ['recruitment.application.read'] },
-  { id: 'interviews', group: 'hiring', href: '/staff/hiring/interviews', anyOf: ['recruitment.interview.read'], matchPrefix: false },
-  { id: 'my-interviews', group: 'hiring', href: '/staff/hiring/my-interviews', anyOf: ['recruitment.interview.participate'] },
+  {
+    id: 'requisitions',
+    group: 'hiring',
+    href: '/staff/hiring/requisitions',
+    anyOf: ['recruitment.requisition.read'],
+  },
+  {
+    id: 'openings',
+    group: 'hiring',
+    href: '/staff/hiring/openings',
+    anyOf: ['recruitment.opening.read'],
+  },
+  {
+    id: 'candidates',
+    group: 'hiring',
+    href: '/staff/hiring/candidates',
+    anyOf: ['recruitment.application.read'],
+  },
+  {
+    id: 'interviews',
+    group: 'hiring',
+    href: '/staff/hiring/interviews',
+    anyOf: ['recruitment.interview.read'],
+    matchPrefix: false,
+  },
+  {
+    id: 'my-interviews',
+    group: 'hiring',
+    href: '/staff/hiring/my-interviews',
+    anyOf: ['recruitment.interview.participate'],
+  },
   { id: 'offers', group: 'hiring', href: '/staff/hiring/offers', anyOf: ['offers.offer.read'] },
-  { id: 'onboarding', group: 'hiring', href: '/staff/hiring/onboarding', anyOf: ['onboarding.case.read'] },
+  {
+    id: 'onboarding',
+    group: 'hiring',
+    href: '/staff/hiring/onboarding',
+    anyOf: ['onboarding.case.read'],
+  },
   // People
-  { id: 'directory', group: 'people', href: '/staff/people', wideAnyOf: ['people.profile.read', 'people.profile.basic.read'], matchPrefix: false },
-  { id: 'joining', group: 'people', href: '/staff/joining', anyOf: ['joining.record.read'], matchPrefix: false },
-  { id: 'probation', group: 'people', href: '/staff/people/probation', anyOf: ['joining.probation.read'] },
-  { id: 'compensation', group: 'people', href: '/staff/compensation', anyOf: ['compensation.structure.read', 'compensation.pay.read'] },
+  {
+    id: 'directory',
+    group: 'people',
+    href: '/staff/people',
+    wideAnyOf: ['people.profile.read', 'people.profile.basic.read'],
+    matchPrefix: false,
+  },
+  {
+    id: 'joining',
+    group: 'people',
+    href: '/staff/joining',
+    anyOf: ['joining.record.read'],
+    matchPrefix: false,
+  },
+  {
+    id: 'probation',
+    group: 'people',
+    href: '/staff/people/probation',
+    anyOf: ['joining.probation.read'],
+  },
+  {
+    id: 'compensation',
+    group: 'people',
+    href: '/staff/compensation',
+    anyOf: ['compensation.structure.read', 'compensation.pay.read'],
+  },
   // Time
-  { id: 'regularisations', group: 'time', href: '/staff/attendance/regularisations', wideAnyOf: ['attendance.regularisation.read'] },
-  { id: 'holiday-work', group: 'time', href: '/staff/attendance/holiday-work', wideAnyOf: ['attendance.holiday_work.read'] },
-  { id: 'periods', group: 'time', href: '/staff/attendance/periods', anyOf: ['period.period.read', 'period.verify.line'] },
-  { id: 'leave-requests', group: 'time', href: '/staff/leave/requests', wideAnyOf: ['leave.request.read'] },
+  {
+    id: 'regularisations',
+    group: 'time',
+    href: '/staff/attendance/regularisations',
+    wideAnyOf: ['attendance.regularisation.read'],
+  },
+  {
+    id: 'holiday-work',
+    group: 'time',
+    href: '/staff/attendance/holiday-work',
+    wideAnyOf: ['attendance.holiday_work.read'],
+  },
+  {
+    id: 'periods',
+    group: 'time',
+    href: '/staff/attendance/periods',
+    anyOf: ['period.period.read', 'period.verify.line'],
+  },
+  {
+    id: 'leave-requests',
+    group: 'time',
+    href: '/staff/leave/requests',
+    wideAnyOf: ['leave.request.read'],
+  },
   { id: 'holidays', group: 'time', href: '/staff/leave/holidays', anyOf: ['leave.holiday.manage'] },
-  { id: 'rosters', group: 'time', href: '/staff/attendance/rosters', anyOf: ['attendance.roster.read'] },
+  {
+    id: 'rosters',
+    group: 'time',
+    href: '/staff/attendance/rosters',
+    anyOf: ['attendance.roster.read'],
+  },
   // Pay
-  { id: 'payroll', group: 'pay', href: '/staff/payroll', anyOf: ['payroll.run.read'], matchPrefix: true },
+  {
+    id: 'payroll',
+    group: 'pay',
+    href: '/staff/payroll',
+    anyOf: ['payroll.run.read'],
+    matchPrefix: true,
+  },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
@@ -135,10 +247,7 @@ export interface NavGroup {
   entries: NavEntryDef[];
 }
 
-export function buildNavigation(
-  access: NavAccess,
-  extra: readonly NavEntryDef[] = [],
-): NavGroup[] {
+export function buildNavigation(access: NavAccess, extra: readonly NavEntryDef[] = []): NavGroup[] {
   const all = [...NAV_ENTRIES, ...extra];
   return NAV_GROUPS.map((id) => ({
     id,

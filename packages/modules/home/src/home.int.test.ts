@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import { approvalRequests, people } from '@solarhr/db';
@@ -19,13 +20,7 @@ import {
   requestRegularisation,
 } from '@solarhr/module-attendance';
 import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
-import {
-  addEmployeeLogin,
-  grantRole,
-  ist,
-  pinClocks,
-  seedHomeForTest,
-} from './testing';
+import { addEmployeeLogin, grantRole, ist, pinClocks, seedHomeForTest } from './testing';
 import {
   delegateCandidates,
   delegationsView,
@@ -51,7 +46,8 @@ const NOW = ist('2026-11-06', '10:00');
 const TODAY = '2026-11-06';
 
 /** Keys that would carry pay or an identifier: none may appear anywhere in what the spaces return. */
-const FORBIDDEN_KEY = /(^|_|[a-z])(pan|aadhaar|aadhar|uan|esic|bank|salary|ctc|amount|ifsc|passport)/i;
+const FORBIDDEN_KEY =
+  /(^|_|[a-z])(pan|aadhaar|aadhar|uan|esic|bank|salary|ctc|amount|ifsc|passport)/i;
 function leakedKeys(value: unknown, path = ''): string[] {
   if (Array.isArray(value)) return value.flatMap((v, i) => leakedKeys(v, `${path}[${i}]`));
   if (value && typeof value === 'object' && !(value instanceof Date)) {
@@ -87,9 +83,7 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       name: 'Lakshmi Demo-Test',
       personId: t.id('person:POS-0007'),
     });
-    await as(kavita, (s) =>
-      runAccrual(s, { from: '2026-01-01', to: TODAY }, { now: NOW }),
-    );
+    await as(kavita, (s) => runAccrual(s, { from: '2026-01-01', to: TODAY }, { now: NOW }));
   }, 300_000);
   afterAll(() => {
     pinClocks(null);
@@ -194,7 +188,9 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
         'leave.request',
       ]);
       expect(team.waiting.every((w) => w.makerName === 'Sameer Demo-Patil')).toBe(true);
-      const leave = team.calendar.days.flatMap((d) => d.entries).find((e) => e.kind === 'leave_waiting');
+      const leave = team.calendar.days
+        .flatMap((d) => d.entries)
+        .find((e) => e.kind === 'leave_waiting');
       expect(leave?.title).toBe('Sameer Demo-Patil');
       expect(leakedKeys(team)).toEqual([]);
     });
@@ -215,7 +211,12 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       const reg = inbox.rows.find((r) => r.entityType === 'attendance.regularisation')!;
       const leave = inbox.rows.find((r) => r.entityType === 'leave.request')!;
       await as(farhan, (s) =>
-        sendBackRequest(s, reg.requestId, { comment: 'Please attach the manager note' }, { now: NOW }),
+        sendBackRequest(
+          s,
+          reg.requestId,
+          { comment: 'Please attach the manager note' },
+          { now: NOW },
+        ),
       );
       await as(farhan, (s) =>
         approveRequest(s, leave.requestId, { comment: 'Enjoy the break' }, { now: NOW }),
@@ -253,11 +254,21 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       const delegate = await as(kavita, (s) => inboxView(s, { now: NOW }));
       const delegated = delegate.rows.filter((r) => r.delegatedBy !== null);
       expect(delegated).toHaveLength(1);
-      expect(delegated[0]).toMatchObject({ entityType: 'leave.request', delegatedBy: 'Farhan Demo-Sheikh' });
+      expect(delegated[0]).toMatchObject({
+        entityType: 'leave.request',
+        delegatedBy: 'Farhan Demo-Sheikh',
+      });
       const view = await as(kavita, (s) => delegationsView(s, { now: NOW }));
-      expect(view.delegations[0]).toMatchObject({ direction: 'received', state: 'active', otherName: 'Farhan Demo-Sheikh' });
+      expect(view.delegations[0]).toMatchObject({
+        direction: 'received',
+        state: 'active',
+        otherName: 'Farhan Demo-Sheikh',
+      });
       const mine = await as(farhan, (s) => delegationsView(s, { now: NOW }));
-      expect(mine.delegations[0]).toMatchObject({ direction: 'given', otherName: 'Kavita Demo-Rao' });
+      expect(mine.delegations[0]).toMatchObject({
+        direction: 'given',
+        otherName: 'Kavita Demo-Rao',
+      });
       // The delegate's own home counts it; a stranger's does not.
       const kavitaHome = await as(kavita, (s) => loadHome(s, { now: NOW }));
       expect(kavitaHome.needsOrdered.some((n) => n.kind === 'approvals')).toBe(true);
@@ -292,6 +303,57 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       expect(leakedKeys(home)).toEqual([]);
       const access = await as(kavita, (s) => navAccess(s));
       expect(access.hasPerson).toBe(true);
+    });
+  });
+
+  describe('how many queries a load makes', () => {
+    /** Counts the statements sent to the database while `work` runs (every `query` on a connection). */
+    async function countQueries(work: () => Promise<unknown>): Promise<number> {
+      const original = pg.Client.prototype.query;
+      let count = 0;
+      pg.Client.prototype.query = function counted(this: pg.Client, ...args: unknown[]) {
+        count += 1;
+        return (original as (...a: unknown[]) => unknown).apply(this, args);
+      } as typeof original;
+      try {
+        await work();
+      } finally {
+        pg.Client.prototype.query = original;
+      }
+      return count;
+    }
+
+    it('stays within a fixed budget however many rows there are (no query per row)', async () => {
+      const employee = await countQueries(() => as(sameer, (s) => loadHome(s, { now: NOW })));
+      const manager = await countQueries(() => as(farhan, (s) => loadHome(s, { now: NOW })));
+      const hr = await countQueries(() => as(kavita, (s) => loadHome(s, { now: NOW })));
+      const team = await countQueries(() => as(farhan, (s) => loadTeam(s, { now: NOW })));
+      // Figures reported in the handoff note (docs/handoffs/WP-24.md): one transaction, parallel reads.
+      process.stdout.write(
+        `queries: home employee ${employee}, manager ${manager}, hr ${hr}, team ${team}\n`,
+      );
+      expect(employee).toBeLessThan(150);
+      expect(manager).toBeLessThan(200);
+      expect(hr).toBeLessThan(200);
+      expect(team).toBeLessThan(250);
+    });
+
+    it('does not grow with the number of waiting requests', async () => {
+      const before = await countQueries(() => as(farhan, (s) => loadHome(s, { now: NOW })));
+      for (const day of ['2026-12-07', '2026-12-08', '2026-12-09']) {
+        await as(sameer, async (s) =>
+          applyForLeave(s, {
+            leaveTypeId: await typeId('EL'),
+            fromDate: day,
+            toDate: day,
+            startPortion: 'full',
+            endPortion: 'full',
+            reason: 'A day set aside for the test.',
+          }),
+        );
+      }
+      const after = await countQueries(() => as(farhan, (s) => loadHome(s, { now: NOW })));
+      expect(after).toBe(before);
     });
   });
 

@@ -101,6 +101,13 @@
     "requests": {
       "title": "My requests",
       "all": "All requests"
+    },
+    "company": {
+      "title": "The company today",
+      "open": "Company",
+      "filled": "Seats filled",
+      "onLeave": "On leave today",
+      "vacant": "Seats open"
     }
   },
   "punch": {

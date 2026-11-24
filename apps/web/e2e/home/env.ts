@@ -8,7 +8,11 @@ export const EMPLOYEE_STATE = join(import.meta.dirname, '.auth', 'employee.json'
 export const IDS_FILE = join(import.meta.dirname, '.auth', 'ids.json');
 
 /** Where this package remembers what the attendance and leave clock files held before. */
-export const ATTENDANCE_CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'attendance-clock.backup');
+export const ATTENDANCE_CLOCK_BACKUP = join(
+  import.meta.dirname,
+  '.auth',
+  'attendance-clock.backup',
+);
 export const LEAVE_CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'leave-clock.backup');
 
 /**

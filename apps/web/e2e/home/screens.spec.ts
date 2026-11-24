@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import {
   collectErrors,
   expect,
@@ -27,6 +28,8 @@ interface Screen {
   state: string;
   path: string;
   prepare: (page: Page) => Promise<void>;
+  /** Values that move with the real day (the due dates of the joiner's tasks): masked, narrowly. */
+  mask?: (page: Page) => Locator[];
 }
 
 const screens: Screen[] = [
@@ -38,7 +41,9 @@ const screens: Screen[] = [
       await expect(page.getByTestId('home-punch-state')).toBeVisible();
       await expect(page.getByTestId('home-leave-balances')).toBeVisible();
       await expect(page.getByTestId('home-requests')).toContainText('Leave');
+      await expect(page.getByTestId('need-joining_task').first()).toBeVisible();
     },
+    mask: (page) => [page.getByTestId('need-joining_task')],
   },
   {
     name: 'home-manager',
@@ -98,6 +103,8 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await page.getByTestId('inbox-open-leave.request').click();
       await expect(page.getByTestId('request-detail')).toBeVisible();
+      // The sheet puts focus on its close button, whose tooltip would sit over the content.
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     },
   },
   {
@@ -124,7 +131,9 @@ for (const theme of ['light', 'dark'] as const) {
   for (const screen of screens) {
     test.describe(`${screen.name} (${theme})`, () => {
       test.use({ storageState: screen.state });
-      test('looks right, has no accessibility violations and shows no raw key', async ({ page }, info) => {
+      test('looks right, has no accessibility violations and shows no raw key', async ({
+        page,
+      }, info) => {
         test.setTimeout(120_000);
         await setTheme(page, theme);
         await page.goto(screen.path);
@@ -132,10 +141,15 @@ for (const theme of ['light', 'dark'] as const) {
         await settle(page);
         await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
         const text = await page.locator('main').innerText();
-        expect(text).not.toMatch(/\b(?:offers|leave|attendance|payroll|org|people|recruitment|period_close|compensation|joining|rules|templates)\.[a-z_]+\b/);
+        expect(text).not.toMatch(
+          /\b(?:offers|leave|attendance|payroll|org|people|recruitment|period_close|compensation|joining|rules|templates)\.[a-z_]+\b/,
+        );
         expect(text).not.toMatch(/\b(?:hr_admin|hiring_manager|hr_executive|it_support)\b/);
         expect(text).not.toMatch(/\bhome\.[a-zA-Z]+\.[a-zA-Z]+/);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true });
+        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
+          fullPage: true,
+          ...(screen.mask ? { mask: screen.mask(page) } : {}),
+        });
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );

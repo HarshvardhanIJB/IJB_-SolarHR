@@ -18,7 +18,17 @@ describe('presence', () => {
   });
 
   it('counts people at work (in, wfh, on duty, half day) as in', () => {
-    const counts = countPresence(['in', 'wfh', 'on_duty', 'half_day', 'on_leave', 'not_yet', 'absent', 'off', 'unknown']);
+    const counts = countPresence([
+      'in',
+      'wfh',
+      'on_duty',
+      'half_day',
+      'on_leave',
+      'not_yet',
+      'absent',
+      'off',
+      'unknown',
+    ]);
     expect(counts).toEqual({ in: 4, onLeave: 1, absent: 1, notYet: 1, off: 1, total: 9 });
   });
 
@@ -35,7 +45,14 @@ describe('presence', () => {
 
 describe('team calendar layout', () => {
   const entries: CalendarEntry[] = [
-    { id: 'l1', kind: 'leave', from: '2026-11-25', to: '2026-11-27', title: 'Asha', detail: 'Casual leave' },
+    {
+      id: 'l1',
+      kind: 'leave',
+      from: '2026-11-25',
+      to: '2026-11-27',
+      title: 'Asha',
+      detail: 'Casual leave',
+    },
     { id: 'h1', kind: 'holiday', from: '2026-11-26', to: '2026-11-26', title: 'Founders day' },
     { id: 'j1', kind: 'joiner', from: '2026-12-01', to: '2026-12-01', title: 'Bala' },
     { id: 'p1', kind: 'probation_end', from: '2027-01-10', to: '2027-01-10', title: 'Chetan' },
@@ -43,7 +60,12 @@ describe('team calendar layout', () => {
 
   it('lists only days with something, multi-day leave on every day, leave before holidays', () => {
     const days = layoutCalendar(entries, { from: '2026-11-24', to: '2026-12-05' });
-    expect(days.map((d) => d.date)).toEqual(['2026-11-25', '2026-11-26', '2026-11-27', '2026-12-01']);
+    expect(days.map((d) => d.date)).toEqual([
+      '2026-11-25',
+      '2026-11-26',
+      '2026-11-27',
+      '2026-12-01',
+    ]);
     expect(days[1]!.entries.map((e) => e.id)).toEqual(['l1', 'h1']);
   });
 

@@ -1,11 +1,24 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { approveRequest, findOrgIdBySlug, getEnv, loadActor, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  findOrgIdBySlug,
+  getEnv,
+  loadActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import { createDb } from '@solarhr/db';
 import { proposeChange } from '@solarhr/module-org';
+import { proposeBankAccount } from '@solarhr/module-people';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
-import { applyForLeave, listLeaveTypes, runAccrual, setLeaveClockOverride } from '@solarhr/module-leave';
+import {
+  applyForLeave,
+  listLeaveTypes,
+  runAccrual,
+  setLeaveClockOverride,
+} from '@solarhr/module-leave';
 import {
   createTeamFixture,
   removeTeamFixture,
@@ -13,6 +26,7 @@ import {
 } from '@solarhr/module-period-close/testing';
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
+import { closeJoiningDb, joinerFor, restoreJoiningData, runDates } from '../joining/support';
 import {
   ATTENDANCE_CLOCK_BACKUP,
   DAYS,
@@ -58,7 +72,8 @@ export function pinClocks(): void {
     [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
   ] as const) {
     mkdirSync(dirname(backup), { recursive: true });
-    if (!existsSync(backup)) writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
+    if (!existsSync(backup))
+      writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
     writeFileSync(file, NOW);
   }
 }
@@ -110,6 +125,7 @@ export interface HomeIds {
     lataLeave2: string;
     lataCorrection: string;
     positionChange: string;
+    bankChange: string;
   };
 }
 
@@ -128,6 +144,15 @@ export async function removeHomeData(): Promise<void> {
     }
     await c.query(`delete from approval_requests where entity_id in (${changes})`, [`${PREFIX}-%`]);
     await c.query(`delete from position_change_requests where id in (${changes})`, [`${PREFIX}-%`]);
+    // Bank changes proposed for this package's people, with their approvals and the rows themselves.
+    const mine = `select e.person_id from employments e join positions p on p.id = e.position_id where p.code like $1`;
+    const banks = `select id from person_bank_accounts where person_id in (${mine})`;
+    const bankRequests = `select id from approval_requests where entity_id in (${banks})`;
+    for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {
+      await c.query(`delete from ${table} where request_id in (${bankRequests})`, [`${PREFIX}-%`]);
+    }
+    await c.query(`delete from approval_requests where entity_id in (${banks})`, [`${PREFIX}-%`]);
+    await c.query(`delete from person_bank_accounts where person_id in (${mine})`, [`${PREFIX}-%`]);
     await c.query('commit');
   } catch (error) {
     await c.query('rollback');
@@ -136,6 +161,16 @@ export async function removeHomeData(): Promise<void> {
     c.release();
   }
   await removeTeamFixture(database().db, org, PREFIX);
+  // The logins of the last run are switched off (never deleted: approvals refer to them), so repeated
+  // runs never leave a second active "Rohit Iyer" to be found by name.
+  if (existsSync(IDS_FILE)) {
+    const { logins } = JSON.parse(readFileSync(IDS_FILE, 'utf8')) as HomeIds;
+    await pool.query(`update users set status = 'disabled' where id = any($1::uuid[])`, [
+      Object.values(logins),
+    ]);
+  }
+  // The joiner the home's task rows are about (made by the joining package's own helper, removed by its own).
+  await restoreJoiningData();
 }
 
 /**
@@ -160,7 +195,10 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     [Object.values(fixture.persons), SUFFIX],
   );
   for (const key of ['lead', 'asha', 'bala'] as const) {
-    await pool.query(`update people set user_id = $1 where id = $2`, [logins[key], fixture.persons[key]]);
+    await pool.query(`update people set user_id = $1 where id = $2`, [
+      logins[key],
+      fixture.persons[key],
+    ]);
   }
   const at = { now: new Date(NOW) };
   /** An instant some days before the story's, so a request has already waited. */
@@ -207,7 +245,12 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     approveRequest(s, await approvalOf(bala.id), { comment: null }, at),
   );
   // Asha's work for her lead.
-  const ashaLeave = await apply(logins.asha, DAYS.leaveFrom, DAYS.leaveTo, 'Visiting family out of town.');
+  const ashaLeave = await apply(
+    logins.asha,
+    DAYS.leaveFrom,
+    DAYS.leaveTo,
+    'Visiting family out of town.',
+  );
   const ashaCorrection = await asActor(logins.asha, (s) =>
     requestRegularisation(
       s,
@@ -216,7 +259,12 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
     ),
   );
   // The lead's own requests wait for HR: two leave days and a correction.
-  const lataLeave1 = await apply(logins.lead, DAYS.lataLeave1, DAYS.lataLeave1, 'Dentist appointment.');
+  const lataLeave1 = await apply(
+    logins.lead,
+    DAYS.lataLeave1,
+    DAYS.lataLeave1,
+    'Dentist appointment.',
+  );
   const lataLeave2 = await apply(
     logins.lead,
     DAYS.lataLeave2,
@@ -240,6 +288,23 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
       reason: 'Hiring paused for this seat.',
     }),
   );
+  // A bank account change proposed by the second HR person for the employee: a pay-related decision.
+  const bank = await asActor(logins.hr2, (s) =>
+    proposeBankAccount(s, fixture.persons.asha, {
+      accountHolderName: 'Asha Pillai',
+      bankName: 'Demo Bank (invented)',
+      ifsc: 'DEMO0123456',
+      accountType: 'savings',
+      accountNumber: `9900${Math.floor(Math.random() * 1e8)
+        .toString()
+        .padStart(8, '0')}`,
+      effectiveFrom: DAYS.leaveFrom,
+    }),
+  );
+  // A joiner (made through the services by the joining package's own helper) whose first-day tasks
+  // belong to the IT support role, which the employee holds: the home shows them.
+  const dates = runDates();
+  await joinerFor('screens', dates, await actorOf(logins.hr2), await actorOf(logins.hr), '');
   const ids: HomeIds = {
     fixture,
     logins,
@@ -250,6 +315,7 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
       lataLeave2: await approvalOf(lataLeave2.id),
       lataCorrection: await approvalOf(lataCorrection.id),
       positionChange: change.approvalRequestId,
+      bankChange: bank.approvalRequestId,
     },
   };
   mkdirSync(dirname(IDS_FILE), { recursive: true });
@@ -257,6 +323,40 @@ export async function createHomeData(logins: HomeLogins): Promise<HomeIds> {
   return ids;
 }
 
+export async function closeAllHomeDbs(): Promise<void> {
+  await closeHomeDb();
+  await closeJoiningDb();
+}
+
 export function readIds(): HomeIds {
   return JSON.parse(readFileSync(IDS_FILE, 'utf8')) as HomeIds;
+}
+
+/** Two more leave requests and a correction from Asha for her lead: work for the keyboard-only check. */
+export async function createMoreWork(): Promise<void> {
+  const ids = readIds();
+  const at = { now: new Date(NOW) };
+  const typeId = await asActor(ids.logins.asha, async (s) => {
+    const types = await listLeaveTypes(s, { asOf: TODAY });
+    return (types.find((x) => x.code === 'EL') ?? types[0]!).id;
+  });
+  for (const [from, reason] of [
+    ['2026-11-23', 'Short break after the festival.'],
+    ['2026-11-24', 'Doctor appointment and rest.'],
+  ] as const) {
+    await asActor(ids.logins.asha, (s) =>
+      applyForLeave(
+        s,
+        {
+          leaveTypeId: typeId,
+          fromDate: from,
+          toDate: from,
+          startPortion: 'full',
+          endPortion: 'full',
+          reason,
+        },
+        at,
+      ),
+    );
+  }
 }

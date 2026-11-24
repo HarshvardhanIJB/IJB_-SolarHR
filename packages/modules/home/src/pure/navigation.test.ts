@@ -58,8 +58,15 @@ describe('navigation from permissions', () => {
   });
 
   it('matches grants by prefix wildcard', () => {
-    expect(holds(access({ grants: [{ permission: 'leave.*', scopeType: 'all' }] }), 'leave.balance.read')).toBe(true);
-    expect(holds(access({ grants: [{ permission: 'leave.*', scopeType: 'all' }] }), 'payroll.run.read')).toBe(false);
+    expect(
+      holds(
+        access({ grants: [{ permission: 'leave.*', scopeType: 'all' }] }),
+        'leave.balance.read',
+      ),
+    ).toBe(true);
+    expect(
+      holds(access({ grants: [{ permission: 'leave.*', scopeType: 'all' }] }), 'payroll.run.read'),
+    ).toBe(false);
   });
 
   it('has unique entry ids and addresses and only known groups', () => {

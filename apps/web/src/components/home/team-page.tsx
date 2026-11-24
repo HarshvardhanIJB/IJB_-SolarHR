@@ -85,9 +85,7 @@ export function TeamPage() {
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
-      {!data.hasAttendance && (
-        <Banner tone="info" title={t('noAttendance')} className="mb-6" />
-      )}
+      {!data.hasAttendance && <Banner tone="info" title={t('noAttendance')} className="mb-6" />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
           <Presence data={data} />
@@ -115,10 +113,12 @@ function Presence({ data }: { data: TeamData }) {
         <Tag tint={4}>{t('counts.in', { count: data.counts.in })}</Tag>
         <Tag tint={5}>{t('counts.notYet', { count: data.counts.notYet })}</Tag>
         <Tag>{t('counts.onLeave', { count: data.counts.onLeave })}</Tag>
-        {data.counts.absent > 0 && <Tag tint={1}>{t('counts.absent', { count: data.counts.absent })}</Tag>}
+        {data.counts.absent > 0 && (
+          <Tag tint={1}>{t('counts.absent', { count: data.counts.absent })}</Tag>
+        )}
       </div>
       <Card padding="none">
-        <Stagger as="ul" className="divide-y divide-border" >
+        <Stagger as="ul" className="divide-y divide-border">
           {data.members.map((m) => (
             <div key={m.personId} data-testid={`team-member-${m.presence}`}>
               <Link
@@ -258,11 +258,11 @@ function Verification({ data }: { data: TeamData }) {
         <p className="text-callout text-text-2">{t('none')}</p>
       ) : (
         <div className="flex flex-col gap-3" data-testid="team-verification">
-          <p className="text-body">
-            {t('progress', { confirmed: v.confirmed, total: v.total })}
-          </p>
+          <p className="text-body">{t('progress', { confirmed: v.confirmed, total: v.total })}</p>
           <ProgressBar value={v.total === 0 ? 0 : v.confirmed / v.total} label={t('title')} />
-          {v.stale > 0 && <p className="text-callout text-text-2">{t('stale', { count: v.stale })}</p>}
+          {v.stale > 0 && (
+            <p className="text-callout text-text-2">{t('stale', { count: v.stale })}</p>
+          )}
           <p className="text-callout text-text-2">
             {t('cutOff', { date: formatDate(v.cutOffDate, 'en-IN', 'long') })}
           </p>

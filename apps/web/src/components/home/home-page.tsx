@@ -10,6 +10,7 @@ import {
   Page,
   PageHeader,
   PageSkeleton,
+  StatTile,
   Stagger,
   formatDate,
 } from '@solarhr/ui';
@@ -78,12 +79,44 @@ export function HomePage() {
               <LeaveCard leave={data.leave} />
             </div>
           )}
-          <div className="order-6 lg:order-none">
-            <HolidaysCard holidays={data.holidays} />
-          </div>
+          {data.organisation && (
+            <div className="order-4 lg:order-none">
+              <OrganisationToday organisation={data.organisation} />
+            </div>
+          )}
+          {data.hasPerson && (
+            <div className="order-6 lg:order-none">
+              <HolidaysCard holidays={data.holidays} />
+            </div>
+          )}
         </div>
       </div>
     </Page>
+  );
+}
+
+function OrganisationToday({
+  organisation,
+}: {
+  organisation: NonNullable<HomeData['organisation']>;
+}) {
+  const t = useTranslations('home.me.company');
+  return (
+    <Card data-testid="home-organisation">
+      <CardHeader
+        title={t('title')}
+        action={
+          <Button asChild size="sm" variant="ghost">
+            <Link href="/staff/company">{t('open')}</Link>
+          </Button>
+        }
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <StatTile label={t('filled')} value={organisation.filled} />
+        <StatTile label={t('vacant')} value={organisation.open} />
+        <StatTile label={t('onLeave')} value={organisation.onLeaveToday} className="col-span-2" />
+      </div>
+    </Card>
   );
 }
 
@@ -97,9 +130,7 @@ function WelcomeCard({ welcome }: { welcome: NonNullable<HomeData['welcome']> })
       <div className="min-w-0 flex-1">
         <p className="text-headline">{t('title', { role: welcome.positionTitle })}</p>
         <p className="text-callout text-text-2">
-          {welcome.managerName
-            ? t('bodyWithManager', { manager: welcome.managerName })
-            : t('body')}
+          {welcome.managerName ? t('bodyWithManager', { manager: welcome.managerName }) : t('body')}
         </p>
       </div>
       <Button asChild variant="primary" trailing={<ChevronRight />}>

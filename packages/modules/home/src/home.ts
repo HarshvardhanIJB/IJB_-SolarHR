@@ -6,6 +6,7 @@ import {
   balancesFor,
   holidaysOfPerson,
   listLeaveRequests,
+  whoIsOut,
   type BalanceView,
   type PersonHoliday,
 } from '@solarhr/module-leave';
@@ -16,6 +17,7 @@ import {
   type WelcomeView,
 } from '@solarhr/module-joining';
 import { listCases } from '@solarhr/module-onboarding';
+import { headcountAsOf } from '@solarhr/module-org';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
 import { dateIn, firstWord, orgDay, ownPersonOrNull, settle } from './context';
 import { groupNeeds, isPast, orderNeeds, type NeedGroups, type NeedRow } from './pure';
@@ -77,7 +79,14 @@ export interface HomeData {
   holidays: Pick<PersonHoliday, 'id' | 'date' | 'label' | 'kind'>[];
   requests: MyRequest[];
   /** A new employee's first days: the welcome card joining already provides. */
-  welcome: { joiningDate: string; positionTitle: string; managerName: string | null; open: boolean } | null;
+  welcome: {
+    joiningDate: string;
+    positionTitle: string;
+    managerName: string | null;
+    open: boolean;
+  } | null;
+  /** The organisation's day, for people who may see positions: seats and who is on leave today. */
+  organisation: { approved: number; filled: number; open: number; onLeaveToday: number } | null;
   /** A slot for the latest payslip: payroll outputs fill it in when its own-payslip read exists. */
   payslip: null;
 }
@@ -90,7 +99,8 @@ const TASK_ROWS = 5;
 export async function approvalNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
   const items = await listInbox(s, { limit: 500, at: now });
   const byType = new Map<string, typeof items>();
-  for (const item of items) byType.set(item.entityType, [...(byType.get(item.entityType) ?? []), item]);
+  for (const item of items)
+    byType.set(item.entityType, [...(byType.get(item.entityType) ?? []), item]);
   return [...byType.entries()].map(([entityType, list]) => {
     const due = list
       .map((item) => item.slaDueAt)
@@ -120,7 +130,11 @@ async function sentBackNeeds(s: ScopedSession): Promise<NeedRow[]> {
   }));
 }
 
-async function taskNeeds(s: ScopedSession, today: string, welcome: WelcomeView | null): Promise<NeedRow[]> {
+async function taskNeeds(
+  s: ScopedSession,
+  today: string,
+  welcome: WelcomeView | null,
+): Promise<NeedRow[]> {
   const rows: NeedRow[] = [];
   for (const task of welcome?.tasks ?? []) {
     if (task.status !== 'open') continue;
@@ -290,6 +304,23 @@ async function requestsPart(s: ScopedSession, timeZone: string): Promise<MyReque
   }));
 }
 
+async function organisationPart(
+  s: ScopedSession,
+  today: string,
+): Promise<NonNullable<HomeData['organisation']>> {
+  const [headcount, out] = await Promise.all([
+    headcountAsOf(s, { asOf: today }),
+    settle(() => whoIsOut(s, today)),
+  ]);
+  const total = headcount.plan.total;
+  return {
+    approved: total.approved,
+    filled: total.filled,
+    open: total.open,
+    onLeaveToday: out?.out.length ?? 0,
+  };
+}
+
 async function punchPart(s: ScopedSession, now: Date): Promise<HomeData['punch']> {
   const status = await punchStatus(s, { now });
   const first = status.punches.find((p) => p.direction === 'in');
@@ -314,19 +345,31 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
         .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, s.actor.userId)))
     : [];
   const welcomeView = await settle(() => getWelcome(s));
-  const [punch, approvals, sentBack, tasks, acks, onboarding, payroll, leave, holidays, requests] =
-    await Promise.all([
-      settle(() => punchPart(s, day.now)),
-      settle(() => approvalNeeds(s, day.now)),
-      settle(() => sentBackNeeds(s)),
-      settle(() => taskNeeds(s, day.today, welcomeView)),
-      settle(() => acknowledgementNeeds(s, day.today)),
-      settle(() => onboardingNeeds(s)),
-      settle(() => payrollNeeds(s)),
-      person ? settle(() => leavePart(s, person.personId, day.today)) : Promise.resolve(null),
-      person ? settle(() => holidaysPart(s, person.personId, day.today)) : Promise.resolve(null),
-      settle(() => requestsPart(s, day.timeZone)),
-    ]);
+  const [
+    punch,
+    approvals,
+    sentBack,
+    tasks,
+    acks,
+    onboarding,
+    payroll,
+    leave,
+    holidays,
+    requests,
+    organisation,
+  ] = await Promise.all([
+    settle(() => punchPart(s, day.now)),
+    settle(() => approvalNeeds(s, day.now)),
+    settle(() => sentBackNeeds(s)),
+    settle(() => taskNeeds(s, day.today, welcomeView)),
+    settle(() => acknowledgementNeeds(s, day.today)),
+    settle(() => onboardingNeeds(s)),
+    settle(() => payrollNeeds(s)),
+    person ? settle(() => leavePart(s, person.personId, day.today)) : Promise.resolve(null),
+    person ? settle(() => holidaysPart(s, person.personId, day.today)) : Promise.resolve(null),
+    settle(() => requestsPart(s, day.timeZone)),
+    settle(() => organisationPart(s, day.today)),
+  ]);
   const rows = [
     ...(approvals ?? []),
     ...(sentBack ?? []),
@@ -355,6 +398,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
             open: welcomeView.open,
           }
         : null,
+    organisation,
     payslip: null,
   };
 }

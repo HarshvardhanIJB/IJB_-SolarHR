@@ -83,7 +83,16 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'grades',
 ]);
 
-const ROLES = ['admin', 'hradmin', 'hrexec', 'manager', 'interviewer', 'payroll', 'director', 'employee'] as const;
+const ROLES = [
+  'admin',
+  'hradmin',
+  'hrexec',
+  'manager',
+  'interviewer',
+  'payroll',
+  'director',
+  'employee',
+] as const;
 
 describe.skipIf(!gate.available)('home router (database)', () => {
   let t: SeededTestDatabase;
@@ -145,7 +154,15 @@ describe.skipIf(!gate.available)('home router (database)', () => {
   it('lets every seeded staff role open its own home, inbox and delegations', async () => {
     for (const role of ROLES) {
       const c = as(role);
-      for (const path of ['home.get', 'home.nav', 'home.inbox.list', 'home.inbox.mine', 'home.delegations.list', 'home.organisation', 'home.team']) {
+      for (const path of [
+        'home.get',
+        'home.nav',
+        'home.inbox.list',
+        'home.inbox.mine',
+        'home.delegations.list',
+        'home.organisation',
+        'home.team',
+      ]) {
         expect(await code(calls[path]!(c)), `${role}: ${path}`).toBe('OK');
       }
     }
@@ -183,7 +200,8 @@ describe.skipIf(!gate.available)('home router (database)', () => {
           const result = await code(probe(c));
           const forbidden = result === 'FORBIDDEN';
           if (shown.has(entry) && forbidden) refused.push(`${entry} is shown but refused`);
-          if (!shown.has(entry) && !forbidden && !OPEN_BUT_NOT_LISTED.has(entry)) opened.push(`${entry} is hidden but opens (${result})`);
+          if (!shown.has(entry) && !forbidden && !OPEN_BUT_NOT_LISTED.has(entry))
+            opened.push(`${entry} is hidden but opens (${result})`);
         }
         expect({ refused, opened }).toEqual({ refused: [], opened: [] });
       });

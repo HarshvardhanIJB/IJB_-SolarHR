@@ -43,11 +43,22 @@ export function NeedsList({ needs }: { needs: HomeData['needs'] }) {
         <h2 id="home-needs" className="text-title-2">
           {t('title')}
         </h2>
-        {needs.total > 0 && <CountBadge count={needs.total} tone="accent" label={t('total', { count: needs.total })} />}
+        {needs.total > 0 && (
+          <CountBadge
+            count={needs.total}
+            tone="accent"
+            label={t('total', { count: needs.total })}
+          />
+        )}
       </div>
       {rows.length === 0 ? (
         <Card>
-          <EmptyState compact illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
+          <EmptyState
+            compact
+            illustration="inbox"
+            title={t('emptyTitle')}
+            description={t('emptyBody')}
+          />
         </Card>
       ) : (
         <Card padding="none">
@@ -70,7 +81,9 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
     row.kind === 'approvals'
       ? tk(`${kindKey(row.entityType ?? '')}.needs` as never, { count: row.count })
       : row.kind === 'payroll_stage'
-        ? t(`payroll_stage_${row.params?.action === 'pay' ? 'pay' : 'lock'}` as never, { group: row.detail ?? '' })
+        ? t(`payroll_stage_${row.params?.action === 'pay' ? 'pay' : 'lock'}` as never, {
+            group: row.detail ?? '',
+          })
         : row.kind === 'sent_back'
           ? t('sent_back', { title: plain(row.detail ?? '') })
           : t(row.kind as never, { count: row.count, detail: row.detail ?? '' });

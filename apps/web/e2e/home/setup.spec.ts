@@ -4,7 +4,13 @@ import { dirname } from 'node:path';
 import { test as setup } from '@playwright/test';
 import { signInAs } from '../org/session';
 import { EMPLOYEE_STATE, HR2_STATE, HR_STATE, MANAGER_STATE, PEOPLE } from './env';
-import { closeHomeDb, createHomeData, pinClocks, removeHomeData, restoreHomeSeed } from './support';
+import {
+  closeAllHomeDbs,
+  createHomeData,
+  pinClocks,
+  removeHomeData,
+  restoreHomeSeed,
+} from './support';
 
 /**
  * Starts the home browser tests from nothing of this package's: puts back the permissions and
@@ -23,15 +29,16 @@ setup('remove earlier data, create the people and sign in', async ({ browser, ba
   setup.setTimeout(300_000);
   mkdirSync(dirname(HR_STATE), { recursive: true });
   pinClocks();
-  restoreHomeSeed();
+  // First what an earlier run made (the demo cycle seed would meet its entity), then the seeds.
   await removeHomeData();
+  restoreHomeSeed();
 
   const staff: Record<string, { id: string }> = {};
   for (const [state, name, roles, key] of [
     [HR_STATE, PEOPLE.hr, ['hr_admin', 'employee'], 'hr'],
     [HR2_STATE, PEOPLE.hr2, ['hr_admin', 'employee'], 'hr2'],
     [MANAGER_STATE, PEOPLE.lead, ['hiring_manager', 'employee'], 'lead'],
-    [EMPLOYEE_STATE, PEOPLE.asha, ['employee'], 'asha'],
+    [EMPLOYEE_STATE, PEOPLE.asha, ['employee', 'it_support'], 'asha'],
   ] as const) {
     const context = await browser.newContext(own(baseURL!));
     staff[key] = await signInAs(context, baseURL!, name, [...roles]);
@@ -50,5 +57,5 @@ setup('remove earlier data, create the people and sign in', async ({ browser, ba
     asha: staff.asha!.id,
     bala: staff.bala!.id,
   });
-  await closeHomeDb();
+  await closeAllHomeDbs();
 });

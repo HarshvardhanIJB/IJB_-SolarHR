@@ -52,7 +52,12 @@ export function DelegationsPanel() {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-callout text-text-2">{t('intro')}</p>
-        <Button variant="primary" leading={<UserPlus />} onClick={() => setCreating(true)} data-testid="delegation-new">
+        <Button
+          variant="primary"
+          leading={<UserPlus />}
+          onClick={() => setCreating(true)}
+          data-testid="delegation-new"
+        >
           {t('set')}
         </Button>
       </div>
@@ -66,15 +71,16 @@ export function DelegationsPanel() {
             {rows.map((row) => (
               <li key={row.id} className="flex min-h-20 items-center gap-3 px-5 py-3">
                 <DelegationRow row={row} />
-                {(row.state === 'active' || row.state === 'upcoming') && row.direction === 'given' && (
-                  <Button
-                    size="sm"
-                    loading={revoke.isPending && revoke.variables?.id === row.id}
-                    onClick={() => revoke.mutate({ id: row.id })}
-                  >
-                    {t('revoke')}
-                  </Button>
-                )}
+                {(row.state === 'active' || row.state === 'upcoming') &&
+                  row.direction === 'given' && (
+                    <Button
+                      size="sm"
+                      loading={revoke.isPending && revoke.variables?.id === row.id}
+                      onClick={() => revoke.mutate({ id: row.id })}
+                    >
+                      {t('revoke')}
+                    </Button>
+                  )}
               </li>
             ))}
           </ul>
@@ -104,7 +110,9 @@ function DelegationRow({ row }: { row: Delegation }) {
       </span>
       {row.reason && <span className="truncate text-callout text-text-2">{row.reason}</span>}
       <span>
-        <Badge tone={row.state === 'active' ? 'positive' : 'neutral'}>{t(`state.${row.state}`)}</Badge>
+        <Badge tone={row.state === 'active' ? 'positive' : 'neutral'}>
+          {t(`state.${row.state}`)}
+        </Badge>
       </span>
     </span>
   );
@@ -195,7 +203,10 @@ function DelegationDialog({
                   data-testid="delegate-search"
                 />
                 {deferred.length >= 2 && (
-                  <ul className="mt-2 flex max-h-48 flex-col overflow-y-auto" data-testid="delegate-results">
+                  <ul
+                    className="mt-2 flex max-h-48 flex-col overflow-y-auto"
+                    data-testid="delegate-results"
+                  >
                     {(found.data ?? []).length === 0 && !found.isLoading && (
                       <li className="px-1 py-2 text-callout text-text-2">{t('noMatch')}</li>
                     )}
@@ -218,10 +229,21 @@ function DelegationDialog({
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('from')}>
-              <DatePicker value={from} onValueChange={setFrom} today={today} aria-label={t('from')} />
+              <DatePicker
+                value={from}
+                onValueChange={setFrom}
+                today={today}
+                aria-label={t('from')}
+              />
             </Field>
             <Field label={t('to')}>
-              <DatePicker value={to} onValueChange={setTo} today={today} min={from ?? today} aria-label={t('to')} />
+              <DatePicker
+                value={to}
+                onValueChange={setTo}
+                today={today}
+                min={from ?? today}
+                aria-label={t('to')}
+              />
             </Field>
           </div>
           <Field label={t('reason')} optionalLabel={t('optional')}>

@@ -14,7 +14,13 @@ import { formatTimeOfDay, useHomeErrorText, type HomeData } from './hooks';
  * (server time decides; the idempotency key is kept across a retry). When the policy asks for a
  * selfie or a location the button opens the attendance screen, which handles consent and capture.
  */
-export function PunchCard({ punch, timeZone }: { punch: NonNullable<HomeData['punch']>; timeZone: string }) {
+export function PunchCard({
+  punch,
+  timeZone,
+}: {
+  punch: NonNullable<HomeData['punch']>;
+  timeZone: string;
+}) {
   const t = useTranslations('home.punch');
   const utils = trpc.useUtils();
   const isPhone = useIsPhone();
@@ -92,7 +98,9 @@ export function PunchCard({ punch, timeZone }: { punch: NonNullable<HomeData['pu
           {inNow ? t('punchOut') : t('punchIn')}
         </Button>
       )}
-      <p className="text-caption font-normal text-text-2">{punch.selfieRequired ? t('captureHint') : t('hint')}</p>
+      <p className="text-caption font-normal text-text-2">
+        {punch.selfieRequired ? t('captureHint') : t('hint')}
+      </p>
     </Card>
   );
 }

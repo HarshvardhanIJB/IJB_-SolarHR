@@ -30,7 +30,9 @@ describe('home messages', () => {
     it(`${file.split('/src/')[1]} only uses keys that exist`, () => {
       const source = readFileSync(file, 'utf8');
       const bindings = [
-        ...source.matchAll(/const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g),
+        ...source.matchAll(
+          /const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g,
+        ),
       ].map((m) => ({ at: m.index ?? 0, name: m[1]!, ns: m[2]! }));
       const missing: string[] = [];
       for (const call of source.matchAll(/(?<![\w.])(\w+)\(\s*(['`])([^'`]+)\2/g)) {
@@ -53,17 +55,36 @@ describe('home messages', () => {
 
   it('has text for every presence state, need kind and request status', () => {
     const presence = en.team.presence as Record<string, string>;
-    for (const state of ['in', 'wfh', 'on_duty', 'half_day', 'on_leave', 'not_yet', 'absent', 'off', 'unknown']) {
+    for (const state of [
+      'in',
+      'wfh',
+      'on_duty',
+      'half_day',
+      'on_leave',
+      'not_yet',
+      'absent',
+      'off',
+      'unknown',
+    ]) {
       expect(presence[state], state).toBeTruthy();
     }
     const needs = en.needs as Record<string, string>;
-    for (const kind of ['approvals', 'sent_back', 'joining_task', 'acknowledgement', 'onboarding', 'probation', 'verification']) {
+    for (const kind of [
+      'approvals',
+      'sent_back',
+      'joining_task',
+      'acknowledgement',
+      'onboarding',
+      'probation',
+      'verification',
+    ]) {
       expect(needs[kind], kind).toBeTruthy();
     }
     expect(needs['payroll_stage_lock']).toBeTruthy();
     expect(needs['payroll_stage_pay']).toBeTruthy();
     const status = en.inbox.status as Record<string, string>;
-    for (const s of ['pending', 'approved', 'rejected', 'sent_back', 'withdrawn']) expect(status[s], s).toBeTruthy();
+    for (const s of ['pending', 'approved', 'rejected', 'sent_back', 'withdrawn'])
+      expect(status[s], s).toBeTruthy();
   });
 
   it('has a name and a group for every navigation entry', async () => {
@@ -80,12 +101,19 @@ describe('home messages', () => {
     const dir = join(import.meta.dirname, '../../../../../packages/core/src/approvals');
     const codes = new Set<string>(['home_notBulkSafe']);
     for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts') && !x.includes('.test.'))) {
-      for (const m of readFileSync(join(dir, f), 'utf8').matchAll(/'errors\.approvals\.([A-Za-z]+)'/g)) {
+      for (const m of readFileSync(join(dir, f), 'utf8').matchAll(
+        /'errors\.approvals\.([A-Za-z]+)'/g,
+      )) {
         codes.add(`approvals_${m[1]}`);
       }
     }
     // Configuration errors (a workflow that is not valid, a missing workflow) are for administrators.
-    for (const code of [...codes].filter((c) => !/invalidWorkflow|noWorkflow|unknownEntityType|title|alreadyOpen|alreadyAssigned|approverNotStaff/.test(c))) {
+    for (const code of [...codes].filter(
+      (c) =>
+        !/invalidWorkflow|noWorkflow|unknownEntityType|title|alreadyOpen|alreadyAssigned|approverNotStaff/.test(
+          c,
+        ),
+    )) {
       expect(errors[code], code).toBeTruthy();
     }
   });
