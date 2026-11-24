@@ -65,6 +65,8 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   holidays: (c) => c.leave.calendars.list({}),
   rosters: (c) => c.attendance.roster.list(),
   payroll: (c) => c.payrollRun.runs.list(),
+  'my-payslips': (c) => c.payrollOutputs.slips.mine(),
+  'cost-reports': (c) => c.payrollOutputs.cost.settings(),
   rules: (c) => c.rules.packs.list({ asOf: FROM }),
   grades: (c) => c.org.grades.list(),
 };
@@ -82,6 +84,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'directory',
   'holidays',
   'grades',
+  // Own payslips: a login with no person record gets an empty list (nothing to show, so no entry).
+  'my-payslips',
 ]);
 
 const ROLES = [

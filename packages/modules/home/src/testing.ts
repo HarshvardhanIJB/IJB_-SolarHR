@@ -5,7 +5,7 @@ import { setLeaveClockOverride } from '@solarhr/module-leave';
 import { seedJoiningForTest } from '@solarhr/module-joining/testing';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
-import { seedPayrollRunForTest } from '@solarhr/module-payroll-run/testing';
+import { seedPayrollOutputsForTest } from '@solarhr/module-payroll-outputs/testing';
 import { seedRecruitmentForTest } from '@solarhr/module-recruitment/testing';
 
 export { addEmployeeLogin, grantRole } from '@solarhr/module-payroll-run/testing';
@@ -25,7 +25,7 @@ export {
  * (their permissions, workflows, policies and demo data) on top of the base seed.
  */
 export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
-  await seedPayrollRunForTest(t);
+  await seedPayrollOutputsForTest(t);
   await seedRecruitmentForTest(t);
   await seedOffersForTest(t);
   await seedOnboardingForTest(t);

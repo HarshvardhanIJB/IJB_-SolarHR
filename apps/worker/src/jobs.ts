@@ -15,6 +15,7 @@ import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerJoiningJobs } from './joining-jobs';
 import { registerLeaveJobs } from './leave-jobs';
+import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 
@@ -68,6 +69,7 @@ export interface JobDeps {
     leaveCompOff?: string;
     periodCloseReminders?: string;
     payrollRunCompute?: string;
+    payrollOutputs?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -272,6 +274,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     { db: deps.db, now, pollMs: deps.payrollRunPollMs, schedules },
     payrollTimer,
   );
+  await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

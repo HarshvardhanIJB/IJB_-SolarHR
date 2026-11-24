@@ -16,6 +16,8 @@ export const peoplePermissions = definePermissions({
   'people.identifier.manage': 'Propose a change to Aadhaar, PAN, UAN or ESIC numbers',
   'people.bank.read': 'See bank accounts (masked) and their change history',
   'people.bank.manage': 'Propose a change to a salary bank account',
+  'people.bank.payout.read':
+    'Read the full salary account numbers of a set of people for a payout file (one audited call, with the reason)',
   'people.activity.read': 'See the activity (audit) log of an employee record',
   'people.import.manage':
     'Import and bulk-update employee master data, identifiers and bank details',

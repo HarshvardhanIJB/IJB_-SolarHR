@@ -17,6 +17,11 @@ import { JNG_HR_STATE } from './e2e/joining/env';
 import { CLOSE_CLOCK_FILE } from './e2e/period-close/env';
 import { PAYROLL_CLOCK_FILE, PREPARER_STATE as PAYROLL_PREPARER_STATE } from './e2e/payroll/env';
 import { EMPLOYEE_STATE as HOME_EMPLOYEE_STATE } from './e2e/home/env';
+import {
+  ASHA_STATE as PAYOUT_ASHA_STATE,
+  MAKER_STATE as PAYOUT_MAKER_STATE,
+  VIEWER_STATE as PAYOUT_VIEWER_STATE,
+} from './e2e/payroll-outputs/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -1080,6 +1085,71 @@ export default defineConfig({
       name: 'home-keyboard',
       testMatch: /home\/(keyboard|palette)\.spec\.ts/,
       dependencies: ['home-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Payroll outputs (WP-34): payslips, the register, bank files and payment status, the journal and cost
+    // reports. `payout-setup` makes its own legal entity, team, locked August, September and supplementary runs
+    // and the worker's outputs, and signs in the people; the screens run first (1440 and 360 px, light and
+    // dark), then the main flow, then the keyboard-only check, one after another. `payout-cleanup`
+    // (teardown) removes the team, the runs and what they produced. E2E_PAYOUT_ONLY=true skips the other
+    // packages' projects before it (it uses none of their data).
+    {
+      name: 'payout-setup',
+      testMatch: /payroll-outputs\/setup\.spec\.ts/,
+      teardown: 'payout-cleanup',
+      dependencies: process.env.E2E_PAYOUT_ONLY ? [] : ['home-keyboard'],
+    },
+    { name: 'payout-cleanup', testMatch: /payroll-outputs\/cleanup\.spec\.ts/ },
+    {
+      name: 'payout',
+      testMatch: /payroll-outputs\/screens\.spec\.ts/,
+      dependencies: ['payout-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: PAYOUT_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payout-phone',
+      testMatch: /payroll-outputs\/screens\.spec\.ts/,
+      dependencies: ['payout-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: PAYOUT_ASHA_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'payout-flow',
+      testMatch: /payroll-outputs\/flow\.spec\.ts/,
+      dependencies: ['payout', 'payout-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: PAYOUT_VIEWER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payout-keyboard',
+      testMatch: /payroll-outputs\/keyboard\.spec\.ts/,
+      dependencies: ['payout-flow'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

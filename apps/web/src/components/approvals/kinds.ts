@@ -99,6 +99,13 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     screen: to('/staff/payroll'),
   },
   'payroll.hold': { key: 'payroll_hold', module: 'payroll', screen: to('/staff/payroll') },
+  // Decided on its own screen, never inline or in bulk: the entity id is the bank file, and the page
+  // behind this address finds its run and opens that run's bank page.
+  'payroll.bank_file_release': {
+    key: 'payroll_bank_file_release',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/bank-files/${id}`,
+  },
   'recruitment.requisition': {
     key: 'recruitment_requisition',
     module: 'hiring',

@@ -1,0 +1,211 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Dialog,
+  DialogContent,
+  EmptyState,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  Textarea,
+  toast,
+} from '@solarhr/ui';
+import { Plus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { PayrollSectionNav } from '../payroll-run/section-nav';
+import { useErrorText, useOutputsAccess, type LayoutRow } from './hooks';
+import { SettingsLinks } from './settings-links';
+
+/** Bank file layouts: data, not code. A new bank is a new layout; a change is a new version and never touches files already made. */
+export function LayoutsPage() {
+  const t = useTranslations('payrollOutputs.layouts');
+  const errorText = useErrorText();
+  const access = useOutputsAccess();
+  const list = trpc.payrollOutputs.layouts.list.useQuery(undefined, { retry: false });
+  const [editing, setEditing] = useState<LayoutRow | 'new' | null>(null);
+  return (
+    <Page>
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        actions={
+          access.layouts ? (
+            <Button
+              variant="primary"
+              leading={<Plus />}
+              onClick={() => setEditing('new')}
+              data-testid="add-layout"
+            >
+              {t('add')}
+            </Button>
+          ) : undefined
+        }
+      />
+      <PayrollSectionNav />
+      <SettingsLinks />
+      {list.isLoading && <Skeleton className="h-48" rounded="card" />}
+      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.data && list.data.length === 0 && (
+        <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
+      )}
+      <ul className="flex flex-col gap-3" data-testid="layouts">
+        {(list.data ?? []).map((l) => (
+          <Card key={l.id} as="li" padding="md" data-testid="layout-row">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="text-headline">{l.name}</p>
+                <p className="text-callout text-text-2">
+                  {t(`kind.${l.kind}`)} · {t('version', { n: l.version })} ·{' '}
+                  {t('columns', { count: l.definition.detail.length })}
+                  {l.definition.response ? ` · ${t('hasResponse')}` : ''}
+                </p>
+              </div>
+              <Badge tone={l.active ? 'positive' : 'neutral'}>
+                {l.active ? t('active') : t('inactive')}
+              </Badge>
+              {access.layouts && (
+                <Button size="sm" onClick={() => setEditing(l)}>
+                  {t('edit')}
+                </Button>
+              )}
+            </div>
+          </Card>
+        ))}
+      </ul>
+      {editing && (
+        <LayoutDialog
+          layout={editing === 'new' ? null : editing}
+          all={list.data ?? []}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </Page>
+  );
+}
+
+function LayoutDialog({
+  layout,
+  all,
+  onClose,
+}: {
+  layout: LayoutRow | null;
+  all: LayoutRow[];
+  onClose: () => void;
+}) {
+  const t = useTranslations('payrollOutputs.layouts.dialog');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [name, setName] = useState(layout?.name ?? '');
+  const [key, setKey] = useState(layout?.key ?? '');
+  const [active, setActive] = useState(layout?.active ?? true);
+  const [from, setFrom] = useState(all[0]?.id ?? '');
+  const start = layout?.definition ?? all.find((l) => l.id === from)?.definition ?? null;
+  const [text, setText] = useState(layout ? JSON.stringify(layout.definition, null, 2) : '');
+  const [parseError, setParseError] = useState(false);
+  const save = trpc.payrollOutputs.layouts.save.useMutation({
+    onSuccess: () => {
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.payrollOutputs.layouts.invalidate();
+      onClose();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const submit = () => {
+    let definition: unknown;
+    try {
+      definition = JSON.parse(text);
+    } catch {
+      setParseError(true);
+      return;
+    }
+    setParseError(false);
+    save.mutate({
+      ...(layout ? { id: layout.id } : {}),
+      key: layout?.key ?? key,
+      name,
+      definition,
+      active,
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={layout ? t('editTitle') : t('addTitle')}
+        description={t('text')}
+        size="lg"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={
+                name.trim().length < 2 ||
+                (!layout && !/^[a-z][a-z0-9_]{1,40}$/.test(key)) ||
+                text.trim() === ''
+              }
+              loading={save.isPending}
+              onClick={submit}
+              data-testid="layout-save"
+            >
+              {t('save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('name')}>
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+          </Field>
+          {!layout && (
+            <Field label={t('key')} hint={t('keyHint')}>
+              <Input value={key} onChange={(e) => setKey(e.target.value)} maxLength={40} />
+            </Field>
+          )}
+          {!layout && all.length > 0 && (
+            <Field label={t('startFrom')}>
+              <Select
+                aria-label={t('startFrom')}
+                value={from}
+                onValueChange={(v) => {
+                  setFrom(v);
+                  const def = all.find((l) => l.id === v)?.definition;
+                  if (def) setText(JSON.stringify(def, null, 2));
+                }}
+                options={all.map((l) => ({ value: l.id, label: l.name }))}
+              />
+            </Field>
+          )}
+          {!layout && text === '' && start && (
+            <Button onClick={() => setText(JSON.stringify(start, null, 2))}>
+              {t('useTemplate')}
+            </Button>
+          )}
+          <Field label={t('definition')} hint={t('definitionHint')}>
+            <Textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={14}
+              className="font-mono text-caption"
+              spellCheck={false}
+              data-testid="layout-json"
+            />
+          </Field>
+          {parseError && <Banner tone="negative" title={t('notJson')} />}
+          <label className="flex items-center gap-2 text-callout">
+            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+            {t('activeLabel')}
+          </label>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

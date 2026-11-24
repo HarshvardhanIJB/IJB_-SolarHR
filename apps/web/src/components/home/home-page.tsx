@@ -14,7 +14,8 @@ import {
   Stagger,
   formatDate,
 } from '@solarhr/ui';
-import { CalendarCheck, ChevronRight, PartyPopper } from 'lucide-react';
+import { CalendarCheck, ChevronRight, FileText, PartyPopper } from 'lucide-react';
+import { dayLabel, monthLabel } from '@solarhr/module-payroll-outputs/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
@@ -59,6 +60,11 @@ export function HomePage() {
           {data.welcome && (
             <div className="order-1 lg:order-none">
               <WelcomeCard welcome={data.welcome} />
+            </div>
+          )}
+          {data.payslip && (
+            <div className="order-1 lg:order-none">
+              <PayslipCard payslip={data.payslip} />
             </div>
           )}
           <div className="order-3 lg:order-none">
@@ -116,6 +122,27 @@ function OrganisationToday({
         <StatTile label={t('vacant')} value={organisation.open} />
         <StatTile label={t('onLeave')} value={organisation.onLeaveToday} className="col-span-2" />
       </div>
+    </Card>
+  );
+}
+
+/** The latest payslip: the month, that it is ready and the pay date. Never the amount: the home is glanced at in the open. */
+function PayslipCard({ payslip }: { payslip: NonNullable<HomeData['payslip']> }) {
+  const t = useTranslations('home.me.payslip');
+  return (
+    <Card padding="lg" className="flex items-center gap-4" data-testid="home-payslip">
+      <span className="grid size-12 shrink-0 place-items-center rounded-card bg-accent-soft text-accent [&_svg]:size-6">
+        <FileText />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-headline">{t('ready', { month: monthLabel(payslip.month) })}</p>
+        <p className="text-callout text-text-2">
+          {t('paidOn', { date: dayLabel(payslip.payDate) })}
+        </p>
+      </div>
+      <Button asChild variant="primary" trailing={<ChevronRight />}>
+        <Link href={payslip.link}>{t('open')}</Link>
+      </Button>
     </Card>
   );
 }

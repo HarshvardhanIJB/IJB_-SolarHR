@@ -20,6 +20,7 @@ import {
 import { myTeam, recentPeriods } from '@solarhr/module-period-close';
 import { listCases } from '@solarhr/module-onboarding';
 import { headcountAsOf } from '@solarhr/module-org';
+import { myLatestPayslip } from '@solarhr/module-payroll-outputs';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
 import { dateIn, firstWord, orgDay, ownPersonOrNull, settle } from './context';
 import {
@@ -100,8 +101,8 @@ export interface HomeData {
   } | null;
   /** The organisation's day, for people who may see positions: seats and who is on leave today. */
   organisation: { approved: number; filled: number; open: number; onLeaveToday: number } | null;
-  /** A slot for the latest payslip: payroll outputs fill it in when its own-payslip read exists. */
-  payslip: null;
+  /** The latest payslip (month, pay date, link; never the amount), or null when the person has none. */
+  payslip: { month: string; payDate: string; link: string } | null;
 }
 
 const UPCOMING_HOLIDAYS = 4;
@@ -376,6 +377,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     organisation,
     verification,
     probation,
+    latest,
   ] = await Promise.all([
     settle(() => punchPart(s, day.now)),
     settle(() => approvalNeeds(s, day.now)),
@@ -390,7 +392,12 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     settle(() => organisationPart(s, day.today)),
     settle(() => verificationNeeds(s, day.today, day.now)),
     settle(() => probationNeeds(s, day.today)),
+    person ? settle(() => myLatestPayslip(s)) : Promise.resolve(null),
   ]);
+  // The card shows the month, that the slip is ready and the pay date, never the amount.
+  const payslip = latest
+    ? { month: latest.month, payDate: latest.payDate, link: latest.link }
+    : null;
   const rows = [
     ...(approvals ?? []),
     ...(sentBack ?? []),
@@ -422,6 +429,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
           }
         : null,
     organisation,
-    payslip: null,
+    payslip,
   };
 }

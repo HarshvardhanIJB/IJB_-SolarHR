@@ -1,0 +1,686 @@
+import { and, asc, desc, eq, gte, inArray, lt } from '@solarhr/db/orm';
+import { payrollPayslips, payrollRegisterRows, payrollRuns } from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  getFieldCipher,
+  legalEntitiesResource,
+  NotFoundError,
+  notify,
+  ScopedSession,
+} from '@solarhr/core';
+import {
+  contentMatchesMediaType,
+  readDocument,
+  requestDownload,
+  storeDocument,
+  type DocumentDeps,
+} from '@solarhr/core/documents';
+import { buildDocumentHtml, type LetterEntity, type PdfRenderer } from '@solarhr/core/templates';
+import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
+import {
+  loadSummaries,
+  listBankAccounts,
+  listIdentifiers,
+  personCondition,
+} from '@solarhr/module-people';
+import { runChecks, runsResource } from '@solarhr/module-payroll-run';
+import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
+import {
+  can,
+  delegated,
+  namesOf,
+  require_,
+  sealJson,
+  T,
+  unsealJson,
+  type OutputDeps,
+} from './context';
+import type { GatheredRun } from './gather';
+import {
+  PAYSLIP_LAYOUT_VERSION,
+  assemblePayslip,
+  dayLabel,
+  monthLabel,
+  payslipBody,
+  selectEarlier,
+  taxSummaryOf,
+  ytdBefore,
+  type PayslipData,
+  type PayslipSource,
+  type RegisterPerson,
+} from './pure';
+
+/*
+ * Payslips. One per person per locked run, made from the stored lines (never recomputed), sealed as
+ * data and rendered as a PDF by the worker. The employee sees their own; payroll sees them per run.
+ * Every open and download is audited. A slip is made again only when the layout has changed.
+ */
+
+type SlipRow = typeof payrollPayslips.$inferSelect;
+
+export interface SlipEmployer {
+  name: string;
+  legalName: string;
+  addressLines: string[];
+}
+
+export async function employerOf(s: ScopedSession, legalEntityId: string): Promise<SlipEmployer> {
+  const entity = await delegated(s, ['core.entity.read']).get(legalEntitiesResource, legalEntityId);
+  return {
+    name: entity.tradeName || entity.legalName,
+    legalName: entity.legalName,
+    addressLines: [
+      entity.addressLine1,
+      entity.addressLine2,
+      `${entity.city} ${entity.pincode}`,
+    ].filter((l): l is string => Boolean(l)),
+  };
+}
+
+/** Whether a person's slip is made at lock (everyone paid by the run) or when the run is paid (a released hold). */
+export const slipDueAtLock = (p: Pick<RegisterPerson, 'state' | 'mode'>) =>
+  p.state === 'included' && p.mode !== 'release';
+
+/** Makes the sealed slip rows for the people due now. Idempotent: a person who has one is skipped. */
+export async function createSlips(
+  s: ScopedSession,
+  g: GatheredRun,
+  options: { release?: boolean } = {},
+): Promise<number> {
+  const { summary } = g;
+  const due = g.people.filter((p) =>
+    options.release ? p.state === 'included' && p.mode === 'release' : slipDueAtLock(p),
+  );
+  if (due.length === 0) return 0;
+  const existing = new Set(
+    (
+      await s.tx
+        .select({ personId: payrollPayslips.personId })
+        .from(payrollPayslips)
+        .where(eq(payrollPayslips.runId, summary.runId))
+    ).map((r) => r.personId),
+  );
+  const todo = due.filter((p) => !existing.has(p.personId));
+  if (todo.length === 0) return 0;
+  const employer = await employerOf(s, summary.legalEntityId);
+  const ids = todo.map((p) => p.personId);
+  const summaries = new Map(
+    (await loadSummaries(s, await personCondition(s, 'people.profile.basic.read'), { ids })).map(
+      (x) => [x.personId, x],
+    ),
+  );
+  const unverified = await unverifiedRules(s, summary.runId);
+  const earlierRows = g.taxYearStart
+    ? await s.tx
+        .select()
+        .from(payrollPayslips)
+        .where(
+          and(
+            inArray(payrollPayslips.personId, ids),
+            gte(payrollPayslips.periodFrom, g.taxYearStart),
+            lt(payrollPayslips.lockedAt, new Date(summary.lockedAt)),
+          ),
+        )
+        .orderBy(asc(payrollPayslips.lockedAt))
+    : [];
+  const [run] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, summary.runId));
+  let made = 0;
+  for (const person of todo) {
+    const who = summaries.get(person.personId);
+    const bank = await listBankAccounts(s, person.personId).catch(() => null);
+    const idents = await listIdentifiers(s, person.personId).catch(() => null);
+    // For a released hold the lines are the held month's, from the register row made then.
+    let lines = person.lines;
+    let totals = person.totals;
+    let kind = summary.kind;
+    let releasedFrom: string | null = null;
+    let time = person.time;
+    let period = { from: summary.periodFrom, to: summary.periodTo };
+    if (options.release) {
+      const original = await heldRowOf(s, g, person);
+      if (!original) continue;
+      lines = original.lines;
+      totals = original.totals;
+      time = original.time;
+      releasedFrom = original.periodFrom;
+      period = { from: original.periodFrom, to: original.periodTo };
+      kind = 'supplementary';
+    }
+    const earlier = selectEarlier(
+      earlierRows
+        .filter((r) => r.personId === person.personId)
+        .map((r) => ({ periodFrom: r.periodFrom, lockedAt: r.lockedAt.toISOString(), row: r })),
+      { taxYearStart: g.taxYearStart, lockedAt: summary.lockedAt },
+    );
+    const before = ytdBefore(
+      await Promise.all(earlier.map((e) => unsealJson<PayslipData>(s, SEAL.slip, e.row.dataEnc))),
+    );
+    const sheet = g.sheets.get(person.personId);
+    const source: PayslipSource = {
+      kind,
+      period,
+      payDate: summary.payDate,
+      employer,
+      employee: {
+        name: person.name,
+        employeeCode: person.employeeCode,
+        title: who?.title ?? null,
+        department: who?.department ?? null,
+        grade: who?.grade ?? null,
+        location: who?.location ?? null,
+        joined: who?.dateOfJoining ?? who?.startDate ?? null,
+        pan: idents?.kinds.pan.current?.masked ?? null,
+        uan: idents?.kinds.uan.current?.masked ?? null,
+        esic: idents?.kinds.esic.current?.masked ?? null,
+      },
+      bank: bank?.current ? `${bank.current.bankName} ${bank.current.masked}` : null,
+      days: time
+        ? { employed: time.employedDays, payable: time.payableDays, lossOfPay: time.lopDays }
+        : null,
+      lines,
+      totals,
+      tax: sheet?.tax ? taxSummaryOf(sheet.tax) : null,
+      before,
+      unverifiedRules: unverified,
+      releasedFrom,
+    };
+    const data = assemblePayslip(source);
+    await s.tx.insert(payrollPayslips).values({
+      orgId: s.actor.orgId,
+      runId: summary.runId,
+      personId: person.personId,
+      userId: who?.userId ?? null,
+      legalEntityId: summary.legalEntityId,
+      kind,
+      periodFrom: period.from,
+      periodTo: period.to,
+      lockedAt: run!.lockedAt!,
+      status: 'queued',
+      layoutVersion: PAYSLIP_LAYOUT_VERSION,
+      dataEnc: await sealJson(s, SEAL.slip, data),
+    });
+    made += 1;
+  }
+  return made;
+}
+
+async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[]> {
+  const checks = await runChecks(s, { runId });
+  return checks.checks.find((c) => c.key === 'unverified_rules')?.rules ?? [];
+}
+
+/** The register row made when the held month was locked (the lines of the pay being released). */
+async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerson) {
+  const locked = g.locked.get(person.personId);
+  const from = locked?.releasedFrom;
+  if (!from) return null;
+  const [row] = await s.tx
+    .select()
+    .from(payrollRegisterRows)
+    .where(
+      and(
+        eq(payrollRegisterRows.runId, from.runId),
+        eq(payrollRegisterRows.personId, person.personId),
+      ),
+    );
+  if (!row) return null;
+  const body = await unsealJson<Pick<RegisterPerson, 'lines' | 'totals' | 'time'>>(
+    s,
+    SEAL.row,
+    row.rowEnc,
+  );
+  const [fromRun] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, from.runId));
+  return { ...body, periodFrom: from.periodFrom, periodTo: fromRun?.periodTo ?? from.periodFrom };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rendering (worker)
+
+function imageDataUri(bytes: Buffer | null): string | null {
+  if (!bytes) return null;
+  for (const mediaType of ['image/png', 'image/jpeg'] as const)
+    if (contentMatchesMediaType(bytes, mediaType))
+      return `data:${mediaType};base64,${bytes.toString('base64')}`;
+  return null;
+}
+
+/** The legal entity's letterhead, as core's letters draw it. */
+export async function letterheadOf(
+  s: ScopedSession,
+  legalEntityId: string,
+  store: ObjectStore,
+): Promise<{ letter: LetterEntity; logo: string | null; letterhead: string | null; name: string }> {
+  const entity = await delegated(s, ['core.entity.read']).get(legalEntitiesResource, legalEntityId);
+  const fetch = async (key: string | null) => (key ? imageDataUri(await store.get(key)) : null);
+  return {
+    letter: {
+      legalName: entity.legalName,
+      tradeName: entity.tradeName,
+      cin: entity.cin,
+      addressLines: [
+        entity.addressLine1,
+        entity.addressLine2,
+        `${entity.city} ${entity.pincode}`,
+      ].filter((l): l is string => Boolean(l)),
+    },
+    logo: await fetch(entity.logoFileKey),
+    letterhead: await fetch(entity.letterheadFileKey),
+    name: entity.tradeName || entity.legalName,
+  };
+}
+
+/** Renders every queued slip (and those queued for a new layout) to PDF and tells the person. */
+export async function renderQueuedSlips(
+  s: ScopedSession,
+  deps: OutputDeps & { renderer: PdfRenderer },
+  limit = 50,
+): Promise<{ rendered: number; failed: number }> {
+  const store = deps.store ?? getObjectStore();
+  const rows = await s.tx
+    .select()
+    .from(payrollPayslips)
+    .where(eq(payrollPayslips.status, 'queued'))
+    .orderBy(asc(payrollPayslips.createdAt))
+    .limit(limit);
+  let rendered = 0;
+  let failed = 0;
+  for (const row of rows) {
+    try {
+      await s.tx.transaction(async (inner) => {
+        const session = new ScopedSession(inner, s.actor, getFieldCipher());
+        await renderOne(session, row, { ...deps, store });
+      });
+      rendered += 1;
+    } catch (error) {
+      if (process.env.PAYROLL_OUTPUTS_DEBUG) console.error(error);
+      failed += 1;
+      await s.tx
+        .update(payrollPayslips)
+        .set({ status: 'failed', errorCode: 'RENDER_FAILED' })
+        .where(eq(payrollPayslips.id, row.id));
+    }
+  }
+  return { rendered, failed };
+}
+
+async function renderOne(
+  s: ScopedSession,
+  row: SlipRow,
+  deps: OutputDeps & { renderer: PdfRenderer; store: ObjectStore },
+): Promise<void> {
+  const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
+  const head = await letterheadOf(s, row.legalEntityId, deps.store);
+  const title = `Payslip ${monthLabel(data.period.from)}`;
+  const html = buildDocumentHtml({
+    title,
+    bodyHtml: payslipBody(data),
+    entity: head.letter,
+    logoDataUri: head.logo,
+    letterheadDataUri: head.letterhead,
+    letterNumber: null,
+    issueDateText: null,
+    fontCss: deps.renderer.fontCss,
+  });
+  const pdf = await deps.renderer.render({
+    html,
+    footerLeft: `${head.name} · ${title}`,
+  });
+  const stored = await storeDocument(
+    delegated(s, [FILE_ACCESS.payslip, 'documents.document.upload', 'documents.sensitive.read']),
+    {
+      typeKey: DOC_TYPES.payslip,
+      documentId: row.documentId ?? undefined,
+      ownerEntityType: AUDIT.payslip,
+      ownerEntityId: row.id,
+      subjectUserId: row.userId,
+      legalEntityId: row.legalEntityId,
+      title,
+      fileName: `payslip-${row.periodFrom.slice(0, 7)}.pdf`,
+      mediaType: 'application/pdf',
+      bytes: pdf,
+      source: 'generated',
+    },
+    deps,
+  );
+  const firstTime = row.readyAt === null;
+  await s.tx
+    .update(payrollPayslips)
+    .set({
+      status: 'ready',
+      documentId: stored.document.id,
+      layoutVersion: PAYSLIP_LAYOUT_VERSION,
+      errorCode: null,
+      readyAt: row.readyAt ?? new Date(),
+    })
+    .where(eq(payrollPayslips.id, row.id));
+  await s.audit({
+    action: firstTime ? 'payroll.payslip.generated' : 'payroll.payslip.regenerated',
+    entityType: AUDIT.payslip,
+    entityId: row.id,
+    metadata: { runId: row.runId, layout: PAYSLIP_LAYOUT_VERSION },
+  });
+  if (firstTime && row.userId && row.notifiedAt === null) {
+    await notify(s, {
+      event: 'payroll.payslip.ready',
+      recipients: [row.userId],
+      vars: { month: monthLabel(data.period.from) },
+      link: { path: '/staff/me/payslips' },
+    });
+    await s.tx
+      .update(payrollPayslips)
+      .set({ notifiedAt: new Date() })
+      .where(eq(payrollPayslips.id, row.id));
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading
+
+export interface SlipLineView {
+  key: string;
+  label: string;
+  section: string;
+  amount: string;
+  ytd: string;
+  forPeriod: string | null;
+}
+export interface PayslipView {
+  id: string;
+  runId: string;
+  status: SlipRow['status'];
+  kind: PayslipData['kind'];
+  period: { from: string; to: string };
+  payDate: string;
+  employer: PayslipData['employer'];
+  employee: PayslipData['employee'];
+  bank: string | null;
+  days: PayslipData['days'];
+  earnings: SlipLineView[];
+  deductions: SlipLineView[];
+  employerLines: SlipLineView[];
+  totals: Record<keyof PayslipData['totals'], string>;
+  netInWords: string;
+  tax: {
+    regime: string;
+    taxYear: string;
+    taxableIncome: string | null;
+    taxForYear: string;
+    deductedSoFar: string | null;
+    thisPeriod: string;
+  } | null;
+  unverifiedRules: string[];
+  releasedFrom: string | null;
+  layoutCurrent: boolean;
+  hasFile: boolean;
+}
+
+const lineView = (l: PayslipData['earnings'][number]): SlipLineView => ({
+  key: l.key,
+  label: l.label,
+  section: l.section,
+  amount: T(l.amount),
+  ytd: T(l.ytd),
+  forPeriod: l.forPeriod,
+});
+
+function toView(row: SlipRow, d: PayslipData): PayslipView {
+  return {
+    id: row.id,
+    runId: row.runId,
+    status: row.status as SlipRow['status'],
+    kind: d.kind,
+    period: d.period,
+    payDate: d.payDate,
+    employer: d.employer,
+    employee: d.employee,
+    bank: d.bank,
+    days: d.days,
+    earnings: d.earnings.map(lineView),
+    deductions: d.deductions.map(lineView),
+    employerLines: d.employerLines.map(lineView),
+    totals: Object.fromEntries(
+      Object.entries(d.totals).map(([k, v]) => [k, T(v as bigint)]),
+    ) as PayslipView['totals'],
+    netInWords: d.netInWords,
+    tax: d.tax
+      ? {
+          regime: d.tax.regime,
+          taxYear: d.tax.taxYear,
+          taxableIncome: d.tax.taxableIncome === null ? null : T(d.tax.taxableIncome),
+          taxForYear: T(d.tax.taxForYear),
+          deductedSoFar: d.tax.deductedSoFar === null ? null : T(d.tax.deductedSoFar),
+          thisPeriod: T(d.tax.thisPeriod),
+        }
+      : null,
+    unverifiedRules: d.unverifiedRules,
+    releasedFrom: d.releasedFrom,
+    layoutCurrent: row.layoutVersion === PAYSLIP_LAYOUT_VERSION,
+    hasFile: row.documentId !== null,
+  };
+}
+
+/** The slip the caller may open: their own, or any in a run they may read. Anything else is "not found". */
+async function openable(s: ScopedSession, slipId: string): Promise<SlipRow> {
+  const [row] = await s.tx
+    .select()
+    .from(payrollPayslips)
+    .where(and(eq(payrollPayslips.orgId, s.actor.orgId), eq(payrollPayslips.id, slipId)));
+  if (!row) throw new NotFoundError();
+  if (can(s, 'payroll.payslip.own') && row.userId !== null && row.userId === s.actor.userId)
+    return row;
+  if (
+    can(s, 'payroll.payslip.read') &&
+    can(s, 'payroll.run.read') &&
+    can(s, 'payroll.result.read')
+  ) {
+    await s.get(runsResource, row.runId); // the run's scope (entity) applies; out of scope is "not found"
+    return row;
+  }
+  throw new NotFoundError();
+}
+
+/** Opens a payslip (audited). */
+export async function openPayslip(
+  s: ScopedSession,
+  input: { slipId: string },
+): Promise<PayslipView> {
+  const row = await openable(s, input.slipId);
+  const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
+  await s.audit({
+    action: 'payroll.payslip.opened',
+    entityType: AUDIT.payslip,
+    entityId: row.id,
+    metadata: { runId: row.runId, own: row.userId === s.actor.userId },
+  });
+  return toView(row, data);
+}
+
+/** A short-lived signed link to the PDF (audited here and by the document store). */
+export async function downloadPayslip(
+  s: ScopedSession,
+  input: { slipId: string },
+  deps: DocumentDeps = {},
+): Promise<{ url: string; fileName: string }> {
+  const row = await openable(s, input.slipId);
+  if (!row.documentId || row.status !== 'ready')
+    throw new ConflictError('errors.payrollOutputs.notReady');
+  const link = await requestDownload(
+    delegated(s, [FILE_ACCESS.payslip, 'documents.document.read', 'documents.sensitive.read']),
+    row.documentId,
+    {},
+    deps,
+  );
+  await s.audit({
+    action: 'payroll.payslip.downloaded',
+    entityType: AUDIT.payslip,
+    entityId: row.id,
+    metadata: { runId: row.runId, own: row.userId === s.actor.userId },
+  });
+  return { url: link.url, fileName: link.fileName };
+}
+
+/** The PDF's bytes, for the web app's print route and tests (same checks and audit as a download). */
+export async function readPayslipFile(
+  s: ScopedSession,
+  input: { slipId: string },
+  deps: DocumentDeps = {},
+): Promise<Buffer> {
+  const row = await openable(s, input.slipId);
+  if (!row.documentId || row.status !== 'ready')
+    throw new ConflictError('errors.payrollOutputs.notReady');
+  const file = await readDocument(
+    delegated(s, [FILE_ACCESS.payslip, 'documents.document.read', 'documents.sensitive.read']),
+    row.documentId,
+    {},
+    deps,
+  );
+  await s.audit({
+    action: 'payroll.payslip.downloaded',
+    entityType: AUDIT.payslip,
+    entityId: row.id,
+    metadata: { runId: row.runId, own: row.userId === s.actor.userId },
+  });
+  return file.bytes;
+}
+
+export interface MyPayslip {
+  id: string;
+  /** First day of the month the slip is for (YYYY-MM-DD). */
+  month: string;
+  kind: PayslipData['kind'];
+  /** Net pay, paise as text. */
+  net: string;
+  payDate: string;
+  /** Where to open it. */
+  link: string;
+}
+
+/**
+ * The signed-in person's own payslips, newest month first: month, net and a link. For the home screen
+ * and the payslips list. Needs `payroll.payslip.own`; never another person's.
+ */
+export async function myPayslips(
+  s: ScopedSession,
+  input: { limit?: number } = {},
+): Promise<MyPayslip[]> {
+  require_(s, 'payroll.payslip.own');
+  if (!s.actor.userId) return [];
+  const rows = await s.tx
+    .select()
+    .from(payrollPayslips)
+    .where(
+      and(
+        eq(payrollPayslips.orgId, s.actor.orgId),
+        eq(payrollPayslips.userId, s.actor.userId),
+        eq(payrollPayslips.status, 'ready'),
+      ),
+    )
+    .orderBy(desc(payrollPayslips.periodFrom), desc(payrollPayslips.lockedAt))
+    .limit(input.limit ?? 60);
+  const out: MyPayslip[] = [];
+  for (const row of rows) {
+    const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
+    out.push({
+      id: row.id,
+      month: row.periodFrom,
+      kind: data.kind,
+      net: T(data.totals.net),
+      payDate: data.payDate,
+      link: `/staff/me/payslips/${row.id}`,
+    });
+  }
+  return out;
+}
+
+export interface LatestPayslip {
+  id: string;
+  /** First day of the month the slip is for. */
+  month: string;
+  kind: PayslipData['kind'];
+  payDate: string;
+  link: string;
+}
+
+/**
+ * The signed-in person's latest ready payslip, for the home: month, pay date and a link, never the
+ * amount (the home is glanced at in the open; the amount is read on the slip, where the open is logged).
+ * Null when there is none, or when the person has no right to payslips.
+ */
+export async function myLatestPayslip(s: ScopedSession): Promise<LatestPayslip | null> {
+  const [first] = await myPayslips(s, { limit: 1 }).catch((error) => {
+    if (error instanceof AccessDeniedError) return [];
+    throw error;
+  });
+  return first
+    ? {
+        id: first.id,
+        month: first.month,
+        kind: first.kind,
+        payDate: first.payDate,
+        link: first.link,
+      }
+    : null;
+}
+
+export interface RunSlipRow {
+  id: string;
+  personId: string;
+  personName: string;
+  kind: string;
+  status: SlipRow['status'];
+  layoutCurrent: boolean;
+  readyAt: string | null;
+}
+
+/** The slips of a run, by person: state only, no figure. Needs `payroll.payslip.read`. */
+export async function listRunPayslips(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<RunSlipRow[]> {
+  require_(s, 'payroll.payslip.read');
+  require_(s, 'payroll.run.read');
+  await s.get(runsResource, input.runId);
+  const rows = await s.tx
+    .select()
+    .from(payrollPayslips)
+    .where(and(eq(payrollPayslips.orgId, s.actor.orgId), eq(payrollPayslips.runId, input.runId)));
+  const names = await namesOf(
+    s,
+    rows.map((r) => r.personId),
+  );
+  return rows
+    .map((r) => ({
+      id: r.id,
+      personId: r.personId,
+      personName: names.get(r.personId) ?? '',
+      kind: r.kind,
+      status: r.status as SlipRow['status'],
+      layoutCurrent: r.layoutVersion === PAYSLIP_LAYOUT_VERSION,
+      readyAt: r.readyAt?.toISOString() ?? null,
+    }))
+    .sort((a, b) => a.personName.localeCompare(b.personName));
+}
+
+/** Makes a slip again with the current layout; refused when the layout is the one it was made with. The figures are never touched. */
+export async function regeneratePayslip(
+  s: ScopedSession,
+  input: { slipId: string },
+): Promise<void> {
+  require_(s, 'payroll.payslip.regenerate');
+  const row = await openable(s, input.slipId);
+  if (row.layoutVersion === PAYSLIP_LAYOUT_VERSION)
+    throw new ConflictError('errors.payrollOutputs.layoutUnchanged');
+  await s.tx
+    .update(payrollPayslips)
+    .set({ status: 'queued' })
+    .where(eq(payrollPayslips.id, row.id));
+  await s.audit({
+    action: 'payroll.payslip.regenerate_requested',
+    entityType: AUDIT.payslip,
+    entityId: row.id,
+    metadata: { runId: row.runId },
+  });
+}
+
+void dayLabel;
