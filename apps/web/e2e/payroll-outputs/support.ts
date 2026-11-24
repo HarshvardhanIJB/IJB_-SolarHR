@@ -24,7 +24,6 @@ import {
   startStory,
   setClock,
   at,
-  type Story,
 } from '@solarhr/module-payroll-outputs/testing';
 import { NOW, PREFIX } from './env';
 
@@ -138,8 +137,6 @@ export interface OutputsIds {
   debitAccountId: string;
 }
 
-let story: Story | undefined;
-
 /** The story the screens are shot on: August (a held person, an award) and September (late loss of pay) locked, with their outputs made; a supplementary run locked and its outputs made. */
 export async function createOutputsStory(logins: {
   preparer: string;
@@ -163,7 +160,6 @@ export async function createOutputsStory(logins: {
       clock: at('2026-09-28'),
       logins: { preparer, verifier, releaser, employees: { asha, bala, chetan } },
     });
-    story = st;
     const debitAccountId = await addDebitAccount(st);
     const aug = await lockAugust(st);
     const sep = await lockSeptember(st);
