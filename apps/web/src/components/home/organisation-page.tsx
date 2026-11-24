@@ -16,7 +16,7 @@ import {
   Stagger,
   formatDate,
 } from '@solarhr/ui';
-import { ChevronRight, ExternalLink, Megaphone } from 'lucide-react';
+import { ChevronRight, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useDeferredValue, useState } from 'react';
@@ -52,7 +52,7 @@ export function OrganisationPage() {
           <Vacancies vacancies={data.vacancies} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          <Holidays holidays={data.holidays} />
+          {data.holidays && <Holidays holidays={data.holidays} />}
           <Announcements />
         </div>
       </div>
@@ -247,7 +247,7 @@ function Vacancies({ vacancies }: { vacancies: OrganisationData['vacancies'] }) 
   );
 }
 
-function Holidays({ holidays }: { holidays: OrganisationData['holidays'] }) {
+function Holidays({ holidays }: { holidays: NonNullable<OrganisationData['holidays']> }) {
   const t = useTranslations('home.company.holidays');
   return (
     <Card>
@@ -282,10 +282,7 @@ function Announcements() {
     <Card>
       <CardHeader title={t('title')} />
       <Banner tone="info" title={t('laterTitle')}>
-        <span className="inline-flex items-center gap-2">
-          <Megaphone aria-hidden="true" className="size-4" />
-          {t('laterBody')}
-        </span>
+        {t('laterBody')}
       </Banner>
     </Card>
   );

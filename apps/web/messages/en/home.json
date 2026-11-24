@@ -182,7 +182,7 @@
       "open": "Team leave",
       "kind": {
         "leave": "on leave",
-        "leave_waiting": "leave waiting for a decision",
+        "leave_waiting": "leave, waiting",
         "holiday": "holiday",
         "joiner": "joins",
         "probation_end": "probation ends"
@@ -256,9 +256,9 @@
     "loading": "Loading approvals",
     "loadFailed": "Approvals could not be loaded",
     "tabs": {
-      "waiting": "Waiting for me",
-      "mine": "Requests I made",
-      "delegations": "Delegations"
+      "waiting": "To decide",
+      "mine": "My requests",
+      "delegations": "Delegation"
     },
     "emptyTitle": "Nothing is waiting for you",
     "emptyBody": "New approvals appear here as soon as someone asks.",

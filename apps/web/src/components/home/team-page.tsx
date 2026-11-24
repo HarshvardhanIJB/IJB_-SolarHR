@@ -220,7 +220,7 @@ function CalendarCard({ data }: { data: TeamData }) {
                 </p>
                 <ul className="mt-1 flex flex-col gap-0.5">
                   {day.entries.map((e) => (
-                    <li key={e.id} className="truncate text-body">
+                    <li key={e.id} className="text-body">
                       <span className="font-medium">{e.title}</span>{' '}
                       <span className="text-text-2">
                         {tkind(e.kind as never)}

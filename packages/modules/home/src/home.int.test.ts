@@ -288,7 +288,7 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       const employee = await as(sameer, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
       expect(employee.today).toBe(TODAY);
       expect(employee.headcount).toBeNull();
-      expect(employee.holidays.every((h) => h.date >= TODAY)).toBe(true);
+      expect(employee.holidays!.every((h) => h.date >= TODAY)).toBe(true);
       expect(leakedKeys(employee)).toEqual([]);
       const hr = await as(kavita, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
       expect(hr.headcount!.approved).toBeGreaterThan(0);

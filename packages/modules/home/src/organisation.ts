@@ -46,7 +46,8 @@ export interface OrganisationData {
   today: string;
   /** Joined this calendar month, then those who join within the next 60 days. */
   joiners: OrgJoiner[];
-  holidays: { id: string; date: string; label: string; kind: string }[];
+  /** Null when the login has no person record, so there is no place to read holidays for. */
+  holidays: { id: string; date: string; label: string; kind: string }[] | null;
   policies: OrgPolicy[] | null;
   vacancies: OrgVacancy[];
   headcount: { approved: number; filled: number; open: number; frozen: number } | null;
@@ -90,11 +91,13 @@ export async function loadOrganisation(
   return {
     today: day.today,
     joiners,
-    holidays: (holidays ?? [])
-      .filter((h) => h.date >= day.today)
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(0, 8)
-      .map((h) => ({ id: h.id, date: h.date, label: h.label, kind: h.kind })),
+    holidays: holidays
+      ? holidays
+          .filter((h) => h.date >= day.today)
+          .sort((a, b) => a.date.localeCompare(b.date))
+          .slice(0, 8)
+          .map((h) => ({ id: h.id, date: h.date, label: h.label, kind: h.kind }))
+      : null,
     policies: acks
       ? acks.policies.map((p) => ({
           id: p.id,
