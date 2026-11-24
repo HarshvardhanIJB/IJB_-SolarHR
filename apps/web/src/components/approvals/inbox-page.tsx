@@ -173,7 +173,7 @@ function WaitingList({
   const keys = useRowKeys();
   const bulk = trpc.home.inbox.bulkApprove.useMutation();
   // After a decision the request is gone from the list: focus goes to the next one, not to the page top.
-  const refocus = useRef(false);
+  const refocusFrom = useRef<number | null>(null);
 
   const data = query.data;
   const rows = useMemo(() => data?.rows ?? [], [data]);
@@ -184,12 +184,11 @@ function WaitingList({
   const safeShown = shown.filter((r) => isBulkSafe(r.entityType));
   const shownCount = shown.length;
   useEffect(() => {
-    if (!refocus.current || openId !== null) return;
-    const first = keys.ref.current?.querySelector<HTMLElement>('[data-row-open]');
-    if (first) {
-      refocus.current = false;
-      first.focus();
-    }
+    const from = refocusFrom.current;
+    if (from === null || openId !== null || shownCount >= from) return;
+    // The decided request has left the list: focus the next one (nothing to focus when none is left).
+    refocusFrom.current = null;
+    keys.ref.current?.querySelector<HTMLElement>('[data-row-open]')?.focus();
   }, [shownCount, openId, keys.ref]);
   const chosen = shown.filter((r) => picked.has(r.requestId));
   const open = rows.find((r) => r.requestId === openId) ?? null;
@@ -354,7 +353,7 @@ function WaitingList({
               requestId={open.requestId}
               delegatedBy={open.delegatedBy}
               onDone={() => {
-                refocus.current = true;
+                refocusFrom.current = shownCount;
                 onOpen(null);
               }}
             />
