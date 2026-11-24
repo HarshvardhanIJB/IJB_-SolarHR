@@ -1,12 +1,13 @@
 {
   "name": "SolarHR",
   "tagline": "People operations for a solar EPC company",
-  "openShowcase": "Open the design showcase",
-  "health": {
-    "checking": "Checking…",
-    "unavailable": "API unavailable",
-    "ok": "API ok · v{version} · database {db}",
-    "dbOk": "ok ({ms} ms)",
-    "dbDown": "down"
+  "home": {
+    "welcome": "People operations for a solar EPC company. Choose how you would like to continue.",
+    "waysIn": "Ways in",
+    "staffSignIn": "Staff sign in",
+    "demoHint": "This is a demo site: on the next screen you can also choose one of the demo people to sign in as.",
+    "candidateSignIn": "Applying for a job? Sign in with your phone",
+    "openPositions": "See open positions",
+    "showcase": "Design showcase"
   }
 }

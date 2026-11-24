@@ -1,11 +1,16 @@
 import '../../../scripts/assert-node.mjs';
 import { getEnv } from '@solarhr/core';
+import { waitForDemoMarker } from './demo-wait';
 import { createActivityGate } from './quiet';
 import { startRuntime } from './runtime';
 import { createWakeServer } from './wake-server';
 
 async function main(): Promise<void> {
   const env = getEnv();
+
+  // Demo mode needs a marked demo database. On a first deploy the release step may not have run yet:
+  // wait for it (nothing starts meanwhile) instead of exiting and being restarted in a loop.
+  if (env.DEMO_MODE) await waitForDemoMarker(env.DATABASE_URL);
 
   if (!env.QUIET_WHEN_IDLE) {
     // Normal behaviour: queues and sweeps run for as long as the process does.
