@@ -13,6 +13,7 @@ import { createDb } from '@solarhr/db';
 import { proposeChange } from '@solarhr/module-org';
 import { proposeBankAccount } from '@solarhr/module-people';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
+import { ensurePeriodClosePacks } from '@solarhr/module-period-close';
 import {
   applyForLeave,
   listLeaveTypes,
@@ -90,12 +91,16 @@ export function restoreClocks(): void {
   }
 }
 
-/** Permissions, workflows and policies that other packages' browser tests can reset. All idempotent. */
-export function restoreHomeSeed(): void {
+/**
+ * Permissions, workflows and policies that other packages' browser tests can reset. All idempotent.
+ * Period close's package seed is not run: it adds a demo cycle for every legal entity, and entities
+ * other packages' tests made (with cycles of their own) are still there while this runs. What the team
+ * page reads of it, the overtime policy pack, is put back on its own.
+ */
+export async function restoreHomeSeed(): Promise<void> {
   for (const pkg of [
     '@solarhr/module-attendance',
     '@solarhr/module-leave',
-    '@solarhr/module-period-close',
     '@solarhr/module-joining',
   ]) {
     execFileSync('pnpm', ['--filter', pkg, 'seed'], {
@@ -104,6 +109,7 @@ export function restoreHomeSeed(): void {
       stdio: 'pipe',
     });
   }
+  await ensurePeriodClosePacks(database().db, await orgId(), { withDemoValues: true });
 }
 
 export interface HomeLogins {

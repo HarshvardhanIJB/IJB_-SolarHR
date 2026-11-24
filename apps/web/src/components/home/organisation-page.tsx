@@ -125,7 +125,7 @@ function Headcount({ headcount }: { headcount: NonNullable<OrganisationData['hea
           <Link href="/staff/organisation/headcount">{t('open')}</Link>
         </Button>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-volatile="number">
         <StatTile label={t('approved')} value={headcount.approved} />
         <StatTile label={t('filled')} value={headcount.filled} />
         <StatTile label={t('openSeats')} value={headcount.open} />
@@ -138,7 +138,7 @@ function Headcount({ headcount }: { headcount: NonNullable<OrganisationData['hea
 function Joiners({ joiners }: { joiners: OrganisationData['joiners'] }) {
   const t = useTranslations('home.company.joiners');
   return (
-    <Card>
+    <Card data-volatile="list">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
       {joiners.length === 0 ? (
         <p className="text-callout text-text-2">{t('none')}</p>
@@ -211,7 +211,7 @@ function Policies({ policies }: { policies: OrganisationData['policies'] }) {
 function Vacancies({ vacancies }: { vacancies: OrganisationData['vacancies'] }) {
   const t = useTranslations('home.company.vacancies');
   return (
-    <Card>
+    <Card data-volatile="list">
       <CardHeader
         title={t('title')}
         subtitle={t('subtitle')}

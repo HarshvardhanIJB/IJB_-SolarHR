@@ -209,6 +209,7 @@ export function StaffShell({
   const t = useTranslations('auth.landing');
   const tg = useTranslations('home.nav.groups');
   const ti = useTranslations('home.nav.items');
+  const td = useTranslations('demo.suggestions');
   const tp = useTranslations('people.nav');
   const tx = useTranslations();
   const router = useRouter();
@@ -236,7 +237,7 @@ export function StaffShell({
     label: tg(group.id as never),
     items: group.entries.map((entry) => ({
       id: entry.id,
-      label: ti(entry.id as never),
+      label: entry.id === 'suggestions' ? td('navLabel') : ti(entry.id as never),
       href: entry.href,
       icon: ICONS[entry.id] ?? <Home />,
       ...(entry.matchPrefix === false ? { matchPrefix: false } : {}),

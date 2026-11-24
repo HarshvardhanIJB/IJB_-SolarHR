@@ -32,6 +32,15 @@ interface Screen {
   mask?: (page: Page) => Locator[];
 }
 
+/**
+ * The company page lists openings and joiners that other packages' tests leave behind in the shared
+ * database, so their lists are taken out of the picture (their rows are checked in the database tests);
+ * the numbers of seats are masked.
+ */
+async function hideOthersData(page: Page) {
+  await page.addStyleTag({ content: '[data-volatile="list"] { display: none !important; }' });
+}
+
 const screens: Screen[] = [
   {
     name: 'home-employee',
@@ -60,6 +69,7 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('need-approvals').first()).toBeVisible();
     },
+    mask: (page) => [page.locator('[data-volatile="number"]')],
   },
   {
     name: 'team',
@@ -78,7 +88,9 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('company-joiners')).toBeVisible();
       await expect(page.getByText('Approved seats')).toBeVisible();
+      await hideOthersData(page);
     },
+    mask: (page) => [page.locator('[data-volatile="number"]')],
   },
   {
     name: 'company-employee',
@@ -86,6 +98,7 @@ const screens: Screen[] = [
     path: '/staff/company',
     prepare: async (page) => {
       await expect(page.getByRole('heading', { name: 'Holidays at your place' })).toBeVisible();
+      await hideOthersData(page);
     },
   },
   {

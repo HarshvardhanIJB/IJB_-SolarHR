@@ -111,7 +111,7 @@ function OrganisationToday({
           </Button>
         }
       />
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3" data-volatile="number">
         <StatTile label={t('filled')} value={organisation.filled} />
         <StatTile label={t('vacant')} value={organisation.open} />
         <StatTile label={t('onLeave')} value={organisation.onLeaveToday} className="col-span-2" />

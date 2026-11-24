@@ -31,7 +31,7 @@ setup('remove earlier data, create the people and sign in', async ({ browser, ba
   pinClocks();
   // First what an earlier run made (the demo cycle seed would meet its entity), then the seeds.
   await removeHomeData();
-  restoreHomeSeed();
+  await restoreHomeSeed();
 
   const staff: Record<string, { id: string }> = {};
   for (const [state, name, roles, key] of [
