@@ -41,28 +41,10 @@ describe('release step with a bad configuration', () => {
     expect(result.stderr).toContain('SolarHR release step cannot start: configuration problem');
     expect(result.stderr).toContain('BLIND_INDEX_KEY: malformed');
     expect(result.stdout).not.toContain('migrating');
-  });
-});
-
-describe('start script', () => {
-  it('refuses a role it does not know, and says how to fix it', () => {
-    const result = spawnSync('sh', ['scripts/start.sh'], {
-      cwd: root,
-      encoding: 'utf8',
-      env: { PATH: process.env['PATH'] ?? '', SOLARHR_ROLE: 'bogus' },
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("SOLARHR_ROLE must be 'web' or 'worker'");
-  });
-
-  it('starts the worker role (and so reports a bad configuration) when SOLARHR_ROLE=worker', () => {
-    const result = spawnSync('sh', ['scripts/start.sh'], {
-      cwd: root,
-      encoding: 'utf8',
-      env: { PATH: process.env['PATH'] ?? '', SOLARHR_ROLE: 'worker', NODE_ENV: 'production' },
-      timeout: 60_000,
-    });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('SolarHR worker cannot start');
+    // The last line says what stopped it and what to do.
+    const last = result.stderr.trim().split('\n').at(-1)!;
+    expect(last).toMatch(
+      /^\[release\] STOPPED: configuration is wrong \(.*BLIND_INDEX_KEY.*\)\. Set those variables/,
+    );
   });
 });

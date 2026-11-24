@@ -4,8 +4,9 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  checkConfig,
   demoReleaseDecision,
-  exitOnBadConfig,
+  formatConfigProblems,
   findOrgIdBySlug,
   getEnv,
   markDemoDatabase,
@@ -27,123 +28,195 @@ import { seedSteps } from './seed-steps';
  *      demo organisation. With DEMO_MODE off nothing is seeded, ever.
  * The seed scripts refuse to run when NODE_ENV is production; this step runs them as development
  * on purpose, and only after checking DEMO_MODE here.
+ * Every way this step can stop early ends with ONE plain last line `[release] STOPPED: <what stopped
+ * it>. <what to do>` (configuration, database not reachable, the demo lock, a migration or seed error):
+ * that line is the one to paste when asking for help.
  * Memory: a host's release container is small (0.5 GB), so each step is one plain Node process run
  * directly (no pnpm wrappers inside), one after the other.
  */
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-// A missing or malformed variable: one plain block naming it, then exit non-zero, before anything runs.
-exitOnBadConfig('release step');
-const env = getEnv();
+
+/** The last line of every early stop: what stopped it and what to do. Exits non-zero. */
+function stop(reason: string, advice: string): never {
+  console.error(`[release] STOPPED: ${reason}. ${advice}`);
+  process.exit(1);
+}
 
 function run(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}) {
   execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...extraEnv } });
 }
 
-// The demo interlock, before anything is changed: DEMO_MODE=true only ever acts on a database that is
-// empty (it is marked as a demo below) or already marked as one. A database that holds data and has
-// no marker is refused, loudly, and nothing is touched: no reset, no migration, no seed, no 2FA change.
-if (env.DEMO_MODE) {
-  const probe = createDb(env.DATABASE_URL, { max: 1 });
-  try {
-    const decision = await demoReleaseDecision(probe.db);
-    if (decision === 'refused') {
-      console.error(`[release] REFUSED. ${NOT_A_DEMO_MESSAGE}`);
-      console.error('[release] Nothing was changed.');
-      process.exit(1);
-    }
-    if (process.env['DEMO_RESET'] === 'true' && decision !== 'marked') {
-      console.error(
-        '[release] REFUSED. DEMO_RESET empties the database and only works on a database marked as a demo. Nothing was changed.',
-      );
-      process.exit(1);
-    }
-  } finally {
-    await probe.close();
+/** Why a database cannot be reached, in words, from the error code only (never the address or password). */
+function unreachableAdvice(error: unknown): string {
+  const code = String((error as { code?: unknown }).code ?? 'unknown');
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return 'the database host name does not resolve: check that DATABASE_URL points at the Postgres service (a reference needs the exact service name shown on the project canvas) and press Deploy again';
   }
-}
-
-if (process.env['DEMO_RESET'] === 'true') {
-  if (!env.DEMO_MODE) {
-    console.error('Refusing to reset: DEMO_RESET only works together with DEMO_MODE=true.');
-    process.exit(1);
+  if (code === '28P01' || code === '28000') {
+    return 'the database refused the user name or password in DATABASE_URL: use the reference or the value from the Postgres service and press Deploy again';
   }
-  console.info('[release] DEMO_RESET: emptying the database');
-  const client = new pg.Client({ connectionString: env.DATABASE_URL });
-  await client.connect();
-  try {
-    await client.query('DROP SCHEMA IF EXISTS pgboss CASCADE');
-    await client.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
-    await client.query('DROP SCHEMA IF EXISTS public CASCADE');
-    await client.query('CREATE SCHEMA public');
-  } finally {
-    await client.end();
+  if (code === '3D000') {
+    return 'the database named in DATABASE_URL does not exist: use the reference or the value from the Postgres service and press Deploy again';
   }
+  return 'the database is not accepting connections: check that the Postgres service is deployed and awake (a sleeping database wakes within a minute: deploy again), and that DATABASE_URL is its address';
 }
 
-console.info('[release] migrating');
-run(
-  join(root, 'packages/db/node_modules/.bin/drizzle-kit'),
-  ['migrate'],
-  join(root, 'packages/db'),
-);
-
-// Browser uploads go straight to the bucket: allow this site's address. Never stops a release.
-{
-  const cors = await configureBucketCors();
-  const line = `[release] storage upload rule: ${cors.status}: ${cors.detail}`;
-  if (cors.status === 'failed') console.warn(line.replace('[release]', '[release] WARNING'));
-  else console.info(line);
-}
-
-if (!env.DEMO_MODE) {
-  console.info('[release] demo mode is off: no demo data');
-  process.exit(0);
-}
-
-// The schema exists now: mark this database as a demo (only possible while it holds no data).
-{
-  const marker = createDb(env.DATABASE_URL, { max: 1 });
-  try {
-    const result = await markDemoDatabase(marker.db);
-    if (result === 'marked') console.info('[release] database marked as a demo database');
-  } finally {
-    await marker.close();
+async function main(): Promise<void> {
+  // A missing or malformed variable: one plain block naming each, then the last line.
+  const problems = checkConfig();
+  if (problems.length > 0) {
+    console.error(formatConfigProblems(problems, 'release step'));
+    stop(
+      `configuration is wrong (${problems.map((p) => p.name).join(', ')})`,
+      "Set those variables on this service's Variables tab and deploy the change",
+    );
   }
-}
+  const env = getEnv();
 
-console.info('[release] seeding the demo organisation (invented data)');
-const seedEnv = {
-  NODE_ENV: 'development',
-  // The panel signs people in without a password; this one is never shown anywhere.
-  SEED_PASSWORD: env.SEED_PASSWORD ?? randomBytes(18).toString('base64url'),
-};
-// A seed step that fails on a database people have already used (for example a reviewer added a legal
-// entity that the period-close seed also wants to give a cycle) must not stop a new version from going
-// live. The organisation's own seed (first step) is required; the others are reported and skipped.
-const failedSteps: string[] = [];
-for (const [index, step] of seedSteps(root).entries()) {
-  console.info(`[release] seed ${step.name}`);
+  // Can the database be reached at all?
+  const reach = new pg.Client({
+    connectionString: env.DATABASE_URL,
+    connectionTimeoutMillis: 20_000,
+  });
   try {
-    run(process.execPath, step.args, step.cwd, seedEnv);
+    await reach.connect();
+    await reach.query('select 1');
   } catch (error) {
-    if (index === 0) throw error;
-    failedSteps.push(step.name);
-    console.warn(`[release] SEED FAILED (continuing): ${step.name}`);
+    stop('the database cannot be reached', unreachableAdvice(error));
+  } finally {
+    await reach.end().catch(() => undefined);
+  }
+
+  // The demo interlock, before anything is changed: DEMO_MODE=true only ever acts on a database that is
+  // empty (it is marked as a demo below) or already marked as one. A database that holds data and has
+  // no marker is refused, loudly, and nothing is touched: no reset, no migration, no seed, no 2FA change.
+  if (env.DEMO_MODE) {
+    const probe = createDb(env.DATABASE_URL, { max: 1 });
+    try {
+      const decision = await demoReleaseDecision(probe.db);
+      if (decision === 'refused') {
+        console.error(`[release] ${NOT_A_DEMO_MESSAGE}`);
+        stop(
+          'refused by the demo lock: this database holds data and is not marked as a demo database',
+          'Nothing was changed. Turn DEMO_MODE off, or point DATABASE_URL at a new empty database',
+        );
+      }
+      if (process.env['DEMO_RESET'] === 'true' && decision !== 'marked') {
+        stop(
+          'refused by the demo lock: DEMO_RESET empties the database and only works on one marked as a demo',
+          'Nothing was changed. Remove DEMO_RESET',
+        );
+      }
+    } finally {
+      await probe.close();
+    }
+  }
+
+  if (process.env['DEMO_RESET'] === 'true') {
+    if (!env.DEMO_MODE) {
+      stop(
+        'DEMO_RESET only works together with DEMO_MODE=true',
+        'Nothing was changed. Remove DEMO_RESET',
+      );
+    }
+    console.info('[release] DEMO_RESET: emptying the database');
+    const client = new pg.Client({ connectionString: env.DATABASE_URL });
+    await client.connect();
+    try {
+      await client.query('DROP SCHEMA IF EXISTS pgboss CASCADE');
+      await client.query('DROP SCHEMA IF EXISTS drizzle CASCADE');
+      await client.query('DROP SCHEMA IF EXISTS public CASCADE');
+      await client.query('CREATE SCHEMA public');
+    } finally {
+      await client.end();
+    }
+  }
+
+  console.info('[release] migrating');
+  try {
+    run(
+      join(root, 'packages/db/node_modules/.bin/drizzle-kit'),
+      ['migrate'],
+      join(root, 'packages/db'),
+    );
+  } catch {
+    stop(
+      'a database migration failed (the error is printed just above)',
+      'Nothing after it ran. Fix the cause shown above and deploy again; on a demo database DEMO_RESET (docs/DEPLOY.md) starts clean',
+    );
+  }
+
+  // Browser uploads go straight to the bucket: allow this site's address. Never stops a release.
+  {
+    const cors = await configureBucketCors();
+    const line = `[release] storage upload rule: ${cors.status}: ${cors.detail}`;
+    if (cors.status === 'failed') console.warn(line.replace('[release]', '[release] WARNING'));
+    else console.info(line);
+  }
+
+  if (!env.DEMO_MODE) {
+    console.info('[release] demo mode is off: no demo data');
+    return;
+  }
+
+  // The schema exists now: mark this database as a demo (only possible while it holds no data).
+  {
+    const marker = createDb(env.DATABASE_URL, { max: 1 });
+    try {
+      const result = await markDemoDatabase(marker.db);
+      if (result === 'marked') console.info('[release] database marked as a demo database');
+    } finally {
+      await marker.close();
+    }
+  }
+
+  console.info('[release] seeding the demo organisation (invented data)');
+  const seedEnv = {
+    NODE_ENV: 'development',
+    // The panel signs people in without a password; this one is never shown anywhere.
+    SEED_PASSWORD: env.SEED_PASSWORD ?? randomBytes(18).toString('base64url'),
+  };
+  // A seed step that fails on a database people have already used (for example a reviewer added a legal
+  // entity that the period-close seed also wants to give a cycle) must not stop a new version from going
+  // live. The organisation's own seed (first step) is required; the others are reported and skipped.
+  const failedSteps: string[] = [];
+  for (const [index, step] of seedSteps(root).entries()) {
+    console.info(`[release] seed ${step.name}`);
+    try {
+      run(process.execPath, step.args, step.cwd, seedEnv);
+    } catch {
+      if (index === 0) {
+        stop(
+          `the organisation's demo seed (${step.name}) failed (the error is printed just above)`,
+          'Nothing else was seeded. Fix the cause shown above and deploy again, or use DEMO_RESET (docs/DEPLOY.md)',
+        );
+      }
+      failedSteps.push(step.name);
+      console.warn(`[release] SEED FAILED (continuing): ${step.name}`);
+    }
+  }
+  if (failedSteps.length > 0) {
+    console.warn(
+      `[release] ${failedSteps.length} seed step(s) failed: ${failedSteps.join(', ')}. The site still goes live; use DEMO_RESET (docs/DEPLOY.md) for a clean demo database.`,
+    );
+  }
+
+  const client = createDb(env.DATABASE_URL, { max: 2 });
+  try {
+    const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
+    const granted = await grantDemoPermissions(client.db, orgId);
+    await prepareDemoOrg(client.db, orgId);
+    console.info(`[release] demo ready: ${granted} permissions added; staff second factor off`);
+  } finally {
+    await client.close();
   }
 }
-if (failedSteps.length > 0) {
-  console.warn(
-    `[release] ${failedSteps.length} seed step(s) failed: ${failedSteps.join(', ')}. The site still goes live; use DEMO_RESET (docs/DEPLOY.md) for a clean demo database.`,
-  );
-}
 
-const client = createDb(env.DATABASE_URL, { max: 2 });
-try {
-  const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
-  const granted = await grantDemoPermissions(client.db, orgId);
-  await prepareDemoOrg(client.db, orgId);
-  console.info(`[release] demo ready: ${granted} permissions added; staff second factor off`);
-} finally {
-  await client.close();
-}
+main().catch((error: unknown) => {
+  console.error(error);
+  stop(
+    `an unexpected error (${(error as { name?: string }).name ?? 'error'}, printed just above)`,
+    'Nothing more ran. Send this last line and the error above',
+  );
+});

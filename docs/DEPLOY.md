@@ -21,17 +21,12 @@ Everything below is done in the Railway dashboard. Nothing in this checklist nee
 
 | Part                                                      | What it is                                                      |
 | --------------------------------------------------------- | --------------------------------------------------------------- |
-| `web` service                                             | The website. Public address.                                     |
-| `worker` service                                          | Background jobs (reminders, expiry, PDF letters). No public address. |
+| `web` service                                             | The website. Built from `Dockerfile.web`. Public address.        |
+| `worker` service                                          | Background jobs (reminders, expiry, PDF letters). `Dockerfile.worker`. No public address. |
 | `Postgres` service                                        | The database.                                                   |
 | `Bucket`                                                  | File storage (uploaded documents, generated PDFs).              |
 
 That is exactly three services (the free plan allows three) and one bucket (it allows one).
-
-`web` and `worker` are built from the same file, the `Dockerfile` at the top of the repository. Railway
-finds it by itself (its build log says **Using detected Dockerfile!**), so there is no builder setting
-to choose and no path variable to set. One variable decides what a container does when it starts:
-`SOLARHR_ROLE` is `web` (the default) or `worker`.
 
 **Why it can live on the free plan.** Railway puts a free service to sleep after 5 to 10 minutes
 without outbound network traffic, and wakes it on the next request. So the site is built to be silent
@@ -56,9 +51,11 @@ sleep, and you pay nothing while they do. See "How much it costs" below.
 4. **+ New → Bucket.** Name it **`Bucket`**. (Railway picks the region; you cannot choose one on the
    free plan. That is fine for invented data.)
 
-Names matter: the variables below refer to `Postgres`, `Bucket`, `web` and `worker` exactly, capitals
-included. A reference to a name that does not exist stays unfilled and the service stops at start-up
-with a message naming the variable.
+**Names matter, and your services may not be named exactly like this.** A reference such as
+`${{Postgres.DATABASE_URL}}` or `${{worker.RAILWAY_PRIVATE_DOMAIN}}` only works when the name before
+the dot is the service's **exact name as shown on the project canvas**, capitals included. If your web
+service shows as `solarhrweb`, then `${{web.…}}` resolves to nothing. Either rename the service on the
+canvas, or (simplest) **paste literal values** for `APP_URL` and `WORKER_URL`, as described in section 4.
 
 **Railway stages every change you make** (variables, settings, the Serverless switch) and applies it
 only when you press **Deploy** on the changes bar at the top of the project. Make all the changes in
@@ -66,15 +63,19 @@ sections 3 and 4, then press **Deploy** once.
 
 ## 3. Service settings (Settings tab of each service)
 
-There is **no builder to choose** (leave "Builder" alone: whatever the dashboard shows, Railway builds
-a `Dockerfile` found at the top of the repository), **no `RAILWAY_DOCKERFILE_PATH`**, and **no custom
-start command**: leave **Custom Start Command** empty, the image already knows how to start. Railway's
-"config as code" files (`railway.json`) are being retired on 2026-12-01 and are not used.
+Each service builds its own file from the repository: `web` uses `Dockerfile.web` and `worker` uses
+`Dockerfile.worker`, chosen by the variable `RAILWAY_DOCKERFILE_PATH` (section 4). Railway's dashboard may
+still show the builder as "Railpack" or "Dockerfile" and may seem to change it back: ignore that field.
+**The proof is the build log**, which starts with `load build definition from Dockerfile.web` (or
+`.worker`). A build whose layers are all cached finishes in well under a minute: that is normal, not a
+sign of the wrong builder. Leave **Custom Start Command** empty. Railway's "config as code" files
+(`railway.json`) are being retired on 2026-12-01 and are not used.
 
 **`web`**
 
 - Source → **Branch connected to production:** `main` (this is what makes it redeploy on every push).
   Leave **Root Directory** empty (the build needs the whole repository).
+- Variables → `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.web` (it is in the variable list below).
 - Deploy → **Pre-deploy Command:** `pnpm release`
   (migrates the database and, in demo mode, seeds the invented organisation; safe to repeat).
 - Deploy → **Healthcheck Path:** `/api/health` (it answers "not healthy" if a variable is missing or wrong).
@@ -85,9 +86,11 @@ start command**: leave **Custom Start Command** empty, the image already knows h
 **`worker`**
 
 - Source → branch `main`, Root Directory empty.
-- Variables → `SOLARHR_ROLE` = `worker` (it is in the variable list below).
+- Variables → `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.worker`.
 - Deploy → **Serverless:** switch **on**. No domain, no pre-deploy command, no healthcheck path, no
   start command.
+- Settings → Networking → **Private Networking** shows the worker's private address (a name ending in
+  `.railway.internal`): you need it for `WORKER_URL` below.
 
 **`Postgres`**
 
@@ -102,12 +105,15 @@ deploys below do that.
 Names only are in `.env.deploy.example`. Put the shared ones in **Project → Settings → Shared
 Variables** and add them to both `web` and `worker`, or type them into each service. The `${{...}}`
 values are Railway reference variables: type them exactly, including the `$`, the double braces and the
-capital letters of the service name. **Type `APP_URL` as the literal address** (for example
-`https://web-production-1a2b.up.railway.app`, no quotes, no trailing slash), not as a reference.
+service name **exactly as it is on the project canvas** (section 2). **Paste literal values for
+`APP_URL` and `WORKER_URL`**: `APP_URL` is the web service's address, for example
+`https://solarhrweb-production-1a2b.up.railway.app` (no quotes, no trailing slash); `WORKER_URL` is
+`http://` + the worker's private address (section 3) + `:8080`.
 
-If a variable is missing or malformed, the web service and the worker print one block listing the
-variables by name (never their values), and stop, so Railway marks the deploy failed. Fix the variables
-named there and press **Deploy** again.
+If a variable is missing or malformed, the web service, the worker and the pre-deploy step print one
+block listing the variables by name (never their values) and stop, so Railway marks the deploy failed.
+A value that looks like a reference that did not resolve (an empty host, `undefined`, a leftover `{{`) is
+called out as such. Fix the variables named there and press **Deploy** again.
 
 Secrets you make yourself (run each on your own machine; paste the result without quotes, never commit it):
 
@@ -127,8 +133,8 @@ Both services (`web` and `worker`):
 | Variable                                                                 | What it is                                                               |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | `APP_URL` = the literal address of the web service                       | The site's own address.                                                  |
-| `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`                            | Database, over Railway's private network.                                |
-| `S3_ENDPOINT` = `${{Bucket.ENDPOINT}}`                                   | Storage address.                                                         |
+| `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`                            | Database, over Railway's private network (`Postgres` = the database service's exact name). |
+| `S3_ENDPOINT` = `${{Bucket.ENDPOINT}}`                                   | Storage address (`Bucket` = the bucket's exact name).                    |
 | `S3_REGION` = `${{Bucket.REGION}}`                                       |                                                                          |
 | `S3_BUCKET` = `${{Bucket.BUCKET}}`                                       |                                                                          |
 | `S3_ACCESS_KEY_ID` = `${{Bucket.ACCESS_KEY_ID}}`                         |                                                                          |
@@ -145,17 +151,18 @@ Only `web`:
 
 | Variable                                                   | What it is                                       |
 | ---------------------------------------------------------- | ------------------------------------------------ |
+| `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.web`               | Which Dockerfile to build.                       |
 | `SITE_PASSWORD`                                            | The password the whole site asks for, once.      |
-| `WORKER_URL` = `http://${{worker.RAILWAY_PRIVATE_DOMAIN}}:8080` | Where the web app wakes the worker, privately.   |
+| `WORKER_URL` = `http://` + the worker's private address + `:8080` | Where the web app wakes the worker, privately (paste the literal address, section 3). |
 
 Only `worker`:
 
-| Variable                                       | What it is                                           |
-| ---------------------------------------------- | ---------------------------------------------------- |
-| `SOLARHR_ROLE` = `worker`                      | Makes this service run the background jobs, not the website. |
-| `WORKER_PORT` = `8080`                         | Port of the wake and health endpoint.                |
+| Variable                                       | What it is                          |
+| ---------------------------------------------- | ----------------------------------- |
+| `RAILWAY_DOCKERFILE_PATH` = `Dockerfile.worker` | Which Dockerfile to build.          |
+| `WORKER_PORT` = `8080`                         | Port of the wake and health endpoint. |
 
-Set the variables **before the first deploy** (and `DEMO_MODE` in particular): the image reads it
+Set the variables **before the first deploy** (and `DEMO_MODE` in particular): the web image reads it
 while it is built, so that every page, including ones that would otherwise be prerendered, carries the
 demo banner. Changing it later rebuilds the image, which Railway does when you press Deploy.
 
@@ -208,10 +215,11 @@ web service's release step has prepared the database, then starts by itself; it 
 
 Open each service's **Deployments** tab → the latest deployment → the logs, and check:
 
-1. **Build log** (both services) says `Using detected Dockerfile!` and takes several minutes. If the
-   build finishes in under a minute, it was not our image (see the table below).
-2. **Pre-deploy log** (`web`) ends with `[release] demo ready: ... staff second factor off`, and
-   earlier shows `[release] database marked as a demo database` and `[release] migrating`.
+1. **Build log** (both services) starts with `load build definition from Dockerfile.web` (worker:
+   `Dockerfile.worker`). A first build takes several minutes; a rebuild whose layers are cached takes
+   well under a minute.
+2. **Pre-deploy log** (`web`, under **Deploy Logs**) ends with `[release] demo ready: ... staff second
+   factor off`, and earlier shows `[release] database marked as a demo database` and `[release] migrating`.
 3. **Web log** has no `> @solarhr/web` line (that line means a `pnpm start` script ran instead of our
    image) and shows `Ready in ...` then `[web] demo mode: database is marked as a demo database`.
 4. **Worker log** shows `[worker] quiet mode: listening on :8080` and `[worker] ready`.
@@ -222,10 +230,12 @@ Open each service's **Deployments** tab → the latest deployment → the logs, 
 
 | What you see | What it means | What to do |
 | --- | --- | --- |
+| **Pre-deploy command failed** | The release step stopped. Its last line says why | Open the deployment's **Deploy Logs** and read the last `[release]` line: `STOPPED: configuration is wrong (...)` (fix the variables it names), `the database cannot be reached` (check `DATABASE_URL` and that `Postgres` is deployed), `refused by the demo lock` (the database already holds data: use a new empty one or turn `DEMO_MODE` off), or `a database migration failed` (the error is printed just above). Paste that line when asking for help. |
+| A value shows "looks like a Railway reference that did not resolve", or Railway says `undefined.RAILWAY_PUBLIC_DOMAIN` | A `${{name.…}}` reference names a service that does not exist under that exact name (your services may be called something else on the project canvas) | Paste the literal value instead: the web address for `APP_URL`, `http://` + the worker's private address (worker → Settings → Networking → Private Networking) + `:8080` for `WORKER_URL`. For `${{Postgres…}}` / `${{Bucket…}}`, use the exact names on the canvas. Press **Deploy**. |
 | The bare address opens the design showcase, or a page with no password prompt | The variables are not on the **web** service, or were typed but not deployed (Railway stages changes until **Deploy** is pressed) | Check the web service's Variables tab (`SITE_PASSWORD`, `DEMO_MODE` and the rest), press **Deploy** on the changes bar, and open the address again. |
 | The web or worker deployment fails and its log starts with a block "SolarHR … cannot start: configuration problem" | A variable is missing or malformed; the block names each one (never its value) and what is expected | Fix those variables on **that** service and press **Deploy**. Common causes: a stray quote around a value, a `$` missing from a `${{...}}` reference, a service name typed with different capitals. |
 | The worker log says `waiting for the release step to prepare the demo database` | Normal on the very first deploy: the worker is up before the web service's pre-deploy step has finished | Nothing. It checks every 30 seconds for up to 15 minutes and starts by itself. If it gives up, redeploy the worker after the web deploy has finished. |
-| The build finishes in under a minute and the logs show `pnpm` script banners (`> @solarhr/web start`) | The build was not our `Dockerfile` (it used the generic builder) | Confirm the repository has a file named exactly `Dockerfile` at the top, that **Root Directory** is empty, and that the branch is `main`; press **Deploy** again. The build log must say `Using detected Dockerfile!`. |
+| The build log does not start with `load build definition from Dockerfile.web` and the web log shows `> @solarhr/web start` | The build was not our Dockerfile | Check that `RAILWAY_DOCKERFILE_PATH` is on that service (its Variables tab), that **Root Directory** is empty and the branch is `main`, and press **Deploy** again. |
 
 ## 7. Inviting a reviewer
 
@@ -303,24 +313,23 @@ may briefly show an error page: wait ten seconds and refresh.
 ## If the build fails on Railway
 
 `next build` of the web app needs about 3 GB of memory. If the free plan cannot build it (the deploy
-log ends with `JavaScript heap out of memory` or the build is killed), build the image on GitHub
-instead and point Railway at it. One image serves both services. Nothing runs on GitHub unless you
-start it.
+log ends with `JavaScript heap out of memory` or the build is killed), build the two images on GitHub
+instead and point Railway at them. Nothing runs on GitHub unless you start it.
 
-1. On GitHub: the repository's **Actions** tab → **Dev site image** → **Run workflow** (leave "demo
-   mode" ticked) → wait for the job to finish. It pushes `ghcr.io/<owner>/<repo>` (all lower case),
-   built for amd64.
-2. Let Railway pull it. The image contains the source code, so by default it is private: either
-   (a) on GitHub open your profile → **Packages** → the image → **Package settings** → **Change
+1. On GitHub: the repository's **Actions** tab → **Dev site images** → **Run workflow** (leave "demo
+   mode" ticked) → wait for both jobs (`web`, `worker`) to finish. They push
+   `ghcr.io/<owner>/<repo>-web` and `ghcr.io/<owner>/<repo>-worker` (all lower case), built for amd64.
+2. Let Railway pull them. The images contain the source code, so by default they are private: either
+   (a) on GitHub open your profile → **Packages** → each image → **Package settings** → **Change
    visibility** → Public (fine only if the code may be public), or (b) create a GitHub personal access
    token with the `read:packages` permission and give it to Railway in the next step.
 3. In Railway, for **`web`**: Settings → Source → **Disconnect** the repository → **Connect Image** →
-   `ghcr.io/<owner>/<repo>:latest` (for (b) add your GitHub user name and the token as the registry
-   credentials). Do the same for **`worker`** with the same image; keep `SOLARHR_ROLE` = `worker` on
-   it. The pre-deploy command (`pnpm release`), the healthcheck path, the variables and the Serverless
-   switch stay as they are.
-4. Press **Deploy**. An image source does not redeploy by itself when a new image is pushed: after
-   each **Run workflow**, press **Redeploy** on `web` and `worker`.
+   `ghcr.io/<owner>/<repo>-web:latest` (for (b) add your GitHub user name and the token as the registry
+   credentials). Do the same for **`worker`** with the `-worker` image. Delete the
+   `RAILWAY_DOCKERFILE_PATH` variable on both. The pre-deploy command (`pnpm release`), the healthcheck
+   path, the variables and the Serverless switch stay as they are.
+4. Deploy each service. An image source does not redeploy by itself when a new image is pushed: after
+   each **Run workflow**, press **Redeploy** on `web` and `worker` (or let Railway pull `latest`).
 
 Going back to building on Railway: Source → Disconnect image → connect the repository again.
 

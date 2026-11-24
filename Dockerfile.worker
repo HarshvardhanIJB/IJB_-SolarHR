@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1.7
+#
+# SolarHR worker (pg-boss jobs, PDF rendering) for a hosted dev site. Build context: the repository
+# root. On Railway set RAILWAY_DOCKERFILE_PATH=Dockerfile.worker (see docs/DEPLOY.md).
+# Carries what playwright-core needs (Chromium headless shell and its system libraries). The
+# browser starts only for a render and is closed afterwards when QUIET_WHEN_IDLE is on.
+# Runs as the unprivileged `node` user, inside 0.5 GB (heap capped at 192 MB).
+
+FROM node:24.22.3-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm
+ENV PATH="$PNPM_HOME:$PATH"
+ENV CI=true
+RUN npm install --global pnpm@10.34.9 --no-fund --no-audit && npm cache clean --force
+WORKDIR /app
+
+# Same first steps as Dockerfile.web, so a host that caches layers builds them once.
+FROM base AS deps
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
+RUN sed -i '/^use-node-version/d' .npmrc && pnpm fetch
+
+FROM deps AS build
+COPY . .
+RUN sed -i '/^use-node-version/d' .npmrc && pnpm install --offline --frozen-lockfile
+
+FROM base AS run
+ENV NODE_ENV=production
+ENV NODE_OPTIONS=--max-old-space-size=192
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+COPY --from=build /app /app
+# Chromium for playwright-core (same version as the lockfile), with its system libraries.
+RUN node packages/core/node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell \
+ && chmod -R a+rX /ms-playwright \
+ && rm -rf /var/lib/apt/lists/* /root/.cache
+# Nothing under /app is written at run time, so the files stay root-owned and read-only.
+USER node
+WORKDIR /app/apps/worker
+EXPOSE 8080
+# The wake endpoint answers without touching the database, so a check never wakes it.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.WORKER_PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# One Node process (no wrapper): SIGTERM finishes jobs in flight, closes pg-boss and the browser.
+CMD ["node", "--import", "tsx", "src/main.ts"]

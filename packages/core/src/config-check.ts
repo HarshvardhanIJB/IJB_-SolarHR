@@ -44,6 +44,14 @@ const EXPECTED: Record<string, string> = {
 
 const generic = (name: string) => EXPECTED[name] ?? 'see .env.deploy.example';
 
+/** A value that still carries a reference's marks, or whose address has no host. Never printed. */
+export function looksUnresolved(value: string): boolean {
+  if (/\$\{|\{\{|\}\}/.test(value)) return true;
+  if (/(^|[^A-Za-z0-9])undefined([^A-Za-z0-9]|$)/i.test(value)) return true;
+  // An address with an empty host: http://:8080, https:///path, postgres://user:pw@:5432/db
+  return /^[a-z][a-z0-9+.-]*:\/\/([^/@]*@)?(:\d*)?(\/|$)/i.test(value);
+}
+
 /** Each field-encryption key must be a 32-byte base64 value; says which entry is wrong, never its value. */
 function keyringProblem(value: string): string | null {
   const parts = value.split(',');
@@ -86,15 +94,17 @@ export function checkConfig(
       });
     }
   }
-  // A value that looks like a reference nobody filled in, or has a stray quote, is named too.
+  // A value that looks like a Railway reference that did not resolve, or has a stray quote, is named
+  // in words (never printed). A reference only works when the name before the dot is the service's
+  // exact name on the project canvas.
   for (const name of Object.keys(envSchema.shape)) {
     const value = merged[name];
     if (value === undefined) continue;
-    if (value.includes('${')) {
-      add({
+    if (looksUnresolved(value)) {
+      problems.set(name, {
         name,
         kind: 'malformed',
-        expected: `${generic(name)}. The value still contains "\${": a reference that was not filled in (check the service name and that it exists), or a missing $`,
+        expected: `${generic(name)}. This looks like a Railway reference that did not resolve (an empty host, "undefined" or a leftover "{{" or "\${"): check the service name, which must be exactly the name shown on the project canvas, capitals included, or paste the literal value instead`,
       });
     } else if (/^["'`]|["'`]$/.test(value)) {
       add({

@@ -75,7 +75,35 @@ describe('configuration check', () => {
     const unresolved = checkConfig({ ...good, S3_BUCKET: 'a${{Bucket.BUCKET}}' }).find(
       (p) => p.name === 'S3_BUCKET',
     );
-    expect(unresolved?.expected).toContain('reference that was not filled in');
+    expect(unresolved?.expected).toContain('Railway reference that did not resolve');
+  });
+
+  it('says in words when a value looks like a Railway reference that did not resolve', () => {
+    for (const [name, value] of [
+      ['WORKER_URL', 'http://:8080'],
+      ['WORKER_URL', 'http://undefined:8080'],
+      ['WORKER_URL', 'http://{{worker.RAILWAY_PRIVATE_DOMAIN}}:8080'],
+      ['APP_URL', 'https://undefined.up.railway.app'],
+      ['APP_URL', 'https:///'],
+      ['DATABASE_URL', 'postgres://user:pw@:5432/db'],
+    ] as const) {
+      const problem = checkConfig({
+        ...good,
+        WORKER_WAKE_TOKEN: 'w'.repeat(24),
+        [name]: value,
+      }).find((p) => p.name === name);
+      expect(problem, `${name}=${value}`).toBeDefined();
+      expect(problem!.expected).toContain('Railway reference that did not resolve');
+      expect(problem!.expected).toContain('exactly the name shown on the project canvas');
+    }
+    // A good literal address is fine.
+    expect(
+      checkConfig({
+        ...good,
+        WORKER_WAKE_TOKEN: 'w'.repeat(24),
+        WORKER_URL: 'http://worker.railway.internal:8080',
+      }),
+    ).toEqual([]);
   });
 
   it('checks the rules that span variables, and the other optional ones when present', () => {
