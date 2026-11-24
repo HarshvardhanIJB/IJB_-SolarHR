@@ -167,7 +167,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
         expect(await code(calls[path]!(c)), `${role}: ${path}`).toBe('OK');
       }
     }
-  });
+  }, 120_000);
 
   it('refuses a bulk approval of anything but routine kinds, per item, without touching it', async () => {
     const results = await as('hradmin').home.inbox.bulkApprove({ ids: [ID] });

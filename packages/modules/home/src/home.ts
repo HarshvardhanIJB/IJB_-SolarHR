@@ -97,7 +97,9 @@ const TASK_ROWS = 5;
 
 /** Needs from the approval inbox: one row per kind of approval, with the oldest wait and any SLA passed. */
 export async function approvalNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
-  const items = await listInbox(s, { limit: 500, at: now });
+  const assigned = await listInbox(s, { limit: 500, at: now });
+  // One count per request, even when it reaches the person twice (their own and by delegation).
+  const items = [...new Map(assigned.map((item) => [item.requestId, item])).values()];
   const byType = new Map<string, typeof items>();
   for (const item of items)
     byType.set(item.entityType, [...(byType.get(item.entityType) ?? []), item]);

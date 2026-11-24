@@ -57,11 +57,19 @@ export async function inboxView(
   filter: { entityType?: string | undefined; limit?: number | undefined; now?: Date } = {},
 ): Promise<{ today: string; rows: InboxRow[] }> {
   const day = await orgDay(s, filter.now);
-  const items = await listInbox(s, {
+  const assigned = await listInbox(s, {
     entityType: filter.entityType,
     limit: filter.limit ?? 200,
     at: day.now,
-  });
+  }); // One row per request: when it reaches a person both ways (their own and by delegation) it is shown once, marked as delegated.
+  const items = [
+    ...new Map(
+      [...assigned]
+        .sort((x, y) => Number(x.onBehalfOfId !== null) - Number(y.onBehalfOfId !== null))
+        .map((item) => [item.requestId, item]),
+    ).values(),
+  ].sort((x, y) => x.submittedAt.getTime() - y.submittedAt.getTime());
+
   const names = await namesOfUsers(
     s,
     items.flatMap((i) => [i.makerId, i.onBehalfOfId]),
