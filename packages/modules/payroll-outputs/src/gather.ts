@@ -67,10 +67,9 @@ const dimsOf = (seat: PositionView | undefined, entityId: string): Dimensions =>
 
 export async function gatherRun(s: ScopedSession, runId: string): Promise<GatheredRun> {
   const summary = await runSummary(s, { runId });
-  const [lockedList, rows] = await Promise.all([
-    runPeopleLocked(s, { runId }),
-    listRunPeople(s, { runId }),
-  ]);
+  // One after the other: both read through the same transaction connection.
+  const lockedList = await runPeopleLocked(s, { runId });
+  const rows = await listRunPeople(s, { runId });
   const byPerson = new Map(rows.map((r) => [r.personId, r]));
   const seats = await seatsOf(s, summary);
   const sheets = new Map<string, PersonSheet>();

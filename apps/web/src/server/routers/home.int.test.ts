@@ -84,6 +84,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'directory',
   'holidays',
   'grades',
+  // Own payslips: a login with no person record gets an empty list (nothing to show, so no entry).
+  'my-payslips',
 ]);
 
 const ROLES = [

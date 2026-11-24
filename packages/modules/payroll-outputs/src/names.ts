@@ -20,13 +20,12 @@ export async function unitNames(s: ScopedSession): Promise<UnitNames> {
     'org.grade.read',
     'org.cost_centre.read',
   ]);
-  const [departments, costCentres, grades, entities, locations] = await Promise.all([
-    d.list(departmentsResource),
-    listCostCentres(d),
-    listGrades(d),
-    d.list(legalEntitiesResource),
-    d.list(locationsResource),
-  ]);
+  // One after the other: every read goes through the same transaction connection.
+  const departments = await d.list(departmentsResource);
+  const costCentres = await listCostCentres(d);
+  const grades = await listGrades(d);
+  const entities = await d.list(legalEntitiesResource);
+  const locations = await d.list(locationsResource);
   return {
     departments: new Map(departments.map((x) => [x.id, x.name])),
     costCentres: new Map(costCentres.map((x) => [x.id, `${x.code} ${x.name}`])),

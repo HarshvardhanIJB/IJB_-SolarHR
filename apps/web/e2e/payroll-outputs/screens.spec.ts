@@ -194,6 +194,8 @@ for (const theme of ['light', 'dark'] as const) {
         await page.goto(await screen.path());
         await screen.prepare(page);
         await settle(page);
+        // The dev server's own issue badge is not part of the product; a server warning must not leak into a baseline.
+        await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         const name = `${screen.name} ${theme} ${info.project.name}`;
         await expectNoAxeViolations(page, name);
         await expectNoRawKeys(page, name);
@@ -241,10 +243,17 @@ test.describe('no console errors', () => {
     test.skip(info.project.name.endsWith('phone'), 'desktop project only');
     test.setTimeout(120_000);
     const errors = collectErrors(page);
-    for (const path of ['register', 'bank', 'journal', 'payslips']) {
-      await page.goto(`/staff/payroll/runs/${ids().runs.aug}/${path}`);
+    const paths = [
+      ...['register', 'bank', 'journal', 'payslips'].map(
+        (p) => `/staff/payroll/runs/${ids().runs.aug}/${p}`,
+      ),
+      `/staff/payroll/settings/ledgers?run=${ids().runs.sep}`,
+      '/staff/payroll/settings/bank-layouts',
+    ];
+    for (const path of paths) {
+      await page.goto(path);
       await settle(page);
+      expect(errors, path).toEqual([]);
     }
-    expect(errors).toEqual([]);
   });
 });
