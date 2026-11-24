@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   demoReleaseDecision,
+  exitOnBadConfig,
   findOrgIdBySlug,
   getEnv,
   markDemoDatabase,
@@ -31,6 +32,8 @@ import { seedSteps } from './seed-steps';
  */
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
+// A missing or malformed variable: one plain block naming it, then exit non-zero, before anything runs.
+exitOnBadConfig('release step');
 const env = getEnv();
 
 function run(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}) {

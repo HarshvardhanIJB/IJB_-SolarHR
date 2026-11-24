@@ -1,8 +1,9 @@
-# Builds the two dev-site images (linux/amd64, what Railway runs) and pushes them to this repository's
-# container registry. Run by hand only (Actions tab → "Dev site images" → Run workflow); it never runs
-# on a push. Use it when Railway's free plan cannot build the web image itself: docs/DEPLOY.md,
+# Builds the dev-site image (linux/amd64, what Railway runs) and pushes it to this repository's
+# container registry. One image serves both services (web and worker; the role is chosen by the
+# SOLARHR_ROLE variable). Run by hand only (Actions tab → "Dev site image" → Run workflow); it never
+# runs on a push. Use it when Railway's free plan cannot build the image itself: docs/DEPLOY.md,
 # "If the build fails on Railway".
-name: Dev site images
+name: Dev site image
 
 on:
   workflow_dispatch:
@@ -17,16 +18,8 @@ permissions:
   packages: write
 
 jobs:
-  images:
+  image:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: web
-            dockerfile: Dockerfile.web
-          - name: worker
-            dockerfile: Dockerfile.worker
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -37,11 +30,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Image name (registry names are lower case)
         id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: Dockerfile
           platforms: linux/amd64
           push: true
           build-args: |
@@ -49,5 +42,5 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:latest
             ${{ steps.image.outputs.name }}:${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

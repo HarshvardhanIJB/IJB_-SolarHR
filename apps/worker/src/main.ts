@@ -1,11 +1,13 @@
 import '../../../scripts/assert-node.mjs';
-import { getEnv } from '@solarhr/core';
+import { exitOnBadConfig, getEnv } from '@solarhr/core';
 import { waitForDemoMarker } from './demo-wait';
 import { createActivityGate } from './quiet';
 import { startRuntime } from './runtime';
 import { createWakeServer } from './wake-server';
 
 async function main(): Promise<void> {
+  // A missing or malformed variable: one plain block naming it, then exit non-zero (no stack trace).
+  exitOnBadConfig('worker');
   const env = getEnv();
 
   // Demo mode needs a marked demo database. On a first deploy the release step may not have run yet:
