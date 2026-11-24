@@ -1,5 +1,5 @@
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, legalEntityBankAccounts, payrollAdjustments } from '@solarhr/db';
+import { approvalRequests, legalEntityBankAccounts, payrollAdjustments, people } from '@solarhr/db';
 import {
   approveRequest,
   getFieldCipher,
@@ -39,7 +39,10 @@ import {
   seedPayrollRunForTest,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
+import { registerPayrollOutputsModule } from './register-module';
 import { seedPayrollOutputs } from './seed';
+
+registerPayrollOutputsModule();
 
 export * from '@solarhr/module-payroll-run/testing';
 export { grantRole } from '@solarhr/module-payroll-run/testing';
@@ -113,7 +116,18 @@ async function decide(st: Story, actor: Actor, entityType: string, entityId: str
 /** Team, logins and (approved) PAN and bank accounts, except the person named. */
 export async function startStory(
   t: SeededTestDatabase,
-  options: { prefix: string; noBank?: ('dev' | 'chetan' | 'asha' | 'bala')[]; clock?: Date },
+  options: {
+    prefix: string;
+    noBank?: ('dev' | 'chetan' | 'asha' | 'bala')[];
+    clock?: Date;
+    /** Existing logins to act as (browser tests sign these in); otherwise new ones are made. */
+    logins?: {
+      preparer: Actor;
+      verifier: Actor;
+      releaser: Actor;
+      employees: { asha: Actor; bala: Actor; chetan: Actor };
+    };
+  },
 ): Promise<Story> {
   registerLeaveSeams();
   const clock = options.clock ?? at('2026-09-28');
@@ -125,11 +139,14 @@ export async function startStory(
     t,
     prefix: options.prefix,
     team,
-    preparer: await staff(`Prema Preparer ${options.prefix}`, 'payroll'),
-    verifier: await staff(`Vikram Verifier ${options.prefix}`, 'payroll'),
-    releaser: await staff(`Rekha Releaser ${options.prefix}`, 'payroll'),
+    preparer:
+      options.logins?.preparer ?? (await staff(`Prema Preparer ${options.prefix}`, 'payroll')),
+    verifier:
+      options.logins?.verifier ?? (await staff(`Vikram Verifier ${options.prefix}`, 'payroll')),
+    releaser:
+      options.logins?.releaser ?? (await staff(`Rekha Releaser ${options.prefix}`, 'payroll')),
     approver: team.reviewer,
-    employees: {
+    employees: options.logins?.employees ?? {
       asha: await addEmployeeLogin(t, { name: team.fx.names.asha, personId: team.fx.persons.asha }),
       bala: await addEmployeeLogin(t, { name: team.fx.names.bala, personId: team.fx.persons.bala }),
       chetan: await addEmployeeLogin(t, {
@@ -141,6 +158,12 @@ export async function startStory(
     periods: {},
     runs: {},
   };
+  if (options.logins)
+    for (const key of ['asha', 'bala', 'chetan'] as const)
+      await db(st)
+        .update(people)
+        .set({ userId: options.logins.employees[key].userId })
+        .where(eq(people.id, team.fx.persons[key]));
   let n = 0;
   const salt = [...options.prefix].reduce((a, c) => a + c.charCodeAt(0), 0);
   for (const key of ['director', 'head', 'lead', 'asha', 'bala', 'chetan', 'dev'] as const) {
@@ -352,3 +375,5 @@ export async function lockSupplementary(st: Story): Promise<string> {
 }
 
 export { decide };
+
+export { runOutputsSweep } from './outputs';

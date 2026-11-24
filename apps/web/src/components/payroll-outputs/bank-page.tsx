@@ -20,7 +20,7 @@ import {
 } from '@solarhr/ui';
 import { CheckCircle2, Download, FileUp, Send, Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { useRunTitle } from '../payroll-run/hooks';
@@ -75,6 +75,12 @@ function Bank({ runId }: { runId: string }) {
   const state = trpc.payrollOutputs.payments.settlement.useQuery({ runId }, { retry: false });
   const payments = trpc.payrollOutputs.payments.list.useQuery({ runId }, { retry: false });
   const [making, setMaking] = useState<string[] | null>(null);
+  const makeButton = useRef<HTMLButtonElement>(null);
+  // The dialog is mounted on demand, so focus goes back to the button that opened it by hand.
+  const closeMaking = () => {
+    setMaking(null);
+    setTimeout(() => makeButton.current?.focus(), 0);
+  };
   const [importing, setImporting] = useState(false);
   const [recording, setRecording] = useState<PaymentRow | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -111,9 +117,9 @@ function Bank({ runId }: { runId: string }) {
               )}
             </dl>
             {s.run.status === 'paid' ? (
-              <Badge tone="positive" data-testid="run-recorded-paid">
-                {t('recordedPaid', { date: s.run.paidOn ?? '' })}
-              </Badge>
+              <span data-testid="run-recorded-paid">
+                <Badge tone="positive">{t('recordedPaid', { date: s.run.paidOn ?? '' })}</Badge>
+              </span>
             ) : s.allPaid && access.pay ? (
               <Button
                 variant="primary"
@@ -141,6 +147,7 @@ function Bank({ runId }: { runId: string }) {
           <div className="flex gap-2">
             {access.generate && (
               <Button
+                ref={makeButton}
                 variant="primary"
                 leading={<Send />}
                 onClick={() => setMaking([])}
@@ -261,7 +268,7 @@ function Bank({ runId }: { runId: string }) {
         <MakeFileDialog
           runId={runId}
           personIds={making}
-          onClose={() => setMaking(null)}
+          onClose={closeMaking}
           onMade={() => {
             setMaking(null);
             setPicked([]);

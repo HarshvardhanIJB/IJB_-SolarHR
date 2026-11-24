@@ -17,11 +17,8 @@ export async function registerPayrollOutputsJobs(
     db: Database;
     now: () => Date;
     renderer?: PdfRenderer | undefined;
-    /** Also poll for queued runs this often (ms); cron alone has a one-minute floor. */
-    pollMs?: number | undefined;
     schedules: { payrollOutputs?: string } | null;
   },
-  timers: { current?: ReturnType<typeof setInterval> | undefined },
 ): Promise<void> {
   await boss.createQueue(PAYROLL_OUTPUTS_QUEUE, { policy: 'stately', retryLimit: 0 });
   await boss.work(PAYROLL_OUTPUTS_QUEUE, async () => {
@@ -36,15 +33,6 @@ export async function registerPayrollOutputsJobs(
     }
     return result;
   });
-  if (deps.pollMs) {
-    if (timers.current) clearInterval(timers.current);
-    timers.current = setInterval(() => {
-      void boss
-        .send(PAYROLL_OUTPUTS_QUEUE, {}, { singletonKey: 'poll', singletonSeconds: 1 })
-        .catch(() => undefined);
-    }, deps.pollMs);
-    timers.current.unref();
-  }
   if (deps.schedules) {
     await boss.schedule(PAYROLL_OUTPUTS_QUEUE, deps.schedules.payrollOutputs ?? '* * * * *');
   }

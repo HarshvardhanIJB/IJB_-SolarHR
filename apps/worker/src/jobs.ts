@@ -99,7 +99,6 @@ const offersTimer: { current?: ReturnType<typeof setInterval> | undefined } = {}
 const onboardingTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const joiningTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const payrollTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
-const outputsTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 
 /** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
@@ -115,8 +114,6 @@ export function stopJobTimers(): void {
   joiningTimer.current = undefined;
   if (payrollTimer.current) clearInterval(payrollTimer.current);
   payrollTimer.current = undefined;
-  if (outputsTimer.current) clearInterval(outputsTimer.current);
-  outputsTimer.current = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -277,11 +274,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     { db: deps.db, now, pollMs: deps.payrollRunPollMs, schedules },
     payrollTimer,
   );
-  await registerPayrollOutputsJobs(
-    boss,
-    { db: deps.db, now, renderer: deps.renderer, pollMs: deps.payrollRunPollMs, schedules },
-    outputsTimer,
-  );
+  await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
+import { useRunTitle } from '../payroll-run/hooks';
 import { PayrollSectionNav } from '../payroll-run/section-nav';
 import { saveBase64, useErrorText, useMoney, useOutputsAccess } from './hooks';
 
@@ -35,6 +36,7 @@ export function ReportsPage() {
   const money = useMoney();
   const access = useOutputsAccess();
   const today = useOrgToday();
+  const title = useRunTitle();
   const [dimension, setDimension] = useState<Dimension>('department');
   const [mode, setMode] = useState<'run' | 'range'>('range');
   const [runId, setRunId] = useState('');
@@ -136,10 +138,7 @@ export function ReportsPage() {
                     className="w-64"
                     value={run}
                     onValueChange={setRunId}
-                    options={locked.map((r) => ({
-                      value: r.id,
-                      label: `${r.groupName} · ${r.periodFrom.slice(0, 7)}${r.kind === 'regular' ? '' : ` · ${r.kind}`}`,
-                    }))}
+                    options={locked.map((r) => ({ value: r.id, label: title(r) }))}
                   />
                 </Field>
               )}

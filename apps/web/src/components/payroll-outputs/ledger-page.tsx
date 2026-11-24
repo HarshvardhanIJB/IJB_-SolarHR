@@ -47,6 +47,10 @@ export function LedgerPage() {
     { runId: runId ?? '' },
     { retry: false, enabled: !!runId && access.mapping },
   );
+  const run = trpc.payrollRun.runs.get.useQuery(
+    { runId: runId ?? '' },
+    { retry: false, enabled: !!runId },
+  );
   const settings = trpc.payrollOutputs.cost.settings.useQuery(undefined, {
     retry: false,
     enabled: access.cost,
@@ -171,7 +175,13 @@ export function LedgerPage() {
       {access.cost && settings.data && (
         <MinGroup value={settings.data.costMinGroup} canEdit={access.mapping} />
       )}
-      {editing && <MappingDialog draft={editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <MappingDialog
+          draft={editing}
+          defaultFrom={run.data?.periodFrom ?? null}
+          onClose={() => setEditing(null)}
+        />
+      )}
       <p className="mt-6 text-callout text-text-2">
         <Link href="/staff/payroll" className="text-accent">
           {t('toRuns')}
@@ -223,7 +233,16 @@ function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
   );
 }
 
-function MappingDialog({ draft, onClose }: { draft: Draft; onClose: () => void }) {
+function MappingDialog({
+  draft,
+  defaultFrom,
+  onClose,
+}: {
+  draft: Draft;
+  /** A run being worked on: its first day, so the mapping covers it. */
+  defaultFrom: string | null;
+  onClose: () => void;
+}) {
   const t = useTranslations('payrollOutputs.ledgers.dialog');
   const errorText = useErrorText();
   const today = useOrgToday();
@@ -232,7 +251,7 @@ function MappingDialog({ draft, onClose }: { draft: Draft; onClose: () => void }
   const key = draft.key;
   const [dept, setDept] = useState(draft.splitDepartment);
   const [cc, setCc] = useState(draft.splitCostCentre);
-  const [from, setFrom] = useState(today);
+  const [from, setFrom] = useState(defaultFrom ?? today);
   const save = trpc.payrollOutputs.mapping.save.useMutation({
     onSuccess: () => {
       toast({ title: t('saved'), tone: 'positive' });

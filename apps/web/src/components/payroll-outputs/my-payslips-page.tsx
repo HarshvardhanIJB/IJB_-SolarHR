@@ -9,7 +9,6 @@ import {
   Page,
   PageHeader,
   Skeleton,
-  Stagger,
   formatMoney,
   toast,
 } from '@solarhr/ui';
@@ -41,51 +40,47 @@ export function MyPayslipsPage() {
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
       {list.data && list.data.length > 0 && (
-        <Stagger as="ul" className="flex flex-col gap-3" role="list" data-testid="my-payslips">
+        <ul className="flex flex-col gap-3" data-testid="my-payslips">
           {list.data.map((slip) => (
-            <Card
-              key={slip.id}
-              padding="md"
-              as="li"
-              data-testid="my-payslip"
-              data-month={slip.month}
-            >
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-                <Link
-                  href={slip.link}
-                  className="flex min-w-0 flex-1 basis-60 items-center gap-3 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-                >
-                  <span className="grid size-10 shrink-0 place-items-center rounded-control bg-accent-soft text-accent-ink">
-                    <FileText aria-hidden="true" className="size-5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-headline">{month(slip.month, true)}</span>
-                    <span className="block text-callout text-text-2">
-                      {t('paidOn', { date: day(slip.payDate) })}
+            <li key={slip.id}>
+              <Card padding="md" data-testid="my-payslip" data-month={slip.month}>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                  <Link
+                    href={slip.link}
+                    className="flex min-w-0 flex-1 basis-60 items-center gap-3 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-control bg-accent-soft text-accent-ink">
+                      <FileText aria-hidden="true" className="size-5" />
                     </span>
+                    <span className="min-w-0">
+                      <span className="block text-headline">{month(slip.month, true)}</span>
+                      <span className="block text-callout text-text-2">
+                        {t('paidOn', { date: day(slip.payDate) })}
+                      </span>
+                    </span>
+                  </Link>
+                  {slip.kind !== 'regular' && (
+                    <Badge tone="neutral" icon={false}>
+                      {t(`kind.${slip.kind}`)}
+                    </Badge>
+                  )}
+                  <span className="num text-right" title={t('net')}>
+                    <span className="block text-headline">{formatMoney(BigInt(slip.net))}</span>
+                    <span className="block text-caption text-text-2">{t('net')}</span>
                   </span>
-                </Link>
-                {slip.kind !== 'regular' && (
-                  <Badge tone="neutral" icon={false}>
-                    {t(`kind.${slip.kind}`)}
-                  </Badge>
-                )}
-                <span className="num text-right" title={t('net')}>
-                  <span className="block text-headline">{formatMoney(BigInt(slip.net))}</span>
-                  <span className="block text-caption text-text-2">{t('net')}</span>
-                </span>
-                <Button
-                  leading={<Download />}
-                  loading={download.isPending && download.variables?.slipId === slip.id}
-                  onClick={() => download.mutate({ slipId: slip.id })}
-                  aria-label={t('downloadFor', { month: month(slip.month, true) })}
-                >
-                  {t('download')}
-                </Button>
-              </div>
-            </Card>
+                  <Button
+                    leading={<Download />}
+                    loading={download.isPending && download.variables?.slipId === slip.id}
+                    onClick={() => download.mutate({ slipId: slip.id })}
+                    aria-label={t('downloadFor', { month: month(slip.month, true) })}
+                  >
+                    {t('download')}
+                  </Button>
+                </div>
+              </Card>
+            </li>
           ))}
-        </Stagger>
+        </ul>
       )}
     </Page>
   );
