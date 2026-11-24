@@ -138,3 +138,112 @@ export function payrollRows(
   }
   return rows;
 }
+
+export interface PeriodFact {
+  id: string;
+  from: string;
+  to: string;
+  cutOffDate: string;
+  status: string;
+}
+
+/**
+ * Attendance verification, the two things with a deadline that only a manager or HR can do. A manager
+ * gets one row while their own level has people left to confirm and they may confirm now (the period
+ * has ended, nothing below them holds them up); the due date is the period's cut-off. An HR person
+ * with the right to close gets one row per period that is ready to close.
+ */
+export function verificationRows(
+  input: {
+    team: {
+      period: PeriodFact;
+      group: { unconfirmed: number; stale: number; total: number } | null;
+      /** Why the person cannot confirm yet (period not over, people below not done...), or null. */
+      blocked: string | null;
+    } | null;
+    readyToClose: readonly PeriodFact[];
+  },
+  today: string,
+): NeedRow[] {
+  const rows: NeedRow[] = [];
+  const t = input.team;
+  if (
+    t &&
+    t.group &&
+    t.group.total > 0 &&
+    t.group.unconfirmed + t.group.stale > 0 &&
+    t.blocked === null &&
+    t.period.status !== 'closed'
+  ) {
+    rows.push({
+      id: `verification:${t.period.id}`,
+      kind: 'verification',
+      count: t.group.unconfirmed + t.group.stale,
+      href: '/staff/attendance/verification',
+      dueOn: t.period.cutOffDate,
+      overdue: isPast(t.period.cutOffDate, today),
+      params: { work: 'verify', from: t.period.from, to: t.period.to },
+    });
+  }
+  for (const period of input.readyToClose) {
+    rows.push({
+      id: `verification:close:${period.id}`,
+      kind: 'verification',
+      count: 1,
+      href: `/staff/attendance/periods/${period.id}/close`,
+      dueOn: period.cutOffDate,
+      overdue: isPast(period.cutOffDate, today),
+      params: { work: 'close', from: period.from, to: period.to },
+    });
+  }
+  return rows;
+}
+
+export interface ProbationFact {
+  endDate: string;
+  state: string;
+  /** A review recorded and waiting for a decision. */
+  review: unknown | null;
+}
+
+/**
+ * Probation work waiting on this person, one row per kind: a review due from the manager (the
+ * probation is ending, due or over and no review is recorded) and a decision due from whoever may
+ * decide (a review is waiting). Count and the earliest end date; overdue when one has passed.
+ */
+export function probationRows(
+  items: readonly ProbationFact[],
+  may: { review: boolean; decide: boolean },
+  today: string,
+): NeedRow[] {
+  const open = items.filter((i) => ['ending_soon', 'due', 'overdue'].includes(i.state));
+  const row = (work: 'review' | 'decision', list: readonly ProbationFact[]): NeedRow[] => {
+    if (list.length === 0) return [];
+    const earliest = [...list].map((i) => i.endDate).sort()[0]!;
+    return [
+      {
+        id: `probation:${work}`,
+        kind: 'probation',
+        count: list.length,
+        href: '/staff/people/probation',
+        dueOn: earliest,
+        overdue: isPast(earliest, today),
+        params: { work },
+      },
+    ];
+  };
+  return [
+    ...(may.review
+      ? row(
+          'review',
+          open.filter((i) => i.review === null),
+        )
+      : []),
+    ...(may.decide
+      ? row(
+          'decision',
+          items.filter((i) => i.review !== null),
+        )
+      : []),
+  ];
+}

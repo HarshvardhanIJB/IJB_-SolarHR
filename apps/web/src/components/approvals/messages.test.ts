@@ -80,6 +80,13 @@ describe('home messages', () => {
     }
     expect(needs['payroll_stage_lock']).toBeTruthy();
     expect(needs['payroll_stage_pay']).toBeTruthy();
+    for (const key of [
+      'verification_verify',
+      'verification_close',
+      'probation_review',
+      'probation_decision',
+    ])
+      expect(needs[key], key).toBeTruthy();
     const status = en.inbox.status as Record<string, string>;
     for (const s of ['pending', 'approved', 'rejected', 'sent_back', 'withdrawn'])
       expect(status[s], s).toBeTruthy();

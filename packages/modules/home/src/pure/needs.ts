@@ -11,9 +11,11 @@ export const NEED_KINDS = [
   'approvals',
   'sent_back',
   'payroll_stage',
+  'verification',
   'joining_task',
   'acknowledgement',
   'onboarding',
+  'probation',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 

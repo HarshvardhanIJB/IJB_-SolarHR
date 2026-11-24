@@ -14,8 +14,10 @@ import {
   getWelcome,
   listMyAcknowledgements,
   listMyTasks,
+  probationTracker,
   type WelcomeView,
 } from '@solarhr/module-joining';
+import { myTeam, recentPeriods } from '@solarhr/module-period-close';
 import { listCases } from '@solarhr/module-onboarding';
 import { headcountAsOf } from '@solarhr/module-org';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
@@ -26,7 +28,9 @@ import {
   onboardingRows,
   orderNeeds,
   payrollRows,
+  probationRows,
   taskRows,
+  verificationRows,
   type NeedGroups,
   type NeedRow,
 } from './pure';
@@ -155,6 +159,78 @@ async function acknowledgementNeeds(s: ScopedSession, today: string): Promise<Ne
 
 async function onboardingNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return onboardingRows((await listCases(s, { waitingOn: 'hr' })).cases);
+}
+
+/** At most this many legal entities are asked about (each answer reads the whole line of its period). */
+const VERIFY_ENTITIES = 4;
+
+/**
+ * Verification: the person's own level of the newest ended period still open in each legal entity,
+ * and the periods HR may close. A person without a team, or who cannot confirm yet, gets nothing.
+ */
+async function verificationNeeds(s: ScopedSession, today: string, now: Date): Promise<NeedRow[]> {
+  const mayVerify = hasPermission(s.actor, 'period.verify.team');
+  const mayClose = hasPermission(s.actor, 'period.close.prepare');
+  // Reading the periods creates the missing ones: only for people who have something to do with them.
+  if (!mayVerify && !mayClose) return [];
+  const { periods } = await recentPeriods(s, { monthsBack: 2 }, { now });
+  const newest = new Map<string, (typeof periods)[number]>();
+  for (const p of periods) {
+    if (!p.ended || p.status === 'closed' || p.status === 'ready' || newest.has(p.legalEntityId))
+      continue;
+    newest.set(p.legalEntityId, p);
+  }
+  const waiting = mayVerify ? [...newest.values()].slice(0, VERIFY_ENTITIES) : [];
+  const views = await Promise.all(
+    waiting.map(async (p) => ({
+      p,
+      view: await settle(() => myTeam(s, { periodId: p.id }, { now })),
+    })),
+  );
+  return [
+    ...views.flatMap(({ p, view }) =>
+      verificationRows(
+        {
+          team: view ? { period: periodFact(p), group: view.group, blocked: view.blocked } : null,
+          readyToClose: [],
+        },
+        today,
+      ),
+    ),
+    ...verificationRows(
+      {
+        team: null,
+        readyToClose: mayClose ? periods.filter((p) => p.status === 'ready').map(periodFact) : [],
+      },
+      today,
+    ),
+  ];
+}
+
+const periodFact = (p: {
+  id: string;
+  from: string;
+  to: string;
+  cutOffDate: string;
+  status: string;
+}) => ({
+  id: p.id,
+  from: p.from,
+  to: p.to,
+  cutOffDate: p.cutOffDate,
+  status: p.status,
+});
+
+async function probationNeeds(s: ScopedSession, today: string): Promise<NeedRow[]> {
+  const { items } = await probationTracker(s);
+  return probationRows(
+    items,
+    {
+      review: hasPermission(s.actor, 'joining.probation.review'),
+      decide: hasPermission(s.actor, 'joining.probation.decide'),
+    },
+    today,
+  );
 }
 
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
@@ -298,6 +374,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     holidays,
     requests,
     organisation,
+    verification,
+    probation,
   ] = await Promise.all([
     settle(() => punchPart(s, day.now)),
     settle(() => approvalNeeds(s, day.now)),
@@ -310,6 +388,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     person ? settle(() => holidaysPart(s, person.personId, day.today)) : Promise.resolve(null),
     settle(() => requestsPart(s, day.timeZone)),
     settle(() => organisationPart(s, day.today)),
+    settle(() => verificationNeeds(s, day.today, day.now)),
+    settle(() => probationNeeds(s, day.today)),
   ]);
   const rows = [
     ...(approvals ?? []),
@@ -318,6 +398,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(acks ?? []),
     ...(onboarding ?? []),
     ...(payroll ?? []),
+    ...(verification ?? []),
+    ...(probation ?? []),
   ];
   return {
     today: day.today,

@@ -6,7 +6,9 @@ import {
   ChevronRight,
   ClipboardCheck,
   FileSignature,
+  Hourglass,
   ListChecks,
+  ShieldCheck,
   Undo2,
   UserPlus,
   Wallet,
@@ -27,6 +29,8 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   joining_task: <ListChecks />,
   acknowledgement: <FileSignature />,
   onboarding: <UserPlus />,
+  verification: <ShieldCheck />,
+  probation: <Hourglass />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */
@@ -87,7 +91,16 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
           })
         : row.kind === 'sent_back'
           ? say('sent_back', { title: plain(row.detail ?? '') })
-          : say(row.kind, { count: row.count, detail: row.detail ?? '' });
+          : row.kind === 'verification'
+            ? say(`verification_${row.params?.work === 'close' ? 'close' : 'verify'}`, {
+                count: row.count,
+                period: `${formatDate(String(row.params?.from ?? ''), 'en-IN', 'short')} – ${formatDate(String(row.params?.to ?? ''), 'en-IN', 'short')}`,
+              })
+            : row.kind === 'probation'
+              ? say(`probation_${row.params?.work === 'decision' ? 'decision' : 'review'}`, {
+                  count: row.count,
+                })
+              : say(row.kind, { count: row.count, detail: row.detail ?? '' });
   const when = row.overdue
     ? t('overdue')
     : row.dueOn && row.kind !== 'approvals'

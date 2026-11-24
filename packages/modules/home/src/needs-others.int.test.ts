@@ -10,7 +10,8 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import { addDays, listLibrary, requestAcknowledgement } from '@solarhr/module-joining';
 import { makeJoiner, type MadeJoiner } from '@solarhr/module-joining/testing';
 import { createStaffWithRole, type TestStaff } from '@solarhr/module-recruitment/testing';
-import { grantRole, seedHomeForTest } from './testing';
+import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { addEmployeeLogin, createTeamFixture, grantRole, ist, seedHomeForTest } from './testing';
 import { loadHome, type HomeData } from './index';
 
 /*
@@ -73,6 +74,7 @@ describe.skipIf(!gate.available)('rows from other modules’ work (database)', (
     );
   }, 300_000);
   afterAll(async () => {
+    setPeriodCloseClockOverride(null);
     await renderer?.close();
     await storage?.cleanup?.();
     await t?.drop();
@@ -154,5 +156,99 @@ describe.skipIf(!gate.available)('rows from other modules’ work (database)', (
       t.userId('payroll'),
     ]);
     expect(rows(await home(await t.actor('payroll')), 'payroll_stage')).toEqual([]);
+  });
+
+  it('verification: a manager is asked to confirm their team after the period ends, until the cut-off passes it turns urgent; HR is asked to close a ready period; nobody else', async () => {
+    // The fixture's cycle runs 26 September to 25 October 2026 with the cut-off on 30 October.
+    const NOW = ist('2026-10-27', '10:00');
+    setPeriodCloseClockOverride(() => NOW);
+    const fx = await createTeamFixture(t.client.db, t.orgId, { prefix: 'HMV' });
+    const lead = await addEmployeeLogin(t, {
+      name: fx.names.lead,
+      personId: fx.persons.lead,
+      roleKey: 'hiring_manager',
+    });
+    const dev = await addEmployeeLogin(t, {
+      name: fx.names.dev,
+      personId: fx.persons.dev,
+      roleKey: 'employee',
+    });
+    const at = (actor: Actor, now: Date) => as(actor, (s) => loadHome(s, { now }));
+    const forPeriod = (data: HomeData) =>
+      rows(data, 'verification').filter((r) => r.params?.from === '2026-09-26');
+    const mine = forPeriod(await at(lead, NOW));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({
+      count: 3, // Asha, Bala and Chetan
+      dueOn: '2026-10-30',
+      overdue: false,
+      href: '/staff/attendance/verification',
+      params: { work: 'verify', from: '2026-09-26', to: '2026-10-25' },
+    });
+    // Past the cut-off the same row is urgent.
+    const late = ist('2026-10-31', '10:00');
+    setPeriodCloseClockOverride(() => late);
+    expect(forPeriod(await at(lead, late))[0]).toMatchObject({ overdue: true });
+    setPeriodCloseClockOverride(() => NOW);
+    // Nobody reports to Dev; an employee with no verification right and an HR person see no confirm row.
+    expect(rows(await at(dev, NOW), 'verification')).toEqual([]);
+    expect(rows(await at(sameer, NOW), 'verification')).toEqual([]);
+    expect(rows(await at(await approver.actor(), NOW), 'verification')).toEqual([]);
+    // Once every level has confirmed, the period is ready and the people who may close it are asked.
+    await q(
+      `update period_close_periods set status = 'ready' where legal_entity_id = $1 and from_date = '2026-09-26'`,
+      [fx.entityId],
+    );
+    const close = rows(await at(await t.actor('hradmin'), NOW), 'verification').filter(
+      (r) => r.params?.work === 'close',
+    );
+    expect(close).toHaveLength(1);
+    expect(close[0]!.href).toMatch(/^\/staff\/attendance\/periods\/[0-9a-f-]+\/close$/);
+    expect(forPeriod(await at(lead, NOW))).toEqual([]);
+    expect(rows(await at(sameer, NOW), 'verification')).toEqual([]);
+  });
+
+  it('probation: a review waits for the manager of the line, a recorded review for whoever decides, nothing for people with no part in it', async () => {
+    const personId = t.id('person:POS-0005');
+    const [employment] = await q<{ id: string }>(
+      `select id from employments where person_id = $1 limit 1`,
+      [personId],
+    );
+    await q(`update employment_details set confirmation_date = null where employment_id = $1`, [
+      employment!.id,
+    ]);
+    await q(
+      `insert into joining_probation_periods (org_id, employment_id, person_id, start_date, end_date, effective_from, source)
+       values ($1, $2, $3, $4, $5, $4, 'conversion')`,
+      [t.orgId, employment!.id, personId, addDays(TODAY, -80), addDays(TODAY, 3)],
+    );
+    const manager = await grantRole(t, 'manager', 'hiring_manager');
+    const review = rows(await home(manager), 'probation');
+    expect(review.map((r) => r.params?.work)).toEqual(['review']);
+    expect(review[0]).toMatchObject({
+      count: 1,
+      dueOn: addDays(TODAY, 3),
+      overdue: false,
+      href: '/staff/people/probation',
+    });
+    // The person themself, and an employee who is no one's manager, are not asked.
+    expect(rows(await home(sameer), 'probation')).toEqual([]);
+    expect(rows(await home(await plain.actor()), 'probation')).toEqual([]);
+    // A recorded review turns it into a decision for the people who may decide; the manager's row is gone.
+    const [period] = await q<{ id: string }>(
+      `select id from joining_probation_periods where employment_id = $1`,
+      [employment!.id],
+    );
+    await q(
+      `insert into joining_probation_reviews (org_id, employment_id, person_id, period_id, recommendation, reason, status, recorded_by)
+       values ($1, $2, $3, $4, 'confirm', 'Doing well.', 'awaiting_decision', $5)`,
+      [t.orgId, employment!.id, personId, period!.id, t.userId('manager')],
+    );
+    const decide = rows(await home(await t.actor('hradmin')), 'probation');
+    expect(decide.map((r) => r.params?.work)).toContain('decision');
+    expect(rows(await home(manager), 'probation').map((r) => r.params?.work)).not.toContain(
+      'review',
+    );
+    expect(rows(await home(sameer), 'probation')).toEqual([]);
   });
 });

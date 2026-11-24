@@ -51,7 +51,14 @@ async function hideOthersNeeds(page: Page) {
   await page.addStyleTag({
     content:
       // The whole list item goes (its divider line is part of the page height), not only the link inside it.
-      ['onboarding', 'payroll_stage', 'acknowledgement', 'joining_task']
+      [
+        'onboarding',
+        'payroll_stage',
+        'acknowledgement',
+        'joining_task',
+        'verification',
+        'probation',
+      ]
         .map((kind) => `li:has(> [data-testid="need-${kind}"])`)
         .join(', ') + ' { display: none !important; }',
   });
