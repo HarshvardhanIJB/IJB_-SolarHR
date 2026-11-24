@@ -2,6 +2,7 @@
 
 import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
+import { dayLabel } from '@solarhr/module-payroll-outputs/client';
 import { formatMoney } from '@solarhr/ui';
 import { useCallback, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
@@ -93,18 +94,9 @@ export function saveBase64(base64: string, fileName: string, mediaType: string):
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** A calendar date, day first, the way the printed payslip writes it: "31 Aug 2026". Never shifted by a zone. */
+/** A calendar date, day first, written exactly as the printed payslip writes it ("31 Aug 2026"). */
 export function useDayLabel() {
-  return useCallback(
-    (date: string): string =>
-      new Intl.DateTimeFormat('en-GB', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      }).format(new Date(`${date.slice(0, 10)}T00:00:00Z`)),
-    [],
-  );
+  return useCallback((date: string): string => dayLabel(date.slice(0, 10)), []);
 }
 
 /** Paise given as text → rupees with Indian digit grouping and always two decimals, so a column reads evenly. */
