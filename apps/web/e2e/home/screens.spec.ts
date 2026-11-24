@@ -48,19 +48,25 @@ async function hideOthersData(page: Page) {
  * (approvals, what was sent back, the employee's own tasks) stay.
  */
 async function hideOthersNeeds(page: Page) {
+  const others = [
+    'onboarding',
+    'payroll_stage',
+    'acknowledgement',
+    'joining_task',
+    'verification',
+    'probation',
+  ];
+  const hidden = others.map((kind) => `li:has(> [data-testid="need-${kind}"])`);
+  const shown = `li:not(${hidden.join(', ')})`;
   await page.addStyleTag({
     content:
       // The whole list item goes (its divider line is part of the page height), not only the link inside it.
-      [
-        'onboarding',
-        'payroll_stage',
-        'acknowledgement',
-        'joining_task',
-        'verification',
-        'probation',
-      ]
-        .map((kind) => `li:has(> [data-testid="need-${kind}"])`)
-        .join(', ') + ' { display: none !important; }',
+      // The list draws its dividers under every item but the last: when the last one is hidden, the last
+      // one left would keep a line. So the dividers are drawn above every shown item that has another
+      // shown item before it instead, whatever the order of the rows.
+      `${hidden.join(', ')} { display: none !important; }
+       section[aria-labelledby="home-needs"] li { border-bottom-width: 0 !important; }
+       section[aria-labelledby="home-needs"] ${shown} ~ ${shown} { border-top-width: 1px !important; }`,
   });
 }
 
