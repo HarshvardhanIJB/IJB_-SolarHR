@@ -2,12 +2,13 @@
 
 import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
+import { formatMoney } from '@solarhr/ui';
 import { useCallback, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import type { RouterOutputs as All } from '../org/hooks';
 import { useErrorText as useRunErrorText } from '../payroll-run/hooks';
 
-export { useDayLabel, useMonthLabel, useMoney, usePeriodLabel } from '../payroll-run/hooks';
+export { useMonthLabel, usePeriodLabel } from '../payroll-run/hooks';
 export type RouterOutputs = All;
 export type SlipView = All['payrollOutputs']['slips']['open'];
 export type MySlip = All['payrollOutputs']['slips']['mine'][number];
@@ -90,4 +91,27 @@ export function saveBase64(base64: string, fileName: string, mediaType: string):
   const url = URL.createObjectURL(new Blob([bytes], { type: mediaType }));
   saveLink(url, fileName);
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** A calendar date, day first, the way the printed payslip writes it: "31 Aug 2026". Never shifted by a zone. */
+export function useDayLabel() {
+  return useCallback(
+    (date: string): string =>
+      new Intl.DateTimeFormat('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date(`${date.slice(0, 10)}T00:00:00Z`)),
+    [],
+  );
+}
+
+/** Paise given as text → rupees with Indian digit grouping and always two decimals, so a column reads evenly. */
+export function useMoney() {
+  return useCallback(
+    (paise: string | bigint | null | undefined): string =>
+      paise === null || paise === undefined ? '' : formatMoney(BigInt(paise), { paise: 'always' }),
+    [],
+  );
 }

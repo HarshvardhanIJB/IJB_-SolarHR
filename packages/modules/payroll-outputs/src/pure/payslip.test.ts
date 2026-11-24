@@ -110,6 +110,22 @@ describe('payslip assembly', () => {
       thisPeriod: 10_000n,
     });
   });
+  it('shows the UAN and the ESI number, masked, when the person has them (and nothing when not)', () => {
+    const base = source();
+    const withIds = payslipBody(
+      assemblePayslip({
+        ...base,
+        employee: { ...base.employee, uan: 'XXXXXXXX3456', esic: 'XXXXXX7890' },
+      }),
+    );
+    expect(withIds).toContain('UAN');
+    expect(withIds).toContain('XXXXXXXX3456');
+    expect(withIds).toContain('ESI number');
+    expect(withIds).toContain('XXXXXX7890');
+    const without = payslipBody(assemblePayslip(base));
+    expect(without).not.toContain('ESI number');
+    expect(without).not.toContain('UAN');
+  });
   it('the printed body shows each section, escapes text, and notes supplementary and unverified rules', () => {
     const data = assemblePayslip({
       ...source(),

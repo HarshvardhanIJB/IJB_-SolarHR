@@ -17,7 +17,18 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
   const day = useDayLabel();
   const e = slip.employee;
   const facts: [
-    'name' | 'code' | 'title' | 'department' | 'grade' | 'location' | 'joined' | 'pan' | 'uan',
+    (
+      | 'name'
+      | 'code'
+      | 'title'
+      | 'department'
+      | 'grade'
+      | 'location'
+      | 'joined'
+      | 'pan'
+      | 'uan'
+      | 'esic'
+    ),
     string | null,
   ][] = [
     ['name', e.name],
@@ -29,6 +40,7 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
     ['joined', e.joined ? day(e.joined) : null],
     ['pan', e.pan],
     ['uan', e.uan],
+    ['esic', e.esic ?? null],
   ];
   return (
     <PdfFrame

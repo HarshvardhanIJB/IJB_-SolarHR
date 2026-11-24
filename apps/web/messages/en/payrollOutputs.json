@@ -96,7 +96,8 @@
       "location": "Location",
       "joined": "Date of joining",
       "pan": "PAN",
-      "uan": "UAN"
+      "uan": "UAN",
+      "esic": "ESI number"
     },
     "earnings": "Earnings",
     "deductions": "Deductions",

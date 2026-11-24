@@ -70,6 +70,7 @@ function Bank({ runId }: { runId: string }) {
   const errorText = useErrorText();
   const access = useOutputsAccess();
   const money = useMoney();
+  const day = useDayLabel();
   const utils = trpc.useUtils();
   const files = trpc.payrollOutputs.bank.files.useQuery({ runId }, { retry: false });
   const state = trpc.payrollOutputs.payments.settlement.useQuery({ runId }, { retry: false });
@@ -118,7 +119,9 @@ function Bank({ runId }: { runId: string }) {
             </dl>
             {s.run.status === 'paid' ? (
               <span data-testid="run-recorded-paid">
-                <Badge tone="positive">{t('recordedPaid', { date: s.run.paidOn ?? '' })}</Badge>
+                <Badge tone="positive">
+                  {t('recordedPaid', { date: s.run.paidOn ? day(s.run.paidOn) : '' })}
+                </Badge>
               </span>
             ) : s.allPaid && access.pay ? (
               <Button

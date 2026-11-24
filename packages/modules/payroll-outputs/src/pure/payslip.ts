@@ -45,6 +45,8 @@ export interface PayslipData {
     joined: string | null;
     pan: string | null;
     uan: string | null;
+    /** ESI insurance number, masked like the PAN. Slips made before it was added have none. */
+    esic?: string | null;
   };
   /** The bank account the pay goes to, masked ("Demo Bank ••••0101"). */
   bank: string | null;

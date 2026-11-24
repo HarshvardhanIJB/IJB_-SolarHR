@@ -28,6 +28,7 @@ import { can, delegated, namesOf, require_, sealJson, T, unsealJson } from './co
 import {
   layoutSchema,
   monthLabel,
+  paymentReference,
   renderBankFile,
   validateLayout,
   type FileProblem,
@@ -225,8 +226,6 @@ export type GenerateResult =
       }[];
     };
 
-const KIND_LETTER = { regular: 'R', supplementary: 'S', off_cycle: 'O' } as const;
-
 /**
  * Makes the payout file(s) of a locked run for the people payable and not held. With `personIds` the
  * file is a re-issue for only those people (their last payment failed or returned). Refuses, listing
@@ -330,7 +329,6 @@ export async function generateBankFiles(
     .where(eq(payrollBankFiles.runId, input.runId))
     .then((r) => r.map((x) => ({ batch: x.batch ?? 0 })));
   const batchNo = batch + 1;
-  const yymm = `${run.periodFrom.slice(2, 4)}${run.periodFrom.slice(5, 7)}`;
   // Runs of the same kind for the same month are told apart by the order they were opened in.
   const sameMonth = await s.tx
     .select({ id: payrollRuns.id })
@@ -344,13 +342,18 @@ export async function generateBankFiles(
       ),
     );
   const ordinal = Math.max(1, sameMonth.length);
-  const kindLetter = KIND_LETTER[run.kind as keyof typeof KIND_LETTER] ?? 'X';
   const rows: (PayoutRow & { personId: string; attempt: number })[] = chosen.map((p, i) => {
     const a = accountOf.get(p.personId)!;
     return {
       personId: p.personId,
       attempt: (latest.get(p.personId)?.attempt ?? 0) + 1,
-      reference: `P${yymm}${kindLetter}${ordinal}${batchNo}-${String(i + 1).padStart(4, '0')}`,
+      reference: paymentReference({
+        periodFrom: run.periodFrom,
+        kind: run.kind as Parameters<typeof paymentReference>[0]['kind'],
+        ordinal,
+        batch: batchNo,
+        sequence: i + 1,
+      }),
       beneficiaryName: a.holderName,
       accountNumber: a.accountNumber,
       ifsc: a.ifsc,

@@ -119,6 +119,7 @@ export function payslipBody(d: PayslipData): string {
     ['Date of joining', e.joined ? dayLabel(e.joined) : null],
     ['PAN', e.pan],
     ['UAN', e.uan],
+    ['ESI number', e.esic ?? null],
     ['Days paid', d.days ? `${d.days.payable} of ${d.days.employed}` : null],
     ['Loss of pay days', d.days ? d.days.lossOfPay : null],
   ];

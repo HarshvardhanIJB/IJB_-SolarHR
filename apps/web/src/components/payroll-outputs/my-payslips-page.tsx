@@ -65,7 +65,9 @@ export function MyPayslipsPage() {
                     </Badge>
                   )}
                   <span className="num text-right" title={t('net')}>
-                    <span className="block text-headline">{formatMoney(BigInt(slip.net))}</span>
+                    <span className="block text-headline">
+                      {formatMoney(BigInt(slip.net), { paise: 'always' })}
+                    </span>
                     <span className="block text-caption text-text-2">{t('net')}</span>
                   </span>
                   <Button

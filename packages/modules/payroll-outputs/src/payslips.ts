@@ -171,6 +171,7 @@ export async function createSlips(
         joined: who?.dateOfJoining ?? who?.startDate ?? null,
         pan: idents?.kinds.pan.current?.masked ?? null,
         uan: idents?.kinds.uan.current?.masked ?? null,
+        esic: idents?.kinds.esic.current?.masked ?? null,
       },
       bank: bank?.current ? `${bank.current.bankName} ${bank.current.masked}` : null,
       days: time
