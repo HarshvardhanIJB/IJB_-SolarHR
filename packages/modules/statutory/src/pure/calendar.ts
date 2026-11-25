@@ -69,7 +69,13 @@ export interface CalendarItem {
   versionIds: string[];
 }
 
-const registered = (regs: readonly RegistrationLike[], kind: string, state: string | null, from: string, to: string) =>
+const registered = (
+  regs: readonly RegistrationLike[],
+  kind: string,
+  state: string | null,
+  from: string,
+  to: string,
+) =>
   regs.some(
     (r) =>
       r.kind === kind &&
@@ -124,7 +130,12 @@ export function obligationsFor(input: {
       push(
         'esi',
         null,
-        input.due({ pack: 'statutory_calendar', entry: 'esi_payment', periodFrom, stateCode: null }),
+        input.due({
+          pack: 'statutory_calendar',
+          entry: 'esi_payment',
+          periodFrom,
+          stateCode: null,
+        }),
       );
     for (const state of states('pt'))
       if (registered(input.registrations, 'pt', state, periodFrom, periodTo))
@@ -149,7 +160,12 @@ export function obligationsFor(input: {
       push(
         'tds_quarterly',
         null,
-        input.due({ pack: 'tds_calendar', entry: 'quarterly_statement', periodFrom, stateCode: null }),
+        input.due({
+          pack: 'tds_calendar',
+          entry: 'quarterly_statement',
+          periodFrom,
+          stateCode: null,
+        }),
       );
     }
   }
@@ -189,7 +205,10 @@ export function statusOf(input: {
 export function financialYear(iso: string): { from: string; label: string } {
   const [y, m] = iso.split('-').map(Number) as [number, number];
   const start = m >= 4 ? y : y - 1;
-  return { from: `${start}-04-01`, label: `${start}-${String((start + 1) % 100).padStart(2, '0')}` };
+  return {
+    from: `${start}-04-01`,
+    label: `${start}-${String((start + 1) % 100).padStart(2, '0')}`,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

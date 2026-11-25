@@ -355,7 +355,10 @@ export const statutoryRegisterTemplates = pgTable(
   },
   (t) => [
     unique('statutory_register_templates_uq').on(t.orgId, t.key, t.version),
-    check('statutory_register_templates_kind_ck', sql`${t.kind} in (${list(REGISTER_KIND_VALUES)})`),
+    check(
+      'statutory_register_templates_kind_ck',
+      sql`${t.kind} in (${list(REGISTER_KIND_VALUES)})`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

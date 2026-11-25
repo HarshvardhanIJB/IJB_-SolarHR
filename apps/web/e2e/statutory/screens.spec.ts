@@ -42,7 +42,9 @@ async function mine(page: Page) {
   await combo.waitFor();
   await combo.click();
   await page
-    .getByRole('option', { name: new RegExp(ids().entityName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
+    .getByRole('option', {
+      name: new RegExp(ids().entityName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    })
     .click();
 }
 
@@ -61,7 +63,9 @@ const screens: Screen[] = [
       await mine(page);
       await dueIn(page, 'September 2026');
       await expect(page.getByTestId('obligation-row')).toHaveCount(4);
-      await expect(page.getByTestId('obligations')).toContainText('Provident fund return and payment');
+      await expect(page.getByTestId('obligations')).toContainText(
+        'Provident fund return and payment',
+      );
     },
   },
   {
@@ -233,7 +237,9 @@ for (const theme of ['light', 'dark'] as const) {
 
 test.describe('no console errors', () => {
   test.use({ storageState: MAKER_STATE });
-  test('the calendar, a filing, the registers and the settings log no errors', async ({ page }, info) => {
+  test('the calendar, a filing, the registers and the settings log no errors', async ({
+    page,
+  }, info) => {
     test.skip(info.project.name.endsWith('phone'), 'desktop project only');
     test.setTimeout(120_000);
     const errors = collectErrors(page);

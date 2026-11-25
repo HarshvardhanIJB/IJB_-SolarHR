@@ -8,20 +8,38 @@ import {
   statusOf,
   type DueLookup,
 } from './calendar';
-import { addDaysIso, addMonths, dayLabel, inr, monthBounds, monthLabel, parseMoneyText, toDays, toRupees } from './money';
+import {
+  addDaysIso,
+  addMonths,
+  dayLabel,
+  inr,
+  monthBounds,
+  monthLabel,
+  parseMoneyText,
+  toDays,
+  toRupees,
+} from './money';
 
 // A pretend rule book: the 15th of the next month for PF and ESI, the last day for PT, June and December for LWF.
 const due: DueLookup = ({ pack, entry, periodFrom, stateCode }) => {
   const month = Number(periodFrom.slice(5, 7));
   const next = addMonths(periodFrom, 1);
-  if (pack === 'statutory_calendar') return { date: `${next.slice(0, 8)}15`, versionId: 'v-central' };
-  if (pack === 'professional_tax' && stateCode === 'MH') return { date: monthBounds(periodFrom).to, versionId: 'v-pt' };
+  if (pack === 'statutory_calendar')
+    return { date: `${next.slice(0, 8)}15`, versionId: 'v-central' };
+  if (pack === 'professional_tax' && stateCode === 'MH')
+    return { date: monthBounds(periodFrom).to, versionId: 'v-pt' };
   if (pack === 'lwf' && stateCode === 'MH')
     return [6, 12].includes(month) ? { date: `${next.slice(0, 8)}15`, versionId: 'v-lwf' } : null;
-  if (pack === 'tds_calendar' && entry === 'deposit') return { date: `${next.slice(0, 8)}07`, versionId: 'v-tds' };
+  if (pack === 'tds_calendar' && entry === 'deposit')
+    return { date: `${next.slice(0, 8)}07`, versionId: 'v-tds' };
   return null;
 };
-const reg = (kind: string, stateCode: string | null = null, effectiveFrom = '2024-01-01', effectiveTo: string | null = null) => ({
+const reg = (
+  kind: string,
+  stateCode: string | null = null,
+  effectiveFrom = '2024-01-01',
+  effectiveTo: string | null = null,
+) => ({
   kind,
   stateCode,
   effectiveFrom,
@@ -43,7 +61,10 @@ describe('which obligations an entity has', () => {
       ['esi', '2026-09-15'],
       ['pf', '2026-09-15'],
     ]);
-    expect(items.filter((i) => i.kind === 'lwf').map((i) => i.periodFrom)).toEqual(['2026-06-01', '2026-12-01']);
+    expect(items.filter((i) => i.kind === 'lwf').map((i) => i.periodFrom)).toEqual([
+      '2026-06-01',
+      '2026-12-01',
+    ]);
     expect(items.filter((i) => i.kind === 'tds_quarterly')).toEqual([]);
   });
 
@@ -55,11 +76,15 @@ describe('which obligations an entity has', () => {
       months: 8,
     });
     expect(items.map((i) => i.periodFrom)).toEqual(['2026-06-01', '2026-07-01', '2026-08-01']);
-    expect(obligationsFor({ registrations: [], due, fromMonth: '2026-04-01', months: 12 })).toEqual([]);
+    expect(obligationsFor({ registrations: [], due, fromMonth: '2026-04-01', months: 12 })).toEqual(
+      [],
+    );
   });
 
   it('is empty for a state with no due-date rule, which the caller reports as a gap', () => {
-    expect(obligationsFor({ registrations: [reg('pt', 'KA')], due, fromMonth: '2026-04-01', months: 3 })).toEqual([]);
+    expect(
+      obligationsFor({ registrations: [reg('pt', 'KA')], due, fromMonth: '2026-04-01', months: 3 }),
+    ).toEqual([]);
   });
 });
 
@@ -73,11 +98,31 @@ describe('status', () => {
     expect(statusOf({ ...base, today: '2026-09-16', confirmed: none })).toBe('overdue');
   });
   it('is filed or paid only when a second person confirmed it', () => {
-    expect(statusOf({ ...base, today: '2026-09-10', confirmed: { filed: true, paid: false } })).toBe('filed');
-    expect(statusOf({ ...base, today: '2026-09-20', confirmed: { filed: true, paid: false } })).toBe('overdue');
-    expect(statusOf({ ...base, today: '2026-09-20', confirmed: { filed: true, paid: true } })).toBe('paid');
-    expect(statusOf({ ...base, kind: 'tds_quarterly', today: '2026-09-20', confirmed: { filed: true, paid: false } })).toBe('filed');
-    expect(statusOf({ ...base, kind: 'pt', today: '2026-09-10', confirmed: { filed: false, paid: true } })).toBe('paid');
+    expect(
+      statusOf({ ...base, today: '2026-09-10', confirmed: { filed: true, paid: false } }),
+    ).toBe('filed');
+    expect(
+      statusOf({ ...base, today: '2026-09-20', confirmed: { filed: true, paid: false } }),
+    ).toBe('overdue');
+    expect(statusOf({ ...base, today: '2026-09-20', confirmed: { filed: true, paid: true } })).toBe(
+      'paid',
+    );
+    expect(
+      statusOf({
+        ...base,
+        kind: 'tds_quarterly',
+        today: '2026-09-20',
+        confirmed: { filed: true, paid: false },
+      }),
+    ).toBe('filed');
+    expect(
+      statusOf({
+        ...base,
+        kind: 'pt',
+        today: '2026-09-10',
+        confirmed: { filed: false, paid: true },
+      }),
+    ).toBe('paid');
   });
   it('finds the financial year of a date, whatever the hour', () => {
     expect(financialYear('2027-03-31')).toEqual({ from: '2026-04-01', label: '2026-27' });
@@ -87,8 +132,16 @@ describe('status', () => {
 
 describe('reminders', () => {
   const plan = (today: string, decided: string[] = [], owners = ['u1', 'u2'], fallbacks = ['f1']) =>
-    reminderPlan({ today, dueDate: '2026-10-15', leadDays: [7, 3, 1], owners, fallbacks, decided: new Set(decided) });
-  const keys = (list: { lead: number; tier: 'owner' | 'fallback'; userId: string }[]) => list.map(reminderKey);
+    reminderPlan({
+      today,
+      dueDate: '2026-10-15',
+      leadDays: [7, 3, 1],
+      owners,
+      fallbacks,
+      decided: new Set(decided),
+    });
+  const keys = (list: { lead: number; tier: 'owner' | 'fallback'; userId: string }[]) =>
+    list.map(reminderKey);
 
   it('has the lead days and the due date as milestones', () => {
     expect(milestones([1, 7, 3, 3, 0, -2])).toEqual([7, 3, 1, 0]);
@@ -99,7 +152,10 @@ describe('reminders', () => {
   it('sends each owner once on each lead day', () => {
     expect(keys(plan('2026-10-08').send)).toEqual(['7:owner:u1', '7:owner:u2']);
     expect(plan('2026-10-08', ['7:owner:u1', '7:owner:u2'])).toEqual({ send: [], skip: [] });
-    expect(keys(plan('2026-10-12', ['7:owner:u1', '7:owner:u2']).send)).toEqual(['3:owner:u1', '3:owner:u2']);
+    expect(keys(plan('2026-10-12', ['7:owner:u1', '7:owner:u2']).send)).toEqual([
+      '3:owner:u1',
+      '3:owner:u2',
+    ]);
   });
   it('after a long sleep sends the closest lead day and skips the missed ones', () => {
     const p = plan('2026-10-14');
@@ -109,7 +165,19 @@ describe('reminders', () => {
   it('tells the fallback once the due date is reached, and never twice', () => {
     expect(keys(plan('2026-10-15', ['7:owner:u1']).send)).toContain('0:fallback:f1');
     expect(keys(plan('2026-10-20').send)).toEqual(['0:owner:u1', '0:owner:u2', '0:fallback:f1']);
-    expect(plan('2026-10-20', ['0:owner:u1', '0:owner:u2', '0:fallback:f1', '7:owner:u1', '7:owner:u2', '3:owner:u1', '3:owner:u2', '1:owner:u1', '1:owner:u2']).send).toEqual([]);
+    expect(
+      plan('2026-10-20', [
+        '0:owner:u1',
+        '0:owner:u2',
+        '0:fallback:f1',
+        '7:owner:u1',
+        '7:owner:u2',
+        '3:owner:u1',
+        '3:owner:u2',
+        '1:owner:u1',
+        '1:owner:u2',
+      ]).send,
+    ).toEqual([]);
   });
 });
 

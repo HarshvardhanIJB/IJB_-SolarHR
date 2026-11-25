@@ -25,24 +25,43 @@ describe('members of a filing', () => {
   });
 
   it('lists a person without a UAN by name and blocks', () => {
-    const { problems } = buildMembers(input({ hasUan: new Set([TEAM[0]!.personId, TEAM[2]!.personId]) }));
+    const { problems } = buildMembers(
+      input({ hasUan: new Set([TEAM[0]!.personId, TEAM[2]!.personId]) }),
+    );
     expect(problems).toEqual([
-      { code: 'NO_UAN', blocking: true, personId: TEAM[1]!.personId, name: 'Bhavna Demo-Stat', detail: null },
+      {
+        code: 'NO_UAN',
+        blocking: true,
+        personId: TEAM[1]!.personId,
+        name: 'Bhavna Demo-Stat',
+        detail: null,
+      },
     ]);
   });
 
   it('blocks when a wage cannot be found or the EDLI ceiling is unknown, never writing a zero', () => {
-    const lost = person(4, 'Dilip Demo-Stat', { wages: { pfWage: null, contributionWage: null, epsWage: null, esiWage: null } });
+    const lost = person(4, 'Dilip Demo-Stat', {
+      wages: { pfWage: null, contributionWage: null, epsWage: null, esiWage: null },
+    });
     const { problems } = buildMembers(input({ people: [lost], hasUan: new Set([lost.personId]) }));
-    expect(problems.filter((p) => p.code === 'WAGE_NOT_FOUND').map((p) => p.detail).sort()).toEqual(['edli', 'eps', 'pf']);
-    expect(buildMembers(input({ edliCeiling: null })).problems.every((p) => p.code === 'WAGE_NOT_FOUND')).toBe(true);
+    expect(
+      problems
+        .filter((p) => p.code === 'WAGE_NOT_FOUND')
+        .map((p) => p.detail)
+        .sort(),
+    ).toEqual(['edli', 'eps', 'pf']);
+    expect(
+      buildMembers(input({ edliCeiling: null })).problems.every((p) => p.code === 'WAGE_NOT_FOUND'),
+    ).toBe(true);
   });
 
   it('adds a supplementary run of the month to the same member and notes both runs', () => {
-    const extra = person(1, 'Anil Demo-Stat', { runId: '00000000-0000-4000-8000-0000000000bb', runKind: 'supplementary' }, [
-      line('pf.employee', 1200n),
-      line('pf.employer_epf', 367n),
-    ]);
+    const extra = person(
+      1,
+      'Anil Demo-Stat',
+      { runId: '00000000-0000-4000-8000-0000000000bb', runKind: 'supplementary' },
+      [line('pf.employee', 1200n), line('pf.employer_epf', 367n)],
+    );
     const { members } = buildMembers(input({ people: [...TEAM, extra] }));
     expect(members).toHaveLength(3);
     expect(members[0]!.amounts.pfEmployee).toBe(181200n);
@@ -58,33 +77,66 @@ describe('members of a filing', () => {
     const { members, arrears } = buildMembers(input({ people: [withArrears] }));
     expect(members[0]!.amounts.pfEmployee).toBe(180000n);
     expect(arrears).toEqual([
-      expect.objectContaining({ forPeriod: '2026-07-01', code: 'pf.employee', amount: 3600n, name: 'Anil Demo-Stat' }),
+      expect.objectContaining({
+        forPeriod: '2026-07-01',
+        code: 'pf.employee',
+        amount: 3600n,
+        name: 'Anil Demo-Stat',
+      }),
     ]);
   });
 
   it('puts people in a state’s statement by their work state, and blocks one without a state', () => {
     const elsewhere = person(5, 'Esha Demo-Stat', { workState: 'KA' });
     const nowhere = person(6, 'Farid Demo-Stat', { workState: null });
-    const { members, problems } = buildMembers(input({ kind: 'pt', stateCode: 'MH', people: [...TEAM, elsewhere, nowhere] }));
-    expect(members.map((m) => m.name)).toEqual(['Anil Demo-Stat', 'Bhavna Demo-Stat', 'Chitra Demo-Stat']);
-    expect(problems).toEqual([expect.objectContaining({ code: 'NO_WORK_STATE', name: 'Farid Demo-Stat', blocking: true })]);
+    const { members, problems } = buildMembers(
+      input({ kind: 'pt', stateCode: 'MH', people: [...TEAM, elsewhere, nowhere] }),
+    );
+    expect(members.map((m) => m.name)).toEqual([
+      'Anil Demo-Stat',
+      'Bhavna Demo-Stat',
+      'Chitra Demo-Stat',
+    ]);
+    expect(problems).toEqual([
+      expect.objectContaining({ code: 'NO_WORK_STATE', name: 'Farid Demo-Stat', blocking: true }),
+    ]);
   });
 
   it('needs an ESI number for every ESI member and counts the last working day', () => {
-    const covered = person(7, 'Gita Demo-Stat', { time: { payableDays: '12', lopDays: '0', employedFrom: '2026-08-01', employedTo: '2026-08-12' }, wages: { pfWage: null, contributionWage: null, epsWage: null, esiWage: 1800000n } }, [
-      line('esi.employee', 13500n),
-      line('esi.employer', 58500n),
-    ]);
+    const covered = person(
+      7,
+      'Gita Demo-Stat',
+      {
+        time: {
+          payableDays: '12',
+          lopDays: '0',
+          employedFrom: '2026-08-01',
+          employedTo: '2026-08-12',
+        },
+        wages: { pfWage: null, contributionWage: null, epsWage: null, esiWage: 1800000n },
+      },
+      [line('esi.employee', 13500n), line('esi.employer', 58500n)],
+    );
     const built = buildMembers(input({ kind: 'esi', people: [covered], hasEsic: new Set() }));
-    expect(built.problems).toEqual([expect.objectContaining({ code: 'NO_ESIC', name: 'Gita Demo-Stat' })]);
-    expect(built.members[0]).toMatchObject({ lastWorkingDay: '2026-08-12', wages: { esi: 1800000n } });
+    expect(built.problems).toEqual([
+      expect.objectContaining({ code: 'NO_ESIC', name: 'Gita Demo-Stat' }),
+    ]);
+    expect(built.members[0]).toMatchObject({
+      lastWorkingDay: '2026-08-12',
+      wages: { esi: 1800000n },
+    });
     expect(kindCandidates('esi', [covered, ...TEAM])).toEqual([covered.personId]);
   });
 
   it('totals the amounts and the challan due', () => {
     const { members } = buildMembers(input());
     const totals = totalsOf('pf', members, [{ adminCharges: 22500n }]);
-    expect(totals).toMatchObject({ members: 3, pfEmployee: 540000n, pfAdminShares: 22500n, pfAdminCharges: 22500n });
+    expect(totals).toMatchObject({
+      members: 3,
+      pfEmployee: 540000n,
+      pfAdminShares: 22500n,
+      pfAdminCharges: 22500n,
+    });
     expect(amountDue('pf', totals)).toBe(540000n + 165000n + 375000n + 22500n + 22500n);
     expect(amountDue('pt', totalsOf('pt', members))).toBe(60000n);
   });
@@ -92,7 +144,12 @@ describe('members of a filing', () => {
 
 describe('the payroll comparison', () => {
   const people = TEAM;
-  const run = { runId: 'r', employerContributions: 3n * 195000n, deductions: 3n * 200000n, establishments: [{ totalEpfWages: 4500000n, adminCharges: 22500n, topUp: 0n }] };
+  const run = {
+    runId: 'r',
+    employerContributions: 3n * 195000n,
+    deductions: 3n * 200000n,
+    establishments: [{ totalEpfWages: 4500000n, adminCharges: 22500n, topUp: 0n }],
+  };
   const { members } = buildMembers(input());
   const totals = totalsOf('pf', members, run.establishments);
   const base = { kind: 'pf' as const, stateCode: null, people, members, totals };
@@ -100,15 +157,35 @@ describe('the payroll comparison', () => {
   it('ties every total to the paisa and names each difference', () => {
     const checks = reconcile({ ...base, runs: [run] });
     expect(mismatchesOf(checks)).toEqual([]);
-    expect(checks.map((c) => c.key)).toEqual(expect.arrayContaining(['employer_contributions', 'deductions', 'epf_wages', 'admin_charges', 'code_total']));
-    const off = reconcile({ ...base, runs: [{ ...run, employerContributions: run.employerContributions + 1n }] });
-    expect(mismatchesOf(off)).toEqual([{ key: 'employer_contributions', code: null, filing: 585000n, payroll: 585001n, ok: false }]);
+    expect(checks.map((c) => c.key)).toEqual(
+      expect.arrayContaining([
+        'employer_contributions',
+        'deductions',
+        'epf_wages',
+        'admin_charges',
+        'code_total',
+      ]),
+    );
+    const off = reconcile({
+      ...base,
+      runs: [{ ...run, employerContributions: run.employerContributions + 1n }],
+    });
+    expect(mismatchesOf(off)).toEqual([
+      { key: 'employer_contributions', code: null, filing: 585000n, payroll: 585001n, ok: false },
+    ]);
   });
 
   it('notices a member dropped from the file', () => {
     const fewer = members.slice(1);
-    const checks = reconcile({ ...base, members: fewer, totals: totalsOf('pf', fewer, run.establishments), runs: [run] });
-    expect(mismatchesOf(checks).map((c) => c.key)).toEqual(expect.arrayContaining(['epf_wages', 'code_total']));
+    const checks = reconcile({
+      ...base,
+      members: fewer,
+      totals: totalsOf('pf', fewer, run.establishments),
+      runs: [run],
+    });
+    expect(mismatchesOf(checks).map((c) => c.key)).toEqual(
+      expect.arrayContaining(['epf_wages', 'code_total']),
+    );
   });
 
   it('does not compare EPF wages when the run recomputed earlier months', () => {
@@ -119,7 +196,9 @@ describe('the payroll comparison', () => {
     const checks = reconcile({
       ...base,
       people: [recomputed, TEAM[1]!, TEAM[2]!],
-      runs: [{ ...run, establishments: [{ totalEpfWages: 9999999n, adminCharges: 22500n, topUp: 0n }] }],
+      runs: [
+        { ...run, establishments: [{ totalEpfWages: 9999999n, adminCharges: 22500n, topUp: 0n }] },
+      ],
     });
     expect(checks.find((c) => c.key === 'epf_wages')).toMatchObject({ ok: true, skipped: true });
   });

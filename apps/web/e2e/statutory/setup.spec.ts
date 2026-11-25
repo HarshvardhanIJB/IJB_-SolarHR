@@ -5,7 +5,14 @@ import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
-import { CONFIRMER_STATE, DIRECTOR_STATE, IDS_FILE, LOGINS, MAKER_STATE, VERIFIER_STATE } from './env';
+import {
+  CONFIRMER_STATE,
+  DIRECTOR_STATE,
+  IDS_FILE,
+  LOGINS,
+  MAKER_STATE,
+  VERIFIER_STATE,
+} from './env';
 import { closeStatDb, createStatStory, pinServerClock, removeStatData } from './support';
 
 /**

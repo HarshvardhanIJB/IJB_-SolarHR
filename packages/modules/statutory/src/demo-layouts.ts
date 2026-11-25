@@ -8,16 +8,20 @@ import { REGISTER_FORMAT, type RegisterTemplate } from './pure/register';
  * them carries the same warning. A company replaces them by adding a new version of the layout.
  */
 
-const rupees = (field: string, heading: string, rounding: 'refuse' | 'nearest' = 'refuse', total = true) =>
-  ({
-    field,
-    heading,
-    type: 'amount' as const,
-    required: true,
-    unit: 'rupees' as const,
-    rounding,
-    total,
-  });
+const rupees = (
+  field: string,
+  heading: string,
+  rounding: 'refuse' | 'nearest' = 'refuse',
+  total = true,
+) => ({
+  field,
+  heading,
+  type: 'amount' as const,
+  required: true,
+  unit: 'rupees' as const,
+  rounding,
+  total,
+});
 const paise = (field: string, heading: string) => ({
   field,
   heading,
@@ -93,7 +97,14 @@ export const DEMO_ESI_SHEET: LayoutDefinition = {
     { key: 'total_contribution', heading: 'Total contribution' },
   ],
   columns: [
-    { field: 'ip_number', heading: 'IP Number', type: 'digits', required: true, exactLength: 10, total: false },
+    {
+      field: 'ip_number',
+      heading: 'IP Number',
+      type: 'digits',
+      required: true,
+      exactLength: 10,
+      total: false,
+    },
     text('ip_name', 'IP Name', 100),
     {
       field: 'days_worked',
@@ -105,7 +116,14 @@ export const DEMO_ESI_SHEET: LayoutDefinition = {
       total: false,
     },
     rupees('total_wages', 'Total Monthly Wages', 'nearest'),
-    { field: 'reason_code', heading: 'Reason Code for Zero workings days(numeric only; provide 0 for no reason)', type: 'digits', required: true, maxLength: 2, total: false },
+    {
+      field: 'reason_code',
+      heading: 'Reason Code for Zero workings days(numeric only; provide 0 for no reason)',
+      type: 'digits',
+      required: true,
+      maxLength: 2,
+      total: false,
+    },
     {
       field: 'last_working_day',
       heading: 'Last Working Day',
@@ -125,7 +143,7 @@ const stateStatement = (kind: 'pt_statement' | 'lwf_statement'): LayoutDefinitio
         format: LAYOUT_FORMAT,
         kind,
         medium: 'xlsx',
-  lineEnding: 'LF',
+        lineEnding: 'LF',
         extension: 'xlsx',
         header: true,
         sheetName: 'Professional tax',
@@ -147,7 +165,7 @@ const stateStatement = (kind: 'pt_statement' | 'lwf_statement'): LayoutDefinitio
         format: LAYOUT_FORMAT,
         kind,
         medium: 'xlsx',
-  lineEnding: 'LF',
+        lineEnding: 'LF',
         extension: 'xlsx',
         header: true,
         sheetName: 'Labour welfare fund',
@@ -178,9 +196,21 @@ export interface DemoLayout {
 }
 export const DEMO_LAYOUTS: DemoLayout[] = [
   { key: 'pf_ecr_demo', name: 'PF ECR text file (demo)', definition: DEMO_PF_ECR },
-  { key: 'esi_sheet_demo', name: 'ESI monthly contribution sheet (demo)', definition: DEMO_ESI_SHEET },
-  { key: 'pt_statement_demo', name: 'Professional tax statement (demo)', definition: DEMO_PT_STATEMENT },
-  { key: 'lwf_statement_demo', name: 'Labour welfare fund statement (demo)', definition: DEMO_LWF_STATEMENT },
+  {
+    key: 'esi_sheet_demo',
+    name: 'ESI monthly contribution sheet (demo)',
+    definition: DEMO_ESI_SHEET,
+  },
+  {
+    key: 'pt_statement_demo',
+    name: 'Professional tax statement (demo)',
+    definition: DEMO_PT_STATEMENT,
+  },
+  {
+    key: 'lwf_statement_demo',
+    name: 'Labour welfare fund statement (demo)',
+    definition: DEMO_LWF_STATEMENT,
+  },
 ];
 
 const source =

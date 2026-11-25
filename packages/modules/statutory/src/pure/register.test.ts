@@ -4,7 +4,12 @@ import { DEMO_REGISTERS } from '../demo-layouts';
 
 describe('register templates', () => {
   it('are valid data, one generic format of each kind, marked unverified in words', () => {
-    expect(DEMO_REGISTERS.map((r) => r.template.kind).sort()).toEqual(['attendance', 'deductions', 'leave', 'wage']);
+    expect(DEMO_REGISTERS.map((r) => r.template.kind).sort()).toEqual([
+      'attendance',
+      'deductions',
+      'leave',
+      'wage',
+    ]);
     for (const r of DEMO_REGISTERS) {
       expect(registerTemplateSchema.parse(r.template)).toBeTruthy();
       expect(validateTemplate(r.template)).toEqual([]);
@@ -14,8 +19,17 @@ describe('register templates', () => {
 
   it('refuse a column the kind has no source for, and a total on a column that is absent', () => {
     const wage = DEMO_REGISTERS[0]!.template;
-    expect(validateTemplate({ ...wage, columns: [...wage.columns, { source: 'nonsense', heading: 'x' }] })).toContain('unknown source nonsense');
-    expect(validateTemplate({ ...wage, totals: ['pf_employee', 'tds_missing'] }).some((m) => m.includes('tds_missing'))).toBe(true);
+    expect(
+      validateTemplate({
+        ...wage,
+        columns: [...wage.columns, { source: 'nonsense', heading: 'x' }],
+      }),
+    ).toContain('unknown source nonsense');
+    expect(
+      validateTemplate({ ...wage, totals: ['pf_employee', 'tds_missing'] }).some((m) =>
+        m.includes('tds_missing'),
+      ),
+    ).toBe(true);
   });
 
   it('lays rows out by the template and totals the columns it asks for', () => {
@@ -34,8 +48,24 @@ describe('register templates', () => {
 
   it('expands the days of the muster', () => {
     const muster = DEMO_REGISTERS[1]!.template;
-    const table = layoutTable(muster, 'x', [{ employee_code: 'E1', name: 'A', day_1: 'P', day_2: 'A', present: 1, absent: 1 }], ['1', '2']);
-    expect(table.headings).toEqual(['Sl', 'Code', 'Name', '1', '2', 'Present', 'Absent', 'Leave', 'Holidays', 'Weekly off']);
+    const table = layoutTable(
+      muster,
+      'x',
+      [{ employee_code: 'E1', name: 'A', day_1: 'P', day_2: 'A', present: 1, absent: 1 }],
+      ['1', '2'],
+    );
+    expect(table.headings).toEqual([
+      'Sl',
+      'Code',
+      'Name',
+      '1',
+      '2',
+      'Present',
+      'Absent',
+      'Leave',
+      'Holidays',
+      'Weekly off',
+    ]);
     expect(table.rows[0]!.slice(3, 5)).toEqual(['P', 'A']);
   });
 });

@@ -63,7 +63,10 @@ const LOOK_AHEAD_MONTHS = 2;
 /** Days after the due date an unfinished obligation is still chased. */
 const CHASE_DAYS = 120;
 
-async function runForOrganisation(s: ScopedSession, now: Date): Promise<Omit<ReminderResult, 'organisations'>> {
+async function runForOrganisation(
+  s: ScopedSession,
+  now: Date,
+): Promise<Omit<ReminderResult, 'organisations'>> {
   const out = { obligations: 0, sent: 0, skipped: 0 };
   const today = await payrollRunToday(s, now);
   const settings = await getSettings(s);
@@ -132,7 +135,13 @@ async function runForOrganisation(s: ScopedSession, now: Date): Promise<Omit<Rem
                 .select()
                 .from(statutoryReminders)
                 .where(eq(statutoryReminders.obligationId, existing.id))
-            ).map((r) => reminderKey({ lead: r.leadDays, tier: r.tier as 'owner' | 'fallback', userId: r.recipientUserId })),
+            ).map((r) =>
+              reminderKey({
+                lead: r.leadDays,
+                tier: r.tier as 'owner' | 'fallback',
+                userId: r.recipientUserId,
+              }),
+            ),
           )
         : new Set<string>();
       const plan = reminderPlan({
@@ -183,7 +192,8 @@ async function runForOrganisation(s: ScopedSession, now: Date): Promise<Omit<Rem
             due: dayLabel(item.dueDate),
             when: whenWords(
               Math.round(
-                (Date.parse(`${item.dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000,
+                (Date.parse(`${item.dueDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
+                  86_400_000,
               ),
             ),
           },

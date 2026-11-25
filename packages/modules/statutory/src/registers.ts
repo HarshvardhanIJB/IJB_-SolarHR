@@ -79,7 +79,11 @@ export async function listRegisterTemplates(s: ScopedSession): Promise<TemplateR
     .select()
     .from(statutoryRegisterTemplates)
     .where(eq(statutoryRegisterTemplates.orgId, s.actor.orgId))
-    .orderBy(asc(statutoryRegisterTemplates.kind), asc(statutoryRegisterTemplates.key), desc(statutoryRegisterTemplates.version));
+    .orderBy(
+      asc(statutoryRegisterTemplates.kind),
+      asc(statutoryRegisterTemplates.key),
+      desc(statutoryRegisterTemplates.version),
+    );
   return rows.map(toTemplate);
 }
 
@@ -96,10 +100,12 @@ export async function saveRegisterTemplate(
   },
 ): Promise<TemplateRow> {
   require_(s, 'statutory.settings.manage');
-  if (!/^[a-z][a-z0-9_]{1,40}$/.test(input.key)) throw new ValidationError('errors.statutory.layoutKey');
+  if (!/^[a-z][a-z0-9_]{1,40}$/.test(input.key))
+    throw new ValidationError('errors.statutory.layoutKey');
   const name = input.name.trim();
   if (name.length < 2 || name.length > 80) throw new ValidationError('errors.statutory.layoutName');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom)) throw new ValidationError('errors.core.badDate');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
+    throw new ValidationError('errors.core.badDate');
   const parsed = registerTemplateSchema.safeParse(input.definition);
   if (!parsed.success || validateTemplate(parsed.data).length > 0)
     throw new ValidationError('errors.statutory.layoutInvalid');
@@ -107,11 +113,15 @@ export async function saveRegisterTemplate(
     .select()
     .from(statutoryRegisterTemplates)
     .where(
-      and(eq(statutoryRegisterTemplates.orgId, s.actor.orgId), eq(statutoryRegisterTemplates.key, input.key)),
+      and(
+        eq(statutoryRegisterTemplates.orgId, s.actor.orgId),
+        eq(statutoryRegisterTemplates.key, input.key),
+      ),
     )
     .orderBy(desc(statutoryRegisterTemplates.version))
     .limit(1);
-  if (latest && latest.kind !== parsed.data.kind) throw new ConflictError('errors.statutory.layoutKind');
+  if (latest && latest.kind !== parsed.data.kind)
+    throw new ConflictError('errors.statutory.layoutKind');
   if (latest && input.effectiveFrom <= latest.effectiveFrom)
     throw new ConflictError('errors.statutory.layoutDate');
   if (latest && latest.effectiveTo === null) {
@@ -187,7 +197,12 @@ export interface BuiltRegister {
 /** Builds the register's table from stored data. Does no permission check beyond the scoped entity read: callers check theirs. */
 export async function buildRegister(
   s: ScopedSession,
-  input: { legalEntityId: string; month: string; kind: RegisterKind; templateId?: string | undefined },
+  input: {
+    legalEntityId: string;
+    month: string;
+    kind: RegisterKind;
+    templateId?: string | undefined;
+  },
 ): Promise<BuiltRegister> {
   const entity = await s.get(calendarEntitiesResource, input.legalEntityId);
   const template = await templateFor(s, input);
@@ -198,7 +213,13 @@ export async function buildRegister(
     data.rows,
     data.dayColumns,
   );
-  return { table, template, rowCount: data.rows.length, entityName: entity.legalName, runs: data.runs };
+  return {
+    table,
+    template,
+    rowCount: data.rows.length,
+    entityName: entity.legalName,
+    runs: data.runs,
+  };
 }
 
 const cellText = (value: unknown, money: boolean): string => {
@@ -317,7 +338,8 @@ export async function requestRegister(
 ): Promise<RegisterFileView> {
   require_(s, 'statutory.register.read');
   if (!/^\d{4}-\d{2}-01$/.test(input.month)) throw new ValidationError('errors.core.badDate');
-  if (!REGISTER_KINDS.includes(input.kind)) throw new ValidationError('errors.statutory.registerKind');
+  if (!REGISTER_KINDS.includes(input.kind))
+    throw new ValidationError('errors.statutory.registerKind');
   const built = await buildRegister(s, input);
   if (built.runs === 0) throw new ConflictError('errors.statutory.noRuns');
   const base = {
@@ -331,7 +353,10 @@ export async function requestRegister(
     madeBy: s.actor.userId!,
   };
   if (input.format === 'pdf') {
-    const [row] = await s.tx.insert(statutoryRegisterFiles).values({ ...base, status: 'queued' }).returning();
+    const [row] = await s.tx
+      .insert(statutoryRegisterFiles)
+      .values({ ...base, status: 'queued' })
+      .returning();
     await s.audit({
       action: 'statutory.register.requested',
       entityType: AUDIT.register,
@@ -403,7 +428,9 @@ export async function runRegisterSweep(
     const claimed = await db
       .update(statutoryRegisterFiles)
       .set({ errorCode: null })
-      .where(and(eq(statutoryRegisterFiles.id, row.id), eq(statutoryRegisterFiles.status, 'queued')))
+      .where(
+        and(eq(statutoryRegisterFiles.id, row.id), eq(statutoryRegisterFiles.status, 'queued')),
+      )
       .returning({ id: statutoryRegisterFiles.id });
     if (claimed.length === 0) continue;
     try {
@@ -413,14 +440,19 @@ export async function runRegisterSweep(
           month: row.month,
           kind: row.kind as RegisterKind,
         });
-        const entity = await delegated(s, ['core.entity.read']).get(legalEntitiesResource, row.legalEntityId);
+        const entity = await delegated(s, ['core.entity.read']).get(
+          legalEntitiesResource,
+          row.legalEntityId,
+        );
         const letter: LetterEntity = {
           legalName: entity.legalName,
           tradeName: entity.tradeName,
           cin: entity.cin,
-          addressLines: [entity.addressLine1, entity.addressLine2, `${entity.city} ${entity.pincode}`].filter(
-            (l): l is string => Boolean(l),
-          ),
+          addressLines: [
+            entity.addressLine1,
+            entity.addressLine2,
+            `${entity.city} ${entity.pincode}`,
+          ].filter((l): l is string => Boolean(l)),
         };
         const html = buildDocumentHtml({
           title: built.table.title,
@@ -434,7 +466,11 @@ export async function runRegisterSweep(
           await renderer.render({ html, footerLeft: `${entity.legalName} · ${built.table.title}` }),
         );
         const stored = await storeDocument(
-          delegated(s, [FILE_ACCESS.register, 'documents.document.upload', 'documents.sensitive.read']),
+          delegated(s, [
+            FILE_ACCESS.register,
+            'documents.document.upload',
+            'documents.sensitive.read',
+          ]),
           {
             typeKey: DOC_TYPES.register,
             ownerEntityType: AUDIT.register,
@@ -509,11 +545,21 @@ export async function downloadRegister(
   const [row] = await s.tx
     .select()
     .from(statutoryRegisterFiles)
-    .where(and(eq(statutoryRegisterFiles.orgId, s.actor.orgId), eq(statutoryRegisterFiles.id, input.fileId)));
+    .where(
+      and(
+        eq(statutoryRegisterFiles.orgId, s.actor.orgId),
+        eq(statutoryRegisterFiles.id, input.fileId),
+      ),
+    );
   if (!row) throw new NotFoundError();
   await s.get(calendarEntitiesResource, row.legalEntityId);
-  if (row.status !== 'ready' || !row.documentId) throw new ConflictError('errors.statutory.notReady');
-  const access = delegated(s, [FILE_ACCESS.register, 'documents.document.read', 'documents.sensitive.read']);
+  if (row.status !== 'ready' || !row.documentId)
+    throw new ConflictError('errors.statutory.notReady');
+  const access = delegated(s, [
+    FILE_ACCESS.register,
+    'documents.document.read',
+    'documents.sensitive.read',
+  ]);
   const { bytes } = await readDocument(access, row.documentId, {}, deps);
   if (sha256(bytes) !== row.fileSha256) throw new ConflictError('errors.statutory.fileChanged');
   const link = await requestDownload(access, row.documentId, {}, deps);

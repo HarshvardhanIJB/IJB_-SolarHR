@@ -12,7 +12,11 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createDb, roles, users } from '@solarhr/db';
 import { eq, sql } from '@solarhr/db/orm';
 import { proposeIdentifier } from '@solarhr/module-people';
-import { actorByEmail, createCompStaff, REVIEWER_EMAIL } from '@solarhr/module-compensation/testing';
+import {
+  actorByEmail,
+  createCompStaff,
+  REVIEWER_EMAIL,
+} from '@solarhr/module-compensation/testing';
 import { removePayrollTeam } from '@solarhr/module-payroll-run/testing';
 import {
   addRegistrations,
@@ -118,7 +122,9 @@ export async function removeStatData(): Promise<void> {
     await tx.execute(sql`delete from statutory_obligations where legal_entity_id in ${entity}`);
     await tx.execute(sql`delete from statutory_owners where legal_entity_id in ${entity}`);
     await tx.execute(sql`delete from statutory_register_files where legal_entity_id in ${entity}`);
-    await tx.execute(sql`delete from legal_entity_registrations where legal_entity_id in ${entity}`);
+    await tx.execute(
+      sql`delete from legal_entity_registrations where legal_entity_id in ${entity}`,
+    );
     await tx.execute(
       sql`delete from payroll_payment_events where payment_id in (select id from payroll_payments where run_id in ${runs})`,
     );
@@ -159,12 +165,13 @@ export async function createStatStory(logins: {
   verifier: string;
 }): Promise<StatIds> {
   const t = await handle();
-  const [preparer, verifier] = await Promise.all([actorOf(logins.preparer), actorOf(logins.verifier)]);
+  const [preparer, verifier] = await Promise.all([
+    actorOf(logins.preparer),
+    actorOf(logins.verifier),
+  ]);
   // Employees need logins of their own (their record points at them); none of them signs in here.
   const employee = async (name: string) =>
-    (
-      await createCompStaff(t as never, { name: `${name} Demo-Stat`, roleKey: 'employee' })
-    ).actor();
+    (await createCompStaff(t as never, { name: `${name} Demo-Stat`, roleKey: 'employee' })).actor();
   const st = await startStory(t as never, {
     prefix: PREFIX,
     clock: at('2026-09-28'),
@@ -188,7 +195,12 @@ export async function createStatStory(logins: {
   const open = async (kind: ObligationKind, stateCode: string | null = null) =>
     (
       await withScope(database().db, preparer, (s) =>
-        openObligation(s, { legalEntityId: st.team.fx.entityId, kind, stateCode, periodFrom: '2026-08-01' }),
+        openObligation(s, {
+          legalEntityId: st.team.fx.entityId,
+          kind,
+          stateCode,
+          periodFrom: '2026-08-01',
+        }),
       )
     ).obligationId;
   const obligations = {
@@ -202,11 +214,12 @@ export async function createStatStory(logins: {
     prepareFiling(s, { obligationId: obligations.esi }),
   );
   if (!prepared.ok) throw new Error('ESI was not prepared');
-  await withScope(database().db, preparer, (s) => generateFile(s, { obligationId: obligations.esi }));
-  const [entity] = await database().pool.query(
-    `select legal_name from legal_entities where id = $1`,
-    [st.team.fx.entityId],
-  ).then((r) => r.rows as { legal_name: string }[]);
+  await withScope(database().db, preparer, (s) =>
+    generateFile(s, { obligationId: obligations.esi }),
+  );
+  const [entity] = await database()
+    .pool.query(`select legal_name from legal_entities where id = $1`, [st.team.fx.entityId])
+    .then((r) => r.rows as { legal_name: string }[]);
   return {
     entityId: st.team.fx.entityId,
     entityName: entity!.legal_name,
@@ -222,7 +235,11 @@ export async function addMissingUan(personId: string): Promise<void> {
   const hr = await t.actor('hradmin');
   const reviewer = await actorByEmail(t as never, REVIEWER_EMAIL);
   const proposed = await withScope(database().db, hr, (s) =>
-    proposeIdentifier(s, personId, { kind: 'uan', value: '100999000001', effectiveFrom: '2026-01-01' }),
+    proposeIdentifier(s, personId, {
+      kind: 'uan',
+      value: '100999000001',
+      effectiveFrom: '2026-01-01',
+    }),
   );
   await withScope(database().db, reviewer, (s) => approveRequest(s, proposed.approvalRequestId));
 }

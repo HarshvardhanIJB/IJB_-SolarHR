@@ -16,11 +16,7 @@ export interface RunReference {
 }
 
 export type MismatchKey =
-  | 'employer_contributions'
-  | 'deductions'
-  | 'epf_wages'
-  | 'admin_charges'
-  | 'code_total';
+  'employer_contributions' | 'deductions' | 'epf_wages' | 'admin_charges' | 'code_total';
 
 export interface Check {
   key: MismatchKey;
@@ -98,7 +94,9 @@ export function reconcile(input: {
   const own = (code: string) =>
     sum(
       input.people
-        .filter((p) => input.kind === 'pf' || input.kind === 'esi' || p.workState === input.stateCode)
+        .filter(
+          (p) => input.kind === 'pf' || input.kind === 'esi' || p.workState === input.stateCode,
+        )
         .flatMap((p) => p.lines.filter((l) => l.code === code && l.section !== 'arrears'))
         .map((l) => l.amount),
     );

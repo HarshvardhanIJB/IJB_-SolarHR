@@ -75,12 +75,22 @@ describe('statutory messages', () => {
 
   it('has words for every problem a filing or a file can have', () => {
     const members = readFileSync(join(moduleSrc, 'pure/members.ts'), 'utf8');
-    const problems = [...members.slice(members.indexOf('export type ProblemCode')).split(';')[0]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]!);
+    const problems = [
+      ...members
+        .slice(members.indexOf('export type ProblemCode'))
+        .split(';')[0]!
+        .matchAll(/'([A-Z_]+)'/g),
+    ].map((m) => m[1]!);
     expect(problems.length).toBeGreaterThan(4);
     for (const code of problems)
       expect((en.filing.problems as Record<string, string>)[code], code).toBeTruthy();
     const file = readFileSync(join(moduleSrc, 'pure/file.ts'), 'utf8');
-    const codes = [...file.slice(file.indexOf('export type FileProblemCode')).split(';')[0]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]!);
+    const codes = [
+      ...file
+        .slice(file.indexOf('export type FileProblemCode'))
+        .split(';')[0]!
+        .matchAll(/'([A-Z_]+)'/g),
+    ].map((m) => m[1]!);
     expect(codes.length).toBeGreaterThan(10);
     for (const code of codes)
       expect((en.filing.fileProblem as Record<string, string>)[code], code).toBeTruthy();
@@ -89,7 +99,9 @@ describe('statutory messages', () => {
   it('has the text of every question for the consultant', () => {
     const constants = readFileSync(join(moduleSrc, 'constants.ts'), 'utf8');
     const block = constants.slice(constants.indexOf('CONSULTANT_QUESTIONS = ['));
-    const ids = [...block.slice(0, block.indexOf(']')).matchAll(/'([A-Za-z]+)'/g)].map((m) => m[1]!);
+    const ids = [...block.slice(0, block.indexOf(']')).matchAll(/'([A-Za-z]+)'/g)].map(
+      (m) => m[1]!,
+    );
     expect(ids.length).toBeGreaterThan(8);
     for (const id of ids) expect((en.questions as Record<string, string>)[id], id).toBeTruthy();
   });

@@ -10,12 +10,7 @@ import {
   statutorySettings,
   users,
 } from '@solarhr/db';
-import {
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { payrollRunToday } from '@solarhr/module-payroll-run';
 import { AUDIT } from './constants';
 import { require_ } from './context';
@@ -46,7 +41,11 @@ export interface Settings {
   fallbackRoleKey: string;
 }
 
-export const DEFAULT_SETTINGS: Settings = { leadDays: [7, 3, 1], dueSoonDays: 7, fallbackRoleKey: 'hr_admin' };
+export const DEFAULT_SETTINGS: Settings = {
+  leadDays: [7, 3, 1],
+  dueSoonDays: 7,
+  fallbackRoleKey: 'hr_admin',
+};
 
 export async function getSettings(s: ScopedSession): Promise<Settings> {
   const [row] = await s.tx
@@ -78,7 +77,12 @@ export async function saveSettings(s: ScopedSession, input: Settings): Promise<S
   };
   await s.tx
     .insert(statutorySettings)
-    .values({ orgId: s.actor.orgId, ...values, createdBy: s.actor.userId, updatedBy: s.actor.userId })
+    .values({
+      orgId: s.actor.orgId,
+      ...values,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
     .onConflictDoUpdate({
       target: statutorySettings.orgId,
       set: { ...values, updatedBy: s.actor.userId },
@@ -87,7 +91,11 @@ export async function saveSettings(s: ScopedSession, input: Settings): Promise<S
     action: 'statutory.settings.changed',
     entityType: AUDIT.settings,
     entityId: s.actor.orgId,
-    metadata: { leadDays: values.leadDays, dueSoonDays: values.dueSoonDays, fallback: values.fallbackRoleKey },
+    metadata: {
+      leadDays: values.leadDays,
+      dueSoonDays: values.dueSoonDays,
+      fallback: values.fallbackRoleKey,
+    },
   });
   return values;
 }
@@ -213,7 +221,10 @@ export async function setEntityOwner(
     await s.tx.delete(statutoryOwners).where(where);
   } else {
     await checkOwner(s, input.owner);
-    const [existing] = await s.tx.select({ id: statutoryOwners.id }).from(statutoryOwners).where(where);
+    const [existing] = await s.tx
+      .select({ id: statutoryOwners.id })
+      .from(statutoryOwners)
+      .where(where);
     if (existing)
       await s.tx
         .update(statutoryOwners)
@@ -273,7 +284,9 @@ export async function ownerUsers(
     const [u] = await s.tx
       .select({ id: users.id })
       .from(users)
-      .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, owner.ref), eq(users.status, 'active')));
+      .where(
+        and(eq(users.orgId, s.actor.orgId), eq(users.id, owner.ref), eq(users.status, 'active')),
+      );
     return u ? [u.id] : [];
   }
   const rows = await s.tx
@@ -450,7 +463,11 @@ async function ownerFor(
   const hit = forKind ?? forEntity;
   if (hit) {
     const owner = { type: hit.ownerType as 'role' | 'user', ref: hit.ownerRef };
-    return { ...owner, label: await labelOf(s, owner, labels), source: forKind ? 'entity_kind' : 'entity' };
+    return {
+      ...owner,
+      label: await labelOf(s, owner, labels),
+      source: forKind ? 'entity_kind' : 'entity',
+    };
   }
   const fallback: OwnerRef = { type: 'role', ref: settings.fallbackRoleKey };
   return { ...fallback, label: await labelOf(s, fallback, labels), source: 'fallback' };
@@ -463,7 +480,11 @@ async function ownerFor(
  */
 export async function getCalendar(
   s: ScopedSession,
-  input: { legalEntityId?: string | undefined; fromMonth?: string | undefined; months?: number | undefined } = {},
+  input: {
+    legalEntityId?: string | undefined;
+    fromMonth?: string | undefined;
+    months?: number | undefined;
+  } = {},
 ): Promise<Calendar> {
   require_(s, 'statutory.calendar.read');
   const today = await payrollRunToday(s);
@@ -647,10 +668,21 @@ export interface FilingDueFact {
  * overdue, for the home's "filings due" row. Empty for a person without the calendar right.
  */
 export async function myFilingsDue(s: ScopedSession): Promise<FilingDueFact[]> {
-  if (!s.actor.userId || !s.actor.grants.some((g) => g.permission === 'statutory.calendar.read' || g.permission === 'statutory.*' || g.permission === '*'))
+  if (
+    !s.actor.userId ||
+    !s.actor.grants.some(
+      (g) =>
+        g.permission === 'statutory.calendar.read' ||
+        g.permission === 'statutory.*' ||
+        g.permission === '*',
+    )
+  )
     return [];
   const today = await payrollRunToday(s);
-  const cal = await getCalendar(s, { fromMonth: addMonths(`${today.slice(0, 7)}-01`, -4), months: 7 });
+  const cal = await getCalendar(s, {
+    fromMonth: addMonths(`${today.slice(0, 7)}-01`, -4),
+    months: 7,
+  });
   const roleKeys = new Set(s.actor.grants.map((g) => g.roleKey));
   return cal.rows
     .filter(

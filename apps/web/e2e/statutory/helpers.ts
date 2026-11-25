@@ -1,13 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '../auth/fixtures';
 
-export {
-  fitViewportToPage,
-  open,
-  tabTo,
-  expectIndianGrouping,
-  session,
-} from '../payroll/helpers';
+export { fitViewportToPage, open, tabTo, expectIndianGrouping, session } from '../payroll/helpers';
 
 /** A raw translation key, a line code or a layout field name on screen is a defect: everything a person reads is in words. */
 export async function expectNoRawKeys(page: Page, name: string) {

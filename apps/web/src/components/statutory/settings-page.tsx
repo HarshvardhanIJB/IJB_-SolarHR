@@ -64,7 +64,17 @@ export function SettingsPage() {
   );
 }
 
-function Section({ id, title, text, children }: { id: string; title: string; text?: string; children: React.ReactNode }) {
+function Section({
+  id,
+  title,
+  text,
+  children,
+}: {
+  id: string;
+  title: string;
+  text?: string;
+  children: React.ReactNode;
+}) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3" data-testid={`section-${id}`}>
       <div>
@@ -88,15 +98,30 @@ function Registrations({ data }: { data: SettingsView }) {
       ) : (
         <Card padding="none">
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
-            <table className="w-full min-w-[40rem] border-collapse text-callout" data-testid="registrations">
+            <table
+              className="w-full min-w-[40rem] border-collapse text-callout"
+              data-testid="registrations"
+            >
               <thead>
                 <tr className="text-left text-caption text-text-2">
-                  <th scope="col" className="px-4 py-2">{t('entity')}</th>
-                  <th scope="col" className="px-4 py-2">{t('kind')}</th>
-                  <th scope="col" className="px-4 py-2">{t('state')}</th>
-                  <th scope="col" className="px-4 py-2">{t('number')}</th>
-                  <th scope="col" className="px-4 py-2">{t('from')}</th>
-                  <th scope="col" className="px-4 py-2">{t('to')}</th>
+                  <th scope="col" className="px-4 py-2">
+                    {t('entity')}
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    {t('kind')}
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    {t('state')}
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    {t('number')}
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    {t('from')}
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    {t('to')}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -104,7 +129,9 @@ function Registrations({ data }: { data: SettingsView }) {
                   <tr key={r.id} className="border-t border-border">
                     <td className="px-4 py-2">{r.entityName}</td>
                     <td className="px-4 py-2">{t(`kinds.${r.kind}` as never)}</td>
-                    <td className="px-4 py-2">{r.stateCode ? (STATE_NAMES[r.stateCode] ?? r.stateCode) : ''}</td>
+                    <td className="px-4 py-2">
+                      {r.stateCode ? (STATE_NAMES[r.stateCode] ?? r.stateCode) : ''}
+                    </td>
                     <td className="px-4 py-2">{r.registrationNumber}</td>
                     <td className="px-4 py-2">{day(r.effectiveFrom)}</td>
                     <td className="px-4 py-2">{r.effectiveTo ? day(r.effectiveTo) : ''}</td>
@@ -124,7 +151,9 @@ function Owners({ data, canManage }: { data: SettingsView; canManage: boolean })
   const tk = useTranslations('statutory.kinds');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
-  const entities = [...new Map(data.registrations.map((r) => [r.legalEntityId, r.entityName])).entries()];
+  const entities = [
+    ...new Map(data.registrations.map((r) => [r.legalEntityId, r.entityName])).entries(),
+  ];
   const [entity, setEntity] = useState(entities[0]?.[0] ?? '');
   const [kind, setKind] = useState<'all' | ObligationKind>('all');
   const [type, setType] = useState<'role' | 'user'>('role');
@@ -144,19 +173,27 @@ function Owners({ data, canManage }: { data: SettingsView; canManage: boolean })
     <Section id="owners" title={t('title')} text={t('text')}>
       <ul className="flex flex-col gap-2" data-testid="owners">
         {data.owners.length === 0 && (
-          <li className="text-callout text-text-2">{t('fallback', { role: data.roles.find((r) => r.key === data.settings.fallbackRoleKey)?.name ?? '' })}</li>
+          <li className="text-callout text-text-2">
+            {t('fallback', {
+              role: data.roles.find((r) => r.key === data.settings.fallbackRoleKey)?.name ?? '',
+            })}
+          </li>
         )}
         {data.owners.map((o) => (
           <Card key={o.id} as="li" padding="md" data-testid="owner-row">
             <div className="flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 basis-56 text-callout">
-                <span className="font-medium">{entityName(o.legalEntityId) || o.legalEntityId}</span> ·{' '}
-                {o.kind ? tk(o.kind) : t('allKinds')} · {o.label}
+                <span className="font-medium">
+                  {entityName(o.legalEntityId) || o.legalEntityId}
+                </span>{' '}
+                · {o.kind ? tk(o.kind) : t('allKinds')} · {o.label}
               </p>
               {canManage && (
                 <Button
                   size="sm"
-                  onClick={() => set.mutate({ legalEntityId: o.legalEntityId, kind: o.kind, owner: null })}
+                  onClick={() =>
+                    set.mutate({ legalEntityId: o.legalEntityId, kind: o.kind, owner: null })
+                  }
                 >
                   {t('clear')}
                 </Button>
@@ -260,10 +297,21 @@ function Reminders({ data, canManage }: { data: SettingsView; canManage: boolean
       <Card padding="md">
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={t('leadDays')}>
-            <Input value={lead} onChange={(e) => setLead(e.target.value)} disabled={!canManage} data-testid="lead-days" />
+            <Input
+              value={lead}
+              onChange={(e) => setLead(e.target.value)}
+              disabled={!canManage}
+              data-testid="lead-days"
+            />
           </Field>
           <Field label={t('dueSoon')}>
-            <Input value={soon} onChange={(e) => setSoon(e.target.value)} disabled={!canManage} inputMode="numeric" data-testid="due-soon" />
+            <Input
+              value={soon}
+              onChange={(e) => setSoon(e.target.value)}
+              disabled={!canManage}
+              inputMode="numeric"
+              data-testid="due-soon"
+            />
           </Field>
           <Field label={t('fallback')}>
             <Select
@@ -311,7 +359,9 @@ function Layouts({ today, canManage }: { today: string; canManage: boolean }) {
   return (
     <Section id="layouts" title={t('title')} text={t('text')}>
       {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
-      {list.data && list.data.length === 0 && <EmptyState compact illustration="documents" title={t('empty')} />}
+      {list.data && list.data.length === 0 && (
+        <EmptyState compact illustration="documents" title={t('empty')} />
+      )}
       <ul className="flex flex-col gap-3" data-testid="layouts">
         {(list.data ?? []).map((l) => (
           <Card key={l.id} as="li" padding="md" data-testid="layout-row" data-key={l.key}>
@@ -319,13 +369,18 @@ function Layouts({ today, canManage }: { today: string; canManage: boolean }) {
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-headline">{l.name}</p>
                 <p className="text-callout text-text-2">
-                  {t(`kinds.${l.kind}`)} · {t('version', { n: l.version })} · {t('from', { date: day(l.effectiveFrom) })}
+                  {t(`kinds.${l.kind}`)} · {t('version', { n: l.version })} ·{' '}
+                  {t('from', { date: day(l.effectiveFrom) })}
                   {l.effectiveTo ? ` ${t('until', { date: day(l.effectiveTo) })}` : ''} ·{' '}
                   {t('columns', { count: l.definition.columns.length })}
-                  {l.stateCode ? ` · ${t('state', { state: STATE_NAMES[l.stateCode] ?? l.stateCode })}` : ''}
+                  {l.stateCode
+                    ? ` · ${t('state', { state: STATE_NAMES[l.stateCode] ?? l.stateCode })}`
+                    : ''}
                 </p>
               </div>
-              <Badge tone={l.verified ? 'positive' : 'warning'}>{l.verified ? t('verified') : t('unverified')}</Badge>
+              <Badge tone={l.verified ? 'positive' : 'warning'}>
+                {l.verified ? t('verified') : t('unverified')}
+              </Badge>
               {canManage && !l.effectiveTo && (
                 <Button size="sm" onClick={() => setEditing(l)} data-testid="layout-new-version">
                   {t('newVersion')}
@@ -367,11 +422,14 @@ function Templates({ today, canManage }: { today: string; canManage: boolean }) 
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-headline">{r.name}</p>
                 <p className="text-callout text-text-2">
-                  {t(`kinds.${r.kind}`)} · {tl('version', { n: r.version })} · {tl('from', { date: day(r.effectiveFrom) })}
+                  {t(`kinds.${r.kind}`)} · {tl('version', { n: r.version })} ·{' '}
+                  {tl('from', { date: day(r.effectiveFrom) })}
                   {r.effectiveTo ? ` ${tl('until', { date: day(r.effectiveTo) })}` : ''}
                 </p>
               </div>
-              <Badge tone={r.verified ? 'positive' : 'warning'}>{r.verified ? tl('verified') : tl('unverified')}</Badge>
+              <Badge tone={r.verified ? 'positive' : 'warning'}>
+                {r.verified ? tl('verified') : tl('unverified')}
+              </Badge>
               {canManage && !r.effectiveTo && (
                 <Button size="sm" onClick={() => setEditing(r)} data-testid="template-new-version">
                   {tl('newVersion')}
@@ -428,7 +486,10 @@ function VersionDialog({
   };
   const onError = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const saveLayout = trpc.statutory.settings.saveLayout.useMutation({ onSuccess, onError });
-  const saveTemplate = trpc.statutory.settings.saveRegisterTemplate.useMutation({ onSuccess, onError });
+  const saveTemplate = trpc.statutory.settings.saveRegisterTemplate.useMutation({
+    onSuccess,
+    onError,
+  });
   const submit = () => {
     let parsed: unknown;
     try {
@@ -438,7 +499,14 @@ function VersionDialog({
       return;
     }
     setNotJson(false);
-    const input = { key: keyName, name, stateCode, effectiveFrom: from!, definition: parsed, verified };
+    const input = {
+      key: keyName,
+      name,
+      stateCode,
+      effectiveFrom: from!,
+      definition: parsed,
+      verified,
+    };
     if (kind === 'layout') saveLayout.mutate(input);
     else saveTemplate.mutate(input);
   };
@@ -465,7 +533,12 @@ function VersionDialog({
       >
         <div className="flex flex-col gap-4">
           <Field label={t('effectiveFrom')}>
-            <DatePicker aria-label={t('effectiveFrom')} value={from} onValueChange={setFrom} today={today} />
+            <DatePicker
+              aria-label={t('effectiveFrom')}
+              value={from}
+              onValueChange={setFrom}
+              today={today}
+            />
           </Field>
           <Field label={t('definition')}>
             <Textarea
@@ -479,7 +552,11 @@ function VersionDialog({
           </Field>
           {notJson && <Banner tone="negative" title={t('notJson')} />}
           <label className="flex items-center gap-2 text-callout">
-            <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={verified}
+              onChange={(e) => setVerified(e.target.checked)}
+            />
             {t('confirmed')}
           </label>
         </div>

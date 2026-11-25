@@ -62,20 +62,7 @@ export function toDays(text: string, rounding: Rounding): number | null {
   return fraction >= 0.5 ? whole + 1 : whole;
 }
 
-const MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_LONG = [
   'January',
   'February',
@@ -104,7 +91,10 @@ export function monthLabel(iso: string): string {
 }
 
 /** Date in a layout's format from an ISO date. */
-export function formatDate(iso: string, format: 'DD/MM/YYYY' | 'DD-MM-YYYY' | 'YYYY-MM-DD'): string {
+export function formatDate(
+  iso: string,
+  format: 'DD/MM/YYYY' | 'DD-MM-YYYY' | 'YYYY-MM-DD',
+): string {
   const [y, m, d] = iso.split('-') as [string, string, string];
   if (format === 'YYYY-MM-DD') return iso;
   const sep = format === 'DD/MM/YYYY' ? '/' : '-';

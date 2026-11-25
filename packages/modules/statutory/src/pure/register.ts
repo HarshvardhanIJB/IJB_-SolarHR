@@ -77,7 +77,8 @@ export type RegisterTemplate = z.infer<typeof registerTemplateSchema>;
 export function validateTemplate(t: RegisterTemplate): string[] {
   const problems: string[] = [];
   const allowed = new Set(REGISTER_SOURCES[t.kind]);
-  for (const c of t.columns) if (!allowed.has(c.source)) problems.push(`unknown source ${c.source}`);
+  for (const c of t.columns)
+    if (!allowed.has(c.source)) problems.push(`unknown source ${c.source}`);
   const seen = new Set<string>();
   for (const c of t.columns) {
     if (seen.has(c.source)) problems.push(`source ${c.source} used twice`);
@@ -138,7 +139,9 @@ export function layoutTable(
     }
     headings.push(c.heading);
     money.push(MONEY_SOURCES.has(c.source));
-    aligns.push(c.align ?? (MONEY_SOURCES.has(c.source) || COUNT_SOURCES.has(c.source) ? 'right' : 'left'));
+    aligns.push(
+      c.align ?? (MONEY_SOURCES.has(c.source) || COUNT_SOURCES.has(c.source) ? 'right' : 'left'),
+    );
     keys.push(c.source);
   }
   const body = rows.map((r, i) => keys.map((k) => (k === 'serial' ? i + 1 : (r[k] ?? null))));

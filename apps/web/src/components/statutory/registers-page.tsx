@@ -13,7 +13,12 @@ import {
   Skeleton,
   toast,
 } from '@solarhr/ui';
-import { addMonths, monthBounds, REGISTER_KINDS, type RegisterKind } from '@solarhr/module-statutory/client';
+import {
+  addMonths,
+  monthBounds,
+  REGISTER_KINDS,
+  type RegisterKind,
+} from '@solarhr/module-statutory/client';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -83,7 +88,15 @@ export function RegistersPage() {
   );
 }
 
-function KindCard({ kind, entityId, month }: { kind: RegisterKind; entityId: string; month: string }) {
+function KindCard({
+  kind,
+  entityId,
+  month,
+}: {
+  kind: RegisterKind;
+  entityId: string;
+  month: string;
+}) {
   const t = useTranslations('statutory.registers');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -132,7 +145,8 @@ function MadeList({ entityId, month }: { entityId: string; month: string }) {
     { legalEntityId: entityId, month },
     {
       retry: false,
-      refetchInterval: (query) => (query.state.data?.some((f) => f.status === 'queued') ? 4000 : false),
+      refetchInterval: (query) =>
+        query.state.data?.some((f) => f.status === 'queued') ? 4000 : false,
     },
   );
   const download = trpc.statutory.registers.download.useMutation({
@@ -145,21 +159,34 @@ function MadeList({ entityId, month }: { entityId: string; month: string }) {
         {t('made')}
       </h2>
       {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
-      {list.data && list.data.length === 0 && <p className="text-callout text-text-2">{t('noFiles')}</p>}
+      {list.data && list.data.length === 0 && (
+        <p className="text-callout text-text-2">{t('noFiles')}</p>
+      )}
       <ul className="flex flex-col gap-3" data-testid="register-files">
         {(list.data ?? []).map((f) => (
           <Card key={f.id} as="li" padding="md" data-testid="register-file" data-status={f.status}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-headline">
-                  {t('fileLine', { kind: t(`kinds.${f.kind}`), format: f.format === 'xlsx' ? t('excel') : t('pdf') })}
+                  {t('fileLine', {
+                    kind: t(`kinds.${f.kind}`),
+                    format: f.format === 'xlsx' ? t('excel') : t('pdf'),
+                  })}
                 </p>
                 <p className="text-callout text-text-2">
                   {t('fileMeta', { name: f.madeBy ?? '', date: day(f.madeOn) })}
                 </p>
               </div>
-              <Badge tone={f.status === 'ready' ? 'positive' : f.status === 'failed' ? 'negative' : 'warning'}>
-                {f.status === 'ready' ? t('ready') : f.status === 'failed' ? t('failed') : t('queuedStatus')}
+              <Badge
+                tone={
+                  f.status === 'ready' ? 'positive' : f.status === 'failed' ? 'negative' : 'warning'
+                }
+              >
+                {f.status === 'ready'
+                  ? t('ready')
+                  : f.status === 'failed'
+                    ? t('failed')
+                    : t('queuedStatus')}
               </Badge>
               {f.status === 'ready' && (
                 <Button

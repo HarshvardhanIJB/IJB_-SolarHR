@@ -60,7 +60,12 @@ export async function listLayouts(s: ScopedSession): Promise<LayoutRow[]> {
 /** The layout in force for a kind of filing, a state and a month: the newest active version effective on the month's last day. */
 export async function layoutFor(
   s: ScopedSession,
-  input: { filing: FilingKind; stateCode: string | null; periodTo: string; layoutId?: string | undefined },
+  input: {
+    filing: FilingKind;
+    stateCode: string | null;
+    periodTo: string;
+    layoutId?: string | undefined;
+  },
 ): Promise<LayoutRow> {
   const kinds = (Object.keys(FILING_OF_LAYOUT) as LayoutKind[]).filter(
     (k) => FILING_OF_LAYOUT[k] === input.filing,
@@ -77,7 +82,10 @@ export async function layoutFor(
           sql`, `,
         )})`,
         lte(statutoryLayouts.effectiveFrom, input.periodTo),
-        or(isNull(statutoryLayouts.effectiveTo), sql`${statutoryLayouts.effectiveTo} >= ${input.periodTo}`),
+        or(
+          isNull(statutoryLayouts.effectiveTo),
+          sql`${statutoryLayouts.effectiveTo} >= ${input.periodTo}`,
+        ),
         input.layoutId ? eq(statutoryLayouts.id, input.layoutId) : undefined,
       ),
     )
@@ -104,10 +112,12 @@ export async function saveLayout(
   },
 ): Promise<LayoutRow> {
   require_(s, 'statutory.settings.manage');
-  if (!/^[a-z][a-z0-9_]{1,40}$/.test(input.key)) throw new ValidationError('errors.statutory.layoutKey');
+  if (!/^[a-z][a-z0-9_]{1,40}$/.test(input.key))
+    throw new ValidationError('errors.statutory.layoutKey');
   const name = input.name.trim();
   if (name.length < 2 || name.length > 80) throw new ValidationError('errors.statutory.layoutName');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom)) throw new ValidationError('errors.core.badDate');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
+    throw new ValidationError('errors.core.badDate');
   if (input.stateCode !== null && !/^[A-Z]{2}$/.test(input.stateCode))
     throw new ValidationError('errors.statutory.state');
   const parsed = layoutSchema.safeParse(input.definition);
@@ -119,7 +129,8 @@ export async function saveLayout(
     .where(and(eq(statutoryLayouts.orgId, s.actor.orgId), eq(statutoryLayouts.key, input.key)))
     .orderBy(desc(statutoryLayouts.version))
     .limit(1);
-  if (latest && latest.kind !== parsed.data.kind) throw new ConflictError('errors.statutory.layoutKind');
+  if (latest && latest.kind !== parsed.data.kind)
+    throw new ConflictError('errors.statutory.layoutKind');
   if (latest && input.effectiveFrom <= latest.effectiveFrom)
     throw new ConflictError('errors.statutory.layoutDate');
   if (latest && latest.effectiveTo === null)

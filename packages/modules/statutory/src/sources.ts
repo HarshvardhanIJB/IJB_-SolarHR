@@ -130,15 +130,13 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
         workState:
           settingStates.get(p.employmentId) ??
           (p.dims.locationId ? (states.get(p.dims.locationId) ?? null) : null),
-        lines: p.lines.map(
-          (l): SourceLine => ({
-            code: l.code,
-            section: l.section,
-            effect: l.effect,
-            amount: l.amount,
-            forPeriod: l.forPeriod,
-          }),
-        ),
+        lines: p.lines.map((l): SourceLine => ({
+          code: l.code,
+          section: l.section,
+          effect: l.effect,
+          amount: l.amount,
+          forPeriod: l.forPeriod,
+        })),
         gross: p.totals.gross,
         time: sheet?.time
           ? {

@@ -50,7 +50,11 @@ export function CompliancePage() {
   const [dueIn, setDueIn] = useState('all');
   const [shown, setShown] = useState<string | null>(null);
   const query = trpc.statutory.calendar.get.useQuery(
-    { ...(entity ? { legalEntityId: entity } : {}), ...(fromMonth ? { fromMonth } : {}), months: 12 },
+    {
+      ...(entity ? { legalEntityId: entity } : {}),
+      ...(fromMonth ? { fromMonth } : {}),
+      months: 12,
+    },
     { retry: false },
   );
   const open = trpc.statutory.obligation.open.useMutation({
@@ -112,7 +116,10 @@ export function CompliancePage() {
               })}
             />
           )}
-          <section aria-label={t('counts.overdue')} className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <section
+            aria-label={t('counts.overdue')}
+            className="grid grid-cols-2 gap-3 md:grid-cols-4"
+          >
             <StatTile label={t('counts.overdue')} value={data.counts.overdue} />
             <StatTile label={t('counts.due_soon')} value={data.counts.due_soon} />
             <StatTile label={t('counts.upcoming')} value={data.counts.upcoming} />
@@ -127,7 +134,10 @@ export function CompliancePage() {
                 onClick={() => setFromMonth(addMonths(data.fromMonth, -12))}
                 data-testid="year-previous"
               />
-              <span className="min-w-36 text-center text-callout font-medium" data-testid="year-label">
+              <span
+                className="min-w-36 text-center text-callout font-medium"
+                data-testid="year-label"
+              >
                 {fy ? t('years', { label: fy.label }) : ''}
               </span>
               <Button
@@ -193,7 +203,11 @@ export function CompliancePage() {
             </p>
           </div>
           {data.rows.length === 0 ? (
-            <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
+            <EmptyState
+              illustration="documents"
+              title={t('emptyTitle')}
+              description={t('emptyText')}
+            />
           ) : view === 'calendar' && monthShown ? (
             <MonthView
               rows={rows}
@@ -240,14 +254,19 @@ function ObligationList({
               </p>
               <p className="text-callout text-text-2">
                 {tc('owner', {
-                  name: row.owner.type === 'role' ? tc('ownerRole', { role: row.owner.label }) : row.owner.label,
+                  name:
+                    row.owner.type === 'role'
+                      ? tc('ownerRole', { role: row.owner.label })
+                      : row.owner.label,
                 })}
               </p>
             </div>
             <div className="flex flex-col items-start gap-1 sm:items-end">
               <Badge tone={STATUS_TONE[row.status]}>{t(`status.${row.status}`)}</Badge>
               <p className="text-callout">{tc('due', { date: day(row.dueDate) })}</p>
-              <p className={cn('text-caption', row.daysToDue < 0 ? 'text-negative' : 'text-text-2')}>
+              <p
+                className={cn('text-caption', row.daysToDue < 0 ? 'text-negative' : 'text-text-2')}
+              >
                 {row.status === 'paid' || row.status === 'filed'
                   ? ''
                   : row.daysToDue === 0

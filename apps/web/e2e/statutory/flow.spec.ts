@@ -39,7 +39,9 @@ test('a PF return goes from members to a confirmed payment', async ({ browser, b
   await pickEntity(page);
   await page.getByRole('combobox', { name: 'Due in' }).click();
   await page.getByRole('option', { name: 'September 2026' }).click();
-  const row = page.getByTestId('obligation-row').filter({ hasText: 'Provident fund return and payment' });
+  const row = page
+    .getByTestId('obligation-row')
+    .filter({ hasText: 'Provident fund return and payment' });
   await expect(row).toContainText('Overdue');
   await expect(row).toContainText('Due 15 Sep 2026');
   await row.getByTestId('open-obligation').click();
@@ -88,7 +90,9 @@ test('a PF return goes from members to a confirmed payment', async ({ browser, b
   await page.getByTestId('record-save').click();
   await expect(page.getByTestId('challan-row')).toHaveCount(1);
   await expect(page.getByTestId('challan-row')).toHaveAttribute('data-status', 'pending');
-  await expect(page.getByTestId('challan-row')).toContainText('You recorded this, so someone else has to confirm it.');
+  await expect(page.getByTestId('challan-row')).toContainText(
+    'You recorded this, so someone else has to confirm it.',
+  );
   await expect(page.getByTestId('confirm-challan')).toHaveCount(0);
 
   // A second person confirms it.
@@ -97,7 +101,10 @@ test('a PF return goes from members to a confirmed payment', async ({ browser, b
   await expect(confirmer.page.getByTestId('challan-row')).toHaveAttribute('data-status', 'pending');
   await expect(confirmer.page.getByTestId('record-filed')).toHaveCount(0);
   await confirmer.page.getByTestId('confirm-challan').click();
-  await expect(confirmer.page.getByTestId('challan-row')).toHaveAttribute('data-status', 'confirmed');
+  await expect(confirmer.page.getByTestId('challan-row')).toHaveAttribute(
+    'data-status',
+    'confirmed',
+  );
   await expect(confirmer.page.getByRole('main')).toContainText('Filed');
 
   // The payment differs from the amount due: the recorder has to say why.
@@ -114,13 +121,18 @@ test('a PF return goes from members to a confirmed payment', async ({ browser, b
   await expect(amount).toHaveValue('1000');
   await expect(page.getByTestId('record-save')).toBeDisabled();
   await expect(page.getByTestId('record-reason')).toBeVisible();
-  await page.getByTestId('record-reason').fill('Short by the rest of the month, paid with the next challan.');
+  await page
+    .getByTestId('record-reason')
+    .fill('Short by the rest of the month, paid with the next challan.');
   await page.getByTestId('record-save').click();
   await expect(page.getByTestId('challan-row').first()).toContainText('Paid ₹1,000.00 against');
   await expect(page.getByTestId('challan-row').first()).toHaveAttribute('data-status', 'pending');
   await open(confirmer.page, `/staff/compliance/filings/${ids().obligations.pf}`);
   await confirmer.page.getByTestId('confirm-challan').click();
-  await expect(confirmer.page.getByTestId('challan-row').first()).toHaveAttribute('data-status', 'confirmed');
+  await expect(confirmer.page.getByTestId('challan-row').first()).toHaveAttribute(
+    'data-status',
+    'confirmed',
+  );
 
   // The calendar shows it paid.
   await open(page, '/staff/compliance');
@@ -134,7 +146,10 @@ test('a PF return goes from members to a confirmed payment', async ({ browser, b
   await confirmer.context.close();
 });
 
-test('registers are made as Excel at once and as PDF by the worker', async ({ browser, baseURL }) => {
+test('registers are made as Excel at once and as PDF by the worker', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(240_000);
   const maker = await session(browser, baseURL!, MAKER_STATE);
   const page = maker.page;
@@ -154,19 +169,33 @@ test('registers are made as Excel at once and as PDF by the worker', async ({ br
   await page.getByTestId('request-deductions-pdf').click();
   await expect(page.getByTestId('register-file').filter({ hasText: 'Being drawn' })).toHaveCount(1);
   await runWorkerOnce();
-  await expect(page.getByTestId('register-file').filter({ hasText: 'Being drawn' })).toHaveCount(0, {
-    timeout: 30_000,
-  });
+  await expect(page.getByTestId('register-file').filter({ hasText: 'Being drawn' })).toHaveCount(
+    0,
+    {
+      timeout: 30_000,
+    },
+  );
   const [pdf] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByTestId('register-file').filter({ hasText: 'PDF' }).getByTestId('download-register').click(),
+    page
+      .getByTestId('register-file')
+      .filter({ hasText: 'PDF' })
+      .getByTestId('download-register')
+      .click(),
   ]);
   expect(pdf.suggestedFilename()).toBe('deductions-register-2026-08.pdf');
-  expect(readFileSync((await pdf.path())!).subarray(0, 4).toString()).toBe('%PDF');
+  expect(
+    readFileSync((await pdf.path())!)
+      .subarray(0, 4)
+      .toString(),
+  ).toBe('%PDF');
   await maker.context.close();
 });
 
-test('HR sets an owner and the reminder days; a payroll person cannot', async ({ browser, baseURL }) => {
+test('HR sets an owner and the reminder days; a payroll person cannot', async ({
+  browser,
+  baseURL,
+}) => {
   test.setTimeout(240_000);
   const confirmer = await session(browser, baseURL!, CONFIRMER_STATE);
   const maker = await session(browser, baseURL!, MAKER_STATE);
@@ -182,7 +211,9 @@ test('HR sets an owner and the reminder days; a payroll person cannot', async ({
   await owners.getByRole('combobox', { name: 'Role' }).click();
   await page.getByRole('option', { name: 'Payroll', exact: true }).click();
   await owners.getByTestId('owner-save').click();
-  await expect(page.getByTestId('owner-row').filter({ hasText: 'Provident fund return and payment' })).toHaveCount(1);
+  await expect(
+    page.getByTestId('owner-row').filter({ hasText: 'Provident fund return and payment' }),
+  ).toHaveCount(1);
   // Reminders: new lead days, saved and read back.
   await page.getByTestId('lead-days').fill('10, 5, 2');
   await page.getByTestId('reminders-save').click();
@@ -198,7 +229,9 @@ test('HR sets an owner and the reminder days; a payroll person cannot', async ({
   await maker.page.getByRole('combobox', { name: 'Due in' }).click();
   await maker.page.getByRole('option', { name: 'October 2026' }).click();
   await expect(
-    maker.page.getByTestId('obligation-row').filter({ hasText: 'Provident fund return and payment' }),
+    maker.page
+      .getByTestId('obligation-row')
+      .filter({ hasText: 'Provident fund return and payment' }),
   ).toContainText('Owner: Payroll role');
   // A payroll person sees the settings but has no way to change them.
   await open(maker.page, '/staff/compliance/settings');

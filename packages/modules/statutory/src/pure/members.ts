@@ -78,12 +78,7 @@ export interface ArrearsEntry {
 }
 
 export type ProblemCode =
-  | 'NO_UAN'
-  | 'NO_ESIC'
-  | 'WAGE_NOT_FOUND'
-  | 'NO_WORK_STATE'
-  | 'NO_REGISTRATION'
-  | 'NEGATIVE_AMOUNT';
+  'NO_UAN' | 'NO_ESIC' | 'WAGE_NOT_FOUND' | 'NO_WORK_STATE' | 'NO_REGISTRATION' | 'NEGATIVE_AMOUNT';
 
 export interface Problem {
   code: ProblemCode;
@@ -200,7 +195,12 @@ export function buildMembers(input: BuildInput): BuildOutput {
     // Arrears of this kind: listed, never merged into the month's amounts.
     for (const l of p.lines) {
       const m = ARREARS.exec(l.code);
-      if (m && codes.has(m[2]!) && l.amount !== 0n && (!stateScoped || p.workState === input.stateCode))
+      if (
+        m &&
+        codes.has(m[2]!) &&
+        l.amount !== 0n &&
+        (!stateScoped || p.workState === input.stateCode)
+      )
         arrears.push({
           personId: p.personId,
           name: p.name,
@@ -251,7 +251,11 @@ export function buildMembers(input: BuildInput): BuildOutput {
         name: p.name,
         detail: 'eps',
       });
-    if (input.kind === 'pf' && a.pfEdli !== 0n && (p.wages.pfWage === null || input.edliCeiling === null))
+    if (
+      input.kind === 'pf' &&
+      a.pfEdli !== 0n &&
+      (p.wages.pfWage === null || input.edliCeiling === null)
+    )
       problems.push({
         code: 'WAGE_NOT_FOUND',
         blocking: true,
@@ -289,8 +293,7 @@ export function buildMembers(input: BuildInput): BuildOutput {
       wages,
       payableDays: p.time?.payableDays ?? '0',
       lopDays: p.time?.lopDays ?? '0',
-      lastWorkingDay:
-        p.time && p.time.employedTo < input.periodTo ? p.time.employedTo : null,
+      lastWorkingDay: p.time && p.time.employedTo < input.periodTo ? p.time.employedTo : null,
     });
   }
 

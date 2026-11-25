@@ -139,7 +139,10 @@ const challan = router({
         kind: z.enum(['filed', 'paid']),
         eventDate: date,
         referenceNo: text(40),
-        amount: z.string().regex(/^\d{1,15}$/).optional(),
+        amount: z
+          .string()
+          .regex(/^\d{1,15}$/)
+          .optional(),
         bankReference: text(40).optional(),
         differenceReason: text(300).optional(),
         proofDocumentId: id.optional(),
@@ -164,7 +167,11 @@ const proof = router({
         obligationId: id,
         fileName: text(200).min(1),
         mediaType: text(100),
-        sizeBytes: z.number().int().min(1).max(25 * 1024 * 1024),
+        sizeBytes: z
+          .number()
+          .int()
+          .min(1)
+          .max(25 * 1024 * 1024),
       }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => requestProofUpload(s, input))),
@@ -208,9 +215,7 @@ const settings = router({
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => saveSettings(s, input))),
   setEntityOwner: settingsManage
-    .input(
-      z.object({ legalEntityId: id, kind: kind.nullable(), owner: owner.nullable() }),
-    )
+    .input(z.object({ legalEntityId: id, kind: kind.nullable(), owner: owner.nullable() }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => setEntityOwner(s, { ...input, kind: input.kind as never })),
     ),
@@ -244,4 +249,12 @@ const settings = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => saveRegisterTemplate(s, input))),
 });
 
-export const statutory = router({ calendar, obligation, filing, challan, proof, registers, settings });
+export const statutory = router({
+  calendar,
+  obligation,
+  filing,
+  challan,
+  proof,
+  registers,
+  settings,
+});

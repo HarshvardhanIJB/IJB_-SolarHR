@@ -44,7 +44,11 @@ export interface FileProblem {
 export type FileRecord = Record<string, string | bigint | null>;
 
 /** The record of one member for a kind of file: field name to value (bigint = paise; text otherwise). */
-export function recordOf(layoutKind: LayoutDefinition['kind'], m: Member, ids: FileIds): FileRecord {
+export function recordOf(
+  layoutKind: LayoutDefinition['kind'],
+  m: Member,
+  ids: FileIds,
+): FileRecord {
   switch (layoutKind) {
     case 'pf_ecr':
       return {
@@ -141,7 +145,9 @@ function cellOf(
       return { cell: { text: raw, value: null } };
     }
     case 'date':
-      return { cell: { text: formatDate(raw as string, column.dateFormat ?? 'DD/MM/YYYY'), value: null } };
+      return {
+        cell: { text: formatDate(raw as string, column.dateFormat ?? 'DD/MM/YYYY'), value: null },
+      };
     default:
       return { cell: { text: String(raw), value: null } };
   }
@@ -160,8 +166,7 @@ export interface RenderedFile {
 }
 
 export type RenderResult =
-  | { ok: true; file: RenderedFile }
-  | { ok: false; problems: FileProblem[] };
+  { ok: true; file: RenderedFile } | { ok: false; problems: FileProblem[] };
 
 const EOL = { LF: '\n', CRLF: '\r\n' } as const;
 
@@ -183,12 +188,22 @@ export function renderFile(input: {
     for (const column of layout.columns) {
       const made = cellOf(column, record[column.field] ?? null);
       if ('problem' in made) {
-        problems.push({ code: made.problem, row: index + 1, field: column.field, personId: m.personId });
+        problems.push({
+          code: made.problem,
+          row: index + 1,
+          field: column.field,
+          personId: m.personId,
+        });
         row.push('');
         continue;
       }
       if (made.cell.text === '' && column.required)
-        problems.push({ code: 'MISSING_VALUE', row: index + 1, field: column.field, personId: m.personId });
+        problems.push({
+          code: 'MISSING_VALUE',
+          row: index + 1,
+          field: column.field,
+          personId: m.personId,
+        });
       if (column.total && made.cell.value !== null) totals[column.field]! += made.cell.value;
       row.push(made.cell.text);
     }
@@ -217,7 +232,11 @@ export function renderFile(input: {
     ...Object.keys(totals)
       .sort()
       .map((k) => `${k}=${totals[k]}`),
-    ...(summary ? Object.keys(summary).sort().map((k) => `${k}=${summary[k]}`) : []),
+    ...(summary
+      ? Object.keys(summary)
+          .sort()
+          .map((k) => `${k}=${summary[k]}`)
+      : []),
   ].join('|');
   return { ok: true, file: { header, rows, totals, summary, text, controlText } };
 }
@@ -296,7 +315,8 @@ export function validateRows(
       if (c.exactLength && text.length !== c.exactLength) add('WRONG_LENGTH', rowNo, c.field);
       if (c.maxLength && text.length > c.maxLength) add('TOO_LONG', rowNo, c.field);
       if (c.minLength && text.length < c.minLength) add('TOO_SHORT', rowNo, c.field);
-      if (c.pattern && !new RegExp(`^(?:${c.pattern})$`).test(text)) add('BAD_PATTERN', rowNo, c.field);
+      if (c.pattern && !new RegExp(`^(?:${c.pattern})$`).test(text))
+        add('BAD_PATTERN', rowNo, c.field);
       if (c.type === 'digits' && !/^\d+$/.test(text)) add('NOT_DIGITS', rowNo, c.field);
       if (c.type === 'integer' && !/^-?\d+$/.test(text)) add('NOT_INTEGER', rowNo, c.field);
       if (c.type === 'date' && parseDate(text, c.dateFormat ?? 'DD/MM/YYYY') === null)
@@ -317,7 +337,8 @@ export function validateRows(
   if (layout.summary) {
     const got = options.summary ?? null;
     for (const s of layout.summary)
-      if (!got || got[s.key] !== (expected.summary ?? {})[s.key]) add('SUMMARY_MISMATCH', null, s.key);
+      if (!got || got[s.key] !== (expected.summary ?? {})[s.key])
+        add('SUMMARY_MISMATCH', null, s.key);
   }
   return problems;
 }
@@ -385,7 +406,10 @@ export function expectedFile(
     }
     let sum = 0n;
     for (const m of members) {
-      const made = cellOf(column, recordOf(layout.kind, m, { uan: null, esic: null })[column.field] ?? null);
+      const made = cellOf(
+        column,
+        recordOf(layout.kind, m, { uan: null, esic: null })[column.field] ?? null,
+      );
       if ('cell' in made && made.cell.value !== null) sum += made.cell.value;
     }
     out[column.field] = sum;
@@ -398,7 +422,9 @@ export function expectedFile(
       ? Object.fromEntries(
           layout.summary.map((s) => [
             s.key,
-            s.key === 'members' ? summaryValues.members.toString() : amountText(summaryValues[s.key]),
+            s.key === 'members'
+              ? summaryValues.members.toString()
+              : amountText(summaryValues[s.key]),
           ]),
         )
       : null,

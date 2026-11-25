@@ -3,7 +3,12 @@ import { LAYOUT_FORMAT, layoutSchema, validateLayout, type LayoutDefinition } fr
 import { buildMembers, totalsOf } from './members';
 import { expectedFile, parseText, renderFile, validateRows, validateText } from './file';
 import { TEAM } from './fixtures';
-import { DEMO_ESI_SHEET, DEMO_LWF_STATEMENT, DEMO_PF_ECR, DEMO_PT_STATEMENT } from '../demo-layouts';
+import {
+  DEMO_ESI_SHEET,
+  DEMO_LWF_STATEMENT,
+  DEMO_PF_ECR,
+  DEMO_PT_STATEMENT,
+} from '../demo-layouts';
 
 const build = () => {
   const built = buildMembers({
@@ -36,7 +41,10 @@ describe('the demo layouts', () => {
   it('refuse a layout with a missing, duplicate or unknown field', () => {
     const without: LayoutDefinition = { ...DEMO_PF_ECR, columns: DEMO_PF_ECR.columns.slice(1) };
     expect(validateLayout(without)).toContainEqual({ code: 'MISSING_FIELD', field: 'uan' });
-    const dup: LayoutDefinition = { ...DEMO_PF_ECR, columns: [...DEMO_PF_ECR.columns, DEMO_PF_ECR.columns[0]!] };
+    const dup: LayoutDefinition = {
+      ...DEMO_PF_ECR,
+      columns: [...DEMO_PF_ECR.columns, DEMO_PF_ECR.columns[0]!],
+    };
     expect(validateLayout(dup).map((i) => i.code)).toContain('DUPLICATE_FIELD');
     const unknown: LayoutDefinition = {
       ...DEMO_PF_ECR,
@@ -58,7 +66,9 @@ describe('the ECR text file', () => {
   it('renders one line per member with eleven separated fields and passes the check', () => {
     const lines = text.split('\r\n').filter(Boolean);
     expect(lines).toHaveLength(3);
-    expect(lines[0]).toBe('100251000001#~#Anil Demo-Stat#~#45000#~#15000#~#15000#~#15000#~#1800#~#1250#~#550#~#1#~#0');
+    expect(lines[0]).toBe(
+      '100251000001#~#Anil Demo-Stat#~#45000#~#15000#~#15000#~#15000#~#1800#~#1250#~#550#~#1#~#0',
+    );
     expect(validateText(DEMO_PF_ECR, text, expected)).toEqual([]);
   });
 
@@ -71,15 +81,30 @@ describe('the ECR text file', () => {
 
   it('is refused when a field is short, a separator is missing, a digit is wrong or a total is off', () => {
     const lines = text.split('\r\n').filter(Boolean);
-    const codes = (changed: string[]) => validateText(DEMO_PF_ECR, `${changed.join('\r\n')}\r\n`, expected).map((p) => p.code);
-    expect(codes([lines[0]!.replace('#~#45000', ''), lines[1]!, lines[2]!])).toContain('FIELD_COUNT');
-    expect(codes([lines[0]!.replace('100251000001', '10025100001'), lines[1]!, lines[2]!])).toContain('WRONG_LENGTH');
-    expect(codes([lines[0]!.replace('100251000001', '10025100000A'), lines[1]!, lines[2]!])).toContain('NOT_DIGITS');
-    expect(codes([lines[0]!.replace('#~#1800#~#', '#~#18.5#~#'), lines[1]!, lines[2]!])).toContain('BAD_AMOUNT');
-    expect(codes([lines[0]!.replace('#~#1800#~#', '#~#1900#~#'), lines[1]!, lines[2]!])).toContain('TOTAL_MISMATCH');
+    const codes = (changed: string[]) =>
+      validateText(DEMO_PF_ECR, `${changed.join('\r\n')}\r\n`, expected).map((p) => p.code);
+    expect(codes([lines[0]!.replace('#~#45000', ''), lines[1]!, lines[2]!])).toContain(
+      'FIELD_COUNT',
+    );
+    expect(
+      codes([lines[0]!.replace('100251000001', '10025100001'), lines[1]!, lines[2]!]),
+    ).toContain('WRONG_LENGTH');
+    expect(
+      codes([lines[0]!.replace('100251000001', '10025100000A'), lines[1]!, lines[2]!]),
+    ).toContain('NOT_DIGITS');
+    expect(codes([lines[0]!.replace('#~#1800#~#', '#~#18.5#~#'), lines[1]!, lines[2]!])).toContain(
+      'BAD_AMOUNT',
+    );
+    expect(codes([lines[0]!.replace('#~#1800#~#', '#~#1900#~#'), lines[1]!, lines[2]!])).toContain(
+      'TOTAL_MISMATCH',
+    );
     expect(codes([lines[0]!, lines[1]!])).toContain('COUNT_MISMATCH');
-    expect(codes([lines[0]!.replace('Anil', 'A#~#nil'), lines[1]!, lines[2]!])).toContain('FIELD_COUNT');
-    expect(validateText(DEMO_PF_ECR, text.replace(/\r\n/g, '\n'), expected).map((p) => p.code)).toEqual(['LINE_ENDING']);
+    expect(codes([lines[0]!.replace('Anil', 'A#~#nil'), lines[1]!, lines[2]!])).toContain(
+      'FIELD_COUNT',
+    );
+    expect(
+      validateText(DEMO_PF_ECR, text.replace(/\r\n/g, '\n'), expected).map((p) => p.code),
+    ).toEqual(['LINE_ENDING']);
     expect(parseText(DEMO_PF_ECR, 'a#~#b')).toBeNull();
   });
 
@@ -87,15 +112,27 @@ describe('the ECR text file', () => {
     const odd = { ...members[0]!, amounts: { ...members[0]!.amounts, pfEmployee: 180050n } };
     const bad = renderFile({ layout: DEMO_PF_ECR, kind: 'pf', members: [odd], ids, totals });
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(bad.problems[0]).toMatchObject({ code: 'FRACTIONAL_AMOUNT', field: 'epf_contribution' });
+    if (!bad.ok)
+      expect(bad.problems[0]).toMatchObject({
+        code: 'FRACTIONAL_AMOUNT',
+        field: 'epf_contribution',
+      });
     const long = { ...members[0]!, name: 'N'.repeat(90) };
     const ok = renderFile({ layout: DEMO_PF_ECR, kind: 'pf', members: [long], ids, totals });
     expect(ok.ok).toBe(true);
-    if (ok.ok) expect(validateText(DEMO_PF_ECR, ok.file.text!, expectedFile(DEMO_PF_ECR, [long], totals)).map((p) => p.code)).toContain('TOO_LONG');
+    if (ok.ok)
+      expect(
+        validateText(DEMO_PF_ECR, ok.file.text!, expectedFile(DEMO_PF_ECR, [long], totals)).map(
+          (p) => p.code,
+        ),
+      ).toContain('TOO_LONG');
   });
 
   it('writes whole rupees from wages by the layout’s own rounding rule', () => {
-    const wages = { ...members[0]!, wages: { ...members[0]!.wages, gross: 4500049n, epf: 1500050n } };
+    const wages = {
+      ...members[0]!,
+      wages: { ...members[0]!.wages, gross: 4500049n, epf: 1500050n },
+    };
     const r = renderFile({ layout: DEMO_PF_ECR, kind: 'pf', members: [wages], ids, totals });
     if (!r.ok) throw new Error('no');
     expect(r.file.rows[0]!.slice(2, 4)).toEqual(['45000', '15001']);
@@ -114,13 +151,31 @@ describe('state statements', () => {
       hasEsic: new Set(),
     });
     const totals = totalsOf('pt', built.members);
-    const r = renderFile({ layout: DEMO_PT_STATEMENT, kind: 'pt', members: built.members, ids: new Map(), totals });
+    const r = renderFile({
+      layout: DEMO_PT_STATEMENT,
+      kind: 'pt',
+      members: built.members,
+      ids: new Map(),
+      totals,
+    });
     if (!r.ok) throw new Error('no');
     const expected = expectedFile(DEMO_PT_STATEMENT, built.members, totals);
     expect(r.file.rows[0]).toEqual(['E001', 'Anil Demo-Stat', '45000.00', '200.00']);
-    expect(r.file.summary).toEqual({ members: '3', total_wages: '135000.00', total_contribution: '600.00' });
-    expect(validateRows(DEMO_PT_STATEMENT, r.file.rows, expected, { header: r.file.header, summary: r.file.summary })).toEqual([]);
-    const bad = validateRows(DEMO_PT_STATEMENT, r.file.rows, expected, { header: ['x'], summary: { ...r.file.summary, members: '4' } });
+    expect(r.file.summary).toEqual({
+      members: '3',
+      total_wages: '135000.00',
+      total_contribution: '600.00',
+    });
+    expect(
+      validateRows(DEMO_PT_STATEMENT, r.file.rows, expected, {
+        header: r.file.header,
+        summary: r.file.summary,
+      }),
+    ).toEqual([]);
+    const bad = validateRows(DEMO_PT_STATEMENT, r.file.rows, expected, {
+      header: ['x'],
+      summary: { ...r.file.summary, members: '4' },
+    });
     expect(bad.map((p) => p.code).sort()).toEqual(['HEADER_MISMATCH', 'SUMMARY_MISMATCH']);
   });
 });

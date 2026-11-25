@@ -213,6 +213,8 @@ describe('filings due', () => {
         overdue: true,
       },
     ]);
-    expect(filingRows([{ id: 'a', dueDate: '2026-10-15', overdue: false }])[0]!.overdue).toBe(false);
+    expect(filingRows([{ id: 'a', dueDate: '2026-10-15', overdue: false }])[0]!.overdue).toBe(
+      false,
+    );
   });
 });

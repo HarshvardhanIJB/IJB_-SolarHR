@@ -21,7 +21,10 @@ export const FILING_OF_LAYOUT: Record<LayoutKind, 'pf' | 'esi' | 'pt' | 'lwf'> =
 };
 
 /** Fields a renderer can fill, per kind of file, and what they hold. */
-export const FIELD_CATALOGUE: Record<LayoutKind, Record<string, 'text' | 'amount' | 'days' | 'date'>> = {
+export const FIELD_CATALOGUE: Record<
+  LayoutKind,
+  Record<string, 'text' | 'amount' | 'days' | 'date'>
+> = {
   pf_ecr: {
     uan: 'text',
     member_name: 'text',
@@ -73,9 +76,21 @@ export const REQUIRED_FIELDS: Record<LayoutKind, readonly string[]> = {
     'ncp_days',
     'refund_advances',
   ],
-  esi_sheet: ['ip_number', 'ip_name', 'days_worked', 'total_wages', 'reason_code', 'last_working_day'],
+  esi_sheet: [
+    'ip_number',
+    'ip_name',
+    'days_worked',
+    'total_wages',
+    'reason_code',
+    'last_working_day',
+  ],
   pt_statement: ['employee_code', 'employee_name', 'gross_wages', 'pt_amount'],
-  lwf_statement: ['employee_code', 'employee_name', 'employee_contribution', 'employer_contribution'],
+  lwf_statement: [
+    'employee_code',
+    'employee_name',
+    'employee_contribution',
+    'employer_contribution',
+  ],
 };
 
 export const SUMMARY_KEYS = [

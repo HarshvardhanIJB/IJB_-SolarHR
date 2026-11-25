@@ -79,7 +79,8 @@ export async function registerData(
   const ordered = [...grouped.values()].sort((a, b) => a[0]!.name.localeCompare(b[0]!.name));
   const { to } = monthBounds(input.month);
   const dayColumns: string[] = [];
-  for (let d = input.month, n = 1; d <= to; d = addDaysIso(d, 1), n += 1) dayColumns.push(String(n));
+  for (let d = input.month, n = 1; d <= to; d = addDaysIso(d, 1), n += 1)
+    dayColumns.push(String(n));
   const rows: Record<string, Cell>[] = [];
 
   if (input.kind === 'wage') {
@@ -114,7 +115,10 @@ export async function registerData(
     for (const mine of ordered)
       for (const p of mine)
         for (const l of p.lines)
-          if (l.effect === 'deduction' && (l.section === 'deductions' || l.section === 'recoveries'))
+          if (
+            l.effect === 'deduction' &&
+            (l.section === 'deductions' || l.section === 'recoveries')
+          )
             rows.push({
               employee_code: p.employeeCode ?? '',
               name: p.name,
@@ -134,7 +138,10 @@ export async function registerData(
     for (const mine of ordered) {
       const first = mine[0]!;
       const mineRecords = records.filter((r) => r.personId === first.personId);
-      const row: Record<string, Cell> = { employee_code: first.employeeCode ?? '', name: first.name };
+      const row: Record<string, Cell> = {
+        employee_code: first.employeeCode ?? '',
+        name: first.name,
+      };
       let present = 0;
       let absent = 0;
       let leave = 0;

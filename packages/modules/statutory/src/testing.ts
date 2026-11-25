@@ -4,11 +4,7 @@ import { approveRequest } from '@solarhr/core';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { proposePayAssignment } from '@solarhr/module-compensation';
 import { proposeIdentifier } from '@solarhr/module-people';
-import {
-  as,
-  seedPayrollOutputsForTest,
-  type Story,
-} from '@solarhr/module-payroll-outputs/testing';
+import { as, seedPayrollOutputsForTest, type Story } from '@solarhr/module-payroll-outputs/testing';
 import { seedStatutory } from './seed';
 import { registerStatutoryModule } from './register-module';
 
@@ -35,7 +31,11 @@ type Key = keyof Story['team']['fx']['persons'];
 /** The team's entity gets the registrations the calendar looks for (invented numbers). */
 export async function addRegistrations(st: Story, from = '2024-01-01'): Promise<void> {
   const entityId = st.team.fx.entityId;
-  const rows: { kind: 'pf' | 'esi' | 'pt' | 'lwf' | 'tan'; state: string | null; number: string }[] = [
+  const rows: {
+    kind: 'pf' | 'esi' | 'pt' | 'lwf' | 'tan';
+    state: string | null;
+    number: string;
+  }[] = [
     { kind: 'pf', state: null, number: `DEMO${st.prefix}PF0001` },
     { kind: 'esi', state: null, number: `DEMO${st.prefix}ESI01` },
     { kind: 'pt', state: 'MH', number: `DEMO${st.prefix}PT-MH` },
@@ -72,7 +72,8 @@ export async function addStatutoryIds(
     const kinds: ['uan' | 'esic', string][] = [];
     if (!options.withoutUan?.includes(key))
       kinds.push(['uan', `10${digits(salt, 4)}${digits(counter, 6)}`]);
-    if (options.esic?.includes(key)) kinds.push(['esic', `55${digits(salt, 3)}${digits(counter, 5)}`]);
+    if (options.esic?.includes(key))
+      kinds.push(['esic', `55${digits(salt, 3)}${digits(counter, 5)}`]);
     for (const [kind, value] of kinds) {
       const proposed = await as(st, st.team.hr, (s) =>
         proposeIdentifier(s, personId, { kind, value, effectiveFrom: '2026-01-01' }),
@@ -102,11 +103,7 @@ export async function revisePay(
 }
 
 /** Gives an existing login one more role, org-wide (a person who both records and could confirm). */
-export async function grantExtraRole(
-  st: Story,
-  userId: string,
-  roleKey: string,
-): Promise<void> {
+export async function grantExtraRole(st: Story, userId: string, roleKey: string): Promise<void> {
   const [role] = await st.t.client.db
     .select({ id: roles.id })
     .from(roles)

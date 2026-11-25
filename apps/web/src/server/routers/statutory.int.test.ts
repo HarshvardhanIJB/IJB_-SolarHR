@@ -25,7 +25,12 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'statutory.calendar.entities': (c) => c.statutory.calendar.entities(),
   'statutory.calendar.today': (c) => c.statutory.calendar.today(),
   'statutory.obligation.open': (c) =>
-    c.statutory.obligation.open({ legalEntityId: ID, kind: 'pf', stateCode: null, periodFrom: '2026-08-01' }),
+    c.statutory.obligation.open({
+      legalEntityId: ID,
+      kind: 'pf',
+      stateCode: null,
+      periodFrom: '2026-08-01',
+    }),
   'statutory.filing.get': (c) => c.statutory.filing.get({ obligationId: ID }),
   'statutory.filing.preview': (c) => c.statutory.filing.preview({ obligationId: ID }),
   'statutory.filing.prepare': (c) => c.statutory.filing.prepare({ obligationId: ID }),
@@ -42,14 +47,25 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     }),
   'statutory.challan.withdraw': (c) => c.statutory.challan.withdraw({ challanId: ID }),
   'statutory.challan.confirm': (c) => c.statutory.challan.confirm({ challanId: ID }),
-  'statutory.challan.reject': (c) => c.statutory.challan.reject({ challanId: ID, comment: 'Router test' }),
+  'statutory.challan.reject': (c) =>
+    c.statutory.challan.reject({ challanId: ID, comment: 'Router test' }),
   'statutory.proof.request': (c) =>
-    c.statutory.proof.request({ obligationId: ID, fileName: 'challan.pdf', mediaType: 'application/pdf', sizeBytes: 1000 }),
+    c.statutory.proof.request({
+      obligationId: ID,
+      fileName: 'challan.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 1000,
+    }),
   'statutory.proof.complete': (c) => c.statutory.proof.complete({ intentId: ID }),
   'statutory.registers.templates': (c) => c.statutory.registers.templates(),
   'statutory.registers.list': (c) => c.statutory.registers.list({ legalEntityId: ID }),
   'statutory.registers.request': (c) =>
-    c.statutory.registers.request({ legalEntityId: ID, month: '2026-08-01', kind: 'wage', format: 'xlsx' }),
+    c.statutory.registers.request({
+      legalEntityId: ID,
+      month: '2026-08-01',
+      kind: 'wage',
+      format: 'xlsx',
+    }),
   'statutory.registers.download': (c) => c.statutory.registers.download({ fileId: ID }),
   'statutory.settings.get': (c) => c.statutory.settings.get(),
   'statutory.settings.save': (c) =>
@@ -77,7 +93,12 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     }),
 };
 
-const READ = ['statutory.calendar.get', 'statutory.calendar.entities', 'statutory.calendar.today', 'statutory.settings.get'];
+const READ = [
+  'statutory.calendar.get',
+  'statutory.calendar.entities',
+  'statutory.calendar.today',
+  'statutory.settings.get',
+];
 const FILING_READ = [
   'statutory.obligation.open',
   'statutory.filing.get',
@@ -199,7 +220,9 @@ describe.skipIf(!gate.available)('statutory router permissions (database)', () =
   it('shows the calendar of the seeded entities to the director', async () => {
     const entities = await as('director').statutory.calendar.entities();
     expect(entities.length).toBeGreaterThan(0);
-    const calendar = await as('director').statutory.calendar.get({ legalEntityId: entities[0]!.id });
+    const calendar = await as('director').statutory.calendar.get({
+      legalEntityId: entities[0]!.id,
+    });
     expect(calendar.rows.length).toBeGreaterThan(0);
     expect(calendar.rows.every((r) => r.legalEntityId === entities[0]!.id)).toBe(true);
   });

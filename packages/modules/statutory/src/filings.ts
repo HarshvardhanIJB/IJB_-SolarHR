@@ -13,7 +13,15 @@ import { readDocument, requestDownload, storeDocument } from '@solarhr/core/docu
 import { revealStatutoryIds } from '@solarhr/module-people';
 import { AUDIT, DOC_TYPES, FILE_ACCESS, FILING_ERRORS, SEAL } from './constants';
 import { entityItems } from './calendar';
-import { delegated, namesOf, orgDays, require_, sealJson, unsealJson, type FileDeps } from './context';
+import {
+  delegated,
+  namesOf,
+  orgDays,
+  require_,
+  sealJson,
+  unsealJson,
+  type FileDeps,
+} from './context';
 import { sha256 } from './hash';
 import { layoutFor } from './layouts';
 import { filingsResource, obligationsResource, calendarEntitiesResource } from './resources';
@@ -223,10 +231,18 @@ async function compute(
         ),
       ),
     );
-  const reg = regs.find((r) => (kind === 'pt' || kind === 'lwf' ? r.stateCode === ob.stateCode : true));
+  const reg = regs.find((r) =>
+    kind === 'pt' || kind === 'lwf' ? r.stateCode === ob.stateCode : true,
+  );
   const problems: Problem[] = [];
   if (!reg)
-    problems.push({ code: 'NO_REGISTRATION', blocking: true, personId: null, name: null, detail: kind });
+    problems.push({
+      code: 'NO_REGISTRATION',
+      blocking: true,
+      personId: null,
+      name: null,
+      detail: kind,
+    });
   const has = { uan: new Set<string>(), esic: new Set<string>() };
   if (sources.runs.length > 0 && (kind === 'pf' || kind === 'esi')) {
     const candidates = kindCandidates(kind, sources.people);
@@ -297,16 +313,20 @@ async function registrationOf(
         ),
       ),
     );
-  const hit = regs.find((r) => (kind === 'pt' || kind === 'lwf' ? r.stateCode === ob.stateCode : true));
+  const hit = regs.find((r) =>
+    kind === 'pt' || kind === 'lwf' ? r.stateCode === ob.stateCode : true,
+  );
   return hit ? { number: hit.registrationNumber, authority: hit.authority } : null;
 }
 
 const readyOf = (c: Pick<Computed, 'checks' | 'problems' | 'noRuns' | 'members'>) =>
-  !c.noRuns &&
-  mismatchesOf(c.checks).length === 0 &&
-  !c.problems.some((p) => p.blocking);
+  !c.noRuns && mismatchesOf(c.checks).length === 0 && !c.problems.some((p) => p.blocking);
 
-async function obligationOf(s: ScopedSession, obligationId: string, kinds: readonly string[] = KINDS) {
+async function obligationOf(
+  s: ScopedSession,
+  obligationId: string,
+  kinds: readonly string[] = KINDS,
+) {
   const ob = await s.get(obligationsResource, obligationId);
   if (!kinds.includes(ob.kind)) throw new ValidationError('errors.statutory.noFiling');
   return ob;
@@ -317,7 +337,10 @@ async function filingRowOf(s: ScopedSession, obligationId: string) {
     .select()
     .from(statutoryFilings)
     .where(
-      and(eq(statutoryFilings.orgId, s.actor.orgId), eq(statutoryFilings.obligationId, obligationId)),
+      and(
+        eq(statutoryFilings.orgId, s.actor.orgId),
+        eq(statutoryFilings.obligationId, obligationId),
+      ),
     );
   return row;
 }
@@ -341,7 +364,9 @@ async function viewOf(
   const kind = ob.kind as ObligationKind;
   const entity = await s.get(calendarEntitiesResource, ob.legalEntityId);
   const cal = await entityItems(s, ob.legalEntityId, ob.periodFrom, 1);
-  const item = cal.items.find((i) => i.kind === ob.kind && (i.stateCode ?? null) === (ob.stateCode ?? null));
+  const item = cal.items.find(
+    (i) => i.kind === ob.kind && (i.stateCode ?? null) === (ob.stateCode ?? null),
+  );
   let stored: StoredPayload | null = null;
   let totals: FilingTotals | null = null;
   if (filing && filing.payloadEnc && filing.totalsEnc) {
@@ -353,7 +378,11 @@ async function viewOf(
   const t = stored ? totals : (live?.totals ?? null);
   const files = filing
     ? await s.tx
-        .select({ f: statutoryFilingFiles, layoutName: statutoryLayouts.name, verified: statutoryLayouts.verified })
+        .select({
+          f: statutoryFilingFiles,
+          layoutName: statutoryLayouts.name,
+          verified: statutoryLayouts.verified,
+        })
         .from(statutoryFilingFiles)
         .innerJoin(statutoryLayouts, eq(statutoryLayouts.id, statutoryFilingFiles.layoutId))
         .where(eq(statutoryFilingFiles.filingId, filing.id))
@@ -390,7 +419,8 @@ async function viewOf(
       runId: a.runId,
     })),
     totals: t ? totalsView(t) : null,
-    dueAmount: t && kind !== 'tds_deposit' && kind !== 'tds_quarterly' ? T(amountDue(kind, t)) : null,
+    dueAmount:
+      t && kind !== 'tds_deposit' && kind !== 'tds_quarterly' ? T(amountDue(kind, t)) : null,
     checks: (view?.checks ?? []).map(checkView),
     problems: (view?.problems ?? []).map((p) => ({
       code: p.code,
@@ -449,7 +479,14 @@ export async function previewFiling(
   if (filing && filing.status !== 'open' && filing.status !== 'prepared')
     return viewOf(s, ob, filing, null);
   const live = await compute(s, ob, deps);
-  return viewOf(s, ob, filing && filing.status === 'prepared' ? { ...filing, payloadEnc: null, totalsEnc: null } : filing, live);
+  return viewOf(
+    s,
+    ob,
+    filing && filing.status === 'prepared'
+      ? { ...filing, payloadEnc: null, totalsEnc: null }
+      : filing,
+    live,
+  );
 }
 
 export type PrepareResult =
@@ -474,7 +511,14 @@ export async function prepareFiling(
   if (existing && (existing.status === 'filed' || existing.status === 'paid'))
     throw new ConflictError('errors.statutory.alreadyFiled');
   const c = await compute(s, ob, deps);
-  const live = await viewOf(s, ob, existing && existing.status === 'prepared' ? { ...existing, payloadEnc: null, totalsEnc: null } : existing, c);
+  const live = await viewOf(
+    s,
+    ob,
+    existing && existing.status === 'prepared'
+      ? { ...existing, payloadEnc: null, totalsEnc: null }
+      : existing,
+    c,
+  );
   if (c.noRuns) return { ok: false, reason: 'no_runs' };
   if (mismatchesOf(c.checks).length > 0)
     return { ok: false, reason: 'totals_mismatch', view: live };
@@ -509,11 +553,19 @@ export async function prepareFiling(
   };
   let filingId: string;
   if (existing) {
-    await s.tx.update(statutoryFilings).set({ ...values, updatedBy: s.actor.userId }).where(eq(statutoryFilings.id, existing.id));
+    await s.tx
+      .update(statutoryFilings)
+      .set({ ...values, updatedBy: s.actor.userId })
+      .where(eq(statutoryFilings.id, existing.id));
     await s.tx
       .update(statutoryFilingFiles)
       .set({ status: 'void' })
-      .where(and(eq(statutoryFilingFiles.filingId, existing.id), eq(statutoryFilingFiles.status, 'generated')));
+      .where(
+        and(
+          eq(statutoryFilingFiles.filingId, existing.id),
+          eq(statutoryFilingFiles.status, 'generated'),
+        ),
+      );
     filingId = existing.id;
   } else {
     const [row] = await s.tx
@@ -536,7 +588,13 @@ export async function prepareFiling(
   for (const r of c.runs)
     await s.tx
       .insert(statutoryFilingRuns)
-      .values({ orgId: s.actor.orgId, filingId, runId: r.runId, runKind: r.kind, treatment: 'included' })
+      .values({
+        orgId: s.actor.orgId,
+        filingId,
+        runId: r.runId,
+        runKind: r.kind,
+        treatment: 'included',
+      })
       .onConflictDoNothing();
   await s.audit({
     action: 'statutory.filing.prepared',
@@ -607,9 +665,21 @@ export async function generateFile(
     for (const m of payload.members) {
       const mine = ids.get(m.personId);
       if (kind === 'pf' && !mine?.uan)
-        problems.push({ code: 'NO_UAN', blocking: true, personId: m.personId, name: m.name, detail: null });
+        problems.push({
+          code: 'NO_UAN',
+          blocking: true,
+          personId: m.personId,
+          name: m.name,
+          detail: null,
+        });
       if (kind === 'esi' && !mine?.esic)
-        problems.push({ code: 'NO_ESIC', blocking: true, personId: m.personId, name: m.name, detail: null });
+        problems.push({
+          code: 'NO_ESIC',
+          blocking: true,
+          personId: m.personId,
+          name: m.name,
+          detail: null,
+        });
     }
     if (problems.length > 0) return { ok: false, reason: 'problems', problems };
   }
@@ -624,7 +694,10 @@ export async function generateFile(
   } else {
     bytes = await writeWorkbook(layout, rendered.file);
     const back = await readWorkbook(layout, bytes);
-    issues = validateRows(layout, back.rows, expected, { header: back.header, summary: back.summary });
+    issues = validateRows(layout, back.rows, expected, {
+      header: back.header,
+      summary: back.summary,
+    });
   }
   if (issues.length > 0) return { ok: false, reason: 'file_invalid', problems: issues };
 
@@ -648,7 +721,12 @@ export async function generateFile(
   await s.tx
     .update(statutoryFilingFiles)
     .set({ status: 'void' })
-    .where(and(eq(statutoryFilingFiles.filingId, filing.id), eq(statutoryFilingFiles.status, 'generated')));
+    .where(
+      and(
+        eq(statutoryFilingFiles.filingId, filing.id),
+        eq(statutoryFilingFiles.status, 'generated'),
+      ),
+    );
   const [row] = await s.tx
     .insert(statutoryFilingFiles)
     .values({
@@ -709,11 +787,17 @@ export async function downloadFile(
   const [file] = await s.tx
     .select()
     .from(statutoryFilingFiles)
-    .where(and(eq(statutoryFilingFiles.orgId, s.actor.orgId), eq(statutoryFilingFiles.id, input.fileId)));
+    .where(
+      and(eq(statutoryFilingFiles.orgId, s.actor.orgId), eq(statutoryFilingFiles.id, input.fileId)),
+    );
   if (!file) throw new NotFoundError();
   const filing = await s.get(filingsResource, file.filingId);
   if (file.status !== 'generated') throw new ConflictError('errors.statutory.fileVoid');
-  const access = delegated(s, [FILE_ACCESS.file, 'documents.document.read', 'documents.sensitive.read']);
+  const access = delegated(s, [
+    FILE_ACCESS.file,
+    'documents.document.read',
+    'documents.sensitive.read',
+  ]);
   const layout = (await import('./pure')).layoutSchema.parse(file.layoutSnapshot);
   const payload = await unsealJson<StoredPayload>(s, SEAL.payload, filing.payloadEnc!);
   const totals = await unsealJson<FilingTotals>(s, SEAL.totals, filing.totalsEnc!);
@@ -722,10 +806,14 @@ export async function downloadFile(
   let issues: FileProblem[];
   if (sha256(bytes) !== file.fileSha256)
     issues = [{ code: 'TOTAL_MISMATCH', row: null, field: null, personId: null }];
-  else if (layout.medium === 'text') issues = validateText(layout, bytes.toString('utf8'), expected);
+  else if (layout.medium === 'text')
+    issues = validateText(layout, bytes.toString('utf8'), expected);
   else {
     const back = await readWorkbook(layout, bytes);
-    issues = validateRows(layout, back.rows, expected, { header: back.header, summary: back.summary });
+    issues = validateRows(layout, back.rows, expected, {
+      header: back.header,
+      summary: back.summary,
+    });
   }
   if (issues.length > 0) throw new FileCheckError(issues);
   const link = await requestDownload(access, file.documentId, {}, deps);
@@ -742,10 +830,21 @@ export async function downloadFile(
 export async function listFilings(
   s: ScopedSession,
   input: { legalEntityId?: string | undefined } = {},
-): Promise<{ obligationId: string; kind: string; stateCode: string | null; periodFrom: string; status: string; members: number }[]> {
+): Promise<
+  {
+    obligationId: string;
+    kind: string;
+    stateCode: string | null;
+    periodFrom: string;
+    status: string;
+    members: number;
+  }[]
+> {
   require_(s, 'statutory.filing.read');
   const rows = await s.list(filingsResource, {
-    where: input.legalEntityId ? eq(statutoryFilings.legalEntityId, input.legalEntityId) : undefined,
+    where: input.legalEntityId
+      ? eq(statutoryFilings.legalEntityId, input.legalEntityId)
+      : undefined,
     orderBy: [desc(statutoryFilings.periodFrom)],
     limit: 200,
   });

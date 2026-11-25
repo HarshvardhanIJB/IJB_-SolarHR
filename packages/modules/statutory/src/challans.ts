@@ -1,5 +1,11 @@
 import { and, desc, eq, inArray } from '@solarhr/db/orm';
-import { approvalRequests, documents, statutoryChallans, statutoryFilings, users } from '@solarhr/db';
+import {
+  approvalRequests,
+  documents,
+  statutoryChallans,
+  statutoryFilings,
+  users,
+} from '@solarhr/db';
 import {
   approveRequest,
   ConflictError,
@@ -70,7 +76,9 @@ async function viewsOf(
 ): Promise<ChallanView[]> {
   if (rows.length === 0) return [];
   const dayOf = await orgDays(s);
-  const ids = [...new Set(rows.flatMap((r) => [r.recordedBy, r.decidedBy]).filter((x): x is string => !!x))];
+  const ids = [
+    ...new Set(rows.flatMap((r) => [r.recordedBy, r.decidedBy]).filter((x): x is string => !!x)),
+  ];
   const names = new Map(
     (
       await s.tx
@@ -144,7 +152,9 @@ export async function listChallans(
   const rows = await s.tx
     .select()
     .from(statutoryChallans)
-    .where(and(eq(statutoryChallans.orgId, s.actor.orgId), eq(statutoryChallans.obligationId, ob.id)))
+    .where(
+      and(eq(statutoryChallans.orgId, s.actor.orgId), eq(statutoryChallans.obligationId, ob.id)),
+    )
     .orderBy(desc(statutoryChallans.recordedAt));
   return viewsOf(s, rows);
 }
@@ -182,7 +192,11 @@ export async function completeProofUpload(
   deps: FileDeps = {},
 ): Promise<{ status: 'completed'; documentId: string } | { status: 'rejected'; code: string }> {
   require_(s, 'statutory.challan.record');
-  const result = await coreCompleteUpload(delegated(s, ['documents.document.upload']), input.intentId, deps);
+  const result = await coreCompleteUpload(
+    delegated(s, ['documents.document.upload']),
+    input.intentId,
+    deps,
+  );
   return result.status === 'completed'
     ? { status: 'completed', documentId: result.document.id }
     : { status: 'rejected', code: result.code };
@@ -226,8 +240,10 @@ export interface RecordInput {
 export async function recordChallan(s: ScopedSession, input: RecordInput): Promise<ChallanView> {
   require_(s, 'statutory.challan.record');
   const ob = await s.get(obligationsResource, input.obligationId);
-  if (input.kind !== 'filed' && input.kind !== 'paid') throw new ValidationError('errors.statutory.challanKind');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.eventDate)) throw new ValidationError('errors.core.badDate');
+  if (input.kind !== 'filed' && input.kind !== 'paid')
+    throw new ValidationError('errors.statutory.challanKind');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.eventDate))
+    throw new ValidationError('errors.core.badDate');
   const today = await payrollRunToday(s);
   if (input.eventDate > today) throw new ValidationError('errors.statutory.futureDate');
   const reference = input.referenceNo.trim();
@@ -238,13 +254,16 @@ export async function recordChallan(s: ScopedSession, input: RecordInput): Promi
     throw new ValidationError('errors.statutory.reference');
   let amount: bigint | null = null;
   if (input.kind === 'paid') {
-    if (!input.amount || !/^\d{1,15}$/.test(input.amount)) throw new ValidationError('errors.statutory.amount');
+    if (!input.amount || !/^\d{1,15}$/.test(input.amount))
+      throw new ValidationError('errors.statutory.amount');
     amount = BigInt(input.amount);
   }
   const [filing] = await s.tx
     .select()
     .from(statutoryFilings)
-    .where(and(eq(statutoryFilings.orgId, s.actor.orgId), eq(statutoryFilings.obligationId, ob.id)));
+    .where(
+      and(eq(statutoryFilings.orgId, s.actor.orgId), eq(statutoryFilings.obligationId, ob.id)),
+    );
   let due: bigint | null = null;
   if (['pf', 'esi', 'pt', 'lwf'].includes(ob.kind)) {
     if (!filing || filing.status === 'open' || !filing.totalsEnc)
@@ -260,7 +279,8 @@ export async function recordChallan(s: ScopedSession, input: RecordInput): Promi
   }
   const reason = input.differenceReason?.trim() || null;
   if (amount !== null && due !== null && amount !== due) {
-    if (!reason || reason.length < 10) throw new ValidationError('errors.statutory.differenceReason');
+    if (!reason || reason.length < 10)
+      throw new ValidationError('errors.statutory.differenceReason');
   }
   if (input.proofDocumentId) {
     const [doc] = await s.tx

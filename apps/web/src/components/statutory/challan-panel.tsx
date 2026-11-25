@@ -25,7 +25,12 @@ import { useDayLabel, useErrorText, useMoney, useStatutoryAccess, type ChallanRo
 const PROOF_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
 const PROOF_MAX = 25 * 1024 * 1024;
 
-const TONE = { pending: 'warning', confirmed: 'positive', rejected: 'negative', withdrawn: 'neutral' } as const;
+const TONE = {
+  pending: 'warning',
+  confirmed: 'positive',
+  rejected: 'negative',
+  withdrawn: 'neutral',
+} as const;
 
 /**
  * Challan and proof: the records of filing and payment with the second person's confirmation. A record
@@ -143,7 +148,9 @@ export function ChallanPanel({
                   </p>
                 )}
                 {r.differenceReason && (
-                  <p className="text-callout text-text-2">{t('reasonLine', { reason: r.differenceReason })}</p>
+                  <p className="text-callout text-text-2">
+                    {t('reasonLine', { reason: r.differenceReason })}
+                  </p>
                 )}
                 {r.proof && <p className="text-callout text-text-2">{r.proof.fileName}</p>}
                 <p className="text-callout text-text-2">
@@ -159,7 +166,9 @@ export function ChallanPanel({
                   </p>
                 )}
                 {r.decisionComment && (
-                  <p className="text-callout text-text-2">{t('commentLine', { comment: r.decisionComment })}</p>
+                  <p className="text-callout text-text-2">
+                    {t('commentLine', { comment: r.decisionComment })}
+                  </p>
                 )}
               </div>
               <Badge tone={TONE[r.status]}>{t(`trailStatus.${r.status}`)}</Badge>
@@ -178,7 +187,12 @@ export function ChallanPanel({
                     >
                       {t('confirm')}
                     </Button>
-                    <Button size="sm" leading={<X />} onClick={() => setRejecting(r)} data-testid="reject-challan">
+                    <Button
+                      size="sm"
+                      leading={<X />}
+                      onClick={() => setRejecting(r)}
+                      data-testid="reject-challan"
+                    >
                       {t('reject')}
                     </Button>
                   </>
@@ -187,7 +201,11 @@ export function ChallanPanel({
                   <>
                     <p className="text-callout text-text-2">{t('youRecordedIt')}</p>
                     {access.record && (
-                      <Button size="sm" loading={withdraw.isPending} onClick={() => withdraw.mutate({ challanId: r.id })}>
+                      <Button
+                        size="sm"
+                        loading={withdraw.isPending}
+                        onClick={() => withdraw.mutate({ challanId: r.id })}
+                      >
                         {t('withdraw')}
                       </Button>
                     )}
@@ -246,7 +264,9 @@ function RecordDialog({
   const [date, setDate] = useState<string | null>(today);
   const [reference, setReference] = useState('');
   const [bank, setBank] = useState('');
-  const [amount, setAmount] = useState<bigint | null>(dueAmount !== null && kind === 'paid' ? BigInt(dueAmount) : null);
+  const [amount, setAmount] = useState<bigint | null>(
+    dueAmount !== null && kind === 'paid' ? BigInt(dueAmount) : null,
+  );
   const [reason, setReason] = useState('');
   const [proof, setProof] = useState<{ id: string; name: string } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -260,7 +280,8 @@ function RecordDialog({
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  const differs = kind === 'paid' && dueAmount !== null && amount !== null && amount !== BigInt(dueAmount);
+  const differs =
+    kind === 'paid' && dueAmount !== null && amount !== null && amount !== BigInt(dueAmount);
   const upload = async (files: File[]) => {
     const file = files[0];
     setProblem(null);
@@ -288,7 +309,10 @@ function RecordDialog({
     }
   };
   const ready =
-    !!date && reference.trim().length >= 3 && (kind === 'filed' || amount !== null) && (!differs || reason.trim().length >= 10);
+    !!date &&
+    reference.trim().length >= 3 &&
+    (kind === 'filed' || amount !== null) &&
+    (!differs || reason.trim().length >= 10);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -322,15 +346,36 @@ function RecordDialog({
       >
         <div className="flex flex-col gap-4">
           <Field label={t('date')}>
-            <DatePicker aria-label={t('date')} value={date} onValueChange={setDate} max={today} today={today} />
+            <DatePicker
+              aria-label={t('date')}
+              value={date}
+              onValueChange={setDate}
+              max={today}
+              today={today}
+            />
           </Field>
           <Field label={t('reference')}>
-            <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={40} data-testid="record-reference" />
+            <Input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              maxLength={40}
+              data-testid="record-reference"
+            />
           </Field>
           {kind === 'paid' && (
             <>
-              <Field label={t('amount')} hint={dueAmount !== null ? t('amountHint', { amount: money(dueAmount) }) : undefined}>
-                <MoneyInput value={amount} onValueChange={setAmount} data-testid="record-amount" aria-label={t('amount')} />
+              <Field
+                label={t('amount')}
+                hint={
+                  dueAmount !== null ? t('amountHint', { amount: money(dueAmount) }) : undefined
+                }
+              >
+                <MoneyInput
+                  value={amount}
+                  onValueChange={setAmount}
+                  data-testid="record-amount"
+                  aria-label={t('amount')}
+                />
               </Field>
               <Field label={t('bankReference')}>
                 <Input value={bank} onChange={(e) => setBank(e.target.value)} maxLength={40} />
@@ -341,10 +386,18 @@ function RecordDialog({
             <>
               <Banner
                 tone="warning"
-                title={t('difference', { amount: money((amount! - BigInt(dueAmount!)).toString()) })}
+                title={t('difference', {
+                  amount: money((amount! - BigInt(dueAmount!)).toString()),
+                })}
               />
               <Field label={t('differenceReason')}>
-                <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={300} data-testid="record-reason" />
+                <Textarea
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  rows={3}
+                  maxLength={300}
+                  data-testid="record-reason"
+                />
               </Field>
             </>
           )}
@@ -352,7 +405,12 @@ function RecordDialog({
             {proof ? (
               <p className="text-callout">{t('proofDone', { name: proof.name })}</p>
             ) : (
-              <FileUploader onFiles={(f) => void upload(f)} accept={PROOF_TYPES.join(',')} compact disabled={uploading} />
+              <FileUploader
+                onFiles={(f) => void upload(f)}
+                accept={PROOF_TYPES.join(',')}
+                compact
+                disabled={uploading}
+              />
             )}
           </Field>
           {problem && <Banner tone="negative" title={problem} />}
@@ -402,7 +460,13 @@ function RejectDialog({
         }
       >
         <Field label={t('rejectComment')}>
-          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} maxLength={300} data-testid="reject-comment" />
+          <Textarea
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            rows={3}
+            maxLength={300}
+            data-testid="reject-comment"
+          />
         </Field>
       </DialogContent>
     </Dialog>

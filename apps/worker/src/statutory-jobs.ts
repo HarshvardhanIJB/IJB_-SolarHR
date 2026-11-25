@@ -38,7 +38,9 @@ export async function registerStatutoryJobs(
       deps: deps.renderer ? { renderer: deps.renderer } : {},
     });
     if (result.rendered || result.failed)
-      console.info(`[worker] statutory registers rendered=${result.rendered} failed=${result.failed}`);
+      console.info(
+        `[worker] statutory registers rendered=${result.rendered} failed=${result.failed}`,
+      );
     return result;
   });
   if (deps.schedules) {

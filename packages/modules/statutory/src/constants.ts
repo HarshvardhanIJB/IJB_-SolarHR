@@ -47,7 +47,10 @@ export const DOC_OWNER = 'statutory.obligation';
 export const EVENTS = { reminder: 'statutory.obligation.reminder' } as const;
 
 /** Queue the worker reads register jobs and reminders from. */
-export const QUEUES = { reminders: 'statutory.reminders', registers: 'statutory.registers' } as const;
+export const QUEUES = {
+  reminders: 'statutory.reminders',
+  registers: 'statutory.registers',
+} as const;
 
 /** Stable codes of why preparing or making a file was refused. */
 export const FILING_ERRORS = {

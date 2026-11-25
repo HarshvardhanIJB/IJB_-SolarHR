@@ -171,12 +171,18 @@ describe.skipIf(!gate.available)('rows from other modules’ work (database)', (
     const entities = await as(hrAdmin, (s) => calendarEntities(s));
     for (const entity of entities)
       await as(hrAdmin, (s) =>
-        setEntityOwner(s, { legalEntityId: entity.id, kind: null, owner: { type: 'role', ref: 'payroll' } }),
+        setEntityOwner(s, {
+          legalEntityId: entity.id,
+          kind: null,
+          owner: { type: 'role', ref: 'payroll' },
+        }),
       );
     expect(rows(await home(await t.actor('payroll')), 'filings_due')).toHaveLength(1);
     expect(rows(await home(hrAdmin), 'filings_due')).toEqual([]);
     for (const entity of entities)
-      await as(hrAdmin, (s) => setEntityOwner(s, { legalEntityId: entity.id, kind: null, owner: null }));
+      await as(hrAdmin, (s) =>
+        setEntityOwner(s, { legalEntityId: entity.id, kind: null, owner: null }),
+      );
   });
 
   it('verification: a manager is asked to confirm their team after the period ends, until the cut-off passes it turns urgent; HR is asked to close a ready period; nobody else', async () => {

@@ -34,7 +34,8 @@ import { ComplianceNav } from './section-nav';
 
 type Member = FilingView['members'][number];
 const helper = createDataTableColumns<Member>();
-const byPaise = (a: string, b: string) => (BigInt(a) === BigInt(b) ? 0 : BigInt(a) < BigInt(b) ? -1 : 1);
+const byPaise = (a: string, b: string) =>
+  BigInt(a) === BigInt(b) ? 0 : BigInt(a) < BigInt(b) ? -1 : 1;
 
 /** Which totals of the return each kind of filing shows, in order. `members` is a count; the rest are paise. */
 const TOTAL_KEYS: Record<string, readonly string[]> = {
@@ -56,7 +57,10 @@ const TOTAL_KEYS: Record<string, readonly string[]> = {
 };
 
 /** The amount columns of the members table, per kind: header key, member amount or wage key. */
-const MEMBER_COLUMNS: Record<string, readonly { id: string; from: 'amounts' | 'wages'; key: string }[]> = {
+const MEMBER_COLUMNS: Record<
+  string,
+  readonly { id: string; from: 'amounts' | 'wages'; key: string }[]
+> = {
   pf: [
     { id: 'epfWages', from: 'wages', key: 'epf' },
     { id: 'employee', from: 'amounts', key: 'pfEmployee' },
@@ -102,12 +106,16 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
   if (filing.isError || !data) {
     return (
       <Page>
-        <PageHeader title={t('title', { kind: '', month: '' })} back={{ href: '/staff/compliance', label: t('back') }} />
+        <PageHeader
+          title={t('title', { kind: '', month: '' })}
+          back={{ href: '/staff/compliance', label: t('back') }}
+        />
         <Banner tone="negative" title={filing.error ? errorText(filing.error) : t('loadError')} />
       </Page>
     );
   }
-  const tds = data.kind !== 'pf' && data.kind !== 'esi' && data.kind !== 'pt' && data.kind !== 'lwf';
+  const tds =
+    data.kind !== 'pf' && data.kind !== 'esi' && data.kind !== 'pt' && data.kind !== 'lwf';
   const title = t('title', {
     kind: `${tk(`kinds.${data.kind}` as never)}${data.stateCode ? ` · ${STATE_NAMES[data.stateCode] ?? data.stateCode}` : ''}`,
     month: month(data.periodFrom),
@@ -118,12 +126,31 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
       <PageHeader
         back={{ href: '/staff/compliance', label: t('back') }}
         title={title}
-        subtitle={t('subtitle', { entity: data.entityName, date: data.dueDate ? day(data.dueDate) : '' })}
-        actions={<Badge tone={STATUS_TONE[data.status === 'paid' ? 'paid' : data.status === 'filed' ? 'filed' : 'upcoming']}>{tk(`filingStatus.${data.status}`)}</Badge>}
+        subtitle={t('subtitle', {
+          entity: data.entityName,
+          date: data.dueDate ? day(data.dueDate) : '',
+        })}
+        actions={
+          <Badge
+            tone={
+              STATUS_TONE[
+                data.status === 'paid' ? 'paid' : data.status === 'filed' ? 'filed' : 'upcoming'
+              ]
+            }
+          >
+            {tk(`filingStatus.${data.status}`)}
+          </Badge>
+        }
       />
       <ComplianceNav />
       {tds ? (
-        <ChallanPanel obligationId={obligationId} today={data.today} dueAmount={null} filingStatus="open" proofOnly />
+        <ChallanPanel
+          obligationId={obligationId}
+          today={data.today}
+          dueAmount={null}
+          filingStatus="open"
+          proofOnly
+        />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="flex min-w-0 flex-col gap-6">
@@ -135,12 +162,25 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
             />
             {step === 0 && <MembersStep gathered={gathered} onNext={() => setStep(1)} />}
             {step === 1 && (
-              <CheckStep obligationId={obligationId} data={data} gathered={gathered} onPrepared={() => {
+              <CheckStep
+                obligationId={obligationId}
+                data={data}
+                gathered={gathered}
+                onPrepared={() => {
                   gathered.setGather(false);
                   setStep(2);
-                }} onBack={() => setStep(0)} />
+                }}
+                onBack={() => setStep(0)}
+              />
             )}
-            {step === 2 && <FileStep obligationId={obligationId} data={data} onNext={() => setStep(3)} onBack={() => setStep(1)} />}
+            {step === 2 && (
+              <FileStep
+                obligationId={obligationId}
+                data={data}
+                onNext={() => setStep(3)}
+                onBack={() => setStep(1)}
+              />
+            )}
             {step === 3 && (
               <Card padding="md">
                 <ChallanPanel
@@ -184,7 +224,9 @@ function Summary({ data }: { data: FilingView }) {
           </div>
           {data.registration && (
             <div>
-              <dt className="text-caption text-text-2">{t('registration', { number: '' }).trim()}</dt>
+              <dt className="text-caption text-text-2">
+                {t('registration', { number: '' }).trim()}
+              </dt>
               <dd>{data.registration.number}</dd>
             </div>
           )}
@@ -210,9 +252,16 @@ function useGathered(obligationId: string, stored: FilingView) {
   const [gather, setGather] = useState(false);
   const preview = trpc.statutory.filing.preview.useQuery(
     { obligationId },
-    { enabled: gather && access.prepare, retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false },
+    {
+      enabled: gather && access.prepare,
+      retry: false,
+      staleTime: 0,
+      gcTime: 0,
+      refetchOnWindowFocus: false,
+    },
   );
-  const view: FilingView | null = gather && preview.data ? preview.data : stored.source === 'stored' ? stored : null;
+  const view: FilingView | null =
+    gather && preview.data ? preview.data : stored.source === 'stored' ? stored : null;
   return { gather, setGather, preview, view, access };
 }
 type Gathered = ReturnType<typeof useGathered>;
@@ -241,7 +290,9 @@ function MembersStep({ gathered, onNext }: { gathered: Gathered; onNext: () => v
       {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
       {preview.isFetching && !preview.data && <Skeleton className="h-48" rounded="card" />}
       {view?.noRuns && <Banner tone="warning" title={t('noRuns')} />}
-      {!view && !preview.isFetching && <EmptyState compact illustration="documents" title={t('needsPrepare')} />}
+      {!view && !preview.isFetching && (
+        <EmptyState compact illustration="documents" title={t('needsPrepare')} />
+      )}
       {view && !view.noRuns && (
         <>
           <p className="text-caption text-text-2" data-testid="source">
@@ -251,7 +302,10 @@ function MembersStep({ gathered, onNext }: { gathered: Gathered; onNext: () => v
             {view.runs.map((r) => (
               <li key={r.runId}>
                 <Badge tone="neutral" icon={false}>
-                  {t('runLine', { kind: t(`runKind.${r.kind as 'regular'}`), date: day(r.payDate) })}
+                  {t('runLine', {
+                    kind: t(`runKind.${r.kind as 'regular'}`),
+                    date: day(r.payDate),
+                  })}
                 </Badge>
               </li>
             ))}
@@ -274,7 +328,13 @@ function Totals({ view }: { view: FilingView }) {
   const t = useTranslations('statutory.filing');
   const money = useMoney();
   const keys = (TOTAL_KEYS[view.kind] ?? []).filter(
-    (k) => k === 'members' || k === 'pfAdminCharges' || (view.totals && view.totals[k] !== '0') || k === 'pfEmployee' || k === 'esiEmployee' || k === 'pt',
+    (k) =>
+      k === 'members' ||
+      k === 'pfAdminCharges' ||
+      (view.totals && view.totals[k] !== '0') ||
+      k === 'pfEmployee' ||
+      k === 'esiEmployee' ||
+      k === 'pt',
   );
   if (!view.totals) return null;
   return (
@@ -305,12 +365,16 @@ function MembersTable({ view }: { view: FilingView }) {
         id: c.id,
         header: label,
         cell: (cell) => <span className="num">{money(cell.getValue())}</span>,
-        sortFn: (a: { original: Member }, b: { original: Member }) => byPaise(get(a.original), get(b.original)),
+        sortFn: (a: { original: Member }, b: { original: Member }) =>
+          byPaise(get(a.original), get(b.original)),
         meta: { label, align: 'right' as const, exportValue: (r: unknown) => get(r as Member) },
       });
     });
     return [
-      helper.accessor('name', { header: t('membersTable.person'), meta: { label: t('membersTable.person'), primary: true } }),
+      helper.accessor('name', {
+        header: t('membersTable.person'),
+        meta: { label: t('membersTable.person'), primary: true },
+      }),
       helper.accessor((m) => m.employeeCode ?? '', {
         id: 'code',
         header: t('membersTable.code'),
@@ -344,9 +408,13 @@ function Arrears({ view }: { view: FilingView }) {
       <p className="mt-1 text-callout text-text-2">{t('arrearsText')}</p>
       <ul className="mt-3 flex flex-col gap-1 text-callout">
         {view.arrears.map((a, i) => (
-          <li key={`${a.personId}:${a.code}:${a.forPeriod}:${i}`} className="flex flex-wrap justify-between gap-2">
+          <li
+            key={`${a.personId}:${a.code}:${a.forPeriod}:${i}`}
+            className="flex flex-wrap justify-between gap-2"
+          >
             <span>
-              {a.name} · {t('arrearsFor', { month: month(a.forPeriod) })} · {t(`codes.${a.code.replace('.', '_')}` as never)}
+              {a.name} · {t('arrearsFor', { month: month(a.forPeriod) })} ·{' '}
+              {t(`codes.${a.code.replace('.', '_')}` as never)}
             </span>
             <span className="num">{money(a.amount)}</span>
           </li>
@@ -403,7 +471,12 @@ function CheckStep({
       <p className="text-callout text-text-2">{t('stepHint.check')}</p>
       {!view && access.prepare && (
         <div>
-          <Button leading={<RefreshCw />} loading={preview.isFetching} onClick={() => setGather(true)} data-testid="gather-check">
+          <Button
+            leading={<RefreshCw />}
+            loading={preview.isFetching}
+            onClick={() => setGather(true)}
+            data-testid="gather-check"
+          >
             {t('gather')}
           </Button>
         </div>
@@ -470,7 +543,9 @@ function CheckStep({
                         <Badge tone="positive">{t('matches')}</Badge>
                       ) : (
                         <Badge tone="negative">
-                          {t('differs', { amount: money((BigInt(c.payroll) - BigInt(c.filing)).toString()) })}
+                          {t('differs', {
+                            amount: money((BigInt(c.payroll) - BigInt(c.filing)).toString()),
+                          })}
                         </Badge>
                       )}
                     </span>
@@ -529,7 +604,9 @@ function FileStep({
   const access = useStatutoryAccess();
   const day = useDayLabel();
   const utils = trpc.useUtils();
-  const [problems, setProblems] = useState<{ code: string; row: number | null; field: string | null }[] | null>(null);
+  const [problems, setProblems] = useState<
+    { code: string; row: number | null; field: string | null }[] | null
+  >(null);
   const [blocked, setBlocked] = useState<string[]>([]);
   const make = trpc.statutory.filing.generate.useMutation({
     onSuccess: (result) => {
@@ -538,16 +615,25 @@ function FileStep({
         setProblems(null);
         setBlocked([]);
         void utils.statutory.filing.get.invalidate({ obligationId });
-      } else if (result.reason === 'not_prepared') toast({ title: t('fileNotPrepared'), tone: 'negative' });
+      } else if (result.reason === 'not_prepared')
+        toast({ title: t('fileNotPrepared'), tone: 'negative' });
       else if (result.reason === 'problems')
-        setBlocked(result.problems.map((p) => say(`problems.${p.code}`, { name: p.name ?? '', detail: p.detail ?? '' })));
+        setBlocked(
+          result.problems.map((p) =>
+            say(`problems.${p.code}`, { name: p.name ?? '', detail: p.detail ?? '' }),
+          ),
+        );
       else setProblems(result.problems);
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const download = trpc.statutory.filing.download.useMutation({
     onSuccess: (link) => saveLink(link.url, link.fileName),
-    onError: (error) => toast({ title: errorText(error) === '' ? t('downloadRefused') : errorText(error), tone: 'negative' }),
+    onError: (error) =>
+      toast({
+        title: errorText(error) === '' ? t('downloadRefused') : errorText(error),
+        tone: 'negative',
+      }),
   });
   return (
     <div className="flex flex-col gap-4" data-testid="step-file">
@@ -568,7 +654,9 @@ function FileStep({
           >
             {t('makeFile')}
           </Button>
-          {data.status === 'open' && <p className="mt-2 text-callout text-text-2">{t('fileNotPrepared')}</p>}
+          {data.status === 'open' && (
+            <p className="mt-2 text-callout text-text-2">{t('fileNotPrepared')}</p>
+          )}
         </div>
       )}
       {blocked.length > 0 && (
@@ -584,7 +672,9 @@ function FileStep({
         <Banner tone="negative" title={t('fileProblems')} data-testid="file-problems">
           <ul className="list-disc pl-5">
             {problems.map((p, i) => (
-              <li key={i}>{say(`fileProblem.${p.code}`, { row: p.row ?? '', field: p.field ?? '' })}</li>
+              <li key={i}>
+                {say(`fileProblem.${p.code}`, { row: p.row ?? '', field: p.field ?? '' })}
+              </li>
             ))}
           </ul>
         </Banner>
@@ -603,7 +693,9 @@ function FileStep({
                 <p className="text-callout text-text-2">
                   {t('fileMeta', { count: f.members, name: f.madeBy ?? '', date: day(f.madeOn) })}
                 </p>
-                <p className="num text-caption text-text-2">{t('controlHash', { hash: f.controlHash.slice(0, 16) })}</p>
+                <p className="num text-caption text-text-2">
+                  {t('controlHash', { hash: f.controlHash.slice(0, 16) })}
+                </p>
               </div>
               <Badge tone={f.verified ? 'positive' : 'warning'}>
                 {f.verified ? t('verifiedLayout') : t('unverifiedLayout')}
