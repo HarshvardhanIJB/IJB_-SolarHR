@@ -48,7 +48,10 @@ export function PaymentsPage() {
   const access = useExpenseAccess();
   const utils = trpc.useUtils();
   const queue = trpc.expenses.pay.queue.useQuery(undefined, { retry: false });
-  const paid = trpc.expenses.claims.list.useQuery({ status: ['paid'] }, { retry: false, enabled: access.read });
+  const paid = trpc.expenses.claims.list.useQuery(
+    { status: ['paid'] },
+    { retry: false, enabled: access.read },
+  );
   const [payOpen, setPayOpen] = useState<string[] | null>(null);
   const [originalsFor, setOriginalsFor] = useState<ClaimSummary | null>(null);
   const [paidOn, setPaidOn] = useState<string | null>(null);
@@ -67,7 +70,10 @@ export function PaymentsPage() {
     onSuccess: (r) => {
       setPayOpen(null);
       setReference('');
-      toast({ title: t('paidToast', { count: r.claims, total: money(r.totalPaise) }), tone: 'positive' });
+      toast({
+        title: t('paidToast', { count: r.claims, total: money(r.totalPaise) }),
+        tone: 'positive',
+      });
       refresh();
     },
     onError: fail,
@@ -118,14 +124,29 @@ export function PaymentsPage() {
           meta: { label: t('originals') },
           cell: (info) => {
             const r = info.row.original;
-            if (!r.originalsRequired) return <span className="text-text-2">{t('originalsNotNeeded')}</span>;
-            if (r.originalsReceived) return <Badge tone="positive" icon={false}>{t('originalsIn')}</Badge>;
+            if (!r.originalsRequired)
+              return <span className="text-text-2">{t('originalsNotNeeded')}</span>;
+            if (r.originalsReceived)
+              return (
+                <Badge tone="positive" icon={false}>
+                  {t('originalsIn')}
+                </Badge>
+              );
             return access.originals ? (
-              <Button size="sm" onClick={() => { setOriginalsFor(r); setReceivedOn(today); }} data-testid="mark-originals">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setOriginalsFor(r);
+                  setReceivedOn(today);
+                }}
+                data-testid="mark-originals"
+              >
                 {t('markOriginals')}
               </Button>
             ) : (
-              <Badge tone="warning" icon={false}>{t('originalsWaiting')}</Badge>
+              <Badge tone="warning" icon={false}>
+                {t('originalsWaiting')}
+              </Badge>
             );
           },
         }),
@@ -143,8 +164,10 @@ export function PaymentsPage() {
                   { value: 'separate', label: t('routeSeparate') },
                   { value: 'salary', label: t('routeSalary') },
                 ]}
-                value={r.route ?? undefined}
-                onValueChange={(v) => route.mutate({ claimId: r.id, route: v as 'salary' | 'separate' })}
+                {...(r.route ? { value: r.route } : {})}
+                onValueChange={(v) =>
+                  route.mutate({ claimId: r.id, route: v as 'salary' | 'separate' })
+                }
                 className="min-w-40"
               />
             );
@@ -155,7 +178,7 @@ export function PaymentsPage() {
   );
 
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
@@ -180,11 +203,21 @@ export function PaymentsPage() {
               columns={columns}
               getRowId={(r) => r.id}
               label={t('tabReady')}
-              empty={<EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />}
+              empty={
+                <EmptyState
+                  illustration="documents"
+                  title={t('emptyTitle')}
+                  description={t('emptyText')}
+                />
+              }
               bulkActions={(ids, clear) => (
                 <Button
                   variant="primary"
-                  onClick={() => { setPayOpen(ids); setPaidOn(today); clear(); }}
+                  onClick={() => {
+                    setPayOpen(ids);
+                    setPaidOn(today);
+                    clear();
+                  }}
                   data-testid="pay-selected"
                 >
                   {t('paySelected', { count: ids.length })}
@@ -209,7 +242,13 @@ export function PaymentsPage() {
               hrefOf={(id) => `/staff/expenses/claims/${id}`}
               showPerson
               label={t('tabPaid')}
-              empty={<EmptyState illustration="documents" title={t('paidEmptyTitle')} description={t('paidEmptyText')} />}
+              empty={
+                <EmptyState
+                  illustration="documents"
+                  title={t('paidEmptyTitle')}
+                  description={t('paidEmptyText')}
+                />
+              }
             />
           </TabPanel>
         )}
@@ -233,7 +272,11 @@ export function PaymentsPage() {
                 variant="primary"
                 loading={separate.isPending}
                 disabled={!paidOn || reference.trim().length < 3}
-                onClick={() => payOpen && paidOn && separate.mutate({ claimIds: payOpen, paidOn, mode, reference })}
+                onClick={() =>
+                  payOpen &&
+                  paidOn &&
+                  separate.mutate({ claimIds: payOpen, paidOn, mode, reference })
+                }
                 data-testid="confirm-payment"
               >
                 {t('recordPayment')}
@@ -243,7 +286,13 @@ export function PaymentsPage() {
         >
           <div className="flex flex-col gap-4">
             <Field label={t('paidOn')} required>
-              <DatePicker aria-label={t('paidOn')} value={paidOn} max={today} today={today} onValueChange={setPaidOn} />
+              <DatePicker
+                aria-label={t('paidOn')}
+                value={paidOn}
+                max={today}
+                today={today}
+                onValueChange={setPaidOn}
+              />
             </Field>
             <Field label={t('mode')} required>
               <Select
@@ -254,7 +303,12 @@ export function PaymentsPage() {
               />
             </Field>
             <Field label={t('reference')} required hint={t('referenceHint')}>
-              <Input value={reference} maxLength={60} onChange={(e) => setReference(e.target.value)} data-testid="payment-reference" />
+              <Input
+                value={reference}
+                maxLength={60}
+                onChange={(e) => setReference(e.target.value)}
+                data-testid="payment-reference"
+              />
             </Field>
           </div>
         </DialogContent>
@@ -273,7 +327,11 @@ export function PaymentsPage() {
                 variant="primary"
                 loading={originals.isPending}
                 disabled={!receivedOn}
-                onClick={() => originalsFor && receivedOn && originals.mutate({ claimId: originalsFor.id, receivedOn })}
+                onClick={() =>
+                  originalsFor &&
+                  receivedOn &&
+                  originals.mutate({ claimId: originalsFor.id, receivedOn })
+                }
                 data-testid="confirm-originals"
               >
                 {t('markReceived')}
@@ -282,7 +340,13 @@ export function PaymentsPage() {
           }
         >
           <Field label={t('receivedOn')} required>
-            <DatePicker aria-label={t('receivedOn')} value={receivedOn} max={today} today={today} onValueChange={setReceivedOn} />
+            <DatePicker
+              aria-label={t('receivedOn')}
+              value={receivedOn}
+              max={today}
+              today={today}
+              onValueChange={setReceivedOn}
+            />
           </Field>
         </DialogContent>
       </Dialog>
@@ -325,8 +389,11 @@ function TallyPanel({ today }: { today: string }) {
         <Field label={t('entity')}>
           <Select
             aria-label={t('entity')}
-            options={(entities.data ?? []).map((e) => ({ value: e.id, label: e.tradeName || e.legalName }))}
-            value={entity || undefined}
+            options={(entities.data ?? []).map((e) => ({
+              value: e.id,
+              label: e.tradeName || e.legalName,
+            }))}
+            {...(entity ? { value: entity } : {})}
             onValueChange={setEntityId}
           />
         </Field>
@@ -358,7 +425,9 @@ function TallyPanel({ today }: { today: string }) {
           leading={<Download />}
           loading={run.isPending}
           disabled={!entity || !start || !end}
-          onClick={() => start && end && run.mutate({ from: start, to: end, legalEntityId: entity })}
+          onClick={() =>
+            start && end && run.mutate({ from: start, to: end, legalEntityId: entity })
+          }
           data-testid="tally-export"
         >
           {t('export')}

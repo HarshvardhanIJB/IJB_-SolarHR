@@ -196,7 +196,9 @@ describe('rows from other modules’ work', () => {
 
   it('expenses: a row for claims at the desk and one for claims to pay, none for zero or for no right', () => {
     expect(expenseRows({ verify: null, pay: null })).toEqual([]);
-    expect(expenseRows({ verify: { count: 0, oldest: null }, pay: { count: 0, oldest: null } })).toEqual([]);
+    expect(
+      expenseRows({ verify: { count: 0, oldest: null }, pay: { count: 0, oldest: null } }),
+    ).toEqual([]);
     const rows = expenseRows({
       verify: { count: 3, oldest: '2026-11-02' },
       pay: { count: 1, oldest: '2026-11-04' },

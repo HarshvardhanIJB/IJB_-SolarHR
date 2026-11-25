@@ -8,7 +8,6 @@ import {
   Input,
   MoneyInput,
   Select,
-
   type SelectOption,
 } from '@solarhr/ui';
 import { FileText, Paperclip, X } from 'lucide-react';
@@ -172,17 +171,30 @@ export function BillForm({
             aria-label={t('category')}
             placeholder={t('categoryPlaceholder')}
             options={toOptions(categories)}
-            value={draft.categoryCode || undefined}
+            {...(draft.categoryCode ? { value: draft.categoryCode } : {})}
             onValueChange={(v) => set('categoryCode', v)}
           />
         </Field>
         <Field label={t('vendor')} required>
-          <Input value={draft.vendor} maxLength={120} onChange={(e) => set('vendor', e.target.value)} />
+          <Input
+            value={draft.vendor}
+            maxLength={120}
+            onChange={(e) => set('vendor', e.target.value)}
+          />
         </Field>
         <Field label={t('billNumber')} optionalLabel={t('optional')}>
-          <Input value={draft.billNumber} maxLength={60} onChange={(e) => set('billNumber', e.target.value)} />
+          <Input
+            value={draft.billNumber}
+            maxLength={60}
+            onChange={(e) => set('billNumber', e.target.value)}
+          />
         </Field>
-        <Field label={t('description')} required className="sm:col-span-2" hint={t('descriptionHint')}>
+        <Field
+          label={t('description')}
+          required
+          className="sm:col-span-2"
+          hint={t('descriptionHint')}
+        >
           <Input
             value={draft.description}
             maxLength={300}
@@ -201,7 +213,10 @@ export function BillForm({
             onValueChange={(v) => set('amount', v)}
           />
         </Field>
-        <div className="flex flex-col justify-end text-callout text-text-2" data-testid="limits-hint">
+        <div
+          className="flex flex-col justify-end text-callout text-text-2"
+          data-testid="limits-hint"
+        >
           {limits.data && !limits.data.allowed && <p>{t('notAllowed')}</p>}
           {limits.data?.allowed && (
             <ul className="flex flex-col gap-0.5">
@@ -238,7 +253,12 @@ export function BillForm({
         </Field>
       </div>
       <div>
-        <Button variant="link" leading={<Paperclip />} onClick={() => setShowGst((v) => !v)} aria-expanded={showGst}>
+        <Button
+          variant="link"
+          leading={<Paperclip />}
+          onClick={() => setShowGst((v) => !v)}
+          aria-expanded={showGst}
+        >
           {showGst ? t('hideGst') : t('showGst')}
         </Button>
         {showGst && (
@@ -252,19 +272,39 @@ export function BillForm({
               />
             </Field>
             <Field label={t('taxableValue')} optionalLabel={t('optional')}>
-              <MoneyInput aria-label={t('taxableValue')} value={draft.taxableValue} onValueChange={(v) => set('taxableValue', v)} />
+              <MoneyInput
+                aria-label={t('taxableValue')}
+                value={draft.taxableValue}
+                onValueChange={(v) => set('taxableValue', v)}
+              />
             </Field>
             <Field label={t('cgst')} optionalLabel={t('optional')}>
-              <MoneyInput aria-label={t('cgst')} value={draft.cgst} onValueChange={(v) => set('cgst', v)} />
+              <MoneyInput
+                aria-label={t('cgst')}
+                value={draft.cgst}
+                onValueChange={(v) => set('cgst', v)}
+              />
             </Field>
             <Field label={t('sgst')} optionalLabel={t('optional')}>
-              <MoneyInput aria-label={t('sgst')} value={draft.sgst} onValueChange={(v) => set('sgst', v)} />
+              <MoneyInput
+                aria-label={t('sgst')}
+                value={draft.sgst}
+                onValueChange={(v) => set('sgst', v)}
+              />
             </Field>
             <Field label={t('igst')} optionalLabel={t('optional')}>
-              <MoneyInput aria-label={t('igst')} value={draft.igst} onValueChange={(v) => set('igst', v)} />
+              <MoneyInput
+                aria-label={t('igst')}
+                value={draft.igst}
+                onValueChange={(v) => set('igst', v)}
+              />
             </Field>
             <Field label={t('cess')} optionalLabel={t('optional')}>
-              <MoneyInput aria-label={t('cess')} value={draft.cess} onValueChange={(v) => set('cess', v)} />
+              <MoneyInput
+                aria-label={t('cess')}
+                value={draft.cess}
+                onValueChange={(v) => set('cess', v)}
+              />
             </Field>
           </div>
         )}
@@ -282,5 +322,3 @@ export function BillForm({
     </form>
   );
 }
-
-

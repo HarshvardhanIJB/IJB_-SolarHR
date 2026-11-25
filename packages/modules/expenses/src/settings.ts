@@ -25,7 +25,10 @@ export type MappingRow = typeof expenseLedgerMappings.$inferSelect;
 const CODE = /^[A-Z][A-Z0-9_-]{1,31}$/;
 
 function requireRead(s: ScopedSession): void {
-  if (!hasPermission(s.actor, p['expenses.settings.read']) && !hasPermission(s.actor, p['expenses.claim.create'])) {
+  if (
+    !hasPermission(s.actor, p['expenses.settings.read']) &&
+    !hasPermission(s.actor, p['expenses.claim.create'])
+  ) {
     throw new AccessDeniedError();
   }
 }
@@ -45,7 +48,11 @@ export interface DimensionView {
 /** Categories, projects and cost centres, with whether each is in force on `on` (default today). */
 export async function listDimensions(
   s: ScopedSession,
-  input: { kind?: DimensionKind | undefined; on?: string | undefined; activeOnly?: boolean | undefined } = {},
+  input: {
+    kind?: DimensionKind | undefined;
+    on?: string | undefined;
+    activeOnly?: boolean | undefined;
+  } = {},
 ): Promise<DimensionView[]> {
   requireRead(s);
   const on = input.on ?? (await orgToday(s));
@@ -58,7 +65,11 @@ export async function listDimensions(
         input.kind ? eq(expenseDimensions.kind, input.kind) : undefined,
       ),
     )
-    .orderBy(asc(expenseDimensions.kind), asc(expenseDimensions.sortOrder), asc(expenseDimensions.code));
+    .orderBy(
+      asc(expenseDimensions.kind),
+      asc(expenseDimensions.sortOrder),
+      asc(expenseDimensions.code),
+    );
   const views = rows.map((r) => ({
     id: r.id,
     kind: r.kind as DimensionKind,
@@ -114,7 +125,10 @@ export interface SaveDimensionInput {
   sortOrder?: number | undefined;
 }
 
-export async function saveDimension(s: ScopedSession, input: SaveDimensionInput): Promise<DimensionRow> {
+export async function saveDimension(
+  s: ScopedSession,
+  input: SaveDimensionInput,
+): Promise<DimensionRow> {
   if (!hasPermission(s.actor, p['expenses.settings.manage'])) throw new AccessDeniedError();
   if (!DIMENSION_KINDS.includes(input.kind)) throw new ValidationError('errors.expenses.badKind');
   const name = input.name.trim();
@@ -192,7 +206,10 @@ export async function saveDimension(s: ScopedSession, input: SaveDimensionInput)
 // Ledger mapping
 
 /** The keys a mapping may have: a category code, or the credit side of a way of paying. */
-export const creditKeys = (): string[] => ['credit:salary', ...SEPARATE_MODES.map((m) => `credit:${m}`)];
+export const creditKeys = (): string[] => [
+  'credit:salary',
+  ...SEPARATE_MODES.map((m) => `credit:${m}`),
+];
 
 export async function listMappings(s: ScopedSession): Promise<MappingRow[]> {
   requireRead(s);
@@ -205,7 +222,10 @@ export async function listMappings(s: ScopedSession): Promise<MappingRow[]> {
 
 export function mappingOn(rows: readonly MappingRow[], key: string, date: string): string | null {
   const hit = rows.find(
-    (r) => r.mappingKey === key && r.effectiveFrom <= date && (r.effectiveTo === null || r.effectiveTo >= date),
+    (r) =>
+      r.mappingKey === key &&
+      r.effectiveFrom <= date &&
+      (r.effectiveTo === null || r.effectiveTo >= date),
   );
   return hit ? hit.ledger : null;
 }
@@ -217,7 +237,8 @@ export async function saveMapping(
 ): Promise<MappingRow> {
   if (!hasPermission(s.actor, p['expenses.settings.manage'])) throw new AccessDeniedError();
   const ledger = input.ledger.trim();
-  if (ledger.length < 2 || ledger.length > 120) throw new ValidationError('errors.expenses.ledgerLength');
+  if (ledger.length < 2 || ledger.length > 120)
+    throw new ValidationError('errors.expenses.ledgerLength');
   if (!isDate(input.effectiveFrom)) throw new ValidationError('errors.expenses.badDate');
   const key = input.mappingKey.trim();
   const isCredit = key.startsWith('credit:');
@@ -236,7 +257,8 @@ export async function saveMapping(
     )
     .for('update');
   if (open) {
-    if (open.effectiveFrom >= input.effectiveFrom) throw new ValidationError('errors.expenses.mappingOrder');
+    if (open.effectiveFrom >= input.effectiveFrom)
+      throw new ValidationError('errors.expenses.mappingOrder');
     await s.tx
       .update(expenseLedgerMappings)
       .set({ effectiveTo: addDaysTo(input.effectiveFrom, -1), updatedBy: s.actor.userId })

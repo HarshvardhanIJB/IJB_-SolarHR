@@ -36,7 +36,8 @@ export async function payableClaims(s: ScopedSession): Promise<ClaimSummary[]> {
 }
 
 function assertPayer(s: ScopedSession, claim: ClaimRow): void {
-  if (!hasPermission(s.actor, p['expenses.claim.pay']) || !s.actor.userId) throw new AccessDeniedError();
+  if (!hasPermission(s.actor, p['expenses.claim.pay']) || !s.actor.userId)
+    throw new AccessDeniedError();
   const refused = refuseActor('pay', s.actor.userId, {
     claimantUserId: claim.claimantUserId,
     verifierId: claim.verifierId,
@@ -47,7 +48,11 @@ function assertPayer(s: ScopedSession, claim: ClaimRow): void {
 }
 
 /** Chooses how an approved claim is paid; with salary it waits for the next regular payroll run of its legal entity. */
-export async function chooseRoute(s: ScopedSession, claimId: string, route: Route): Promise<ClaimRow> {
+export async function chooseRoute(
+  s: ScopedSession,
+  claimId: string,
+  route: Route,
+): Promise<ClaimRow> {
   const claim = await readableClaim(s, claimId, p['expenses.claim.pay'], true);
   assertPayer(s, claim);
   if (claim.status !== 'approved') throw new ConflictError('errors.expenses.notApproved');
@@ -85,10 +90,12 @@ export async function paySeparately(
   const today = await orgToday(s, at);
   const ids = [...new Set(input.claimIds)];
   if (ids.length === 0 || ids.length > 200) throw new ValidationError('errors.expenses.badBatch');
-  if (!isDate(input.paidOn) || input.paidOn > today) throw new ValidationError('errors.expenses.badPaidOn');
+  if (!isDate(input.paidOn) || input.paidOn > today)
+    throw new ValidationError('errors.expenses.badPaidOn');
   if (!SEPARATE_MODES.includes(input.mode)) throw new ValidationError('errors.expenses.badMode');
   const reference = input.reference.trim();
-  if (reference.length < 3 || reference.length > 60) throw new ValidationError('errors.expenses.referenceLength');
+  if (reference.length < 3 || reference.length > 60)
+    throw new ValidationError('errors.expenses.referenceLength');
   const scope = await s.where(claimsResource, p['expenses.claim.pay']);
   const claims = await s.tx
     .select()
@@ -162,7 +169,13 @@ export async function paySeparately(
     await recordEvent(s, claim, {
       action: 'paid',
       toStatus: 'paid',
-      detail: { route: 'separate', mode: input.mode, reference, paid: amount.toString(), paidOn: input.paidOn },
+      detail: {
+        route: 'separate',
+        mode: input.mode,
+        reference,
+        paid: amount.toString(),
+        paidOn: input.paidOn,
+      },
     });
     await tellClaimant(s, claim, 'was paid');
   }
@@ -181,7 +194,8 @@ export async function recordOriginals(
   claimId: string,
   input: { receivedOn: string },
 ): Promise<ClaimRow> {
-  if (!hasPermission(s.actor, p['expenses.originals.record']) || !s.actor.userId) throw new AccessDeniedError();
+  if (!hasPermission(s.actor, p['expenses.originals.record']) || !s.actor.userId)
+    throw new AccessDeniedError();
   const claim = await readableClaim(s, claimId, p['expenses.originals.record'], true);
   if (!['submitted', 'verified', 'approved', 'paid'].includes(claim.status)) {
     throw new ConflictError('errors.expenses.notSubmitted');
@@ -206,7 +220,9 @@ export async function recordOriginals(
     entityId: claim.id,
     after: { receivedOn: input.receivedOn },
   });
-  await recordEvent(s, claim, { action: 'originals_received', detail: { receivedOn: input.receivedOn } });
+  await recordEvent(s, claim, {
+    action: 'originals_received',
+    detail: { receivedOn: input.receivedOn },
+  });
   return row!;
 }
-

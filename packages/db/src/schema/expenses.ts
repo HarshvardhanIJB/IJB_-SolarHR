@@ -127,7 +127,9 @@ export const expenseClaims = pgTable(
     onBehalf: boolean('on_behalf').notNull().default(false),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     submittedOn: date('submitted_on'),
-    claimedPaise: paise('claimed_paise').notNull().default(sql`0`),
+    claimedPaise: paise('claimed_paise')
+      .notNull()
+      .default(sql`0`),
     verifiedPaise: paise('verified_paise'),
     approvedPaise: paise('approved_paise'),
     paidPaise: paise('paid_paise'),
@@ -211,7 +213,14 @@ export const expenseBills = pgTable(
       .default(sql`'{}'::jsonb`),
     /** Limit and window problems found when last evaluated, shown to everyone. */
     flags: jsonb('flags')
-      .$type<{ code: string; action: 'block' | 'exception' | 'info'; limitPaise?: string; overPaise?: string }[]>()
+      .$type<
+        {
+          code: string;
+          action: 'block' | 'exception' | 'info';
+          limitPaise?: string;
+          overPaise?: string;
+        }[]
+      >()
       .notNull()
       .default(sql`'[]'::jsonb`),
     /** Emergency claims: the bill arrived after submission. */
@@ -262,7 +271,10 @@ export const expenseClaimEvents = pgTable(
       .default(sql`'{}'::jsonb`),
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('expense_claim_events_claim_idx').on(t.orgId, t.claimId, t.at), orgIsolation(t.orgId)],
+  (t) => [
+    index('expense_claim_events_claim_idx').on(t.orgId, t.claimId, t.at),
+    orgIsolation(t.orgId),
+  ],
 );
 
 /** A payment batch: one date, mode and reference for the claims paid together outside payroll. */
@@ -307,8 +319,12 @@ export const expensePayments = pgTable(
     reference: text('reference').notNull(),
     paidOn: date('paid_on').notNull(),
     amountPaise: paise('amount_paise').notNull(),
-    taxablePaise: paise('taxable_paise').notNull().default(sql`0`),
-    nonTaxablePaise: paise('non_taxable_paise').notNull().default(sql`0`),
+    taxablePaise: paise('taxable_paise')
+      .notNull()
+      .default(sql`0`),
+    nonTaxablePaise: paise('non_taxable_paise')
+      .notNull()
+      .default(sql`0`),
     /** The payroll run that paid it, for the salary route. */
     payrollRunId: uuid('payroll_run_id'),
     paidBy: uuid('paid_by'),

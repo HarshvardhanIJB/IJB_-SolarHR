@@ -119,9 +119,14 @@ const billInput = z.object({
 });
 
 const claims = router({
-  today: read.query(({ ctx }) => ctx.scope(async (s) => ({ today: await orgToday(s, expensesNow()) }))),
+  today: read.query(({ ctx }) =>
+    ctx.scope(async (s) => ({ today: await orgToday(s, expensesNow()) })),
+  ),
   mine: create.query(({ ctx }) =>
-    ctx.scope(async (s) => ({ today: await orgToday(s, expensesNow()), claims: await listMyClaims(s) })),
+    ctx.scope(async (s) => ({
+      today: await orgToday(s, expensesNow()),
+      claims: await listMyClaims(s),
+    })),
   ),
   list: permissionProcedure('expenses.claim.read')
     .input(
@@ -139,7 +144,10 @@ const claims = router({
       })),
     ),
   get: read.input(z.object({ id })).query(({ ctx, input }) =>
-    ctx.scope(async (s) => ({ today: await orgToday(s, expensesNow()), ...(await getClaim(s, input.id, expensesNow())) })),
+    ctx.scope(async (s) => ({
+      today: await orgToday(s, expensesNow()),
+      ...(await getClaim(s, input.id, expensesNow())),
+    })),
   ),
   create: create
     .input(
@@ -150,14 +158,17 @@ const claims = router({
         personId: id.optional(),
       }),
     )
-    .mutation(({ ctx, input }) => ctx.scope((s) => createClaim(s, input).then((c) => ({ id: c.id })))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => createClaim(s, input).then((c) => ({ id: c.id }))),
+    ),
   update: create
     .input(z.object({ id, purpose: text(200), emergencyNote: optionalText(600) }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) =>
-        updateClaimDetails(s, input.id, { purpose: input.purpose, emergencyNote: input.emergencyNote }).then(
-          (c) => ({ id: c.id }),
-        ),
+        updateClaimDetails(s, input.id, {
+          purpose: input.purpose,
+          emergencyNote: input.emergencyNote,
+        }).then((c) => ({ id: c.id })),
       ),
     ),
   check: create.input(z.object({ id })).query(({ ctx, input }) =>
@@ -172,9 +183,11 @@ const claims = router({
       return { id: done.claim.id, serial: done.claim.serial, status: done.claim.status };
     }),
   ),
-  withdraw: create.input(z.object({ id })).mutation(({ ctx, input }) =>
-    ctx.scope((s) => withdrawClaim(s, input.id).then((c) => ({ id: c.id, status: c.status }))),
-  ),
+  withdraw: create
+    .input(z.object({ id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => withdrawClaim(s, input.id).then((c) => ({ id: c.id, status: c.status }))),
+    ),
   limits: create
     .input(z.object({ claimId: id, categoryCode: z.string().min(2).max(32), billDate: date }))
     .query(({ ctx, input }) =>
@@ -184,15 +197,17 @@ const claims = router({
 });
 
 const bills = router({
-  add: create.input(z.object({ claimId: id, bill: billInput })).mutation(({ ctx, input }) =>
-    ctx.scope((s) => addBill(s, input.claimId, input.bill)),
-  ),
-  update: create.input(z.object({ billId: id, bill: billInput })).mutation(({ ctx, input }) =>
-    ctx.scope((s) => updateBill(s, input.billId, input.bill)),
-  ),
-  remove: create.input(z.object({ billId: id })).mutation(({ ctx, input }) =>
-    ctx.scope((s) => removeBill(s, input.billId).then(() => ({ ok: true as const }))),
-  ),
+  add: create
+    .input(z.object({ claimId: id, bill: billInput }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => addBill(s, input.claimId, input.bill))),
+  update: create
+    .input(z.object({ billId: id, bill: billInput }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => updateBill(s, input.billId, input.bill))),
+  remove: create
+    .input(z.object({ billId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => removeBill(s, input.billId).then(() => ({ ok: true as const }))),
+    ),
   upload: router({
     request: create
       .input(
@@ -200,7 +215,11 @@ const bills = router({
           billId: id,
           fileName: z.string().min(1).max(200),
           mediaType: z.string().min(3).max(100),
-          sizeBytes: z.number().int().positive().max(20 * 1024 * 1024),
+          sizeBytes: z
+            .number()
+            .int()
+            .positive()
+            .max(20 * 1024 * 1024),
         }),
       )
       .mutation(({ ctx, input }) =>
@@ -214,7 +233,9 @@ const bills = router({
       ),
     complete: create
       .input(z.object({ billId: id, intentId: id }))
-      .mutation(({ ctx, input }) => ctx.scope((s) => completeBillUpload(s, input.billId, input.intentId))),
+      .mutation(({ ctx, input }) =>
+        ctx.scope((s) => completeBillUpload(s, input.billId, input.intentId)),
+      ),
   }),
   download: read.input(z.object({ billId: id })).mutation(({ ctx, input }) =>
     ctx.scope(async (s) => {
@@ -226,7 +247,10 @@ const bills = router({
 
 const verifyRouter = router({
   queue: verify.query(({ ctx }) =>
-    ctx.scope(async (s) => ({ today: await orgToday(s, expensesNow()), claims: await verifyQueue(s) })),
+    ctx.scope(async (s) => ({
+      today: await orgToday(s, expensesNow()),
+      claims: await verifyQueue(s),
+    })),
   ),
   decide: verify
     .input(
@@ -248,29 +272,42 @@ const verifyRouter = router({
     ),
   finish: verify.input(z.object({ claimId: id })).mutation(({ ctx, input }) =>
     ctx.scope((s) =>
-      finishVerification(s, input.claimId, { now: expensesNow() }).then((c) => ({ id: c.id, status: c.status })),
+      finishVerification(s, input.claimId, { now: expensesNow() }).then((c) => ({
+        id: c.id,
+        status: c.status,
+      })),
     ),
   ),
-  sendBack: verify
-    .input(z.object({ claimId: id, comment: text(300) }))
-    .mutation(({ ctx, input }) =>
-      ctx.scope((s) => sendClaimBack(s, input.claimId, input.comment).then((c) => ({ id: c.id, status: c.status }))),
+  sendBack: verify.input(z.object({ claimId: id, comment: text(300) })).mutation(({ ctx, input }) =>
+    ctx.scope((s) =>
+      sendClaimBack(s, input.claimId, input.comment).then((c) => ({
+        id: c.id,
+        status: c.status,
+      })),
     ),
+  ),
   reject: verify
     .input(z.object({ claimId: id, comment: text(300) }))
     .mutation(({ ctx, input }) =>
-      ctx.scope((s) => rejectClaim(s, input.claimId, input.comment).then((c) => ({ id: c.id, status: c.status }))),
+      ctx.scope((s) =>
+        rejectClaim(s, input.claimId, input.comment).then((c) => ({ id: c.id, status: c.status })),
+      ),
     ),
 });
 
 const payRouter = router({
   queue: pay.query(({ ctx }) =>
-    ctx.scope(async (s) => ({ today: await orgToday(s, expensesNow()), claims: await payableClaims(s) })),
+    ctx.scope(async (s) => ({
+      today: await orgToday(s, expensesNow()),
+      claims: await payableClaims(s),
+    })),
   ),
   route: pay
     .input(z.object({ claimId: id, route: z.enum(['salary', 'separate']) }))
     .mutation(({ ctx, input }) =>
-      ctx.scope((s) => chooseRoute(s, input.claimId, input.route).then((c) => ({ id: c.id, route: c.route }))),
+      ctx.scope((s) =>
+        chooseRoute(s, input.claimId, input.route).then((c) => ({ id: c.id, route: c.route })),
+      ),
     ),
   separate: pay
     .input(
@@ -281,7 +318,9 @@ const payRouter = router({
         reference: text(60),
       }),
     )
-    .mutation(({ ctx, input }) => ctx.scope((s) => paySeparately(s, input, { now: expensesNow() }))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => paySeparately(s, input, { now: expensesNow() })),
+    ),
   originals: originals
     .input(z.object({ claimId: id, receivedOn: date }))
     .mutation(({ ctx, input }) =>
@@ -295,12 +334,12 @@ const payRouter = router({
 });
 
 const voucher = router({
-  status: read.input(z.object({ claimId: id })).query(({ ctx, input }) =>
-    ctx.scope((s) => voucherStatus(s, input.claimId)),
-  ),
-  request: read.input(z.object({ claimId: id })).mutation(({ ctx, input }) =>
-    ctx.scope((s) => requestVoucher(s, input.claimId)),
-  ),
+  status: read
+    .input(z.object({ claimId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => voucherStatus(s, input.claimId))),
+  request: read
+    .input(z.object({ claimId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestVoucher(s, input.claimId))),
   download: read.input(z.object({ claimId: id })).mutation(({ ctx, input }) =>
     ctx.scope(async (s) => {
       const link = await voucherDownload(s, input.claimId);
@@ -310,9 +349,9 @@ const voucher = router({
 });
 
 const spendRouter = router({
-  report: spend.input(z.object({ from: date, to: date })).query(({ ctx, input }) =>
-    ctx.scope((s) => spendReport(s, input)),
-  ),
+  report: spend
+    .input(z.object({ from: date, to: date }))
+    .query(({ ctx, input }) => ctx.scope((s) => spendReport(s, input))),
 });
 
 const tallyRouter = router({
@@ -331,7 +370,15 @@ const settings = router({
   ),
   dimensions: router({
     list: settingsRead
-      .input(z.object({ kind: z.enum(DIMENSION_KINDS).optional(), on: date.optional(), activeOnly: z.boolean().optional() }).optional())
+      .input(
+        z
+          .object({
+            kind: z.enum(DIMENSION_KINDS).optional(),
+            on: date.optional(),
+            activeOnly: z.boolean().optional(),
+          })
+          .optional(),
+      )
       .query(({ ctx, input }) => ctx.scope((s) => listDimensions(s, input ?? {}))),
     save: settingsManage
       .input(
@@ -362,8 +409,16 @@ const settings = router({
       ),
     ),
     save: settingsManage
-      .input(z.object({ mappingKey: z.string().min(2).max(40), ledger: z.string().max(120), effectiveFrom: date }))
-      .mutation(({ ctx, input }) => ctx.scope((s) => saveMapping(s, input).then((m) => ({ id: m.id })))),
+      .input(
+        z.object({
+          mappingKey: z.string().min(2).max(40),
+          ledger: z.string().max(120),
+          effectiveFrom: date,
+        }),
+      )
+      .mutation(({ ctx, input }) =>
+        ctx.scope((s) => saveMapping(s, input).then((m) => ({ id: m.id }))),
+      ),
   }),
 });
 

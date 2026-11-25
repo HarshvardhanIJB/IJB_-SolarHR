@@ -141,7 +141,11 @@
     "titleEmergency": "Accident or emergency claim",
     "subtitle": "Add your bills one at a time. Limits are shown as you go.",
     "stepperLabel": "Steps of the claim",
-    "step": { "details": "What it is for", "bills": "Bills", "review": "Review" },
+    "step": {
+      "details": "What it is for",
+      "bills": "Bills",
+      "review": "Review"
+    },
     "kind": "Kind of claim",
     "kindRegular": "Expenses",
     "kindEmergency": "Accident or emergency",
@@ -181,7 +185,8 @@
     "blockedTitle": "{count, plural, one {# line cannot be submitted} other {# lines cannot be submitted}}",
     "blockedText": "Policy blocks them (a limit that blocks, a category your grade may not claim, or a bill file that is needed). Go back to fix or remove them.",
     "exceptionTitle": "{count, plural, one {# line is over its limit} other {# lines are over their limit}}",
-    "exceptionText": "You can submit the claim. HR will be asked to approve the exception."
+    "exceptionText": "You can submit the claim. HR will be asked to approve the exception.",
+    "loading": "Loading the claim"
   },
   "me": {
     "title": "My claims",
@@ -246,7 +251,12 @@
       "cheque": "cheque",
       "cash": "cash"
     },
-    "line": { "accepted": "Accepted", "reduced": "Reduced", "rejected": "Rejected", "pending": "To be checked" },
+    "line": {
+      "accepted": "Accepted",
+      "reduced": "Reduced",
+      "rejected": "Rejected",
+      "pending": "To be checked"
+    },
     "reducedTo": "Accepted {accepted} of {claimed}.",
     "verifierSaid": "Verifier: {note}",
     "gst": "GSTIN {gstin} · taxable value {taxable}",
@@ -306,13 +316,19 @@
       "route_chosen": "Payment chosen: {route, select, salary {with salary} other {separately}}",
       "originals_received": "Originals received on {receivedOn}",
       "paid": "Paid {paid} on {paidOn} ({reference})"
-    }
+    },
+    "loading": "Loading the claim"
   },
   "desk": {
     "title": "Verification desk",
     "back": "Back to the desk",
     "lines": "Bills of this claim",
-    "state": { "pending": "to check", "accepted": "accepted", "reduced": "reduced", "rejected": "rejected" },
+    "state": {
+      "pending": "to check",
+      "accepted": "accepted",
+      "reduced": "reduced",
+      "rejected": "rejected"
+    },
     "billFile": "Bill {n}",
     "loadingFile": "Loading the bill…",
     "noFile": "No file was added to this bill.",
@@ -342,7 +358,8 @@
     "sendBack": "Send back to the claimant",
     "sendBackText": "The claimant can correct the claim and submit it again.",
     "rejectClaim": "Reject the claim",
-    "rejectText": "The claim ends here. Say why."
+    "rejectText": "The claim ends here. Say why.",
+    "loading": "Loading the claim"
   },
   "verifyList": {
     "title": "Verification desk",

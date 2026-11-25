@@ -1,10 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
-import {
-  expenseBills,
-  expenseClaimEvents,
-  expenseClaims,
-  people,
-} from '@solarhr/db';
+import { expenseBills, expenseClaimEvents, expenseClaims, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -219,11 +214,15 @@ export async function createClaim(s: ScopedSession, input: CreateClaimInput): Pr
     entityId: row!.id,
     after: { kind, onBehalf, legalEntityId: seat.legalEntityId },
   });
-  await recordEvent(s, { ...row!, status: 'draft' }, {
-    action: 'created',
-    toStatus: 'draft',
-    detail: { kind, onBehalf },
-  });
+  await recordEvent(
+    s,
+    { ...row!, status: 'draft' },
+    {
+      action: 'created',
+      toStatus: 'draft',
+      detail: { kind, onBehalf },
+    },
+  );
   return row!;
 }
 
@@ -233,7 +232,8 @@ export async function updateClaimDetails(
   input: { purpose: string; emergencyNote?: string | null | undefined },
 ): Promise<ClaimRow> {
   const claim = await editableClaim(s, id);
-  if (!EDITABLE.includes(claim.status as ClaimStatus)) throw new ConflictError('errors.expenses.notEditable');
+  if (!EDITABLE.includes(claim.status as ClaimStatus))
+    throw new ConflictError('errors.expenses.notEditable');
   const purpose = input.purpose.trim();
   if (purpose.length < 3 || purpose.length > PURPOSE_MAX) {
     throw new ValidationError('errors.expenses.purposeLength');
@@ -242,7 +242,8 @@ export async function updateClaimDetails(
     .update(expenseClaims)
     .set({
       purpose,
-      emergencyNote: claim.kind === 'emergency' ? (input.emergencyNote?.trim() ?? claim.emergencyNote) : null,
+      emergencyNote:
+        claim.kind === 'emergency' ? (input.emergencyNote?.trim() ?? claim.emergencyNote) : null,
       updatedBy: s.actor.userId,
     })
     .where(eq(expenseClaims.id, claim.id))
@@ -265,16 +266,19 @@ async function validateBill(
   }
   const vendor = input.vendor.trim();
   const description = input.description.trim();
-  if (vendor.length < 2 || vendor.length > 120) throw new ValidationError('errors.expenses.vendorLength');
+  if (vendor.length < 2 || vendor.length > 120)
+    throw new ValidationError('errors.expenses.vendorLength');
   if (description.length < 3 || description.length > 300) {
     throw new ValidationError('errors.expenses.descriptionLength');
   }
-  if (input.billNumber && input.billNumber.length > 60) throw new ValidationError('errors.expenses.billNumberLength');
+  if (input.billNumber && input.billNumber.length > 60)
+    throw new ValidationError('errors.expenses.billNumberLength');
   if (input.amountPaise <= 0n || input.amountPaise > 100_000_000_000n) {
     throw new ValidationError('errors.expenses.badAmount');
   }
   const categories = await dimensionsOn(s, 'category', input.billDate);
-  if (!categories.has(input.categoryCode)) throw new ValidationError('errors.expenses.unknownCategory');
+  if (!categories.has(input.categoryCode))
+    throw new ValidationError('errors.expenses.unknownCategory');
   for (const [kind, code] of [
     ['project', input.projectCode],
     ['cost_centre', input.costCentreCode],
@@ -302,7 +306,11 @@ async function validateBill(
 }
 
 function values(claim: ClaimRow, input: BillInput, userId: string | null, previous?: BillRow) {
-  const stamp = { source: 'typed', ...(userId ? { by: userId } : {}), at: clockNow().toISOString() };
+  const stamp = {
+    source: 'typed',
+    ...(userId ? { by: userId } : {}),
+    at: clockNow().toISOString(),
+  };
   const fieldSources: BillRow['fieldSources'] = { ...(previous?.fieldSources ?? {}) };
   for (const field of BILL_FIELDS) {
     const next = input[field as keyof BillInput];
@@ -310,7 +318,8 @@ function values(claim: ClaimRow, input: BillInput, userId: string | null, previo
     const changed = !previous || String(next ?? '') !== String(was ?? '');
     const given = input.sources?.[field];
     if (given) fieldSources[field] = { ...stamp, ...given };
-    else if (changed && (next !== undefined && next !== null && next !== '')) fieldSources[field] = stamp;
+    else if (changed && next !== undefined && next !== null && next !== '')
+      fieldSources[field] = stamp;
   }
   return {
     billDate: input.billDate,
@@ -335,16 +344,22 @@ function values(claim: ClaimRow, input: BillInput, userId: string | null, previo
   };
 }
 
-export async function addBill(s: ScopedSession, claimId: string, input: BillInput): Promise<BillView> {
+export async function addBill(
+  s: ScopedSession,
+  claimId: string,
+  input: BillInput,
+): Promise<BillView> {
   const claim = await editableClaim(s, claimId);
-  if (!EDITABLE.includes(claim.status as ClaimStatus)) throw new ConflictError('errors.expenses.notEditable');
+  if (!EDITABLE.includes(claim.status as ClaimStatus))
+    throw new ConflictError('errors.expenses.notEditable');
   const today = await orgToday(s);
   await validateBill(s, claim, input, today);
   const existing = await s.tx
     .select({ lineNo: expenseBills.lineNo })
     .from(expenseBills)
     .where(eq(expenseBills.claimId, claim.id));
-  if (existing.length >= MAX_BILLS_PER_CLAIM) throw new ValidationError('errors.expenses.tooManyBills');
+  if (existing.length >= MAX_BILLS_PER_CLAIM)
+    throw new ValidationError('errors.expenses.tooManyBills');
   const lineNo = existing.reduce((m, r) => Math.max(m, r.lineNo), 0) + 1;
   const [row] = await s.tx
     .insert(expenseBills)
@@ -366,10 +381,15 @@ export async function addBill(s: ScopedSession, claimId: string, input: BillInpu
   return (await billViews(s, claim, [row!.id]))[0]!;
 }
 
-export async function updateBill(s: ScopedSession, billId: string, input: BillInput): Promise<BillView> {
+export async function updateBill(
+  s: ScopedSession,
+  billId: string,
+  input: BillInput,
+): Promise<BillView> {
   const bill = await ownBill(s, billId);
   const claim = await editableClaim(s, bill.claimId);
-  if (!EDITABLE.includes(claim.status as ClaimStatus)) throw new ConflictError('errors.expenses.notEditable');
+  if (!EDITABLE.includes(claim.status as ClaimStatus))
+    throw new ConflictError('errors.expenses.notEditable');
   await validateBill(s, claim, input, await orgToday(s));
   await s.tx
     .update(expenseBills)
@@ -388,7 +408,8 @@ export async function updateBill(s: ScopedSession, billId: string, input: BillIn
 export async function removeBill(s: ScopedSession, billId: string): Promise<void> {
   const bill = await ownBill(s, billId);
   const claim = await editableClaim(s, bill.claimId);
-  if (!EDITABLE.includes(claim.status as ClaimStatus)) throw new ConflictError('errors.expenses.notEditable');
+  if (!EDITABLE.includes(claim.status as ClaimStatus))
+    throw new ConflictError('errors.expenses.notEditable');
   await s.tx.delete(expenseBills).where(eq(expenseBills.id, bill.id));
   await s.audit({
     action: 'expenses.bill.remove',
@@ -465,7 +486,11 @@ export async function refreshFlags(
     const sameCat = (o: { category: string }) => o.category === bill.categoryCode;
     const others = bills
       .filter((o) => o.id !== bill.id && o.categoryCode === bill.categoryCode)
-      .map((o) => ({ date: o.billDate, category: o.categoryCode, amount: o.amountPaise.toString() }));
+      .map((o) => ({
+        date: o.billDate,
+        category: o.categoryCode,
+        amount: o.amountPaise.toString(),
+      }));
     const pool = [...prior, ...others].filter(sameCat);
     const total = (match: (date: string) => boolean) =>
       pool.filter((o) => match(o.date)).reduce((acc, o) => acc + BigInt(o.amount), 0n);
@@ -577,11 +602,7 @@ export async function completeBillUpload(
 }
 
 /** A short-lived download link for a bill's file, for anyone who may read the claim (audited by the store). */
-export async function billFileDownload(
-  s: ScopedSession,
-  billId: string,
-  deps: DocumentDeps = {},
-) {
+export async function billFileDownload(s: ScopedSession, billId: string, deps: DocumentDeps = {}) {
   const [bill] = await s.tx
     .select()
     .from(expenseBills)
@@ -631,7 +652,8 @@ export async function submitClaim(
 ): Promise<SubmitResult> {
   const at = options.now ?? clockNow();
   const claim = await editableClaim(s, claimId);
-  if (!EDITABLE.includes(claim.status as ClaimStatus)) throw new ConflictError('errors.expenses.notEditable');
+  if (!EDITABLE.includes(claim.status as ClaimStatus))
+    throw new ConflictError('errors.expenses.notEditable');
   const bills = await s.tx
     .select()
     .from(expenseBills)
@@ -675,7 +697,8 @@ export async function submitClaim(
       approvedPaise: null,
       hasException: needsException(all),
       billsPending: claim.kind === 'emergency',
-      policyVersionIds: versionIds.length > 0 ? versionIds : policyVersionIds(await policyBook(s), today),
+      policyVersionIds:
+        versionIds.length > 0 ? versionIds : policyVersionIds(await policyBook(s), today),
       submittedAt: at,
       submittedOn: today,
       verifierId: null,
@@ -799,12 +822,7 @@ async function billViews(s: ScopedSession, claim: ClaimRow, ids?: string[]): Pro
   const rows = await s.tx
     .select()
     .from(expenseBills)
-    .where(
-      and(
-        eq(expenseBills.claimId, claim.id),
-        ids ? inArray(expenseBills.id, ids) : undefined,
-      ),
-    )
+    .where(and(eq(expenseBills.claimId, claim.id), ids ? inArray(expenseBills.id, ids) : undefined))
     .orderBy(asc(expenseBills.lineNo));
   const categories = await dimensionNames(s, 'category');
   const projects = await dimensionNames(s, 'project');
@@ -869,7 +887,10 @@ export interface ClaimSummary {
 
 export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<ClaimSummary[]> {
   if (rows.length === 0) return [];
-  const names = await personLines(s, rows.map((r) => r.personId));
+  const names = await personLines(
+    s,
+    rows.map((r) => r.personId),
+  );
   const bills = await s.tx
     .select({ claimId: expenseBills.claimId, flags: expenseBills.flags })
     .from(expenseBills)
@@ -916,7 +937,8 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
 
 /** The caller's own claims (as claimant or as the person who raised them), newest first. */
 export async function listMyClaims(s: ScopedSession): Promise<ClaimSummary[]> {
-  if (!hasPermission(s.actor, p['expenses.claim.create']) || !s.actor.userId) throw new AccessDeniedError();
+  if (!hasPermission(s.actor, p['expenses.claim.create']) || !s.actor.userId)
+    throw new AccessDeniedError();
   const own = await ownPerson(s).catch(() => null);
   const me = s.actor.userId;
   const rows = await s.tx
@@ -938,7 +960,11 @@ export async function listMyClaims(s: ScopedSession): Promise<ClaimSummary[]> {
 /** Claims in the caller's read scope, newest first. */
 export async function listClaims(
   s: ScopedSession,
-  filter: { status?: ClaimStatus[] | undefined; personId?: string | undefined; limit?: number | undefined } = {},
+  filter: {
+    status?: ClaimStatus[] | undefined;
+    personId?: string | undefined;
+    limit?: number | undefined;
+  } = {},
 ): Promise<ClaimSummary[]> {
   const scope = await s.where(claimsResource, p['expenses.claim.read']);
   const rows = await s.tx
@@ -1008,7 +1034,11 @@ export interface ClaimDetail {
 }
 
 /** One claim with its bills, trail and approval, for the claimant and for staff in scope. */
-export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow()): Promise<ClaimDetail> {
+export async function getClaim(
+  s: ScopedSession,
+  id: string,
+  at: Date = clockNow(),
+): Promise<ClaimDetail> {
   let claim: ClaimRow;
   try {
     claim = await readableClaim(s, id);
@@ -1071,7 +1101,9 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
     hasPermission(s.actor, p['expenses.claim.verify']) &&
     me !== claim.claimantUserId &&
     ((claim.kind === 'regular' && claim.status === 'submitted') ||
-      (claim.kind === 'emergency' && claim.billsPending && ['submitted', 'approved', 'paid'].includes(claim.status)));
+      (claim.kind === 'emergency' &&
+        claim.billsPending &&
+        ['submitted', 'approved', 'paid'].includes(claim.status)));
   return {
     claim: {
       ...summary!,
@@ -1104,9 +1136,7 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
     approval,
     can: {
       edit: mine && editable,
-      withdraw:
-        mine &&
-        (editable || claim.status === 'submitted' || claim.status === 'verified'),
+      withdraw: mine && (editable || claim.status === 'submitted' || claim.status === 'verified'),
       verify: canVerify,
       pay:
         hasPermission(s.actor, p['expenses.claim.pay']) &&
@@ -1123,7 +1153,9 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
 export { addDaysTo, monthRange };
 
 /** The people the caller may raise an emergency claim for (their team, or wider for HR), by name. */
-export async function raisablePeople(s: ScopedSession): Promise<{ personId: string; name: string }[]> {
+export async function raisablePeople(
+  s: ScopedSession,
+): Promise<{ personId: string; name: string }[]> {
   if (!hasPermission(s.actor, p['expenses.claim.raise'])) throw new AccessDeniedError();
   const condition = await personCondition(s, p['expenses.claim.raise']);
   const own = await ownPerson(s).catch(() => null);

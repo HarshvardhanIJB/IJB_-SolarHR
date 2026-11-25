@@ -28,7 +28,8 @@ import type { BillView } from './hooks';
 
 const STEPS = ['details', 'bills', 'review'] as const;
 
-const paiseText = (value: bigint | null): string | null => (value === null ? null : value.toString());
+const paiseText = (value: bigint | null): string | null =>
+  value === null ? null : value.toString();
 
 /**
  * The new-claim flow (a Wizard): what it is for, then the bills one at a time with their limits in
@@ -56,8 +57,10 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const [editing, setEditing] = useState<BillView | 'new' | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  const claim = trpc.expenses.claims.get.useQuery({ id: claimId! }, { enabled: Boolean(claimId), retry: false });
-  const today = claim.data?.today ?? '';
+  const claim = trpc.expenses.claims.get.useQuery(
+    { id: claimId! },
+    { enabled: Boolean(claimId), retry: false },
+  );
   const todayQuery = trpc.expenses.claims.today.useQuery(undefined, { retry: false });
   const orgToday = claim.data?.today ?? todayQuery.data?.today ?? '';
   const categories = trpc.expenses.settings.dimensions.list.useQuery(
@@ -170,12 +173,12 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   };
 
   const data = claim.data;
-  const bills = data?.bills ?? [];
+  const bills = useMemo(() => data?.bills ?? [], [data]);
   const total = useMemo(() => bills.reduce((acc, b) => acc + BigInt(b.amountPaise), 0n), [bills]);
   const flagged = bills.filter((b) => b.flags.some((f) => f.action !== 'info')).length;
   const stepsDef = STEPS.map((id) => ({ id, label: t(`step.${id}` as never) }));
 
-  if (existing && claim.isLoading) return <PageSkeleton />;
+  if (existing && claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
   if (existing && claim.isError) {
     return (
       <div className="p-6">
@@ -202,7 +205,14 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
         title: emergency ? t('titleEmergency') : t('title'),
         subtitle: t('subtitle'),
       }}
-      stepper={<Stepper label={t('stepperLabel')} steps={stepsDef} current={step} onStepClick={claimId ? go : undefined} />}
+      stepper={
+        <Stepper
+          label={t('stepperLabel')}
+          steps={stepsDef}
+          current={step}
+          {...(claimId ? { onStepClick: go } : {})}
+        />
+      }
       stepKey={STEPS[step]!}
       direction={direction}
       summary={
@@ -224,7 +234,9 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               <dd className="num">{flagged}</dd>
             </div>
           </dl>
-          {data?.claim.serial && <p className="mt-3 text-caption text-text-2">{data.claim.serial}</p>}
+          {data?.claim.serial && (
+            <p className="mt-3 text-caption text-text-2">{data.claim.serial}</p>
+          )}
         </Card>
       }
       footer={
@@ -245,7 +257,11 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               loading={create.isPending || update.isPending}
               onClick={() => {
                 if (claimId) {
-                  update.mutate({ id: claimId, purpose: purposeValue, emergencyNote: noteValue || null });
+                  update.mutate({
+                    id: claimId,
+                    purpose: purposeValue,
+                    emergencyNote: noteValue || null,
+                  });
                 } else {
                   create.mutate({
                     kind,
@@ -296,7 +312,11 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               ]}
             />
           )}
-          {emergency && <Banner tone="warning" title={t('emergencyTitle')}>{t('emergencyText')}</Banner>}
+          {emergency && (
+            <Banner tone="warning" title={t('emergencyTitle')}>
+              {t('emergencyText')}
+            </Banner>
+          )}
           {emergency && access.raise && !existing && (
             <Field label={t('onBehalf')} hint={t('onBehalfHint')}>
               <Select
@@ -334,7 +354,11 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
 
       {step === 1 && data && (
         <div className="flex flex-col gap-4" data-testid="wizard-bills">
-          {emergency && <Banner tone="warning" title={t('emergencyBillsTitle')}>{t('emergencyBillsText')}</Banner>}
+          {emergency && (
+            <Banner tone="warning" title={t('emergencyBillsTitle')}>
+              {t('emergencyBillsText')}
+            </Banner>
+          )}
           {data.claim.status === 'sent_back' && (
             <Banner tone="warning" title={t('sentBack')}>
               {data.events.filter((e) => e.action === 'sent_back').at(-1)?.note ?? ''}
@@ -425,7 +449,11 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
           <p className="text-callout text-text-2">{purposeValue}</p>
           <ul className="flex flex-col gap-2">
             {bills.map((bill) => (
-              <li key={bill.id} className="rounded-card border border-border p-3" data-testid="review-bill">
+              <li
+                key={bill.id}
+                className="rounded-card border border-border p-3"
+                data-testid="review-bill"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-callout">
                     {bill.lineNo}. {bill.categoryName} · {bill.vendor} · {day(bill.billDate)}

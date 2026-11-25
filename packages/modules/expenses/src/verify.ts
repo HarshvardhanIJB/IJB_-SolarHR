@@ -10,7 +10,13 @@ import {
 } from '@solarhr/core';
 import { AUDIT } from './constants';
 import { now as clockNow } from './clock';
-import { readableClaim, startApproval, summariesOf, type ClaimRow, type ClaimSummary } from './claims';
+import {
+  readableClaim,
+  startApproval,
+  summariesOf,
+  type ClaimRow,
+  type ClaimSummary,
+} from './claims';
 import { expensePermissions as p } from './permissions';
 import { orgToday } from './person';
 import { policyBook, readLinePolicy } from './policy';
@@ -29,7 +35,8 @@ import { recordEvent } from './trail';
 export type LineDecision = 'accept' | 'reduce' | 'reject';
 
 function assertVerifier(s: ScopedSession, claim: ClaimRow): void {
-  if (!hasPermission(s.actor, p['expenses.claim.verify']) || !s.actor.userId) throw new AccessDeniedError();
+  if (!hasPermission(s.actor, p['expenses.claim.verify']) || !s.actor.userId)
+    throw new AccessDeniedError();
   const refused = refuseActor('verify', s.actor.userId, {
     claimantUserId: claim.claimantUserId,
     verifierId: claim.verifierId,
@@ -74,7 +81,11 @@ export async function verifyQueue(s: ScopedSession): Promise<ClaimSummary[]> {
 export async function decideLine(
   s: ScopedSession,
   billId: string,
-  input: { decision: LineDecision; amountPaise?: bigint | undefined; note?: string | null | undefined },
+  input: {
+    decision: LineDecision;
+    amountPaise?: bigint | undefined;
+    note?: string | null | undefined;
+  },
 ): Promise<{ lineStatus: string; verifiedAmountPaise: string }> {
   const [bill] = await s.tx
     .select()
@@ -93,7 +104,8 @@ export async function decideLine(
     amount = bill.amountPaise;
   } else if (input.decision === 'reduce') {
     amount = input.amountPaise ?? -1n;
-    if (amount <= 0n || amount >= bill.amountPaise) throw new ValidationError('errors.expenses.badReduction');
+    if (amount <= 0n || amount >= bill.amountPaise)
+      throw new ValidationError('errors.expenses.badReduction');
     if (note.length < 3) throw new ValidationError('errors.expenses.reasonRequired');
     status = 'reduced';
   } else {
@@ -116,12 +128,21 @@ export async function decideLine(
     action: `expenses.bill.${status}`,
     entityType: AUDIT.bill,
     entityId: bill.id,
-    metadata: { claimId: claim.id, lineNo: bill.lineNo, claimed: bill.amountPaise.toString(), accepted: amount.toString() },
+    metadata: {
+      claimId: claim.id,
+      lineNo: bill.lineNo,
+      claimed: bill.amountPaise.toString(),
+      accepted: amount.toString(),
+    },
   });
   await recordEvent(s, claim, {
     action: `line_${status}`,
     note: note || null,
-    detail: { line: bill.lineNo, claimed: bill.amountPaise.toString(), accepted: amount.toString() },
+    detail: {
+      line: bill.lineNo,
+      claimed: bill.amountPaise.toString(),
+      accepted: amount.toString(),
+    },
   });
   return { lineStatus: status, verifiedAmountPaise: amount.toString() };
 }
@@ -141,7 +162,8 @@ export async function finishVerification(
     .from(expenseBills)
     .where(eq(expenseBills.claimId, claim.id))
     .orderBy(asc(expenseBills.lineNo));
-  if (bills.some((b) => b.lineStatus === 'pending')) throw new ValidationError('errors.expenses.linesPending');
+  if (bills.some((b) => b.lineStatus === 'pending'))
+    throw new ValidationError('errors.expenses.linesPending');
   const total = bills.reduce((acc, b) => acc + (b.verifiedAmountPaise ?? 0n), 0n);
   const reduced = bills.filter((b) => b.lineStatus === 'reduced').length;
   const rejected = bills.filter((b) => b.lineStatus === 'rejected').length;
@@ -246,7 +268,12 @@ export async function finishVerification(
   await recordEvent(s, claim, {
     action: 'verified',
     toStatus: 'verified',
-    detail: { claimed: claim.claimedPaise.toString(), verified: total.toString(), reduced, rejected },
+    detail: {
+      claimed: claim.claimedPaise.toString(),
+      verified: total.toString(),
+      reduced,
+      rejected,
+    },
   });
   await startApproval(s, row!, total, at);
   void today;
@@ -254,33 +281,54 @@ export async function finishVerification(
 }
 
 /** The verifier sends the whole claim back to the claimant with a reason. */
-export async function sendClaimBack(s: ScopedSession, claimId: string, comment: string): Promise<ClaimRow> {
+export async function sendClaimBack(
+  s: ScopedSession,
+  claimId: string,
+  comment: string,
+): Promise<ClaimRow> {
   const claim = await readableClaim(s, claimId, p['expenses.claim.verify'], true);
   assertVerifier(s, claim);
-  if (claim.kind !== 'regular' || claim.status !== 'submitted') throw new ConflictError('errors.expenses.notVerifiable');
+  if (claim.kind !== 'regular' || claim.status !== 'submitted')
+    throw new ConflictError('errors.expenses.notVerifiable');
   const note = comment.trim();
-  if (note.length < 3 || note.length > 300) throw new ValidationError('errors.expenses.reasonRequired');
+  if (note.length < 3 || note.length > 300)
+    throw new ValidationError('errors.expenses.reasonRequired');
   const [row] = await s.tx
     .update(expenseClaims)
     .set({ status: 'sent_back', updatedBy: s.actor.userId })
     .where(eq(expenseClaims.id, claim.id))
     .returning();
-  await s.audit({ action: 'expenses.claim.send_back', entityType: AUDIT.claim, entityId: claim.id });
+  await s.audit({
+    action: 'expenses.claim.send_back',
+    entityType: AUDIT.claim,
+    entityId: claim.id,
+  });
   await recordEvent(s, claim, { action: 'sent_back', toStatus: 'sent_back', note });
   await tellClaimant(s, claim, 'was sent back to you');
   return row!;
 }
 
 /** The verifier rejects the whole claim with a reason. */
-export async function rejectClaim(s: ScopedSession, claimId: string, comment: string): Promise<ClaimRow> {
+export async function rejectClaim(
+  s: ScopedSession,
+  claimId: string,
+  comment: string,
+): Promise<ClaimRow> {
   const claim = await readableClaim(s, claimId, p['expenses.claim.verify'], true);
   assertVerifier(s, claim);
-  if (claim.kind !== 'regular' || claim.status !== 'submitted') throw new ConflictError('errors.expenses.notVerifiable');
+  if (claim.kind !== 'regular' || claim.status !== 'submitted')
+    throw new ConflictError('errors.expenses.notVerifiable');
   const note = comment.trim();
-  if (note.length < 3 || note.length > 300) throw new ValidationError('errors.expenses.reasonRequired');
+  if (note.length < 3 || note.length > 300)
+    throw new ValidationError('errors.expenses.reasonRequired');
   const [row] = await s.tx
     .update(expenseClaims)
-    .set({ status: 'rejected', verifierId: s.actor.userId, verifiedAt: clockNow(), updatedBy: s.actor.userId })
+    .set({
+      status: 'rejected',
+      verifierId: s.actor.userId,
+      verifiedAt: clockNow(),
+      updatedBy: s.actor.userId,
+    })
     .where(eq(expenseClaims.id, claim.id))
     .returning();
   await s.audit({ action: 'expenses.claim.reject', entityType: AUDIT.claim, entityId: claim.id });
@@ -288,4 +336,3 @@ export async function rejectClaim(s: ScopedSession, claimId: string, comment: st
   await tellClaimant(s, claim, 'was rejected');
   return row!;
 }
-

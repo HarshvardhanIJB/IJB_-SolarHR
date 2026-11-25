@@ -64,14 +64,24 @@ export function ClaimsTable({
           meta: {
             label: t('status'),
             filter: {
-              options: ['draft', 'submitted', 'verified', 'approved', 'paid', 'sent_back', 'rejected', 'withdrawn'].map(
-                (value) => ({ value, label: status(value as never) }),
-              ),
+              options: [
+                'draft',
+                'submitted',
+                'verified',
+                'approved',
+                'paid',
+                'sent_back',
+                'rejected',
+                'withdrawn',
+              ].map((value) => ({ value, label: status(value as never) })),
             },
             exportValue: (row) => String((row as ClaimSummary).status),
           },
           cell: (info) => (
-            <ClaimStatusBadge status={info.getValue()} billsPending={info.row.original.billsPending} />
+            <ClaimStatusBadge
+              status={info.getValue()}
+              billsPending={info.row.original.billsPending}
+            />
           ),
           filterFn: 'arrIncludesSome',
         }),
@@ -81,16 +91,20 @@ export function ClaimsTable({
           meta: { label: t('claimed'), align: 'right' },
           cell: (info) => <span className="num">{money(info.row.original.claimedPaise)}</span>,
         }),
-        col.accessor((r) => (r.paidPaise ?? r.approvedPaise ?? r.verifiedPaise ?? '').toString().padStart(15, '0'), {
-          id: 'amount',
-          header: t('amount'),
-          meta: { label: t('amount'), align: 'right' },
-          cell: (info) => {
-            const r = info.row.original;
-            const value = r.paidPaise ?? r.approvedPaise ?? r.verifiedPaise;
-            return <span className="num">{value === null ? '—' : money(value)}</span>;
+        col.accessor(
+          (r) =>
+            (r.paidPaise ?? r.approvedPaise ?? r.verifiedPaise ?? '').toString().padStart(15, '0'),
+          {
+            id: 'amount',
+            header: t('amount'),
+            meta: { label: t('amount'), align: 'right' },
+            cell: (info) => {
+              const r = info.row.original;
+              const value = r.paidPaise ?? r.approvedPaise ?? r.verifiedPaise;
+              return <span className="num">{value === null ? '—' : money(value)}</span>;
+            },
           },
-        }),
+        ),
         col.accessor((r) => r.submittedOn ?? '', {
           id: 'submitted',
           header: t('submitted'),
@@ -113,7 +127,9 @@ export function ClaimsTable({
         <div className="flex flex-col gap-1.5 py-1" data-testid="claim-row" data-id={r.id}>
           <div className="flex items-start justify-between gap-3">
             <span className="min-w-0 text-callout">{r.purpose}</span>
-            <span className="num shrink-0 text-callout">{money(r.paidPaise ?? r.approvedPaise ?? r.verifiedPaise ?? r.claimedPaise)}</span>
+            <span className="num shrink-0 text-callout">
+              {money(r.paidPaise ?? r.approvedPaise ?? r.verifiedPaise ?? r.claimedPaise)}
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ClaimStatusBadge status={r.status} billsPending={r.billsPending} />

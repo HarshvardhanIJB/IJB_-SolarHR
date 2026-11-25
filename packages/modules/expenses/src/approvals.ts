@@ -3,7 +3,9 @@ import { expenseBills, expenseClaims } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ScopedSession } from '@solarhr/core';
 
 /** What the engine hands a decision handler (the part this module reads). */
-type ApprovalHandlerInput = Parameters<NonNullable<Parameters<typeof defineApprovalEntity>[0]['onApproved']>>[0];
+type ApprovalHandlerInput = Parameters<
+  NonNullable<Parameters<typeof defineApprovalEntity>[0]['onApproved']>
+>[0];
 import { AUDIT, CLAIM_ENTITY, EMERGENCY_ENTITY } from './constants';
 import { now as clockNow } from './clock';
 import { tellClaimant } from './notify';
@@ -93,7 +95,13 @@ function handlers(emergency: boolean) {
       await tellClaimant(session, claim, 'was approved');
     },
     onRejected: async ({ session, request, comment }: ApprovalHandlerInput) => {
-      await change(session, await lock(session, request.entityId), 'rejected', comment ?? null, 'was rejected');
+      await change(
+        session,
+        await lock(session, request.entityId),
+        'rejected',
+        comment ?? null,
+        'was rejected',
+      );
     },
     onSentBack: async ({ session, request, comment }: ApprovalHandlerInput) => {
       await change(
@@ -105,7 +113,13 @@ function handlers(emergency: boolean) {
       );
     },
     onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
-      await change(session, await lock(session, request.entityId), 'withdrawn', null, 'was withdrawn');
+      await change(
+        session,
+        await lock(session, request.entityId),
+        'withdrawn',
+        null,
+        'was withdrawn',
+      );
     },
   };
 }

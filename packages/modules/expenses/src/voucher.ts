@@ -8,11 +8,7 @@ import {
   type ScopedSession as Session,
 } from '@solarhr/core';
 import type { Database } from '@solarhr/db';
-import {
-  requestDownload,
-  storeDocument,
-  type DocumentDeps,
-} from '@solarhr/core/documents';
+import { requestDownload, storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import { buildDocumentHtml, type PdfRenderer } from '@solarhr/core/templates';
 import { AUDIT, VOUCHER_DOCUMENT_TYPE } from './constants';
 import { readableClaim } from './claims';
@@ -66,7 +62,11 @@ export async function requestVoucher(s: Session, claimId: string): Promise<Vouch
       target: expenseVouchers.claimId,
       set: { state: 'queued', error: null, requestedBy: s.actor.userId },
     });
-  await s.audit({ action: 'expenses.voucher.request', entityType: AUDIT.voucher, entityId: claim.id });
+  await s.audit({
+    action: 'expenses.voucher.request',
+    entityType: AUDIT.voucher,
+    entityId: claim.id,
+  });
   return voucherStatus(s, claimId);
 }
 
@@ -110,7 +110,9 @@ export async function voucherData(s: Session, claimId: string): Promise<VoucherD
     return row?.name ?? null;
   };
   const accepted = (b: (typeof bills)[number]) =>
-    claim.kind === 'emergency' && claim.approvedPaise !== null ? b.amountPaise : b.verifiedAmountPaise;
+    claim.kind === 'emergency' && claim.approvedPaise !== null
+      ? b.amountPaise
+      : b.verifiedAmountPaise;
   return {
     serial: claim.serial,
     kind: claim.kind as 'regular' | 'emergency',
@@ -190,7 +192,10 @@ async function renderOne(
 ): Promise<void> {
   const data = await voucherData(s, claimId);
   const [claim] = await s.tx.select().from(expenseClaims).where(eq(expenseClaims.id, claimId));
-  const [voucher] = await s.tx.select().from(expenseVouchers).where(eq(expenseVouchers.id, voucherId));
+  const [voucher] = await s.tx
+    .select()
+    .from(expenseVouchers)
+    .where(eq(expenseVouchers.id, voucherId));
   const [entity] = await s.tx
     .select()
     .from(legalEntities)
@@ -203,9 +208,11 @@ async function renderOne(
       legalName: entity!.legalName,
       tradeName: entity!.tradeName,
       cin: entity!.cin,
-      addressLines: [entity!.addressLine1, entity!.addressLine2, `${entity!.city} ${entity!.pincode}`].filter(
-        (line): line is string => Boolean(line),
-      ),
+      addressLines: [
+        entity!.addressLine1,
+        entity!.addressLine2,
+        `${entity!.city} ${entity!.pincode}`,
+      ].filter((line): line is string => Boolean(line)),
     },
     letterNumber: data.serial,
     issueDateText: data.submittedOn ? dayFirst(data.submittedOn) : null,
@@ -249,4 +256,3 @@ async function renderOne(
     metadata: { layout: VOUCHER_LAYOUT_VERSION },
   });
 }
-

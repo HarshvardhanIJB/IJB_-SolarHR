@@ -19,14 +19,20 @@ export async function expenseWork(s: ScopedSession): Promise<ExpenseWork> {
   const out: ExpenseWork = { verify: null, pay: null };
   if (hasPermission(s.actor, p['expenses.claim.verify'])) {
     const queue = await verifyQueue(s);
-    const dates = queue.map((c) => c.submittedOn).filter((d): d is string => d !== null).sort();
+    const dates = queue
+      .map((c) => c.submittedOn)
+      .filter((d): d is string => d !== null)
+      .sort();
     out.verify = { count: queue.length, oldest: dates[0] ?? null };
   }
   if (hasPermission(s.actor, p['expenses.claim.pay']) && s.actor.userId) {
     const me = s.actor.userId;
     const claims = (await payableClaims(s)).filter((c) => c.route !== 'salary');
     const mine = claims.filter((c) => c.nextStep === 'payer' && c.id !== me);
-    const dates = mine.map((c) => c.submittedOn).filter((d): d is string => d !== null).sort();
+    const dates = mine
+      .map((c) => c.submittedOn)
+      .filter((d): d is string => d !== null)
+      .sort();
     out.pay = { count: mine.length, oldest: dates[0] ?? null };
   }
   return out;

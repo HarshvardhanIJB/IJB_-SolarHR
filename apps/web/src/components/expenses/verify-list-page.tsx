@@ -45,14 +45,27 @@ export function VerifyListPage() {
             </span>
           ),
         }),
-        col.accessor('personName', { id: 'person', header: t('person'), meta: { label: t('person') } }),
+        col.accessor('personName', {
+          id: 'person',
+          header: t('person'),
+          meta: { label: t('person') },
+        }),
         col.accessor('status', {
           id: 'status',
           header: t('status'),
           meta: { label: t('status') },
-          cell: (info) => <ClaimStatusBadge status={info.getValue()} billsPending={info.row.original.billsPending} />,
+          cell: (info) => (
+            <ClaimStatusBadge
+              status={info.getValue()}
+              billsPending={info.row.original.billsPending}
+            />
+          ),
         }),
-        col.accessor('billCount', { id: 'bills', header: t('bills'), meta: { label: t('bills'), align: 'right' } }),
+        col.accessor('billCount', {
+          id: 'bills',
+          header: t('bills'),
+          meta: { label: t('bills'), align: 'right' },
+        }),
         col.accessor('overLimit', {
           id: 'over',
           header: t('overLimit'),
@@ -83,7 +96,11 @@ export function VerifyListPage() {
   );
   return (
     <CollectionPage
-      header={{ title: t('title'), subtitle: t('subtitle'), back: { href: '/staff/expenses', label: t('back') } }}
+      header={{
+        title: t('title'),
+        subtitle: t('subtitle'),
+        back: { href: '/staff/expenses', label: t('back') },
+      }}
       above={queue.isError ? <Banner tone="negative" title={errorText(queue.error)} /> : undefined}
       table={
         queue.isLoading ? (
@@ -96,7 +113,13 @@ export function VerifyListPage() {
             label={t('title')}
             selectable={false}
             onRowOpen={(r) => router.push(`/staff/expenses/verify/${r.id}`)}
-            empty={<EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />}
+            empty={
+              <EmptyState
+                illustration="documents"
+                title={t('emptyTitle')}
+                description={t('emptyText')}
+              />
+            }
             renderMobileRow={(r) => (
               <div className="flex flex-col gap-1.5 py-1" data-testid="verify-row" data-id={r.id}>
                 <div className="flex items-start justify-between gap-3">

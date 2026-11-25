@@ -31,7 +31,9 @@ describe('expenses messages', () => {
     it(`${file.split('/src/')[1]} only uses keys that exist`, () => {
       const source = readFileSync(file, 'utf8');
       const bindings = [
-        ...source.matchAll(/const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g),
+        ...source.matchAll(
+          /const (\w+) = (?:await )?(?:useTranslations|getTranslations)\('([^']+)'\)/g,
+        ),
       ].map((m) => ({ at: m.index ?? 0, name: m[1]!, ns: m[2]! }));
       const missing: string[] = [];
       for (const call of source.matchAll(/(?<![\w.])(\w+)\(\s*(['`])([^'`]+)\2/g)) {
@@ -59,21 +61,28 @@ describe('expenses messages', () => {
 
   it('has text for every error code the services throw', () => {
     const codes = new Set<string>();
-    for (const file of readdirSync(moduleSrc).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+    for (const file of readdirSync(moduleSrc).filter(
+      (f) => f.endsWith('.ts') && !f.endsWith('.test.ts'),
+    )) {
       const source = readFileSync(join(moduleSrc, file), 'utf8');
-      for (const m of source.matchAll(/'errors\.expenses\.([A-Za-z.]+)'/g)) codes.add(m[1]!.replace(/\./g, '_'));
+      for (const m of source.matchAll(/'errors\.expenses\.([A-Za-z.]+)'/g))
+        codes.add(m[1]!.replace(/\./g, '_'));
     }
     codes.add('own_verify');
     codes.add('own_approve');
     codes.add('own_pay');
     expect(codes.size).toBeGreaterThan(40);
-    const missing = [...codes].filter((code) => typeof (en.errors as Record<string, unknown>)[code] !== 'string');
+    const missing = [...codes].filter(
+      (code) => typeof (en.errors as Record<string, unknown>)[code] !== 'string',
+    );
     expect(missing).toEqual([]);
   });
 
   it('has words for every trail action the services write', () => {
     const actions = new Set<string>();
-    for (const file of readdirSync(moduleSrc).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+    for (const file of readdirSync(moduleSrc).filter(
+      (f) => f.endsWith('.ts') && !f.endsWith('.test.ts'),
+    )) {
       const source = readFileSync(join(moduleSrc, file), 'utf8');
       for (const call of source.matchAll(/recordEvent\([\s\S]*?\);/g)) {
         for (const m of call[0].matchAll(/action: '([a-z_]+)'/g)) actions.add(m[1]!);
@@ -83,7 +92,8 @@ describe('expenses messages', () => {
           actions.add('line_rejected');
         }
         // `action: status` in the approval handlers: the statuses the engine can end a request in.
-        if (/action: status/.test(call[0])) ['approved', 'rejected', 'sent_back', 'withdrawn'].forEach((a) => actions.add(a));
+        if (/action: status/.test(call[0]))
+          ['approved', 'rejected', 'sent_back', 'withdrawn'].forEach((a) => actions.add(a));
       }
     }
     const trail = en.record.trail as Record<string, string>;
@@ -92,9 +102,14 @@ describe('expenses messages', () => {
   });
 
   it('has words for every policy flag, with the action it can carry', () => {
-    const flags = en.flags as Record<string, Record<string, string>>;
+    const flags = en.flags as unknown as Record<string, Record<string, string>>;
     for (const code of FLAG_CODES) expect(flags[code], code).toBeTruthy();
-    for (const code of ['over_bill_limit', 'over_day_limit', 'over_month_limit', 'outside_window']) {
+    for (const code of [
+      'over_bill_limit',
+      'over_day_limit',
+      'over_month_limit',
+      'outside_window',
+    ]) {
       expect(flags[code]!.block, code).toBeTruthy();
       expect(flags[code]!.exception, code).toBeTruthy();
     }

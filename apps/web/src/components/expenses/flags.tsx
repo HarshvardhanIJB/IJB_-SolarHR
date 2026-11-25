@@ -12,6 +12,7 @@ import type { BillView } from './hooks';
  */
 export function BillFlags({ flags }: { flags: BillView['flags'] }) {
   const t = useTranslations('expenses.flags');
+  const say = t as unknown as (key: string, values?: Record<string, string>) => string;
   const money = useMoney();
   if (flags.length === 0) return null;
   return (
@@ -19,11 +20,17 @@ export function BillFlags({ flags }: { flags: BillView['flags'] }) {
       {flags.map((flag) => (
         <li key={flag.code}>
           <Badge
-            tone={flag.action === 'block' ? 'negative' : flag.action === 'exception' ? 'warning' : 'neutral'}
+            tone={
+              flag.action === 'block'
+                ? 'negative'
+                : flag.action === 'exception'
+                  ? 'warning'
+                  : 'neutral'
+            }
             icon={false}
           >
             <span data-flag={flag.code} data-action={flag.action}>
-              {t(`${flag.code}.${flag.action}` as never, {
+              {say(`${flag.code}.${flag.action}`, {
                 over: flag.overPaise ? money(flag.overPaise) : '',
                 limit:
                   flag.code === 'outside_window'

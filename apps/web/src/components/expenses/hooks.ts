@@ -46,7 +46,10 @@ export function useMoney() {
 
 /** "30 Sep 2026" from "2026-09-30": day first, never through a Date. */
 export function useDay() {
-  return useCallback((date: string | null | undefined): string => (date ? dayFirst(date) : '—'), []);
+  return useCallback(
+    (date: string | null | undefined): string => (date ? dayFirst(date) : '—'),
+    [],
+  );
 }
 
 /** What the signed-in user may do here. The server applies permission and scope again on every call. */

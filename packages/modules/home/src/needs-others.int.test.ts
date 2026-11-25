@@ -281,8 +281,14 @@ describe.skipIf(!gate.available)('rows from other modules’ work (database)', (
     const payer = await createStaffWithRole(t, { name: 'Pia Demo-Payer', roleKey: 'payroll' });
     const approverId = (await approver.actor()).userId;
     const verifierId = (await hr.actor()).userId;
-    await q(`update expense_claims set status = 'verified', verifier_id = $2, verified_paise = claimed_paise where id = $1`, [claim.id, verifierId]);
-    await q(`update expense_claims set status = 'approved', approver_id = $2, approved_paise = claimed_paise where id = $1`, [claim.id, approverId]);
+    await q(
+      `update expense_claims set status = 'verified', verifier_id = $2, verified_paise = claimed_paise where id = $1`,
+      [claim.id, verifierId],
+    );
+    await q(
+      `update expense_claims set status = 'approved', approver_id = $2, approved_paise = claimed_paise where id = $1`,
+      [claim.id, approverId],
+    );
     expect(rows(await home(await hr.actor()), 'expense_verify')).toEqual([]);
     const pay = rows(await home(await payer.actor()), 'expense_pay');
     expect(pay).toHaveLength(1);

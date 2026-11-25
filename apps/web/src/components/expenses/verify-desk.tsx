@@ -43,12 +43,17 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   const money = useMoney();
   const day = useDay();
   const utils = trpc.useUtils();
-  const claim = trpc.expenses.claims.get.useQuery({ id: claimId }, { retry: false, refetchOnWindowFocus: false });
+  const claim = trpc.expenses.claims.get.useQuery(
+    { id: claimId },
+    { retry: false, refetchOnWindowFocus: false },
+  );
   const [index, setIndex] = useState(0);
   const [panel, setPanel] = useState<Panel>('none');
   const [amount, setAmount] = useState<bigint | null>(null);
   const [note, setNote] = useState('');
-  const [fileUrl, setFileUrl] = useState<{ billId: string; url: string; fileName: string } | null>(null);
+  const [fileUrl, setFileUrl] = useState<{ billId: string; url: string; fileName: string } | null>(
+    null,
+  );
   const [sendBackOpen, setSendBackOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [comment, setComment] = useState('');
@@ -99,7 +104,8 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   const allDecided = bills.length > 0 && bills.every((b) => b.lineStatus !== 'pending');
 
   useEffect(() => {
-    if (bill?.hasFile && fileUrl?.billId !== bill.id && !link.isPending) link.mutate({ billId: bill.id });
+    if (bill?.hasFile && fileUrl?.billId !== bill.id && !link.isPending)
+      link.mutate({ billId: bill.id });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one link per bill shown
   }, [bill?.id]);
 
@@ -115,13 +121,31 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   const busy = decide.isPending;
   const can = claim.data?.can.verify ?? false;
 
-  useHotkey('a', () => bill && can && !busy && decide.mutate({ billId: bill.id, decision: 'accept' }), { enabled: Boolean(bill) && can && panel === 'none' });
-  useHotkey('u', () => { setPanel('reduce'); setAmount(null); }, { enabled: Boolean(bill) && can });
-  useHotkey('r', () => { setPanel('reject'); setTimeout(() => noteRef.current?.focus(), 0); }, { enabled: Boolean(bill) && can });
+  useHotkey(
+    'a',
+    () => bill && can && !busy && decide.mutate({ billId: bill.id, decision: 'accept' }),
+    { enabled: Boolean(bill) && can && panel === 'none' },
+  );
+  useHotkey(
+    'u',
+    () => {
+      setPanel('reduce');
+      setAmount(null);
+    },
+    { enabled: Boolean(bill) && can },
+  );
+  useHotkey(
+    'r',
+    () => {
+      setPanel('reject');
+      setTimeout(() => noteRef.current?.focus(), 0);
+    },
+    { enabled: Boolean(bill) && can },
+  );
   useHotkey(['n', 'arrowright'], () => go(1), { enabled: Boolean(bill) });
   useHotkey(['p', 'arrowleft'], () => go(-1), { enabled: Boolean(bill) });
 
-  if (claim.isLoading) return <PageSkeleton />;
+  if (claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
   if (claim.isError || !claim.data) {
     return (
       <Page>
@@ -133,7 +157,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   const isPdf = fileUrl?.fileName.toLowerCase().endsWith('.pdf');
 
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title={c.serial ?? t('title')}
         subtitle={`${c.personName} · ${c.purpose}`}
@@ -145,7 +169,12 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
               <Button leading={<Undo2 />} onClick={() => setSendBackOpen(true)} disabled={!can}>
                 {t('sendBack')}
               </Button>
-              <Button variant="destructive" leading={<X />} onClick={() => setRejectOpen(true)} disabled={!can}>
+              <Button
+                variant="destructive"
+                leading={<X />}
+                onClick={() => setRejectOpen(true)}
+                disabled={!can}
+              >
                 {t('rejectClaim')}
               </Button>
             </>
@@ -190,7 +219,11 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
                     className="h-[480px] w-full rounded-card border border-border bg-surface"
                   />
                 ) : (
-                  <DocumentViewer src={fileUrl.url} alt={t('billFile', { n: bill.lineNo })} className="h-[480px]" />
+                  <DocumentViewer
+                    src={fileUrl.url}
+                    alt={t('billFile', { n: bill.lineNo })}
+                    className="h-[480px]"
+                  />
                 )
               ) : (
                 <Card padding="lg">{t('loadingFile')}</Card>
@@ -219,7 +252,9 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
             </div>
             <p className="mt-2 text-callout">{bill.description}</p>
             {(bill.projectName || bill.costCentreName) && (
-              <p className="text-caption text-text-2">{[bill.projectName, bill.costCentreName].filter(Boolean).join(' · ')}</p>
+              <p className="text-caption text-text-2">
+                {[bill.projectName, bill.costCentreName].filter(Boolean).join(' · ')}
+              </p>
             )}
             <div className="mt-3">
               <BillFlags flags={bill.flags} />
@@ -244,8 +279,20 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
             )}
             <div className="mt-4 border-t border-border pt-4">
               {bill.lineStatus !== 'pending' && (
-                <p className="mb-3 flex flex-wrap items-center gap-2 text-callout" data-testid="desk-decided">
-                  <Badge tone={bill.lineStatus === 'rejected' ? 'negative' : bill.lineStatus === 'reduced' ? 'warning' : 'positive'} icon={false}>
+                <p
+                  className="mb-3 flex flex-wrap items-center gap-2 text-callout"
+                  data-testid="desk-decided"
+                >
+                  <Badge
+                    tone={
+                      bill.lineStatus === 'rejected'
+                        ? 'negative'
+                        : bill.lineStatus === 'reduced'
+                          ? 'warning'
+                          : 'positive'
+                    }
+                    icon={false}
+                  >
                     {t(`state.${bill.lineStatus}` as never)}
                   </Badge>
                   <span className="num">{money(bill.verifiedAmountPaise)}</span>
@@ -262,25 +309,53 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
                     onClick={() => decide.mutate({ billId: bill.id, decision: 'accept' })}
                     data-testid="accept-line"
                   >
-                    {t('accept')} <Kbd>A</Kbd>
+                    {t('accept')} <Kbd combo="A" />
                   </Button>
-                  <Button leading={<Minus />} disabled={!can} onClick={() => { setPanel('reduce'); setAmount(null); }} data-testid="reduce-line">
-                    {t('reduce')} <Kbd>U</Kbd>
+                  <Button
+                    leading={<Minus />}
+                    disabled={!can}
+                    onClick={() => {
+                      setPanel('reduce');
+                      setAmount(null);
+                    }}
+                    data-testid="reduce-line"
+                  >
+                    {t('reduce')} <Kbd combo="U" />
                   </Button>
-                  <Button variant="destructive" leading={<X />} disabled={!can} onClick={() => setPanel('reject')} data-testid="reject-line">
-                    {t('reject')} <Kbd>R</Kbd>
+                  <Button
+                    variant="destructive"
+                    leading={<X />}
+                    disabled={!can}
+                    onClick={() => setPanel('reject')}
+                    data-testid="reject-line"
+                  >
+                    {t('reject')} <Kbd combo="R" />
                   </Button>
                 </div>
               )}
               {panel !== 'none' && (
                 <div className="flex flex-col gap-3" data-testid="desk-panel">
                   {panel === 'reduce' && (
-                    <Field label={t('acceptedAmount')} hint={t('acceptedHint', { claimed: money(bill.amountPaise) })}>
-                      <MoneyInput aria-label={t('acceptedAmount')} value={amount} onValueChange={setAmount} />
+                    <Field
+                      label={t('acceptedAmount')}
+                      hint={t('acceptedHint', { claimed: money(bill.amountPaise) })}
+                    >
+                      <MoneyInput
+                        aria-label={t('acceptedAmount')}
+                        value={amount}
+                        onValueChange={setAmount}
+                      />
                     </Field>
                   )}
                   <Field label={t('reason')} required>
-                    <Textarea ref={noteRef} rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
+                    <Textarea
+                      ref={noteRef}
+                      rows={2}
+                      maxLength={300}
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      autoFocus
+                    />
                   </Field>
                   <div className="flex gap-2">
                     <Button variant="ghost" onClick={() => setPanel('none')}>
@@ -289,12 +364,17 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
                     <Button
                       variant={panel === 'reject' ? 'destructive' : 'primary'}
                       loading={busy}
-                      disabled={note.trim().length < 3 || (panel === 'reduce' && (amount === null || amount <= 0n))}
+                      disabled={
+                        note.trim().length < 3 ||
+                        (panel === 'reduce' && (amount === null || amount <= 0n))
+                      }
                       onClick={() =>
                         decide.mutate({
                           billId: bill.id,
                           decision: panel === 'reduce' ? 'reduce' : 'reject',
-                          ...(panel === 'reduce' && amount !== null ? { amountPaise: amount.toString() } : {}),
+                          ...(panel === 'reduce' && amount !== null
+                            ? { amountPaise: amount.toString() }
+                            : {}),
                           note,
                         })
                       }
@@ -307,10 +387,20 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
               )}
             </div>
             <div className="mt-4 flex justify-between gap-2">
-              <Button variant="ghost" leading={<ArrowLeft />} disabled={index === 0} onClick={() => go(-1)}>
+              <Button
+                variant="ghost"
+                leading={<ArrowLeft />}
+                disabled={index === 0}
+                onClick={() => go(-1)}
+              >
                 {t('previous')}
               </Button>
-              <Button variant="ghost" trailing={<ArrowRight />} disabled={index >= bills.length - 1} onClick={() => go(1)}>
+              <Button
+                variant="ghost"
+                trailing={<ArrowRight />}
+                disabled={index >= bills.length - 1}
+                onClick={() => go(1)}
+              >
                 {t('next')}
               </Button>
             </div>
@@ -334,20 +424,38 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
           {c.kind === 'emergency' ? t('finishEmergency') : t('finish')}
         </Button>
       </div>
-      <Dialog open={sendBackOpen || rejectOpen} onOpenChange={(open) => { if (!open) { setSendBackOpen(false); setRejectOpen(false); } }}>
+      <Dialog
+        open={sendBackOpen || rejectOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSendBackOpen(false);
+            setRejectOpen(false);
+          }
+        }}
+      >
         <DialogContent
           title={rejectOpen ? t('rejectClaim') : t('sendBack')}
           description={rejectOpen ? t('rejectText') : t('sendBackText')}
           footer={
             <>
-              <Button variant="ghost" onClick={() => { setSendBackOpen(false); setRejectOpen(false); }}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setSendBackOpen(false);
+                  setRejectOpen(false);
+                }}
+              >
                 {t('cancel')}
               </Button>
               <Button
                 variant={rejectOpen ? 'destructive' : 'primary'}
                 disabled={comment.trim().length < 3}
                 loading={sendBack.isPending || reject.isPending}
-                onClick={() => (rejectOpen ? reject.mutate({ claimId, comment }) : sendBack.mutate({ claimId, comment }))}
+                onClick={() =>
+                  rejectOpen
+                    ? reject.mutate({ claimId, comment })
+                    : sendBack.mutate({ claimId, comment })
+                }
               >
                 {rejectOpen ? t('rejectClaim') : t('sendBack')}
               </Button>
@@ -355,7 +463,12 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
           }
         >
           <Field label={t('reason')} required>
-            <Input value={comment} maxLength={300} onChange={(e) => setComment(e.target.value)} autoFocus />
+            <Input
+              value={comment}
+              maxLength={300}
+              onChange={(e) => setComment(e.target.value)}
+              autoFocus
+            />
           </Field>
         </DialogContent>
       </Dialog>

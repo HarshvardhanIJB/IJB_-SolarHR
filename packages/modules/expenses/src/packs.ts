@@ -44,8 +44,14 @@ export const expensePolicyPack: PackDefinition = {
     money('limit_per_bill', 'Most for one bill (0 = no limit)'),
     money('limit_per_day', 'Most for one day in this category (0 = no limit)'),
     money('limit_per_month', 'Most for one month in this category (0 = no limit)'),
-    choice('over_limit_action', 'A line over its limit is blocked (block) or needs an exception approval (exception)'),
-    money('file_required_over', 'A bill file is needed for a bill of at least this amount (0 = every bill)'),
+    choice(
+      'over_limit_action',
+      'A line over its limit is blocked (block) or needs an exception approval (exception)',
+    ),
+    money(
+      'file_required_over',
+      'A bill file is needed for a bill of at least this amount (0 = every bill)',
+    ),
     flag('originals_required', 'The paper originals must be received before payment'),
     flag('taxable_when_reimbursed', 'The amount is taxable when reimbursed'),
     {

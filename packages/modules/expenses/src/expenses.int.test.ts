@@ -15,7 +15,11 @@ import {
   type Actor,
   type ScopedSession,
 } from '@solarhr/core';
-import { databaseTestGate, createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { readDocument } from '@solarhr/core/documents';
@@ -89,7 +93,7 @@ import {
 const gate = await databaseTestGate();
 const TZ = 'Asia/Kolkata';
 const at = (date: string, hhmm = '10:00') => new Date(zonedMs(date, hhmm, TZ));
-let clock = at('2026-09-28');
+const clock = at('2026-09-28');
 const pin = (on: boolean) => {
   const fn = on ? () => clock : null;
   setClockOverride(fn);
@@ -136,7 +140,8 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   let runId = '';
   const db = () => t.client.db;
   const deps = () => ({ store: storage.store });
-  const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) => withScope(db(), actor, work);
+  const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
+    withScope(db(), actor, work);
   const rejection = async (promise: Promise<unknown>) => {
     try {
       await promise;
@@ -156,7 +161,12 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   };
   const attach = async (actor: Actor, billId: string) => {
     const ticket = await as(actor, (s) =>
-      requestBillUpload(s, billId, { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: PNG.length }, deps()),
+      requestBillUpload(
+        s,
+        billId,
+        { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: PNG.length },
+        deps(),
+      ),
     );
     const [intent] = await db()
       .select()
@@ -170,7 +180,9 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       await db()
         .select()
         .from(approvalRequests)
-        .where(and(eq(approvalRequests.entityType, entityType), eq(approvalRequests.entityId, entityId)))
+        .where(
+          and(eq(approvalRequests.entityType, entityType), eq(approvalRequests.entityId, entityId)),
+        )
         .orderBy(desc(approvalRequests.createdAt))
     )[0]!;
   const decide = async (actor: Actor, entityType: string, claimId: string) => {
@@ -180,11 +192,19 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   const claimRow = async (id: string) =>
     (await db().select().from(expenseClaims).where(eq(expenseClaims.id, id)))[0]!;
   const billsOf = (claimId: string) =>
-    db().select().from(expenseBills).where(eq(expenseBills.claimId, claimId)).orderBy(expenseBills.lineNo);
+    db()
+      .select()
+      .from(expenseBills)
+      .where(eq(expenseBills.claimId, claimId))
+      .orderBy(expenseBills.lineNo);
   const trail = async (id: string) =>
-    (await db().select().from(expenseClaimEvents).where(eq(expenseClaimEvents.claimId, id)).orderBy(expenseClaimEvents.at)).map(
-      (e) => e.action,
-    );
+    (
+      await db()
+        .select()
+        .from(expenseClaimEvents)
+        .where(eq(expenseClaimEvents.claimId, id))
+        .orderBy(expenseClaimEvents.at)
+    ).map((e) => e.action);
   /** A claim of `actor` with bills attached (files too) and submitted. */
   const fileClaim = async (actor: Actor, purpose: string, bills: BillInput[], files = true) => {
     const claim = await as(actor, (s) => createClaim(s, { purpose }));
@@ -209,7 +229,10 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
     hr = team.hr;
     asha = await addEmployeeLogin(t, { name: team.fx.names.asha, personId: team.fx.persons.asha });
     bala = await addEmployeeLogin(t, { name: team.fx.names.bala, personId: team.fx.persons.bala });
-    chetan = await addEmployeeLogin(t, { name: team.fx.names.chetan, personId: team.fx.persons.chetan });
+    chetan = await addEmployeeLogin(t, {
+      name: team.fx.names.chetan,
+      personId: team.fx.persons.chetan,
+    });
     const staff = async (name: string, roleKey: string) =>
       (await createCompStaff(t, { name: `${name} Demo-Exp`, roleKey })).actor();
     verifier = await staff('Vera Verifier', 'hr_executive');
@@ -235,15 +258,29 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   // ---------------------------------------------------------------------------------------------
   describe('a claim with three bills', () => {
     it('shows each limit as bills are added, before anything is submitted', async () => {
-      const claim = await as(asha, (s) => createClaim(s, { purpose: 'Site visit to Demo Site Alpha' }));
+      const claim = await as(asha, (s) =>
+        createClaim(s, { purpose: 'Site visit to Demo Site Alpha' }),
+      );
       claimA = claim.id;
-      expect(claim).toMatchObject({ status: 'draft', serial: null, legalEntityId: team.fx.entityId, gradeCode: 'L7' });
+      expect(claim).toMatchObject({
+        status: 'draft',
+        serial: null,
+        legalEntityId: team.fx.entityId,
+        gradeCode: 'L7',
+      });
       const one = await as(asha, (s) => addBill(s, claimA, bill({})));
       const two = await as(asha, (s) =>
         addBill(
           s,
           claimA,
-          bill({ billDate: '2026-09-22', categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Team lunch', amountPaise: 145_000n, projectCode: 'SITE-ALPHA' }),
+          bill({
+            billDate: '2026-09-22',
+            categoryCode: 'MEALS',
+            vendor: 'Demo Cafe',
+            description: 'Team lunch',
+            amountPaise: 145_000n,
+            projectCode: 'SITE-ALPHA',
+          }),
         ),
       );
       const three = await as(asha, (s) =>
@@ -275,9 +312,9 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       });
       expect(three.fieldSources.amountPaise).toMatchObject({ source: 'typed' });
       // A bill file is needed by policy: submitting is blocked until each has one.
-      expect((await rejection(as(asha, (s) => submitClaim(s, claimA, { now: clock }))))?.message).toBe(
-        'errors.expenses.blockedLines',
-      );
+      expect(
+        (await rejection(as(asha, (s) => submitClaim(s, claimA, { now: clock }))))?.message,
+      ).toBe('errors.expenses.blockedLines');
       for (const b of await billsOf(claimA)) await attach(asha, b.id);
       const check = await as(asha, (s) => checkClaim(s, claimA));
       expect(check).toMatchObject({ billCount: 3, blocked: 0, exceptions: 1, total: 865_000n });
@@ -295,14 +332,28 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       expect(await bad({ cgstPaise: 200_000n })).toBe('errors.expenses.gstExceedsAmount');
       // Phone and internet is blocked over its limit (₹1,000 for this grade), not sent for an exception.
       const view = await as(asha, (s) =>
-        addBill(s, claim.id, bill({ categoryCode: 'COMMS', description: 'Data pack', amountPaise: 150_000n })),
+        addBill(
+          s,
+          claim.id,
+          bill({ categoryCode: 'COMMS', description: 'Data pack', amountPaise: 150_000n }),
+        ),
       );
       expect(view.flags.find((f) => f.code === 'over_bill_limit')?.action).toBe('block');
       await attach(asha, view.id);
-      expect((await rejection(as(asha, (s) => submitClaim(s, claim.id))))?.message).toBe('errors.expenses.blockedLines');
-      await as(asha, (s) => updateBill(s, view.id, bill({ categoryCode: 'COMMS', description: 'Data pack', amountPaise: 90_000n })));
+      expect((await rejection(as(asha, (s) => submitClaim(s, claim.id))))?.message).toBe(
+        'errors.expenses.blockedLines',
+      );
+      await as(asha, (s) =>
+        updateBill(
+          s,
+          view.id,
+          bill({ categoryCode: 'COMMS', description: 'Data pack', amountPaise: 90_000n }),
+        ),
+      );
       await as(asha, (s) => removeBill(s, view.id));
-      expect((await rejection(as(asha, (s) => submitClaim(s, claim.id))))?.message).toBe('errors.expenses.noBills');
+      expect((await rejection(as(asha, (s) => submitClaim(s, claim.id))))?.message).toBe(
+        'errors.expenses.noBills',
+      );
       await as(asha, (s) => withdrawClaim(s, claim.id));
       expect((await claimRow(claim.id)).status).toBe('withdrawn');
     });
@@ -321,16 +372,23 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       const done = await as(asha, (s) => submitClaim(s, claimA, { now: clock }));
       serialA = done.claim.serial!;
       expect(serialA).toBe('WPX-EXP-26-27-00001');
-      expect(done.claim).toMatchObject({ status: 'submitted', claimedPaise: 865_000n, hasException: true, kind: 'regular' });
+      expect(done.claim).toMatchObject({
+        status: 'submitted',
+        claimedPaise: 865_000n,
+        hasException: true,
+        kind: 'regular',
+      });
       expect(done.claim.submittedOn).toBe('2026-09-28');
       expect((await billsOf(claimA)).every((b) => b.lineStatus === 'pending')).toBe(true);
       // A submitted claim no longer takes changes from the claimant, and the database says so as well.
-      expect(
-        (await rejection(as(asha, (s) => addBill(s, claimA, bill({})))))?.message,
-      ).toBe('errors.expenses.notEditable');
+      expect((await rejection(as(asha, (s) => addBill(s, claimA, bill({})))))?.message).toBe(
+        'errors.expenses.notEditable',
+      );
       const first = (await billsOf(claimA))[0]!;
       expect(
-        await refusedByDatabase(db().update(expenseBills).set({ amountPaise: 1n }).where(eq(expenseBills.id, first.id))),
+        await refusedByDatabase(
+          db().update(expenseBills).set({ amountPaise: 1n }).where(eq(expenseBills.id, first.id)),
+        ),
       ).toMatch(/submitted bill cannot be changed/);
     });
   });
@@ -340,19 +398,29 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
     it('shows the claim at the desk, never to its own claimant', async () => {
       const queue = await as(verifier, (s) => verifyQueue(s));
       expect(queue.map((c) => c.id)).toContain(claimA);
-      expect(queue.find((c) => c.id === claimA)).toMatchObject({ serial: serialA, billCount: 3, overLimit: 1 });
+      expect(queue.find((c) => c.id === claimA)).toMatchObject({
+        serial: serialA,
+        billCount: 3,
+        overLimit: 1,
+      });
       // The claimant holds no verifier right.
       expect(await rejection(as(asha, (s) => verifyQueue(s)))).toBeInstanceOf(AccessDeniedError);
     });
 
     it('refuses the claimant who holds the right: nobody verifies their own claim', async () => {
       // A verifier files a claim of their own: the desk hides it and every step refuses them.
-      const own = await addEmployeeLogin(t, { name: team.fx.names.dev, personId: team.fx.persons.dev, roleKey: 'hr_executive' });
-      const { id } = await fileClaim(own, 'My own claim', [bill({ billDate: '2026-09-20', amountPaise: 50_000n })]);
+      const own = await addEmployeeLogin(t, {
+        name: team.fx.names.dev,
+        personId: team.fx.persons.dev,
+        roleKey: 'hr_executive',
+      });
+      const { id } = await fileClaim(own, 'My own claim', [
+        bill({ billDate: '2026-09-20', amountPaise: 50_000n }),
+      ]);
       const [first] = await billsOf(id);
-      expect((await rejection(as(own, (s) => decideLine(s, first!.id, { decision: 'accept' }))))?.code).toBe(
-        'errors.expenses.own.verify',
-      );
+      expect(
+        (await rejection(as(own, (s) => decideLine(s, first!.id, { decision: 'accept' }))))?.code,
+      ).toBe('errors.expenses.own.verify');
       expect((await as(own, (s) => verifyQueue(s))).map((c) => c.id)).not.toContain(id);
       // Even by a direct write, the database refuses the claimant as verifier.
       expect(
@@ -369,17 +437,34 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
     it('lets the verifier reduce one line, with a reason, and shows the claimant the difference', async () => {
       const [l1, l2, l3] = await billsOf(claimA);
       expect(
-        (await rejection(as(verifier, (s) => decideLine(s, l2!.id, { decision: 'reduce', amountPaise: 100_000n }))))?.message,
+        (
+          await rejection(
+            as(verifier, (s) =>
+              decideLine(s, l2!.id, { decision: 'reduce', amountPaise: 100_000n }),
+            ),
+          )
+        )?.message,
       ).toBe('errors.expenses.reasonRequired');
       expect(
-        (await rejection(as(verifier, (s) => decideLine(s, l2!.id, { decision: 'reduce', amountPaise: 145_000n, note: 'x y z' }))))?.message,
+        (
+          await rejection(
+            as(verifier, (s) =>
+              decideLine(s, l2!.id, { decision: 'reduce', amountPaise: 145_000n, note: 'x y z' }),
+            ),
+          )
+        )?.message,
       ).toBe('errors.expenses.badReduction');
       expect(
-        (await rejection(as(verifier, (s) => finishVerification(s, claimA, { now: clock }))))?.message,
+        (await rejection(as(verifier, (s) => finishVerification(s, claimA, { now: clock }))))
+          ?.message,
       ).toBe('errors.expenses.linesPending');
       await as(verifier, (s) => decideLine(s, l1!.id, { decision: 'accept' }));
       await as(verifier, (s) =>
-        decideLine(s, l2!.id, { decision: 'reduce', amountPaise: 100_000n, note: 'Policy allows ₹1,000 a meal.' }),
+        decideLine(s, l2!.id, {
+          decision: 'reduce',
+          amountPaise: 100_000n,
+          note: 'Policy allows ₹1,000 a meal.',
+        }),
       );
       await as(verifier, (s) => decideLine(s, l3!.id, { decision: 'accept' }));
       const done = await as(verifier, (s) => finishVerification(s, claimA, { now: clock }));
@@ -398,13 +483,23 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         ['accepted', '600000', '600000'],
       ]);
       expect(seen.bills[1]!.verifierNote).toBe('Policy allows ₹1,000 a meal.');
-      expect(await trail(claimA)).toEqual(['created', 'submitted', 'line_accepted', 'line_reduced', 'line_accepted', 'verified']);
+      expect(await trail(claimA)).toEqual([
+        'created',
+        'submitted',
+        'line_accepted',
+        'line_reduced',
+        'line_accepted',
+        'verified',
+      ]);
     });
 
     it('goes to the manager, then to finance because the amount is over the policy threshold', async () => {
       const approval = await approvalOf('expenses.claim', claimA);
       const seen = await as(asha, (s) => getClaim(s, claimA, clock));
-      expect(seen.approval?.steps.map((x) => x.name)).toEqual(['Reporting manager', 'Finance approval']);
+      expect(seen.approval?.steps.map((x) => x.name)).toEqual([
+        'Reporting manager',
+        'Finance approval',
+      ]);
       expect(approval.status).toBe('pending');
       // Not the claimant, not the verifier, not finance first.
       for (const actor of [asha, verifier]) {
@@ -414,7 +509,11 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       expect((await claimRow(claimA)).status).toBe('verified');
       await decide(finance, 'expenses.claim', claimA);
       const row = await claimRow(claimA);
-      expect(row).toMatchObject({ status: 'approved', approvedPaise: 820_000n, approverId: finance.userId });
+      expect(row).toMatchObject({
+        status: 'approved',
+        approvedPaise: 820_000n,
+        approverId: finance.userId,
+      });
     });
 
     it('refuses the approver as payer, and the claimant, in the service and in the database', async () => {
@@ -422,23 +521,57 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         'errors.expenses.approverPays',
       );
       expect(
-        (await rejection(as(finance, (s) => paySeparately(s, { claimIds: [claimA], paidOn: '2026-09-28', mode: 'bank_transfer', reference: 'UTR-X-1' }))))?.code,
+        (
+          await rejection(
+            as(finance, (s) =>
+              paySeparately(s, {
+                claimIds: [claimA],
+                paidOn: '2026-09-28',
+                mode: 'bank_transfer',
+                reference: 'UTR-X-1',
+              }),
+            ),
+          )
+        )?.code,
       ).toBe('errors.expenses.approverPays');
-      expect(await rejection(as(asha, (s) => chooseRoute(s, claimA, 'salary')))).toBeInstanceOf(AccessDeniedError);
+      expect(await rejection(as(asha, (s) => chooseRoute(s, claimA, 'salary')))).toBeInstanceOf(
+        AccessDeniedError,
+      );
       expect(
         await refusedByDatabase(
-          db().update(expenseClaims).set({ status: 'paid', route: 'separate', paidPaise: 820_000n, paidOn: '2026-09-28', payerId: finance.userId }).where(eq(expenseClaims.id, claimA)),
+          db()
+            .update(expenseClaims)
+            .set({
+              status: 'paid',
+              route: 'separate',
+              paidPaise: 820_000n,
+              paidOn: '2026-09-28',
+              payerId: finance.userId,
+            })
+            .where(eq(expenseClaims.id, claimA)),
         ),
       ).toMatch(/approver of a claim does not pay/);
       expect(
         await refusedByDatabase(
-          db().update(expenseClaims).set({ status: 'paid', route: 'separate', paidPaise: 820_000n, paidOn: '2026-09-28', payerId: asha.userId }).where(eq(expenseClaims.id, claimA)),
+          db()
+            .update(expenseClaims)
+            .set({
+              status: 'paid',
+              route: 'separate',
+              paidPaise: 820_000n,
+              paidOn: '2026-09-28',
+              payerId: asha.userId,
+            })
+            .where(eq(expenseClaims.id, claimA)),
         ),
       ).toMatch(/pays their own claim/);
       // The verifier of a claim does not approve it, even by a direct write.
       expect(
         await refusedByDatabase(
-          db().update(expenseClaims).set({ approverId: (await claimRow(claimA)).verifierId }).where(eq(expenseClaims.id, claimA)),
+          db()
+            .update(expenseClaims)
+            .set({ approverId: (await claimRow(claimA)).verifierId })
+            .where(eq(expenseClaims.id, claimA)),
         ),
       ).toMatch(/verifier of a claim does not approve/);
     });
@@ -447,20 +580,43 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       await as(payer, (s) => chooseRoute(s, claimA, 'salary'));
       expect((await claimRow(claimA)).route).toBe('salary');
       expect(
-        (await rejection(as(payer, (s) => paySeparately(s, { claimIds: [claimA], paidOn: '2026-09-28', mode: 'bank_transfer', reference: 'UTR-X-2' }))))?.message,
+        (
+          await rejection(
+            as(payer, (s) =>
+              paySeparately(s, {
+                claimIds: [claimA],
+                paidOn: '2026-09-28',
+                mode: 'bank_transfer',
+                reference: 'UTR-X-2',
+              }),
+            ),
+          )
+        )?.message,
       ).toBe('errors.expenses.routeSalary');
       // Accounts mark the originals received; the trail keeps the date and the name.
       expect(
-        (await rejection(as(asha, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' }))))?.constructor,
+        (await rejection(as(asha, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' }))))
+          ?.constructor,
       ).toBe(AccessDeniedError);
-      expect((await rejection(as(payer, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-29' }))))?.message).toBe(
-        'errors.expenses.badReceivedOn',
-      );
+      expect(
+        (
+          await rejection(
+            as(payer, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-29' })),
+          )
+        )?.message,
+      ).toBe('errors.expenses.badReceivedOn');
       const row = await as(payer, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' }));
-      expect(row).toMatchObject({ originalsReceivedOn: '2026-09-27', originalsReceivedBy: payer.userId });
-      expect((await rejection(as(payer, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' }))))?.message).toBe(
-        'errors.expenses.originalsAlready',
-      );
+      expect(row).toMatchObject({
+        originalsReceivedOn: '2026-09-27',
+        originalsReceivedBy: payer.userId,
+      });
+      expect(
+        (
+          await rejection(
+            as(payer, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' })),
+          )
+        )?.message,
+      ).toBe('errors.expenses.originalsAlready');
     });
   });
 
@@ -468,36 +624,73 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   describe('a second claim, paid separately', () => {
     it('is filed, sent back once, corrected, verified, approved by the manager and paid in a batch', async () => {
       const { id, result } = await fileClaim(bala, 'Fuel for the site run', [
-        bill({ billDate: '2026-09-15', categoryCode: 'FUEL', vendor: 'Demo Fuels', description: 'Diesel', amountPaise: 200_000n }),
-        bill({ billDate: '2026-09-16', categoryCode: 'OFFICE', vendor: 'Demo Stationers', description: 'Register', amountPaise: 30_000n }),
+        bill({
+          billDate: '2026-09-15',
+          categoryCode: 'FUEL',
+          vendor: 'Demo Fuels',
+          description: 'Diesel',
+          amountPaise: 200_000n,
+        }),
+        bill({
+          billDate: '2026-09-16',
+          categoryCode: 'OFFICE',
+          vendor: 'Demo Stationers',
+          description: 'Register',
+          amountPaise: 30_000n,
+        }),
       ]);
       claimB = id;
       // 00002 went to the verifier's own claim above (withdrawn, but its number stays used: no gaps).
       expect(result.claim.serial).toBe('WPX-EXP-26-27-00003');
-      await as(verifier, (s) => sendClaimBack(s, claimB, 'Please add the vehicle number to the fuel bill.'));
+      await as(verifier, (s) =>
+        sendClaimBack(s, claimB, 'Please add the vehicle number to the fuel bill.'),
+      );
       expect((await claimRow(claimB)).status).toBe('sent_back');
       const [fuel] = await billsOf(claimB);
       await as(bala, (s) =>
-        updateBill(s, fuel!.id, bill({ billDate: '2026-09-15', categoryCode: 'FUEL', vendor: 'Demo Fuels', description: 'Diesel for vehicle MH-00-DEMO', amountPaise: 200_000n })),
+        updateBill(
+          s,
+          fuel!.id,
+          bill({
+            billDate: '2026-09-15',
+            categoryCode: 'FUEL',
+            vendor: 'Demo Fuels',
+            description: 'Diesel for vehicle MH-00-DEMO',
+            amountPaise: 200_000n,
+          }),
+        ),
       );
       const again = await as(bala, (s) => submitClaim(s, claimB, { now: clock }));
       expect(again.claim.serial).toBe('WPX-EXP-26-27-00003'); // the serial stays
-      for (const b of await billsOf(claimB)) await as(verifier, (s) => decideLine(s, b.id, { decision: 'accept' }));
+      for (const b of await billsOf(claimB))
+        await as(verifier, (s) => decideLine(s, b.id, { decision: 'accept' }));
       await as(verifier, (s) => finishVerification(s, claimB, { now: clock }));
       const seen = await as(bala, (s) => getClaim(s, claimB, clock));
       expect(seen.approval?.steps.map((x) => x.name)).toEqual(['Reporting manager']);
       await decide(lead, 'expenses.claim', claimB);
       expect((await claimRow(claimB)).status).toBe('approved');
-      expect((await trail(claimB)).filter((a) => a === 'sent_back' || a === 'submitted')).toEqual(['submitted', 'sent_back', 'submitted']);
+      expect((await trail(claimB)).filter((a) => a === 'sent_back' || a === 'submitted')).toEqual([
+        'submitted',
+        'sent_back',
+        'submitted',
+      ]);
     });
 
     it('is paid only after the originals are in, by someone who is not the approver, with date, mode and reference', async () => {
-      const input = { claimIds: [claimB], paidOn: '2026-09-28', mode: 'bank_transfer' as const, reference: 'UTR-DEMO-EXP-1' };
-      expect((await rejection(as(payer, (s) => paySeparately(s, input))))?.message).toBe('errors.expenses.originalsNeeded');
-      await as(payer, (s) => recordOriginals(s, claimB, { receivedOn: '2026-09-28' }));
-      expect((await rejection(as(payer, (s) => paySeparately(s, { ...input, paidOn: '2026-09-29' }))))?.message).toBe(
-        'errors.expenses.badPaidOn',
+      const input = {
+        claimIds: [claimB],
+        paidOn: '2026-09-28',
+        mode: 'bank_transfer' as const,
+        reference: 'UTR-DEMO-EXP-1',
+      };
+      expect((await rejection(as(payer, (s) => paySeparately(s, input))))?.message).toBe(
+        'errors.expenses.originalsNeeded',
       );
+      await as(payer, (s) => recordOriginals(s, claimB, { receivedOn: '2026-09-28' }));
+      expect(
+        (await rejection(as(payer, (s) => paySeparately(s, { ...input, paidOn: '2026-09-29' }))))
+          ?.message,
+      ).toBe('errors.expenses.badPaidOn');
       const batch = await as(payer, (s) => paySeparately(s, input, { now: clock }));
       expect(batch).toMatchObject({ claims: 1, totalPaise: '230000' });
       expect(await claimRow(claimB)).toMatchObject({
@@ -509,24 +702,49 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         paidReference: 'UTR-DEMO-EXP-1',
         payerId: payer.userId,
       });
-      const [payment] = await db().select().from(expensePayments).where(eq(expensePayments.claimId, claimB));
-      expect(payment).toMatchObject({ route: 'separate', amountPaise: 230_000n, mode: 'bank_transfer' });
-      expect((await rejection(as(payer, (s) => paySeparately(s, input))))?.message).toBe('errors.expenses.notApproved');
+      const [payment] = await db()
+        .select()
+        .from(expensePayments)
+        .where(eq(expensePayments.claimId, claimB));
+      expect(payment).toMatchObject({
+        route: 'separate',
+        amountPaise: 230_000n,
+        mode: 'bank_transfer',
+      });
+      expect((await rejection(as(payer, (s) => paySeparately(s, input))))?.message).toBe(
+        'errors.expenses.notApproved',
+      );
     });
 
     it('never changes once paid, and the trail and payments are append-only', async () => {
       expect(
-        await refusedByDatabase(db().update(expenseClaims).set({ approvedPaise: 1n }).where(eq(expenseClaims.id, claimB))),
+        await refusedByDatabase(
+          db().update(expenseClaims).set({ approvedPaise: 1n }).where(eq(expenseClaims.id, claimB)),
+        ),
       ).toMatch(/paid claim cannot be changed/);
-      expect(await refusedByDatabase(db().delete(expenseClaims).where(eq(expenseClaims.id, claimB)))).toMatch(/./);
       expect(
-        await refusedByDatabase(db().update(expenseClaimEvents).set({ note: 'x' }).where(eq(expenseClaimEvents.claimId, claimB))),
+        await refusedByDatabase(db().delete(expenseClaims).where(eq(expenseClaims.id, claimB))),
+      ).toMatch(/./);
+      expect(
+        await refusedByDatabase(
+          db()
+            .update(expenseClaimEvents)
+            .set({ note: 'x' })
+            .where(eq(expenseClaimEvents.claimId, claimB)),
+        ),
       ).toMatch(/append-only/);
       expect(
-        await refusedByDatabase(db().update(expensePayments).set({ amountPaise: 1n }).where(eq(expensePayments.claimId, claimB))),
+        await refusedByDatabase(
+          db()
+            .update(expensePayments)
+            .set({ amountPaise: 1n })
+            .where(eq(expensePayments.claimId, claimB)),
+        ),
       ).toMatch(/append-only/);
       expect(
-        await refusedByDatabase(as(payer, (s) => s.tx.delete(expenseClaims).where(eq(expenseClaims.id, claimB)))),
+        await refusedByDatabase(
+          as(payer, (s) => s.tx.delete(expenseClaims).where(eq(expenseClaims.id, claimB))),
+        ),
       ).toMatch(/permission denied/);
     });
   });
@@ -534,13 +752,17 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   // ---------------------------------------------------------------------------------------------
   describe('the payroll run carries the salary-paid claim as its own lines', () => {
     it('adds the taxable and the non-taxable part as separate lines and pays the claim when the run is paid', async () => {
-      const run = await as(preparer, (s) => createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }));
+      const run = await as(preparer, (s) =>
+        createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }),
+      );
       runId = run.id;
       await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
       expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
       const rows = await as(preparer, (s) => listRunPeople(s, { runId }));
       const ashaRow = rows.find((r) => r.personName === team.fx.names.asha)!;
-      const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: ashaRow.personId }));
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: ashaRow.personId }),
+      );
       const lines = sheet.sections.flatMap((x) => x.lines).filter((l) => l.label.includes(serialA));
       expect(lines.map((l) => [l.label, l.amount]).sort()).toEqual([
         [`Expense claim ${serialA} (not taxable)`, '720000'],
@@ -548,14 +770,23 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       ]);
       // Nobody else's sheet carries it.
       const balaSheet = await as(preparer, (s) =>
-        getPersonSheet(s, { runId, personId: rows.find((r) => r.personName === team.fx.names.bala)!.personId }),
+        getPersonSheet(s, {
+          runId,
+          personId: rows.find((r) => r.personName === team.fx.names.bala)!.personId,
+        }),
       );
-      expect(balaSheet.sections.flatMap((x) => x.lines).some((l) => l.label.includes(serialA))).toBe(false);
+      expect(
+        balaSheet.sections.flatMap((x) => x.lines).some((l) => l.label.includes(serialA)),
+      ).toBe(false);
       // A second compute gives the same lines (the run holds the claim once).
       await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
       expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
-      const again = await as(preparer, (s) => getPersonSheet(s, { runId, personId: ashaRow.personId }));
-      expect(again.sections.flatMap((x) => x.lines).filter((l) => l.label.includes(serialA))).toHaveLength(2);
+      const again = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: ashaRow.personId }),
+      );
+      expect(
+        again.sections.flatMap((x) => x.lines).filter((l) => l.label.includes(serialA)),
+      ).toHaveLength(2);
       expect((await claimRow(claimA)).status).toBe('approved');
 
       await as(preparer, (s) => sendForVerification(s, { runId }));
@@ -563,7 +794,13 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       await as(runApprover, (s) => approveRun(s, { runId }));
       await as(preparer, (s) => lockRun(s, { runId }));
       expect((await claimRow(claimA)).status).toBe('approved');
-      await as(runVerifier, (s) => recordPayment(s, { runId, paidOn: '2026-08-31', bankReference: 'UTR-RUN-EXP' }, { now: clock }));
+      await as(runVerifier, (s) =>
+        recordPayment(
+          s,
+          { runId, paidOn: '2026-08-31', bankReference: 'UTR-RUN-EXP' },
+          { now: clock },
+        ),
+      );
       expect(await claimRow(claimA)).toMatchObject({
         status: 'paid',
         route: 'salary',
@@ -571,11 +808,29 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         paidOn: '2026-08-31',
         paidMode: 'salary',
       });
-      const [payment] = await db().select().from(expensePayments).where(eq(expensePayments.claimId, claimA));
-      expect(payment).toMatchObject({ route: 'salary', amountPaise: 820_000n, taxablePaise: 100_000n, nonTaxablePaise: 720_000n, payrollRunId: runId });
+      const [payment] = await db()
+        .select()
+        .from(expensePayments)
+        .where(eq(expensePayments.claimId, claimA));
+      expect(payment).toMatchObject({
+        route: 'salary',
+        amountPaise: 820_000n,
+        taxablePaise: 100_000n,
+        nonTaxablePaise: 720_000n,
+        payrollRunId: runId,
+      });
       const seen = await as(asha, (s) => getClaim(s, claimA, clock));
       expect(seen.events.map((e) => e.action)).toEqual([
-        'created', 'submitted', 'line_accepted', 'line_reduced', 'line_accepted', 'verified', 'approved', 'route_chosen', 'originals_received', 'paid',
+        'created',
+        'submitted',
+        'line_accepted',
+        'line_reduced',
+        'line_accepted',
+        'verified',
+        'approved',
+        'route_chosen',
+        'originals_received',
+        'paid',
       ]);
       expect(seen.events.at(-1)).toMatchObject({ actorName: 'Payroll run' });
     });
@@ -585,53 +840,127 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   describe('an emergency claim', () => {
     it('is raised by the manager for a team member and only for the emergency kind', async () => {
       expect(
-        (await rejection(as(lead, (s) => createClaim(s, { purpose: 'For chetan', personId: team.fx.persons.chetan }))))?.message,
+        (
+          await rejection(
+            as(lead, (s) =>
+              createClaim(s, { purpose: 'For chetan', personId: team.fx.persons.chetan }),
+            ),
+          )
+        )?.message,
       ).toBe('errors.expenses.onBehalfEmergencyOnly');
       // An employee cannot raise for a colleague; a manager cannot raise for someone outside their team.
       expect(
-        await rejection(as(bala, (s) => createClaim(s, { kind: 'emergency', purpose: 'Accident', emergencyNote: 'Fell at the site', personId: team.fx.persons.chetan }))),
+        await rejection(
+          as(bala, (s) =>
+            createClaim(s, {
+              kind: 'emergency',
+              purpose: 'Accident',
+              emergencyNote: 'Fell at the site',
+              personId: team.fx.persons.chetan,
+            }),
+          ),
+        ),
       ).toBeInstanceOf(AccessDeniedError);
       expect(
-        (await rejection(as(lead, (s) => createClaim(s, { kind: 'emergency', purpose: 'Accident', emergencyNote: 'Fell at the site', personId: team.fx.persons.head }))))?.code,
+        (
+          await rejection(
+            as(lead, (s) =>
+              createClaim(s, {
+                kind: 'emergency',
+                purpose: 'Accident',
+                emergencyNote: 'Fell at the site',
+                personId: team.fx.persons.head,
+              }),
+            ),
+          )
+        )?.code,
       ).toBe('errors.core.notFound');
       const claim = await as(lead, (s) =>
-        createClaim(s, { kind: 'emergency', purpose: 'Accident at Demo Site Beta', emergencyNote: 'Chetan hurt his hand on site; taken to the nearest clinic.', personId: team.fx.persons.chetan }),
+        createClaim(s, {
+          kind: 'emergency',
+          purpose: 'Accident at Demo Site Beta',
+          emergencyNote: 'Chetan hurt his hand on site; taken to the nearest clinic.',
+          personId: team.fx.persons.chetan,
+        }),
       );
       claimC = claim.id;
-      expect(claim).toMatchObject({ onBehalf: true, raisedBy: lead.userId, claimantUserId: chetan.userId, kind: 'emergency' });
+      expect(claim).toMatchObject({
+        onBehalf: true,
+        raisedBy: lead.userId,
+        claimantUserId: chetan.userId,
+        kind: 'emergency',
+      });
     });
 
     it('takes the fast-track workflow, is paid before the bills are in and stays flagged', async () => {
       const view = await as(lead, (s) =>
-        addBill(s, claimC, bill({ billDate: '2026-09-27', categoryCode: 'MEDICAL', vendor: 'Demo Clinic', description: 'First aid and X-ray', amountPaise: 450_000n })),
+        addBill(
+          s,
+          claimC,
+          bill({
+            billDate: '2026-09-27',
+            categoryCode: 'MEDICAL',
+            vendor: 'Demo Clinic',
+            description: 'First aid and X-ray',
+            amountPaise: 450_000n,
+          }),
+        ),
       );
       expect(view.flags.map((f) => [f.code, f.action])).toEqual([['file_missing', 'info']]);
       const done = await as(lead, (s) => submitClaim(s, claimC, { now: clock }));
-      expect(done.claim).toMatchObject({ status: 'submitted', billsPending: true, serial: 'WPX-EXP-26-27-00004' });
+      expect(done.claim).toMatchObject({
+        status: 'submitted',
+        billsPending: true,
+        serial: 'WPX-EXP-26-27-00004',
+      });
       const seen = await as(chetan, (s) => getClaim(s, claimC, clock));
       expect(seen.approval?.steps.map((x) => x.name)).toEqual(['Emergency approval (HR)']);
       // The claimant and whoever raised it cannot approve it.
       expect(await rejection(decide(chetan, 'expenses.emergency_claim', claimC))).toBeTruthy();
       expect(await rejection(decide(lead, 'expenses.emergency_claim', claimC))).toBeTruthy();
       await decide(hr, 'expenses.emergency_claim', claimC);
-      expect(await claimRow(claimC)).toMatchObject({ status: 'approved', approvedPaise: 450_000n, approverId: hr.userId, billsPending: true });
+      expect(await claimRow(claimC)).toMatchObject({
+        status: 'approved',
+        approvedPaise: 450_000n,
+        approverId: hr.userId,
+        billsPending: true,
+      });
       // Paid at once, though no bill file is in and the originals have not come.
-      await as(payer, (s) => paySeparately(s, { claimIds: [claimC], paidOn: '2026-09-28', mode: 'upi', reference: 'UPI-DEMO-EMG-1' }, { now: clock }));
-      expect(await claimRow(claimC)).toMatchObject({ status: 'paid', paidPaise: 450_000n, billsPending: true });
+      await as(payer, (s) =>
+        paySeparately(
+          s,
+          { claimIds: [claimC], paidOn: '2026-09-28', mode: 'upi', reference: 'UPI-DEMO-EMG-1' },
+          { now: clock },
+        ),
+      );
+      expect(await claimRow(claimC)).toMatchObject({
+        status: 'paid',
+        paidPaise: 450_000n,
+        billsPending: true,
+      });
       const queue = await as(verifier, (s) => verifyQueue(s));
-      expect(queue.find((c) => c.id === claimC)).toMatchObject({ billsPending: true, status: 'paid' });
+      expect(queue.find((c) => c.id === claimC)).toMatchObject({
+        billsPending: true,
+        status: 'paid',
+      });
     });
 
     it('clears its flag only when the bill files are in and verified', async () => {
       const [line] = await billsOf(claimC);
       await as(verifier, (s) => decideLine(s, line!.id, { decision: 'accept' }));
-      expect((await rejection(as(verifier, (s) => finishVerification(s, claimC, { now: clock }))))?.message).toBe(
-        'errors.expenses.filesMissing',
-      );
+      expect(
+        (await rejection(as(verifier, (s) => finishVerification(s, claimC, { now: clock }))))
+          ?.message,
+      ).toBe('errors.expenses.filesMissing');
       await attach(lead, line!.id);
       expect((await billsOf(claimC))[0]).toMatchObject({ late: true });
       const done = await as(verifier, (s) => finishVerification(s, claimC, { now: clock }));
-      expect(done).toMatchObject({ billsPending: false, verifiedPaise: 450_000n, status: 'paid', paidPaise: 450_000n });
+      expect(done).toMatchObject({
+        billsPending: false,
+        verifiedPaise: 450_000n,
+        status: 'paid',
+        paidPaise: 450_000n,
+      });
       expect(await trail(claimC)).toContain('bills_verified');
     });
   });
@@ -639,7 +968,7 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   // ---------------------------------------------------------------------------------------------
   describe('the paper trail', () => {
     it('prints a voucher with the serial and a QR of the reference, made by the worker', async () => {
-      expect((await rejection(as(asha, (s) => requestVoucher(s, claimA))))).toBeNull();
+      expect(await rejection(as(asha, (s) => requestVoucher(s, claimA)))).toBeNull();
       expect((await as(asha, (s) => voucherStatus(s, claimA))).state).toBe('queued');
       const renderer = createChromiumPdfRenderer();
       try {
@@ -653,14 +982,18 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       const file = await as(hr, (s) => readDocument(s, status.documentId!, {}, deps()));
       expect(Buffer.from(file.bytes).subarray(0, 5).toString()).toBe('%PDF-');
       // Someone outside the claim's scope cannot ask for it.
-      expect((await rejection(as(bala, (s) => requestVoucher(s, claimA))))?.code).toBe('errors.core.notFound');
+      expect((await rejection(as(bala, (s) => requestVoucher(s, claimA))))?.code).toBe(
+        'errors.core.notFound',
+      );
     });
   });
 
   // ---------------------------------------------------------------------------------------------
   describe('Tally, spend and ageing agree with what was paid', () => {
     it('exports the paid claims as vouchers and refuses until every ledger is mapped', async () => {
-      const result = await as(payer, (s) => exportTally(s, { from: '2026-08-01', to: '2026-09-30', legalEntityId: team.fx.entityId }));
+      const result = await as(payer, (s) =>
+        exportTally(s, { from: '2026-08-01', to: '2026-09-30', legalEntityId: team.fx.entityId }),
+      );
       if (result.status !== 'ready') throw new Error(JSON.stringify(result));
       expect(result.claims).toBe(3);
       expect(result.totalPaise).toBe(String(820_000n + 230_000n + 450_000n));
@@ -670,8 +1003,16 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       expect(result.xml).toContain('Employee Reimbursements Payable (Demo)');
       expect(result.xml).toContain('Operations');
       // A ledger changed from a date applies to payments from that date only.
-      await as(payer, (s) => saveMapping(s, { mappingKey: 'FUEL', ledger: 'Fleet Fuel (Demo)', effectiveFrom: '2026-09-01' }));
-      const later = await as(payer, (s) => exportTally(s, { from: '2026-08-01', to: '2026-09-30', legalEntityId: team.fx.entityId }));
+      await as(payer, (s) =>
+        saveMapping(s, {
+          mappingKey: 'FUEL',
+          ledger: 'Fleet Fuel (Demo)',
+          effectiveFrom: '2026-09-01',
+        }),
+      );
+      const later = await as(payer, (s) =>
+        exportTally(s, { from: '2026-08-01', to: '2026-09-30', legalEntityId: team.fx.entityId }),
+      );
       if (later.status !== 'ready') throw new Error('not ready');
       expect(later.xml).toContain('Fleet Fuel (Demo)'); // bala's fuel was paid on 28 Sep
       expect(later.xml).not.toContain('Vehicle Fuel (Demo)');
@@ -681,8 +1022,12 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
 
     it('matches the dashboard to the paisa, with pending claims by stage and age', async () => {
       // One more claim waiting at each stage so the ageing grid has something to show.
-      const waiting = await fileClaim(asha, 'Waiting for the desk', [bill({ billDate: '2026-09-24', amountPaise: 40_000n })]);
-      const report = await as(finance, (s) => spendReport(s, { from: '2026-08-01', to: '2026-09-30' }));
+      const waiting = await fileClaim(asha, 'Waiting for the desk', [
+        bill({ billDate: '2026-09-24', amountPaise: 40_000n }),
+      ]);
+      const report = await as(finance, (s) =>
+        spendReport(s, { from: '2026-08-01', to: '2026-09-30' }),
+      );
       expect(report.paid).toMatchObject({
         count: 3,
         totalPaise: '1500000',
@@ -692,7 +1037,12 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       });
       const byCategory = Object.fromEntries(report.byCategory.map((c) => [c.code, c.amountPaise]));
       expect(byCategory).toEqual({
-        LODGING: '600000', MEDICAL: '450000', FUEL: '200000', LOCAL_TRAVEL: '120000', MEALS: '100000', OFFICE: '30000',
+        LODGING: '600000',
+        MEDICAL: '450000',
+        FUEL: '200000',
+        LOCAL_TRAVEL: '120000',
+        MEALS: '100000',
+        OFFICE: '30000',
       });
       expect(report.byCategory.reduce((a, c) => a + BigInt(c.amountPaise), 0n)).toBe(1_500_000n);
       expect(report.byMonth).toEqual([
@@ -700,11 +1050,19 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         { month: '2026-09', count: 2, amountPaise: '680000' },
       ]);
       expect(report.byDepartment.reduce((a, d) => a + BigInt(d.amountPaise), 0n)).toBe(1_500_000n);
-      expect(report.pending.find((p) => p.stage === 'verify')).toMatchObject({ count: 1, amountPaise: '40000', oldestDays: 0 });
-      expect(report.pending.find((p) => p.stage === 'verify')!.buckets.find((b) => b.bucket === '0-2')).toMatchObject({ count: 1 });
+      expect(report.pending.find((p) => p.stage === 'verify')).toMatchObject({
+        count: 1,
+        amountPaise: '40000',
+        oldestDays: 0,
+      });
+      expect(
+        report.pending.find((p) => p.stage === 'verify')!.buckets.find((b) => b.bucket === '0-2'),
+      ).toMatchObject({ count: 1 });
       expect(report.emergencyOpen).toEqual({ count: 0, oldestDays: 0 });
       await as(asha, (s) => withdrawClaim(s, waiting.id));
-      const after = await as(finance, (s) => spendReport(s, { from: '2026-08-01', to: '2026-09-30' }));
+      const after = await as(finance, (s) =>
+        spendReport(s, { from: '2026-08-01', to: '2026-09-30' }),
+      );
       expect(after.pending.find((p) => p.stage === 'verify')!.count).toBe(0);
     });
   });
@@ -715,9 +1073,14 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       expect((await as(asha, (s) => listMyClaims(s))).map((c) => c.id)).toContain(claimA);
       expect((await as(asha, (s) => listMyClaims(s))).map((c) => c.id)).not.toContain(claimB);
       expect((await as(asha, (s) => listClaims(s))).map((c) => c.id).sort()).toEqual(
-        (await as(asha, (s) => listMyClaims(s))).filter((c) => c.status !== 'draft').map((c) => c.id).sort(),
+        (await as(asha, (s) => listMyClaims(s)))
+          .filter((c) => c.status !== 'draft')
+          .map((c) => c.id)
+          .sort(),
       );
-      expect((await rejection(as(bala, (s) => getClaim(s, claimA))))?.code).toBe('errors.core.notFound');
+      expect((await rejection(as(bala, (s) => getClaim(s, claimA))))?.code).toBe(
+        'errors.core.notFound',
+      );
       const leadSees = (await as(lead, (s) => listClaims(s))).map((c) => c.id);
       expect(leadSees).toEqual(expect.arrayContaining([claimA, claimB, claimC]));
       const headSees = (await as(head, (s) => listClaims(s))).map((c) => c.id);
@@ -730,37 +1093,81 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
     it('limits the dashboard, the Tally file, settings and payments to the people who hold those rights', async () => {
       const range = { from: '2026-08-01', to: '2026-09-30' };
       for (const actor of [asha, lead, hrExec, verifier]) {
-        expect(await rejection(as(actor, (s) => spendReport(s, range)))).toBeInstanceOf(AccessDeniedError);
+        expect(await rejection(as(actor, (s) => spendReport(s, range)))).toBeInstanceOf(
+          AccessDeniedError,
+        );
       }
       expect((await as(hr, (s) => spendReport(s, range))).paid.count).toBe(3);
       expect((await as(team.reviewer, (s) => spendReport(s, range))).paid.count).toBe(3);
       for (const actor of [asha, lead, hrExec, hr]) {
-        expect(await rejection(as(actor, (s) => exportTally(s, { ...range, legalEntityId: team.fx.entityId })))).toBeInstanceOf(AccessDeniedError);
+        expect(
+          await rejection(
+            as(actor, (s) => exportTally(s, { ...range, legalEntityId: team.fx.entityId })),
+          ),
+        ).toBeInstanceOf(AccessDeniedError);
       }
       expect(
-        await rejection(as(asha, (s) => saveDimension(s, { kind: 'category', code: 'TRAINING', name: 'Training', effectiveFrom: '2026-10-01' }))),
+        await rejection(
+          as(asha, (s) =>
+            saveDimension(s, {
+              kind: 'category',
+              code: 'TRAINING',
+              name: 'Training',
+              effectiveFrom: '2026-10-01',
+            }),
+          ),
+        ),
       ).toBeInstanceOf(AccessDeniedError);
-      const made = await as(finance, (s) => saveDimension(s, { kind: 'category', code: 'TRAINING', name: 'Training', effectiveFrom: '2026-10-01' }));
+      const made = await as(finance, (s) =>
+        saveDimension(s, {
+          kind: 'category',
+          code: 'TRAINING',
+          name: 'Training',
+          effectiveFrom: '2026-10-01',
+        }),
+      );
       expect(made.code).toBe('TRAINING');
       // A category that has not started yet cannot be used on an earlier bill.
       const claim = await as(asha, (s) => createClaim(s, { purpose: 'Training' }));
       expect(
-        (await rejection(as(asha, (s) => addBill(s, claim.id, bill({ categoryCode: 'TRAINING' })))))?.message,
+        (await rejection(as(asha, (s) => addBill(s, claim.id, bill({ categoryCode: 'TRAINING' })))))
+          ?.message,
       ).toBe('errors.expenses.unknownCategory');
       await as(asha, (s) => withdrawClaim(s, claim.id));
       for (const actor of [asha, lead, verifier, hrExec]) {
-        expect(await rejection(as(actor, (s) => paySeparately(s, { claimIds: [claimA], paidOn: '2026-09-28', mode: 'upi', reference: 'REF-123' })))).toBeInstanceOf(AccessDeniedError);
+        expect(
+          await rejection(
+            as(actor, (s) =>
+              paySeparately(s, {
+                claimIds: [claimA],
+                paidOn: '2026-09-28',
+                mode: 'upi',
+                reference: 'REF-123',
+              }),
+            ),
+          ),
+        ).toBeInstanceOf(AccessDeniedError);
       }
-      expect(await rejection(as(lead, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' })))).toBeInstanceOf(AccessDeniedError);
-      expect(await rejection(as(lead, (s) => rejectClaim(s, claimA, 'No reason')))).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await rejection(as(lead, (s) => recordOriginals(s, claimA, { receivedOn: '2026-09-27' }))),
+      ).toBeInstanceOf(AccessDeniedError);
+      expect(await rejection(as(lead, (s) => rejectClaim(s, claimA, 'No reason')))).toBeInstanceOf(
+        AccessDeniedError,
+      );
     });
 
     it('rejects a whole claim with a reason, and only one still waiting for the verifier', async () => {
-      const { id } = await fileClaim(asha, 'To be rejected', [bill({ billDate: '2026-09-24', amountPaise: 40_000n })]);
-      expect((await rejection(as(verifier, (s) => rejectClaim(s, id, ''))))?.message).toBe('errors.expenses.reasonRequired');
+      const { id } = await fileClaim(asha, 'To be rejected', [
+        bill({ billDate: '2026-09-24', amountPaise: 40_000n }),
+      ]);
+      expect((await rejection(as(verifier, (s) => rejectClaim(s, id, ''))))?.message).toBe(
+        'errors.expenses.reasonRequired',
+      );
       const row = await as(verifier, (s) => rejectClaim(s, id, 'Not a business expense.'));
       expect(row.status).toBe('rejected');
-      expect((await rejection(as(verifier, (s) => rejectClaim(s, id, 'Again, please'))))?.message).toBe('errors.expenses.notVerifiable');
+      expect(
+        (await rejection(as(verifier, (s) => rejectClaim(s, id, 'Again, please'))))?.message,
+      ).toBe('errors.expenses.notVerifiable');
       expect(await trail(id)).toEqual(['created', 'submitted', 'rejected']);
     });
   });

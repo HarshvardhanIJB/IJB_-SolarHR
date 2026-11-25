@@ -63,7 +63,11 @@ describe('limits', () => {
   });
   it('treats a limit of 0 as no limit', () => {
     expect(
-      evaluateBill({ ...base, amount: 99_999_900n, policy: { ...policy, perBill: 0n, perDay: 0n, perMonth: 0n } }),
+      evaluateBill({
+        ...base,
+        amount: 99_999_900n,
+        policy: { ...policy, perBill: 0n, perDay: 0n, perMonth: 0n },
+      }),
     ).toEqual([]);
   });
   it('blocks when policy says block, and when the category is not allowed or has no policy', () => {
@@ -79,7 +83,9 @@ describe('limits', () => {
     expect(blocking(evaluateBill({ ...base, policy: null }))[0]?.code).toBe('not_allowed');
   });
   it('asks for a file from the amount policy gives, and only informs for an emergency', () => {
-    expect(evaluateBill({ ...base, hasFile: false })).toEqual([{ code: 'file_missing', action: 'block' }]);
+    expect(evaluateBill({ ...base, hasFile: false })).toEqual([
+      { code: 'file_missing', action: 'block' },
+    ]);
     expect(evaluateBill({ ...base, hasFile: false, emergency: true })).toEqual([
       { code: 'file_missing', action: 'info' },
     ]);
@@ -130,7 +136,16 @@ describe('who may take the next step', () => {
 describe('ageing', () => {
   it('buckets by whole days', () => {
     expect([0, 2, 3, 7, 8, 14, 15, 30, 31, 90].map(ageBucket)).toEqual([
-      '0-2', '0-2', '3-7', '3-7', '8-14', '8-14', '15-30', '15-30', '31+', '31+',
+      '0-2',
+      '0-2',
+      '3-7',
+      '3-7',
+      '8-14',
+      '8-14',
+      '15-30',
+      '15-30',
+      '31+',
+      '31+',
     ]);
   });
   it('gives every stage and bucket, zeros included, and sums by cell', () => {
@@ -144,8 +159,14 @@ describe('ageing', () => {
       '2026-08-26',
     );
     expect(grid).toHaveLength(10);
-    expect(grid.find((c) => c.stage === 'verify' && c.bucket === '0-2')).toMatchObject({ count: 2, amountPaise: 150n });
-    expect(grid.find((c) => c.stage === 'pay' && c.bucket === '31+')).toMatchObject({ count: 1, amountPaise: 7n });
+    expect(grid.find((c) => c.stage === 'verify' && c.bucket === '0-2')).toMatchObject({
+      count: 2,
+      amountPaise: 150n,
+    });
+    expect(grid.find((c) => c.stage === 'pay' && c.bucket === '31+')).toMatchObject({
+      count: 1,
+      amountPaise: 7n,
+    });
     expect(grid.reduce((a, c) => a + c.count, 0)).toBe(3);
   });
 });
@@ -195,7 +216,18 @@ describe('voucher', () => {
     purpose: 'Site visit',
     submittedOn: '2026-08-26',
     bills: [
-      { lineNo: 1, date: '2026-08-20', category: 'Meals', vendor: 'Demo Cafe', billNumber: 'B-1', description: 'Lunch', claimed: 145_000n, accepted: 100_000n, status: 'reduced', flagged: true },
+      {
+        lineNo: 1,
+        date: '2026-08-20',
+        category: 'Meals',
+        vendor: 'Demo Cafe',
+        billNumber: 'B-1',
+        description: 'Lunch',
+        claimed: 145_000n,
+        accepted: 100_000n,
+        status: 'reduced',
+        flagged: true,
+      },
     ],
     claimed: 145_000n,
     approved: 100_000n,

@@ -26,7 +26,13 @@ export interface SpendReport {
   from: string;
   to: string;
   today: string;
-  paid: { count: number; totalPaise: string; salaryPaise: string; separatePaise: string; taxablePaise: string };
+  paid: {
+    count: number;
+    totalPaise: string;
+    salaryPaise: string;
+    separatePaise: string;
+    taxablePaise: string;
+  };
   byCategory: { code: string; name: string; count: number; amountPaise: string }[];
   byDepartment: { id: string | null; name: string; count: number; amountPaise: string }[];
   byMonth: { month: string; count: number; amountPaise: string }[];
@@ -40,7 +46,12 @@ export interface SpendReport {
   emergencyOpen: { count: number; oldestDays: number };
 }
 
-const add = <K>(map: Map<K, { count: number; amount: bigint }>, key: K, amount: bigint, count = 1) => {
+const add = <K>(
+  map: Map<K, { count: number; amount: bigint }>,
+  key: K,
+  amount: bigint,
+  count = 1,
+) => {
   const e = map.get(key) ?? { count: 0, amount: 0n };
   e.count += count;
   e.amount += amount;
@@ -61,7 +72,12 @@ export async function spendReport(
     .select()
     .from(expenseClaims)
     .where(
-      and(scope, eq(expenseClaims.status, 'paid'), gte(expenseClaims.paidOn, input.from), lte(expenseClaims.paidOn, input.to)),
+      and(
+        scope,
+        eq(expenseClaims.status, 'paid'),
+        gte(expenseClaims.paidOn, input.from),
+        lte(expenseClaims.paidOn, input.to),
+      ),
     )
     .orderBy(asc(expenseClaims.paidOn));
   const bills = paid.length
@@ -142,7 +158,12 @@ export async function spendReport(
       taxablePaise: taxable.toString(),
     },
     byCategory: [...byCategory.entries()]
-      .map(([code, v]) => ({ code, name: categories.get(code) ?? code, count: v.count, amountPaise: v.amount.toString() }))
+      .map(([code, v]) => ({
+        code,
+        name: categories.get(code) ?? code,
+        count: v.count,
+        amountPaise: v.amount.toString(),
+      }))
       .sort((a, b) => (BigInt(b.amountPaise) > BigInt(a.amountPaise) ? 1 : -1)),
     byDepartment: [...byDepartment.entries()]
       .map(([id, v]) => ({

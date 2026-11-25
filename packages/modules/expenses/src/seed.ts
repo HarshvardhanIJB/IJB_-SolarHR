@@ -207,7 +207,12 @@ export async function seedExpenses(
   let categories = 0;
   if (options.demoData !== false) {
     const dims = [
-      ...DEMO_CATEGORIES.map((c) => ({ kind: 'category', code: c.code, name: c.name, sortOrder: c.sortOrder })),
+      ...DEMO_CATEGORIES.map((c) => ({
+        kind: 'category',
+        code: c.code,
+        name: c.name,
+        sortOrder: c.sortOrder,
+      })),
       ...DEMO_PROJECTS.map((x) => ({ kind: 'project', ...x })),
       ...DEMO_COST_CENTRES.map((x) => ({ kind: 'cost_centre', ...x })),
     ];

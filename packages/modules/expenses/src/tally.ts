@@ -86,7 +86,10 @@ export async function exportTally(
     const paidOn = claim.paidOn!;
     const credit = mappingOn(mappings, `credit:${claim.paidMode ?? 'salary'}`, paidOn);
     if (!credit) missing.add(`credit:${claim.paidMode ?? 'salary'}`);
-    const grouped = new Map<string, { ledger: string; costCentre: string | null; amount: bigint }>();
+    const grouped = new Map<
+      string,
+      { ledger: string; costCentre: string | null; amount: bigint }
+    >();
     for (const bill of bills.filter((b) => b.claimId === claim.id)) {
       const amount = paidAmountOf(bill, claim.kind);
       if (amount === 0n) continue;
@@ -95,7 +98,9 @@ export async function exportTally(
         missing.add(bill.categoryCode);
         continue;
       }
-      const costCentre = bill.costCentreCode ? (centres.get(bill.costCentreCode) ?? bill.costCentreCode) : null;
+      const costCentre = bill.costCentreCode
+        ? (centres.get(bill.costCentreCode) ?? bill.costCentreCode)
+        : null;
       const key = `${ledger}|${costCentre ?? ''}`;
       const entry = grouped.get(key) ?? { ledger, costCentre, amount: 0n };
       entry.amount += amount;

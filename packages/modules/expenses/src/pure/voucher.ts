@@ -8,11 +8,7 @@ import { dayFirst, inr, plainRupees } from './money';
  */
 
 const esc = (value: string) =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export const VOUCHER_LAYOUT_VERSION = 1;
 
@@ -82,9 +78,9 @@ export function claimVoucherBody(data: VoucherData): string {
 .v-qr{width:96px;height:96px}.v-qr svg{width:96px;height:96px}
 .v-meta td{padding:2px 12px 2px 0;font-size:11px}
 .v-bills{width:100%;border-collapse:collapse;margin-top:12px;font-size:10.5px}
-.v-bills th,.v-bills td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}
+.v-bills th,.v-bills td{border:1px solid silver;padding:4px 6px;text-align:left;vertical-align:top}
 .v-bills .num{text-align:right;white-space:nowrap}
-.v-sign{display:flex;gap:16px;margin-top:36px}.v-sign div{flex:1;border-top:1px solid #444;padding-top:4px;font-size:10px}
+.v-sign{display:flex;gap:16px;margin-top:36px}.v-sign div{flex:1;border-top:1px solid dimgray;padding-top:4px;font-size:10px}
 .v-flag{margin-top:8px;font-weight:bold}
 </style>
 <div class="v-head">

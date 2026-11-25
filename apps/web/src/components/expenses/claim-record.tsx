@@ -36,12 +36,16 @@ const AMOUNT_KEYS = ['claimed', 'accepted', 'verified', 'approved', 'paid'] as c
  */
 export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | 'staff' }) {
   const t = useTranslations('expenses.record');
+  const say = t as unknown as (key: string, values?: Record<string, string | number>) => string;
   const errorText = useErrorText();
   const money = useMoney();
   const day = useDay();
   const access = useExpenseAccess();
   const utils = trpc.useUtils();
-  const claim = trpc.expenses.claims.get.useQuery({ id: claimId }, { retry: false, refetchOnWindowFocus: false });
+  const claim = trpc.expenses.claims.get.useQuery(
+    { id: claimId },
+    { retry: false, refetchOnWindowFocus: false },
+  );
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [comment, setComment] = useState('');
   const [receivedOn, setReceivedOn] = useState<string | null>(null);
@@ -113,7 +117,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
     if (claim.data && receivedOn === null) setReceivedOn(claim.data.today);
   }, [claim.data, receivedOn]);
 
-  if (claim.isLoading) return <PageSkeleton />;
+  if (claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
   if (claim.isError || !claim.data) {
     return (
       <div className="p-6">
@@ -125,13 +129,18 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
   const c = data.claim;
   const listHref = base === 'me' ? '/staff/me/claims' : '/staff/expenses/claims';
   const deciding = data.approval?.canDecide ?? false;
-  const lastNote = (action: string) => data.events.filter((e) => e.action === action).at(-1)?.note ?? null;
+  const lastNote = (action: string) =>
+    data.events.filter((e) => e.action === action).at(-1)?.note ?? null;
 
   const detailParams = (detail: ClaimDetail['events'][number]['detail']) => {
     const out: Record<string, string | number> = {};
     for (const [key, value] of Object.entries(detail)) {
       if (value === null) continue;
-      out[key] = (AMOUNT_KEYS as readonly string[]).includes(key) ? money(String(value)) : typeof value === 'boolean' ? String(value) : value;
+      out[key] = (AMOUNT_KEYS as readonly string[]).includes(key)
+        ? money(String(value))
+        : typeof value === 'boolean'
+          ? String(value)
+          : value;
     }
     if (typeof detail.receivedOn === 'string') out.receivedOn = day(detail.receivedOn);
     if (typeof detail.paidOn === 'string') out.paidOn = day(detail.paidOn);
@@ -140,7 +149,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
 
   const events: TimelineItem[] = [...data.events].reverse().map((e) => ({
     id: e.id,
-    title: t(`trail.${e.action}` as never, detailParams(e.detail)),
+    title: say(`trail.${e.action}`, detailParams(e.detail)),
     time: `${day(e.on)}, ${e.time}`,
     dateTime: e.at,
     ...(e.actorName ? { actor: e.actorName } : {}),
@@ -157,22 +166,57 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
     { label: t('claimant'), value: c.personName + (c.employeeCode ? ` (${c.employeeCode})` : '') },
     ...(c.departmentName ? [{ label: t('department'), value: c.departmentName }] : []),
     { label: t('submittedOn'), value: day(c.submittedOn) },
-    { label: t('claimed'), value: <span className="num" data-testid="claimed">{money(c.claimedPaise)}</span> },
+    {
+      label: t('claimed'),
+      value: (
+        <span className="num" data-testid="claimed">
+          {money(c.claimedPaise)}
+        </span>
+      ),
+    },
     ...(c.verifiedPaise !== null
-      ? [{ label: t('verified'), value: <span className="num" data-testid="verified">{money(c.verifiedPaise)}</span> }]
+      ? [
+          {
+            label: t('verified'),
+            value: (
+              <span className="num" data-testid="verified">
+                {money(c.verifiedPaise)}
+              </span>
+            ),
+          },
+        ]
       : []),
     ...(c.approvedPaise !== null
-      ? [{ label: t('approved'), value: <span className="num" data-testid="approved">{money(c.approvedPaise)}</span> }]
+      ? [
+          {
+            label: t('approved'),
+            value: (
+              <span className="num" data-testid="approved">
+                {money(c.approvedPaise)}
+              </span>
+            ),
+          },
+        ]
       : []),
     ...(c.taxablePaise !== null && c.nonTaxablePaise !== null
       ? [
           { label: t('taxablePart'), value: <span className="num">{money(c.taxablePaise)}</span> },
-          { label: t('nonTaxablePart'), value: <span className="num">{money(c.nonTaxablePaise)}</span> },
+          {
+            label: t('nonTaxablePart'),
+            value: <span className="num">{money(c.nonTaxablePaise)}</span>,
+          },
         ]
       : []),
     ...(c.paidPaise !== null
       ? [
-          { label: t('paid'), value: <span className="num" data-testid="paid">{money(c.paidPaise)}</span> },
+          {
+            label: t('paid'),
+            value: (
+              <span className="num" data-testid="paid">
+                {money(c.paidPaise)}
+              </span>
+            ),
+          },
           {
             label: t('paidOn'),
             value: `${day(c.paidOn)} · ${c.route === 'salary' ? t('withSalary') : t(`mode.${c.paidMode ?? 'bank_transfer'}` as never)}${c.paidReference ? ` · ${c.paidReference}` : ''}`,
@@ -213,7 +257,13 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
           <p className="num text-headline">{money(bill.amountPaise)}</p>
           {bill.lineStatus !== 'pending' && (
             <Badge
-              tone={bill.lineStatus === 'rejected' ? 'negative' : bill.lineStatus === 'reduced' ? 'warning' : 'positive'}
+              tone={
+                bill.lineStatus === 'rejected'
+                  ? 'negative'
+                  : bill.lineStatus === 'reduced'
+                    ? 'warning'
+                    : 'positive'
+              }
               icon={false}
             >
               <span data-testid="line-status" data-status={bill.lineStatus}>
@@ -225,7 +275,10 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
       </div>
       {bill.lineStatus === 'reduced' && (
         <p className="mt-2 text-callout" data-testid="line-difference">
-          {t('reducedTo', { accepted: money(bill.verifiedAmountPaise), claimed: money(bill.amountPaise) })}
+          {t('reducedTo', {
+            accepted: money(bill.verifiedAmountPaise),
+            claimed: money(bill.amountPaise),
+          })}
         </p>
       )}
       {bill.verifierNote && (
@@ -291,7 +344,9 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
           <>
             {data.can.edit && (
               <Button asChild leading={<Pencil />}>
-                <Link href={`/staff/me/claims/${c.id}/edit`}>{c.status === 'sent_back' ? t('correct') : t('continueEditing')}</Link>
+                <Link href={`/staff/me/claims/${c.id}/edit`}>
+                  {c.status === 'sent_back' ? t('correct') : t('continueEditing')}
+                </Link>
               </Button>
             )}
             {data.can.verify && (
@@ -344,7 +399,10 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
               variant="primary"
               leading={<Check />}
               loading={approve.isPending}
-              onClick={() => data.approval && approve.mutate({ id: data.approval.id, ...(comment ? { comment } : {}) })}
+              onClick={() =>
+                data.approval &&
+                approve.mutate({ id: data.approval.id, ...(comment ? { comment } : {}) })
+              }
             >
               {t('approve')}
             </Button>
@@ -404,7 +462,9 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
               <h2 className="text-headline">{t('whatHappened')}</h2>
               <p className="mt-1 text-callout text-text-2">{c.emergencyNote}</p>
               {c.onBehalf && c.raisedByName && (
-                <p className="mt-2 text-caption text-text-2">{t('raisedBy', { name: c.raisedByName })}</p>
+                <p className="mt-2 text-caption text-text-2">
+                  {t('raisedBy', { name: c.raisedByName })}
+                </p>
               )}
             </Card>
           )}
@@ -423,8 +483,16 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
                     {t('downloadVoucher')}
                   </Button>
                 )}
-                {voucher.data?.state === 'queued' && <Badge tone="accent" icon={false}>{t('voucherQueued')}</Badge>}
-                {voucher.data?.state === 'failed' && <Badge tone="negative" icon={false}>{t('voucherFailed')}</Badge>}
+                {voucher.data?.state === 'queued' && (
+                  <Badge tone="accent" icon={false}>
+                    {t('voucherQueued')}
+                  </Badge>
+                )}
+                {voucher.data?.state === 'failed' && (
+                  <Badge tone="negative" icon={false}>
+                    {t('voucherFailed')}
+                  </Badge>
+                )}
                 <Button
                   leading={<Printer />}
                   loading={requestVoucher.isPending}

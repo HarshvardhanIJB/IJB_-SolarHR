@@ -35,7 +35,12 @@ const monthsBack = (today: string, n: number): string => {
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}-01`;
 };
 const rangeOf = (today: string, preset: Preset) => ({
-  from: preset === 'month' ? `${today.slice(0, 7)}-01` : preset === 'quarter' ? monthsBack(today, 2) : yearStart(today),
+  from:
+    preset === 'month'
+      ? `${today.slice(0, 7)}-01`
+      : preset === 'quarter'
+        ? monthsBack(today, 2)
+        : yearStart(today),
   to: today,
 });
 
@@ -55,7 +60,10 @@ export function DashboardPage() {
   const today = todayQuery.data?.today ?? '';
   const [preset, setPreset] = useState<Preset>('year');
   const range = today ? rangeOf(today, preset) : null;
-  const report = trpc.expenses.spend.report.useQuery(range!, { enabled: Boolean(range) && access.spend, retry: false });
+  const report = trpc.expenses.spend.report.useQuery(range!, {
+    enabled: Boolean(range) && access.spend,
+    retry: false,
+  });
   const data = report.data;
   const categories = useMemo(
     () => (data?.byCategory ?? []).map((c) => ({ name: c.name, amount: rupees(c.amountPaise) })),
@@ -66,14 +74,22 @@ export function DashboardPage() {
     [data],
   );
   const links = [
-    access.verify && { href: '/staff/expenses/verify', icon: <ClipboardCheck />, label: t('linkVerify') },
+    access.verify && {
+      href: '/staff/expenses/verify',
+      icon: <ClipboardCheck />,
+      label: t('linkVerify'),
+    },
     access.pay && { href: '/staff/expenses/payments', icon: <Wallet />, label: t('linkPayments') },
     access.read && { href: '/staff/expenses/claims', icon: <ListChecks />, label: t('linkClaims') },
-    access.settings && { href: '/staff/expenses/settings', icon: <Settings2 />, label: t('linkSettings') },
+    access.settings && {
+      href: '/staff/expenses/settings',
+      icon: <Settings2 />,
+      label: t('linkSettings'),
+    },
   ].filter(Boolean) as { href: string; icon: React.ReactNode; label: string }[];
 
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
@@ -180,9 +196,15 @@ export function DashboardPage() {
               <table className="w-full text-callout" data-testid="category-table">
                 <thead>
                   <tr className="text-left text-text-2">
-                    <th scope="col" className="pb-2 font-normal">{t('category')}</th>
-                    <th scope="col" className="pb-2 text-right font-normal">{t('claims')}</th>
-                    <th scope="col" className="pb-2 text-right font-normal">{t('amount')}</th>
+                    <th scope="col" className="pb-2 font-normal">
+                      {t('category')}
+                    </th>
+                    <th scope="col" className="pb-2 text-right font-normal">
+                      {t('claims')}
+                    </th>
+                    <th scope="col" className="pb-2 text-right font-normal">
+                      {t('amount')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -195,7 +217,9 @@ export function DashboardPage() {
                   ))}
                   {data.byCategory.length === 0 && (
                     <tr>
-                      <td colSpan={3} className="py-3 text-text-2">{t('nothingPaid')}</td>
+                      <td colSpan={3} className="py-3 text-text-2">
+                        {t('nothingPaid')}
+                      </td>
                     </tr>
                   )}
                 </tbody>
@@ -206,9 +230,15 @@ export function DashboardPage() {
               <table className="w-full text-callout" data-testid="department-table">
                 <thead>
                   <tr className="text-left text-text-2">
-                    <th scope="col" className="pb-2 font-normal">{t('department')}</th>
-                    <th scope="col" className="pb-2 text-right font-normal">{t('claims')}</th>
-                    <th scope="col" className="pb-2 text-right font-normal">{t('amount')}</th>
+                    <th scope="col" className="pb-2 font-normal">
+                      {t('department')}
+                    </th>
+                    <th scope="col" className="pb-2 text-right font-normal">
+                      {t('claims')}
+                    </th>
+                    <th scope="col" className="pb-2 text-right font-normal">
+                      {t('amount')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -221,7 +251,9 @@ export function DashboardPage() {
                   ))}
                   {data.byDepartment.length === 0 && (
                     <tr>
-                      <td colSpan={3} className="py-3 text-text-2">{t('nothingPaid')}</td>
+                      <td colSpan={3} className="py-3 text-text-2">
+                        {t('nothingPaid')}
+                      </td>
                     </tr>
                   )}
                 </tbody>
@@ -235,18 +267,27 @@ export function DashboardPage() {
               <table className="w-full min-w-[520px] text-callout" data-testid="ageing-table">
                 <thead>
                   <tr className="text-left text-text-2">
-                    <th scope="col" className="pb-2 font-normal">{t('stage')}</th>
+                    <th scope="col" className="pb-2 font-normal">
+                      {t('stage')}
+                    </th>
                     {data.pending[0]!.buckets.map((b) => (
                       <th key={b.bucket} scope="col" className="pb-2 text-right font-normal">
                         {t('days', { range: b.bucket })}
                       </th>
                     ))}
-                    <th scope="col" className="pb-2 text-right font-normal">{t('total')}</th>
+                    <th scope="col" className="pb-2 text-right font-normal">
+                      {t('total')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.pending.map((row) => (
-                    <tr key={row.stage} className="border-t border-border" data-testid="ageing-row" data-stage={row.stage}>
+                    <tr
+                      key={row.stage}
+                      className="border-t border-border"
+                      data-testid="ageing-row"
+                      data-stage={row.stage}
+                    >
                       <th scope="row" className="py-1.5 text-left font-normal">
                         {t(`stage_${row.stage}` as never)}
                       </th>
@@ -255,7 +296,9 @@ export function DashboardPage() {
                           {b.count > 0 ? (
                             <>
                               {b.count}
-                              <span className="block text-caption text-text-2">{money(b.amountPaise)}</span>
+                              <span className="block text-caption text-text-2">
+                                {money(b.amountPaise)}
+                              </span>
                             </>
                           ) : (
                             <span className="text-text-3">0</span>
@@ -264,9 +307,13 @@ export function DashboardPage() {
                       ))}
                       <td className="num py-1.5 text-right">
                         {row.count}
-                        <span className="block text-caption text-text-2">{money(row.amountPaise)}</span>
+                        <span className="block text-caption text-text-2">
+                          {money(row.amountPaise)}
+                        </span>
                         {row.oldestDays > 14 && (
-                          <Badge tone="warning" icon={false}>{t('oldest', { days: row.oldestDays })}</Badge>
+                          <Badge tone="warning" icon={false}>
+                            {t('oldest', { days: row.oldestDays })}
+                          </Badge>
                         )}
                       </td>
                     </tr>

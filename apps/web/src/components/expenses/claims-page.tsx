@@ -24,7 +24,13 @@ export function ClaimsPage() {
             hrefOf={(id) => `/staff/expenses/claims/${id}`}
             showPerson
             label={t('title')}
-            empty={<EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />}
+            empty={
+              <EmptyState
+                illustration="documents"
+                title={t('emptyTitle')}
+                description={t('emptyText')}
+              />
+            }
           />
         )
       }

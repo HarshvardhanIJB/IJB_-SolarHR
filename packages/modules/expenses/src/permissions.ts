@@ -13,9 +13,11 @@ export const expensePermissions = definePermissions({
   'expenses.claim.verify': 'Check each bill of a claim, reduce or reject a line, send a claim back',
   'expenses.claim.pay': 'Choose how an approved claim is paid and record the payment',
   'expenses.originals.record': 'Mark the original paper bills of a claim as received',
-  'expenses.spend.read': 'See spend by category, department and month and the ageing of pending claims',
+  'expenses.spend.read':
+    'See spend by category, department and month and the ageing of pending claims',
   'expenses.settings.read': 'See expense categories, projects, cost centres and ledger mapping',
-  'expenses.settings.manage': 'Change expense categories, projects, cost centres and ledger mapping',
+  'expenses.settings.manage':
+    'Change expense categories, projects, cost centres and ledger mapping',
   'expenses.export.tally': 'Export paid claims as Tally vouchers',
 });
 export type ExpensePermission = keyof typeof expensePermissions;
@@ -56,7 +58,15 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
   employee: [['expenses.claim.read', 'self'], 'expenses.settings.read'],
 };
 // Everyone who works files their own claims.
-for (const key of ['hiring_manager', 'hr_admin', 'hr_executive', 'payroll', 'director', 'interviewer', 'employee']) {
+for (const key of [
+  'hiring_manager',
+  'hr_admin',
+  'hr_executive',
+  'payroll',
+  'director',
+  'interviewer',
+  'employee',
+]) {
   const list = ROLE_GRANTS[key]!;
   if (!list.includes('expenses.claim.create')) list.push('expenses.claim.create');
 }
