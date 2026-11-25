@@ -2,6 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   calendarEntities,
+  calendarToday,
   challanObligation,
   completeProofUpload,
   confirmChallan,
@@ -88,6 +89,7 @@ const calendar = router({
     )
     .query(({ ctx, input }) => ctx.scope((s) => getCalendar(s, input))),
   entities: calendarRead.query(({ ctx }) => ctx.scope((s) => calendarEntities(s))),
+  today: calendarRead.query(({ ctx }) => ctx.scope((s) => calendarToday(s))),
 });
 
 const obligation = router({

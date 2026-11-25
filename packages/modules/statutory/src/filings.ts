@@ -151,6 +151,8 @@ export interface FilingView {
   preparedBy: string | null;
   preparedAt: string | null;
   files: FileView[];
+  /** The organisation's date now, for date pickers (never the browser's). */
+  today: string;
 }
 
 const T = (n: bigint) => n.toString();
@@ -372,6 +374,7 @@ async function viewOf(
     registration: regs,
     preparedBy: filing?.preparedBy ? (names.get(filing.preparedBy) ?? null) : null,
     preparedAt: filing?.preparedAt?.toISOString() ?? null,
+    today: await payrollRunToday(s),
     files: files.map(({ f, layoutName, verified }) => ({
       id: f.id,
       fileName: f.fileName,

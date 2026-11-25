@@ -6,6 +6,8 @@ export {
   monthLabel,
   statusOf,
   financialYear,
+  addMonths,
+  monthBounds,
   HAS_FILING,
   REQUIRES,
   OBLIGATION_KINDS,

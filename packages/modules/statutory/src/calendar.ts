@@ -671,3 +671,9 @@ export async function settingsOverview(s: ScopedSession): Promise<SettingsOvervi
     .limit(300);
   return { settings, owners, registrations, roles: roleRows, staff };
 }
+
+/** The organisation's date now, computed on the server for screens that need a default date. Needs `statutory.calendar.read`. */
+export async function calendarToday(s: ScopedSession): Promise<string> {
+  require_(s, 'statutory.calendar.read');
+  return payrollRunToday(s);
+}

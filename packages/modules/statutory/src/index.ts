@@ -3,10 +3,18 @@ import { registerStatutoryModule } from './register-module';
 export * from './constants';
 export * from './permissions';
 export * from './pure';
-export { DEMO_LAYOUTS, DEMO_REGISTERS } from './demo-layouts';
+export {
+  DEMO_ESI_SHEET,
+  DEMO_LAYOUTS,
+  DEMO_LWF_STATEMENT,
+  DEMO_PF_ECR,
+  DEMO_PT_STATEMENT,
+  DEMO_REGISTERS,
+} from './demo-layouts';
 export {
   DEFAULT_SETTINGS,
   calendarEntities,
+  calendarToday,
   ensureObligation,
   entityItems,
   getCalendar,
