@@ -100,7 +100,7 @@
     },
     "stepHint": {
       "members": "What goes into the return, from the locked payroll runs.",
-      "check": "Problems to fix, and whether every total matches payroll.",
+      "check": "Problems to fix, and whether every total matches the payroll run.",
       "file": "Make the file, check it and download it.",
       "challan": "Record that it was filed and paid; a second person confirms."
     },
@@ -208,7 +208,7 @@
     "blocked": "Fix the problems above first.",
     "refusedNoRuns": "No locked run for this month.",
     "refusedBlocked": "The return was not stored: something blocks it.",
-    "refusedMismatch": "The return was not stored: a total does not match payroll.",
+    "refusedMismatch": "The return was not stored: a total does not match the payroll run.",
     "fileTitle": "Return file",
     "fileText": "The file is made from the layout in force, checked field by field and against the totals above, and only then stored. It holds full identifiers and wages, so it is kept restricted and every download is recorded.",
     "makeFile": "Make the file",
