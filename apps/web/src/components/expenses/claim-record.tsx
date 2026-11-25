@@ -432,17 +432,18 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
             <h2 className="mb-3 text-headline">{t('trail.title')}</h2>
             <Timeline items={events} />
           </Card>
+          {deciding && <div className="h-24 md:hidden" aria-hidden="true" />}
         </>
       }
       decisionBar={
         deciding ? (
-          <>
+          <div className="flex w-full flex-wrap items-center gap-2">
             <Input
               aria-label={t('comment')}
               placeholder={t('commentPlaceholder')}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              boxClassName="flex-1 min-w-0"
+              boxClassName="min-w-0 basis-full sm:flex-1 sm:basis-0"
             />
             <Button
               variant="primary"
@@ -472,7 +473,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
             >
               {t('reject')}
             </Button>
-          </>
+          </div>
         ) : undefined
       }
     >

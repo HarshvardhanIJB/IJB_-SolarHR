@@ -1,5 +1,5 @@
 import { eq } from '@solarhr/db/orm';
-import { expenseClaimEvents, people, type expenseClaims } from '@solarhr/db';
+import { expenseClaimEvents, people, users, type expenseClaims } from '@solarhr/db';
 import { and } from '@solarhr/db/orm';
 import type { ScopedSession } from '@solarhr/core';
 
@@ -17,7 +17,13 @@ export async function actorName(s: ScopedSession): Promise<string> {
     .select({ name: people.fullName })
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
-  return row?.name ?? 'Staff';
+  if (row) return row.name;
+  // A login with no person record (HR, finance) is named by the account.
+  const [account] = await s.tx
+    .select({ name: users.name })
+    .from(users)
+    .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, s.actor.userId)));
+  return account?.name ?? 'Staff';
 }
 
 export async function recordEvent(

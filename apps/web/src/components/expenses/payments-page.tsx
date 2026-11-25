@@ -19,6 +19,8 @@ import {
   TabPanel,
   Tabs,
   createDataTableColumns,
+  useIsPhone,
+  Checkbox,
   toast,
   type DataTableColumn,
 } from '@solarhr/ui';
@@ -59,6 +61,8 @@ export function PaymentsPage() {
   const [reference, setReference] = useState('');
   const [receivedOn, setReceivedOn] = useState<string | null>(null);
   const today = queue.data?.today ?? '';
+  const phone = useIsPhone();
+  const [selected, setSelected] = useState<string[]>([]);
 
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const refresh = () => {
@@ -70,6 +74,7 @@ export function PaymentsPage() {
   const separate = trpc.expenses.pay.separate.useMutation({
     onSuccess: (r) => {
       setPayOpen(null);
+      setSelected([]);
       setReference('');
       toast({
         title: t('paidToast', { count: r.claims, total: money(r.totalPaise) }),
@@ -198,6 +203,24 @@ export function PaymentsPage() {
           {queue.isError && <Banner tone="negative" title={errorText(queue.error)} />}
           {queue.isLoading ? (
             <Skeleton className="h-48" rounded="card" />
+          ) : phone ? (
+            <PhoneList
+              claims={queue.data?.claims ?? []}
+              selected={selected}
+              onSelect={(id, on) =>
+                setSelected((cur) => (on ? [...cur, id] : cur.filter((x) => x !== id)))
+              }
+              onPay={() => {
+                setPayOpen(selected);
+                setPaidOn(today);
+              }}
+              onOriginals={(r) => {
+                setOriginalsFor(r);
+                setReceivedOn(today);
+              }}
+              onRoute={(id, route) => chooseRoute({ claimId: id, route })}
+              canOriginals={access.originals}
+            />
           ) : (
             <DataTable<ClaimSummary>
               data={queue.data?.claims ?? []}
@@ -223,15 +246,6 @@ export function PaymentsPage() {
                 >
                   {t('paySelected', { count: ids.length })}
                 </Button>
-              )}
-              renderMobileRow={(r) => (
-                <div className="flex flex-col gap-1.5 py-1" data-testid="pay-row" data-id={r.id}>
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="text-callout">{r.personName}</span>
-                    <span className="num text-callout">{money(r.approvedPaise)}</span>
-                  </div>
-                  <span className="text-caption text-text-2">{r.serial}</span>
-                </div>
               )}
             />
           )}
@@ -435,5 +449,96 @@ function TallyPanel({ today }: { today: string }) {
         </Button>
       </div>
     </Card>
+  );
+}
+
+/** The claims to pay as cards on a phone: each card holds its own controls (a table row on a phone is one tap target, so it cannot). */
+function PhoneList({
+  claims,
+  selected,
+  onSelect,
+  onPay,
+  onOriginals,
+  onRoute,
+  canOriginals,
+}: {
+  claims: ClaimSummary[];
+  selected: string[];
+  onSelect: (id: string, on: boolean) => void;
+  onPay: () => void;
+  onOriginals: (claim: ClaimSummary) => void;
+  onRoute: (id: string, route: 'salary' | 'separate') => void;
+  canOriginals: boolean;
+}) {
+  const t = useTranslations('expenses.payments');
+  const money = useMoney();
+  if (claims.length === 0) {
+    return (
+      <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {selected.length > 0 && (
+        <Button variant="primary" onClick={onPay} data-testid="pay-selected">
+          {t('paySelected', { count: selected.length })}
+        </Button>
+      )}
+      <ul className="flex flex-col gap-3" aria-label={t('tabReady')}>
+        {claims.map((r) => (
+          <li key={r.id}>
+            <Card padding="md" data-testid="pay-row" data-id={r.id}>
+              <div className="flex items-start justify-between gap-3">
+                <Checkbox
+                  aria-label={r.personName}
+                  checked={selected.includes(r.id)}
+                  onCheckedChange={(v) => onSelect(r.id, v === true)}
+                />
+                <Link
+                  href={`/staff/expenses/claims/${r.id}`}
+                  className="flex min-w-0 flex-1 flex-col outline-none focus-visible:underline"
+                >
+                  <span className="text-callout">{r.personName}</span>
+                  <span className="text-caption text-text-2">{r.serial}</span>
+                </Link>
+                <span className="num shrink-0 text-callout">{money(r.approvedPaise)}</span>
+              </div>
+              <p className="mt-2 text-caption text-text-2">
+                {t('taxable')}: <span className="num">{money(r.taxablePaise)}</span>
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {!r.originalsRequired ? (
+                  <span className="text-caption text-text-2">{t('originalsNotNeeded')}</span>
+                ) : r.originalsReceived ? (
+                  <Badge tone="positive" icon={false}>
+                    {t('originalsIn')}
+                  </Badge>
+                ) : canOriginals ? (
+                  <Button size="sm" onClick={() => onOriginals(r)} data-testid="mark-originals">
+                    {t('markOriginals')}
+                  </Button>
+                ) : (
+                  <Badge tone="warning" icon={false}>
+                    {t('originalsWaiting')}
+                  </Badge>
+                )}
+              </div>
+              <div className="mt-3">
+                <Select
+                  aria-label={t('routeFor', { name: r.personName })}
+                  placeholder={t('chooseRoute')}
+                  options={[
+                    { value: 'separate', label: t('routeSeparate') },
+                    { value: 'salary', label: t('routeSalary') },
+                  ]}
+                  {...(r.route ? { value: r.route } : {})}
+                  onValueChange={(v) => onRoute(r.id, v as 'salary' | 'separate')}
+                />
+              </div>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
