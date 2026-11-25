@@ -14,7 +14,7 @@ import { readableClaim, startApproval, summariesOf, type ClaimRow, type ClaimSum
 import { expensePermissions as p } from './permissions';
 import { orgToday } from './person';
 import { policyBook, readLinePolicy } from './policy';
-import { refuseActor, splitTaxable } from './pure';
+import { refuseActor, splitTaxable, type BillFlag } from './pure';
 import { claimsResource } from './resources';
 import { tellClaimant } from './notify';
 import { recordEvent } from './trail';
@@ -213,6 +213,15 @@ export async function finishVerification(
   const split = splitTaxable(
     bills.map((b) => ({ amount: b.verifiedAmountPaise ?? 0n, taxable: b.taxable ?? false })),
   );
+  // A line the verifier brought back inside its limit no longer needs an exception approval.
+  const stillException = bills.some((b) =>
+    (b.flags as BillFlag[]).some(
+      (f) =>
+        f.action === 'exception' &&
+        (f.code === 'outside_window' ||
+          BigInt(f.overPaise ?? '0') - (b.amountPaise - (b.verifiedAmountPaise ?? 0n)) > 0n),
+    ),
+  );
   const [row] = await s.tx
     .update(expenseClaims)
     .set({
@@ -221,6 +230,7 @@ export async function finishVerification(
       taxablePaise: split.taxable,
       nonTaxablePaise: split.nonTaxable,
       originalsRequired: originals,
+      hasException: stillException,
       verifierId: s.actor.userId,
       verifiedAt: at,
       updatedBy: s.actor.userId,

@@ -105,7 +105,7 @@ export function demoPolicyVersion(
       taxable_when_reimbursed: table('boolean', (_n, c) => String(c.taxable), 'false'),
       claim_window_days: { kind: 'count', value: '60' },
       claim_window_action: { kind: 'text', value: 'exception' },
-      finance_approval_above: { kind: 'money', paise: paise(10000) },
+      finance_approval_above: { kind: 'money', paise: paise(5000) },
       director_approval_above: { kind: 'money', paise: paise(100000) },
     },
   } as RuleVersion;

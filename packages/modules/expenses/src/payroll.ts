@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull, ne, or } from '@solarhr/db/orm';
 import { expenseClaims, expensePayments, expensePayrollLinks, payrollRuns } from '@solarhr/db';
 import {
   registerPayrollInputSource,
@@ -50,6 +50,11 @@ export function registerExpensePayrollSource(): void {
               eq(expenseClaims.orgId, orgId),
               eq(expenseClaims.status, 'approved'),
               eq(expenseClaims.route, 'salary'),
+              // Policy may need the paper originals before payment: such a claim waits for them.
+              or(
+                eq(expenseClaims.originalsRequired, false),
+                isNotNull(expenseClaims.originalsReceivedOn),
+              ),
               eq(expenseClaims.legalEntityId, run.legalEntityId),
               inArray(expenseClaims.personId, personIds),
             ),

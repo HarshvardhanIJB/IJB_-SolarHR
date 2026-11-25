@@ -1026,7 +1026,7 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
         id: detail.request.id,
         status: detail.request.status,
         steps: detail.steps
-          .filter((x) => x.round === round)
+          .filter((x) => x.round === round && x.status !== 'skipped')
           .map((x) => ({
             name: x.name,
             status: x.status,

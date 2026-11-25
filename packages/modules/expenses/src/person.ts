@@ -1,5 +1,12 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
-import { departments, employmentDetails, employments, people } from '@solarhr/db';
+import { and, desc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
+import {
+  departments,
+  employmentDetails,
+  employments,
+  grades,
+  people,
+  positionVersions,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
@@ -9,7 +16,7 @@ import {
   hasPermission,
   systemActor,
 } from '@solarhr/core';
-import { loadDirectory, orgTimeZone } from '@solarhr/module-attendance';
+import { orgTimeZone } from '@solarhr/module-attendance';
 import { personCondition } from '@solarhr/module-people';
 import { now as clockNow } from './clock';
 
@@ -71,21 +78,53 @@ export interface Seat {
   departmentId: string | null;
 }
 
-/** Grade, legal entity and department of a person's seat on a date. */
+/** Grade, legal entity and department of a person's seat on a date (reads one after the other on the shared connection). */
 export async function seatOn(
   s: ScopedSession,
   personId: string,
   date: string,
 ): Promise<Seat | null> {
-  const directory = await loadDirectory(trustedSession(s), [personId], date, date);
-  const seat = directory.seatOf(personId, date);
-  return seat
-    ? {
-        gradeCode: seat.gradeCode,
-        legalEntityId: seat.legalEntityId,
-        departmentId: seat.departmentId,
-      }
-    : null;
+  const [job] = await s.tx
+    .select({ positionId: employments.positionId })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        eq(employments.personId, personId),
+        lte(employments.startDate, date),
+        or(isNull(employments.endDate), gte(employments.endDate, date)),
+      ),
+    )
+    .orderBy(desc(employments.startDate))
+    .limit(1);
+  if (!job) return null;
+  const [version] = await s.tx
+    .select({
+      gradeId: positionVersions.gradeId,
+      legalEntityId: positionVersions.legalEntityId,
+      departmentId: positionVersions.departmentId,
+    })
+    .from(positionVersions)
+    .where(
+      and(
+        eq(positionVersions.orgId, s.actor.orgId),
+        eq(positionVersions.positionId, job.positionId),
+        lte(positionVersions.effectiveFrom, date),
+        or(isNull(positionVersions.effectiveTo), gte(positionVersions.effectiveTo, date)),
+      ),
+    )
+    .orderBy(desc(positionVersions.effectiveFrom))
+    .limit(1);
+  if (!version) return null;
+  const [grade] = await s.tx
+    .select({ code: grades.code })
+    .from(grades)
+    .where(and(eq(grades.orgId, s.actor.orgId), eq(grades.id, version.gradeId)));
+  return {
+    gradeCode: grade?.code ?? null,
+    legalEntityId: version.legalEntityId,
+    departmentId: version.departmentId,
+  };
 }
 
 export interface PersonLine {
