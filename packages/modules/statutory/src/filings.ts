@@ -88,6 +88,7 @@ export interface CheckView {
   filing: string;
   payroll: string;
   ok: boolean;
+  skipped: boolean;
 }
 
 export interface ProblemView {
@@ -169,6 +170,7 @@ const checkView = (c: Check): CheckView => ({
   filing: T(c.filing),
   payroll: T(c.payroll),
   ok: c.ok,
+  skipped: c.skipped === true,
 });
 const totalsView = (t: FilingTotals): Record<string, string> =>
   Object.fromEntries(Object.entries(t).map(([k, v]) => [k, String(v)]));

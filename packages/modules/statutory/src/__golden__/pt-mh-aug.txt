@@ -1,0 +1,8 @@
+Employee code|Employee name|Gross wages|Professional tax
+WPT004|Asha Pillai Demo-Close|19469|200
+WPT005|Bala Menon Demo-Close|75682|200
+WPT006|Chetan Iyer Demo-Close|57805|200
+WPT007|Dev Anand Demo-Close|50000|200
+WPT002|Hari Kumar Demo-Close|200000|200
+WPT003|Lata Shah Demo-Close|150000|200
+WPT001|Meera Rao Demo-Close|300000|200

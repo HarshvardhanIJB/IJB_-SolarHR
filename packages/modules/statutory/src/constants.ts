@@ -44,7 +44,7 @@ export const CHALLAN_ENTITY = 'statutory.challan';
 /** The owner type documents of this module are attached to. */
 export const DOC_OWNER = 'statutory.obligation';
 
-export const EVENTS = { reminder: 'statutory.reminder' } as const;
+export const EVENTS = { reminder: 'statutory.obligation.reminder' } as const;
 
 /** Queue the worker reads register jobs and reminders from. */
 export const QUEUES = { reminders: 'statutory.reminders', registers: 'statutory.registers' } as const;

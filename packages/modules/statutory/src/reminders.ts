@@ -45,7 +45,7 @@ const WHAT: Record<ObligationKind, (state: string | null) => string> = {
   esi: () => 'ESI contribution',
   pt: (s) => `Professional tax${s ? ` (${s})` : ''}`,
   lwf: (s) => `Labour welfare fund${s ? ` (${s})` : ''}`,
-  tds_deposit: () => 'Salary TDS deposit',
+  tds_deposit: () => 'TDS deposit',
   tds_quarterly: () => 'Quarterly TDS return',
 };
 

@@ -29,6 +29,8 @@ export interface Check {
   filing: bigint;
   payroll: bigint;
   ok: boolean;
+  /** The comparison was not made: the run recomputed earlier months, whose wages its own total also holds. */
+  skipped?: boolean;
 }
 
 export type Mismatch = Check;
@@ -70,7 +72,16 @@ export function reconcile(input: {
   if (input.kind === 'pf') {
     const wages = input.totals.epfWages;
     const ref = sum(input.runs.flatMap((r) => r.establishments.map((e) => e.totalEpfWages)));
-    out.push({ key: 'epf_wages', code: null, filing: wages, payroll: ref, ok: wages === ref });
+    // A run that recomputed earlier months (arrears lines) counts those months' wages in its own total too.
+    const recomputed = lines.some((l) => l.code.startsWith('arrears.'));
+    out.push({
+      key: 'epf_wages',
+      code: null,
+      filing: wages,
+      payroll: ref,
+      ok: recomputed || wages === ref,
+      ...(recomputed ? { skipped: true } : {}),
+    });
     const shares = sum(lines.filter((l) => l.code === 'pf.admin').map((l) => l.amount));
     const topUp = sum(input.runs.flatMap((r) => r.establishments.map((e) => e.topUp)));
     const charges = input.totals.pfAdminCharges;

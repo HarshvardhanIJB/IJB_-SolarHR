@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { payrollRuns } from '@solarhr/db';
-import { type ScopedSession } from '@solarhr/core';
+import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
@@ -41,7 +41,12 @@ async function monthPeople(
     limit: 50,
   });
   const all: RegisterPerson[] = [];
-  for (const run of runs) all.push(...(await loadRegisterPeople(s, run.id)));
+  for (const run of runs) {
+    const stored = await loadRegisterPeople(s, run.id);
+    // The register rows are written by the worker after a run is locked: until then there is nothing to read.
+    if (stored.length === 0) throw new ConflictError('errors.statutory.outputsPending');
+    all.push(...stored);
+  }
   return { people: all, runs: runs.length };
 }
 

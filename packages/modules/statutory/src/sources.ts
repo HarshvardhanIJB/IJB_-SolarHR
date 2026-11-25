@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
-import { payrollRuns } from '@solarhr/db';
+import { contributionSettings, payrollRuns } from '@solarhr/db';
 import { locationsResource, type ScopedSession } from '@solarhr/core';
 import { gatherRun } from '@solarhr/module-payroll-outputs';
 import { runsResource } from '@solarhr/module-payroll-run';
@@ -59,6 +59,9 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
       l.stateCode,
     ]),
   );
+  // The state a person's professional tax and welfare fund follow is the one in their contribution settings
+  // on the month's last day (what the payroll engine used), else the state of their work location.
+  const settingStates = new Map<string, string>();
   const book = await ruleBook(s);
   const runs: RunInfo[] = [];
   const refs: RunReference[] = [];
@@ -84,6 +87,27 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
         topUp: BigInt(e.topUp),
       })),
     });
+    const settings = g.people.length
+      ? await s.tx
+          .select({
+            employmentId: contributionSettings.employmentId,
+            stateCode: contributionSettings.stateCode,
+          })
+          .from(contributionSettings)
+          .where(
+            and(
+              eq(contributionSettings.orgId, s.actor.orgId),
+              inArray(
+                contributionSettings.employmentId,
+                g.people.map((p) => p.employmentId),
+              ),
+              inArray(contributionSettings.status, ['active', 'superseded']),
+              sql`${contributionSettings.effectiveFrom} <= ${input.periodTo}`,
+              sql`(${contributionSettings.effectiveTo} is null or ${contributionSettings.effectiveTo} >= ${input.periodTo})`,
+            ),
+          )
+      : [];
+    for (const row of settings) settingStates.set(row.employmentId, row.stateCode);
     for (const p of g.people) {
       const sheet = g.sheets.get(p.personId);
       const lineOf = (code: string) =>
@@ -103,7 +127,9 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
         runId: run.id,
         runKind: run.kind as SourcePerson['runKind'],
         state: p.state,
-        workState: p.dims.locationId ? (states.get(p.dims.locationId) ?? null) : null,
+        workState:
+          settingStates.get(p.employmentId) ??
+          (p.dims.locationId ? (states.get(p.dims.locationId) ?? null) : null),
         lines: p.lines.map(
           (l): SourceLine => ({
             code: l.code,
