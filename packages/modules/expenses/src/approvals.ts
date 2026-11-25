@@ -1,0 +1,111 @@
+import { and, asc, eq } from '@solarhr/db/orm';
+import { expenseBills, expenseClaims } from '@solarhr/db';
+import { ConflictError, defineApprovalEntity, type ScopedSession } from '@solarhr/core';
+import { AUDIT, CLAIM_ENTITY, EMERGENCY_ENTITY } from './constants';
+import { now as clockNow } from './clock';
+import { tellClaimant } from './notify';
+import { expensePermissions as p } from './permissions';
+import { splitTaxable } from './pure';
+import { recordEvent, type ClaimRow } from './trail';
+
+/*
+ * The approval of a claim goes through the approval engine; the workflow (reporting manager, then
+ * finance and a director above their thresholds, HR for an exception) is data. The emergency fast
+ * track is a second workflow of its own. The engine refuses the claimant and the verifier as
+ * approvers; the database refuses them again when the claim moves to approved.
+ */
+
+async function lock(s: ScopedSession, id: string): Promise<ClaimRow> {
+  const [row] = await s.tx
+    .select()
+    .from(expenseClaims)
+    .where(and(eq(expenseClaims.orgId, s.actor.orgId), eq(expenseClaims.id, id)))
+    .for('update');
+  if (!row) throw new ConflictError('errors.expenses.notFound');
+  return row;
+}
+
+async function change(
+  s: ScopedSession,
+  claim: ClaimRow,
+  status: 'approved' | 'rejected' | 'sent_back' | 'withdrawn',
+  comment: string | null,
+  stage: string,
+): Promise<void> {
+  await s.tx
+    .update(expenseClaims)
+    .set({ status, updatedBy: s.actor.userId })
+    .where(eq(expenseClaims.id, claim.id));
+  await s.audit({
+    action: `expenses.claim.${status}`,
+    entityType: AUDIT.claim,
+    entityId: claim.id,
+  });
+  await recordEvent(s, claim, { action: status, toStatus: status, note: comment });
+  await tellClaimant(s, claim, stage);
+}
+
+export function registerClaimApprovals(): void {
+  for (const entityType of [CLAIM_ENTITY, EMERGENCY_ENTITY]) {
+    const emergency = entityType === EMERGENCY_ENTITY;
+    defineApprovalEntity({
+      entityType,
+      readPermission: p['expenses.claim.read'],
+      onApproved: async ({ session, request }) => {
+        const claim = await lock(session, request.entityId);
+        if (claim.status !== (emergency ? 'submitted' : 'verified')) {
+          throw new ConflictError('errors.expenses.notApprovable');
+        }
+        const bills = await session.tx
+          .select()
+          .from(expenseBills)
+          .where(eq(expenseBills.claimId, claim.id))
+          .orderBy(asc(expenseBills.lineNo));
+        // A regular claim is approved at what the verifier accepted; an emergency one at what was claimed.
+        const amount = emergency ? claim.claimedPaise : (claim.verifiedPaise ?? 0n);
+        const split = emergency
+          ? splitTaxable(bills.map((b) => ({ amount: b.amountPaise, taxable: b.taxable ?? false })))
+          : { taxable: claim.taxablePaise ?? 0n, nonTaxable: claim.nonTaxablePaise ?? 0n };
+        await session.tx
+          .update(expenseClaims)
+          .set({
+            status: 'approved',
+            approvedPaise: amount,
+            taxablePaise: split.taxable,
+            nonTaxablePaise: split.nonTaxable,
+            approverId: session.actor.userId,
+            approvedAt: clockNow(),
+            updatedBy: session.actor.userId,
+          })
+          .where(eq(expenseClaims.id, claim.id));
+        await session.audit({
+          action: 'expenses.claim.approve',
+          entityType: AUDIT.claim,
+          entityId: claim.id,
+          after: { approved: amount.toString() },
+        });
+        await recordEvent(session, claim, {
+          action: 'approved',
+          toStatus: 'approved',
+          detail: { approved: amount.toString(), fastTrack: emergency },
+        });
+        await tellClaimant(session, claim, 'was approved');
+      },
+      onRejected: async ({ session, request, comment }) => {
+        await change(session, await lock(session, request.entityId), 'rejected', comment ?? null, 'was rejected');
+      },
+      onSentBack: async ({ session, request, comment }) => {
+        await change(
+          session,
+          await lock(session, request.entityId),
+          'sent_back',
+          comment ?? null,
+          'was sent back to you',
+        );
+      },
+      onWithdrawn: async ({ session, request }) => {
+        await change(session, await lock(session, request.entityId), 'withdrawn', null, 'was withdrawn');
+      },
+    });
+  }
+}
