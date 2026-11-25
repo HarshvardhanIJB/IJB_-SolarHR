@@ -66,6 +66,7 @@ export function PaymentsPage() {
     void utils.expenses.claims.list.invalidate();
   };
   const route = trpc.expenses.pay.route.useMutation({ onSuccess: refresh, onError: fail });
+  const chooseRoute = route.mutate;
   const separate = trpc.expenses.pay.separate.useMutation({
     onSuccess: (r) => {
       setPayOpen(null);
@@ -166,7 +167,7 @@ export function PaymentsPage() {
                 ]}
                 {...(r.route ? { value: r.route } : {})}
                 onValueChange={(v) =>
-                  route.mutate({ claimId: r.id, route: v as 'salary' | 'separate' })
+                  chooseRoute({ claimId: r.id, route: v as 'salary' | 'separate' })
                 }
                 className="min-w-40"
               />
@@ -174,7 +175,7 @@ export function PaymentsPage() {
           },
         }),
       ] as DataTableColumn<ClaimSummary>[],
-    [t, money, access.originals, route, today],
+    [t, money, access.originals, chooseRoute, today],
   );
 
   return (

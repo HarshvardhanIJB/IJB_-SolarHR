@@ -93,7 +93,6 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const create = trpc.expenses.claims.create.useMutation({
     onSuccess: ({ id }) => {
       setClaimId(id);
-      router.replace(`/staff/me/claims/${id}/edit`);
       go(1);
     },
     onError: fail,

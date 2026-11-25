@@ -58,6 +58,15 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [comment, setComment] = useState('');
   const noteRef = useRef<HTMLTextAreaElement>(null);
+  const sendBackButton = useRef<HTMLButtonElement>(null);
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  /** Closes the dialog and puts focus back on the button that opened it (the dialog has no trigger element of its own). */
+  const closeDialog = () => {
+    const back = rejectOpen ? rejectButton : sendBackButton;
+    setSendBackOpen(false);
+    setRejectOpen(false);
+    setTimeout(() => back.current?.focus(), 0);
+  };
 
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const refresh = () => utils.expenses.claims.get.invalidate({ id: claimId });
@@ -166,12 +175,19 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
         actions={
           c.kind === 'regular' ? (
             <>
-              <Button leading={<Undo2 />} onClick={() => setSendBackOpen(true)} disabled={!can}>
+              <Button
+                leading={<Undo2 />}
+                ref={sendBackButton}
+                onClick={() => setSendBackOpen(true)}
+                disabled={!can}
+                data-testid="send-back-claim"
+              >
                 {t('sendBack')}
               </Button>
               <Button
                 variant="destructive"
                 leading={<X />}
+                ref={rejectButton}
                 onClick={() => setRejectOpen(true)}
                 disabled={!can}
               >
@@ -427,10 +443,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
       <Dialog
         open={sendBackOpen || rejectOpen}
         onOpenChange={(open) => {
-          if (!open) {
-            setSendBackOpen(false);
-            setRejectOpen(false);
-          }
+          if (!open) closeDialog();
         }}
       >
         <DialogContent
@@ -438,13 +451,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
           description={rejectOpen ? t('rejectText') : t('sendBackText')}
           footer={
             <>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setSendBackOpen(false);
-                  setRejectOpen(false);
-                }}
-              >
+              <Button variant="ghost" onClick={closeDialog}>
                 {t('cancel')}
               </Button>
               <Button
