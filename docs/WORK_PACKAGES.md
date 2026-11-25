@@ -61,10 +61,10 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 
 | WP | Title | Model | Depends | Scope | Done when | Status |
 |---|---|---|---|---|---|---|
-| 40 | Expense claims and reimbursement | S | 02, 04, 12 | EXP-03, 04, 08..11 | Claim → verify → approve → paid; grade limits enforced | running |
-| 41 | Bill photo → data | S | 40 | EXP-01, 02 (load `claude-api` skill) | Sample bills extracted; duplicates caught; low confidence goes to manual | todo |
-| 42 | Travel | S | 40 | EXP-05, 06 | Advance settled against actuals with entitlement checks | todo |
-| 43 | Petty cash and vouchers | S+R | 40 | EXP-07 | Numbered vouchers; daily close; count variance flagged | todo |
+| 40 | Expense claims and reimbursement | S | 02, 04, 12 | EXP-03, 04, 08..11 | Claim → verify → approve → paid; grade limits enforced | done |
+| 41 | Bill photo → data | S | 40 | EXP-01, 02 (load `claude-api` skill) | Sample bills extracted; duplicates caught; low confidence goes to manual | ready |
+| 42 | Travel | S | 40 | EXP-05, 06 | Advance settled against actuals with entitlement checks | ready |
+| 43 | Petty cash and vouchers | S+R | 40 | EXP-07 | Numbered vouchers; daily close; count variance flagged | ready |
 | 44 | Incentives | S+R | 05, 33 | INC-01..04 | Scheme as rule; cycle changed from bi-weekly to monthly without code; payout reaches payroll | ready |
 | 45 | Benefits and insurance | S | 17, 33 | BEN-01..04 | Portal enrolment flows into policy members; premium deducted | ready |
 
