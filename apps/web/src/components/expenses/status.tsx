@@ -9,10 +9,12 @@ export function ClaimStatusBadge({
   status,
   billsPending,
   kind,
+  payHold,
 }: {
   status: string;
   billsPending?: boolean | undefined;
   kind?: string | undefined;
+  payHold?: boolean | undefined;
 }) {
   const t = useTranslations('expenses.status');
   return (
@@ -26,6 +28,11 @@ export function ClaimStatusBadge({
           )}
         </span>
       </Badge>
+      {payHold && (
+        <Badge tone="warning" icon={false}>
+          {t('payHold')}
+        </Badge>
+      )}
       {billsPending && (
         <Badge tone="warning" icon={false}>
           {t('billsPending')}

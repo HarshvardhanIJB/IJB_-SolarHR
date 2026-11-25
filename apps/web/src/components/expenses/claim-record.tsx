@@ -260,7 +260,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
 
   const billCard = (bill: BillView) => (
     <Card key={bill.id} padding="md" data-testid="record-bill" data-line={bill.lineNo}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-headline">
             {bill.lineNo}. {bill.categoryName}
@@ -276,25 +276,9 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
             </p>
           )}
         </div>
-        <div className="text-right">
-          <p className="num text-headline">{money(bill.amountPaise)}</p>
-          {bill.lineStatus !== 'pending' && (
-            <Badge
-              tone={
-                bill.lineStatus === 'rejected'
-                  ? 'negative'
-                  : bill.lineStatus === 'reduced'
-                    ? 'warning'
-                    : 'positive'
-              }
-              icon={false}
-            >
-              <span data-testid="line-status" data-status={bill.lineStatus}>
-                {t(`line.${bill.lineStatus}` as never)}
-              </span>
-            </Badge>
-          )}
-        </div>
+        <p className="num shrink-0 text-headline" data-testid="bill-amount">
+          {money(bill.amountPaise)}
+        </p>
       </div>
       {bill.lineStatus === 'reduced' && (
         <p className="mt-2 text-callout" data-testid="line-difference">
@@ -309,8 +293,24 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
           {t('verifierSaid', { note: bill.verifierNote })}
         </p>
       )}
-      <div className="mt-2">
-        <BillFlags flags={bill.flags} />
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {bill.lineStatus !== 'pending' && (
+          <Badge
+            tone={
+              bill.lineStatus === 'rejected'
+                ? 'negative'
+                : bill.lineStatus === 'reduced'
+                  ? 'warning'
+                  : 'positive'
+            }
+            icon={false}
+          >
+            <span data-testid="line-status" data-status={bill.lineStatus}>
+              {t(`line.${bill.lineStatus}` as never)}
+            </span>
+          </Badge>
+        )}
+        <BillFlags flags={bill.flags} inline />
       </div>
       {(bill.gstin || bill.taxableValuePaise) && (
         <p className="mt-2 text-caption text-text-2">
@@ -381,7 +381,14 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
         title: c.serial ?? t('draftTitle'),
         subtitle: c.purpose,
         back: { href: listHref, label: t('back') },
-        meta: <ClaimStatusBadge status={c.status} billsPending={c.billsPending} kind={c.kind} />,
+        meta: (
+          <ClaimStatusBadge
+            status={c.status}
+            billsPending={c.billsPending}
+            kind={c.kind}
+            payHold={c.payHold}
+          />
+        ),
         actions: (
           <>
             {data.can.edit && (
@@ -474,6 +481,11 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
           {c.billsPending && (
             <Banner tone="warning" title={t('billsPendingTitle')}>
               {t('billsPendingText')}
+            </Banner>
+          )}
+          {c.payHold && (
+            <Banner tone="warning" title={t('payHoldTitle')}>
+              {t('payHoldText')}
             </Banner>
           )}
           {c.status === 'sent_back' && (

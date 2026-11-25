@@ -9,7 +9,8 @@
     "rejected": "Rejected",
     "withdrawn": "Withdrawn",
     "billsPending": "Bills still to come",
-    "submittedEmergency": "With HR (fast track)"
+    "submittedEmergency": "With HR (fast track)",
+    "payHold": "Waiting: pay on hold"
   },
   "errors": {
     "generic": "Something went wrong. Try again.",
@@ -187,7 +188,8 @@
     "blockedText": "Policy blocks them (a limit that blocks, a category your grade may not claim, or a bill file that is needed). Go back to fix or remove them.",
     "exceptionTitle": "{count, plural, one {# line is over its limit} other {# lines are over their limit}}",
     "exceptionText": "You can submit the claim. HR will be asked to approve the exception.",
-    "loading": "Loading the claim"
+    "loading": "Loading the claim",
+    "summaryNeedingFile": "Bills needing a file"
   },
   "me": {
     "title": "My claims",
@@ -317,13 +319,16 @@
       "withdrawn": "Withdrawn",
       "route_chosen": "Payment chosen: {route, select, salary {with salary} other {separately}}",
       "originals_received": "Originals received on {receivedOn}",
-      "paid": "Paid {paid} on {paidOn} ({reference})"
+      "paid": "Paid {paid} on {paidOn} ({reference})",
+      "pay_held": "The payroll run was paid, but your pay for this month is on hold, so this claim waits"
     },
     "loading": "Loading the claim",
     "addFile": "Add the file",
     "fileAdded": "File added.",
     "fileHint": "This claim was paid on the fast track. Add the photo or PDF of each bill as soon as you have it.",
-    "addingFile": "Adding…"
+    "addingFile": "Adding…",
+    "payHoldTitle": "Waiting: your pay for this month is on hold",
+    "payHoldText": "This claim goes out with your salary. It is paid when the run that releases your held pay is paid."
   },
   "desk": {
     "title": "Verification desk",

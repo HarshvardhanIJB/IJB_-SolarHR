@@ -23,7 +23,7 @@ import { closeExpensesDb, readIds } from './support';
  * no violations, no raw translation or code on screen, no horizontal scroll and a visual baseline.
  * The data is this package's own invented team and its claims at every stage, made by the setup
  * project; the server's clock is fixed on Monday 28 September 2026, so nothing here depends on the day
- * the tests run. The trail's times are the real minutes the setup ran, so that list is masked. These
+ * the tests run. The trail's times are the real minutes the setup ran, so only those time lines are masked. These
  * checks only read.
  */
 
@@ -74,7 +74,7 @@ const screens: Screen[] = [
         page.getByText('Please add the bill number to the meal bill.').first(),
       ).toBeVisible();
     },
-    mask: (page) => [page.getByTestId('claim-trail')],
+    mask: (page) => [page.locator('[data-testid="claim-trail"] time')],
   },
   {
     name: 'dashboard',
@@ -117,7 +117,7 @@ const screens: Screen[] = [
       await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible();
       await expect(page.getByTestId('record-bill')).toHaveCount(1);
     },
-    mask: (page) => [page.getByTestId('claim-trail')],
+    mask: (page) => [page.locator('[data-testid="claim-trail"] time')],
   },
   {
     name: 'payments',

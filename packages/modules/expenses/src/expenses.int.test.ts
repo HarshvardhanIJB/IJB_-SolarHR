@@ -30,6 +30,8 @@ import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
   createRun,
   getPersonSheet,
+  requestHold,
+  selectRelease,
   listRunPeople,
   lockRun,
   queueCompute,
@@ -138,6 +140,8 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   let claimC: string;
   let serialA = '';
   let runId = '';
+  let heldClaim = '';
+  let holdId = '';
   const db = () => t.client.db;
   const deps = () => ({ store: storage.store });
   const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
@@ -205,6 +209,11 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         .where(eq(expenseClaimEvents.claimId, id))
         .orderBy(expenseClaimEvents.at)
     ).map((e) => e.action);
+  const verifyAll = async (claimId: string) => {
+    for (const b of await billsOf(claimId))
+      await as(verifier, (s) => decideLine(s, b.id, { decision: 'accept' }));
+    await as(verifier, (s) => finishVerification(s, claimId, { now: clock }));
+  };
   /** A claim of `actor` with bills attached (files too) and submitted. */
   const fileClaim = async (actor: Actor, purpose: string, bills: BillInput[], files = true) => {
     const claim = await as(actor, (s) => createClaim(s, { purpose }));
@@ -756,6 +765,22 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: AUG.month }),
       );
       runId = run.id;
+      // Chetan's pay is held in this run (his bank account is awaited); his own claim, set to be paid with salary, goes with it.
+      heldClaim = (
+        await fileClaim(chetan, 'Cab for the client visit', [bill({ amountPaise: 90_000n })])
+      ).id;
+      await verifyAll(heldClaim);
+      await decide(lead, 'expenses.claim', heldClaim);
+      await as(payer, (s) => chooseRoute(s, heldClaim, 'salary'));
+      const hold = await as(preparer, (s) =>
+        requestHold(s, {
+          runId,
+          personId: team.fx.persons.chetan,
+          reason: 'Bank account awaited from the employee.',
+        }),
+      );
+      holdId = hold.id;
+      await decide(runApprover, 'payroll.hold', holdId);
       await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
       expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
       const rows = await as(preparer, (s) => listRunPeople(s, { runId }));
@@ -819,6 +844,21 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         nonTaxablePaise: 720_000n,
         payrollRunId: runId,
       });
+      // The person whose pay is held has not been paid: the claim is not marked paid, and says why.
+      expect(await claimRow(heldClaim)).toMatchObject({
+        status: 'approved',
+        route: 'salary',
+        paidPaise: null,
+      });
+      const waiting = await as(chetan, (s) => getClaim(s, heldClaim, clock));
+      expect(waiting.claim).toMatchObject({ status: 'approved', payHold: true });
+      expect(waiting.events.at(-1)).toMatchObject({ action: 'pay_held', actorName: 'Payroll run' });
+      expect(
+        (await as(chetan, (s) => listMyClaims(s))).find((c) => c.id === heldClaim)?.payHold,
+      ).toBe(true);
+      expect(await as(asha, (s) => getClaim(s, claimA, clock)).then((d) => d.claim.payHold)).toBe(
+        false,
+      );
       const seen = await as(asha, (s) => getClaim(s, claimA, clock));
       expect(seen.events.map((e) => e.action)).toEqual([
         'created',
@@ -911,7 +951,7 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       expect(done.claim).toMatchObject({
         status: 'submitted',
         billsPending: true,
-        serial: 'WPX-EXP-26-27-00004',
+        serial: 'WPX-EXP-26-27-00005',
       });
       const seen = await as(chetan, (s) => getClaim(s, claimC, clock));
       expect(seen.approval?.steps.map((x) => x.name)).toEqual(['Emergency approval (HR)']);
@@ -1169,6 +1209,60 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         (await rejection(as(verifier, (s) => rejectClaim(s, id, 'Again, please'))))?.message,
       ).toBe('errors.expenses.notVerifiable');
       expect(await trail(id)).toEqual(['created', 'submitted', 'rejected']);
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('held pay: the claim waits and is paid when the held pay is released', () => {
+    it('stays unpaid while the hold lasts and is paid by the run that releases it, on that run’s pay date', async () => {
+      expect((await claimRow(heldClaim)).status).toBe('approved');
+      const supp = await as(preparer, (s) =>
+        createRun(
+          s,
+          {
+            payGroupId: team.payGroupId,
+            kind: 'supplementary',
+            month: AUG.month,
+            label: 'Released hold',
+            payDate: '2026-09-28',
+          },
+          { now: clock },
+        ),
+      );
+      await as(preparer, (s) => selectRelease(s, { runId: supp.id, holdId }));
+      await as(preparer, (s) => queueCompute(s, { runId: supp.id }, { now: clock }));
+      expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+      await as(preparer, (s) => sendForVerification(s, { runId: supp.id }));
+      await as(runVerifier, (s) => verifyRun(s, { runId: supp.id }));
+      await as(runApprover, (s) => approveRun(s, { runId: supp.id }));
+      await as(preparer, (s) => lockRun(s, { runId: supp.id }));
+      // Locked is not paid: still waiting.
+      expect(await claimRow(heldClaim)).toMatchObject({ status: 'approved' });
+      expect((await as(chetan, (s) => getClaim(s, heldClaim, clock))).claim.payHold).toBe(true);
+      await as(runVerifier, (s) =>
+        recordPayment(
+          s,
+          { runId: supp.id, paidOn: '2026-09-28', bankReference: 'UTR-DEMO-EXP-REL' },
+          { now: clock },
+        ),
+      );
+      expect(await claimRow(heldClaim)).toMatchObject({
+        status: 'paid',
+        route: 'salary',
+        paidPaise: 90_000n,
+        paidOn: '2026-09-28',
+        paidMode: 'salary',
+      });
+      const [payment] = await db()
+        .select()
+        .from(expensePayments)
+        .where(eq(expensePayments.claimId, heldClaim));
+      expect(payment).toMatchObject({ amountPaise: 90_000n, payrollRunId: supp.id });
+      const done = await as(chetan, (s) => getClaim(s, heldClaim, clock));
+      expect(done.claim.payHold).toBe(false);
+      expect(done.events.map((e) => e.action).slice(-2)).toEqual(['pay_held', 'paid']);
+      // Nothing was paid twice: one payment row for the claim, and the August run's own claim is unchanged.
+      expect(await claimRow(claimA)).toMatchObject({ status: 'paid', paidOn: '2026-08-31' });
     });
   });
 });

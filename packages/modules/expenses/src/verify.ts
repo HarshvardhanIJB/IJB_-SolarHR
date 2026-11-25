@@ -198,7 +198,7 @@ export async function finishVerification(
         ...(claim.paidPaise !== null ? { paid: claim.paidPaise.toString() } : {}),
       },
     });
-    await tellClaimant(s, claim, 'had its bills verified');
+    await tellClaimant(s, claim, 'bills_verified');
     return row!;
   }
 
@@ -216,7 +216,7 @@ export async function finishVerification(
       .returning();
     await s.audit({ action: 'expenses.claim.reject', entityType: AUDIT.claim, entityId: claim.id });
     await recordEvent(s, claim, { action: 'rejected', toStatus: 'rejected', detail: { rejected } });
-    await tellClaimant(s, { ...claim, serial: claim.serial }, 'was rejected');
+    await tellClaimant(s, claim, 'rejected');
     return row!;
   }
 
@@ -304,7 +304,7 @@ export async function sendClaimBack(
     entityId: claim.id,
   });
   await recordEvent(s, claim, { action: 'sent_back', toStatus: 'sent_back', note });
-  await tellClaimant(s, claim, 'was sent back to you');
+  await tellClaimant(s, claim, 'sent_back');
   return row!;
 }
 
@@ -333,6 +333,6 @@ export async function rejectClaim(
     .returning();
   await s.audit({ action: 'expenses.claim.reject', entityType: AUDIT.claim, entityId: claim.id });
   await recordEvent(s, claim, { action: 'rejected', toStatus: 'rejected', note });
-  await tellClaimant(s, claim, 'was rejected');
+  await tellClaimant(s, claim, 'rejected');
   return row!;
 }

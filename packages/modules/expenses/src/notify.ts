@@ -1,18 +1,18 @@
 import { notify, type ScopedSession } from '@solarhr/core';
-import { expenseEvents } from './events';
+import { expenseEvents, type ClaimStage } from './events';
 import type { ClaimRow } from './trail';
 
-/** Tells the claimant a claim moved. The words carry the reference and the stage, never an amount. */
+/** Tells the claimant a claim reached a stage. The words belong to the stage's notification event; only the reference travels. */
 export async function tellClaimant(
   s: ScopedSession,
   claim: Pick<ClaimRow, 'id' | 'serial' | 'claimantUserId'>,
-  stage: string,
+  stage: ClaimStage,
 ): Promise<void> {
   if (!claim.claimantUserId || !claim.serial) return;
   await notify(s, {
-    event: expenseEvents.moved,
+    event: expenseEvents[stage],
     recipients: [claim.claimantUserId],
-    vars: { serial: claim.serial, stage },
+    vars: { serial: claim.serial },
     link: { path: `/staff/me/claims/${claim.id}` },
   });
 }

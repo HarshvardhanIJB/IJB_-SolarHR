@@ -10,13 +10,24 @@ import type { BillView } from './hooks';
  * over a limit (how much, against which limit), outside the claim window, a file missing. A line
  * that is blocked cannot be submitted; one that needs an exception goes to an extra approver.
  */
-export function BillFlags({ flags }: { flags: BillView['flags'] }) {
+export function BillFlags({
+  flags,
+  inline,
+}: {
+  flags: BillView['flags'];
+  /** Sit among other chips in the parent's row instead of making a row of their own. */
+  inline?: boolean;
+}) {
   const t = useTranslations('expenses.flags');
   const say = t as unknown as (key: string, values?: Record<string, string>) => string;
   const money = useMoney();
   if (flags.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-1.5" data-testid="bill-flags" aria-label={t('label')}>
+    <ul
+      className={inline ? 'contents' : 'flex flex-wrap gap-1.5'}
+      data-testid="bill-flags"
+      aria-label={t('label')}
+    >
       {flags.map((flag) => (
         <li key={flag.code}>
           <Badge

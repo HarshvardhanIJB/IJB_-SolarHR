@@ -132,7 +132,12 @@ export function ClaimsTable({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ClaimStatusBadge status={r.status} billsPending={r.billsPending} kind={r.kind} />
+            <ClaimStatusBadge
+              status={r.status}
+              billsPending={r.billsPending}
+              kind={r.kind}
+              payHold={r.payHold}
+            />
             <span className="text-caption text-text-2">
               {r.serial ?? t('notSubmitted')}
               {showPerson ? ` · ${r.personName}` : ''}

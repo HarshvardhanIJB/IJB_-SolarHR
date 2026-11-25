@@ -3,6 +3,7 @@ import {
   ageBucket,
   ageingGrid,
   blocking,
+  countLines,
   claimVoucherBody,
   dayFirst,
   evaluateBill,
@@ -115,6 +116,28 @@ describe('limits', () => {
         { amount: 3n, taxable: true },
       ]),
     ).toEqual({ taxable: 100_004n, nonTaxable: 250_050n });
+  });
+});
+
+describe('counting lines', () => {
+  it('counts a line over a limit apart from one that only needs its file, each line once', () => {
+    const meals = evaluateBill({ ...base, amount: 165_000n });
+    const cab = evaluateBill({ ...base, hasFile: false });
+    const both = evaluateBill({ ...base, amount: 165_000n, hasFile: false });
+    expect(meals.map((f) => f.code)).toEqual(['over_bill_limit']);
+    expect(cab.map((f) => f.code)).toEqual(['file_missing']);
+    expect(countLines([meals, cab, [], both])).toEqual({
+      overLimit: 2,
+      needingFile: 2,
+      blocked: 2,
+      exception: 2,
+    });
+    // The window is a rule on the date, not a limit on the amount.
+    expect(countLines([evaluateBill({ ...base, billDate: '2026-06-01' })])).toMatchObject({
+      overLimit: 0,
+      exception: 1,
+    });
+    expect(countLines([])).toEqual({ overLimit: 0, needingFile: 0, blocked: 0, exception: 0 });
   });
 });
 

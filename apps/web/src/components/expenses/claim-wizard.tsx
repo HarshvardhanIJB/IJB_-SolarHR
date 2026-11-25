@@ -17,6 +17,7 @@ import {
 } from '@solarhr/ui';
 import { ArrowLeft, ArrowRight, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { countLines } from '@solarhr/module-expenses/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -174,7 +175,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const data = claim.data;
   const bills = useMemo(() => data?.bills ?? [], [data]);
   const total = useMemo(() => bills.reduce((acc, b) => acc + BigInt(b.amountPaise), 0n), [bills]);
-  const flagged = bills.filter((b) => b.flags.some((f) => f.action !== 'info')).length;
+  const lineCounts = countLines(bills.map((b) => b.flags));
   const stepsDef = STEPS.map((id) => ({ id, label: t(`step.${id}` as never) }));
 
   if (existing && claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
@@ -230,7 +231,11 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
             </div>
             <div className="flex justify-between gap-3">
               <dt className="text-text-2">{t('summaryFlagged')}</dt>
-              <dd className="num">{flagged}</dd>
+              <dd className="num">{lineCounts.overLimit}</dd>
+            </div>
+            <div className="flex justify-between gap-3">
+              <dt className="text-text-2">{t('summaryNeedingFile')}</dt>
+              <dd className="num">{lineCounts.needingFile}</dd>
             </div>
           </dl>
           {data?.claim.serial && (
@@ -367,7 +372,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
             {bills.map((bill) => (
               <li key={bill.id}>
                 <Card padding="md" data-testid="wizard-bill" data-line={bill.lineNo}>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-headline">
                         {bill.lineNo}. {bill.categoryName}
@@ -377,15 +382,15 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                       </p>
                       <p className="text-callout text-text-2">{bill.description}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="num text-headline">{money(bill.amountPaise)}</p>
-                      <Badge tone={bill.hasFile ? 'positive' : 'neutral'} icon={false}>
-                        {bill.hasFile ? t('fileAttached') : t('noFile')}
-                      </Badge>
-                    </div>
+                    <p className="num shrink-0 text-headline" data-testid="bill-amount">
+                      {money(bill.amountPaise)}
+                    </p>
                   </div>
-                  <div className="mt-2">
-                    <BillFlags flags={bill.flags} />
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <Badge tone={bill.hasFile ? 'positive' : 'neutral'} icon={false}>
+                      {bill.hasFile ? t('fileAttached') : t('noFile')}
+                    </Badge>
+                    <BillFlags flags={bill.flags} inline />
                   </div>
                   <div className="mt-3 flex gap-2">
                     <Button size="sm" leading={<Pencil />} onClick={() => setEditing(bill)}>

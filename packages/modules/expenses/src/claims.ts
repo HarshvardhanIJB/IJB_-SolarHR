@@ -51,13 +51,16 @@ import {
   COUNTED,
   EDITABLE,
   blocking,
+  countLines,
   evaluateBill,
   isDate,
+  isOverLimit,
   needsException,
   nextStepOf,
   thresholdFacts,
   type BillFlag,
 } from './pure';
+import { heldClaimIds } from './payroll';
 import { claimsResource } from './resources';
 import { dimensionNames, dimensionsOn } from './settings';
 import { recordEvent, type ClaimRow } from './trail';
@@ -636,11 +639,13 @@ export async function checkClaim(s: ScopedSession, claimId: string) {
     .from(expenseBills)
     .where(eq(expenseBills.claimId, claim.id))
     .orderBy(asc(expenseBills.lineNo));
-  const all = bills.flatMap((b) => flags.get(b.id) ?? []);
+  const lines = countLines(bills.map((b) => flags.get(b.id) ?? []));
   return {
     billCount: bills.length,
-    blocked: blocking(all).length,
-    exceptions: all.filter((f) => f.action === 'exception').length,
+    blocked: lines.blocked,
+    exceptions: lines.exception,
+    overLimit: lines.overLimit,
+    needingFile: lines.needingFile,
     total: bills.reduce((acc, b) => acc + b.amountPaise, 0n),
   };
 }
@@ -883,6 +888,8 @@ export interface ClaimSummary {
   nextStep: string | null;
   billCount: number;
   overLimit: number;
+  /** Paid with salary, but the person's pay is on hold: waits for the run that releases it. */
+  payHold: boolean;
 }
 
 export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<ClaimSummary[]> {
@@ -909,9 +916,10 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     const c = counts.get(b.claimId) ?? { n: 0, over: 0, sum: 0n };
     c.n += 1;
     c.sum += b.amount;
-    if (b.flags.some((f) => f.action !== 'info')) c.over += 1;
+    if (isOverLimit(b.flags as BillFlag[])) c.over += 1;
     counts.set(b.claimId, c);
   }
+  const held = await heldClaimIds(s, rows);
   return rows.map((r) => ({
     id: r.id,
     serial: r.serial,
@@ -941,6 +949,7 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     nextStep: nextStepOf(r.status as ClaimStatus, r.kind as ClaimKind),
     billCount: counts.get(r.id)?.n ?? 0,
     overLimit: counts.get(r.id)?.over ?? 0,
+    payHold: held.has(r.id),
   }));
 }
 

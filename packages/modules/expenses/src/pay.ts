@@ -177,7 +177,7 @@ export async function paySeparately(
         paidOn: input.paidOn,
       },
     });
-    await tellClaimant(s, claim, 'was paid');
+    await tellClaimant(s, claim, 'paid');
   }
   await s.audit({
     action: 'expenses.batch.create',

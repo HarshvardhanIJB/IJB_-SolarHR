@@ -8,6 +8,7 @@ type ApprovalHandlerInput = Parameters<
 >[0];
 import { AUDIT, CLAIM_ENTITY, EMERGENCY_ENTITY } from './constants';
 import { now as clockNow } from './clock';
+import type { ClaimStage } from './events';
 import { tellClaimant } from './notify';
 import { expensePermissions as p } from './permissions';
 import { splitTaxable } from './pure';
@@ -35,7 +36,7 @@ async function change(
   claim: ClaimRow,
   status: 'approved' | 'rejected' | 'sent_back' | 'withdrawn',
   comment: string | null,
-  stage: string,
+  stage: ClaimStage,
 ): Promise<void> {
   await s.tx
     .update(expenseClaims)
@@ -92,7 +93,7 @@ function handlers(emergency: boolean) {
         toStatus: 'approved',
         detail: { approved: amount.toString(), fastTrack: emergency },
       });
-      await tellClaimant(session, claim, 'was approved');
+      await tellClaimant(session, claim, 'approved');
     },
     onRejected: async ({ session, request, comment }: ApprovalHandlerInput) => {
       await change(
@@ -100,7 +101,7 @@ function handlers(emergency: boolean) {
         await lock(session, request.entityId),
         'rejected',
         comment ?? null,
-        'was rejected',
+        'rejected',
       );
     },
     onSentBack: async ({ session, request, comment }: ApprovalHandlerInput) => {
@@ -109,17 +110,11 @@ function handlers(emergency: boolean) {
         await lock(session, request.entityId),
         'sent_back',
         comment ?? null,
-        'was sent back to you',
+        'sent_back',
       );
     },
     onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
-      await change(
-        session,
-        await lock(session, request.entityId),
-        'withdrawn',
-        null,
-        'was withdrawn',
-      );
+      await change(session, await lock(session, request.entityId), 'withdrawn', null, 'withdrawn');
     },
   };
 }

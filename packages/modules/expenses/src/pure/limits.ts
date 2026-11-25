@@ -118,3 +118,28 @@ export function splitTaxable(lines: readonly { amount: bigint; taxable: boolean 
   }
   return { taxable, nonTaxable };
 }
+
+const LIMIT_CODES: readonly string[] = ['over_bill_limit', 'over_day_limit', 'over_month_limit'];
+
+/** The bill is over a limit (per bill, day or month): not merely missing its file or outside the window. */
+export const isOverLimit = (flags: readonly Pick<BillFlag, 'code'>[]): boolean =>
+  flags.some((f) => LIMIT_CODES.includes(f.code));
+
+/** The bill still needs its file (policy asks for one). */
+export const needsFile = (flags: readonly Pick<BillFlag, 'code'>[]): boolean =>
+  flags.some((f) => f.code === 'file_missing');
+
+/** What a screen counts across a claim's lines: each line once, by what is wrong with it. */
+export function countLines(lines: readonly (readonly BillFlag[])[]): {
+  overLimit: number;
+  needingFile: number;
+  blocked: number;
+  exception: number;
+} {
+  return {
+    overLimit: lines.filter((flags) => isOverLimit(flags)).length,
+    needingFile: lines.filter((flags) => needsFile(flags)).length,
+    blocked: lines.filter((flags) => flags.some((f) => f.action === 'block')).length,
+    exception: lines.filter((flags) => flags.some((f) => f.action === 'exception')).length,
+  };
+}
