@@ -446,7 +446,7 @@
     "wageRounding": "Wages in the ECR and the ESI sheet are rounded to the nearest rupee for each member, while contributions are always whole rupees by rule. Is per-member rounding the right way to round wages?",
     "heldPay": "A person whose pay is held is still included in the month's PF, ESI and tax figures, because the contributions were calculated in that month. Is that right?",
     "esiReason": "The ESI sheet writes 0 as the reason code for every member, because only people with wages and contributions are listed. Which code should be used for a person who left in the month?",
-    "ptState": "Professional tax and the welfare fund are placed in a state by the state in each person's contribution settings on the month's last day. Is that the state the return should follow?",
+    "ptState": "Professional tax and the welfare fund are placed in a state by the state the payroll run used for each person (their contribution settings on the month's last day). Is that the state the return should follow?",
     "layouts": "Each file layout (PF ECR, ESI sheet, professional tax and welfare fund statements) is built from the commonly published structure. Please confirm each against the current portal specification, state by state.",
     "registers": "Each register format is one generic format. Which state formats are needed, and what must each hold?"
   },
