@@ -53,7 +53,8 @@
       "security": "Security",
       "suggestions": "Suggestions",
       "my-payslips": "Payslips",
-      "cost-reports": "Cost reports"
+      "cost-reports": "Cost reports",
+      "compliance": "Compliance"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -143,6 +144,7 @@
     "sent_back": "Sent back to you: {title}",
     "payroll_stage_lock": "Lock the payroll run for {group}",
     "payroll_stage_pay": "Record the payment of the run for {group}",
+    "filings_due": "{count, plural, one {# statutory filing is due or late} other {# statutory filings are due or late}}",
     "joining_task": "{detail}",
     "acknowledgement": "{count, plural, one {# policy to acknowledge} other {# policies to acknowledge}}",
     "onboarding": "{count, plural, one {# new joiner file to check} other {# new joiner files to check}}",
@@ -520,6 +522,10 @@
       "payroll_bank_file_release": {
         "name": "Bank file release",
         "needs": "{count, plural, one {# bank file to release} other {# bank files to release}} to decide"
+      },
+      "statutory_challan": {
+        "name": "Challan or acknowledgement record",
+        "needs": "{count, plural, one {# challan record} other {# challan records}} to confirm"
       }
     },
     "delegations": {

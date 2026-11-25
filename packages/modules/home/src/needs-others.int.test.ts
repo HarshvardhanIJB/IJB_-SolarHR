@@ -12,6 +12,7 @@ import { makeJoiner, type MadeJoiner } from '@solarhr/module-joining/testing';
 import { createStaffWithRole, type TestStaff } from '@solarhr/module-recruitment/testing';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import { addEmployeeLogin, createTeamFixture, grantRole, ist, seedHomeForTest } from './testing';
+import { calendarEntities, setEntityOwner } from '@solarhr/module-statutory';
 import { loadHome, type HomeData } from './index';
 
 /*
@@ -156,6 +157,26 @@ describe.skipIf(!gate.available)('rows from other modules’ work (database)', (
       t.userId('payroll'),
     ]);
     expect(rows(await home(await t.actor('payroll')), 'payroll_stage')).toEqual([]);
+  });
+
+  it('filings due: the owner of an overdue statutory filing sees one row (HR by default), and naming another owner moves it', async () => {
+    const hrAdmin = await t.actor('hradmin');
+    const mine = rows(await home(hrAdmin), 'filings_due');
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ href: '/staff/compliance', overdue: true });
+    expect(mine[0]!.count).toBeGreaterThan(0);
+    // Nobody else owns anything yet, and a person with no calendar right sees nothing.
+    expect(rows(await home(await t.actor('payroll')), 'filings_due')).toEqual([]);
+    expect(rows(await home(sameer), 'filings_due')).toEqual([]);
+    const entities = await as(hrAdmin, (s) => calendarEntities(s));
+    for (const entity of entities)
+      await as(hrAdmin, (s) =>
+        setEntityOwner(s, { legalEntityId: entity.id, kind: null, owner: { type: 'role', ref: 'payroll' } }),
+      );
+    expect(rows(await home(await t.actor('payroll')), 'filings_due')).toHaveLength(1);
+    expect(rows(await home(hrAdmin), 'filings_due')).toEqual([]);
+    for (const entity of entities)
+      await as(hrAdmin, (s) => setEntityOwner(s, { legalEntityId: entity.id, kind: null, owner: null }));
   });
 
   it('verification: a manager is asked to confirm their team after the period ends, until the cut-off passes it turns urgent; HR is asked to close a ready period; nobody else', async () => {

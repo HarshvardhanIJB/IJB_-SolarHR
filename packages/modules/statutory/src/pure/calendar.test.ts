@@ -88,7 +88,7 @@ describe('status', () => {
 describe('reminders', () => {
   const plan = (today: string, decided: string[] = [], owners = ['u1', 'u2'], fallbacks = ['f1']) =>
     reminderPlan({ today, dueDate: '2026-10-15', leadDays: [7, 3, 1], owners, fallbacks, decided: new Set(decided) });
-  const keys = (list: { lead: number; tier: string; userId: string }[]) => list.map(reminderKey);
+  const keys = (list: { lead: number; tier: 'owner' | 'fallback'; userId: string }[]) => list.map(reminderKey);
 
   it('has the lead days and the due date as milestones', () => {
     expect(milestones([1, 7, 3, 3, 0, -2])).toEqual([7, 3, 1, 0]);

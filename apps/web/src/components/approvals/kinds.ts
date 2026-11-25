@@ -106,6 +106,13 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: (id) => `/staff/payroll/bank-files/${id}`,
   },
+  // Decided on its own screen, never inline or in bulk: the entity id is the challan record, and the
+  // page behind this address finds its obligation and opens the filing page with the record on it.
+  'statutory.challan': {
+    key: 'statutory_challan',
+    module: 'payroll',
+    screen: (id) => `/staff/compliance/challans/${id}`,
+  },
   'recruitment.requisition': {
     key: 'recruitment_requisition',
     module: 'hiring',

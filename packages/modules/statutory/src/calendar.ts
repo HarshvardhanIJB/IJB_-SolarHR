@@ -568,3 +568,106 @@ export async function calendarEntities(s: ScopedSession): Promise<{ id: string; 
   const entities = await s.list(calendarEntitiesResource);
   return entities.map((e) => ({ id: e.id, name: e.legalName }));
 }
+
+export interface RegistrationRow {
+  id: string;
+  legalEntityId: string;
+  entityName: string;
+  kind: string;
+  stateCode: string | null;
+  registrationNumber: string;
+  authority: string | null;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+
+/** The registrations (PF, ESI, PT, LWF, TAN, ...) of the entities the caller may see, read from core. Needs `statutory.calendar.read`. */
+export async function listRegistrations(s: ScopedSession): Promise<RegistrationRow[]> {
+  require_(s, 'statutory.calendar.read');
+  const entities = await s.list(calendarEntitiesResource);
+  if (entities.length === 0) return [];
+  const rows = await s.tx
+    .select()
+    .from(legalEntityRegistrations)
+    .where(
+      and(
+        eq(legalEntityRegistrations.orgId, s.actor.orgId),
+        inArray(
+          legalEntityRegistrations.legalEntityId,
+          entities.map((e) => e.id),
+        ),
+      ),
+    )
+    .orderBy(asc(legalEntityRegistrations.kind), asc(legalEntityRegistrations.effectiveFrom));
+  const name = new Map(entities.map((e) => [e.id, e.legalName]));
+  return rows.map((r) => ({
+    id: r.id,
+    legalEntityId: r.legalEntityId,
+    entityName: name.get(r.legalEntityId) ?? '',
+    kind: r.kind,
+    stateCode: r.stateCode,
+    registrationNumber: r.registrationNumber,
+    authority: r.authority,
+    effectiveFrom: r.effectiveFrom,
+    effectiveTo: r.effectiveTo,
+  }));
+}
+
+export interface FilingDueFact {
+  id: string;
+  kind: ObligationKind;
+  dueDate: string;
+  overdue: boolean;
+}
+
+/**
+ * Obligations the signed-in person owns (named, or through a role they hold) that are due soon or
+ * overdue, for the home's "filings due" row. Empty for a person without the calendar right.
+ */
+export async function myFilingsDue(s: ScopedSession): Promise<FilingDueFact[]> {
+  if (!s.actor.userId || !s.actor.grants.some((g) => g.permission === 'statutory.calendar.read' || g.permission === 'statutory.*' || g.permission === '*'))
+    return [];
+  const today = await payrollRunToday(s);
+  const cal = await getCalendar(s, { fromMonth: addMonths(`${today.slice(0, 7)}-01`, -4), months: 7 });
+  const roleKeys = new Set(s.actor.grants.map((g) => g.roleKey));
+  return cal.rows
+    .filter(
+      (r) =>
+        (r.status === 'due_soon' || r.status === 'overdue') &&
+        ((r.owner.type === 'user' && r.owner.ref === s.actor.userId) ||
+          (r.owner.type === 'role' && roleKeys.has(r.owner.ref))),
+    )
+    .map((r) => ({ id: r.key, kind: r.kind, dueDate: r.dueDate, overdue: r.status === 'overdue' }));
+}
+
+export interface SettingsOverview {
+  settings: Settings;
+  owners: OwnerRow[];
+  registrations: RegistrationRow[];
+  /** Role keys an owner or the fallback may be (staff roles of the organisation). */
+  roles: { key: string; name: string }[];
+  /** Active staff logins a named owner may be. */
+  staff: { id: string; name: string }[];
+}
+
+/** Everything the settings page shows in one read. Needs `statutory.calendar.read`. */
+export async function settingsOverview(s: ScopedSession): Promise<SettingsOverview> {
+  require_(s, 'statutory.calendar.read');
+  const settings = await getSettings(s);
+  const owners = await listOwners(s);
+  const registrations = await listRegistrations(s);
+  const roleRows = await s.tx
+    .select({ key: roles.key, name: roles.name })
+    .from(roles)
+    .where(eq(roles.orgId, s.actor.orgId))
+    .orderBy(asc(roles.name));
+  const staff = await s.tx
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(
+      and(eq(users.orgId, s.actor.orgId), eq(users.status, 'active'), eq(users.userType, 'staff')),
+    )
+    .orderBy(asc(users.name))
+    .limit(300);
+  return { settings, owners, registrations, roles: roleRows, staff };
+}

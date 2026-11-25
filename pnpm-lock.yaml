@@ -98,6 +98,9 @@ importers:
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
+      '@solarhr/module-statutory':
+        specifier: workspace:*
+        version: link:../../packages/modules/statutory
       '@solarhr/payroll':
         specifier: workspace:*
         version: link:../../packages/payroll
@@ -210,6 +213,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
+      '@solarhr/module-statutory':
+        specifier: workspace:*
+        version: link:../../packages/modules/statutory
       pg-boss:
         specifier: 12.38.2
         version: 12.38.2(@opentelemetry/api@1.10.0)
@@ -414,6 +420,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
+      '@solarhr/module-statutory':
+        specifier: workspace:*
+        version: link:../statutory
       zod:
         specifier: 4.6.7
         version: 4.6.7

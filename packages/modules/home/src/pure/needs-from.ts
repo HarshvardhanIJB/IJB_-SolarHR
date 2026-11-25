@@ -139,6 +139,32 @@ export function payrollRows(
   return rows;
 }
 
+export interface FilingFact {
+  id: string;
+  dueDate: string;
+  overdue: boolean;
+}
+
+/**
+ * One row for the statutory filings the person owns that are due soon or overdue (the compliance
+ * calendar's own status decides which; nothing is counted here). The date is the earliest due date;
+ * the row is urgent when any of them is overdue.
+ */
+export function filingRows(filings: readonly FilingFact[]): NeedRow[] {
+  if (filings.length === 0) return [];
+  const due = filings.map((f) => f.dueDate).sort()[0]!;
+  return [
+    {
+      id: 'filings_due:mine',
+      kind: 'filings_due',
+      count: filings.length,
+      href: '/staff/compliance',
+      dueOn: due,
+      overdue: filings.some((f) => f.overdue),
+    },
+  ];
+}
+
 export interface PeriodFact {
   id: string;
   from: string;

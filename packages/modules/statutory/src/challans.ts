@@ -50,6 +50,8 @@ export interface ChallanView {
   decisionComment: string | null;
   proof: { documentId: string; fileName: string } | null;
   approvalRequestId: string | null;
+  /** The signed-in person recorded it (and so cannot confirm it). */
+  mine: boolean;
 }
 
 const WORDS: Record<string, string> = {
@@ -126,6 +128,7 @@ async function viewsOf(
       ? { documentId: r.proofDocumentId, fileName: proofs.get(r.proofDocumentId) ?? '' }
       : null,
     approvalRequestId: requestOf.get(r.id) ?? null,
+    mine: r.recordedBy === s.actor.userId,
   }));
 }
 

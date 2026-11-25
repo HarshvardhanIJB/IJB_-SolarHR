@@ -17,6 +17,7 @@ import { registerJoiningJobs } from './joining-jobs';
 import { registerLeaveJobs } from './leave-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
+import { registerStatutoryJobs } from './statutory-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 
 export const HEALTH_QUEUE = 'health';
@@ -70,6 +71,8 @@ export interface JobDeps {
     periodCloseReminders?: string;
     payrollRunCompute?: string;
     payrollOutputs?: string;
+    statutoryReminders?: string;
+    statutoryRegisters?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -275,6 +278,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     payrollTimer,
   );
   await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerStatutoryJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);
