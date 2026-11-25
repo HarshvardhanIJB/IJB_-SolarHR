@@ -411,7 +411,7 @@
     "emptyText": "Approved claims appear here.",
     "paySelected": "{count, plural, one {Pay # claim separately} other {Pay # claims separately}}",
     "payTitle": "{count, plural, one {Pay # claim} other {Pay # claims}}",
-    "payText": "Record the payment you made outside payroll. Claims set to salary are paid by the payroll run.",
+    "payText": "Record a payment you made yourself, not through a payroll run. Claims set to salary are paid by the next run.",
     "paidOn": "Paid on",
     "mode": "Paid by",
     "mode_bank_transfer": "Bank transfer",
