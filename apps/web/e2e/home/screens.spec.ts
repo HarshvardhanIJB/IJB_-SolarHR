@@ -55,6 +55,8 @@ async function hideOthersNeeds(page: Page) {
     'joining_task',
     'verification',
     'probation',
+    'expense_verify',
+    'expense_pay',
   ];
   const hidden = others.map((kind) => `li:has(> [data-testid="need-${kind}"])`);
   const shown = `li:not(${hidden.join(', ')})`;

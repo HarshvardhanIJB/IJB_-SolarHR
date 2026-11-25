@@ -6,6 +6,7 @@ import { careers } from './careers';
 import { compensation } from './compensation';
 import { demo } from './demo';
 import { documents } from './documents';
+import { expenses } from './expenses';
 import { health } from './health';
 import { hiring } from './hiring';
 import { home } from './home';
@@ -53,6 +54,7 @@ export const appRouter = router({
   periodClose,
   payrollRun,
   payrollOutputs,
+  expenses,
   demo,
   home,
 });

@@ -53,7 +53,9 @@
       "security": "Security",
       "suggestions": "Suggestions",
       "my-payslips": "Payslips",
-      "cost-reports": "Cost reports"
+      "cost-reports": "Cost reports",
+      "my-claims": "Claims",
+      "expenses": "Expenses"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -150,7 +152,9 @@
     "verification_close": "Prepare the close of the attendance period {period}",
     "probation_review": "{count, plural, one {# probation to review} other {# probations to review}}",
     "probation_decision": "{count, plural, one {# probation to decide} other {# probations to decide}}",
-    "approvals": "{count} to decide"
+    "approvals": "{count} to decide",
+    "expense_verify": "{count, plural, one {# expense claim waiting to be verified} other {# expense claims waiting to be verified}}",
+    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}"
   },
   "team": {
     "title": "Team",
@@ -386,7 +390,8 @@
       "org": "Organisation",
       "compensation": "Compensation",
       "rules": "Rules",
-      "templates": "Templates"
+      "templates": "Templates",
+      "expenses": "Expenses"
     },
     "kinds": {
       "leave_request": {
@@ -520,6 +525,14 @@
       "payroll_bank_file_release": {
         "name": "Bank file release",
         "needs": "{count, plural, one {# bank file to release} other {# bank files to release}} to decide"
+      },
+      "expenses_claim": {
+        "name": "Expense claim",
+        "needs": "{count, plural, one {# expense claim} other {# expense claims}} to decide"
+      },
+      "expenses_emergency_claim": {
+        "name": "Emergency expense claim",
+        "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
       }
     },
     "delegations": {
