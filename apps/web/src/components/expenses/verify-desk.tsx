@@ -357,6 +357,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
                       hint={t('acceptedHint', { claimed: money(bill.amountPaise) })}
                     >
                       <MoneyInput
+                        autoFocus
                         aria-label={t('acceptedAmount')}
                         value={amount}
                         onValueChange={setAmount}
@@ -370,7 +371,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
                       maxLength={300}
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      autoFocus
+                      autoFocus={panel === 'reject'}
                     />
                   </Field>
                   <div className="flex gap-2">

@@ -159,6 +159,7 @@ test('the claim is filed on a phone, checked, approved by two people, paid with 
     await expect(verifier.page.getByTestId('desk-amount')).toHaveText('₹1,450.00');
     await verifier.page.getByTestId('reduce-line').click();
     await verifier.page.getByLabel('Amount to accept').fill('1000');
+    await expect(verifier.page.getByLabel('Amount to accept')).toHaveValue('1000');
     await verifier.page.getByLabel('Reason').fill('Policy allows ₹1,000 a meal.');
     await verifier.page.getByTestId('confirm-decision').click();
     await expect(verifier.page.locator('[data-testid="desk-line"][data-line="2"]')).toHaveAttribute(
