@@ -1,6 +1,9 @@
 import { and, asc, eq } from '@solarhr/db/orm';
 import { expenseBills, expenseClaims } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ScopedSession } from '@solarhr/core';
+
+/** What the engine hands a decision handler (the part this module reads). */
+type ApprovalHandlerInput = Parameters<NonNullable<Parameters<typeof defineApprovalEntity>[0]['onApproved']>>[0];
 import { AUDIT, CLAIM_ENTITY, EMERGENCY_ENTITY } from './constants';
 import { now as clockNow } from './clock';
 import { tellClaimant } from './notify';
@@ -45,67 +48,69 @@ async function change(
   await tellClaimant(s, claim, stage);
 }
 
+/** The decision handlers of one entity type: the regular cycle (verified first) or the fast track (straight to the approver). */
+function handlers(emergency: boolean) {
+  return {
+    readPermission: p['expenses.claim.read'],
+    onApproved: async ({ session, request }: ApprovalHandlerInput) => {
+      const claim = await lock(session, request.entityId);
+      if (claim.status !== (emergency ? 'submitted' : 'verified')) {
+        throw new ConflictError('errors.expenses.notApprovable');
+      }
+      const bills = await session.tx
+        .select()
+        .from(expenseBills)
+        .where(eq(expenseBills.claimId, claim.id))
+        .orderBy(asc(expenseBills.lineNo));
+      // A regular claim is approved at what the verifier accepted; an emergency one at what was claimed.
+      const amount = emergency ? claim.claimedPaise : (claim.verifiedPaise ?? 0n);
+      const split = emergency
+        ? splitTaxable(bills.map((b) => ({ amount: b.amountPaise, taxable: b.taxable ?? false })))
+        : { taxable: claim.taxablePaise ?? 0n, nonTaxable: claim.nonTaxablePaise ?? 0n };
+      await session.tx
+        .update(expenseClaims)
+        .set({
+          status: 'approved',
+          approvedPaise: amount,
+          taxablePaise: split.taxable,
+          nonTaxablePaise: split.nonTaxable,
+          approverId: session.actor.userId,
+          approvedAt: clockNow(),
+          updatedBy: session.actor.userId,
+        })
+        .where(eq(expenseClaims.id, claim.id));
+      await session.audit({
+        action: 'expenses.claim.approve',
+        entityType: AUDIT.claim,
+        entityId: claim.id,
+        after: { approved: amount.toString() },
+      });
+      await recordEvent(session, claim, {
+        action: 'approved',
+        toStatus: 'approved',
+        detail: { approved: amount.toString(), fastTrack: emergency },
+      });
+      await tellClaimant(session, claim, 'was approved');
+    },
+    onRejected: async ({ session, request, comment }: ApprovalHandlerInput) => {
+      await change(session, await lock(session, request.entityId), 'rejected', comment ?? null, 'was rejected');
+    },
+    onSentBack: async ({ session, request, comment }: ApprovalHandlerInput) => {
+      await change(
+        session,
+        await lock(session, request.entityId),
+        'sent_back',
+        comment ?? null,
+        'was sent back to you',
+      );
+    },
+    onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
+      await change(session, await lock(session, request.entityId), 'withdrawn', null, 'was withdrawn');
+    },
+  };
+}
+
 export function registerClaimApprovals(): void {
-  for (const entityType of [CLAIM_ENTITY, EMERGENCY_ENTITY]) {
-    const emergency = entityType === EMERGENCY_ENTITY;
-    defineApprovalEntity({
-      entityType,
-      readPermission: p['expenses.claim.read'],
-      onApproved: async ({ session, request }) => {
-        const claim = await lock(session, request.entityId);
-        if (claim.status !== (emergency ? 'submitted' : 'verified')) {
-          throw new ConflictError('errors.expenses.notApprovable');
-        }
-        const bills = await session.tx
-          .select()
-          .from(expenseBills)
-          .where(eq(expenseBills.claimId, claim.id))
-          .orderBy(asc(expenseBills.lineNo));
-        // A regular claim is approved at what the verifier accepted; an emergency one at what was claimed.
-        const amount = emergency ? claim.claimedPaise : (claim.verifiedPaise ?? 0n);
-        const split = emergency
-          ? splitTaxable(bills.map((b) => ({ amount: b.amountPaise, taxable: b.taxable ?? false })))
-          : { taxable: claim.taxablePaise ?? 0n, nonTaxable: claim.nonTaxablePaise ?? 0n };
-        await session.tx
-          .update(expenseClaims)
-          .set({
-            status: 'approved',
-            approvedPaise: amount,
-            taxablePaise: split.taxable,
-            nonTaxablePaise: split.nonTaxable,
-            approverId: session.actor.userId,
-            approvedAt: clockNow(),
-            updatedBy: session.actor.userId,
-          })
-          .where(eq(expenseClaims.id, claim.id));
-        await session.audit({
-          action: 'expenses.claim.approve',
-          entityType: AUDIT.claim,
-          entityId: claim.id,
-          after: { approved: amount.toString() },
-        });
-        await recordEvent(session, claim, {
-          action: 'approved',
-          toStatus: 'approved',
-          detail: { approved: amount.toString(), fastTrack: emergency },
-        });
-        await tellClaimant(session, claim, 'was approved');
-      },
-      onRejected: async ({ session, request, comment }) => {
-        await change(session, await lock(session, request.entityId), 'rejected', comment ?? null, 'was rejected');
-      },
-      onSentBack: async ({ session, request, comment }) => {
-        await change(
-          session,
-          await lock(session, request.entityId),
-          'sent_back',
-          comment ?? null,
-          'was sent back to you',
-        );
-      },
-      onWithdrawn: async ({ session, request }) => {
-        await change(session, await lock(session, request.entityId), 'withdrawn', null, 'was withdrawn');
-      },
-    });
-  }
+  defineApprovalEntity({ entityType: CLAIM_ENTITY, ...handlers(false) });
+  defineApprovalEntity({ entityType: EMERGENCY_ENTITY, ...handlers(true) });
 }

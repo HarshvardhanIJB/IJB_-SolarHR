@@ -16,9 +16,11 @@ export {
   checkClaim,
   completeBillUpload,
   createClaim,
+  describeLimits,
   getClaim,
   listClaims,
   listMyClaims,
+  raisablePeople,
   readableClaim,
   refreshFlags,
   removeBill,
@@ -33,6 +35,7 @@ export {
   type ClaimDetail,
   type ClaimSummary,
   type CreateClaimInput,
+  type LimitsView,
   type TrailEvent,
 } from './claims';
 export {
@@ -59,6 +62,7 @@ export {
   voucherStatus,
   type VoucherStatus,
 } from './voucher';
+export { expenseWork, type ExpenseWork } from './work';
 export { exportTally, paidAmountOf, type TallyResult } from './tally';
 export { PENDING_STAGES, spendReport, type SpendReport } from './spend';
 export { ensureExpensePacks } from './seed-packs';

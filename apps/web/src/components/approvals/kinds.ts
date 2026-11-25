@@ -17,6 +17,7 @@ export type ModuleKey =
   | 'attendance'
   | 'period_close'
   | 'payroll'
+  | 'expenses'
   | 'hiring'
   | 'offers'
   | 'joining'
@@ -101,6 +102,17 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
   'payroll.hold': { key: 'payroll_hold', module: 'payroll', screen: to('/staff/payroll') },
   // Decided on its own screen, never inline or in bulk: the entity id is the bank file, and the page
   // behind this address finds its run and opens that run's bank page.
+  // Claims move money: decided on the claim's own screen (with its bills and trail), never inline or in bulk.
+  'expenses.claim': {
+    key: 'expenses_claim',
+    module: 'expenses',
+    screen: (id) => `/staff/expenses/claims/${id}`,
+  },
+  'expenses.emergency_claim': {
+    key: 'expenses_emergency_claim',
+    module: 'expenses',
+    screen: (id) => `/staff/expenses/claims/${id}`,
+  },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
     module: 'payroll',

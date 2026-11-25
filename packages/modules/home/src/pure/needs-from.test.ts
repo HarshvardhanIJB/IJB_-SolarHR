@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   acknowledgementRows,
+  expenseRows,
   onboardingRows,
   payrollRows,
   probationRows,
@@ -191,5 +192,30 @@ describe('rows from other modules’ work', () => {
     ).toEqual(['probation:decision']);
     expect(probationRows(items, { review: false, decide: false }, '2026-11-06')).toEqual([]);
     expect(probationRows([], { review: true, decide: true }, '2026-11-06')).toEqual([]);
+  });
+
+  it('expenses: a row for claims at the desk and one for claims to pay, none for zero or for no right', () => {
+    expect(expenseRows({ verify: null, pay: null })).toEqual([]);
+    expect(expenseRows({ verify: { count: 0, oldest: null }, pay: { count: 0, oldest: null } })).toEqual([]);
+    const rows = expenseRows({
+      verify: { count: 3, oldest: '2026-11-02' },
+      pay: { count: 1, oldest: '2026-11-04' },
+    });
+    expect(rows).toEqual([
+      {
+        id: 'expense_verify:desk',
+        kind: 'expense_verify',
+        count: 3,
+        href: '/staff/expenses/verify',
+        dueOn: '2026-11-02',
+      },
+      {
+        id: 'expense_pay:payments',
+        kind: 'expense_pay',
+        count: 1,
+        href: '/staff/expenses/payments',
+        dueOn: '2026-11-04',
+      },
+    ]);
   });
 });

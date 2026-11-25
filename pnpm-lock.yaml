@@ -62,6 +62,9 @@ importers:
       '@solarhr/module-demo':
         specifier: workspace:*
         version: link:../../packages/modules/demo
+      '@solarhr/module-expenses':
+        specifier: workspace:*
+        version: link:../../packages/modules/expenses
       '@solarhr/module-home':
         specifier: workspace:*
         version: link:../../packages/modules/home
@@ -186,6 +189,9 @@ importers:
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
+      '@solarhr/module-expenses':
+        specifier: workspace:*
+        version: link:../../packages/modules/expenses
       '@solarhr/module-joining':
         specifier: workspace:*
         version: link:../../packages/modules/joining
@@ -433,6 +439,9 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
+      '@solarhr/module-expenses':
+        specifier: workspace:*
+        version: link:../expenses
       '@solarhr/module-joining':
         specifier: workspace:*
         version: link:../joining

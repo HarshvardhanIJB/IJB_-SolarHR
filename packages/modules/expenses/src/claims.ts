@@ -8,6 +8,7 @@ import {
 import {
   AccessDeniedError,
   ConflictError,
+  businessDate,
   NotFoundError,
   ValidationError,
   getRequestDetail,
@@ -35,6 +36,8 @@ import {
   type ClaimStatus,
   type DimensionKind,
 } from './constants';
+import { orgTimeZone } from '@solarhr/module-attendance';
+import { personCondition } from '@solarhr/module-people';
 import { now as clockNow } from './clock';
 import { addDaysTo, monthRange } from './dates';
 import { expensePermissions as p } from './permissions';
@@ -854,6 +857,11 @@ export interface ClaimSummary {
   route: string | null;
   billsPending: boolean;
   hasException: boolean;
+  legalEntityId: string;
+  taxablePaise: string | null;
+  nonTaxablePaise: string | null;
+  originalsRequired: boolean;
+  originalsReceived: boolean;
   nextStep: string | null;
   billCount: number;
   overLimit: number;
@@ -895,6 +903,11 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     route: r.route,
     billsPending: r.billsPending,
     hasException: r.hasException,
+    legalEntityId: r.legalEntityId,
+    taxablePaise: str(r.taxablePaise),
+    nonTaxablePaise: str(r.nonTaxablePaise),
+    originalsRequired: r.originalsRequired,
+    originalsReceived: r.originalsReceivedOn !== null,
     nextStep: nextStepOf(r.status as ClaimStatus, r.kind as ClaimKind),
     billCount: counts.get(r.id)?.n ?? 0,
     overLimit: counts.get(r.id)?.over ?? 0,
@@ -947,6 +960,9 @@ export async function listClaims(
 export interface TrailEvent {
   id: string;
   at: string;
+  /** The organisation's date and time of the step (never the browser's, never UTC). */
+  on: string;
+  time: string;
   action: string;
   actorName: string | null;
   fromStatus: string | null;
@@ -970,12 +986,9 @@ export interface ClaimDetail {
     departmentName: string | null;
     employeeCode: string | null;
     raisedByName: string | null;
-    taxablePaise: string | null;
-    nonTaxablePaise: string | null;
     paidOn: string | null;
     paidMode: string | null;
     paidReference: string | null;
-    originalsRequired: boolean;
     originalsReceivedOn: string | null;
     approvalRequestId: string | null;
     legalEntityId: string;
@@ -1044,6 +1057,13 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
       approval = null; // the caller may not read the approval: the claim's own trail still shows the steps
     }
   }
+  const zone = await orgTimeZone(s);
+  const timeFormat = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
   const me = s.actor.userId;
   const editable = EDITABLE.includes(claim.status as ClaimStatus);
   const mine = me !== null && (claim.claimantUserId === me || claim.raisedBy === me);
@@ -1060,15 +1080,11 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
       departmentName: claim.departmentId ? (departments.get(claim.departmentId) ?? null) : null,
       employeeCode: lines.get(claim.personId)?.employeeCode ?? null,
       raisedByName: raiser[0]?.name ?? null,
-      taxablePaise: str(claim.taxablePaise),
-      nonTaxablePaise: str(claim.nonTaxablePaise),
       paidOn: claim.paidOn,
       paidMode: claim.paidMode,
       paidReference: claim.paidReference,
-      originalsRequired: claim.originalsRequired,
       originalsReceivedOn: claim.originalsReceivedOn,
       approvalRequestId: claim.approvalRequestId,
-      legalEntityId: claim.legalEntityId,
       verifierId: claim.verifierId,
       approverId: claim.approverId,
     },
@@ -1076,6 +1092,8 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
     events: events.map((e) => ({
       id: e.id,
       at: e.at.toISOString(),
+      on: businessDate(zone, e.at),
+      time: timeFormat.format(e.at),
       action: e.action,
       actorName: e.actorName,
       fromStatus: e.fromStatus,
@@ -1103,3 +1121,51 @@ export async function getClaim(s: ScopedSession, id: string, at: Date = clockNow
 }
 
 export { addDaysTo, monthRange };
+
+/** The people the caller may raise an emergency claim for (their team, or wider for HR), by name. */
+export async function raisablePeople(s: ScopedSession): Promise<{ personId: string; name: string }[]> {
+  if (!hasPermission(s.actor, p['expenses.claim.raise'])) throw new AccessDeniedError();
+  const condition = await personCondition(s, p['expenses.claim.raise']);
+  const own = await ownPerson(s).catch(() => null);
+  const rows = await s.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(condition, eq(people.active, true), own ? ne(people.id, own.personId) : undefined))
+    .orderBy(asc(people.fullName))
+    .limit(300);
+  return rows.map((r) => ({ personId: r.id, name: r.name }));
+}
+
+export interface LimitsView {
+  allowed: boolean;
+  perBillPaise: string;
+  perDayPaise: string;
+  perMonthPaise: string;
+  action: 'block' | 'exception';
+  fileRequiredOverPaise: string;
+  windowDays: number;
+}
+
+/** The limits that apply to a category for the claim's grade on a date, so the claimant sees them while typing. */
+export async function describeLimits(
+  s: ScopedSession,
+  claimId: string,
+  categoryCode: string,
+  billDate: string,
+): Promise<LimitsView | null> {
+  const claim = await editableClaim(s, claimId, false);
+  if (!isDate(billDate)) throw new ValidationError('errors.expenses.badBillDate');
+  const book = await policyBook(s);
+  const policy = readLinePolicy(book, { gradeCode: claim.gradeCode, categoryCode, date: billDate });
+  if (!policy) return null;
+  const window = readWindow(book, await orgToday(s));
+  return {
+    allowed: policy.allowed,
+    perBillPaise: policy.perBill.toString(),
+    perDayPaise: policy.perDay.toString(),
+    perMonthPaise: policy.perMonth.toString(),
+    action: policy.overLimitAction,
+    fileRequiredOverPaise: policy.fileRequiredOver.toString(),
+    windowDays: window.days,
+  };
+}

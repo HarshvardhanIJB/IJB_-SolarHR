@@ -1,0 +1,41 @@
+'use client';
+
+import { Badge } from '@solarhr/ui';
+import { useTranslations } from 'next-intl';
+import { useMoney } from './hooks';
+import type { BillView } from './hooks';
+
+/**
+ * What policy found on a bill, shown to the claimant before submitting and to everyone after:
+ * over a limit (how much, against which limit), outside the claim window, a file missing. A line
+ * that is blocked cannot be submitted; one that needs an exception goes to an extra approver.
+ */
+export function BillFlags({ flags }: { flags: BillView['flags'] }) {
+  const t = useTranslations('expenses.flags');
+  const money = useMoney();
+  if (flags.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-1.5" data-testid="bill-flags" aria-label={t('label')}>
+      {flags.map((flag) => (
+        <li key={flag.code}>
+          <Badge
+            tone={flag.action === 'block' ? 'negative' : flag.action === 'exception' ? 'warning' : 'neutral'}
+            icon={false}
+          >
+            <span data-flag={flag.code} data-action={flag.action}>
+              {t(`${flag.code}.${flag.action}` as never, {
+                over: flag.overPaise ? money(flag.overPaise) : '',
+                limit:
+                  flag.code === 'outside_window'
+                    ? (flag.limitPaise ?? '')
+                    : flag.limitPaise
+                      ? money(flag.limitPaise)
+                      : '',
+              })}
+            </span>
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
