@@ -8,7 +8,8 @@
     "sent_back": "Sent back to you",
     "rejected": "Rejected",
     "withdrawn": "Withdrawn",
-    "billsPending": "Bills still to come"
+    "billsPending": "Bills still to come",
+    "submittedEmergency": "With HR (fast track)"
   },
   "errors": {
     "generic": "Something went wrong. Try again.",
@@ -211,7 +212,8 @@
     "amount": "Amount now",
     "submitted": "Submitted",
     "draft": "Draft",
-    "emergency": "Emergency"
+    "emergency": "Emergency",
+    "notSubmitted": "Not submitted yet"
   },
   "record": {
     "title": "Expense claim",
@@ -317,7 +319,11 @@
       "originals_received": "Originals received on {receivedOn}",
       "paid": "Paid {paid} on {paidOn} ({reference})"
     },
-    "loading": "Loading the claim"
+    "loading": "Loading the claim",
+    "addFile": "Add the file",
+    "fileAdded": "File added.",
+    "fileHint": "This claim was paid on the fast track. Add the photo or PDF of each bill as soon as you have it.",
+    "addingFile": "Adding…"
   },
   "desk": {
     "title": "Verification desk",
@@ -437,9 +443,9 @@
     "subtitle": "What was paid, and what is waiting.",
     "noRight": "You do not have the right to see spend figures.",
     "period": "Period",
-    "month": "This month",
-    "quarter": "Last 3 months",
-    "year": "This financial year",
+    "month": "Month",
+    "quarter": "Quarter",
+    "year": "Year",
     "paidTotal": "Paid",
     "paidCount": "{count, plural, one {# claim} other {# claims}}",
     "withSalary": "Paid with salary",
@@ -470,15 +476,13 @@
     "linkVerify": "Verification desk",
     "linkPayments": "Payments",
     "linkClaims": "All claims",
-    "linkSettings": "Settings"
+    "linkSettings": "Settings",
+    "periodHint": "Month, the last three months, or the financial year so far."
   },
   "settings": {
     "title": "Expense settings",
     "subtitle": "Categories, projects, cost centres and ledgers. Limits and thresholds are policy, in the rules studio.",
     "back": "Expenses",
-    "categories": "Categories",
-    "projects": "Projects",
-    "costCentres": "Cost centres",
     "ledgers": "Ledgers",
     "policy": "Policy",
     "add_category": "Add a category",
@@ -517,6 +521,10 @@
     "policyTitle": "Expense policy",
     "policyText": "Limits by grade and category (per bill, per day, per month), the claim window, when a bill file or the paper originals are needed, which categories are taxable and the amounts that add an approver are one policy pack. Changes are drafts with their own review and start date.",
     "openPolicy": "Open the policy in the rules studio",
-    "noRulesRight": "You do not have the right to open the rules studio."
+    "noRulesRight": "You do not have the right to open the rules studio.",
+    "lists": "Lists",
+    "list_category": "Categories",
+    "list_project": "Projects",
+    "list_cost_centre": "Cost centres"
   }
 }

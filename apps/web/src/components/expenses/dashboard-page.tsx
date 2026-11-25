@@ -14,6 +14,7 @@ import {
   TileGrid,
   formatMoney,
 } from '@solarhr/ui';
+import { dayFirst } from '@solarhr/module-expenses/client';
 import { BarChart } from '@solarhr/ui/charts';
 import { ClipboardCheck, Settings2, Wallet, ListChecks } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -70,7 +71,11 @@ export function DashboardPage() {
     [data],
   );
   const months = useMemo(
-    () => (data?.byMonth ?? []).map((m) => ({ month: m.month, amount: rupees(m.amountPaise) })),
+    () =>
+      (data?.byMonth ?? []).map((m) => ({
+        month: dayFirst(`${m.month}-01`).slice(2),
+        amount: rupees(m.amountPaise),
+      })),
     [data],
   );
   const links = [
@@ -94,13 +99,13 @@ export function DashboardPage() {
         title={t('title')}
         subtitle={t('subtitle')}
         actions={
-          <>
+          <div className="flex flex-wrap gap-2">
             {links.map((l) => (
               <Button key={l.href} asChild leading={l.icon}>
                 <Link href={l.href}>{l.label}</Link>
               </Button>
             ))}
-          </>
+          </div>
         }
       />
       {!access.spend && access.ready && <Banner tone="info" title={t('noRight')} />}
@@ -263,7 +268,12 @@ export function DashboardPage() {
           <Card padding="md">
             <h2 className="text-headline">{t('ageing')}</h2>
             <p className="mb-3 text-callout text-text-2">{t('ageingText')}</p>
-            <div className="overflow-x-auto">
+            <div
+              className="relative overflow-x-auto"
+              role="region"
+              aria-label={t('ageing')}
+              tabIndex={0}
+            >
               <table className="w-full min-w-[520px] text-callout" data-testid="ageing-table">
                 <thead>
                   <tr className="text-left text-text-2">

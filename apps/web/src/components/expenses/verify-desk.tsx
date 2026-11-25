@@ -162,7 +162,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
         title={c.serial ?? t('title')}
         subtitle={`${c.personName} · ${c.purpose}`}
         back={{ href: '/staff/expenses/verify', label: t('back') }}
-        meta={<ClaimStatusBadge status={c.status} billsPending={c.billsPending} />}
+        meta={<ClaimStatusBadge status={c.status} billsPending={c.billsPending} kind={c.kind} />}
         actions={
           c.kind === 'regular' ? (
             <>
@@ -202,7 +202,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
               className="rounded-control border border-border px-3 py-1.5 text-callout aria-[current=step]:border-accent aria-[current=step]:bg-accent-soft"
             >
               {b.lineNo}
-              <span className="ml-1.5 text-text-2">{t(`state.${b.lineStatus}` as never)}</span>
+              <span className="ml-1.5">{t(`state.${b.lineStatus}` as never)}</span>
             </button>
           </li>
         ))}

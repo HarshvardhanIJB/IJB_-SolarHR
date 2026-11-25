@@ -28,6 +28,7 @@ export function BillFlags({ flags }: { flags: BillView['flags'] }) {
                   : 'neutral'
             }
             icon={false}
+            className="h-auto min-h-6 whitespace-normal py-0.5 text-left"
           >
             <span data-flag={flag.code} data-action={flag.action}>
               {say(`${flag.code}.${flag.action}`, {

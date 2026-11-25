@@ -31,7 +31,7 @@ export async function payableClaims(s: ScopedSession): Promise<ClaimSummary[]> {
     .select()
     .from(expenseClaims)
     .where(and(scope, eq(expenseClaims.status, 'approved')))
-    .orderBy(asc(expenseClaims.approvedAt));
+    .orderBy(asc(expenseClaims.approvedAt), asc(expenseClaims.serial));
   return summariesOf(s, rows);
 }
 

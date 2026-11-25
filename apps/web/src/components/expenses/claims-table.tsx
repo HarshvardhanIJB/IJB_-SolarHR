@@ -42,7 +42,7 @@ export function ClaimsTable({
               <span className="flex flex-col" data-testid="claim-row" data-id={r.id}>
                 <span className="text-callout">{r.purpose}</span>
                 <span className="text-caption text-text-2">
-                  {r.serial ?? t('draft')}
+                  {r.serial ?? t('notSubmitted')}
                   {r.kind === 'emergency' ? ` · ${t('emergency')}` : ''}
                 </span>
               </span>
@@ -132,9 +132,9 @@ export function ClaimsTable({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <ClaimStatusBadge status={r.status} billsPending={r.billsPending} />
+            <ClaimStatusBadge status={r.status} billsPending={r.billsPending} kind={r.kind} />
             <span className="text-caption text-text-2">
-              {r.serial ?? t('draft')}
+              {r.serial ?? t('notSubmitted')}
               {showPerson ? ` · ${r.personName}` : ''}
             </span>
           </div>

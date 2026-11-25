@@ -892,7 +892,11 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     rows.map((r) => r.personId),
   );
   const bills = await s.tx
-    .select({ claimId: expenseBills.claimId, flags: expenseBills.flags })
+    .select({
+      claimId: expenseBills.claimId,
+      flags: expenseBills.flags,
+      amount: expenseBills.amountPaise,
+    })
     .from(expenseBills)
     .where(
       inArray(
@@ -900,10 +904,11 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
         rows.map((r) => r.id),
       ),
     );
-  const counts = new Map<string, { n: number; over: number }>();
+  const counts = new Map<string, { n: number; over: number; sum: bigint }>();
   for (const b of bills) {
-    const c = counts.get(b.claimId) ?? { n: 0, over: 0 };
+    const c = counts.get(b.claimId) ?? { n: 0, over: 0, sum: 0n };
     c.n += 1;
+    c.sum += b.amount;
     if (b.flags.some((f) => f.action !== 'info')) c.over += 1;
     counts.set(b.claimId, c);
   }
@@ -917,7 +922,11 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     personName: names.get(r.personId)?.fullName ?? '',
     onBehalf: r.onBehalf,
     submittedOn: r.submittedOn,
-    claimedPaise: r.claimedPaise.toString(),
+    // A draft has no claimed total yet: it shows what its bills add up to so far.
+    claimedPaise: (r.status === 'draft' || r.status === 'sent_back'
+      ? (counts.get(r.id)?.sum ?? 0n)
+      : r.claimedPaise
+    ).toString(),
     verifiedPaise: str(r.verifiedPaise),
     approvedPaise: str(r.approvedPaise),
     paidPaise: str(r.paidPaise),
@@ -978,7 +987,7 @@ export async function listClaims(
         ne(expenseClaims.status, 'draft'),
       ),
     )
-    .orderBy(desc(expenseClaims.submittedAt))
+    .orderBy(desc(expenseClaims.submittedAt), desc(expenseClaims.serial))
     .limit(filter.limit ?? 200);
   return summariesOf(s, rows);
 }
@@ -1030,6 +1039,8 @@ export interface ClaimDetail {
     verify: boolean;
     pay: boolean;
     recordOriginals: boolean;
+    /** The claimant, or whoever raised an emergency claim, may still add the files of its bills. */
+    attach: boolean;
   };
 }
 
@@ -1143,6 +1154,7 @@ export async function getClaim(
         claim.status === 'approved' &&
         me !== claim.claimantUserId &&
         me !== claim.approverId,
+      attach: mine && !editable && claim.kind === 'emergency' && claim.billsPending,
       recordOriginals:
         hasPermission(s.actor, p['expenses.originals.record']) &&
         ['submitted', 'verified', 'approved', 'paid'].includes(claim.status),

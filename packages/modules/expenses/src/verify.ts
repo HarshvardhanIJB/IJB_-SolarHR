@@ -74,7 +74,7 @@ export async function verifyQueue(s: ScopedSession): Promise<ClaimSummary[]> {
           : undefined,
       ),
     )
-    .orderBy(asc(expenseClaims.submittedAt));
+    .orderBy(asc(expenseClaims.submittedAt), asc(expenseClaims.serial));
   return summariesOf(s, rows);
 }
 

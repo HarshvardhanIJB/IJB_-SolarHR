@@ -54,20 +54,29 @@ export function SettingsPage() {
       />
       <Tabs
         aria-label={t('title')}
-        defaultValue="category"
+        defaultValue="lists"
         items={[
-          { value: 'category', label: t('categories') },
-          { value: 'project', label: t('projects') },
-          { value: 'cost_centre', label: t('costCentres') },
+          { value: 'lists', label: t('lists') },
           { value: 'ledgers', label: t('ledgers') },
           { value: 'policy', label: t('policy') },
         ]}
       >
-        {(['category', 'project', 'cost_centre'] as const).map((kind) => (
-          <TabPanel key={kind} value={kind}>
-            <DimensionTable kind={kind} today={today} canManage={access.manage} />
-          </TabPanel>
-        ))}
+        <TabPanel value="lists">
+          <div className="flex flex-col gap-8">
+            {(['category', 'project', 'cost_centre'] as const).map((kind) => (
+              <section
+                key={kind}
+                aria-labelledby={`settings-${kind}`}
+                className="flex flex-col gap-3"
+              >
+                <h2 id={`settings-${kind}`} className="text-title-3">
+                  {t(`list_${kind}` as never)}
+                </h2>
+                <DimensionTable kind={kind} today={today} canManage={access.manage} />
+              </section>
+            ))}
+          </div>
+        </TabPanel>
         <TabPanel value="ledgers">
           <LedgerTable today={today} canManage={access.manage} />
         </TabPanel>
@@ -153,64 +162,73 @@ function DimensionTable({
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
       {list.data && list.data.length > 0 && (
-        <Card padding="none">
-          <table className="w-full text-callout">
-            <thead>
-              <tr className="text-left text-text-2">
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('code')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('name')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('effectiveFrom')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('effectiveTo')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('state')}
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  <span className="sr-only">{t('actions')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((row) => (
-                <tr
-                  key={row.id}
-                  className="border-t border-border"
-                  data-testid="dimension-row"
-                  data-code={row.code}
-                >
-                  <td className="px-4 py-2.5">{row.code}</td>
-                  <td className="px-4 py-2.5">{row.name}</td>
-                  <td className="px-4 py-2.5">{day(row.effectiveFrom)}</td>
-                  <td className="px-4 py-2.5">{row.effectiveTo ? day(row.effectiveTo) : '—'}</td>
-                  <td className="px-4 py-2.5">
-                    <Badge tone={row.active ? 'positive' : 'neutral'} icon={false}>
-                      {row.active ? t('inForce') : t('notInForce')}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    {canManage && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        leading={<Pencil />}
-                        onClick={() => open(row)}
-                        aria-label={t('edit', { name: row.name })}
-                      >
-                        {t('editShort')}
-                      </Button>
-                    )}
-                  </td>
+        <Card padding="none" className="min-w-0">
+          <div
+            className="relative overflow-x-auto"
+            role="region"
+            aria-label={t('title')}
+            tabIndex={0}
+          >
+            <table className="w-full min-w-[640px] text-callout">
+              <thead>
+                <tr className="text-left text-text-2">
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('code')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('name')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('effectiveFrom')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('effectiveTo')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('state')}
+                  </th>
+                  <th scope="col" className="px-4 py-3">
+                    <span className="sr-only">{t('actions')}</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {list.data.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="border-t border-border"
+                    data-testid="dimension-row"
+                    data-code={row.code}
+                  >
+                    <td className="px-4 py-2.5" data-code>
+                      {row.code}
+                    </td>
+                    <td className="px-4 py-2.5">{row.name}</td>
+                    <td className="px-4 py-2.5">{day(row.effectiveFrom)}</td>
+                    <td className="px-4 py-2.5">{row.effectiveTo ? day(row.effectiveTo) : '—'}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge tone={row.active ? 'positive' : 'neutral'} icon={false}>
+                        {row.active ? t('inForce') : t('notInForce')}
+                      </Badge>
+                    </td>
+                    <td className="px-4 py-2.5 text-right">
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leading={<Pencil />}
+                          onClick={() => open(row)}
+                          aria-label={t('edit', { name: row.name })}
+                        >
+                          {t('editShort')}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Card>
       )}
       <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
@@ -334,40 +352,47 @@ function LedgerTable({ today, canManage }: { today: string; canManage: boolean }
       )}
       {list.isLoading && <Skeleton className="h-32" rounded="card" />}
       {list.data && (
-        <Card padding="none">
-          <table className="w-full text-callout">
-            <thead>
-              <tr className="text-left text-text-2">
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('mappingFor')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('ledger')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('effectiveFrom')}
-                </th>
-                <th scope="col" className="px-4 py-3 font-normal">
-                  {t('effectiveTo')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {(list.data ?? []).map((m) => (
-                <tr
-                  key={m.id}
-                  className="border-t border-border"
-                  data-testid="mapping-row"
-                  data-key={m.mappingKey}
-                >
-                  <td className="px-4 py-2.5">{keyLabel(m.mappingKey)}</td>
-                  <td className="px-4 py-2.5">{m.ledger}</td>
-                  <td className="px-4 py-2.5">{day(m.effectiveFrom)}</td>
-                  <td className="px-4 py-2.5">{m.effectiveTo ? day(m.effectiveTo) : '—'}</td>
+        <Card padding="none" className="min-w-0">
+          <div
+            className="relative overflow-x-auto"
+            role="region"
+            aria-label={t('ledgers')}
+            tabIndex={0}
+          >
+            <table className="w-full min-w-[560px] text-callout">
+              <thead>
+                <tr className="text-left text-text-2">
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('mappingFor')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('ledger')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('effectiveFrom')}
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    {t('effectiveTo')}
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(list.data ?? []).map((m) => (
+                  <tr
+                    key={m.id}
+                    className="border-t border-border"
+                    data-testid="mapping-row"
+                    data-key={m.mappingKey}
+                  >
+                    <td className="px-4 py-2.5">{keyLabel(m.mappingKey)}</td>
+                    <td className="px-4 py-2.5">{m.ledger}</td>
+                    <td className="px-4 py-2.5">{day(m.effectiveFrom)}</td>
+                    <td className="px-4 py-2.5">{m.effectiveTo ? day(m.effectiveTo) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {current.length === 0 && (
             <p className="p-4 text-callout text-text-2">{t('noMappings')}</p>
           )}

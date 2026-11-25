@@ -8,16 +8,22 @@ import { STATUS_TONE } from './hooks';
 export function ClaimStatusBadge({
   status,
   billsPending,
+  kind,
 }: {
   status: string;
   billsPending?: boolean | undefined;
+  kind?: string | undefined;
 }) {
   const t = useTranslations('expenses.status');
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <Badge tone={STATUS_TONE[status] ?? 'neutral'} icon={false}>
         <span data-testid="claim-status" data-status={status}>
-          {t(status as never)}
+          {t(
+            (kind === 'emergency' && status === 'submitted'
+              ? 'submittedEmergency'
+              : status) as never,
+          )}
         </span>
       </Badge>
       {billsPending && (

@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { putToSignedUrl } from '../documents/upload';
 import { BillFlags } from './flags';
 import { openLink, useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 import type { BillView, ClaimDetail } from './hooks';
@@ -84,6 +85,28 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
     onSuccess: (link) => openLink(link.url, link.fileName),
     onError: fail,
   });
+  const requestUpload = trpc.expenses.bills.upload.request.useMutation();
+  const completeUpload = trpc.expenses.bills.upload.complete.useMutation();
+  const [attaching, setAttaching] = useState<string | null>(null);
+  const attach = async (billId: string, file: File) => {
+    try {
+      setAttaching(billId);
+      const ticket = await requestUpload.mutateAsync({
+        billId,
+        fileName: file.name,
+        mediaType: file.type,
+        sizeBytes: file.size,
+      });
+      await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
+      await completeUpload.mutateAsync({ billId, intentId: ticket.intentId });
+      toast({ title: t('fileAdded'), tone: 'positive' });
+      refresh();
+    } catch (error) {
+      fail(error);
+    } finally {
+      setAttaching(null);
+    }
+  };
   const originals = trpc.expenses.pay.originals.useMutation({
     onSuccess: () => {
       toast({ title: t('originalsSaved'), tone: 'positive' });
@@ -312,6 +335,25 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
             {t('noFile')}
           </Badge>
         )}
+        {data.can.attach && (
+          <label className="ml-2 inline-flex">
+            <input
+              type="file"
+              className="sr-only"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              data-testid="attach-file"
+              aria-label={t('addFile')}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void attach(bill.id, file);
+                event.target.value = '';
+              }}
+            />
+            <span className="inline-flex h-8 cursor-pointer items-center rounded-control border border-border bg-surface px-3 text-callout hover:bg-surface-2 focus-within:outline-2">
+              {attaching === bill.id ? t('addingFile') : t('addFile')}
+            </span>
+          </label>
+        )}
       </div>
     </Card>
   );
@@ -339,7 +381,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
         title: c.serial ?? t('draftTitle'),
         subtitle: c.purpose,
         back: { href: listHref, label: t('back') },
-        meta: <ClaimStatusBadge status={c.status} billsPending={c.billsPending} />,
+        meta: <ClaimStatusBadge status={c.status} billsPending={c.billsPending} kind={c.kind} />,
         actions: (
           <>
             {data.can.edit && (
