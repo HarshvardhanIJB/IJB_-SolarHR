@@ -394,7 +394,8 @@ export async function createExpensesStory(logins: StoryLogins): Promise<StoryIds
   const { pool } = database();
   setNow(NOW);
   const team = await createPayrollTeam(t, { prefix: PREFIX, joinerStart: '2026-08-10' });
-  await addTeamKyc(t, team, { prefix: PREFIX });
+  // The PAN carries the prefix's first letter and the bank account its length: both differ from the payroll story's, whose team can still be there (it is removed at the end of the run).
+  await addTeamKyc(t, team, { prefix: 'XPEE' });
   const { persons } = team.fx;
   setNow(at('2026-09-28'));
   const periodAug = await closeAttendancePeriod(t, team, {
