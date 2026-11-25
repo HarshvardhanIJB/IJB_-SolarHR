@@ -42,10 +42,12 @@ export function CompliancePage() {
   const errorText = useErrorText();
   const router = useRouter();
   const day = useDayLabel();
+  const monthLabelOf = useMonthLabel();
   const [entity, setEntity] = useState('');
   const [fromMonth, setFromMonth] = useState<string | undefined>(undefined);
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [filter, setFilter] = useState<Filter>('all');
+  const [dueIn, setDueIn] = useState('all');
   const [shown, setShown] = useState<string | null>(null);
   const query = trpc.statutory.calendar.get.useQuery(
     { ...(entity ? { legalEntityId: entity } : {}), ...(fromMonth ? { fromMonth } : {}), months: 12 },
@@ -59,14 +61,16 @@ export function CompliancePage() {
   const monthShown = shown ?? (data ? data.today.slice(0, 7) + '-01' : null);
   const rows = useMemo(
     () =>
-      (data?.rows ?? []).filter((r) =>
-        filter === 'all'
-          ? true
-          : filter === 'done'
-            ? r.status === 'paid' || r.status === 'filed'
-            : r.status !== 'paid' && r.status !== 'filed',
-      ),
-    [data, filter],
+      (data?.rows ?? [])
+        .filter((r) => dueIn === 'all' || r.dueDate.slice(0, 7) === dueIn.slice(0, 7))
+        .filter((r) =>
+          filter === 'all'
+            ? true
+            : filter === 'done'
+              ? r.status === 'paid' || r.status === 'filed'
+              : r.status !== 'paid' && r.status !== 'filed',
+        ),
+    [data, filter, dueIn],
   );
   const go = (row: CalendarRow) => {
     if (row.obligationId) router.push(`/staff/compliance/filings/${row.obligationId}`);
@@ -147,6 +151,20 @@ export function CompliancePage() {
                 />
               </div>
             )}
+            <div className="w-48">
+              <Select
+                aria-label={t('dueIn')}
+                value={dueIn}
+                onValueChange={setDueIn}
+                options={[
+                  { value: 'all', label: t('wholeYear') },
+                  ...Array.from({ length: data.months }, (_, i) => {
+                    const m = addMonths(data.fromMonth, i);
+                    return { value: m, label: monthLabelOf(m) };
+                  }),
+                ]}
+              />
+            </div>
             <SegmentedControl
               aria-label={t('filter')}
               size="sm"

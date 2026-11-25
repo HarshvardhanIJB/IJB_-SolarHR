@@ -115,8 +115,27 @@ export interface OwnerRow {
   label: string;
 }
 
-async function labelOf(s: ScopedSession, owner: OwnerRef): Promise<string> {
-  if (owner.type === 'role') return owner.ref;
+async function labelOf(
+  s: ScopedSession,
+  owner: OwnerRef,
+  cache: Map<string, string> = new Map(),
+): Promise<string> {
+  const key = `${owner.type}:${owner.ref}`;
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const label = await labelOfUncached(s, owner);
+  cache.set(key, label);
+  return label;
+}
+
+async function labelOfUncached(s: ScopedSession, owner: OwnerRef): Promise<string> {
+  if (owner.type === 'role') {
+    const [role] = await s.tx
+      .select({ name: roles.name })
+      .from(roles)
+      .where(and(eq(roles.orgId, s.actor.orgId), eq(roles.key, owner.ref)));
+    return role?.name ?? owner.ref;
+  }
   const [u] = await s.tx
     .select({ name: users.name })
     .from(users)
@@ -420,19 +439,21 @@ async function ownerFor(
   kind: ObligationKind,
   owners: (typeof statutoryOwners.$inferSelect)[],
   settings: Settings,
+  labels: Map<string, string>,
 ): Promise<OwnerView> {
   if (ob?.ownerType && ob.ownerRef) {
     const owner = { type: ob.ownerType as 'role' | 'user', ref: ob.ownerRef };
-    return { ...owner, label: await labelOf(s, owner), source: 'obligation' };
+    return { ...owner, label: await labelOf(s, owner, labels), source: 'obligation' };
   }
   const forKind = owners.find((o) => o.legalEntityId === entityId && o.kind === kind);
   const forEntity = owners.find((o) => o.legalEntityId === entityId && o.kind === null);
   const hit = forKind ?? forEntity;
   if (hit) {
     const owner = { type: hit.ownerType as 'role' | 'user', ref: hit.ownerRef };
-    return { ...owner, label: await labelOf(s, owner), source: forKind ? 'entity_kind' : 'entity' };
+    return { ...owner, label: await labelOf(s, owner, labels), source: forKind ? 'entity_kind' : 'entity' };
   }
-  return { type: 'role', ref: settings.fallbackRoleKey, label: settings.fallbackRoleKey, source: 'fallback' };
+  const fallback: OwnerRef = { type: 'role', ref: settings.fallbackRoleKey };
+  return { ...fallback, label: await labelOf(s, fallback, labels), source: 'fallback' };
 }
 
 /**
@@ -456,6 +477,7 @@ export async function getCalendar(
     if (entities.length === 0) throw new NotFoundError();
   }
   const gaps: Gap[] = [];
+  const labels = new Map<string, string>();
   const unregistered: Calendar['unregistered'] = [];
   const rows: CalendarRow[] = [];
   const obligations =
@@ -529,7 +551,7 @@ export async function getCalendar(
           confirmed,
         }),
         daysToDue: daysBetween(today, item.dueDate),
-        owner: await ownerFor(s, ob, entity.id, item.kind, owners, settings),
+        owner: await ownerFor(s, ob, entity.id, item.kind, owners, settings, labels),
         hasFiling: HAS_FILING[item.kind],
         filingStatus: (filing?.status as CalendarRow['filingStatus']) ?? null,
         confirmed,

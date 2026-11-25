@@ -17,7 +17,7 @@ import {
 } from '@solarhr/ui';
 import { Check, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { useDayLabel, useErrorText, useMoney, useStatutoryAccess, type ChallanRow } from './hooks';
@@ -54,6 +54,13 @@ export function ChallanPanel({
   const utils = trpc.useUtils();
   const list = trpc.statutory.challan.list.useQuery({ obligationId }, { retry: false });
   const [recording, setRecording] = useState<'filed' | 'paid' | null>(null);
+  // The button that opened the dialog gets the focus back when it closes, for keyboard users.
+  const opener = useRef<HTMLElement | null>(null);
+  const closeRecording = () => {
+    setRecording(null);
+    const back = opener.current;
+    setTimeout(() => back?.focus(), 0);
+  };
   const [rejecting, setRejecting] = useState<ChallanRow | null>(null);
   const refresh = () => {
     void utils.statutory.challan.list.invalidate({ obligationId });
@@ -91,7 +98,10 @@ export function ChallanPanel({
         <div className="flex flex-wrap gap-2">
           {!proofOnly && (
             <Button
-              onClick={() => setRecording('filed')}
+              onClick={(e) => {
+                opener.current = e.currentTarget;
+                setRecording('filed');
+              }}
               disabled={live('filed') || filingStatus !== 'prepared'}
               data-testid="record-filed"
             >
@@ -100,7 +110,10 @@ export function ChallanPanel({
           )}
           <Button
             variant={proofOnly ? 'primary' : 'secondary'}
-            onClick={() => setRecording('paid')}
+            onClick={(e) => {
+              opener.current = e.currentTarget;
+              setRecording('paid');
+            }}
             disabled={live('paid') || (!proofOnly && filingStatus === 'paid')}
             data-testid="record-paid"
           >
@@ -134,14 +147,14 @@ export function ChallanPanel({
                 )}
                 {r.proof && <p className="text-callout text-text-2">{r.proof.fileName}</p>}
                 <p className="text-callout text-text-2">
-                  {t('recordedBy', { name: r.recordedBy ?? '', date: day(r.recordedAt) })}
+                  {t('recordedBy', { name: r.recordedBy ?? '', date: day(r.recordedOn) })}
                 </p>
-                {r.decidedAt && (
+                {r.decidedOn && (
                   <p className="text-callout text-text-2">
                     {t('decidedBy', {
                       status: t(`trailStatus.${r.status}`),
                       name: r.decidedBy ?? '',
-                      date: day(r.decidedAt),
+                      date: day(r.decidedOn),
                     })}
                   </p>
                 )}
@@ -191,9 +204,9 @@ export function ChallanPanel({
           kind={recording}
           today={today}
           dueAmount={dueAmount}
-          onClose={() => setRecording(null)}
+          onClose={closeRecording}
           onDone={() => {
-            setRecording(null);
+            closeRecording();
             refresh();
           }}
         />

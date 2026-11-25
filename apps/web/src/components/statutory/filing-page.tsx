@@ -87,6 +87,7 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
   const filing = trpc.statutory.filing.get.useQuery({ obligationId }, { retry: false });
   const data = filing.data;
   const [step, setStep] = useState<number | null>(null);
+  const gathered = useGathered(obligationId, data ?? ({ source: 'none' } as FilingView));
   useEffect(() => {
     if (data && step === null)
       setStep(data.status === 'open' ? 0 : data.status === 'prepared' ? 2 : 3);
@@ -132,9 +133,12 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
               onStepClick={(i) => setStep(i)}
               steps={steps.map((s) => ({ id: s, label: t(`steps.${s}`) }))}
             />
-            {step === 0 && <MembersStep obligationId={obligationId} data={data} onNext={() => setStep(1)} />}
+            {step === 0 && <MembersStep gathered={gathered} onNext={() => setStep(1)} />}
             {step === 1 && (
-              <CheckStep obligationId={obligationId} data={data} onPrepared={() => setStep(2)} onBack={() => setStep(0)} />
+              <CheckStep obligationId={obligationId} data={data} gathered={gathered} onPrepared={() => {
+                  gathered.setGather(false);
+                  setStep(2);
+                }} onBack={() => setStep(0)} />
             )}
             {step === 2 && <FileStep obligationId={obligationId} data={data} onNext={() => setStep(3)} onBack={() => setStep(1)} />}
             {step === 3 && (
@@ -152,7 +156,7 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
               </Card>
             )}
           </div>
-          <Summary data={data} />
+          <Summary data={gathered.view ?? data} />
         </div>
       )}
     </Page>
@@ -188,7 +192,7 @@ function Summary({ data }: { data: FilingView }) {
             <div>
               <dd>
                 {t('preparedBy', { name: data.preparedBy })}
-                {data.preparedAt ? ` ${t('preparedOn', { date: day(data.preparedAt) })}` : ''}
+                {data.preparedOn ? ` ${t('preparedOn', { date: day(data.preparedOn) })}` : ''}
               </dd>
             </div>
           )}
@@ -200,7 +204,8 @@ function Summary({ data }: { data: FilingView }) {
 
 // ---------------------------------------------------------------------------------------------
 
-function useShown(obligationId: string, stored: FilingView) {
+/** The members as gathered now (once asked for) or as stored; the gathering is shared by the steps. */
+function useGathered(obligationId: string, stored: FilingView) {
   const access = useStatutoryAccess();
   const [gather, setGather] = useState(false);
   const preview = trpc.statutory.filing.preview.useQuery(
@@ -210,12 +215,13 @@ function useShown(obligationId: string, stored: FilingView) {
   const view: FilingView | null = gather && preview.data ? preview.data : stored.source === 'stored' ? stored : null;
   return { gather, setGather, preview, view, access };
 }
+type Gathered = ReturnType<typeof useGathered>;
 
-function MembersStep({ obligationId, data, onNext }: { obligationId: string; data: FilingView; onNext: () => void }) {
+function MembersStep({ gathered, onNext }: { gathered: Gathered; onNext: () => void }) {
   const t = useTranslations('statutory.filing');
   const errorText = useErrorText();
   const day = useDayLabel();
-  const { gather, setGather, preview, view, access } = useShown(obligationId, data);
+  const { gather, setGather, preview, view, access } = gathered;
   return (
     <div className="flex flex-col gap-4" data-testid="step-members">
       <p className="text-callout text-text-2">{t('stepHint.members')}</p>
@@ -340,7 +346,7 @@ function Arrears({ view }: { view: FilingView }) {
         {view.arrears.map((a, i) => (
           <li key={`${a.personId}:${a.code}:${a.forPeriod}:${i}`} className="flex flex-wrap justify-between gap-2">
             <span>
-              {a.name} · {t('arrearsFor', { month: month(a.forPeriod) })} · {t(`codes.${a.code}` as never)}
+              {a.name} · {t('arrearsFor', { month: month(a.forPeriod) })} · {t(`codes.${a.code.replace('.', '_')}` as never)}
             </span>
             <span className="num">{money(a.amount)}</span>
           </li>
@@ -355,11 +361,13 @@ function Arrears({ view }: { view: FilingView }) {
 function CheckStep({
   obligationId,
   data,
+  gathered,
   onPrepared,
   onBack,
 }: {
   obligationId: string;
   data: FilingView;
+  gathered: Gathered;
   onPrepared: () => void;
   onBack: () => void;
 }) {
@@ -368,7 +376,7 @@ function CheckStep({
   const errorText = useErrorText();
   const money = useMoney();
   const utils = trpc.useUtils();
-  const { gather, setGather, preview, view: shown, access } = useShown(obligationId, data);
+  const { gather, setGather, preview, view: shown, access } = gathered;
   const [refused, setRefused] = useState<FilingView | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const view = refused ?? shown;
@@ -424,41 +432,51 @@ function CheckStep({
           <Card padding="md" data-testid="comparison">
             <h2 className="text-headline">{t('comparisonTitle')}</h2>
             <p className="mt-1 text-callout text-text-2">{t('comparisonText')}</p>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[30rem] border-collapse text-callout">
-                <thead>
-                  <tr className="text-left text-caption text-text-2">
-                    <th scope="col" className="py-2 pr-4" />
-                    <th scope="col" className="px-3 py-2 text-right">{t('colFiling')}</th>
-                    <th scope="col" className="px-3 py-2 text-right">{t('colPayroll')}</th>
-                    <th scope="col" className="px-3 py-2">{t('colResult')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {view.checks.map((c, i) => (
-                    <tr key={`${c.key}:${c.code}:${i}`} className="border-t border-border" data-testid="check-row" data-ok={c.ok}>
-                      <td className="py-2 pr-4">
-                        {c.key === 'code_total'
-                          ? t(`codes.${c.code}` as never)
-                          : say(`comparison.${c.key}`, { code: c.code ?? '' })}
-                      </td>
-                      <td className="num px-3 py-2 text-right">{money(c.filing)}</td>
-                      <td className="num px-3 py-2 text-right">{money(c.payroll)}</td>
-                      <td className="px-3 py-2">
-                        {c.skipped ? (
-                          <span className="text-text-2">{t('notCompared')}</span>
-                        ) : c.ok ? (
-                          <Badge tone="positive">{t('matches')}</Badge>
-                        ) : (
-                          <Badge tone="negative">
-                            {t('differs', { amount: money((BigInt(c.payroll) - BigInt(c.filing)).toString()) })}
-                          </Badge>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="mt-3" data-testid="comparison-table">
+              <div
+                aria-hidden="true"
+                className="hidden grid-cols-[minmax(0,1fr)_9rem_9rem_11rem] gap-x-4 px-1 pb-2 text-caption text-text-2 md:grid"
+              >
+                <span />
+                <span className="text-right">{t('colFiling')}</span>
+                <span className="text-right">{t('colPayroll')}</span>
+                <span>{t('colResult')}</span>
+              </div>
+              <ul className="flex flex-col">
+                {view.checks.map((c, i) => (
+                  <li
+                    key={`${c.key}:${c.code}:${i}`}
+                    className="grid grid-cols-2 items-center gap-x-4 gap-y-1 border-t border-border px-1 py-2 text-callout md:grid-cols-[minmax(0,1fr)_9rem_9rem_11rem]"
+                    data-testid="check-row"
+                    data-ok={c.ok}
+                  >
+                    <span className="col-span-2 md:col-span-1">
+                      {c.key === 'code_total'
+                        ? t(`codes.${(c.code ?? '').replace('.', '_')}` as never)
+                        : say(`comparison.${c.key}`, { code: c.code ?? '' })}
+                    </span>
+                    <span className="num md:text-right">
+                      <span className="text-caption text-text-2 md:hidden">{t('colFiling')} </span>
+                      {money(c.filing)}
+                    </span>
+                    <span className="num md:text-right">
+                      <span className="text-caption text-text-2 md:hidden">{t('colPayroll')} </span>
+                      {money(c.payroll)}
+                    </span>
+                    <span className="col-span-2 md:col-span-1">
+                      {c.skipped ? (
+                        <span className="text-text-2">{t('notCompared')}</span>
+                      ) : c.ok ? (
+                        <Badge tone="positive">{t('matches')}</Badge>
+                      ) : (
+                        <Badge tone="negative">
+                          {t('differs', { amount: money((BigInt(c.payroll) - BigInt(c.filing)).toString()) })}
+                        </Badge>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </Card>
           {failed.length > 0 && (
@@ -583,7 +601,7 @@ function FileStep({
                   {t('fileRow', { layout: f.layoutName, version: f.layoutVersion })}
                 </p>
                 <p className="text-callout text-text-2">
-                  {t('fileMeta', { count: f.members, name: f.madeBy ?? '', date: day(f.madeAt) })}
+                  {t('fileMeta', { count: f.members, name: f.madeBy ?? '', date: day(f.madeOn) })}
                 </p>
                 <p className="num text-caption text-text-2">{t('controlHash', { hash: f.controlHash.slice(0, 16) })}</p>
               </div>

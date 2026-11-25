@@ -1,0 +1,12 @@
+import { test as teardown } from '@playwright/test';
+import { closeStatDb, removeStatData } from './support';
+
+/**
+ * Runs after every other statutory project, whether or not they passed (it is the teardown of
+ * `stat-setup`): removes this package's entity, seats, people, runs, outputs, filings, files and
+ * records, so nothing of ours can lock a day another package's tests use.
+ */
+teardown('remove the team, the runs, the filings and what they produced', async () => {
+  await removeStatData();
+  await closeStatDb();
+});

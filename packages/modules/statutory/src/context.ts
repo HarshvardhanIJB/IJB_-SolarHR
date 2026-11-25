@@ -2,11 +2,13 @@ import { and, eq, inArray } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
 import {
   AccessDeniedError,
+  businessDate,
   getFieldCipher,
   hasPermission,
   ScopedSession,
   type Grant,
 } from '@solarhr/core';
+import { orgTimeZone } from '@solarhr/module-attendance';
 import { fromJson, toJson } from '@solarhr/payroll';
 import type { DocumentDeps } from '@solarhr/core/documents';
 import type { PdfRenderer } from '@solarhr/core/templates';
@@ -71,3 +73,12 @@ export async function namesOf(
 
 /** Paise as text, the form amounts travel in. */
 export const T = (n: bigint): string => n.toString();
+
+/**
+ * The organisation's calendar date of an instant (never the UTC date of its text): resolved with the
+ * organisation's time zone, read once.
+ */
+export async function orgDays(s: ScopedSession): Promise<(at: Date | null) => string | null> {
+  const timeZone = await orgTimeZone(s);
+  return (at) => (at ? businessDate(timeZone, at) : null);
+}

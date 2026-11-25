@@ -87,7 +87,7 @@ function Registrations({ data }: { data: SettingsView }) {
         <p className="text-callout text-text-2">{t('empty')}</p>
       ) : (
         <Card padding="none">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
             <table className="w-full min-w-[40rem] border-collapse text-callout" data-testid="registrations">
               <thead>
                 <tr className="text-left text-caption text-text-2">
@@ -144,14 +144,14 @@ function Owners({ data, canManage }: { data: SettingsView; canManage: boolean })
     <Section id="owners" title={t('title')} text={t('text')}>
       <ul className="flex flex-col gap-2" data-testid="owners">
         {data.owners.length === 0 && (
-          <li className="text-callout text-text-2">{t('fallback', { role: data.settings.fallbackRoleKey })}</li>
+          <li className="text-callout text-text-2">{t('fallback', { role: data.roles.find((r) => r.key === data.settings.fallbackRoleKey)?.name ?? '' })}</li>
         )}
         {data.owners.map((o) => (
           <Card key={o.id} as="li" padding="md" data-testid="owner-row">
             <div className="flex flex-wrap items-center gap-3">
               <p className="min-w-0 flex-1 basis-56 text-callout">
                 <span className="font-medium">{entityName(o.legalEntityId) || o.legalEntityId}</span> ·{' '}
-                {o.kind ? tk(o.kind) : t('allKinds')} · {o.type === 'role' ? o.ref : o.label}
+                {o.kind ? tk(o.kind) : t('allKinds')} · {o.label}
               </p>
               {canManage && (
                 <Button

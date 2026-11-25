@@ -155,7 +155,7 @@ function MadeList({ entityId, month }: { entityId: string; month: string }) {
                   {t('fileLine', { kind: t(`kinds.${f.kind}`), format: f.format === 'xlsx' ? t('excel') : t('pdf') })}
                 </p>
                 <p className="text-callout text-text-2">
-                  {t('fileMeta', { name: f.madeBy ?? '', date: day(f.madeAt) })}
+                  {t('fileMeta', { name: f.madeBy ?? '', date: day(f.madeOn) })}
                 </p>
               </div>
               <Badge tone={f.status === 'ready' ? 'positive' : f.status === 'failed' ? 'negative' : 'warning'}>

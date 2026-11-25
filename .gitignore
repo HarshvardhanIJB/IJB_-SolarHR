@@ -53,3 +53,4 @@ apps/web/e2e/period-close/.auth/
 apps/web/e2e/payroll/.auth/
 apps/web/e2e/home/.auth/
 apps/web/e2e/payroll-outputs/.auth/
+apps/web/e2e/statutory/.auth/

@@ -17,7 +17,7 @@ import {
   requestOwnedUpload,
 } from '@solarhr/core/documents';
 import { AUDIT, CHALLAN_ENTITY, DOC_OWNER, DOC_TYPES } from './constants';
-import { delegated, require_, sealJson, unsealJson, type FileDeps } from './context';
+import { delegated, orgDays, require_, sealJson, unsealJson, type FileDeps } from './context';
 import { SEAL } from './constants';
 import { obligationsResource } from './resources';
 import { amountDue, monthLabel, type FilingKind, type FilingTotals } from './pure';
@@ -44,9 +44,10 @@ export interface ChallanView {
   differenceReason: string | null;
   status: 'pending' | 'confirmed' | 'rejected' | 'withdrawn';
   recordedBy: string | null;
-  recordedAt: string;
+  /** The organisation's dates (never the UTC date of an instant). */
+  recordedOn: string;
   decidedBy: string | null;
-  decidedAt: string | null;
+  decidedOn: string | null;
   decisionComment: string | null;
   proof: { documentId: string; fileName: string } | null;
   approvalRequestId: string | null;
@@ -68,6 +69,7 @@ async function viewsOf(
   rows: (typeof statutoryChallans.$inferSelect)[],
 ): Promise<ChallanView[]> {
   if (rows.length === 0) return [];
+  const dayOf = await orgDays(s);
   const ids = [...new Set(rows.flatMap((r) => [r.recordedBy, r.decidedBy]).filter((x): x is string => !!x))];
   const names = new Map(
     (
@@ -120,9 +122,9 @@ async function viewsOf(
     differenceReason: r.differenceReason,
     status: r.status as ChallanView['status'],
     recordedBy: names.get(r.recordedBy) ?? null,
-    recordedAt: r.recordedAt.toISOString(),
+    recordedOn: dayOf(r.recordedAt) ?? '',
     decidedBy: r.decidedBy ? (names.get(r.decidedBy) ?? null) : null,
-    decidedAt: r.decidedAt?.toISOString() ?? null,
+    decidedOn: dayOf(r.decidedAt),
     decisionComment: r.decisionComment,
     proof: r.proofDocumentId
       ? { documentId: r.proofDocumentId, fileName: proofs.get(r.proofDocumentId) ?? '' }

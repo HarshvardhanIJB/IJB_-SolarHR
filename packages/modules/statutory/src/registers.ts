@@ -17,7 +17,7 @@ import {
 import { readDocument, requestDownload, storeDocument } from '@solarhr/core/documents';
 import { buildDocumentHtml, type LetterEntity } from '@solarhr/core/templates';
 import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
-import { delegated, require_, type FileDeps } from './context';
+import { delegated, orgDays, require_, type FileDeps } from './context';
 import { sha256 } from './hash';
 import { registerData } from './register-data';
 import { calendarEntitiesResource } from './resources';
@@ -266,13 +266,15 @@ export interface RegisterFileView {
   rows: number | null;
   templateVersion: number;
   madeBy: string | null;
-  madeAt: string;
+  /** The organisation's date it was asked for. */
+  madeOn: string;
 }
 
 async function viewsOf(
   s: ScopedSession,
   rows: (typeof statutoryRegisterFiles.$inferSelect)[],
 ): Promise<RegisterFileView[]> {
+  const dayOf = await orgDays(s);
   const ids = [...new Set(rows.map((r) => r.madeBy))];
   const names = ids.length
     ? new Map(
@@ -294,7 +296,7 @@ async function viewsOf(
     rows: r.rowCount,
     templateVersion: r.templateVersion,
     madeBy: names.get(r.madeBy) ?? null,
-    madeAt: r.madeAt.toISOString(),
+    madeOn: dayOf(r.madeAt) ?? '',
   }));
 }
 

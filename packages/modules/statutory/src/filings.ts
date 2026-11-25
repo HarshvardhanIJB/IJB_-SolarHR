@@ -13,7 +13,7 @@ import { readDocument, requestDownload, storeDocument } from '@solarhr/core/docu
 import { revealStatutoryIds } from '@solarhr/module-people';
 import { AUDIT, DOC_TYPES, FILE_ACCESS, FILING_ERRORS, SEAL } from './constants';
 import { entityItems } from './calendar';
-import { delegated, namesOf, require_, sealJson, unsealJson, type FileDeps } from './context';
+import { delegated, namesOf, orgDays, require_, sealJson, unsealJson, type FileDeps } from './context';
 import { sha256 } from './hash';
 import { layoutFor } from './layouts';
 import { filingsResource, obligationsResource, calendarEntitiesResource } from './resources';
@@ -33,6 +33,7 @@ import {
   validateRows,
   validateText,
   FILE_NAMES,
+  OBLIGATION_KINDS,
   type ArrearsEntry,
   type Check,
   type FileIds,
@@ -40,6 +41,7 @@ import {
   type FilingKind,
   type FilingTotals,
   type Member,
+  type ObligationKind,
   type Problem,
 } from './pure';
 import { payrollRunToday } from '@solarhr/module-payroll-run';
@@ -120,7 +122,8 @@ export interface FileView {
   totals: Record<string, string>;
   status: 'generated' | 'void';
   madeBy: string | null;
-  madeAt: string;
+  /** The organisation's date it was made on. */
+  madeOn: string;
 }
 
 export interface FilingView {
@@ -128,7 +131,7 @@ export interface FilingView {
   filingId: string | null;
   legalEntityId: string;
   entityName: string;
-  kind: FilingKind;
+  kind: ObligationKind;
   stateCode: string | null;
   periodFrom: string;
   periodTo: string;
@@ -149,7 +152,8 @@ export interface FilingView {
   noRuns: boolean;
   registration: { number: string; authority: string | null } | null;
   preparedBy: string | null;
-  preparedAt: string | null;
+  /** The organisation's date it was prepared on. */
+  preparedOn: string | null;
   files: FileView[];
   /** The organisation's date now, for date pickers (never the browser's). */
   today: string;
@@ -272,6 +276,31 @@ async function compute(
   };
 }
 
+async function registrationOf(
+  s: ScopedSession,
+  ob: { legalEntityId: string; kind: string; stateCode: string | null; periodFrom: string },
+): Promise<{ number: string; authority: string | null } | null> {
+  const kind = ob.kind === 'tds_deposit' || ob.kind === 'tds_quarterly' ? 'tan' : ob.kind;
+  const { to } = monthBounds(ob.periodFrom);
+  const regs = await s.tx
+    .select()
+    .from(legalEntityRegistrations)
+    .where(
+      and(
+        eq(legalEntityRegistrations.orgId, s.actor.orgId),
+        eq(legalEntityRegistrations.legalEntityId, ob.legalEntityId),
+        eq(legalEntityRegistrations.kind, kind as 'pf'),
+        lte(legalEntityRegistrations.effectiveFrom, to),
+        or(
+          isNull(legalEntityRegistrations.effectiveTo),
+          sql`${legalEntityRegistrations.effectiveTo} >= ${ob.periodFrom}`,
+        ),
+      ),
+    );
+  const hit = regs.find((r) => (kind === 'pt' || kind === 'lwf' ? r.stateCode === ob.stateCode : true));
+  return hit ? { number: hit.registrationNumber, authority: hit.authority } : null;
+}
+
 const readyOf = (c: Pick<Computed, 'checks' | 'problems' | 'noRuns' | 'members'>) =>
   !c.noRuns &&
   mismatchesOf(c.checks).length === 0 &&
@@ -309,7 +338,7 @@ async function viewOf(
   filing: typeof statutoryFilings.$inferSelect | undefined,
   live: Computed | null,
 ): Promise<FilingView> {
-  const kind = ob.kind as FilingKind;
+  const kind = ob.kind as ObligationKind;
   const entity = await s.get(calendarEntitiesResource, ob.legalEntityId);
   const cal = await entityItems(s, ob.legalEntityId, ob.periodFrom, 1);
   const item = cal.items.find((i) => i.kind === ob.kind && (i.stateCode ?? null) === (ob.stateCode ?? null));
@@ -331,7 +360,8 @@ async function viewOf(
         .orderBy(desc(statutoryFilingFiles.madeAt))
     : [];
   const names = await userNameMap(s, [filing?.preparedBy ?? null, ...files.map((x) => x.f.madeBy)]);
-  const regs = live?.registration ?? null;
+  const regs = live?.registration ?? (await registrationOf(s, ob));
+  const dayOf = await orgDays(s);
   return {
     obligationId: ob.id,
     filingId: filing?.id ?? null,
@@ -360,7 +390,7 @@ async function viewOf(
       runId: a.runId,
     })),
     totals: t ? totalsView(t) : null,
-    dueAmount: t ? T(amountDue(kind, t)) : null,
+    dueAmount: t && kind !== 'tds_deposit' && kind !== 'tds_quarterly' ? T(amountDue(kind, t)) : null,
     checks: (view?.checks ?? []).map(checkView),
     problems: (view?.problems ?? []).map((p) => ({
       code: p.code,
@@ -373,7 +403,7 @@ async function viewOf(
     noRuns: live?.noRuns ?? false,
     registration: regs,
     preparedBy: filing?.preparedBy ? (names.get(filing.preparedBy) ?? null) : null,
-    preparedAt: filing?.preparedAt?.toISOString() ?? null,
+    preparedOn: dayOf(filing?.preparedAt ?? null),
     today: await payrollRunToday(s),
     files: files.map(({ f, layoutName, verified }) => ({
       id: f.id,
@@ -386,7 +416,7 @@ async function viewOf(
       totals: {},
       status: f.status as FileView['status'],
       madeBy: names.get(f.madeBy) ?? null,
-      madeAt: f.madeAt.toISOString(),
+      madeOn: dayOf(f.madeAt) ?? '',
     })),
   };
 }
@@ -397,7 +427,8 @@ export async function getFiling(
   input: { obligationId: string },
 ): Promise<FilingView> {
   require_(s, 'statutory.filing.read');
-  const ob = await obligationOf(s, input.obligationId);
+  // Any obligation of the calendar has a page; those without a return (TDS) take proof only.
+  const ob = await obligationOf(s, input.obligationId, OBLIGATION_KINDS);
   return viewOf(s, ob, await filingRowOf(s, ob.id), null);
 }
 
