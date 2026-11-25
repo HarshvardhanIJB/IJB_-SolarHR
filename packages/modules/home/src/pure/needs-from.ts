@@ -273,3 +273,36 @@ export function probationRows(
       : []),
   ];
 }
+
+export interface ExpenseWorkFact {
+  verify: { count: number; oldest: string | null } | null;
+  pay: { count: number; oldest: string | null } | null;
+}
+
+/**
+ * Expense claims waiting for this person: bills to check (the desk) and approved claims to pay. One
+ * row each, the count and the oldest submission date; the module's own read has already left out
+ * their own claims and the ones they approved.
+ */
+export function expenseRows(work: ExpenseWorkFact): NeedRow[] {
+  const rows: NeedRow[] = [];
+  if (work.verify && work.verify.count > 0) {
+    rows.push({
+      id: 'expense_verify:desk',
+      kind: 'expense_verify',
+      count: work.verify.count,
+      href: '/staff/expenses/verify',
+      dueOn: work.verify.oldest,
+    });
+  }
+  if (work.pay && work.pay.count > 0) {
+    rows.push({
+      id: 'expense_pay:payments',
+      kind: 'expense_pay',
+      count: work.pay.count,
+      href: '/staff/expenses/payments',
+      dueOn: work.pay.oldest,
+    });
+  }
+  return rows;
+}

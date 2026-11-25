@@ -23,6 +23,13 @@ import {
   VIEWER_STATE as PAYOUT_VIEWER_STATE,
 } from './e2e/payroll-outputs/env';
 import {
+  ASHA_STATE as EXP_ASHA_STATE,
+  EXPENSES_CLOCK_FILE,
+  FINANCE_STATE as EXP_FINANCE_STATE,
+  PAYER_STATE as EXP_PAYER_STATE,
+  VERIFIER_STATE as EXP_VERIFIER_STATE,
+} from './e2e/expenses/env';
+import {
   MAKER_STATE as STAT_MAKER_STATE,
   DIRECTOR_STATE as STAT_DIRECTOR_STATE,
 } from './e2e/statutory/env';
@@ -1162,6 +1169,71 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // Expenses (WP-40). `exp-setup` makes its own legal entity, team and claims at every stage (the demo
+    // organisation's policy and categories are put back first), then the screens in light and dark at 1440
+    // and 360 px, then the main flow (a claim filed on a phone, checked, approved, paid with salary and
+    // separately, an emergency claim, the voucher, the Tally file and the dashboard), then the
+    // keyboard-only check, one after another. `exp-cleanup` removes everything it made.
+    {
+      name: 'exp-setup',
+      testMatch: /expenses\/setup\.spec\.ts/,
+      teardown: 'exp-cleanup',
+      dependencies: process.env.E2E_EXP_ONLY ? [] : ['payout-keyboard'],
+    },
+    { name: 'exp-cleanup', testMatch: /expenses\/cleanup\.spec\.ts/ },
+    {
+      name: 'exp',
+      testMatch: /expenses\/screens\.spec\.ts/,
+      dependencies: ['exp-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: EXP_FINANCE_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'exp-phone',
+      testMatch: /expenses\/screens\.spec\.ts/,
+      dependencies: ['exp-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: EXP_ASHA_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'exp-flow',
+      testMatch: /expenses\/flow\.spec\.ts/,
+      dependencies: ['exp', 'exp-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: EXP_PAYER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'exp-keyboard',
+      testMatch: /expenses\/keyboard\.spec\.ts/,
+      dependencies: ['exp-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: EXP_VERIFIER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
     // ── Statutory filings and calendar (WP-36): the compliance calendar, the filing wizard (members, the payroll
     // comparison, the return file, challan and confirmation), the registers and the settings. `stat-setup` makes
     // its own legal entity, team and locked August (with outputs), a person with no UAN and a person covered by
@@ -1173,7 +1245,7 @@ export default defineConfig({
       name: 'stat-setup',
       testMatch: /statutory\/setup\.spec\.ts/,
       teardown: 'stat-cleanup',
-      dependencies: process.env.E2E_STAT_ONLY ? [] : ['payout-keyboard'],
+      dependencies: process.env.E2E_STAT_ONLY ? [] : ['exp-keyboard'],
     },
     { name: 'stat-cleanup', testMatch: /statutory\/cleanup\.spec\.ts/ },
     {
@@ -1262,6 +1334,8 @@ export default defineConfig({
         CLOSE_TEST_CLOCK_FILE: CLOSE_CLOCK_FILE,
         // Payroll-run browser tests tell the server what time it is for the run (ignored in production).
         PAYROLL_TEST_CLOCK_FILE: PAYROLL_CLOCK_FILE,
+        // Expenses browser tests tell the server what time it is for claims (ignored in production).
+        EXPENSES_TEST_CLOCK_FILE: EXPENSES_CLOCK_FILE,
         // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
         // extractor in the test process; the web server never calls the service.
         ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

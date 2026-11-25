@@ -9,6 +9,7 @@ import {
   FileSignature,
   Hourglass,
   ListChecks,
+  Receipt,
   ShieldCheck,
   Undo2,
   UserPlus,
@@ -33,6 +34,8 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   onboarding: <UserPlus />,
   verification: <ShieldCheck />,
   probation: <Hourglass />,
+  expense_verify: <Receipt />,
+  expense_pay: <Wallet />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

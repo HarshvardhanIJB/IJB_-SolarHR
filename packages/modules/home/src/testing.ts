@@ -2,6 +2,7 @@ import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { setLeaveClockOverride } from '@solarhr/module-leave';
+import { seedExpenses } from '@solarhr/module-expenses/seed';
 import { seedJoiningForTest } from '@solarhr/module-joining/testing';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
@@ -32,6 +33,7 @@ export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'or
   await seedOffersForTest(t);
   await seedOnboardingForTest(t);
   await seedJoiningForTest(t);
+  await seedExpenses(t.client.db, t.orgId);
 }
 
 export const TZ = 'Asia/Kolkata';

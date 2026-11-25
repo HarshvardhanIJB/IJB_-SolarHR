@@ -10,6 +10,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import { addDays, listLibrary, requestAcknowledgement } from '@solarhr/module-joining';
 import { makeJoiner, type MadeJoiner } from '@solarhr/module-joining/testing';
 import { createStaffWithRole, type TestStaff } from '@solarhr/module-recruitment/testing';
+import { addBill, createClaim, submitClaim } from '@solarhr/module-expenses';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import { addEmployeeLogin, createTeamFixture, grantRole, ist, seedHomeForTest } from './testing';
 import { calendarEntities, setEntityOwner } from '@solarhr/module-statutory';
@@ -277,5 +278,52 @@ describe.skipIf(!gate.available)('rows from other modules’ work (database)', (
       'review',
     );
     expect(rows(await home(sameer), 'probation')).toEqual([]);
+  });
+
+  it('expenses: claims to check wait for the desk, approved ones for a payer; never for the claimant, the people with no part in it or the approver', async () => {
+    const claim = await as(sameer, async (s) => {
+      const made = await createClaim(s, { purpose: 'Home row check' });
+      await addBill(s, made.id, {
+        billDate: TODAY,
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab to the office',
+        amountPaise: 15_000n,
+      });
+      await submitClaim(s, made.id);
+      return made;
+    });
+    const desk = rows(await home(await hr.actor()), 'expense_verify');
+    expect(desk).toHaveLength(1);
+    expect(desk[0]).toMatchObject({
+      count: 1,
+      href: '/staff/expenses/verify',
+      dueOn: TODAY,
+    });
+    // The claimant, a plain employee and a payer who may not verify are not asked.
+    expect(rows(await home(sameer), 'expense_verify')).toEqual([]);
+    expect(rows(await home(await plain.actor()), 'expense_verify')).toEqual([]);
+    expect(rows(await home(await hr.actor()), 'expense_pay')).toEqual([]);
+    // Approved (by someone else): a payer is asked; the approver and the claimant are not.
+    const payer = await createStaffWithRole(t, { name: 'Pia Demo-Payer', roleKey: 'payroll' });
+    const approverId = (await approver.actor()).userId;
+    const verifierId = (await hr.actor()).userId;
+    await q(
+      `update expense_claims set status = 'verified', verifier_id = $2, verified_paise = claimed_paise where id = $1`,
+      [claim.id, verifierId],
+    );
+    await q(
+      `update expense_claims set status = 'approved', approver_id = $2, approved_paise = claimed_paise where id = $1`,
+      [claim.id, approverId],
+    );
+    expect(rows(await home(await hr.actor()), 'expense_verify')).toEqual([]);
+    const pay = rows(await home(await payer.actor()), 'expense_pay');
+    expect(pay).toHaveLength(1);
+    expect(pay[0]).toMatchObject({ count: 1, href: '/staff/expenses/payments' });
+    expect(rows(await home(sameer), 'expense_pay')).toEqual([]);
+    expect(rows(await home(await approver.actor()), 'expense_pay')).toEqual([]);
+    // A claim set to be paid with salary waits for the payroll run, not for a payer.
+    await q(`update expense_claims set route = 'salary' where id = $1`, [claim.id]);
+    expect(rows(await home(await payer.actor()), 'expense_pay')).toEqual([]);
   });
 });

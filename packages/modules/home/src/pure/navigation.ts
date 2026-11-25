@@ -78,6 +78,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['payroll.payslip.own'],
     needsPerson: true,
   },
+  {
+    id: 'my-claims',
+    group: 'my_space',
+    href: '/staff/me/claims',
+    anyOf: ['expenses.claim.create'],
+    needsPerson: true,
+  },
   // Team
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   {
@@ -219,6 +226,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/payroll',
     anyOf: ['payroll.run.read'],
     matchPrefix: true,
+  },
+  {
+    id: 'expenses',
+    group: 'pay',
+    href: '/staff/expenses',
+    anyOf: ['expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read'],
   },
   {
     id: 'cost-reports',

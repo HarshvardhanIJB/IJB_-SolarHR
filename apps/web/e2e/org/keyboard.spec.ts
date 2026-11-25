@@ -19,7 +19,7 @@ test('keyboard: jump to grades with the palette and add a grade', async ({ page 
   await expect(page.getByRole('button', { name: 'New grade' })).toBeVisible();
   // Tab to "New grade" (focus moves through the page; the button is reachable).
   let reached = false;
-  for (let i = 0; i < 60 && !reached; i += 1) {
+  for (let i = 0; i < 80 && !reached; i += 1) {
     await page.keyboard.press('Tab');
     reached = await page.evaluate(
       () => document.activeElement?.textContent?.trim() === 'New grade',
