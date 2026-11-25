@@ -284,7 +284,6 @@ function MembersStep({ gathered, onNext }: { gathered: Gathered; onNext: () => v
           >
             {view ? t('gatherAgain') : t('gather')}
           </Button>
-          <p className="text-caption text-text-2">{t('gatherNote')}</p>
         </div>
       )}
       {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
@@ -392,6 +391,26 @@ function MembersTable({ view }: { view: FilingView }) {
         getRowId={(m) => m.personId}
         selectable={false}
         empty={t('needsPrepare')}
+        renderMobileRow={(m) => (
+          <div className="flex flex-col gap-2 py-1" data-testid="member-card">
+            <div>
+              <p className="text-body font-medium">{m.name}</p>
+              {m.employeeCode && <p className="text-caption text-text-2">{m.employeeCode}</p>}
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-callout">
+              {(MEMBER_COLUMNS[view.kind] ?? []).map((c) => (
+                <div key={c.id}>
+                  <dt className="text-caption text-text-2">
+                    {t(`membersTable.${c.id === 'epfWages' ? 'wages' : c.id}` as never)}
+                  </dt>
+                  <dd className="num">
+                    {money((c.from === 'amounts' ? m.amounts[c.key] : m.wages[c.key]) ?? '0')}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
       />
     </div>
   );

@@ -136,6 +136,8 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
     // Asha's pay is low enough for ESI cover.
     await revisePay(st, 'asha', '24000000');
     await lockAugust(st);
+    // The worker writes the register rows the filings read, after a run is locked.
+    await runOutputsSweep(db(), { deps: deps() });
     const staff = async (roleKey: string, name: string, scope?: { entity: string }) =>
       (await createCompStaff(t, { name, roleKey, ...(scope ? { scope } : {}) })).actor();
     confirmer = await staff('hr_admin', 'Hema Confirmer WPT');
@@ -241,6 +243,9 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
     it('lists a member without a UAN by name, blocks the file, and stores nothing', async () => {
       const id = await open('pf');
       ids['pf-aug'] = id;
+      const opened = () =>
+        db().select().from(auditLog).where(eq(auditLog.action, 'payroll.result.opened'));
+      const sheetsBefore = (await opened()).length;
       const preview = await as(st, st.preparer, (s) =>
         previewFiling(s, { obligationId: id }, deps()),
       );
@@ -250,6 +255,8 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
       expect(preview.members).toHaveLength(7);
       expect(preview.checks.every((c) => c.ok)).toBe(true);
       expect(preview.ready).toBe(false);
+      // Gathering a return opens nobody's calculation sheet: no "viewed pay" entry is written for any member.
+      expect(await opened()).toHaveLength(sheetsBefore);
       const result = await as(st, st.preparer, (s) =>
         prepareFiling(s, { obligationId: id }, deps()),
       );
@@ -575,6 +582,7 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
     it('adds the supplementary run of the month to a prepared filing and voids the file made before', async () => {
       await lockSeptember(st);
       await lockSupplementary(st);
+      await runOutputsSweep(db(), { deps: deps() });
       const id = ids['pf-aug']!;
       const preview = await as(st, st.preparer, (s) =>
         previewFiling(s, { obligationId: id }, deps()),
@@ -871,21 +879,6 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
 
   // ---------------------------------------------------------------------------------------------
   describe('registers', () => {
-    it('refuses a register until the worker has written the run’s rows', async () => {
-      expect(
-        await refusal(
-          as(st, st.preparer, (s) =>
-            requestRegister(
-              s,
-              { legalEntityId: entity(), month: '2026-08-01', kind: 'wage', format: 'xlsx' },
-              deps(),
-            ),
-          ),
-        ),
-      ).toMatchObject({ message: 'errors.statutory.outputsPending' });
-      await runOutputsSweep(db(), { deps: deps() });
-    });
-
     it('makes the wage register as Excel with totals that equal the runs', async () => {
       const file = await as(st, st.preparer, (s) =>
         requestRegister(

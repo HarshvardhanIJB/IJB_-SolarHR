@@ -217,7 +217,14 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoRawKeys(page, name);
         await expectIndianGrouping(page, name);
         if (phone) await fitViewportToPage(page);
-        else await page.evaluate(() => window.scrollTo(0, 0));
+        else {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          // The top bar shows the compact title only while the page's own title is scrolled away: wait
+          // until it has handed back, so the picture shows the page at rest.
+          await page.waitForFunction(
+            () => !document.querySelector('p.truncate.text-headline[aria-hidden="true"]'),
+          );
+        }
         if (screen.shot) {
           await expect(screen.shot(page)).toHaveScreenshot(`${screen.name}-${theme}.png`);
         } else {

@@ -124,7 +124,6 @@
     "gather": "Gather from payroll",
     "gathering": "Gathering the members from the locked runs…",
     "gatherAgain": "Gather again",
-    "gatherNote": "Gathering opens each person's calculation sheet in payroll; each opening is recorded.",
     "gatherError": "The members could not be gathered.",
     "stored": "As prepared",
     "live": "Gathered now (not yet stored)",

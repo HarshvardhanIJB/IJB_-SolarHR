@@ -1,16 +1,17 @@
 import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
-import { contributionSettings, payrollRuns } from '@solarhr/db';
-import { locationsResource, type ScopedSession } from '@solarhr/core';
-import { gatherRun } from '@solarhr/module-payroll-outputs';
-import { runsResource } from '@solarhr/module-payroll-run';
+import { payrollRuns } from '@solarhr/db';
+import { ConflictError, locationsResource, type ScopedSession } from '@solarhr/core';
+import { figuresOf, loadRegisterPeople } from '@solarhr/module-payroll-outputs';
+import { runStatutoryFacts, runSummary, runsResource } from '@solarhr/module-payroll-run';
 import { delegated } from './context';
 import { edliCeiling, ruleBook } from './rules';
-import { stepMoney, type RunReference, type SourceLine, type SourcePerson } from './pure';
+import type { RunReference, SourceLine, SourcePerson } from './pure';
 
 /*
  * What a filing is built from: the locked or paid runs of the entity for the month, read through the
  * payroll modules' own read functions (nothing is recomputed). The wages each contribution was worked
- * out on are read back from the stored calculation sheets by the engine's own variable names.
+ * out on come from payroll-run's `runStatutoryFacts`: one audited read per run, no calculation sheet is
+ * opened.
  */
 
 export interface RunInfo {
@@ -39,9 +40,6 @@ export interface SourceInput {
 /** Test seam: replaces the payroll read (the module's tests use it for months no seeded run covers). */
 export type SourceLoader = (s: ScopedSession, input: SourceInput) => Promise<Sources>;
 
-const PF_CODES = ['pf.employee', 'pf.employer_epf', 'pf.eps', 'pf.edli', 'pf.admin'];
-const ESI_CODES = ['esi.employee', 'esi.employer'];
-
 export async function loadSources(s: ScopedSession, input: SourceInput): Promise<Sources> {
   const rows = await s.list(runsResource, {
     where: and(
@@ -53,21 +51,26 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
     orderBy: [asc(payrollRuns.createdAt)],
     limit: 50,
   });
+  // The state of a person's work location, for a person whose run did not name a state.
   const states = new Map(
     (await delegated(s, ['core.location.read']).list(locationsResource)).map((l) => [
       l.id,
       l.stateCode,
     ]),
   );
-  // The state a person's professional tax and welfare fund follow is the one in their contribution settings
-  // on the month's last day (what the payroll engine used), else the state of their work location.
-  const settingStates = new Map<string, string>();
   const book = await ruleBook(s);
   const runs: RunInfo[] = [];
   const refs: RunReference[] = [];
   const people: SourcePerson[] = [];
   for (const run of rows) {
-    const g = await gatherRun(s, run.id);
+    const summary = await runSummary(s, { runId: run.id });
+    const stored = await loadRegisterPeople(s, run.id);
+    // The register rows are written by the worker after a run is locked: until then there is nothing to read.
+    if (stored.length === 0) throw new ConflictError('errors.statutory.outputsPending');
+    const facts = new Map(
+      (await runStatutoryFacts(s, { runId: run.id })).map((f) => [f.personId, f]),
+    );
+    const figures = figuresOf(summary);
     runs.push({
       runId: run.id,
       kind: run.kind as RunInfo['kind'],
@@ -79,47 +82,17 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
     });
     refs.push({
       runId: run.id,
-      employerContributions: g.figures.employerContributions,
-      deductions: g.figures.deductions,
-      establishments: g.summary.establishments.map((e) => ({
+      employerContributions: figures.employerContributions,
+      deductions: figures.deductions,
+      establishments: summary.establishments.map((e) => ({
         totalEpfWages: BigInt(e.totalEpfWages),
         adminCharges: BigInt(e.adminCharges),
         topUp: BigInt(e.topUp),
       })),
     });
-    const settings = g.people.length
-      ? await s.tx
-          .select({
-            employmentId: contributionSettings.employmentId,
-            stateCode: contributionSettings.stateCode,
-          })
-          .from(contributionSettings)
-          .where(
-            and(
-              eq(contributionSettings.orgId, s.actor.orgId),
-              inArray(
-                contributionSettings.employmentId,
-                g.people.map((p) => p.employmentId),
-              ),
-              inArray(contributionSettings.status, ['active', 'superseded']),
-              sql`${contributionSettings.effectiveFrom} <= ${input.periodTo}`,
-              sql`(${contributionSettings.effectiveTo} is null or ${contributionSettings.effectiveTo} >= ${input.periodTo})`,
-            ),
-          )
-      : [];
-    for (const row of settings) settingStates.set(row.employmentId, row.stateCode);
-    for (const p of g.people) {
-      const sheet = g.sheets.get(p.personId);
-      const lineOf = (code: string) =>
-        sheet?.sections.flatMap((x) => x.lines).find((l) => l.code === code);
-      const wage = (codes: readonly string[], variable: string): bigint | null => {
-        for (const code of codes) {
-          const line = lineOf(code);
-          const value = line ? stepMoney(line.explain, variable) : null;
-          if (value !== null) return value;
-        }
-        return null;
-      };
+    const big = (text: string | null | undefined) => (text == null ? null : BigInt(text));
+    for (const p of stored) {
+      const f = facts.get(p.personId);
       people.push({
         personId: p.personId,
         employeeCode: p.employeeCode,
@@ -128,8 +101,7 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
         runKind: run.kind as SourcePerson['runKind'],
         state: p.state,
         workState:
-          settingStates.get(p.employmentId) ??
-          (p.dims.locationId ? (states.get(p.dims.locationId) ?? null) : null),
+          f?.workState ?? (p.dims.locationId ? (states.get(p.dims.locationId) ?? null) : null),
         lines: p.lines.map((l): SourceLine => ({
           code: l.code,
           section: l.section,
@@ -138,19 +110,20 @@ export async function loadSources(s: ScopedSession, input: SourceInput): Promise
           forPeriod: l.forPeriod,
         })),
         gross: p.totals.gross,
-        time: sheet?.time
-          ? {
-              payableDays: sheet.time.payableDays,
-              lopDays: sheet.time.lopDays,
-              employedFrom: sheet.time.employedFrom,
-              employedTo: sheet.time.employedTo,
-            }
-          : null,
+        time:
+          f && f.payableDays !== null
+            ? {
+                payableDays: f.payableDays,
+                lopDays: f.lopDays ?? '0',
+                employedFrom: f.employedFrom ?? run.periodFrom,
+                employedTo: f.employedTo ?? run.periodTo,
+              }
+            : null,
         wages: {
-          pfWage: wage(PF_CODES, 'pf_wage'),
-          contributionWage: wage(PF_CODES, 'contribution_wage'),
-          epsWage: wage(['pf.eps', 'pf.employer_epf'], 'eps_wage'),
-          esiWage: wage(ESI_CODES, 'esi_wage'),
+          pfWage: big(f?.pfWage),
+          contributionWage: big(f?.contributionWage),
+          epsWage: big(f?.epsWage),
+          esiWage: big(f?.esiWage),
         },
       });
     }
