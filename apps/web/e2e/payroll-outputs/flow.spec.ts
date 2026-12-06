@@ -202,8 +202,12 @@ test('the cost report by department matches the register', async ({ browser, bas
   const gross = await maker.page.getByTestId('total-gross').innerText();
   const employer = await maker.page.getByTestId('total-employerContributions').innerText();
   await open(viewer.page, '/staff/payroll/reports');
+  // The range is chosen here, not left to the default: the page's default runs from April of the calendar
+  // year to the month of today, which is empty from January to March (reported in the handoff).
+  await viewer.page.getByRole('textbox', { name: 'From' }).fill('2026-04');
+  await viewer.page.getByRole('textbox', { name: 'To' }).fill('2026-10');
   await expect(viewer.page.getByTestId('cost-table')).toBeVisible();
-  // The range runs from April of the year to the month of today, and takes in both months of the story.
+  // The range takes in both months of the story.
   await viewer.page.getByText('One run', { exact: true }).click();
   await viewer.page.getByRole('combobox', { name: 'Run' }).click();
   await viewer.page.getByRole('option', { name: /^WPY monthly payroll · August 2026$/ }).click();
