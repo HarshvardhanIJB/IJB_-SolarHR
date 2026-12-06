@@ -17,9 +17,19 @@ if (Number.isFinite(pinned) && Number.isFinite(real) && process.env.NODE_ENV !==
   const RealDate = Date;
   const offset = pinned - real;
   const shifted = () => RealDate.now() + offset;
+  // The storage server (MinIO) refuses a signed address whose signing time is far from its own clock, which
+  // is the real one: whatever the AWS SDK signs is signed with the real time.
+  const signing = /signature-v4|request-presigner|@smithy|@aws-sdk/;
+  const forSigning = () => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 8;
+    const stack = new Error().stack ?? '';
+    Error.stackTraceLimit = limit;
+    return signing.test(stack);
+  };
   globalThis.Date = new Proxy(RealDate, {
     construct(target, args, newTarget) {
-      return args.length === 0
+      return args.length === 0 && !forSigning()
         ? Reflect.construct(target, [shifted()], newTarget)
         : Reflect.construct(target, args, newTarget);
     },
@@ -27,7 +37,7 @@ if (Number.isFinite(pinned) && Number.isFinite(real) && process.env.NODE_ENV !==
       return new RealDate(shifted()).toString();
     },
     get(target, property, receiver) {
-      if (property === 'now') return shifted;
+      if (property === 'now') return () => (forSigning() ? RealDate.now() : shifted());
       return Reflect.get(target, property, receiver);
     },
   });
