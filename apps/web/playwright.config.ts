@@ -947,7 +947,7 @@ export default defineConfig({
     {
       name: 'joining',
       testMatch: /joining\/screens\.spec\.ts/,
-      dependencies: ['joining', 'joining-phone'],
+      dependencies: ['joining-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -959,7 +959,7 @@ export default defineConfig({
     {
       name: 'joining-phone',
       testMatch: /joining\/screens\.spec\.ts/,
-      dependencies: ['joining', 'joining-phone'],
+      dependencies: ['joining-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },
