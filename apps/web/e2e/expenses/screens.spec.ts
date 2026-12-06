@@ -17,6 +17,7 @@ import {
 } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import { closeExpensesDb, readIds } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every expenses screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with
@@ -169,8 +170,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoRawKeys(page, name);
         await expectIndianGrouping(page, name);
         if (phone) await fitViewportToPage(page);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-          fullPage: true,
+        await expectScreen(page, `${screen.name}-${theme}.png`, {
           ...(screen.mask ? { mask: screen.mask(page) } : {}),
         });
         const overflow = await page.evaluate(

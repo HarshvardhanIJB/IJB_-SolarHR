@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { closeRulesDb, fixtures } from './db';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every rules screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with no
@@ -187,8 +188,7 @@ for (const theme of ['light', 'dark'] as const) {
       // Hover colours of the design system's primary button and soft badges are not part of this check.
       await page.mouse.move(0, 0);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-        fullPage: true,
+      await expectScreen(page, `${screen.name}-${theme}.png`, {
         mask: screen.mask?.(page) ?? [],
       });
       const overflow = await page.evaluate(

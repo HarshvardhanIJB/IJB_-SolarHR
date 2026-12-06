@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { closeOrgDb, positionIdByCode } from './db';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every organisation screen (except the import steps, see import-screens.spec.ts) in light and
@@ -159,8 +160,7 @@ for (const theme of ['light', 'dark'] as const) {
       await screen.prepare(page);
       await settle(page);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-        fullPage: true,
+      await expectScreen(page, `${screen.name}-${theme}.png`, {
         mask: screen.mask?.(page) ?? [],
       });
       // No sideways scrolling at any width.

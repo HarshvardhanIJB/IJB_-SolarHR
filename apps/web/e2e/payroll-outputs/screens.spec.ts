@@ -11,6 +11,7 @@ import {
 import { ASHA_STATE, IDS_FILE, MAKER_STATE, PEOPLE, VIEWER_STATE } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import { closeOutputsDb, slipId } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every payroll outputs screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -204,8 +205,7 @@ for (const theme of ['light', 'dark'] as const) {
         if (screen.shot) {
           await expect(screen.shot(page)).toHaveScreenshot(`${screen.name}-${theme}.png`);
         } else {
-          await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-            fullPage: true,
+          await expectScreen(page, `${screen.name}-${theme}.png`, {
             ...(screen.mask ? { mask: screen.mask(page) } : {}),
           });
         }

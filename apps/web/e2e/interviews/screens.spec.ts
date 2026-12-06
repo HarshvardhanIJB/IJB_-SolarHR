@@ -14,6 +14,7 @@ import {
   PERSONS,
 } from './env';
 import { applicationIdOf, closeInterviewDb, query } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every interview screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -31,7 +32,7 @@ const THEMES = ['light', 'dark'] as const;
 async function check(page: Page, name: string, theme: string) {
   await ready(page);
   await expectNoAxeViolations(page, `${name} ${theme}`);
-  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true });
+  await expectScreen(page, `${name}-${theme}.png`);
   // No screen of this package may scroll sideways.
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -56,7 +57,7 @@ async function checkWeek(page: Page, name: string, theme: string) {
       `${name} ${theme}`,
     )
     .toEqual([]);
-  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true });
+  await expectScreen(page, `${name}-${theme}.png`);
 }
 
 const candidateOf = async (phone: string) =>

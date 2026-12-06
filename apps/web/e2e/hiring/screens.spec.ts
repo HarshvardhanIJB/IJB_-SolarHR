@@ -6,6 +6,7 @@ import { signInCandidate } from './candidate';
 import { query, closeHiringDb } from './support';
 import { closeWithEscape } from '../org-chart/helpers';
 import { ready } from './session';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every new staff and public screen: WCAG 2.2 AA (axe) with no violations and a visual baseline,
@@ -31,7 +32,7 @@ async function check(page: Page, name: string, theme: string, options: { shot?: 
   await ready(page);
   await axe(page, `${name} ${theme}`);
   if (options.shot !== false) {
-    await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true });
+    await expectScreen(page, `${name}-${theme}.png`);
   }
 }
 

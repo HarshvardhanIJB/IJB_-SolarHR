@@ -19,6 +19,7 @@ import {
 } from './env';
 import { expectNoRawKeys } from './helpers';
 import { closeCloseDb } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every period-close screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with
@@ -193,7 +194,7 @@ for (const theme of ['light', 'dark'] as const) {
         await settle(page);
         await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
         await expectNoRawKeys(page, `${screen.name} ${theme} ${info.project.name}`);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true });
+        await expectScreen(page, `${screen.name}-${theme}.png`);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );

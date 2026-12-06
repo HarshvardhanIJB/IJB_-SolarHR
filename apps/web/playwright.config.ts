@@ -1,4 +1,5 @@
 import '../../scripts/assert-node.mjs';
+import { pathToFileURL } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import { OTP_FILE } from './e2e/auth/env';
 import { ADMIN_STATE } from './e2e/org/env';
@@ -31,6 +32,25 @@ import {
 } from './e2e/expenses/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
+
+// Pinned date: E2E_PIN_NOW="2027-01-03T10:00:00+05:30" runs the whole suite (the web servers and every test
+// worker) as if the real clock showed that instant when the run began, and kept running from there.
+// The pin must lie ahead of the real clock: the database stamps its own rows with its real clock, which
+// must not be later than the application's. Set once here; every worker re-reads this file and finds it set.
+if (process.env.E2E_PIN_NOW) {
+  const pinned = Date.parse(process.env.E2E_PIN_NOW);
+  if (Number.isNaN(pinned))
+    throw new Error(`E2E_PIN_NOW is not a date: ${process.env.E2E_PIN_NOW}`);
+  process.env.E2E_PIN_REAL_MS ??= String(Date.now());
+  if (pinned < Number(process.env.E2E_PIN_REAL_MS))
+    throw new Error(
+      'E2E_PIN_NOW must be later than the real time now (the database clock is real).',
+    );
+  process.env.E2E_PIN_NOW_MS ??= String(pinned);
+  const preload = `--import=${pathToFileURL(new URL('./e2e/pin-date/preload.mjs', import.meta.url).pathname).href}`;
+  if (!process.env.NODE_OPTIONS?.includes(preload))
+    process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} ${preload}`.trim();
+}
 
 // Demo mode (project `demo`): its own server and database (demo mode turns the staff second
 // factor off for the organisation; the other projects need it on). Started only when the project
@@ -923,7 +943,7 @@ export default defineConfig({
     {
       name: 'joining',
       testMatch: /joining\/screens\.spec\.ts/,
-      dependencies: ['joining-setup'],
+      dependencies: ['joining', 'joining-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -935,7 +955,7 @@ export default defineConfig({
     {
       name: 'joining-phone',
       testMatch: /joining\/screens\.spec\.ts/,
-      dependencies: ['joining-setup'],
+      dependencies: ['joining', 'joining-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },
@@ -1227,6 +1247,34 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         storageState: EXP_VERIFIER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
+    // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
+    // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
+    // projects before it (it uses none of their data).
+    {
+      name: 'shell',
+      testMatch: /shell\/shell\.spec\.ts/,
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['exp-keyboard'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'shell-phone',
+      testMatch: /shell\/shell\.spec\.ts/,
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['exp-keyboard'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },
     },
