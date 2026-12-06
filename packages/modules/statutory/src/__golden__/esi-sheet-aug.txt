@@ -1,0 +1,2 @@
+IP Number|IP Name|No of Days for which wages paid/payable during the month|Total Monthly Wages|Reason Code for Zero workings days(numeric only; provide 0 for no reason)|Last Working Day
+5525100004|Asha Pillai Demo-Close|30|12798|0|

@@ -52,6 +52,7 @@ async function hideOthersNeeds(page: Page) {
   const others = [
     'onboarding',
     'payroll_stage',
+    'filings_due',
     'acknowledgement',
     'joining_task',
     'verification',

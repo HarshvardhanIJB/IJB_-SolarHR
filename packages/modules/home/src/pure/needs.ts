@@ -11,6 +11,7 @@ export const NEED_KINDS = [
   'approvals',
   'sent_back',
   'payroll_stage',
+  'filings_due',
   'verification',
   'joining_task',
   'acknowledgement',

@@ -18,6 +18,7 @@ import { registerLeaveJobs } from './leave-jobs';
 import { registerExpensesJobs } from './expenses-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
+import { registerStatutoryJobs } from './statutory-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 
 export const HEALTH_QUEUE = 'health';
@@ -71,6 +72,8 @@ export interface JobDeps {
     periodCloseReminders?: string;
     payrollRunCompute?: string;
     payrollOutputs?: string;
+    statutoryReminders?: string;
+    statutoryRegisters?: string;
     expenseVouchers?: string;
   } | null;
   /**
@@ -277,6 +280,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     payrollTimer,
   );
   await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerStatutoryJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerExpensesJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
 
   if (schedules) {

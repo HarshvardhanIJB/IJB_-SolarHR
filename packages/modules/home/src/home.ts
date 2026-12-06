@@ -22,6 +22,7 @@ import { myTeam, recentPeriods } from '@solarhr/module-period-close';
 import { listCases } from '@solarhr/module-onboarding';
 import { headcountAsOf } from '@solarhr/module-org';
 import { myLatestPayslip } from '@solarhr/module-payroll-outputs';
+import { myFilingsDue } from '@solarhr/module-statutory';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
 import { dateIn, firstWord, orgDay, ownPersonOrNull, settle } from './context';
 import {
@@ -30,6 +31,7 @@ import {
   expenseRows,
   onboardingRows,
   orderNeeds,
+  filingRows,
   payrollRows,
   probationRows,
   taskRows,
@@ -255,6 +257,10 @@ async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   );
 }
 
+async function filingNeeds(s: ScopedSession): Promise<NeedRow[]> {
+  return filingRows(await myFilingsDue(s));
+}
+
 async function leavePart(
   s: ScopedSession,
   personId: string,
@@ -377,6 +383,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     acks,
     onboarding,
     payroll,
+    filings,
     leave,
     holidays,
     requests,
@@ -393,6 +400,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     settle(() => acknowledgementNeeds(s, day.today)),
     settle(() => onboardingNeeds(s)),
     settle(() => payrollNeeds(s)),
+    settle(() => filingNeeds(s)),
     person ? settle(() => leavePart(s, person.personId, day.today)) : Promise.resolve(null),
     person ? settle(() => holidaysPart(s, person.personId, day.today)) : Promise.resolve(null),
     settle(() => requestsPart(s, day.timeZone)),
@@ -413,6 +421,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(acks ?? []),
     ...(onboarding ?? []),
     ...(payroll ?? []),
+    ...(filings ?? []),
     ...(verification ?? []),
     ...(probation ?? []),
     ...(expenses ?? []),

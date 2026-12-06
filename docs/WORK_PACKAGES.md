@@ -53,7 +53,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 33 | Payroll run workflow and UI | S+R | 02, 21, 22, 32 | PAY-01..03, 05..07, 12 | Draft → verify → approve → lock by different users; variance report | done |
 | 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | done |
 | 35 | Income tax | O | 32 | TAX-01, 03, 04, 07 as a pure calculator; declaration storage and screens, certificates and return data (TAX-02, 05, 06) follow as a later package | Golden tax cases for both regimes and both tax-law versions | done |
-| 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | running |
+| 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | done |
 | 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | ready |
 | 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | ready |
 

@@ -25,6 +25,7 @@
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
+    "@solarhr/module-statutory": "workspace:*",
     "pg-boss": "12.38.2"
   },
   "devDependencies": {

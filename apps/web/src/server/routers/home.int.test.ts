@@ -67,6 +67,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   payroll: (c) => c.payrollRun.runs.list(),
   'my-payslips': (c) => c.payrollOutputs.slips.mine(),
   'cost-reports': (c) => c.payrollOutputs.cost.settings(),
+  compliance: (c) => c.statutory.calendar.entities(),
   'my-claims': (c) => c.expenses.claims.mine(),
   expenses: (c) => c.expenses.settings.overview(),
   rules: (c) => c.rules.packs.list({ asOf: FROM }),

@@ -239,6 +239,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/payroll/reports',
     anyOf: ['payroll.cost.read'],
   },
+  {
+    id: 'compliance',
+    group: 'pay',
+    href: '/staff/compliance',
+    anyOf: ['statutory.calendar.read'],
+    matchPrefix: true,
+  },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },

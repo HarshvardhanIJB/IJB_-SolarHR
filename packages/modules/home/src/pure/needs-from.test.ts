@@ -3,6 +3,7 @@ import {
   acknowledgementRows,
   expenseRows,
   onboardingRows,
+  filingRows,
   payrollRows,
   probationRows,
   taskRows,
@@ -219,5 +220,29 @@ describe('rows from other modules’ work', () => {
         dueOn: '2026-11-04',
       },
     ]);
+  });
+});
+
+describe('filings due', () => {
+  it('is one row for the filings the person owns that are due or late, urgent when any is late, dated by the earliest', () => {
+    expect(filingRows([])).toEqual([]);
+    expect(
+      filingRows([
+        { id: 'a', dueDate: '2026-10-15', overdue: false },
+        { id: 'b', dueDate: '2026-09-15', overdue: true },
+      ]),
+    ).toEqual([
+      {
+        id: 'filings_due:mine',
+        kind: 'filings_due',
+        count: 2,
+        href: '/staff/compliance',
+        dueOn: '2026-09-15',
+        overdue: true,
+      },
+    ]);
+    expect(filingRows([{ id: 'a', dueDate: '2026-10-15', overdue: false }])[0]!.overdue).toBe(
+      false,
+    );
   });
 });

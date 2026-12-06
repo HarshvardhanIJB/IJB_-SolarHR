@@ -813,6 +813,35 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
         expect(a.amount).toBeNull();
     });
 
+    it('gives the statutory facts of a locked run without opening any calculation sheet, with one audit entry and no value', async () => {
+      const { runStatutoryFacts } = await import('./index');
+      const { auditLog } = await import('@solarhr/db');
+      const { eq } = await import('@solarhr/db/orm');
+      const entries = () => t.client.db.select().from(auditLog).where(eq(auditLog.entityId, runId));
+      const opened = (await entries()).filter((e) => e.action === 'payroll.result.opened').length;
+      const before = (await entries()).filter(
+        (e) => e.action === 'payroll.result.statutory_facts_read',
+      ).length;
+      const facts = await as(preparer, (s) => runStatutoryFacts(s, { runId }));
+      expect(facts).toHaveLength(7);
+      const asha = facts.find((f) => f.personId === team.fx.persons.asha)!;
+      expect(asha).toMatchObject({ state: 'included', workState: 'MH' });
+      expect(asha.pfWage).toMatch(/^\d+$/);
+      expect(BigInt(asha.contributionWage!)).toBeLessThanOrEqual(BigInt(asha.pfWage!));
+      expect(asha.payableDays).toBeTruthy();
+      const after = await entries();
+      // One entry for the call, carrying the count and nothing else; no sheet was opened.
+      const mine = after.filter((e) => e.action === 'payroll.result.statutory_facts_read');
+      expect(mine).toHaveLength(before + 1);
+      expect(mine.at(-1)!.metadata).toMatchObject({ people: 7 });
+      expect(after.filter((e) => e.action === 'payroll.result.opened')).toHaveLength(opened);
+      // Without the result right, or outside the run's legal entity, nothing is given.
+      expect(await rejection(as(hrExec, (s) => runStatutoryFacts(s, { runId })))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+      expect(await rejection(as(otherEntity, (s) => runStatutoryFacts(s, { runId })))).toBeTruthy();
+    });
+
     it('confines a payroll officer to the legal entity they are scoped to', async () => {
       expect(await as(otherEntity, (s) => listRuns(s))).toEqual([]);
       expect(await rejection(as(otherEntity, (s) => getRun(s, { runId })))).toBeTruthy();
