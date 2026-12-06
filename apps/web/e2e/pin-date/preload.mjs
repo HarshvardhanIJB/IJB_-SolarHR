@@ -8,6 +8,8 @@
  * E2E_PIN_NOW_MS is the pinned instant when the run began and E2E_PIN_REAL_MS the real instant at that
  * moment (both set once by the config, so every process agrees on the offset).
  */
+import { createRequire } from 'node:module';
+
 const pinned = Number(process.env.E2E_PIN_NOW_MS);
 const real = Number(process.env.E2E_PIN_REAL_MS);
 
@@ -29,4 +31,35 @@ if (Number.isFinite(pinned) && Number.isFinite(real) && process.env.NODE_ENV !==
       return Reflect.get(target, property, receiver);
     },
   });
+
+  // A page that is rendered on the server and again in the browser prints the same day only if both clocks
+  // agree (a mismatch makes React rebuild the page). Every browser context a test worker opens therefore
+  // gets the same pinned clock, running at the real speed (Playwright's `clock.install`). Only in test
+  // workers, where Playwright is loaded; the web server has no use for it.
+  try {
+    const require = createRequire(import.meta.url);
+    const core = createRequire(require.resolve('@playwright/test'))('playwright-core');
+    const pinContext = async (context) => {
+      await context.clock.install({ time: new Date() });
+      return context;
+    };
+    for (const type of [core.chromium, core.firefox, core.webkit]) {
+      const proto = Object.getPrototypeOf(type);
+      if (proto.__pinned) continue;
+      proto.__pinned = true;
+      const launch = proto.launch;
+      proto.launch = async function (...args) {
+        const browser = await launch.apply(this, args);
+        const newContext = browser.newContext.bind(browser);
+        browser.newContext = async (...a) => pinContext(await newContext(...a));
+        return browser;
+      };
+      const persistent = proto.launchPersistentContext;
+      proto.launchPersistentContext = async function (...args) {
+        return pinContext(await persistent.apply(this, args));
+      };
+    }
+  } catch {
+    // Not a Playwright worker: nothing to do.
+  }
 }
