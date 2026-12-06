@@ -82,9 +82,12 @@ export default defineConfig({
   expect: {
     // The dev server compiles each route on first visit; sign-in redirects chain several.
     timeout: 15_000,
-    // Visual baselines: small anti-aliasing differences are tolerated, layout changes are not.
+    // Visual baselines: small anti-aliasing differences are tolerated, layout changes are not. 0.3 % is the
+    // lowest value that held over three consecutive full runs: the noise between two renders of the same
+    // screen is at most 0.23 % of the pixels (docs/handoffs/test-date-proofing.md). Every screen picture is
+    // of the main content region only (e2e/shared/screen.ts), so a new module never touches them.
     toHaveScreenshot: {
-      maxDiffPixelRatio: 0.01,
+      maxDiffPixelRatio: 0.003,
       animations: 'disabled',
       caret: 'hide',
       scale: 'css',
