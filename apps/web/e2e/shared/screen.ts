@@ -88,6 +88,11 @@ export async function expectScreen(page: Page, name: string, options: ScreenOpti
   try {
     await expect(main).toHaveScreenshot(name, { mask, ...limit });
   } finally {
-    await page.evaluate((id) => document.getElementById(id)?.remove(), HIDE_CHROME_ID);
+    // Taking a picture of an element scrolls it into view; back at the top, whatever the pointer rests on
+    // is what it rested on before (a hovered link changes colour, and the next accessibility check sees it).
+    await page.evaluate((id) => {
+      document.getElementById(id)?.remove();
+      window.scrollTo(0, 0);
+    }, HIDE_CHROME_ID);
   }
 }
