@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { businessDate } from '@solarhr/core';
 import { expect, test } from '../auth/fixtures';
 import { newSession } from '../org/session';
 import { closeWithEscape, openChart, searchSeat, seatCard } from './helpers';
@@ -18,10 +19,11 @@ test.afterAll(async () => {
   await closeChartDb();
 });
 
+/** A day counted from the organisation's today (its own time zone, never the machine's or UTC). */
 const isoDay = (offsetDays: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const d = new Date(`${businessDate('Asia/Kolkata')}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
 };
 
 /** Drags one card onto another with the mouse (pointer events, as a person would). */
