@@ -1,5 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { findOrgIdBySlug, getEnv, loadActor, withScope, type Actor } from '@solarhr/core';
+import {
+  businessDate,
+  findOrgIdBySlug,
+  getEnv,
+  loadActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import { storeDocument } from '@solarhr/core/documents';
 import { createDb } from '@solarhr/db';
 import {
@@ -539,12 +546,12 @@ export async function seedFlaggedApplicants(openingId: string): Promise<void> {
   );
 }
 
-/** The organisation's date `offset` days from today, from the database clock (never the test machine's own zone). */
+/**
+ * The organisation's date `offset` days from today, the way the server works it out (its own time zone, from
+ * the clock the server uses: never the database's, the test machine's zone or UTC).
+ */
 export async function orgDate(offset = 0): Promise<string> {
-  return (
-    await query<{ d: string }>(
-      `select to_char((now() at time zone 'Asia/Kolkata')::date + $1::int, 'YYYY-MM-DD') as d`,
-      [offset],
-    )
-  )[0]!.d;
+  const day = new Date(`${businessDate('Asia/Kolkata')}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + offset);
+  return day.toISOString().slice(0, 10);
 }

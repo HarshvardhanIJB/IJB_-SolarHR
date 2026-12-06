@@ -44,13 +44,32 @@ if (Number.isFinite(pinned) && Number.isFinite(real) && process.env.NODE_ENV !==
 
   // A page that is rendered on the server and again in the browser prints the same day only if both clocks
   // agree (a mismatch makes React rebuild the page). Every browser context a test worker opens therefore
-  // gets the same pinned clock, running at the real speed (Playwright's `clock.install`). Only in test
+  // gets the same pinned clock, running at the real speed (an init script that shifts `Date`). Only in test
   // workers, where Playwright is loaded; the web server has no use for it.
   try {
+    if (process.env.E2E_PIN_BROWSER === 'off') throw new Error('browser clock left alone');
     const require = createRequire(import.meta.url);
     const core = createRequire(require.resolve('@playwright/test'))('playwright-core');
     const pinContext = async (context) => {
-      await context.clock.install({ time: new Date() });
+      // Only the date is moved (timers, animation frames and the focus handling that depends on them stay
+      // real; Playwright's own fake clock changes them and breaks keyboard tests).
+      await context.addInitScript((shift) => {
+        const RealDate = Date;
+        globalThis.Date = new Proxy(RealDate, {
+          construct(target, args, newTarget) {
+            return args.length === 0
+              ? Reflect.construct(target, [RealDate.now() + shift], newTarget)
+              : Reflect.construct(target, args, newTarget);
+          },
+          apply() {
+            return new RealDate(RealDate.now() + shift).toString();
+          },
+          get(target, property, receiver) {
+            if (property === 'now') return () => RealDate.now() + shift;
+            return Reflect.get(target, property, receiver);
+          },
+        });
+      }, offset);
       return context;
     };
     for (const type of [core.chromium, core.firefox, core.webkit]) {
