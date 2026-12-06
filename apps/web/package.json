@@ -37,6 +37,7 @@
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-rules": "workspace:*",
+    "@solarhr/module-statutory": "workspace:*",
     "@solarhr/payroll": "workspace:*",
     "@solarhr/rules": "workspace:*",
     "@solarhr/ui": "workspace:*",

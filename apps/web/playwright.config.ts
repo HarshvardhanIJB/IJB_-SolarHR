@@ -29,6 +29,10 @@ import {
   PAYER_STATE as EXP_PAYER_STATE,
   VERIFIER_STATE as EXP_VERIFIER_STATE,
 } from './e2e/expenses/env';
+import {
+  MAKER_STATE as STAT_MAKER_STATE,
+  DIRECTOR_STATE as STAT_DIRECTOR_STATE,
+} from './e2e/statutory/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -1227,6 +1231,72 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         storageState: EXP_VERIFIER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Statutory filings and calendar (WP-36): the compliance calendar, the filing wizard (members, the payroll
+    // comparison, the return file, challan and confirmation), the registers and the settings. `stat-setup` makes
+    // its own legal entity, team and locked August (with outputs), a person with no UAN and a person covered by
+    // ESI, and signs in a payroll maker, a second payroll person, an HR administrator and a director; the
+    // screens run first (1440 and 360 px, light and dark), then the main flow, then the keyboard-only check, one
+    // after another. `stat-cleanup` (teardown) removes the team, the run, the filings and what they produced.
+    // E2E_STAT_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'stat-setup',
+      testMatch: /statutory\/setup\.spec\.ts/,
+      teardown: 'stat-cleanup',
+      dependencies: process.env.E2E_STAT_ONLY ? [] : ['exp-keyboard'],
+    },
+    { name: 'stat-cleanup', testMatch: /statutory\/cleanup\.spec\.ts/ },
+    {
+      name: 'stat',
+      testMatch: /statutory\/screens\.spec\.ts/,
+      dependencies: ['stat-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: STAT_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'stat-phone',
+      testMatch: /statutory\/screens\.spec\.ts/,
+      dependencies: ['stat-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: STAT_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'stat-flow',
+      testMatch: /statutory\/flow\.spec\.ts/,
+      dependencies: ['stat', 'stat-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: STAT_DIRECTOR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'stat-keyboard',
+      testMatch: /statutory\/keyboard\.spec\.ts/,
+      dependencies: ['stat-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },
     },

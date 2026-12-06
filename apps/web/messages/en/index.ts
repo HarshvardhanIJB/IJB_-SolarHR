@@ -18,6 +18,7 @@ import leave from './leave.json';
 import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
+import statutory from './statutory.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
@@ -43,6 +44,7 @@ const en = {
   org,
   people,
   payrollOutputs,
+  statutory,
   payrollRun,
   periodClose,
   pipeline,

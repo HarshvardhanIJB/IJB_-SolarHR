@@ -15,6 +15,7 @@ export { loadSummaries, type PersonStatus, type PersonSummary } from './summary'
 export * from './profile';
 export * from './sealed';
 export * from './payout';
+export * from './statutory-ids';
 export * from './employment';
 export * from './timeline';
 export * from './completeness';

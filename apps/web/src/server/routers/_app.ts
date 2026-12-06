@@ -26,6 +26,7 @@ import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { rules } from './rules';
 import { signing } from './signing';
+import { statutory } from './statutory';
 import { templates } from './templates';
 
 export const appRouter = router({
@@ -54,6 +55,7 @@ export const appRouter = router({
   periodClose,
   payrollRun,
   payrollOutputs,
+  statutory,
   expenses,
   demo,
   home,

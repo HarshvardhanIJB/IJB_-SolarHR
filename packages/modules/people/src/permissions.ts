@@ -18,6 +18,8 @@ export const peoplePermissions = definePermissions({
   'people.bank.manage': 'Propose a change to a salary bank account',
   'people.bank.payout.read':
     'Read the full salary account numbers of a set of people for a payout file (one audited call, with the reason)',
+  'people.statutory_id.read':
+    'Read the full UAN and ESI numbers of a set of people for a statutory return file (one audited call, with the reason)',
   'people.activity.read': 'See the activity (audit) log of an employee record',
   'people.import.manage':
     'Import and bulk-update employee master data, identifiers and bank details',

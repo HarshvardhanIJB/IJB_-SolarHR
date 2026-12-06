@@ -7,6 +7,7 @@ import { seedJoiningForTest } from '@solarhr/module-joining/testing';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
 import { seedPayrollOutputsForTest } from '@solarhr/module-payroll-outputs/testing';
+import { seedStatutory } from '@solarhr/module-statutory';
 import { seedRecruitmentForTest } from '@solarhr/module-recruitment/testing';
 
 export { addEmployeeLogin, grantRole } from '@solarhr/module-payroll-run/testing';
@@ -27,6 +28,7 @@ export {
  */
 export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
   await seedPayrollOutputsForTest(t);
+  await seedStatutory(t.client.db, t.orgId);
   await seedRecruitmentForTest(t);
   await seedOffersForTest(t);
   await seedOnboardingForTest(t);

@@ -51,6 +51,7 @@ const ICONS: Record<string, ReactNode> = {
   'my-claims': <Receipt />,
   expenses: <Receipt />,
   'cost-reports': <Gauge />,
+  compliance: <ShieldCheck />,
   team: <UsersRound />,
   'team-attendance': <Clock />,
   'team-leave': <CalendarRange />,
@@ -216,6 +217,20 @@ const DEEP_COMMANDS: {
     href: '/staff/payroll/settings/ledgers',
     group: 'payrollRun.nav.payroll',
     labelKey: 'payrollOutputs.settingsNav.ledgers',
+  },
+  {
+    entry: 'compliance',
+    id: 'compliance-registers',
+    href: '/staff/compliance/registers',
+    group: 'statutory.nav.compliance',
+    labelKey: 'statutory.nav.registers',
+  },
+  {
+    entry: 'compliance',
+    id: 'compliance-settings',
+    href: '/staff/compliance/settings',
+    group: 'statutory.nav.compliance',
+    labelKey: 'statutory.nav.settings',
   },
   {
     entry: 'payroll',

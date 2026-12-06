@@ -686,3 +686,87 @@ export async function runPeopleLocked(
 }
 
 export type { EmployeeInput };
+
+// ---------------------------------------------------------------------------------------------
+// Statutory facts for the filings (WP-36)
+
+/**
+ * What the engine stored about one person's statutory wages and days in a locked run: the wage bases
+ * the contributions were worked out on, the days, and the state whose professional tax and welfare
+ * fund rules applied. Amounts are paise as text; a fact the run did not compute is null.
+ */
+export interface StatutoryFacts {
+  personId: string;
+  state: 'included' | 'held';
+  /** The state of the rule scope the engine used (professional tax, labour welfare fund), or null. */
+  workState: string | null;
+  /** Wage bases of the whole period (`pf_wage`, `esi_wage`). */
+  pfWage: string | null;
+  esiWage: string | null;
+  /** The wage provident fund contributions were paid on (after the ceiling rule). */
+  contributionWage: string | null;
+  /** The pensionable wage (EPS), from the stored working of the EPS line; null when none was paid. */
+  epsWage: string | null;
+  /** Days paid and days of loss of pay, as the engine stored them. */
+  payableDays: string | null;
+  lopDays: string | null;
+  employedFrom: string | null;
+  employedTo: string | null;
+}
+
+const moneyOf = (v: bigint | undefined): string | null => (v === undefined ? null : T(v));
+
+/**
+ * The statutory facts of every person of a locked or paid run, read from the stored results without
+ * opening anyone's calculation sheet. Needs `payroll.run.read` and `payroll.result.read`, applies the
+ * run's scope, and writes one audit entry per call with the run and the number of people: never a value.
+ */
+export async function runStatutoryFacts(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<StatutoryFacts[]> {
+  const run = await lockedRun(s, input.runId);
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)))
+    .orderBy(asc(payrollRunPeople.personId));
+  await s.audit({
+    action: 'payroll.result.statutory_facts_read',
+    entityType: AUDIT.run,
+    entityId: run.id,
+    metadata: { people: rows.filter((r) => r.state !== 'excluded').length },
+  });
+  const out: StatutoryFacts[] = [];
+  for (const r of rows) {
+    if (r.state === 'excluded' || !r.resultEnc) continue;
+    const result = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, r.resultEnc));
+    const employee = r.inputEnc
+      ? fromJson<EmployeeInput>(await unsealText(s, SEAL.input, r.inputEnc))
+      : null;
+    // The pensionable wage is a working value of the EPS line, kept in its explanation.
+    let eps: bigint | undefined;
+    for (const line of result.lines.filter(
+      (l) => l.code === 'pf.eps' || l.code === 'pf.employer_epf',
+    ))
+      for (const block of line.explain)
+        for (const step of block.steps)
+          if (eps === undefined && step.text === 'eps_wage' && step.raw.t === 'money')
+            eps = step.raw.v;
+    const hasEps = result.lines.some((l) => l.code === 'pf.eps' && l.amount !== 0n);
+    out.push({
+      personId: r.personId,
+      state: r.state as 'included' | 'held',
+      workState: employee?.scope.state ?? null,
+      pfWage: moneyOf(result.facts.wageBases?.['pf_wage']),
+      esiWage: moneyOf(result.facts.wageBases?.['esi_wage']),
+      contributionWage: moneyOf(result.facts.pf?.contributionWage),
+      epsWage: hasEps ? moneyOf(eps) : '0',
+      payableDays: result.facts.time?.payableDays ?? null,
+      lopDays: result.facts.time?.lopDays ?? null,
+      employedFrom: result.facts.time?.employedFrom ?? null,
+      employedTo: result.facts.time?.employedTo ?? null,
+    });
+  }
+  return out;
+}
