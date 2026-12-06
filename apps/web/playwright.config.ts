@@ -1366,7 +1366,8 @@ export default defineConfig({
       command: `pnpm exec next dev --port ${port}`,
       url: `http://localhost:${port}/showcase`,
       reuseExistingServer: false,
-      timeout: 180_000,
+      // A busy shared machine can take minutes to compile the first page.
+      timeout: 420_000,
       // The sign-in tests need Better Auth to see the server's own origin, and read the one-time
       // codes the test-only sender writes to OTP_FILE (impossible in production, see
       // src/server/test-otp-sender.ts). DATABASE_URL comes from the caller (use a dedicated database).
