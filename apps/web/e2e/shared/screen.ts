@@ -11,6 +11,9 @@ import { expect, type Locator, type Page } from '@playwright/test';
  *
  *   await expectScreen(page, `${name}-${theme}.png`, { mask: [...] });
  *
+ * With a dialog or side sheet open the picture is the window instead (a dialog is fixed to the window, and the
+ * region's edge would cut its title bar off).
+ *
  * Pages without `<main id="main">` (sign-in screens, the design showcase) fall back to the whole page.
  * `scope: 'page'` takes the whole page on purpose (the shell pictures do).
  *
@@ -98,7 +101,15 @@ export async function expectScreen(page: Page, name: string, options: ScreenOpti
     ],
   );
   try {
-    await check(main).toHaveScreenshot(name, { mask, ...limit });
+    // A dialog or a side sheet is fixed to the window, not to the page: with one open, the picture is the
+    // window (the frame hidden), so its title bar is not cut off by the edge of the content region.
+    const overlay = await page
+      .getByRole('dialog')
+      .first()
+      .isVisible()
+      .catch(() => false);
+    if (overlay) await check(page).toHaveScreenshot(name, { fullPage: false, mask, ...limit });
+    else await check(main).toHaveScreenshot(name, { mask, ...limit });
   } finally {
     // Taking a picture of an element scrolls it into view; back at the top, whatever the pointer rests on
     // is what it rested on before (a hovered link changes colour, and the next accessibility check sees it).
