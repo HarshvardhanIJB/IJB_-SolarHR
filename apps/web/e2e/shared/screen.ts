@@ -40,6 +40,10 @@ export interface ScreenOptions {
   /** Text to make the same length on every day (see above). */
   fixedText?: FixedText[];
   timeout?: number;
+  /** For a page without a content region: the whole scrollable page (default) or only the window. */
+  fullPage?: boolean;
+  /** A difference is reported but the test goes on (the sign-in tour takes many pictures in one test). */
+  soft?: boolean;
 }
 
 const HIDE_CHROME_ID = 'e2e-hide-chrome';
@@ -62,14 +66,22 @@ async function fixText(page: Page, rules: FixedText[]) {
 }
 
 export async function expectScreen(page: Page, name: string, options: ScreenOptions = {}) {
-  const { mask = [], scope = 'main', fixedText = [], timeout } = options;
+  const {
+    mask = [],
+    scope = 'main',
+    fixedText = [],
+    timeout,
+    fullPage = true,
+    soft = false,
+  } = options;
+  const check = soft ? expect.soft : expect;
   const limit = timeout ? { timeout } : {};
   await page.evaluate(() => window.scrollTo(0, 0));
   const main = page.locator('main#main');
   const region = scope === 'main' && (await main.count()) > 0;
   if (fixedText.length > 0) await fixText(page, fixedText);
   if (!region) {
-    await expect(page).toHaveScreenshot(name, { fullPage: true, mask, ...limit });
+    await check(page).toHaveScreenshot(name, { fullPage, mask, ...limit });
     return;
   }
   await page.evaluate(
@@ -86,7 +98,7 @@ export async function expectScreen(page: Page, name: string, options: ScreenOpti
     ],
   );
   try {
-    await expect(main).toHaveScreenshot(name, { mask, ...limit });
+    await check(main).toHaveScreenshot(name, { mask, ...limit });
   } finally {
     // Taking a picture of an element scrolls it into view; back at the top, whatever the pointer rests on
     // is what it rested on before (a hovered link changes colour, and the next accessibility check sees it).
