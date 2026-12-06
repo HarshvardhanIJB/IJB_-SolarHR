@@ -57,11 +57,11 @@ setup('restore the rules, sign in, prepare drafts', async ({ context, baseURL })
         if (submit) await submitDraft(s, draft.id);
         return draft.id;
       });
-    const draft = await make(seeded['esi.IN.2026-05-08']!, 'employee_rate', '2027-04-01', false);
+    const draft = await make(seeded['esi.IN.2026-05-08']!, 'employee_rate', '2030-04-01', false);
     const pending = await make(
       seeded['bonus.IN.new_code.2025-11-21']!,
       'minimum_rate',
-      '2027-04-01',
+      '2030-04-01',
       true,
     );
     mkdirSync(dirname(FIXTURES_FILE), { recursive: true });
