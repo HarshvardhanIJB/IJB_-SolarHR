@@ -1342,7 +1342,8 @@ export default defineConfig({
     {
       name: 'shell-phone',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['stat-keyboard'],
+      // After `shell`: both borrow the same seats of the demo organisation (the person cases).
+      dependencies: ['shell'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },
