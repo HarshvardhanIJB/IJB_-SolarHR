@@ -1,6 +1,7 @@
 import { buildFixtureWorkbook } from '@solarhr/module-org/testing';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { closeOrgDb } from './db';
+import { expectScreen } from '../shared/screen';
 
 /*
  * The import wizard's screens (upload, map, review, approval) in light and dark at 1440 and 360:
@@ -31,12 +32,10 @@ async function check(
   const { width } = page.viewportSize()!;
   await expectNoAxeViolations(page, `${name} ${width}`);
   if (baseline)
-    await expect(page).toHaveScreenshot(
+    await expectScreen(
+      page,
       `${name}-${width}-${(await page.evaluate(() => document.documentElement.dataset.theme)) ?? 'light'}.png`,
-      {
-        fullPage: true,
-        mask,
-      },
+      { mask },
     );
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,

@@ -45,12 +45,12 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
   try {
     const page = editor.page;
     // --- the editor changes the employee contribution from a new date
-    await page.goto('/staff/settings/rules/lwf?asOf=2027-02-01&state=MH');
+    await page.goto('/staff/settings/rules/lwf?asOf=2030-02-01&state=MH');
     await expect(
       page.getByRole('heading', { name: 'Labour welfare fund', level: 1 }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Change a value' }).click();
-    await pickDate(page, page.getByRole('dialog').getByLabel('Takes effect on'), '2027-07-01');
+    await pickDate(page, page.getByRole('dialog').getByLabel('Takes effect on'), '2030-07-01');
     await page.getByRole('button', { name: 'Start the draft' }).click();
     await expect(page.getByRole('heading', { name: 'What will change' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Employee contribution per deduction' }).fill('30');
@@ -79,7 +79,7 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
     await expect(page.getByText(/6 of 7 verified/)).toBeVisible();
 
     // --- the changed value is not verified yet, so the version is not verified and the pack says so
-    await page.goto('/staff/settings/rules?asOf=2027-08-01&state=MH');
+    await page.goto('/staff/settings/rules?asOf=2030-08-01&state=MH');
     const row = page.getByRole('row', { name: /Labour welfare fund/ });
     await expect(row.getByText('Unverified')).toBeVisible();
 
@@ -96,7 +96,7 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
       reviewer.page.getByRole('heading', { name: 'Every value is verified' }),
     ).toBeVisible();
 
-    await page.goto('/staff/settings/rules?asOf=2027-08-01&state=MH');
+    await page.goto('/staff/settings/rules?asOf=2030-08-01&state=MH');
     await expect(
       page.getByRole('row', { name: /Labour welfare fund/ }).getByText('Verified'),
     ).toBeVisible({ timeout: 45_000 });

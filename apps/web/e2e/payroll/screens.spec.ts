@@ -11,6 +11,7 @@ import {
 import { GROUP_NAME, IDS_FILE, PEOPLE, PREPARER_STATE, READER_STATE } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import { closePayrollDb } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every payroll screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with no
@@ -227,8 +228,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoRawKeys(page, `${screen.name} ${theme} ${info.project.name}`);
         await expectIndianGrouping(page, `${screen.name} ${theme} ${info.project.name}`);
         if (info.project.name.endsWith('phone')) await fitViewportToPage(page);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-          fullPage: true,
+        await expectScreen(page, `${screen.name}-${theme}.png`, {
           ...(screen.mask ? { mask: screen.mask(page) } : {}),
         });
         const overflow = await page.evaluate(

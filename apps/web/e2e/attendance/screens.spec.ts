@@ -9,6 +9,7 @@ import {
 } from '../auth/fixtures';
 import { closeAttendanceDb, personIdBySeat } from './db';
 import { EMPLOYEE_STATE, HR_STATE, MANAGER_STATE } from './env';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every attendance screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -201,7 +202,7 @@ for (const theme of ['light', 'dark'] as const) {
         await screen.prepare(page);
         await settle(page);
         await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, { fullPage: true });
+        await expectScreen(page, `${screen.name}-${theme}.png`);
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth,
         );

@@ -16,6 +16,7 @@ import {
   CANDIDATES,
   ONB_APPROVER_STATE,
   ONB_HR_STATE,
+  FIXED_CONSENT_TIME,
   PEOPLE,
   onbCandidateState,
   type OnboardingRunEnv,
@@ -29,6 +30,7 @@ import {
   createOnboardingOpening,
   database_,
   putUpload,
+  query,
   restoreOnboardingData,
   runDates,
   setFinancialYearStart,
@@ -146,6 +148,13 @@ setup('restore the data, accept the offers and sign in', async ({ browser, baseU
   await send('screens', 'family');
   await save('screens', 'consents', { accept: ['background_verification', 'data_protection'] });
   await send('screens', 'consents');
+  // The page prints "You agreed on <date>" under each consent. The line wraps on a phone when the day has
+  // two digits and not when it has one, so the page's height would follow the day the tests run. The stored
+  // times are fixed to a day with two digits (the widest case); the date itself is masked in the pictures.
+  await query(`update onboarding_consents set accepted_at = $2 where case_id = $1`, [
+    env.cases.screens,
+    FIXED_CONSENT_TIME,
+  ]);
   await upload('screens', 'doc:pan_card', true, true);
   await send('screens', 'doc:pan_card');
   await as(hrActor, (s) =>

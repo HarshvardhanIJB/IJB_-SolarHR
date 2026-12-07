@@ -3,6 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { closeWithEscape } from '../org-chart/helpers';
 import { ready } from '../hiring/session';
 import { applicationIdOf, closePipelineDb, DEMO, demoOpeningId, query } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every pipeline screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -19,7 +20,7 @@ const THEMES = ['light', 'dark'] as const;
 async function check(page: Page, name: string, theme: string) {
   await ready(page);
   await expectNoAxeViolations(page, `${name} ${theme}`);
-  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, { fullPage: true });
+  await expectScreen(page, `${name}-${theme}.png`);
 }
 
 const candidateOf = async (phone: string) =>

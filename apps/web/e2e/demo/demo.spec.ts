@@ -17,6 +17,7 @@ import {
   siteCookie,
   SITE_PASSWORD,
 } from './env';
+import { expectScreen } from '../shared/screen';
 
 // Browser story of demo mode (the hosted dev site): site password, banner, "sign in as" panel,
 // phone code shown on screen, suggestions from every kind of person, read and exported by an admin.
@@ -213,7 +214,7 @@ for (const [name, width, height] of [
       expect(listText).not.toMatch(RAW_ROLE_KEY);
       expect(listText).toContain('HR admin');
       expect(listText).toContain('Manager');
-      await expect(page).toHaveScreenshot(`suggestions-${name}-${theme}.png`);
+      await expectScreen(page, `suggestions-${name}-${theme}.png`);
       // The suggestion box dialog on this screen.
       await page.getByTestId('suggest-open').click();
       await expect(page.getByTestId('suggest-text')).toBeVisible();

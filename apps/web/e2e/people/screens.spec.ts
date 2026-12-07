@@ -10,6 +10,7 @@ import {
 } from '../auth/fixtures';
 import { closePeopleDb, personIdBySeat } from './db';
 import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every employee-records screen in light and dark, at the project's width (1440 and 360): WCAG 2.2
@@ -223,8 +224,7 @@ for (const theme of ['light', 'dark'] as const) {
       await screen.prepare(page);
       await settle(page);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-        fullPage: true,
+      await expectScreen(page, `${screen.name}-${theme}.png`, {
         mask: screen.mask?.(page) ?? [],
       });
       const overflow = await page.evaluate(
@@ -269,7 +269,7 @@ test.describe('manager and employee views', () => {
         await expect(page.getByRole('tab', { name: 'Documents' })).toHaveCount(0);
         await settle(page);
         await expectNoAxeViolations(page, `reduced ${theme} ${info.project.name}`);
-        await expect(page).toHaveScreenshot(`reduced-record-${theme}.png`, { fullPage: true });
+        await expectScreen(page, `reduced-record-${theme}.png`);
       });
     }
   });
@@ -288,7 +288,7 @@ test.describe('manager and employee views', () => {
         await expect(page.getByRole('button', { name: /^Edit/ })).toHaveCount(0);
         await settle(page);
         await expectNoAxeViolations(page, `own ${theme} ${info.project.name}`);
-        await expect(page).toHaveScreenshot(`own-record-${theme}.png`, { fullPage: true });
+        await expectScreen(page, `own-record-${theme}.png`);
       });
     }
   });

@@ -16,13 +16,13 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
     const page = maker.page;
 
     // --- the pack, as it is now
-    await page.goto('/staff/settings/rules/professional_tax?asOf=2027-03-31&state=KA');
+    await page.goto('/staff/settings/rules/professional_tax?asOf=2030-03-31&state=KA');
     await expect(page.getByRole('heading', { name: 'Professional tax', level: 1 })).toBeVisible();
     await page.getByRole('link', { name: 'Upload a table' }).click();
     await expect(page.getByRole('heading', { name: 'Which table, and from when' })).toBeVisible();
 
     // --- choose the table and the date
-    await pickDate(page, page.getByLabel('Takes effect on'), '2027-04-01');
+    await pickDate(page, page.getByLabel('Takes effect on'), '2030-04-01');
     await page.getByRole('button', { name: 'Continue' }).click();
 
     // --- a sheet with problems is reported row by row, and nothing is stored
@@ -93,7 +93,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
     await expect(second.getByText('Waiting for approval')).toHaveCount(0, { timeout: 30_000 });
 
     // --- the pack before and after the date shows the old and the new slabs
-    await second.goto('/staff/settings/rules/professional_tax?asOf=2027-03-31&state=KA');
+    await second.goto('/staff/settings/rules/professional_tax?asOf=2030-03-31&state=KA');
     await expect(
       second
         .getByRole('heading', {
@@ -103,7 +103,7 @@ test('slab table from Excel, approved by a second person', async ({ browser, bas
         .first(),
     ).toBeVisible({ timeout: 45_000 });
     await expect(second.getByText('₹12,345.67')).toHaveCount(0, { timeout: 45_000 });
-    await second.goto('/staff/settings/rules/professional_tax?asOf=2027-04-01&state=KA');
+    await second.goto('/staff/settings/rules/professional_tax?asOf=2030-04-01&state=KA');
     await expect(second.getByText('₹12,345.67').first()).toBeVisible({ timeout: 45_000 });
     await expect(second.getByText(/Feb ₹310\.50/).first()).toBeVisible({ timeout: 45_000 });
     await settle(second);

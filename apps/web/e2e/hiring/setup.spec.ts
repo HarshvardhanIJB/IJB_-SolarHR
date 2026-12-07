@@ -26,7 +26,7 @@ setup('restore the demo data, sign in and warm the routes', async ({ context, ba
         id,
         patch: {
           budgetMaxPaise: '90000000',
-          targetJoinDate: '2027-01-19',
+          targetJoinDate: '2030-01-19',
           justification: 'A design engineer is needed for the new plants this year.',
         },
       },

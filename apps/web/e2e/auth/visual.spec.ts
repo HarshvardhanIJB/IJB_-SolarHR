@@ -1,5 +1,6 @@
 import { collectErrors, expect, setTheme, test, type Theme } from './fixtures';
 import { walkScreens } from './tour';
+import { expectScreen } from '../shared/screen';
 
 // Visual baselines of every new screen, light and dark, at 1440 (`auth`) and 360 px (`auth-phone`).
 // Run `pnpm test:e2e --project=auth --project=auth-phone --update-snapshots` to refresh.
@@ -39,9 +40,12 @@ for (const theme of ['light', 'dark'] as Theme[]) {
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
         expect.soft(overflow, `${name}: page must not scroll horizontally`).toBeLessThanOrEqual(0);
-        await expect
-          .soft(page)
-          .toHaveScreenshot(`${name}-${theme}.png`, { timeout: 20_000, mask: options?.mask ?? [] });
+        await expectScreen(page, `${name}-${theme}.png`, {
+          timeout: 20_000,
+          mask: options?.mask ?? [],
+          fullPage: false,
+          soft: true,
+        });
       },
     });
     // Refused sign-ins (wrong password, wrong code) are expected 4xx responses the browser logs.

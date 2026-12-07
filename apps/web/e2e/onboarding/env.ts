@@ -47,3 +47,9 @@ export interface OnboardingRunEnv {
   /** Items of the "screens" case the desk screens look at. */
   documentPendingOriginal: string;
 }
+
+/**
+ * When the "screens" candidate's consents are stored as given (set by the setup), so the line "You agreed on
+ * <date>" is as long on every day the tests run (two digits for the day).
+ */
+export const FIXED_CONSENT_TIME = '2026-11-28T10:30:00.000Z';

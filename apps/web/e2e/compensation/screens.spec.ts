@@ -8,6 +8,7 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { closeCompDb, personIdBySeat, query } from './db';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every compensation screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -165,8 +166,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
       // The organisation's date comes from the server and moves every day: the date fields and the
       // sentence naming the month are masked so the baselines do not depend on the day.
-      await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-        fullPage: true,
+      await expectScreen(page, `${screen.name}-${theme}.png`, {
         mask: [
           page.locator(
             'main button[aria-haspopup="dialog"], [role="dialog"] button[aria-haspopup="dialog"]',

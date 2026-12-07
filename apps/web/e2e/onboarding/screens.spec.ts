@@ -3,6 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { ready } from '../hiring/session';
 import { CANDIDATES, onbCandidateState } from './env';
 import { readEnv } from './support';
+import { DATE_TEXT, expectScreen } from '../shared/screen';
 
 /*
  * Every onboarding screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and dark,
@@ -45,9 +46,9 @@ async function check(page: Page, name: string, theme: string) {
   // A page scrolled to reach an item would show its fixed bars part-way down the picture.
   await page.evaluate(() => window.scrollTo(0, 0));
   await ready(page);
-  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, {
-    fullPage: true,
+  await expectScreen(page, `${name}-${theme}.png`, {
     mask: volatile(page),
+    fixedText: DATE_TEXT,
   });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),

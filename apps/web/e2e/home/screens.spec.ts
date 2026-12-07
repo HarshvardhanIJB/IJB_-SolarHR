@@ -10,6 +10,7 @@ import {
 } from '../auth/fixtures';
 import { EMPLOYEE_STATE, HR_STATE, MANAGER_STATE, PEOPLE } from './env';
 import { closeHomeDb } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every screen of the package in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -196,8 +197,7 @@ for (const theme of ['light', 'dark'] as const) {
         );
         expect(text).not.toMatch(/\b(?:hr_admin|hiring_manager|hr_executive|it_support)\b/);
         expect(text).not.toMatch(/\bhome\.[a-zA-Z]+\.[a-zA-Z]+/);
-        await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-          fullPage: true,
+        await expectScreen(page, `${screen.name}-${theme}.png`, {
           ...(screen.mask ? { mask: screen.mask(page) } : {}),
         });
         const overflow = await page.evaluate(

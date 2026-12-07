@@ -3,6 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { ready } from '../hiring/session';
 import { CANDIDATES, OFFERS_CANDIDATE_STATE } from './env';
 import { readEnv } from './support';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every offers screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and dark,
@@ -47,8 +48,7 @@ async function check(page: Page, name: string, theme: string) {
     height: Math.min(Math.max(height, 600), 4000),
   });
   await ready(page);
-  await expect(page).toHaveScreenshot(`${name}-${theme}.png`, {
-    fullPage: true,
+  await expectScreen(page, `${name}-${theme}.png`, {
     mask: volatile(page),
   });
   expect(

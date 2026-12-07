@@ -10,6 +10,7 @@ import {
 } from '../auth/fixtures';
 import { DIRECTOR_STATE, IDS_FILE, MAKER_STATE, PEOPLE } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
+import { expectScreen } from '../shared/screen';
 
 /*
  * Every compliance screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with no
@@ -228,8 +229,7 @@ for (const theme of ['light', 'dark'] as const) {
         if (screen.shot) {
           await expect(screen.shot(page)).toHaveScreenshot(`${screen.name}-${theme}.png`);
         } else {
-          await expect(page).toHaveScreenshot(`${screen.name}-${theme}.png`, {
-            fullPage: true,
+          await expectScreen(page, `${screen.name}-${theme}.png`, {
             ...(screen.mask ? { mask: screen.mask(page) } : {}),
           });
         }
