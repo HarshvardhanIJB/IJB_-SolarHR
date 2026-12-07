@@ -26,6 +26,15 @@ export interface OrgStaff {
   password: string;
 }
 
+/** The keys of every role in the organisation (the starter roles and what module seeds add). */
+export async function allRoleKeys(): Promise<string[]> {
+  const { rows } = await database().pool.query<{ key: string }>(
+    `select r.key from roles r join orgs o on o.id = r.org_id where o.slug = $1 order by r.key`,
+    [getEnv().AUTH_ORG_SLUG],
+  );
+  return rows.map((r) => r.key);
+}
+
 /** A new staff login holding the given roles org-wide (invented person). */
 export async function createOrgStaff(name: string, roleKeys: string[]): Promise<OrgStaff> {
   const { db, pool } = database();
