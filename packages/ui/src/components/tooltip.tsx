@@ -1,14 +1,45 @@
 'use client';
 
 import { Tooltip as T } from 'radix-ui';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
-export const TooltipProvider = ({ children }: { children: ReactNode }) => (
-  <T.Provider delayDuration={500} skipDelayDuration={300}>
-    {children}
-  </T.Provider>
-);
+/*
+ * Focus alone does not open a tooltip: a sheet or dialog that opens puts focus on a button by itself,
+ * and a tap focuses what it touches. Only a key that moves focus counts as the person going there.
+ */
+const FOCUS_KEYS = new Set([
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+]);
+let focusMovedByKey = false;
+
+export const TooltipProvider = ({ children }: { children: ReactNode }) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      focusMovedByKey = FOCUS_KEYS.has(e.key);
+    };
+    const onPointer = () => {
+      focusMovedByKey = false;
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPointer, true);
+    };
+  }, []);
+  return (
+    <T.Provider delayDuration={500} skipDelayDuration={300}>
+      {children}
+    </T.Provider>
+  );
+};
 
 export interface TooltipProps {
   content: ReactNode;
@@ -20,7 +51,7 @@ export interface TooltipProps {
 
 /**
  * Tooltip: supplementary only. Never the sole home of an action or required information
- * (hover-only actions are not allowed). Opens on hover and keyboard focus.
+ * (hover-only actions are not allowed). Opens on hover, and on focus the keyboard moved there.
  */
 export function Tooltip({
   content,
@@ -31,7 +62,15 @@ export function Tooltip({
 }: TooltipProps) {
   return (
     <T.Root>
-      <T.Trigger asChild>{children}</T.Trigger>
+      <T.Trigger
+        asChild
+        onFocus={(e) => {
+          // Radix opens on focus unless the event's default was prevented.
+          if (!focusMovedByKey) e.preventDefault();
+        }}
+      >
+        {children}
+      </T.Trigger>
       <T.Portal>
         <T.Content
           side={side}

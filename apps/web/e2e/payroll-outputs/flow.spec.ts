@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { businessDate } from '@solarhr/core';
+import { financialYear } from '@solarhr/module-statutory/client';
 import {
   ASHA_STATE,
   BALA_STATE,
@@ -202,12 +204,15 @@ test('the cost report by department matches the register', async ({ browser, bas
   const gross = await maker.page.getByTestId('total-gross').innerText();
   const employer = await maker.page.getByTestId('total-employerContributions').innerText();
   await open(viewer.page, '/staff/payroll/reports');
-  // The range is chosen here, not left to the default: the page's default runs from April of the calendar
-  // year to the month of today, which is empty from January to March (reported in the handoff).
-  await viewer.page.getByRole('textbox', { name: 'From' }).fill('2026-04');
-  await viewer.page.getByRole('textbox', { name: 'To' }).fill('2026-10');
-  await expect(viewer.page.getByTestId('cost-table')).toBeVisible();
-  // The range takes in both months of the story.
+  // The default range is the financial year so far, April of last year from January to March.
+  const today = businessDate('Asia/Kolkata');
+  const year = financialYear(today);
+  await expect(viewer.page.getByRole('textbox', { name: 'From' })).toHaveValue(
+    year.from.slice(0, 7),
+  );
+  await expect(viewer.page.getByRole('textbox', { name: 'To' })).toHaveValue(today.slice(0, 7));
+  // The story's runs are of 2026-27: the default range holds them while today is in that year.
+  if (year.label === '2026-27') await expect(viewer.page.getByTestId('cost-table')).toBeVisible();
   await viewer.page.getByText('One run', { exact: true }).click();
   await viewer.page.getByRole('combobox', { name: 'Run' }).click();
   await viewer.page.getByRole('option', { name: /^WPY monthly payroll · August 2026$/ }).click();
