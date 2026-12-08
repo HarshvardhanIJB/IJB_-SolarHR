@@ -56,15 +56,12 @@
     "seat": "Position",
     "sameSeat": "Stays in the present position",
     "vacantSeat": "{title} ({code}, vacant)",
-    "seatBlockedPay": "Moving to another position is not possible yet: pay is recorded against the present one. Changes within the position work.",
-    "seatBlockedProbation": "Moving to another position is not possible during probation. Changes within the position work.",
     "title_": "Title",
     "newTitle": "Title",
     "designation": "Designation",
     "grade": "Grade",
     "department": "Department",
     "location": "Location",
-    "entity": "Legal entity",
     "manager": "Reports to",
     "unchanged": "No change",
     "none": "None",
@@ -81,7 +78,8 @@
     "sent": "Sent for approval",
     "summary": "Before and after",
     "before": "Now",
-    "after": "After the move"
+    "after": "After the move",
+    "earliest": "Earliest {date}: payroll before it is locked."
   },
   "fields": {
     "title": "Title",

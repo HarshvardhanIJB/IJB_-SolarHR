@@ -210,8 +210,6 @@
       "badSeat": "That position cannot be used.",
       "beforeStart": "The date must be after the person started in this position.",
       "seatHeld": "That position is not vacant from that date.",
-      "payrollCannotFollow": "This person's pay is recorded against the present position, so a move to another position is not possible yet.",
-      "onProbation": "A move to another position is not possible during probation.",
       "nothingChanges": "Nothing changes. Choose what is different.",
       "promotionNeedsGrade": "A promotion changes the grade, designation or title.",
       "redesignationOnlyName": "A redesignation changes only the title or designation.",
@@ -229,7 +227,9 @@
       "reasonRequired": "Give a reason of at least five characters.",
       "ownProposal": "Someone else has to cancel a move you proposed.",
       "notPending": "This has already been decided.",
-      "nothingToSign": "There is nothing to sign."
+      "nothingToSign": "There is nothing to sign.",
+      "otherEmployer": "A move to another legal entity is a change of employer and cannot be made here.",
+      "periodLocked": "Payroll for that period is already locked. The first date allowed is {date}."
     },
     "people": {
       "invalid": "Check the entries and try again.",
@@ -253,7 +253,8 @@
       "badReportsTo": "That manager's position cannot be used.",
       "headExists": "The department already has a head.",
       "laterChangeScheduled": "A later change to this position is already scheduled.",
-      "seatHeld": "That position is already held."
+      "seatHeld": "That position is already held.",
+      "otherEmployer": "A move to another legal entity is a change of employer and cannot be made here."
     }
   },
   "decide": {

@@ -148,10 +148,11 @@ function sqlCodes(orgId: string, personIds: readonly string[]) {
     return sql`select null::uuid as person_id, null::text as code where false`;
   return sql`select e.person_id, d.employee_code as code
                from employments e left join employment_details d on d.employment_id = e.id
-              where e.org_id = ${orgId}::uuid and e.person_id in (${sql.join(
-                personIds.map((id) => sql`${id}::uuid`),
-                sql`, `,
-              )})`;
+              where e.org_id = ${orgId}::uuid and e.continued_by_employment_id is null
+                and e.person_id in (${sql.join(
+                  personIds.map((id) => sql`${id}::uuid`),
+                  sql`, `,
+                )})`;
 }
 
 export interface SheetLine {

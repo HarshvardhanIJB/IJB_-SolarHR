@@ -45,7 +45,9 @@ export async function celebrations(
     hide_birthday: boolean;
   }>(sql`
     select people.id, people.full_name, v.title, d.name as department,
-           coalesce(ed.date_of_joining, e.start_date)::text as joined_on,
+           coalesce(ed.date_of_joining,
+             (select min(h.start_date) from employments h where h.continued_by_employment_id = e.id),
+             e.start_date)::text as joined_on,
            pd.date_of_birth::text as date_of_birth,
            coalesce(pref.hide_birthday, false) as hide_birthday
       from people

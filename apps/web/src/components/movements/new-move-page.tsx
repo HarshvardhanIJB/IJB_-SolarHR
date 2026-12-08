@@ -25,17 +25,11 @@ import {
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { DateField, PersonPicker, useErrorText, useFail, useNs } from '../records/shared';
+import { DateField, day, PersonPicker, useErrorText, useFail, useNs } from '../records/shared';
 
 const SAME = 'same';
 
-type Key =
-  | 'designationId'
-  | 'gradeId'
-  | 'departmentId'
-  | 'locationId'
-  | 'legalEntityId'
-  | 'reportsToPositionId';
+type Key = 'designationId' | 'gradeId' | 'departmentId' | 'locationId' | 'reportsToPositionId';
 
 /** Propose a transfer, promotion or redesignation: what changes, from when, and the team. */
 export function NewMovePage({ personId: initial }: { personId?: string }) {
@@ -173,37 +167,37 @@ export function NewMovePage({ personId: initial }: { personId?: string }) {
                 options={MOVEMENT_KINDS.map((k) => ({ value: k, label: tk(k) }))}
                 fullWidth
               />
-              <Field label={t('effective')} required>
-                <DateField value={date} onChange={setEffectiveOn} testId="effective-on" />
-              </Field>
-              {data.seatBlockers.length > 0 ? (
-                <Banner
-                  tone="info"
-                  title={
-                    data.seatBlockers.includes('pay')
-                      ? t('seatBlockedPay')
-                      : t('seatBlockedProbation')
-                  }
+              <Field
+                label={t('effective')}
+                required
+                {...(data.earliestDate
+                  ? { hint: t('earliest', { date: day(data.earliestDate) }) }
+                  : {})}
+              >
+                <DateField
+                  value={date}
+                  onChange={setEffectiveOn}
+                  testId="effective-on"
+                  {...(data.earliestDate ? { min: data.earliestDate } : {})}
                 />
-              ) : (
-                kind !== 'redesignation' && (
-                  <Field label={t('seat')}>
-                    <Select
-                      value={seat}
-                      onValueChange={(v) => {
-                        setSeat(v);
-                        setTeam('');
-                      }}
-                      options={[
-                        { value: SAME, label: t('sameSeat') },
-                        ...data.vacantSeats.map((s) => ({
-                          value: s.positionId,
-                          label: t('vacantSeat', { title: s.title, code: s.code }),
-                        })),
-                      ]}
-                    />
-                  </Field>
-                )
+              </Field>
+              {kind !== 'redesignation' && (
+                <Field label={t('seat')}>
+                  <Select
+                    value={seat}
+                    onValueChange={(v) => {
+                      setSeat(v);
+                      setTeam('');
+                    }}
+                    options={[
+                      { value: SAME, label: t('sameSeat') },
+                      ...data.vacantSeats.map((s) => ({
+                        value: s.positionId,
+                        label: t('vacantSeat', { title: s.title, code: s.code }),
+                      })),
+                    ]}
+                  />
+                </Field>
               )}
               <Field label={t('newTitle')}>
                 <Input
@@ -219,7 +213,6 @@ export function NewMovePage({ personId: initial }: { personId?: string }) {
                   {choose('gradeId', t('grade'), data.grades)}
                   {choose('departmentId', t('department'), data.departments)}
                   {choose('locationId', t('location'), data.locations)}
-                  {choose('legalEntityId', t('entity'), data.entities)}
                   {choose(
                     'reportsToPositionId',
                     t('manager'),

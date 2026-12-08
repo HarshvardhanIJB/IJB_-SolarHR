@@ -296,7 +296,7 @@ CREATE TABLE "movements" (
 	"approved_by" uuid,
 	"decided_at" timestamp with time zone,
 	"applied_at" timestamp with time zone,
-	"applied_employment_id" uuid,
+	"change_request_id" uuid,
 	"failure_code" text,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
@@ -345,8 +345,7 @@ CREATE TABLE "person_change_requests" (
 );
 --> statement-breakpoint
 ALTER TABLE "person_change_requests" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-DROP INDEX "employment_details_code_uq";--> statement-breakpoint
-ALTER TABLE "employment_details" ADD COLUMN "continues_employment_id" uuid;--> statement-breakpoint
+ALTER TABLE "employments" ADD COLUMN "continued_by_employment_id" uuid;--> statement-breakpoint
 ALTER TABLE "asset_clearance_lines" ADD CONSTRAINT "asset_clearance_lines_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "asset_clearance_lines" ADD CONSTRAINT "asset_clearance_lines_clearance_id_asset_clearances_id_fk" FOREIGN KEY ("clearance_id") REFERENCES "public"."asset_clearances"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "asset_clearance_lines" ADD CONSTRAINT "asset_clearance_lines_holding_id_asset_holdings_id_fk" FOREIGN KEY ("holding_id") REFERENCES "public"."asset_holdings"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -408,7 +407,7 @@ ALTER TABLE "movements" ADD CONSTRAINT "movements_from_employment_id_employments
 ALTER TABLE "movements" ADD CONSTRAINT "movements_from_position_id_positions_id_fk" FOREIGN KEY ("from_position_id") REFERENCES "public"."positions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "movements" ADD CONSTRAINT "movements_to_position_id_positions_id_fk" FOREIGN KEY ("to_position_id") REFERENCES "public"."positions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "movements" ADD CONSTRAINT "movements_team_to_position_id_positions_id_fk" FOREIGN KEY ("team_to_position_id") REFERENCES "public"."positions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "movements" ADD CONSTRAINT "movements_applied_employment_id_employments_id_fk" FOREIGN KEY ("applied_employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "movements" ADD CONSTRAINT "movements_change_request_id_position_change_requests_id_fk" FOREIGN KEY ("change_request_id") REFERENCES "public"."position_change_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "movements" ADD CONSTRAINT "movements_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "movements" ADD CONSTRAINT "movements_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "person_celebration_preferences" ADD CONSTRAINT "person_celebration_preferences_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -437,8 +436,9 @@ CREATE UNIQUE INDEX "movements_open_uq" ON "movements" USING btree ("person_id")
 CREATE UNIQUE INDEX "person_celebration_preferences_person_uq" ON "person_celebration_preferences" USING btree ("person_id");--> statement-breakpoint
 CREATE INDEX "person_change_requests_person_idx" ON "person_change_requests" USING btree ("person_id","status");--> statement-breakpoint
 CREATE INDEX "person_change_requests_status_idx" ON "person_change_requests" USING btree ("org_id","status");--> statement-breakpoint
-ALTER TABLE "employment_details" ADD CONSTRAINT "employment_details_continues_employment_id_employments_id_fk" FOREIGN KEY ("continues_employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "employment_details_code_uq" ON "employment_details" USING btree ("org_id","employee_code") WHERE "employment_details"."employee_code" is not null and "employment_details"."continues_employment_id" is null;--> statement-breakpoint
+ALTER TABLE "employments" ADD CONSTRAINT "employments_continued_by_employment_id_employments_id_fk" FOREIGN KEY ("continued_by_employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "employments_continued_by_idx" ON "employments" USING btree ("continued_by_employment_id");--> statement-breakpoint
+ALTER TABLE "employments" ADD CONSTRAINT "employments_continued_closed_ck" CHECK ("employments"."continued_by_employment_id" is null or "employments"."end_date" is not null);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "asset_clearance_lines" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("asset_clearance_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("asset_clearance_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "asset_clearances" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("asset_clearances"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("asset_clearances"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "asset_events" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("asset_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("asset_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
@@ -552,3 +552,18 @@ CREATE TRIGGER person_change_requests_guard_ck
 REVOKE UPDATE, DELETE, TRUNCATE ON asset_events, asset_reminders FROM solarhr_app;
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON asset_types, assets, asset_handovers, asset_holdings, asset_kits, asset_reports, asset_clearances, asset_clearance_lines, asset_write_offs, movements, movement_pay_markers, movement_letters, person_change_requests, person_celebration_preferences FROM solarhr_app;
+--> statement-breakpoint
+-- A closed seat period of a moved person is history: it is written once and never changed.
+CREATE FUNCTION employments_history_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.continued_by_employment_id IS NOT NULL THEN
+    RAISE EXCEPTION 'an earlier seat period cannot be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER employments_history_guard_ck
+  BEFORE UPDATE ON employments
+  FOR EACH ROW EXECUTE FUNCTION employments_history_guard();

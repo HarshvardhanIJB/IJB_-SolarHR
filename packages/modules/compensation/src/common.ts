@@ -146,11 +146,13 @@ export async function employmentFactsList(
 }
 
 async function factsQuery(s: ScopedSession, cond: SQL, extra: SQL, asOf: string) {
-  const ref = sql`(case when e.start_date > ${asOf}::date then e.start_date
+  // `svc` is the first day of continuous service: after a seat move the live row's own start only
+  // says since when the person has held the seat, and the earlier seats are closed rows naming it.
+  const ref = sql`(case when svc.since > ${asOf}::date then svc.since
                         else least(coalesce(e.end_date, ${asOf}::date), ${asOf}::date) end)`;
   const result = await s.tx.execute<FactsRow>(sql`
     select e.id as employment_id, e.person_id, people.full_name,
-           e.start_date::text as start_date, e.end_date::text as end_date,
+           svc.since::text as start_date, e.end_date::text as end_date,
            d.employee_code, pos.id as position_id, pos.code as position_code, v.title,
            v.department_id, v.legal_entity_id, le.code as entity_code,
            g.id as grade_id, g.code as grade_code, g.label as grade_label,
@@ -158,9 +160,15 @@ async function factsQuery(s: ScopedSession, cond: SQL, extra: SQL, asOf: string)
            pd.date_of_birth::text as date_of_birth
       from employments e
       join people on people.id = e.person_id
-      join positions pos on pos.id = e.position_id
+      cross join lateral (
+        select coalesce(min(h.start_date), e.start_date) as since
+          from employments h where h.continued_by_employment_id = e.id) svc
+      left join employments past
+        on past.continued_by_employment_id = e.id
+       and past.start_date <= ${ref} and past.end_date >= ${ref}
+      join positions pos on pos.id = coalesce(past.position_id, e.position_id)
       join position_versions v
-        on v.position_id = e.position_id and v.org_id = e.org_id
+        on v.position_id = pos.id and v.org_id = e.org_id
        and v.effective_from <= ${ref}
        and (v.effective_to is null or v.effective_to >= ${ref})
       join grades g on g.id = v.grade_id
@@ -168,7 +176,8 @@ async function factsQuery(s: ScopedSession, cond: SQL, extra: SQL, asOf: string)
       left join locations loc on loc.id = v.location_id
       left join employment_details d on d.employment_id = e.id
       left join person_details pd on pd.person_id = e.person_id
-     where e.org_id = ${s.actor.orgId}::uuid and ${extra} and ${cond}
+     where e.org_id = ${s.actor.orgId}::uuid and e.continued_by_employment_id is null
+       and ${extra} and ${cond}
      order by people.full_name, e.start_date desc`);
   return result.rows;
 }

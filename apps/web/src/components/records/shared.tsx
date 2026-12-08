@@ -30,9 +30,12 @@ export function useErrorText() {
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
-      const [, module, code] = /^errors\.(\w+)\.(\w+)$/.exec(message) ?? [];
+      // Some messages name a date, carried as a last part of the key.
+      const [, module, code, date] =
+        /^errors\.(\w+)\.(\w+)(?:\.(\d{4}-\d{2}-\d{2}))?$/.exec(message) ?? [];
       if (module && code) {
-        if (t.has(`${module}.${code}`)) return t(`${module}.${code}`);
+        if (t.has(`${module}.${code}`))
+          return t(`${module}.${code}`, date ? { date: formatDate(date, 'en-IN') } : {});
         if (module === 'documents' && documents.has(code)) return documents(code);
       }
       return t('generic');

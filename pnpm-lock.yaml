@@ -639,12 +639,27 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
       '@solarhr/module-joining':
         specifier: workspace:*
         version: link:../joining
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-payroll-outputs':
+        specifier: workspace:*
+        version: link:../payroll-outputs
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
       tsx:
         specifier: 4.23.15
         version: 4.23.15

@@ -24,12 +24,14 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import {
+  continuousServiceStarts,
   createPerson,
   currentHolder,
   endEmployment,
   getJobDescription,
   getPositionAsOf,
   managerOf,
+  moveSeat,
   positionHistory,
   positionIdsByCode,
   positionsAsOf,
@@ -515,5 +517,42 @@ describe.skipIf(!gate.available)('organisation structure (database)', () => {
         effectiveTo: '2024-12-31',
       }),
     ).rejects.toThrow();
+  });
+
+  it('moves an employment to another seat, keeping its id and the history of both seats', async () => {
+    const admin = await t.actor('admin');
+    const employmentId = t.id('employment:POS-0007');
+    const move = (onDate: string, toPositionId: string) =>
+      withScope(t.client.db, admin, (s) =>
+        moveSeat(s, { employmentId, toPositionId, onDate, reason: 'Team change' }),
+      );
+    // Another employer and a held seat are refused.
+    await expect(move('2026-03-01', t.id('position:POS-0013'))).rejects.toMatchObject({
+      code: 'errors.org.otherEmployer',
+    });
+    await expect(move('2026-03-01', t.id('position:POS-0005'))).rejects.toMatchObject({
+      code: 'errors.org.seatHeld',
+    });
+    const [before] = await t.client.db
+      .select()
+      .from(employments)
+      .where(eq(employments.id, employmentId));
+    const moved = await move('2026-03-01', t.id('position:POS-0006'));
+    expect(moved.employment).toMatchObject({ id: employmentId, startDate: '2026-03-01' });
+    expect(moved.previous).toMatchObject({
+      positionId: before!.positionId,
+      startDate: before!.startDate,
+      endDate: '2026-02-28',
+      continuedByEmploymentId: employmentId,
+    });
+    expect(
+      (await continuousServiceStarts(t.client.db, t.orgId, [employmentId])).get(employmentId),
+    ).toBe(before!.startDate);
+    // The earlier period cannot be ended or moved again as if it were an employment.
+    await expect(
+      withScope(t.client.db, admin, (s) =>
+        endEmployment(s, moved.previous.id, { endDate: '2026-02-01' }),
+      ),
+    ).rejects.toBeInstanceOf(NotFoundError);
   });
 });

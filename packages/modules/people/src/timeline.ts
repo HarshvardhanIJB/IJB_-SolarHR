@@ -92,9 +92,8 @@ interface VersionRow extends Record<string, unknown> {
   date_of_joining: string | null;
   confirmation_date: string | null;
   exit_date: string | null;
-  /** The earlier employment this one carries on from (a seat move). */
-  continues_employment_id: string | null;
-  continued: boolean;
+  /** True for the closed row of a seat the person has since moved out of (WP-55). */
+  earlier_seat: boolean;
 }
 
 /**
@@ -107,15 +106,16 @@ async function organisationEntries(
   personId: string,
 ): Promise<Omit<TimelineEntry, 'id' | 'source' | 'sourceLabel' | 'placeholder'>[]> {
   const result = await s.tx.execute<VersionRow>(sql`
-    select e.id as employment_id, e.start_date::text as start_date, e.end_date::text as end_date,
+    select coalesce(e.continued_by_employment_id, e.id) as employment_id,
+           e.start_date::text as start_date, e.end_date::text as end_date,
            e.position_id, pos.code as position_code,
            greatest(v.effective_from, e.start_date)::text as from_date,
            v.title, d.name as department, g.code as grade, le.code as entity, l.name as location,
            v.reports_to_position_id,
            mv.title as manager_title, mp.full_name as manager_name,
            ed.date_of_joining::text as date_of_joining, ed.confirmation_date::text as confirmation_date,
-           ed.exit_date::text as exit_date, ed.continues_employment_id,
-           exists (select 1 from employment_details nx where nx.continues_employment_id = e.id) as continued
+           ed.exit_date::text as exit_date,
+           e.continued_by_employment_id is not null as earlier_seat
       from employments e
       join positions pos on pos.id = e.position_id
       join position_versions v
@@ -134,7 +134,8 @@ async function organisationEntries(
        and me.start_date <= greatest(v.effective_from, e.start_date)
        and (me.end_date is null or me.end_date >= greatest(v.effective_from, e.start_date))
       left join people mp on mp.id = me.person_id
-      left join employment_details ed on ed.employment_id = e.id
+      left join employment_details ed
+        on ed.employment_id = coalesce(e.continued_by_employment_id, e.id)
      where e.org_id = ${s.actor.orgId}::uuid and e.person_id = ${personId}::uuid
      order by e.start_date, v.effective_from`);
 
@@ -147,24 +148,25 @@ async function organisationEntries(
     detail: string | null = null,
   ) => entries.push({ date, kind, from, to, detail });
 
+  const exits = new Set<string>();
   let previous: VersionRow | null = null;
   let previousEmployment: string | null = null;
   for (const row of result.rows) {
     const manager = row.manager_name ?? (row.manager_title ? `(${row.manager_title})` : null);
+    // A seat move keeps one employment: one join, one exit, and a change of position between.
     if (row.employment_id !== previousEmployment) {
-      // An employment that carries on from another (a seat move) is neither a join nor an exit.
-      const carried = row.continues_employment_id !== null && previous !== null;
-      if (!carried) {
-        const joined = row.date_of_joining ?? row.start_date;
-        entry(joined, 'joined', null, row.title, `${row.position_code} · ${row.department}`);
-        previous = null;
-      } else {
-        entry(row.start_date, 'position', previous!.position_code, row.position_code);
-      }
-      if (row.confirmation_date && !carried) entry(row.confirmation_date, 'confirmed', null, null);
-      const left = row.exit_date ?? (row.continued ? null : row.end_date);
-      if (left) entry(left, 'exited', row.title, null);
+      const joined = row.date_of_joining ?? row.start_date;
+      entry(joined, 'joined', null, row.title, `${row.position_code} · ${row.department}`);
+      if (row.confirmation_date) entry(row.confirmation_date, 'confirmed', null, null);
+      previous = null;
       previousEmployment = row.employment_id;
+    } else if (previous && previous.position_id !== row.position_id) {
+      entry(row.from_date, 'position', previous.position_code, row.position_code);
+    }
+    const left = row.earlier_seat ? null : (row.exit_date ?? row.end_date);
+    if (left && !exits.has(row.employment_id)) {
+      exits.add(row.employment_id);
+      entry(left, 'exited', row.title, null);
     }
     if (previous) {
       const date = row.from_date;

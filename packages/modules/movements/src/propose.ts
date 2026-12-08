@@ -4,7 +4,6 @@ import {
   departments,
   designations,
   grades,
-  legalEntities,
   locations,
   movements,
 } from '@solarhr/db';
@@ -32,7 +31,7 @@ import {
   trustedSession,
 } from './context';
 import { AUDIT, MOVE_ENTITY, movementPermissions as p } from './permissions';
-import { carryBlockers, movementInput, planMove, type MovementInput } from './plan';
+import { firstAllowedDate, movementInput, planMove, type MovementInput } from './plan';
 
 /*
  * Proposing a move and what its approval does. HR or a manager proposes; the route is data; the
@@ -332,11 +331,6 @@ export async function movementOptions(
       .from(table as typeof departments)
       .where(eq(table.orgId, orgId))
       .orderBy(asc(table.name));
-  const entities = await t.tx
-    .select({ id: legalEntities.id, name: legalEntities.legalName })
-    .from(legalEntities)
-    .where(eq(legalEntities.orgId, orgId))
-    .orderBy(asc(legalEntities.legalName));
   const gradeRows = await t.tx
     .select({ id: grades.id, code: grades.code, rank: grades.rank })
     .from(grades)
@@ -356,7 +350,10 @@ export async function movementOptions(
       reportsToPositionId: job.reportsToPositionId,
     },
     before: await snapshotOf(t, job, today),
-    vacantSeats: readable.filter((n) => n.vacant).map(seat),
+    // Only seats of the same employer: another legal entity is not handled by a move.
+    vacantSeats: readable
+      .filter((n) => n.vacant && n.legalEntityId === job.legalEntityId)
+      .map(seat),
     managerSeats: readable
       .filter((n) => n.status === 'active' && n.positionId !== job.positionId)
       .map(seat),
@@ -369,9 +366,8 @@ export async function movementOptions(
     departments: await named(departments),
     designations: await named(designations),
     locations: await named(locations),
-    entities,
     grades: gradeRows.map((g) => ({ id: g.id, name: g.code })),
-    /** Why a move to another seat is not possible for this person yet. */
-    seatBlockers: await carryBlockers(t, job.employmentId),
+    /** The first date a move may take effect (after the last locked or paid pay period). */
+    earliestDate: await firstAllowedDate(t, input.personId),
   };
 }

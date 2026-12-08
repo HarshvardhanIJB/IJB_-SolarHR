@@ -1,5 +1,5 @@
 {
-  "id": "e7a0b866-505a-48c7-9f60-e2033f29c1bb",
+  "id": "92411021-f174-48f7-aaab-37903023ebed",
   "prevId": "72170bbb-83d1-4d7c-b386-72fe4de6deff",
   "version": "7",
   "dialect": "postgresql",
@@ -7564,6 +7564,12 @@
           "notNull": true,
           "default": "'manual'"
         },
+        "continued_by_employment_id": {
+          "name": "continued_by_employment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -7633,6 +7639,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "employments_continued_by_idx": {
+          "name": "employments_continued_by_idx",
+          "columns": [
+            {
+              "expression": "continued_by_employment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7674,6 +7695,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "employments_continued_by_employment_id_employments_id_fk": {
+          "name": "employments_continued_by_employment_id_employments_id_fk",
+          "tableFrom": "employments",
+          "tableTo": "employments",
+          "columnsFrom": [
+            "continued_by_employment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -7694,6 +7728,10 @@
         "employments_dates_ck": {
           "name": "employments_dates_ck",
           "value": "\"employments\".\"end_date\" is null or \"employments\".\"end_date\" >= \"employments\".\"start_date\""
+        },
+        "employments_continued_closed_ck": {
+          "name": "employments_continued_closed_ck",
+          "value": "\"employments\".\"continued_by_employment_id\" is null or \"employments\".\"end_date\" is not null"
         }
       },
       "isRLSEnabled": false
@@ -10134,12 +10172,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "continues_employment_id": {
-          "name": "continues_employment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -10200,7 +10232,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"employment_details\".\"employee_code\" is not null and \"employment_details\".\"continues_employment_id\" is null",
+          "where": "\"employment_details\".\"employee_code\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -10226,19 +10258,6 @@
           "tableTo": "employments",
           "columnsFrom": [
             "employment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "employment_details_continues_employment_id_employments_id_fk": {
-          "name": "employment_details_continues_employment_id_employments_id_fk",
-          "tableFrom": "employment_details",
-          "tableTo": "employments",
-          "columnsFrom": [
-            "continues_employment_id"
           ],
           "columnsTo": [
             "id"
@@ -45588,8 +45607,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "applied_employment_id": {
-          "name": "applied_employment_id",
+        "change_request_id": {
+          "name": "change_request_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -45784,12 +45803,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "movements_applied_employment_id_employments_id_fk": {
-          "name": "movements_applied_employment_id_employments_id_fk",
+        "movements_change_request_id_position_change_requests_id_fk": {
+          "name": "movements_change_request_id_position_change_requests_id_fk",
           "tableFrom": "movements",
-          "tableTo": "employments",
+          "tableTo": "position_change_requests",
           "columnsFrom": [
-            "applied_employment_id"
+            "change_request_id"
           ],
           "columnsTo": [
             "id"

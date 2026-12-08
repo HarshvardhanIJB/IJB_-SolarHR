@@ -15,12 +15,13 @@ import {
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
 import { departments, legalEntities, orgs } from './org';
-import { employments, people, positions } from './org-structure';
+import { employments, people, positionChangeRequests, positions } from './org-structure';
 
 /*
  * Transfers, promotions and redesignations (WP-55, PPL-07). A movement is a request: it goes
  * through an approval route held as data and is applied on its effective date as new position
- * versions and, when the seat changes, as the end of one employment and the start of the next.
+ * versions (through the organisation's position-change path) and, when the seat changes, by moving
+ * the same employment to the new seat, with the time in the old one kept as a closed row.
  * Nothing is overwritten. Pay is not changed here: a marker tells the salary-revision package.
  */
 
@@ -90,7 +91,8 @@ export const movements = pgTable(
     approvedBy: uuid('approved_by'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     appliedAt: timestamp('applied_at', { withTimezone: true }),
-    appliedEmploymentId: uuid('applied_employment_id').references(() => employments.id),
+    /** The position change that wrote the person's seat values, when the move changed any. */
+    changeRequestId: uuid('change_request_id').references(() => positionChangeRequests.id),
     /** Why the scheduled move could not be applied (a translation key). */
     failureCode: text('failure_code'),
     ...scopeColumns(),

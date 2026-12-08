@@ -44,8 +44,12 @@ export interface CurrentJob {
   personId: string;
   personName: string;
   userId: string | null;
+  /** The live employment: it keeps its id when the person changes seats. */
   employmentId: string;
+  /** Since when the person has held this seat (not the start of service). */
   employmentStart: string;
+  /** True when the date falls in a seat the person has since moved out of. */
+  earlierSeat: boolean;
   positionId: string;
   legalEntityId: string | null;
   departmentId: string;
@@ -61,7 +65,9 @@ export interface CurrentJob {
 /** The job a person holds on a date. "Not found" when they hold none. */
 export async function jobOn(s: ScopedSession, personId: string, asOf: string): Promise<CurrentJob> {
   const result = await s.tx.execute<Record<string, string | null>>(sql`
-    select p.id as person_id, p.full_name, p.user_id, e.id as employment_id,
+    select p.id as person_id, p.full_name, p.user_id,
+           coalesce(e.continued_by_employment_id, e.id) as employment_id,
+           e.continued_by_employment_id is not null as earlier_seat,
            e.start_date::text as start_date, e.position_id, v.legal_entity_id, v.department_id,
            v.grade_id, v.designation_id, v.location_id, v.title, v.reports_to_position_id,
            ed.employee_code, coalesce(ed.exit_date, e.end_date)::text as exit_date
@@ -70,7 +76,8 @@ export async function jobOn(s: ScopedSession, personId: string, asOf: string): P
        and e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)
       join position_versions v on v.position_id = e.position_id and v.org_id = p.org_id
        and v.effective_from <= ${asOf}::date and (v.effective_to is null or v.effective_to >= ${asOf}::date)
-      left join employment_details ed on ed.employment_id = e.id
+      left join employment_details ed
+        on ed.employment_id = coalesce(e.continued_by_employment_id, e.id)
      where p.org_id = ${s.actor.orgId}::uuid and p.id = ${personId}::uuid
      order by e.start_date desc limit 1`);
   const row = result.rows[0];
@@ -81,6 +88,7 @@ export async function jobOn(s: ScopedSession, personId: string, asOf: string): P
     userId: row.user_id ?? null,
     employmentId: row.employment_id!,
     employmentStart: row.start_date!,
+    earlierSeat: String(row.earlier_seat) === 'true' || (row.earlier_seat as unknown) === true,
     positionId: row.position_id!,
     legalEntityId: row.legal_entity_id ?? null,
     departmentId: row.department_id!,

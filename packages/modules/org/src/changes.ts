@@ -248,6 +248,41 @@ function labelOf(input: ChangeInput, current: PositionNode | null): string {
   return base;
 }
 
+/** The record of one proposed change, with the scope columns of its result. */
+async function insertRequest(
+  s: ScopedSession,
+  input: ChangeInput,
+  current: PositionNode | null,
+  result: VersionValues,
+  makerId: string | null,
+) {
+  const payload: Record<string, unknown> =
+    input.kind === 'create' ||
+    input.kind === 'update' ||
+    input.kind === 'move' ||
+    input.kind === 'reporting_line'
+      ? { values: input.values }
+      : {};
+  const [request] = await s.tx
+    .insert(positionChangeRequests)
+    .values({
+      orgId: s.actor.orgId,
+      kind: input.kind,
+      status: 'pending',
+      positionId: current?.positionId ?? null,
+      payload,
+      effectiveFrom: input.effectiveFrom,
+      reason: input.reason ?? null,
+      label: labelOf(input, current),
+      departmentId: result.departmentId,
+      legalEntityId: result.legalEntityId,
+      createdBy: makerId,
+      updatedBy: makerId,
+    })
+    .returning();
+  return request!;
+}
+
 const VERB: Record<ChangeInput['kind'], string> = {
   create: 'New position',
   update: 'Change position',
@@ -309,35 +344,12 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
     throw new AccessDeniedError();
   await validateResult(s.tx, orgId, input, result, current, nodes);
 
-  const label = labelOf(input, current);
-  const payload: Record<string, unknown> =
-    input.kind === 'create' ||
-    input.kind === 'update' ||
-    input.kind === 'move' ||
-    input.kind === 'reporting_line'
-      ? { values: input.values }
-      : {};
-  const [request] = await s.tx
-    .insert(positionChangeRequests)
-    .values({
-      orgId,
-      kind: input.kind,
-      status: 'pending',
-      positionId: current?.positionId ?? null,
-      payload,
-      effectiveFrom: input.effectiveFrom,
-      reason: input.reason ?? null,
-      label,
-      departmentId: result.departmentId,
-      legalEntityId: result.legalEntityId,
-      createdBy: s.actor.userId,
-      updatedBy: s.actor.userId,
-    })
-    .returning();
+  const request = await insertRequest(s, input, current, result, s.actor.userId);
+  const label = request.label;
   await s.audit({
     action: 'org.position.change.propose',
     entityType: 'org.position_change',
-    entityId: request!.id,
+    entityId: request.id,
     after: {
       kind: input.kind,
       positionId: current?.positionId ?? null,
@@ -347,7 +359,7 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
   });
   const approval = await submitForApproval(s, {
     entityType: ENTITY_TYPE,
-    entityId: request!.id,
+    entityId: request.id,
     makerId: s.actor.userId!,
     title: `${VERB[input.kind]}: ${label}`.slice(0, 200),
     facts: {
@@ -630,51 +642,32 @@ export async function applyChangeRequest(
 }
 
 /**
- * Writes an approved change to one seat from a date, with the same checks as a position change
- * (references, reporting loop, one head per department). For a caller that has its own approval,
- * such as an employee movement (WP-55); the session needs no permission of its own.
+ * Records a change that another approval has already decided (an employee movement, WP-55) and
+ * applies it through the same path as a position change: the request is kept as approved, the
+ * checks and the version are `applyChangeRequest`'s. The session needs no permission of its own,
+ * so the caller must have checked who may propose and approve.
  */
-export async function applySeatChange(
+export async function applyDecidedChange(
   trusted: ScopedSession,
-  input: {
-    positionId: string;
-    effectiveFrom: string;
-    values: Partial<PositionValues>;
-    reason?: string | null;
-    metadata?: Record<string, unknown>;
-  },
-): Promise<void> {
+  rawInput: Extract<ChangeInput, { kind: 'update' | 'move' | 'reporting_line' }>,
+  decided: { proposedBy: string | null; approvedBy: string | null },
+): Promise<{ changeRequestId: string }> {
+  const input = changeInputSchema.parse(rawInput) as typeof rawInput;
   assertDate(input.effectiveFrom);
   const orgId = trusted.actor.orgId;
   const asOf = await orgToday(trusted.tx, orgId);
   const probeDate = input.effectiveFrom > asOf ? input.effectiveFrom : asOf;
-  const nodes = await loadNodes(trusted.tx, orgId, probeDate);
-  const current = nodes.find((node) => node.positionId === input.positionId);
-  if (!current) throw new NotFoundError();
-  const change = changeInputSchema.parse({
-    kind: 'move',
-    positionId: input.positionId,
-    effectiveFrom: input.effectiveFrom,
-    values: input.values,
-  });
-  const result = resultOf(change, current);
-  await validateResult(trusted.tx, orgId, change, result, current, nodes);
-  const written = await writeVersion(trusted.tx, {
+  const [current] = await loadNodes(
+    trusted.tx,
     orgId,
-    positionId: input.positionId,
-    effectiveFrom: input.effectiveFrom,
-    values: result,
-    by: trusted.actor.userId,
-    reason: input.reason ?? null,
-  });
-  await trusted.audit({
-    action: 'org.position.change.apply',
-    entityType: 'org.position',
-    entityId: input.positionId,
-    before: written.before,
-    after: result,
-    metadata: { effectiveFrom: input.effectiveFrom, ...input.metadata },
-  });
+    probeDate,
+    eq(positions.id, input.positionId),
+  );
+  if (!current) throw new NotFoundError();
+  const result = resultOf(input, current);
+  const request = await insertRequest(trusted, input, current, result, decided.proposedBy);
+  await applyChangeRequest(trusted, request.id, decided.approvedBy);
+  return { changeRequestId: request.id };
 }
 
 async function setRequestStatus(

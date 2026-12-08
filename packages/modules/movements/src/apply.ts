@@ -9,16 +9,17 @@ import {
   withScope,
 } from '@solarhr/core';
 import { rescopeHeldAssets } from '@solarhr/module-assets';
-import { applySeatChange, transferEmployment } from '@solarhr/module-org';
-import { carryEmploymentDetails } from '@solarhr/module-people';
+import { applyDecidedChange, continuousServiceStarts, moveSeat } from '@solarhr/module-org';
+import { ensureDateOfJoining } from '@solarhr/module-people';
 import { jobOn, orgToday, trustedSession } from './context';
 import { movementEvents, notifyQuietly } from './notify';
 import { AUDIT } from './permissions';
 import { movementInput, planMove } from './plan';
 
 /*
- * Applying a move: a new version of the seat from its date, the end of one employment and the start
- * of the next when the seat changes, the team's reporting lines as chosen, a letter to make and,
+ * Applying a move: the same employment goes to the new seat when the seat changes, the seat's values
+ * and the team's reporting lines are written through the organisation's position-change path, a
+ * letter is queued and,
  * when asked, a note that pay needs revising. Runs in the approval's transaction for a date of
  * today or earlier, or in the worker on the day.
  */
@@ -71,42 +72,53 @@ export async function applyMovement(
   }
   const plan = await planMove(t, { ...input, teamToPersonId: teamPerson });
 
-  let employmentId = row.fromEmploymentId;
+  // The same employment moves to the new seat, so pay, probation and the employee code stay.
+  const employmentId = row.fromEmploymentId;
   if (plan.seatChange) {
-    const next = await transferEmployment(t, {
-      employmentId: row.fromEmploymentId,
+    const since = (await continuousServiceStarts(t.tx, row.orgId, [employmentId])).get(
+      employmentId,
+    )!;
+    await ensureDateOfJoining(t, employmentId, since);
+    await moveSeat(t, {
+      employmentId,
       toPositionId: plan.targetPositionId,
-      effectiveFrom: row.effectiveOn,
-    });
-    employmentId = next.id;
-    await carryEmploymentDetails(t, {
-      fromEmploymentId: row.fromEmploymentId,
-      toEmploymentId: next.id,
+      onDate: row.effectiveOn,
+      reason: row.reason,
     });
   }
-  const metadata = { movementId: row.id, proposedBy: row.createdBy, approvedBy: row.approvedBy };
+  const decided = { proposedBy: row.createdBy, approvedBy: row.approvedBy };
+  let changeRequestId: string | null = null;
   if (Object.keys(plan.changes).length > 0) {
-    await applySeatChange(t, {
-      positionId: plan.targetPositionId,
-      effectiveFrom: row.effectiveOn,
-      values: plan.changes,
-      reason: row.reason,
-      metadata,
-    });
+    ({ changeRequestId } = await applyDecidedChange(
+      t,
+      {
+        kind: 'departmentId' in plan.changes ? 'move' : 'update',
+        positionId: plan.targetPositionId,
+        effectiveFrom: row.effectiveOn,
+        reason: row.reason,
+        values: plan.changes,
+      },
+      decided,
+    ));
   }
   if (plan.teamToPositionId) {
     for (const report of plan.reports) {
       // The new manager's own seat keeps its line: nobody reports to themselves.
       if (report.positionId === plan.teamToPositionId) continue;
-      await applySeatChange(t, {
-        positionId: report.positionId,
-        effectiveFrom: row.effectiveOn,
-        values: { reportsToPositionId: plan.teamToPositionId },
-        reason: row.reason,
-        metadata,
-      });
+      await applyDecidedChange(
+        t,
+        {
+          kind: 'reporting_line',
+          positionId: report.positionId,
+          effectiveFrom: row.effectiveOn,
+          reason: row.reason,
+          values: { reportsToPositionId: plan.teamToPositionId },
+        },
+        decided,
+      );
     }
   }
+  const metadata = { ...decided, movementId: row.id, changeRequestId };
 
   const scope = {
     legalEntityId: plan.result.legalEntityId,
@@ -131,7 +143,7 @@ export async function applyMovement(
     .set({
       status: 'applied',
       appliedAt: new Date(),
-      appliedEmploymentId: employmentId,
+      changeRequestId,
       failureCode: null,
     })
     .where(eq(movements.id, row.id));

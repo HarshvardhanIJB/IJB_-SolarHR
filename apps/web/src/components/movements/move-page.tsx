@@ -42,7 +42,8 @@ export function MovePage({ movementId }: { movementId: string }) {
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('back')} />;
   const move = query.data;
-  const failure = move.failureCode?.replace('errors.movements.', '');
+  const [failure, failureDate] =
+    move.failureCode?.replace('errors.movements.', '').split('.') ?? [];
 
   return (
     <Page width="reading">
@@ -65,7 +66,7 @@ export function MovePage({ movementId }: { movementId: string }) {
       />
       {failure && (
         <Banner tone="negative" title={t('failure')} className="mb-6">
-          {te.has(failure) ? te(failure) : ''}
+          {te.has(failure) ? te(failure, failureDate ? { date: day(failureDate) } : {}) : ''}
         </Banner>
       )}
       <Card>

@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { employments, people, positions } from '@solarhr/db';
+import { and, eq, gte, inArray, isNull, or } from '@solarhr/db/orm';
+import { employments, people, positions, type Executor } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -144,7 +144,7 @@ export async function endEmployment(
     .from(employments)
     .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, employmentId)))
     .for('update');
-  if (!row) throw new NotFoundError();
+  if (!row || row.continuedByEmploymentId) throw new NotFoundError();
   const scope = await s.where(positionsResource, p['org.position.manage']);
   const nodes = await loadNodes(
     s.tx,
@@ -176,31 +176,126 @@ export async function endEmployment(
 }
 
 /**
- * Moves a person to another seat on `effectiveFrom`: the employment in the old seat ends the day
- * before and the next one starts, so the old seat is vacant from that day and nothing is rewritten.
+ * Moves a person to another seat on `onDate`, keeping their employment: pay, contribution settings,
+ * exceptions, job facts, employee code and probation all hang on its id and are not touched. The
+ * live row takes the new seat from `onDate`; the time in the old seat is written as a closed row
+ * that names the live one. So the old seat is vacant from `onDate`, and both seats keep their
+ * history. A different legal entity is a different employer and is refused.
  */
-export async function transferEmployment(
+export async function moveSeat(
   s: ScopedSession,
-  input: { employmentId: string; toPositionId: string; effectiveFrom: string; reason?: string },
+  input: { employmentId: string; toPositionId: string; onDate: string; reason: string },
 ) {
-  assertDate(input.effectiveFrom);
-  const [current] = await s.tx
+  assertDate(input.onDate);
+  const orgId = s.actor.orgId;
+  const [live] = await s.tx
     .select()
     .from(employments)
-    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, input.employmentId)))
+    .where(and(eq(employments.orgId, orgId), eq(employments.id, input.employmentId)))
     .for('update');
-  if (!current) throw new NotFoundError();
-  if (current.positionId === input.toPositionId) throw new ValidationError('errors.org.sameSeat');
-  if (input.effectiveFrom <= current.startDate) throw new ValidationError('errors.org.badDate');
-  if (current.endDate) throw new ValidationError('errors.org.alreadyEnded');
-  await endEmployment(s, current.id, {
-    endDate: dayBefore(input.effectiveFrom),
-    reason: input.reason ?? 'Moved to another position',
+  if (!live || live.continuedByEmploymentId) throw new NotFoundError();
+  if (live.positionId === input.toPositionId) throw new ValidationError('errors.org.sameSeat');
+  if (input.onDate <= live.startDate) throw new ValidationError('errors.org.badDate');
+  if (live.endDate && live.endDate < input.onDate)
+    throw new ValidationError('errors.org.alreadyEnded');
+  // Serialise changes to both seats so two holders can never overlap.
+  await s.tx
+    .select({ id: positions.id })
+    .from(positions)
+    .where(inArray(positions.id, [live.positionId, input.toPositionId]))
+    .for('update');
+
+  const scope = await s.where(positionsResource, p['org.position.manage']);
+  const seatOn = async (positionId: string, date: string) =>
+    (await loadNodes(s.tx, orgId, date, and(scope, eq(positions.id, positionId))))[0];
+  const from = await seatOn(live.positionId, dayBefore(input.onDate));
+  const asOf = await orgToday(s.tx, orgId);
+  const to = await seatOn(input.toPositionId, input.onDate > asOf ? input.onDate : asOf);
+  if (!from || !to) throw new NotFoundError();
+  if (to.status !== 'active') throw new ValidationError('errors.org.positionClosed');
+  if (from.legalEntityId !== to.legalEntityId)
+    throw new ValidationError('errors.org.otherEmployer');
+  const [taken] = await s.tx
+    .select({ id: employments.id })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, orgId),
+        eq(employments.positionId, input.toPositionId),
+        or(isNull(employments.endDate), gte(employments.endDate, input.onDate)),
+      ),
+    );
+  if (taken) throw new ConflictError('errors.org.seatHeld');
+
+  // The live row leaves the old seat first, so the closed row for it overlaps nobody.
+  const [moved] = await s.tx
+    .update(employments)
+    .set({ positionId: input.toPositionId, startDate: input.onDate, updatedBy: s.actor.userId })
+    .where(eq(employments.id, live.id))
+    .returning();
+  const [past] = await s.tx
+    .insert(employments)
+    .values({
+      orgId,
+      personId: live.personId,
+      positionId: live.positionId,
+      startDate: live.startDate,
+      endDate: dayBefore(input.onDate),
+      endReason: `Transferred: ${input.reason}`.slice(0, 200),
+      source: live.source,
+      continuedByEmploymentId: live.id,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .returning();
+  await s.audit({
+    action: 'org.employment.move',
+    entityType: 'org.employment',
+    entityId: live.id,
+    before: { positionId: live.positionId, startDate: live.startDate },
+    after: { positionId: input.toPositionId, startDate: input.onDate },
   });
-  return startEmployment(s, {
-    personId: current.personId,
-    positionId: input.toPositionId,
-    startDate: input.effectiveFrom,
-    source: 'movement',
+  await s.audit({
+    action: 'org.employment.history',
+    entityType: 'org.employment',
+    entityId: past!.id,
+    after: {
+      positionId: live.positionId,
+      startDate: live.startDate,
+      endDate: dayBefore(input.onDate),
+      continuedByEmploymentId: live.id,
+    },
   });
+  return { employment: moved!, previous: past! };
+}
+
+/**
+ * The first day of continuous service behind each employment: the earliest start among its seat
+ * periods. The live row's own `start_date` only says since when the person has held this seat.
+ */
+export async function continuousServiceStarts(
+  ex: Executor,
+  orgId: string,
+  employmentIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (employmentIds.length === 0) return new Map();
+  const live = await ex
+    .select({ id: employments.id, startDate: employments.startDate })
+    .from(employments)
+    .where(and(eq(employments.orgId, orgId), inArray(employments.id, [...employmentIds])));
+  const earlier = await ex
+    .select({ id: employments.continuedByEmploymentId, startDate: employments.startDate })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, orgId),
+        inArray(employments.continuedByEmploymentId, [...employmentIds]),
+      ),
+    );
+  const out = new Map(live.map((row) => [row.id, row.startDate]));
+  for (const row of earlier) {
+    const current = out.get(row.id!);
+    if (current && row.startDate < current) out.set(row.id!, row.startDate);
+  }
+  return out;
 }

@@ -54,28 +54,17 @@ export interface Plan {
 const later = (a: string, b: string) => (a > b ? a : b);
 
 /**
- * Why this employment cannot be ended and followed by another yet. Pay, contribution settings,
- * payroll results and an open probation all hang on the employment, so moving to another seat is
- * refused until they can follow it. A move within the seat is not affected.
+ * The first date a move may take effect for a person: the day after the last pay period of theirs
+ * whose run is locked or paid, or null when there is none.
  */
-export async function carryBlockers(
-  s: ScopedSession,
-  employmentId: string,
-): Promise<('pay' | 'probation')[]> {
-  const result = await s.tx.execute<{ pay: boolean; probation: boolean }>(sql`
-    select (exists (select 1 from pay_assignments where employment_id = ${employmentId}::uuid
-                      and status in ('pending', 'active', 'superseded'))
-         or exists (select 1 from contribution_settings where employment_id = ${employmentId}::uuid
-                      and status in ('pending', 'active', 'superseded'))
-         or exists (select 1 from payroll_run_people where employment_id = ${employmentId}::uuid)) as pay,
-           (exists (select 1 from joining_probation_periods where employment_id = ${employmentId}::uuid)
-        and not exists (select 1 from employment_details where employment_id = ${employmentId}::uuid
-                          and confirmation_date is not null)) as probation`);
-  const row = result.rows[0]!;
-  return [
-    ...(row.pay ? (['pay'] as const) : []),
-    ...(row.probation ? (['probation'] as const) : []),
-  ];
+export async function firstAllowedDate(s: ScopedSession, personId: string): Promise<string | null> {
+  const result = await s.tx.execute<{ first: string | null }>(sql`
+    select (max(r.period_to) + 1)::text as first
+      from payroll_runs r
+      join payroll_run_people rp on rp.run_id = r.id
+     where r.org_id = ${s.actor.orgId}::uuid and rp.person_id = ${personId}::uuid
+       and r.status in ('locked', 'paid')`);
+  return result.rows[0]?.first ?? null;
 }
 
 export async function planMove(
@@ -84,7 +73,12 @@ export async function planMove(
 ): Promise<Plan> {
   const orgId = s.actor.orgId;
   const today = await orgToday(s.tx, orgId);
+  // A locked or paid pay period is settled: the message names the first date still open.
+  const first = await firstAllowedDate(s, input.personId);
+  if (first && input.effectiveOn < first)
+    throw new ValidationError(`errors.movements.periodLocked.${first}`);
   const job = await jobOn(s, input.personId, input.effectiveOn);
+  if (job.earlierSeat) throw new ValidationError('errors.movements.beforeStart');
   if (job.exitDate && job.exitDate < input.effectiveOn)
     throw new ValidationError('errors.movements.hasLeft');
   const nodes = await loadNodes(s.tx, orgId, later(input.effectiveOn, today));
@@ -109,9 +103,6 @@ export async function planMove(
         ),
       );
     if (holder) throw new ConflictError('errors.movements.seatHeld');
-    const blockers = await carryBlockers(s, job.employmentId);
-    if (blockers.includes('pay')) throw new ConflictError('errors.movements.payrollCannotFollow');
-    if (blockers.includes('probation')) throw new ConflictError('errors.movements.onProbation');
   }
 
   const changes: MovementChanges = {};
@@ -124,6 +115,10 @@ export async function planMove(
     Object.assign(changes, { [key]: value });
   }
   const result: PositionNode = { ...target, ...changes } as PositionNode;
+  // Another legal entity is another employer: payroll group, PF transfer and settlement are not
+  // handled here, so such a move is refused.
+  if (result.legalEntityId !== current.legalEntityId)
+    throw new ValidationError('errors.movements.otherEmployer');
 
   const differs = (key: keyof PositionNode) => (result[key] ?? null) !== (current[key] ?? null);
   if (!seatChange && Object.keys(changes).length === 0)
