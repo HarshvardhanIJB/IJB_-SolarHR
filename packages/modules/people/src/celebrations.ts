@@ -84,7 +84,7 @@ export async function celebrations(
 }
 
 async function myPersonRow(s: ScopedSession) {
-  if (!s.actor.userId) throw new AccessDeniedError();
+  if (!s.actor.userId || s.actor.userType !== 'staff') throw new AccessDeniedError();
   const [person] = await s.tx
     .select({ id: people.id })
     .from(people)
