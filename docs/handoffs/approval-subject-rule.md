@@ -73,17 +73,34 @@ All subjects passed today are **person ids**; none is a user id. "Local check" m
   - One mapping line each in the attendance, leave, period-close and expenses error hooks.
 - Also added: the banner text in `home.inbox.detail`, `noOtherApprover` in the home detail view, and the banner in `request-detail.tsx`.
 
-## Branches not merged yet (check after merge)
+## Requests assigned to their subject before this change
+
+- **Decision:** refused at once with `subjectChecker`. The check reads the subject at decision time, not the assignment. A delegate acting for the subject is refused the same way.
+- **Inbox:** the request disappears from the subject's inbox (and their delegates') as soon as this is deployed.
+- **Re-route:** the next SLA sweep (within 5 minutes) does it. It sets the subject's pending assignment to `reassigned` and writes a system `reassign` trail entry with `{ reason: 'subjectExcluded', fromUserIds }`. Then:
+  - If someone else is still assigned on the step, nothing more happens.
+  - If not, the step is assigned again by its rule, with the same fallback → administrators → "no one else" path as a new request (and its trail entries). Tested in `subject.int.test.ts`.
+- **Why not at the refused decision:** a refused decision rolls its own transaction back, so the re-route cannot happen there.
+
+## Branches not merged yet (read at `origin` heads 2b72e4f and e0fe06b)
+
+**Which form of subject id to pass.** The engine accepts a person id or a user id, but pass the **person id**. The engine looks up the person's login at every check, so the rule still holds when the person gets a login later, or a different one. Every module on `main`, and every WP-55 entity, already passes the person id.
 
 - **WP-37** (`claude/wp-37-settlement-d1bddb`):
-  - `settlements.settlement_verification` and `settlements.settlement_approval` pass only `legalEntityId`. They must pass `subjectId: row.personId` and declare `subject: 'person'`. Their local `refuse()` check stays.
-  - `settlements.bonus_run_approval` covers a whole run: declare `subject: 'none'`. Its local `ownBonusRun` check stays.
-- **WP-55** (`claude/wp-55-assets-moves-6c00d3`) already passes subjects, but must still declare them:
-  - `movements.move` (`subjectId: personId`) → `subject: 'person'`
-  - `people.profile_change` (`person.id`) → `subject: 'person'`
-  - `assets.recovery` (`row.personId`) → `subject: 'person'`
-  - `assets.write_off` (the holder, only when held) → `subject: 'optional'`
-  - Keep `keepSubjectFromDeciding` / `refuseOwnDecision`.
+  - `settlements.settlement_verification` and `settlements.settlement_approval` (`submitStage` in `settlements.ts`) pass only `legalEntityId` today. Both must:
+    - add `subjectId: input.row.personId` to the facts;
+    - declare `subject: 'person'` in `approvals.ts`;
+    - pass the same facts on the `resubmitRequest` path too. A sent-back request created before the fix has no subject, so a `person` entity refuses to resubmit it without facts.
+  - Keep the local `refuse()` (leaver, preparer, verifier). With the engine rule, the leaver is never assigned in the first place.
+  - `settlements.bonus_run_approval` covers a whole run, so it declares `subject: 'none'`. Keep `ownBonusRun`; it is the preparer, and the maker rule covers it too.
+- **WP-55** (`claude/wp-55-assets-moves-6c00d3`) already passes person ids, also on its resubmit paths. It only needs the declarations:
+  - `movements.move` (`subjectId: input.personId` / `row.personId`) → `subject: 'person'`
+  - `people.profile_change` (`subjectId: person.id`) → `subject: 'person'`
+  - `assets.recovery` (`subjectId: row.personId`) → `subject: 'person'`
+  - `assets.write_off` (`subjectId: held.personId`, only when the asset is held) → `subject: 'optional'`
+  - What happens to WP-55's local checks:
+    - `keepSubjectFromDeciding` (`people/src/own-decision.ts`) becomes a no-op: the engine never assigns the subject, so there is nothing for it to supersede. Before this change it could supersede the only assignee and leave the step with nobody and no trail entry; the engine now routes such a step to the fallback role or administrators instead.
+    - `refuseOwnDecision` now repeats what the engine enforces. Its "approved at an earlier step" case can only arise from an approval made before this change. Keep both helpers: the brief says local checks stay.
 - Until both branches declare their subjects, `apps/web/src/components/approvals/subjects.test.ts` fails on them. That failure is intended.
 
 ## Tests
