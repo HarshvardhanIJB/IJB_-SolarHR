@@ -199,6 +199,12 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.reopenBlocked && (
+        // A locked run pays these figures: the settlement cannot be reopened; corrections go later.
+        <div data-testid="reopen-blocked">
+          <Banner tone="info" title={t('reopenBlocked')} />
+        </div>
+      )}
       {view.warnings.length > 0 && (
         <div data-testid="warnings">
           <Banner tone="warning" title={t('warningsTitle')}>

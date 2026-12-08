@@ -44,6 +44,7 @@ import {
   cancelSettlement,
   createBonusRun,
   getBonusRun,
+  getSettlement,
   getSettlementFigures,
   reopenSettlement,
   sendBonusRun,
@@ -390,6 +391,10 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     expect(await refusal(reopen('Too late: the run is locked.'))).toMatch(
       /errors\.settlements\.runLocked/,
     );
+    // The page says so before anyone tries: no Reopen, and the reason.
+    const blocked = await as(st, st.preparer, (s) => getSettlement(s, { id: dev.id }));
+    expect(blocked.can.reopen).toBe(false);
+    expect(blocked.reopenBlocked).toBe('run_locked');
     // N1: the lock went through with Asha's draft settlement, because she is excluded.
     expect((await rowOf(asha.id)).status).toBe('draft');
     await pay(run.id, '2026-10-28', 'FNP-OCT-001');

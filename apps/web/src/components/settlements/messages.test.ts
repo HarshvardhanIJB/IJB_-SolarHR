@@ -136,4 +136,17 @@ describe('settlements messages', () => {
         expect((en.explain as Record<string, string>)[m[1]!], m[1]).toBeTruthy();
     }
   });
+
+  it('says truthfully why an approved settlement a locked run pays cannot be reopened', () => {
+    // A locked run is not sent back and, once paid, the settlement is paid: never "pay, then reopen".
+    for (const text of [
+      (en.errors as Record<string, string>).runLocked,
+      (en.detail as Record<string, string>).reopenBlocked,
+    ]) {
+      expect(text).toContain('cannot be sent back');
+      expect(text).toContain('cannot be reopened');
+      expect(text).toContain('later payroll run');
+      expect(text).not.toMatch(/then reopen|reopen it (after|once)/i);
+    }
+  });
 });

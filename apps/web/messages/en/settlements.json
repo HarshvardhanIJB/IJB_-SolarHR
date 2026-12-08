@@ -98,7 +98,8 @@
     "sentBack": "Sent back",
     "heldTitle": "Payment on hold",
     "attendanceOpen": "The leaving month's attendance is not closed yet: loss of pay can still change the final pay.",
-    "warningsTitle": "Worth a look"
+    "warningsTitle": "Worth a look",
+    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -522,7 +523,7 @@
     "releaseHeldPay": "The settlement counts pay held earlier: send the run back and choose that held pay to be released in this run.",
     "monthLocked": "That month's payroll is locked: compute it again only as a correction, with a reason.",
     "revealReason": "Say why you need the figures (3 to 200 characters).",
-    "runLocked": "A locked payroll run already carries this settlement's figures and will pay them. It cannot be reopened now; once the run is paid, the settlement is paid.",
+    "runLocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
     "amountTooLarge": "An amount is too large to write exactly in the register file.",
     "bonusClaimLost": "A bonus this run or settlement pays is no longer claimed by it. Send the run back and compute it again, or reopen the settlement and compute it again."
   },

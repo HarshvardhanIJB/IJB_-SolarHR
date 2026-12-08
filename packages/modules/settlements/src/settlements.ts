@@ -996,6 +996,12 @@ export interface SettlementView extends SettlementListRow {
     reopen: boolean;
     seeFigures: boolean;
   };
+  /**
+   * Why an approved settlement cannot be reopened: a locked run pays it with these figures (a
+   * locked run is not sent back, and once paid the settlement is paid), so a correction goes into
+   * a later payroll run.
+   */
+  reopenBlocked: 'run_locked' | null;
   /** Why the caller cannot act on the waiting stage, when they hold the permission. */
   refusal: string | null;
   recoveries: { id: string; label: string; type: string }[] | null;
@@ -1054,6 +1060,7 @@ export async function getSettlement(
     trail.map((e) => e.actorId),
   );
   const waiting = nextAction(status, row.onHold);
+  const runLocked = status === 'approved' && (await carriedByLockedRun(s, row));
   const refusal =
     waiting && waiting.action !== 'pay' && can(s, waiting.permission) && me
       ? refuseActor(waiting.action, me, who)
@@ -1115,9 +1122,10 @@ export async function getSettlement(
         (status === 'approved' || status === 'paid') &&
         row.recoverable &&
         !row.recoveredOn,
-      reopen: status === 'approved' && prepare,
+      reopen: status === 'approved' && prepare && !runLocked,
       seeFigures,
     },
+    reopenBlocked: runLocked ? 'run_locked' : null,
     refusal,
     recoveries,
     recoveredOn: row.recoveredOn,
