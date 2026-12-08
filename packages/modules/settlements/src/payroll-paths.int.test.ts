@@ -653,7 +653,7 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
       expect(lines.map((m) => m.get(p) ?? 0).filter((n) => n > 0)).toHaveLength(1);
   });
 
-  it('a rehire is new service: an old settlement never pays the new employment’s bonus (N5)', async () => {
+  it('a rehire is new service, and a paid settlement takes nothing more (N5, review 3)', async () => {
     // Chetan left on 18 Sep 2026 (paid). Invented rehire into the vacant seat from 1 Feb 2027.
     const chetan = st.team.fx.persons.chetan;
     const [old] = await db()
@@ -675,6 +675,8 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
         { personId: chetan, employmentId: old!.employmentId },
       ]),
     );
-    expect(payers).toEqual([null, ids.chetan]);
+    // The new employment is new service: payroll takes it. The old one's settlement is paid and
+    // can take nothing more (review 3): payroll takes that row too, never the paid settlement.
+    expect(payers).toEqual([null, null]);
   });
 });

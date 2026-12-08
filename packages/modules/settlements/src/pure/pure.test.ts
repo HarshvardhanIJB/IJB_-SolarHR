@@ -209,20 +209,36 @@ describe('review fixes (WP-37)', () => {
     expect(exactRupees(null)).toBe('0.00');
   });
 
-  it('decides who pays a bonus row with one rule: the settlement of the same service, else payroll', () => {
-    const old = { id: 'S-old', chain: ['E1'], lastWorkingDay: '2024-03-31' };
-    // Rehired after a gap (new employment E2): the old settlement never pays the new bonus.
+  it('decides who should claim a bonus row: an open settlement of the same service, else payroll', () => {
+    const old = { id: 'S-old', chain: ['E1'], lastWorkingDay: '2024-03-31', status: 'draft' };
+    // Rehired after a gap (new employment E2): the old settlement never takes the new bonus.
     expect(bonusPayer({ employmentId: 'E2' }, [old])).toBeNull();
-    // Leaving now from E2: that settlement pays it, in any stage but cancelled (callers pass only those).
-    const now = { id: 'S-now', chain: ['E2'], lastWorkingDay: '2026-12-15' };
-    expect(bonusPayer({ employmentId: 'E2' }, [old, now])).toBe('S-now');
-    // A seat move keeps the service: a row computed for the earlier seat is paid by the settlement.
-    const moved = { id: 'S-moved', chain: ['E3', 'E4'], lastWorkingDay: '2026-12-15' };
+    // Leaving now from E2, in any stage before paid: that settlement should take it.
+    for (const status of ['draft', 'verifying', 'verified', 'approved']) {
+      const now = { id: 'S-now', chain: ['E2'], lastWorkingDay: '2026-12-15', status };
+      expect(bonusPayer({ employmentId: 'E2' }, [old, now])).toBe('S-now');
+    }
+    // Review 3, case 3: a paid settlement can take nothing more; payroll takes a row approved later.
+    const paid = { id: 'S-paid', chain: ['E2'], lastWorkingDay: '2026-09-18', status: 'paid' };
+    expect(bonusPayer({ employmentId: 'E2' }, [paid])).toBeNull();
+    expect(bonusPayer({ employmentId: null }, [paid])).toBeNull();
+    // A seat move keeps the service: a row computed for the earlier seat goes to the settlement.
+    const moved = {
+      id: 'S-moved',
+      chain: ['E3', 'E4'],
+      lastWorkingDay: '2026-12-15',
+      status: 'draft',
+    };
     expect(bonusPayer({ employmentId: 'E3' }, [moved])).toBe('S-moved');
-    // No employment at year end (already left): the latest settlement pays it.
-    expect(bonusPayer({ employmentId: null }, [old, now])).toBe('S-now');
+    // No employment at year end (already left): the latest open settlement takes it.
+    expect(
+      bonusPayer({ employmentId: null }, [
+        old,
+        { id: 'S-now', chain: ['E2'], lastWorkingDay: '2026-12-15', status: 'draft' },
+      ]),
+    ).toBe('S-now');
     expect(bonusPayer({ employmentId: null }, [])).toBeNull();
-    // Nobody leaving: payroll pays it (whatever the pay month and last working day).
+    // Nobody leaving: payroll.
     expect(bonusPayer({ employmentId: 'E2' }, [])).toBeNull();
   });
 

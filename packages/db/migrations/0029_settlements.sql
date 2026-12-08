@@ -10,9 +10,13 @@ CREATE TABLE "bonus_run_people" (
 	"result_enc" text,
 	"settled_elsewhere" boolean DEFAULT false NOT NULL,
 	"paid_run_id" uuid,
+	"claim_run_person_id" uuid,
+	"claim_settlement_id" uuid,
+	"claimed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "bonus_run_people_uq" UNIQUE("run_id","person_id"),
+	CONSTRAINT "bonus_run_people_one_claim_ck" CHECK (num_nonnulls("bonus_run_people"."claim_run_person_id", "bonus_run_people"."claim_settlement_id") <= 1),
 	CONSTRAINT "bonus_run_people_outcome_ck" CHECK ("bonus_run_people"."outcome" in ('eligible', 'ex_gratia', 'excluded'))
 );
 --> statement-breakpoint
@@ -168,6 +172,8 @@ ALTER TABLE "settlement_recoveries" ADD CONSTRAINT "settlement_recoveries_person
 ALTER TABLE "settlements" ADD CONSTRAINT "settlements_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "settlements" ADD CONSTRAINT "settlements_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "settlements" ADD CONSTRAINT "settlements_employment_id_employments_id_fk" FOREIGN KEY ("employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "bonus_run_people_claim_run_person_idx" ON "bonus_run_people" USING btree ("claim_run_person_id");--> statement-breakpoint
+CREATE INDEX "bonus_run_people_claim_settlement_idx" ON "bonus_run_people" USING btree ("claim_settlement_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "bonus_runs_year_uq" ON "bonus_runs" USING btree ("org_id","legal_entity_id","year_from") WHERE "bonus_runs"."status" <> 'cancelled';--> statement-breakpoint
 CREATE INDEX "settlement_events_idx" ON "settlement_events" USING btree ("settlement_id","at");--> statement-breakpoint
 CREATE INDEX "settlements_person_idx" ON "settlements" USING btree ("org_id","person_id");--> statement-breakpoint
@@ -391,3 +397,46 @@ REVOKE DELETE, TRUNCATE ON settlements, bonus_runs, gratuity_accruals FROM solar
 REVOKE TRUNCATE ON settlement_recoveries, bonus_run_people FROM solarhr_app;
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON settlement_events FROM solarhr_app;
+--> statement-breakpoint
+-- Bonus claims (review 3 of WP-37). A payable bonus row has at most one claimant (the check above):
+-- a payroll run person row or a settlement. A claim is never handed from one claimant to another
+-- without being released first, it does not change once the row is paid, and the row is marked paid
+-- only by its claimant's payment: the run of the claiming run person row, the run that releases
+-- that row's held pay, or the run that paid the claiming settlement.
+CREATE FUNCTION bonus_run_people_claim_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF (OLD.claim_run_person_id IS NOT NULL OR OLD.claim_settlement_id IS NOT NULL)
+     AND (NEW.claim_run_person_id IS NOT NULL OR NEW.claim_settlement_id IS NOT NULL)
+     AND (NEW.claim_run_person_id IS DISTINCT FROM OLD.claim_run_person_id
+          OR NEW.claim_settlement_id IS DISTINCT FROM OLD.claim_settlement_id) THEN
+    RAISE EXCEPTION 'A bonus row has one claimant: release the claim before another takes it'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.paid_run_id IS NOT NULL AND OLD.paid_run_id IS NULL THEN
+    IF NEW.claim_run_person_id IS DISTINCT FROM OLD.claim_run_person_id
+       OR NEW.claim_settlement_id IS DISTINCT FROM OLD.claim_settlement_id
+       OR (NEW.claim_run_person_id IS NULL AND NEW.claim_settlement_id IS NULL) THEN
+      RAISE EXCEPTION 'A bonus row is paid only by its claimant' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.claim_settlement_id IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM settlements s
+          WHERE s.id = NEW.claim_settlement_id AND s.paid_run_id = NEW.paid_run_id) THEN
+      RAISE EXCEPTION 'A bonus row claimed by a settlement is paid by the run that paid it'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.claim_run_person_id IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM payroll_run_people p
+          WHERE p.run_id = NEW.paid_run_id
+            AND (p.id = NEW.claim_run_person_id OR p.releases_row_id = NEW.claim_run_person_id)) THEN
+      RAISE EXCEPTION 'A bonus row claimed in a payroll run is paid by that run or by the run releasing its hold'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER bonus_run_people_claim_ck
+  BEFORE UPDATE ON bonus_run_people
+  FOR EACH ROW EXECUTE FUNCTION bonus_run_people_claim_guard();

@@ -255,10 +255,26 @@ export const bonusRunPeople = pgTable(
     /** Paid by a final settlement instead (left before the run). */
     settledElsewhere: boolean('settled_elsewhere').notNull().default(false),
     paidRunId: uuid('paid_run_id'),
+    /**
+     * Who has committed to pay this row (review 3 of WP-37): one payroll run person row (the run
+     * computed it with the bonus line, also when that pay is held) or one settlement (computed with
+     * it). Set under the row's lock when the commitment is made, cleared when it ends; a claim is
+     * never moved to another claimant without being released first, and the row is marked paid only
+     * by its claimant's payment (guarded in the migration).
+     */
+    claimRunPersonId: uuid('claim_run_person_id'),
+    claimSettlementId: uuid('claim_settlement_id'),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [
     unique('bonus_run_people_uq').on(t.runId, t.personId),
+    check(
+      'bonus_run_people_one_claim_ck',
+      sql`num_nonnulls(${t.claimRunPersonId}, ${t.claimSettlementId}) <= 1`,
+    ),
+    index('bonus_run_people_claim_run_person_idx').on(t.claimRunPersonId),
+    index('bonus_run_people_claim_settlement_idx').on(t.claimSettlementId),
     check(
       'bonus_run_people_outcome_ck',
       sql`${t.outcome} in ('eligible', 'ex_gratia', 'excluded')`,

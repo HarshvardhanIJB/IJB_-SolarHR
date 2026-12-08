@@ -408,9 +408,62 @@ export function BonusRunPage({ runId }: { runId: string }) {
           <RevealGate testId="reveal-bonus" title={t('revealTitle')} onReveal={setReason} />
         )}
         <Register run={r} />
+        {r.unpaid.length > 0 && <NotYetPaid run={r} />}
       </div>
       {backing && <SendBackDialog runId={runId} onClose={() => setBacking(false)} />}
     </Page>
+  );
+}
+
+/**
+ * Each payable person not yet paid: who has committed to pay them (a payroll run or a final
+ * settlement), or, when nobody has, the one action that gets them paid.
+ */
+function NotYetPaid({ run }: { run: BonusRunView }) {
+  const t = useTranslations('settlements.bonus.unpaid');
+  const ts = useTranslations('settlements.status');
+  const month = useMonthLabel();
+  return (
+    <Card padding="md" data-testid="bonus-unpaid">
+      <CardHeader title={t('title')} subtitle={t('text')} />
+      <ul className="flex flex-col divide-y divide-border">
+        {run.unpaid.map((u) => (
+          <li
+            key={u.personId}
+            className="flex flex-col gap-1 py-2"
+            data-testid="unpaid-row"
+            data-claim={u.claim?.kind ?? 'none'}
+            data-action={u.action ?? ''}
+          >
+            <span className="text-body">{u.name}</span>
+            <span className="text-callout text-text-2">
+              {u.claim?.kind === 'settlement'
+                ? t('claim.settlement', { status: ts(u.claim.status as 'draft') })
+                : u.claim?.kind === 'run'
+                  ? u.claim.held
+                    ? t('claim.held', { month: month(u.claim.month, true) })
+                    : t(
+                        `claim.${u.claim.runKind === 'supplementary' ? 'supplementary' : 'regular'}`,
+                        {
+                          month: month(u.claim.month, true),
+                        },
+                      )
+                  : u.action
+                    ? t(`action.${u.action}`, { month: month(run.payMonth, true) })
+                    : null}
+            </span>
+            {u.settlementId && (
+              <Link
+                href={`/staff/payroll/settlements/${u.settlementId}`}
+                className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                {t('openSettlement')}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

@@ -39,6 +39,7 @@ import {
 } from './context';
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
+import { bonusUnpaid, type BonusUnpaidRow } from './unpaid';
 import { accountingYearOf, aggregateShown, monthEnd, payMonthLate } from './pure';
 import { minimumWageOf } from './facts';
 import { bonusRunsResource } from './resources';
@@ -634,6 +635,8 @@ export interface BonusRunView extends BonusRunListRow {
   /** The pay month ends after the statutory pay-by date. */
   payLate: boolean;
   minimumWageUnknown: number;
+  /** Approved runs: each payable row not yet paid, its claimant or the action that pays it. */
+  unpaid: BonusUnpaidRow[];
 }
 
 /** A bonus run with its eligibility list and register (figures; the opening is audited). */
@@ -689,6 +692,7 @@ export async function getBonusRun(
     });
   }
   register.sort((a, b) => a.name.localeCompare(b.name));
+  const unpaid = await bonusUnpaid(s, run, people, names);
   const totals = run.totalsEnc
     ? await unsealJson<BonusTotals>(s, SEAL.bonusTotals, run.totalsEnc)
     : null;
@@ -741,6 +745,7 @@ export async function getBonusRun(
     revealed: reason !== null,
     payLate: payMonthLate(run.payMonth, run.dueOn),
     minimumWageUnknown: totals?.minimumWageUnknown ?? 0,
+    unpaid,
   };
 }
 

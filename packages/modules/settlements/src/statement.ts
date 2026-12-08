@@ -361,7 +361,7 @@ export async function readStatementFile(
   deps: DocumentDeps = {},
 ): Promise<Buffer> {
   const row = await openable(s, input.id);
-  staffReason(s, row, input.reason);
+  const reason = staffReason(s, row, input.reason);
   if (!row.statementDocumentId || row.statementState !== 'ready')
     throw new ConflictError('errors.settlements.statementNotReady');
   const file = await readDocument(
@@ -374,7 +374,7 @@ export async function readStatementFile(
     action: 'settlements.statement.downloaded',
     entityType: AUDIT.statement,
     entityId: row.id,
-    metadata: { own: row.personUserId === s.actor.userId },
+    metadata: { own: reason === null, ...(reason ? { reason } : {}) },
   });
   return file.bytes;
 }

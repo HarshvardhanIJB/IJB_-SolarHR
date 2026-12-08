@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne } from '@solarhr/db/orm';
+import { and, eq, inArray } from '@solarhr/db/orm';
 import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { holidaysFor } from '@solarhr/module-attendance';
@@ -23,7 +23,8 @@ import {
 import { addDays, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE, recoverySeal } from './constants';
 import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
-import { bonusPayerOf, gratuityPaidFor, serviceOf } from './service';
+import { gratuityPaidFor, serviceOf } from './service';
+import { claimRows, lockDueRows, releaseSettlementClaims } from './claims';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
 
@@ -92,6 +93,8 @@ export async function gatherFacts(
   s: ScopedSession,
   row: SettlementRow,
   book: RuleBook,
+  /** `claim`: computing (takes and releases bonus claims); otherwise a read that writes nothing. */
+  options: { claim?: boolean } = {},
 ): Promise<Gathered> {
   const d = delegated(s, READ_GRANTS);
   const lwd = row.lastWorkingDay;
@@ -175,36 +178,35 @@ export async function gatherFacts(
     }
   }
 
-  // Bonus of an earlier year approved in a bonus run that has not reached the person: paid here.
-  const pendingBonus = await s.tx
-    .select({ person: bonusRunPeople, run: bonusRuns })
-    .from(bonusRunPeople)
-    .innerJoin(bonusRuns, eq(bonusRuns.id, bonusRunPeople.runId))
-    .where(
-      and(
-        eq(bonusRunPeople.orgId, s.actor.orgId),
-        eq(bonusRunPeople.personId, row.personId),
-        eq(bonusRuns.status, 'approved'),
-        eq(bonusRunPeople.settledElsewhere, false),
-        ne(bonusRunPeople.outcome, 'excluded'),
-        isNull(bonusRunPeople.paidRunId),
-      ),
+  // Bonus of an earlier year approved in a bonus run that has not reached the person: paid here
+  // when this settlement holds (or, computing, takes) the row's claim (review 3: claims.ts). A row
+  // another run or settlement has claimed (a held pay-month line, a locked run) is never carried.
+  // A settlement that cannot go on (a problem blocks it, such as its final month already paid by a
+  // locked run) takes no claim and gives up those it held: it could never pay them.
+  const t = trustedSession(s);
+  const blocked = problems.length > 0;
+  const due = blocked
+    ? []
+    : await lockDueRows(t, { personIds: [row.personId], lock: !!options.claim });
+  const carriedRows = await claimRows(
+    t,
+    due.map((d) => d.row),
+    { kind: 'settlement', settlementId: row.id },
+    { take: !!options.claim },
+  );
+  if (options.claim)
+    await releaseSettlementClaims(
+      t,
+      row.id,
+      carriedRows.map((r) => r.id),
     );
   const earlierBonus: EarlierBonus[] = [];
   const bonusRows: string[] = [];
-  // Only the rows this settlement pays under the one rule (same continuous service; review N5).
-  const payers = await bonusPayerOf(
-    s,
-    pendingBonus.map(({ person }) => ({
-      personId: person.personId,
-      employmentId: person.employmentId,
-    })),
-  );
-  for (const [i, { person, run }] of pendingBonus.entries()) {
-    if (payers[i] !== row.id) continue;
+  for (const person of carriedRows) {
+    const run = due.find((d) => d.row.id === person.id)!;
     if (!person.resultEnc) continue;
     const o = await unsealJson<BonusOutcome & { exGratiaCategory: string }>(
-      trustedSession(s),
+      t,
       SEAL.bonusPerson,
       person.resultEnc,
     );

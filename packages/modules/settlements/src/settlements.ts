@@ -57,6 +57,7 @@ import {
   userNames,
 } from './context';
 import { deadlineOf, gatherFacts } from './facts';
+import { releaseSettlementClaims } from './claims';
 import { settlementPermissions as p } from './permissions';
 import { PolicyMissingError, rulesBook } from './policy';
 import {
@@ -404,7 +405,7 @@ async function computeRow(
   const book = await rulesBook(s);
   let gathered;
   try {
-    gathered = await gatherFacts(s, row, book);
+    gathered = await gatherFacts(s, row, book, { claim: true });
   } catch (error) {
     const code =
       error instanceof PolicyMissingError
@@ -632,26 +633,37 @@ export async function cancelSettlement(
     throw new ValidationError('errors.settlements.reasonRequired');
   // Undo exactly what opening did: the employment end it recorded, if that can still be undone.
   let employment: CancelEmployment = 'not_ended';
-  if (row.endedEmployment)
+  if (row.endedEmployment) {
+    // In a savepoint: a hire into the seat committed meanwhile makes the database refuse the
+    // overlap; that undoes only this step, and the cancel goes on with the employment kept ended.
+    await s.tx.execute(sql`savepoint settlement_reopen_employment`);
     try {
       await reopenEmployment(delegated(s, ['org.position.manage']), row.employmentId, {
         endDate: row.lastWorkingDay,
         endReason: endReasonOf(row.reason),
       });
       employment = 'reopened';
+      await s.tx.execute(sql`release savepoint settlement_reopen_employment`);
     } catch (error) {
+      await s.tx.execute(sql`rollback to savepoint settlement_reopen_employment`);
+      const pgCode = (error as { cause?: { code?: string }; code?: string }).cause?.code;
       const kept =
         error instanceof ConflictError || error instanceof ValidationError
           ? KEPT[error.code]
-          : undefined;
+          : pgCode === '23P01' || (error as { code?: string }).code === '23P01'
+            ? 'kept_seat_taken'
+            : undefined;
       if (!kept) throw error;
       employment = kept;
     }
+  }
   const updated = await update(s, row, {
     status: 'cancelled',
     cancelledReason: reason,
     endedEmployment: false,
   });
+  // Its bonus claims end with it: payroll (or another settlement) takes those rows (review 3).
+  await releaseSettlementClaims(trustedSession(s), row.id);
   await event(s, row, 'cancelled', { from: 'draft', to: 'cancelled', comment: reason });
   // The employment could not be put back: a trail entry of its own says so (the audit has why).
   if (employment.startsWith('kept_')) await event(s, row, 'employment_kept', {});
@@ -1180,7 +1192,11 @@ export async function storedOf(
   return { heldRows: stored.heldRows ?? [], bonusRows: stored.bonusRows ?? [] };
 }
 
-/** A locked (not yet paid) payroll run computes the leaver's final month in full. */
+/**
+ * A locked (not yet paid) payroll run pays the leaver's final month in full. A locked run cannot be
+ * sent back, so this clears only when that run is paid (the settlement is then paid with it); figures
+ * found wrong after that are corrected in a later run.
+ */
 async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
   const t = trustedSession(s);
   const [hit] = await t.tx
@@ -1197,7 +1213,8 @@ async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise
         gte(payrollRuns.periodTo, row.lastWorkingDay),
         eq(payrollRunPeople.personId, row.personId),
         eq(payrollRunPeople.mode, 'full'),
-        ne(payrollRunPeople.state, 'excluded'),
+        // Only a run that pays the final month carries the settlement (a held person's run does not).
+        eq(payrollRunPeople.state, 'included'),
       ),
     )
     .limit(1);

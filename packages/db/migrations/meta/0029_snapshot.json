@@ -1,5 +1,5 @@
 {
-  "id": "9d1520e0-cd2a-4c9c-86c7-7423129dcdfe",
+  "id": "1de966d0-28b5-4c49-b52a-4181cb1a9c94",
   "prevId": "72170bbb-83d1-4d7c-b386-72fe4de6deff",
   "version": "7",
   "dialect": "postgresql",
@@ -42822,6 +42822,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "claim_run_person_id": {
+          "name": "claim_run_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claim_settlement_id": {
+          "name": "claim_settlement_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -42837,7 +42855,38 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "bonus_run_people_claim_run_person_idx": {
+          "name": "bonus_run_people_claim_run_person_idx",
+          "columns": [
+            {
+              "expression": "claim_run_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "bonus_run_people_claim_settlement_idx": {
+          "name": "bonus_run_people_claim_settlement_idx",
+          "columns": [
+            {
+              "expression": "claim_settlement_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "bonus_run_people_org_id_orgs_id_fk": {
           "name": "bonus_run_people_org_id_orgs_id_fk",
@@ -42903,6 +42952,10 @@
         }
       },
       "checkConstraints": {
+        "bonus_run_people_one_claim_ck": {
+          "name": "bonus_run_people_one_claim_ck",
+          "value": "num_nonnulls(\"bonus_run_people\".\"claim_run_person_id\", \"bonus_run_people\".\"claim_settlement_id\") <= 1"
+        },
         "bonus_run_people_outcome_ck": {
           "name": "bonus_run_people_outcome_ck",
           "value": "\"bonus_run_people\".\"outcome\" in ('eligible', 'ex_gratia', 'excluded')"

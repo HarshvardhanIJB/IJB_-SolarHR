@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { APPROVER_STATE, CHETAN_STATE, MAKER_STATE, PEOPLE, VERIFIER_STATE } from './env';
+import { readFileSync } from 'node:fs';
+import { APPROVER_STATE, CHETAN_STATE, IDS_FILE, MAKER_STATE, PEOPLE, VERIFIER_STATE } from './env';
 import { open, session } from './helpers';
 import { closeFnfDb } from './support';
 
@@ -82,4 +83,44 @@ test('the leaver downloads his statement from his payslips', async ({ browser, b
   ]);
   expect(download.suggestedFilename()).toBe('final-settlement-2026-09-18.pdf');
   await chetan.context.close();
+});
+
+test('an approved bonus run says who pays each person not yet paid', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  const { bonusRunId } = JSON.parse(readFileSync(IDS_FILE, 'utf8')) as { bonusRunId: string };
+  const path = `/staff/payroll/bonus/${bonusRunId}`;
+  // The payroll maker sends the run; an HR administrator approves it.
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  await open(maker.page, path);
+  await expect(maker.page.getByTestId('bonus-unpaid')).toHaveCount(0);
+  await maker.page.getByTestId('bonus-send').click();
+  await expect(maker.page.getByTestId('bonus-send')).toHaveCount(0);
+  const approver = await session(browser, baseURL!, APPROVER_STATE);
+  await open(approver.page, path);
+  await approver.page.getByTestId('bonus-approve').click();
+  await expect(approver.page.getByTestId('bonus-unpaid')).toBeVisible();
+
+  const section = approver.page.getByTestId('bonus-unpaid');
+  await expect(section).toContainText('Not yet paid');
+  const row = (name: string) => section.getByTestId('unpaid-row').filter({ hasText: name });
+  // Bala's settlement is still a draft: it pays his bonus once it is computed again.
+  await expect(row(PEOPLE.bala)).toHaveAttribute('data-action', 'compute_settlement');
+  await expect(row(PEOPLE.bala)).toContainText('compute the settlement again');
+  await expect(row(PEOPLE.bala).getByRole('link', { name: 'Open the settlement' })).toBeVisible();
+  // Dev's settlement is being checked: it must be sent back or reopened first.
+  await expect(row(PEOPLE.dev)).toHaveAttribute('data-action', 'reopen_settlement');
+  await expect(row(PEOPLE.dev)).toContainText('send it back or reopen it');
+  // People staying are paid with the bonus pay month's payroll.
+  await expect(row(PEOPLE.director)).toHaveAttribute('data-action', 'pay_month_run');
+  await expect(row(PEOPLE.director)).toContainText('Paid with the April 2027 payroll');
+  // Chetan's bonus was paid in his settlement: he is not listed.
+  await expect(row(PEOPLE.chetan)).toHaveCount(0);
+  // Nobody has claimed anything yet: no row names a claimant.
+  await expect(section.locator('[data-testid="unpaid-row"]:not([data-claim="none"])')).toHaveCount(
+    0,
+  );
+  await Promise.all([maker.context.close(), approver.context.close()]);
 });

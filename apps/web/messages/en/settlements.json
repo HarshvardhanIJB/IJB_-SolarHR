@@ -396,6 +396,23 @@
       "eligible": "Eligible",
       "ex_gratia": "Ex-gratia only",
       "excluded": "Not eligible"
+    },
+    "unpaid": {
+      "title": "Not yet paid",
+      "text": "Everyone this run pays who has not been paid yet, and who will pay them.",
+      "claim": {
+        "settlement": "Paid with their final settlement ({status}).",
+        "regular": "Paid with the {month} payroll.",
+        "supplementary": "Paid in a supplementary run for {month}.",
+        "held": "In the {month} payroll, held: paid when the hold is released."
+      },
+      "action": {
+        "compute_settlement": "Their final settlement pays it: compute the settlement again.",
+        "reopen_settlement": "Their final settlement pays it: send it back or reopen it, and compute it again.",
+        "pay_month_run": "Paid with the {month} payroll when it is computed.",
+        "supplementary_run": "Not in any payroll yet: add them to a supplementary run for one-off payments; the bonus comes with them."
+      },
+      "openSettlement": "Open the settlement"
     }
   },
   "bonusStatus": {
@@ -506,9 +523,8 @@
     "monthLocked": "That month's payroll is locked: compute it again only as a correction, with a reason.",
     "revealReason": "Say why you need the figures (3 to 200 characters).",
     "runLocked": "A locked payroll run already carries this settlement's figures and will pay them. It cannot be reopened now; once the run is paid, the settlement is paid.",
-    "bonusPaidElsewhere": "A bonus this settlement pays has been paid by another payroll run. Reopen the settlement so it is computed again without it.",
-    "bonusBySettlement": "This run pays a bonus that a final settlement pays. Send the run back and compute it again: the bonus is then left out.",
-    "amountTooLarge": "An amount is too large to write exactly in the register file."
+    "amountTooLarge": "An amount is too large to write exactly in the register file.",
+    "bonusClaimLost": "A bonus this run or settlement pays is no longer claimed by it. Send the run back and compute it again, or reopen the settlement and compute it again."
   },
   "reveal": {
     "title": "Figures are hidden",

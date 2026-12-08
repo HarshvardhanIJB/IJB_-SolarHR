@@ -112,6 +112,7 @@ export async function payerSettlements(
       personId: settlements.personId,
       employmentId: settlements.employmentId,
       lastWorkingDay: settlements.lastWorkingDay,
+      status: settlements.status,
     })
     .from(settlements)
     .where(
@@ -131,13 +132,13 @@ export async function payerSettlements(
       ? service.chain
       : [...(service?.chain ?? []), r.employmentId];
     const list = out.get(r.personId) ?? [];
-    list.push({ id: r.id, chain, lastWorkingDay: r.lastWorkingDay });
+    list.push({ id: r.id, chain, lastWorkingDay: r.lastWorkingDay, status: r.status });
     out.set(r.personId, list);
   }
   return out;
 }
 
-/** The settlement that pays a person's bonus row, or null when payroll pays it. */
+/** The settlement that should claim a person's bonus row, or null when payroll should. */
 export async function bonusPayerOf(
   s: ScopedSession,
   rows: readonly { personId: string; employmentId: string | null }[],
