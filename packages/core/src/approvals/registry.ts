@@ -124,6 +124,11 @@ export function findApprovalEntity(entityType: string): ApprovalEntityDef | unde
   return entities.get(entityType);
 }
 
+/** Entity types whose subject can change after submission (they declare `currentSubjects`). */
+export function entityTypesWithCurrentSubjects(): string[] {
+  return [...entities.values()].filter((def) => def.currentSubjects).map((def) => def.entityType);
+}
+
 /** Input to an approver resolver. Facts are those of the request at submission/resubmission. */
 export interface ApproverResolverInput {
   session: ScopedSession;

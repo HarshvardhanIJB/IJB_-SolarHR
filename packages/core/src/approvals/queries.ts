@@ -8,6 +8,7 @@ import {
   inArray,
   isNull,
   ne,
+  not,
   or,
   sql,
   type SQL,
@@ -23,8 +24,12 @@ import type { ScopedSession } from '../access/scope';
 import { AccessDeniedError } from '../errors';
 import { activeDelegationsTo, orgBusinessDate } from './delegations';
 import { getVisibleRequest, NO_OTHER_APPROVER } from './engine';
-import { notSubjectOfRequest } from './subject';
-import { approvalRequestsResource, type ApprovalRequestRow } from './registry';
+import { notSubjectOfRequest, subjectUserIds } from './subject';
+import {
+  approvalRequestsResource,
+  entityTypesWithCurrentSubjects,
+  type ApprovalRequestRow,
+} from './registry';
 
 /*
  * Read side of the engine: the inbox (pending approvals of the actor, including those they hold
@@ -54,7 +59,7 @@ async function inboxCondition(s: ScopedSession, at: Date): Promise<SQL> {
       ),
     ),
   );
-  return and(
+  const stored = and(
     eq(approvalAssignments.orgId, s.actor.orgId),
     eq(approvalAssignments.status, 'pending'),
     eq(approvalRequestSteps.status, 'active'),
@@ -65,6 +70,42 @@ async function inboxCondition(s: ScopedSession, at: Date): Promise<SQL> {
     notSubjectOfRequest(approvalAssignments.approverId),
     who,
   )!;
+  return and(stored, await notCurrentSubject(s, me, stored))!;
+}
+
+/**
+ * For entities whose subject can change after submission (`currentSubjects`, e.g. the holder of a
+ * seat), the same check the decision makes: rows where the actor, or the approver they would act
+ * for, is the subject now are left out. Only those entities' rows are loaded, so it stays cheap.
+ */
+async function notCurrentSubject(
+  s: ScopedSession,
+  me: string,
+  stored: SQL,
+): Promise<SQL | undefined> {
+  const types = entityTypesWithCurrentSubjects();
+  if (types.length === 0) return undefined;
+  const rows = await s.tx
+    .select({ request: approvalRequests, approverId: approvalAssignments.approverId })
+    .from(approvalAssignments)
+    .innerJoin(approvalRequestSteps, eq(approvalRequestSteps.id, approvalAssignments.requestStepId))
+    .innerJoin(approvalRequests, eq(approvalRequests.id, approvalAssignments.requestId))
+    .where(and(stored, inArray(approvalRequests.entityType, types)));
+  const subjects = new Map<string, Set<string>>();
+  const hidden: SQL[] = [];
+  for (const { request, approverId } of rows) {
+    let subject = subjects.get(request.id);
+    if (!subject) {
+      subject = await subjectUserIds(s, request);
+      subjects.set(request.id, subject);
+    }
+    if (subject.has(me) || subject.has(approverId)) {
+      hidden.push(
+        and(eq(approvalRequests.id, request.id), eq(approvalAssignments.approverId, approverId))!,
+      );
+    }
+  }
+  return hidden.length > 0 ? not(or(...hidden)!) : undefined;
 }
 
 export interface InboxCounts {

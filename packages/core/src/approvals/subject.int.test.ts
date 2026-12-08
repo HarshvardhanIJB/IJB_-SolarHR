@@ -775,6 +775,16 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
       expect(await pendingApprovers(request.id)).toEqual([uid('hrexec')]);
       // Simulate the holder changing after assignment: hradmin got a row before the change.
       await staleRow(request.id, uid('hradmin'));
+      // The inbox agrees with the decision: not actionable for the subject now, still for others.
+      expect(await inboxIds('hradmin')).not.toContain(request.id);
+      const counts = await r.as('hradmin', (s) => inboxCounts(s));
+      expect(
+        counts.byEntityType.find((row) => row.entityType === 'test.subject_current'),
+      ).toBeUndefined();
+      expect((await r.as('hradmin', (s) => getRequestDetail(s, request.id))).can.decide).toBe(
+        false,
+      );
+      expect(await inboxIds('hrexec')).toContain(request.id);
       await refusedAll('hradmin', request.id, 'errors.approvals.subjectChecker');
       expect((await r.as('hrexec', (s) => approveRequest(s, request.id))).status).toBe('approved');
     });
