@@ -1,5 +1,6 @@
 'use client';
 
+import { dateLocale } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useMemo } from 'react';
@@ -104,7 +105,7 @@ export function usePeriodLabel() {
   return useCallback(
     (from: string, to: string): string => {
       const part = (date: string, withYear: boolean) =>
-        new Intl.DateTimeFormat(locale, {
+        new Intl.DateTimeFormat(dateLocale(locale), {
           day: 'numeric',
           month: 'short',
           ...(withYear ? { year: 'numeric' } : {}),

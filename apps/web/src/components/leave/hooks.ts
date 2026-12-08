@@ -1,5 +1,6 @@
 'use client';
 
+import { dateLocale } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
@@ -121,14 +122,14 @@ export function formatDay(
         : style === 'full'
           ? { day: 'numeric', month: 'short', year: 'numeric' }
           : { day: 'numeric', month: 'short' };
-  return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' }).format(
+  return new Intl.DateTimeFormat(dateLocale(locale), { ...options, timeZone: 'UTC' }).format(
     new Date(`${date}T00:00:00Z`),
   );
 }
 
 /** `Mon, 9 Nov`: weekday and day for rows listing leave days. */
 export function formatDayRow(date: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(dateLocale(locale), {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

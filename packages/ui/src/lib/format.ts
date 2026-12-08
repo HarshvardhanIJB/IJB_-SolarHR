@@ -81,6 +81,14 @@ export function formatPercent(ratio: number, locale = 'en-IN', digits = 1): stri
   }).format(ratio);
 }
 
+/**
+ * The locale a date is written in. The app's English (`en`) is Indian English: day before month.
+ * Anything that prints a day of a month passes the app locale through this.
+ */
+export function dateLocale(locale: string): string {
+  return locale === 'en' ? 'en-IN' : locale;
+}
+
 /** 19 Nov 2026 */
 export function formatDate(
   date: Date | string,
@@ -94,7 +102,7 @@ export function formatDate(
       : style === 'long'
         ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
         : { day: 'numeric', month: 'short', year: 'numeric' };
-  return new Intl.DateTimeFormat(locale, opts).format(d);
+  return new Intl.DateTimeFormat(dateLocale(locale), opts).format(d);
 }
 
 /** Initials for avatars: "Aarav Mehta" → "AM". */

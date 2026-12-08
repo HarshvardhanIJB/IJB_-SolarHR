@@ -12,6 +12,7 @@ import {
   Tabs,
   Timeline,
   cn,
+  dateLocale,
   formatMoney,
 } from '@solarhr/ui';
 import { CheckCircle2, Clock, Lock } from 'lucide-react';
@@ -308,7 +309,7 @@ function History({ run }: { run: RunDetail }) {
   const events = [...run.events].reverse();
   if (events.length === 0) return null;
   const when = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Intl.DateTimeFormat(dateLocale(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(iso),
     );
   return (
