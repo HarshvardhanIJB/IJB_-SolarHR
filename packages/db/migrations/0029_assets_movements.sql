@@ -303,6 +303,7 @@ CREATE TABLE "movements" (
 	"decided_at" timestamp with time zone,
 	"applied_at" timestamp with time zone,
 	"change_request_id" uuid,
+	"apply_attempts" integer DEFAULT 0 NOT NULL,
 	"failure_code" text,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
@@ -563,6 +564,10 @@ CREATE TRIGGER person_change_requests_guard_ck
   FOR EACH ROW EXECUTE FUNCTION person_change_requests_guard();
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON asset_events, asset_reminders FROM solarhr_app;
+--> statement-breakpoint
+-- Draft lines may be deleted (the trigger above allows no other); the table is never truncated,
+-- which neither triggers nor row security would see.
+REVOKE TRUNCATE ON asset_clearance_lines FROM solarhr_app;
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON asset_types, assets, asset_handovers, asset_holdings, asset_kits, asset_reports, asset_clearances, asset_write_offs, movements, movement_pay_markers, movement_letters, person_change_requests, person_celebration_preferences FROM solarhr_app;
 --> statement-breakpoint

@@ -22,7 +22,7 @@ import {
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
 import { loadNodes, positionsResource } from '@solarhr/module-org';
-import { keepSubjectFromDeciding, refuseOwnDecision } from '@solarhr/module-people';
+import { refuseOwnDecision, uniqueAs } from '@solarhr/module-people';
 import { applyMovement, teamPersonOf } from './apply';
 import {
   jobOn,
@@ -151,7 +151,6 @@ export async function proposeMovement(
     departmentId: job.departmentId,
     ...(job.legalEntityId ? { legalEntityId: job.legalEntityId } : {}),
   });
-  await keepSubjectFromDeciding(t, approval.id, input.personId);
   return { id: row!.id, approvalRequestId: approval.id };
 }
 
@@ -196,7 +195,6 @@ export async function resubmitMovement(s: ScopedSession, movementId: string): Pr
   if (!row || row.createdBy !== s.actor.userId) throw new NotFoundError();
   if (row.status !== 'sent_back' && row.status !== 'failed')
     throw new ConflictError('errors.movements.notSentBack');
-  let approvalId: string;
   if (row.status === 'sent_back') {
     const [approval] = await s.tx
       .select({ id: approvalRequests.id })
@@ -210,15 +208,20 @@ export async function resubmitMovement(s: ScopedSession, movementId: string): Pr
       );
     if (!approval) throw new NotFoundError();
     await resubmitRequest(s, approval.id);
-    approvalId = approval.id;
   } else {
-    approvalId = (await submitAgain(s, row)).id;
+    await submitAgain(s, row);
   }
-  await keepSubjectFromDeciding(t, approvalId, row.personId);
   await t.tx
     .update(movements)
-    .set({ status: 'pending', approvedBy: null, decidedAt: null, failureCode: null })
-    .where(eq(movements.id, movementId));
+    .set({
+      status: 'pending',
+      approvedBy: null,
+      decidedAt: null,
+      failureCode: null,
+      applyAttempts: 0,
+    })
+    .where(eq(movements.id, movementId))
+    .catch(uniqueAs('movements_open_uq', 'errors.movements.alreadyOpen'));
 }
 
 /** A failed move is checked against the organisation as it is now before it is sent again. */

@@ -11,7 +11,7 @@ export {
   resubmitMovement,
 } from './propose';
 export * from './read';
-export { runDueMovements } from './apply';
+export { APPLY_MAX_ATTEMPTS, runDueMovements } from './apply';
 export { movementLetterLink, runMovementLetters, signMovementLetter } from './letters';
 export { registerMovementsModule };
 

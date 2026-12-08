@@ -40,7 +40,9 @@ export {
 export * from './reports';
 export * from './mine';
 export {
+  approveClearance,
   assetRecoveriesFor,
+  CHANGED_HOLDINGS_COMMENT,
   cancelClearance,
   clearancePersonId,
   clearanceView,

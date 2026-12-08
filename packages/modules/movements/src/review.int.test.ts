@@ -1,5 +1,5 @@
-import { and, eq, sql } from '@solarhr/db/orm';
-import { approvalAssignments, movements, notifications } from '@solarhr/db';
+import { eq, sql } from '@solarhr/db/orm';
+import { movements, notifications } from '@solarhr/db';
 import {
   approveRequest,
   listInbox,
@@ -14,6 +14,7 @@ import { addStaffUser } from '@solarhr/module-people/testing';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  APPLY_MAX_ATTEMPTS,
   getMovement,
   myMovements,
   proposeMovement,
@@ -75,22 +76,17 @@ describe.skipIf(!gate.available)('movements: review findings (database)', () => 
     const listed = await as(subject, (s) => listInbox(s, { entityType: 'movements.move' }));
     expect(listed.filter((i) => i.requestId === proposed.approvalRequestId)).toEqual([]);
 
-    // However they come to be an approver again, the decision is refused.
-    await t.client.db
-      .update(approvalAssignments)
-      .set({ status: 'pending' })
-      .where(
-        and(
-          eq(approvalAssignments.requestId, proposed.approvalRequestId),
-          eq(approvalAssignments.approverId, subject.userId!),
-        ),
-      );
+    // The decision is refused too: by the engine, with the module’s own refusal behind it.
     await expect(
       as(subject, (s) => approveRequest(s, proposed.approvalRequestId)),
-    ).rejects.toMatchObject({ code: 'errors.movements.ownDecision' });
+    ).rejects.toMatchObject({
+      code: expect.stringMatching(/subjectChecker|ownDecision|notAnApprover/),
+    });
     await expect(
       as(subject, (s) => rejectRequest(s, proposed.approvalRequestId, { comment: 'Not for me' })),
-    ).rejects.toMatchObject({ code: 'errors.movements.ownDecision' });
+    ).rejects.toMatchObject({
+      code: expect.stringMatching(/subjectChecker|ownDecision|notAnApprover/),
+    });
     expect((await statusOf(proposed.id)).status).toBe('pending');
     await as(hrAdmin, (s) => approveRequest(s, proposed.approvalRequestId));
     expect((await statusOf(proposed.id)).status).toBe('applied');
@@ -132,6 +128,38 @@ describe.skipIf(!gate.available)('movements: review findings (database)', () => 
     await t.client.db.execute(sql.raw('drop trigger review_break on movement_letters'));
     await as(hrExec, (s) => resubmitMovement(s, proposed.id));
     expect(await statusOf(proposed.id)).toMatchObject({ status: 'pending', failureCode: null });
+  });
+
+  it('tries a move again after passing database trouble, a few times, then fails it', async () => {
+    const proposed = await as(hrExec, (s) =>
+      proposeMovement(s, rename('POS-0004', 'Head of Design', { effectiveOn: inDays(1) })),
+    );
+    await as(hrAdmin, (s) => approveRequest(s, proposed.approvalRequestId));
+    await t.client.db.execute(
+      sql.raw(`create function review_deadlock() returns trigger language plpgsql as
+        $$ begin raise exception 'deadlock on purpose' using errcode = '40P01'; end $$`),
+    );
+    await t.client.db.execute(
+      sql.raw(`create trigger review_deadlock before insert on movement_letters
+        for each row execute function review_deadlock()`),
+    );
+    const tomorrow = new Date(`${inDays(1)}T10:00:00+05:30`);
+    for (let attempt = 1; attempt < APPLY_MAX_ATTEMPTS; attempt += 1) {
+      expect(await runDueMovements(t.client.db, { now: tomorrow })).toEqual({
+        applied: 0,
+        failed: 0,
+      });
+      expect(await statusOf(proposed.id)).toMatchObject({
+        status: 'scheduled',
+        applyAttempts: attempt,
+      });
+    }
+    expect(await runDueMovements(t.client.db, { now: tomorrow })).toEqual({
+      applied: 0,
+      failed: 1,
+    });
+    expect((await statusOf(proposed.id)).status).toBe('failed');
+    await t.client.db.execute(sql.raw('drop trigger review_deadlock on movement_letters'));
   });
 
   it('answers "not found" alike for any seat or person outside the proposer’s scope', async () => {

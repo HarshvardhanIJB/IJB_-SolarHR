@@ -24,13 +24,13 @@ import {
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
-import { keepSubjectFromDeciding, refuseOwnDecision } from '@solarhr/module-people';
+import { refuseOwnDecision } from '@solarhr/module-people';
 import { neutralizeCell } from '@solarhr/core/excel';
 import { AUDIT, WRITE_OFF_ENTITY } from './constants';
 import { assetsResource, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { assetsPermissions as p } from './permissions';
 import { ASSET_STATUSES, type AssetStatus } from './pure/constants';
-import { recoveryProblem } from './pure/recovery';
+import { recoveryFacts, recoveryProblem } from './pure/recovery';
 import { openClearanceOf, proposeRecovery, recordWriteOffRecovery } from './recovery-figure';
 
 /*
@@ -384,7 +384,20 @@ export async function requestWriteOff(
     action: 'assets.write_off.request',
     entityType: AUDIT.writeOff,
     entityId: request!.id,
-    metadata: { assetId, toStatus: input.toStatus },
+    metadata: {
+      assetId,
+      toStatus: input.toStatus,
+      ...(held
+        ? {
+            holderPersonId: held.personId,
+            holdingId: held.values.holdingId,
+            ...recoveryFacts({
+              computedPaise: held.values.computedPaise,
+              finalPaise: held.values.recoveryPaise,
+            }),
+          }
+        : {}),
+    },
   });
   const approval = await submitForApproval(s, {
     entityType: WRITE_OFF_ENTITY,
@@ -397,7 +410,6 @@ export async function requestWriteOff(
       ...(held ? { subjectId: held.personId } : {}),
     },
   });
-  if (held) await keepSubjectFromDeciding(trustedSession(s), approval.id, held.personId);
   return { id: request!.id, approvalRequestId: approval.id };
 }
 
@@ -457,6 +469,32 @@ async function applyWriteOff(context: ApprovalOutcomeContext) {
         updatedBy: by,
       })
       .where(eq(assetHoldings.id, holding.id));
+    // The money that reaches the final settlement, and both records it changes, on the trail.
+    const trail = {
+      writeOffId: requestId,
+      holderPersonId: holding.personId,
+      proposedBy: request.createdBy,
+      approvedBy: by,
+    };
+    const facts = recoveryFacts({
+      computedPaise: request.computedPaise ?? 0n,
+      finalPaise: request.recoveryPaise ?? 0n,
+    });
+    await trusted.audit({
+      action: 'assets.holding.write_off',
+      entityType: AUDIT.holding,
+      entityId: holding.id,
+      before: { outcome: 'held' },
+      after: { outcome: 'not_returned', returnedOn: today },
+      metadata: { ...trail, clearanceId },
+    });
+    await trusted.audit({
+      action: 'assets.clearance.approve',
+      entityType: AUDIT.clearance,
+      entityId: clearanceId,
+      after: { status: 'approved', totalPaise: facts.recoveryPaise },
+      metadata: { ...trail, holdingId: holding.id, ...facts },
+    });
   }
   const home = asset.status === 'issued' ? await stockScope(trusted, asset.id) : {};
   await trusted.tx

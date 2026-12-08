@@ -27,6 +27,7 @@ export * from './activity';
 export * from './change-requests';
 export * from './celebrations';
 export * from './own-decision';
+export * from './unique';
 export * from './celebrations-logic';
 export { employeeImportSpec, statutoryImportSpec } from './imports';
 export type { EmployeeImportSummary, StatutoryImportSummary } from './imports';

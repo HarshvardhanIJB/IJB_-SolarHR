@@ -4,6 +4,7 @@ import {
   check,
   date,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -93,6 +94,8 @@ export const movements = pgTable(
     appliedAt: timestamp('applied_at', { withTimezone: true }),
     /** The position change that wrote the person's seat values, when the move changed any. */
     changeRequestId: uuid('change_request_id').references(() => positionChangeRequests.id),
+    /** Tries that a passing database or connection trouble cut short. */
+    applyAttempts: integer('apply_attempts').notNull().default(0),
     /** Why the scheduled move could not be applied (a translation key). */
     failureCode: text('failure_code'),
     ...scopeColumns(),

@@ -1,6 +1,12 @@
 import { rational } from '@solarhr/rules';
 import { describe, expect, it } from 'vitest';
-import { completedMonths, computeRecovery, recoveryProblem, type RecoveryPolicy } from './recovery';
+import {
+  completedMonths,
+  computeRecovery,
+  recoveryProblem,
+  type RecoveryPolicy,
+  recoveryFacts,
+} from './recovery';
 
 const laptop: RecoveryPolicy = {
   basis: 'depreciated_value',
@@ -96,5 +102,16 @@ describe('a figure typed in place of the policy figure', () => {
     const over = { ...base, finalPaise: 6_000_001n, reason: 'Includes the data recovery' };
     expect(recoveryProblem(over)).toBe('aboveValue');
     expect(recoveryProblem({ ...over, mayExceed: true })).toBeNull();
+  });
+});
+
+describe('what the audit keeps of a recovery', () => {
+  it('has both figures in paise and says whether the policy figure was overridden', () => {
+    expect(recoveryFacts({ computedPaise: 4_200_000n, finalPaise: 4_200_000n })).toEqual({
+      computedPaise: '4200000',
+      recoveryPaise: '4200000',
+      overridden: false,
+    });
+    expect(recoveryFacts({ computedPaise: 4_200_000n, finalPaise: 0n }).overridden).toBe(true);
   });
 });

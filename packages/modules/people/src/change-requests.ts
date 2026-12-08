@@ -57,6 +57,7 @@ import { identifierKinds, proposeBankAccount, proposeIdentifier } from './sealed
 import { today } from './scope';
 import { SECTION_NAMES, settleChangeRequest } from './settle';
 import { loadSummaries } from './summary';
+import { uniqueAs } from './unique';
 import {
   addressInput,
   assertNomineeShares,
@@ -172,17 +173,23 @@ async function me(s: ScopedSession) {
 }
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-export const changeRequestInput = z.object({
-  section: z.enum(CHANGE_SECTIONS),
-  /** For `address` and `nomination` their own date is used; elsewhere today when absent. */
-  effectiveFrom: isoDate.optional(),
-  values: z.record(z.string(), z.unknown()),
-  /** A list row to take off the record. */
-  remove: z.uuid().optional(),
-  note: z.string().trim().max(500).optional(),
-  /** Aadhaar: the person agrees to the consent text shown to them. */
-  consent: z.boolean().optional(),
-});
+export const changeRequestInput = z
+  .object({
+    section: z.enum(CHANGE_SECTIONS),
+    /** For `address` and `nomination` their own date is used; elsewhere today when absent. */
+    effectiveFrom: isoDate.optional(),
+    values: z.record(z.string(), z.unknown()),
+    /** A list row to take off the record. */
+    remove: z.uuid().optional(),
+    note: z.string().trim().max(500).optional(),
+    /** Aadhaar: the person agrees to the consent text shown to them. */
+    consent: z.boolean().optional(),
+  })
+  .refine(
+    (input) =>
+      input.section !== 'identifier' || input.values.kind !== 'aadhaar' || input.consent === true,
+    { path: ['consent'] },
+  );
 export type ChangeRequestInput = z.input<typeof changeRequestInput>;
 
 const pick = (source: Record<string, unknown> | undefined, keys: readonly string[]) =>
@@ -550,7 +557,8 @@ export async function resubmitMyChange(s: ScopedSession, requestId: string): Pro
   await t.tx
     .update(personChangeRequests)
     .set({ ...fresh, status: 'pending', decidedBy: null, updatedBy: s.actor.userId })
-    .where(eq(personChangeRequests.id, row.id));
+    .where(eq(personChangeRequests.id, row.id))
+    .catch(uniqueAs('person_change_requests_pending_uq', 'errors.people.changePending'));
   await resubmitRequest(s, approvalId);
   await s.audit({
     action: 'people.change_request.resubmit',

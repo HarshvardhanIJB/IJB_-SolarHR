@@ -209,7 +209,7 @@
       "nothingHeld": "This person holds nothing.",
       "notDraft": "The clearance has been sent for approval.",
       "markAll": "Mark every line first.",
-      "changedSince": "Something changed since this was sent. Send it back and prepare it again.",
+      "changedSince": "Something changed since this was sent. Reject it so it can be asked again.",
       "hasLeft": "This person has left, so nothing more can be issued to them.",
       "clearanceOpen": "This person has an asset clearance in progress. Finish or discard it first.",
       "aboveValue": "The figure is more than the value of the item. Someone who approves recoveries has to enter it.",

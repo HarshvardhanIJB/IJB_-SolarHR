@@ -6,6 +6,7 @@ import {
   assetInput,
   assetKitInput,
   assetTypeInput,
+  approveClearance,
   assetRecoveriesFor,
   cancelClearance,
   clearancePersonId,
@@ -322,6 +323,9 @@ export const assetsRouter = router({
     submit: authedProcedure
       .input(z.object({ clearanceId: id }))
       .mutation(({ ctx, input }) => ctx.scope((s) => submitClearance(s, input.clearanceId))),
+    approve: authedProcedure
+      .input(z.object({ clearanceId: id }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => approveClearance(s, input.clearanceId))),
     cancel: authedProcedure
       .input(z.object({ clearanceId: id }))
       .mutation(async ({ ctx, input }) => {

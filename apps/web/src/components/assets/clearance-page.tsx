@@ -106,6 +106,8 @@ export function ClearancePage({ personId }: { personId: string }) {
   const setDate = trpc.assets.clearance.setDate.useMutation();
   const submit = trpc.assets.clearance.submit.useMutation();
   const cancel = trpc.assets.clearance.cancel.useMutation();
+  const approve = trpc.assets.clearance.approve.useMutation();
+  const decided = useNs('records.decide');
   const refresh = () => void utils.assets.invalidate();
 
   if (query.isError)
@@ -279,7 +281,28 @@ export function ClearancePage({ personId }: { personId: string }) {
               </>
             )}
             {clearance.status === 'pending' && (
-              <ApprovalActions entityType="assets.recovery" entityId={clearance.id} sendBack />
+              <ApprovalActions
+                entityType="assets.recovery"
+                entityId={clearance.id}
+                sendBack
+                approving={approve.isPending}
+                onApprove={() =>
+                  approve.mutate(
+                    { clearanceId: clearance.id },
+                    {
+                      onSuccess: ({ outcome }) => {
+                        toast(
+                          outcome === 'approved'
+                            ? { title: decided('decided'), tone: 'positive' }
+                            : { title: t('returnedBody'), tone: 'warning' },
+                        );
+                        void utils.invalidate();
+                      },
+                      onError: fail,
+                    },
+                  )
+                }
+              />
             )}
           </div>
         </Card>

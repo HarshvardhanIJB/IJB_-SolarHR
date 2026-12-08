@@ -11,17 +11,19 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  approveRequest,
   ConflictError,
   defineApprovalEntity,
   hasPermission,
   NotFoundError,
+  rejectRequest,
   resubmitRequest,
   submitForApproval,
   ValidationError,
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
-import { keepSubjectFromDeciding, refuseOwnDecision } from '@solarhr/module-people';
+import { refuseOwnDecision } from '@solarhr/module-people';
 import { AUDIT, RECOVERY_ENTITY } from './constants';
 import {
   clearancesResource,
@@ -413,7 +415,6 @@ export async function submitClearance(
         title,
         facts,
       });
-  await keepSubjectFromDeciding(trustedSession(s), approval.id, row.personId);
   return { approvalRequestId: approval.id };
 }
 
@@ -451,16 +452,9 @@ async function applyClearance(trusted: ScopedSession, clearanceId: string, by: s
     .from(assetClearanceLines)
     .where(eq(assetClearanceLines.clearanceId, clearance.id));
   const today = await orgToday(trusted.tx, trusted.actor.orgId);
-  const held = await trusted.tx
-    .select({ id: assetHoldings.id })
-    .from(assetHoldings)
-    .where(and(eq(assetHoldings.personId, clearance.personId), eq(assetHoldings.outcome, 'held')))
-    .for('update');
-  const listed = new Set(lines.map((line) => line.holdingId));
-  if (held.length !== listed.size || held.some((h) => !listed.has(h.id))) {
-    await returnToPreparer(trusted, clearance, by);
-    return;
-  }
+  // Never approved as it stands: the request stays open until it is rejected or sent back.
+  if (await heldDiffersFrom(trusted, clearance))
+    throw new ConflictError('errors.assets.changedSince');
   for (const line of lines as LineRow[]) {
     const outcome = line.outcome as ClearanceOutcome;
     const [holding] = await trusted.tx
@@ -514,19 +508,37 @@ async function applyClearance(trusted: ScopedSession, clearanceId: string, by: s
   });
 }
 
+/** Whether what the person holds is no longer what the clearance lists. */
+async function heldDiffersFrom(s: ScopedSession, clearance: ClearanceRow): Promise<boolean> {
+  const held = await s.tx
+    .select({ id: assetHoldings.id })
+    .from(assetHoldings)
+    .where(and(eq(assetHoldings.personId, clearance.personId), eq(assetHoldings.outcome, 'held')));
+  const lines = await s.tx
+    .select({ holdingId: assetClearanceLines.holdingId })
+    .from(assetClearanceLines)
+    .where(eq(assetClearanceLines.clearanceId, clearance.id));
+  const listed = new Set(lines.map((line) => line.holdingId));
+  return held.length !== listed.size || held.some((h) => !listed.has(h.id));
+}
+
 /**
- * What is held changed after the clearance was sent: nothing is applied. It goes back to the
- * preparer as a draft that matches what is held now, and says why.
+ * A rejected or sent-back clearance is the preparer's draft again. When what is held had changed,
+ * the draft is brought up to date, says why, and the preparer is told.
  */
-async function returnToPreparer(
-  trusted: ScopedSession,
-  clearance: ClearanceRow,
-  by: string | null,
-) {
+async function backToDraft(trusted: ScopedSession, clearanceId: string) {
+  const [clearance] = await trusted.tx
+    .select()
+    .from(assetClearances)
+    .where(and(eq(assetClearances.id, clearanceId), eq(assetClearances.status, 'pending')))
+    .for('update');
+  if (!clearance) return;
+  const changed = await heldDiffersFrom(trusted, clearance);
   await trusted.tx
     .update(assetClearances)
-    .set({ status: 'draft', returnedReason: 'items_changed' })
+    .set({ status: 'draft', returnedReason: changed ? 'items_changed' : null })
     .where(eq(assetClearances.id, clearance.id));
+  if (!changed) return;
   await syncLines(trusted, clearance);
   await trusted.audit({
     action: 'assets.clearance.returned_for_changes',
@@ -534,7 +546,6 @@ async function returnToPreparer(
     entityId: clearance.id,
     before: { status: 'pending' },
     after: { status: 'draft', reason: 'items_changed' },
-    metadata: { attemptedBy: by },
   });
   const [person] = await trusted.tx
     .select({ name: people.fullName })
@@ -549,11 +560,45 @@ async function returnToPreparer(
   );
 }
 
-async function backToDraft(trusted: ScopedSession, clearanceId: string) {
-  await trusted.tx
-    .update(assetClearances)
-    .set({ status: 'draft' })
-    .where(and(eq(assetClearances.id, clearanceId), eq(assetClearances.status, 'pending')));
+/** What the approval history says when a clearance is rejected because the holdings changed. */
+export const CHANGED_HOLDINGS_COMMENT =
+  'What is held changed after this was sent. Check the lines and send it again.';
+
+/**
+ * The approver's "approve" on a clearance. If what is held has changed since it was sent, the
+ * request is rejected through the engine instead, with that reason, so the history, the notices and
+ * the record all say the same; the next submission is a new request.
+ */
+export async function approveClearance(
+  s: ScopedSession,
+  clearanceId: string,
+): Promise<{ outcome: 'approved' | 'returned' }> {
+  const t = trustedSession(s);
+  const [clearance] = await t.tx
+    .select()
+    .from(assetClearances)
+    .where(and(eq(assetClearances.orgId, s.actor.orgId), eq(assetClearances.id, clearanceId)))
+    .for('update');
+  if (!clearance) throw new NotFoundError();
+  const [request] = await t.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, RECOVERY_ENTITY),
+        eq(approvalRequests.entityId, clearanceId),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  if (!request) throw new ConflictError('errors.assets.notPending');
+  // The engine decides who may do either.
+  if (await heldDiffersFrom(t, clearance)) {
+    await rejectRequest(s, request.id, { comment: CHANGED_HOLDINGS_COMMENT });
+    return { outcome: 'returned' };
+  }
+  await approveRequest(s, request.id);
+  return { outcome: 'approved' };
 }
 
 /** The person a recovery is from takes no decision on it. */

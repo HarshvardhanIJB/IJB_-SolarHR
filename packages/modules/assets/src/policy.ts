@@ -64,10 +64,18 @@ export function typePolicy(book: RuleBook, typeCode: string, date: string): Type
 
 export function reminderDays(book: RuleBook, date: string) {
   const resolution = resolve(book, date);
+  // A version written before this parameter existed: reminding goes on without a stop.
+  let stopAfter: number | null;
+  try {
+    stopAfter = whole(resolution.count('replacement_reminder_stop_days'));
+  } catch {
+    stopAfter = null;
+  }
   return {
     warranty: whole(resolution.count('warranty_reminder_days')),
     replacement: whole(resolution.count('replacement_reminder_days')),
-    stopAfter: whole(resolution.count('replacement_reminder_stop_days')),
+    stopAfter,
+    versionId: resolution.versionId,
   };
 }
 

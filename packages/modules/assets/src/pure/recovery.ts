@@ -125,3 +125,12 @@ export function recoveryProblem(input: {
   if (input.finalPaise > input.valuePaise && !input.mayExceed) return 'aboveValue';
   return null;
 }
+
+/** The money facts of a recovery decision as the audit keeps them (never the reason text). */
+export function recoveryFacts(input: { computedPaise: bigint; finalPaise: bigint }) {
+  return {
+    computedPaise: input.computedPaise.toString(),
+    recoveryPaise: input.finalPaise.toString(),
+    overridden: input.finalPaise !== input.computedPaise,
+  };
+}

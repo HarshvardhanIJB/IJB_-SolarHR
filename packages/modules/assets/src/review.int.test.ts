@@ -1,14 +1,17 @@
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
-  approvalAssignments,
+  assetClearanceLines,
   assetClearances,
+  auditLog,
   assetHandovers,
   assetHoldings,
   assetReports,
   employments,
+  notifications,
 } from '@solarhr/db';
 import {
   approveRequest,
+  getRequestDetail,
   listInbox,
   withScope,
   type Actor,
@@ -19,7 +22,9 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import { addStaffUser } from '@solarhr/module-people/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  approveClearance,
   assetRecoveriesFor,
+  CHANGED_HOLDINGS_COMMENT,
   clearanceView,
   createAsset,
   issueHandover,
@@ -105,15 +110,7 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     const { approvalRequestId } = await sendClearance('POS-0007');
     const listed = await as(subject, (s) => listInbox(s, { entityType: 'assets.recovery' }));
     expect(listed.filter((i) => i.requestId === approvalRequestId)).toEqual([]);
-    await t.client.db
-      .update(approvalAssignments)
-      .set({ status: 'pending' })
-      .where(
-        and(
-          eq(approvalAssignments.requestId, approvalRequestId),
-          eq(approvalAssignments.approverId, subject.userId!),
-        ),
-      );
+    // The decision is refused too: by the engine, with the module’s own refusal behind it.
     await expect(as(subject, (s) => approveRequest(s, approvalRequestId))).rejects.toMatchObject({
       code: 'errors.assets.ownDecision',
     });
@@ -187,12 +184,36 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     const sent = await sendClearance('POS-0001');
     const [returned] = await held('POS-0001');
     await as(hrExec, (s) => returnHolding(s, { holdingId: returned!.id, condition: 'good' }));
-    await as(hrAdmin, (s) => approveRequest(s, sent.approvalRequestId));
+    // The engine's own "approve" refuses and records nothing.
+    await expect(
+      as(hrAdmin, (s) => approveRequest(s, sent.approvalRequestId)),
+    ).rejects.toMatchObject({ code: 'errors.assets.changedSince' });
+    expect(await as(hrAdmin, (s) => approveClearance(s, sent.id))).toEqual({
+      outcome: 'returned',
+    });
+
+    // The history says rejected, with the reason; nowhere "approved".
+    const detail = await as(hrAdmin, (s) => getRequestDetail(s, sent.approvalRequestId));
+    expect(detail.request.status).toBe('rejected');
+    expect(detail.trail.map((e) => e.action)).not.toContain('approve');
+    expect(detail.trail.find((e) => e.action === 'reject')?.comment).toBe(CHANGED_HOLDINGS_COMMENT);
+    const told = await t.client.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, hrExec.userId!));
+    const keys = told.map((n) => n.eventKey);
+    expect(keys).toContain('approvals.request.rejected');
+    expect(keys).not.toContain('approvals.request.approved');
+    expect(told.find((n) => n.eventKey === 'assets.clearance.returned')?.body).toContain(
+      'changed after you sent it',
+    );
+
     const view = await as(hrExec, (s) => clearanceView(s, person('POS-0001')));
     expect(view.clearance).toMatchObject({ status: 'draft', returnedReason: 'items_changed' });
     expect(view.clearance!.lines).toHaveLength(1);
     expect(await held('POS-0001')).toHaveLength(1);
     const again = await as(hrExec, (s) => submitClearance(s, sent.id));
+    expect(again.approvalRequestId).not.toBe(sent.approvalRequestId);
     await as(hrAdmin, (s) => approveRequest(s, again.approvalRequestId));
     expect(await held('POS-0001')).toHaveLength(0);
     expect(second).toBeDefined();
@@ -226,6 +247,46 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     expect(recoveries).toHaveLength(1);
     expect(recoveries[0]).toMatchObject({ outcome: 'not_returned' });
     expect(recoveries[0]!.amountPaise).toBeGreaterThan(0n);
+
+    // The money and both records it changed are on the trail, without the reason text.
+    const amount = recoveries[0]!.amountPaise.toString();
+    const trail = await t.client.db.select().from(auditLog);
+    const find = (action: string) => trail.filter((row) => row.action === action).at(-1)!;
+    expect(find('assets.write_off.request').metadata).toMatchObject({
+      holderPersonId: person('POS-0003'),
+      computedPaise: amount,
+      recoveryPaise: amount,
+      overridden: false,
+    });
+    expect(find('assets.holding.write_off')).toMatchObject({
+      before: { outcome: 'held' },
+      after: { outcome: 'not_returned' },
+    });
+    expect(find('assets.clearance.approve').metadata).toMatchObject({
+      holderPersonId: person('POS-0003'),
+      recoveryPaise: amount,
+      overridden: false,
+      approvedBy: second.userId,
+    });
+    expect(JSON.stringify(trail)).not.toContain('Stolen from a site office');
+  });
+
+  it('never truncates clearance lines, and deletes only those of a draft', async () => {
+    // As the application's own role, which is what every request runs as.
+    await expect(
+      as(hrAdmin, (s) => s.tx.execute(sql`truncate asset_clearance_lines`)),
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
+    const [line] = await t.client.db
+      .select({ id: assetClearanceLines.id })
+      .from(assetClearanceLines)
+      .innerJoin(assetClearances, eq(assetClearances.id, assetClearanceLines.clearanceId))
+      .where(eq(assetClearances.status, 'approved'))
+      .limit(1);
+    await expect(
+      as(hrAdmin, (s) =>
+        s.tx.delete(assetClearanceLines).where(eq(assetClearanceLines.id, line!.id)),
+      ),
+    ).rejects.toMatchObject({ cause: { code: '23514' } });
   });
 
   it('caps a typed figure at the value of the thing', async () => {

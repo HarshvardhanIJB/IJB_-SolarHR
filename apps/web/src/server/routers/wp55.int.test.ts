@@ -113,6 +113,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'records.changes.request': (c) =>
     c.records.changes.request({ section: 'details', values: { bloodGroup: 'O+' } }),
   'records.changes.withdraw': (c) => c.records.changes.withdraw({ requestId: ID }),
+  'assets.clearance.approve': (c) => c.assets.clearance.approve({ clearanceId: ID }),
   'records.changes.resubmit': (c) => c.records.changes.resubmit({ requestId: ID }),
   'records.changes.uploadRequest': (c) =>
     c.records.changes.uploadRequest({ requestId: ID, title: 'x', ...FILE }),

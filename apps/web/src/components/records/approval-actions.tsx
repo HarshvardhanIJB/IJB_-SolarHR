@@ -14,11 +14,16 @@ export function ApprovalActions({
   entityType,
   entityId,
   sendBack = false,
+  onApprove,
+  approving = false,
 }: {
   entityType: string;
   /** The module's record the approval is about. */
   entityId: string;
   sendBack?: boolean;
+  /** A module's own approve, when approving may have to turn into something else. */
+  onApprove?: () => void;
+  approving?: boolean;
 }) {
   const t = useNs('records.decide');
   const fail = useFail();
@@ -39,8 +44,12 @@ export function ApprovalActions({
     <>
       <Button
         variant="primary"
-        loading={approve.isPending}
-        onClick={() => approve.mutate({ id: item.requestId }, { onSuccess: done, onError: fail })}
+        loading={approve.isPending || approving}
+        onClick={() =>
+          onApprove
+            ? onApprove()
+            : approve.mutate({ id: item.requestId }, { onSuccess: done, onError: fail })
+        }
         data-testid="approve"
       >
         {t('approve')}

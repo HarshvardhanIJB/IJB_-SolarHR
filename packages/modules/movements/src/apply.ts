@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, or } from '@solarhr/db/orm';
+import { and, desc, eq, gte, isNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   employments,
   movementLetters,
@@ -9,6 +9,7 @@ import {
 } from '@solarhr/db';
 import {
   ConflictError,
+  DELIVERY_MAX_ATTEMPTS,
   DomainError,
   getFieldCipher,
   ScopedSession,
@@ -22,6 +23,7 @@ import { jobOn, orgToday, trustedSession } from './context';
 import { movementEvents, notifyQuietly } from './notify';
 import { AUDIT } from './permissions';
 import { movementInput, planMove } from './plan';
+import { isTransientError } from './transient';
 
 /*
  * Applying a move: the same employment goes to the new seat when the seat changes, the seat's values
@@ -189,6 +191,9 @@ export async function applyMovement(
   );
 }
 
+/** The same bound the platform uses for a message that will not go out. */
+export const APPLY_MAX_ATTEMPTS = DELIVERY_MAX_ATTEMPTS;
+
 /** Applies every approved move whose day has come. Safe to run again and again. */
 export async function runDueMovements(
   db: Database,
@@ -214,18 +219,34 @@ export async function runDueMovements(
         await withScope(db, systemActor(org.id), (s) => applyMovement(s, id, now));
         result.applied += 1;
       } catch (error) {
-        result.failed += 1;
-        // Whatever went wrong, the move is not tried again until a person sends it again.
-        const code = error instanceof DomainError ? error.code : 'errors.movements.applyFailed';
         if (!(error instanceof DomainError))
           console.warn(`[movements] apply failed: ${(error as Error).name}`);
-        await markFailed(db, org.id, id, code).catch((failure: unknown) =>
-          console.warn(`[movements] failure not recorded: ${(failure as Error).name}`),
-        );
+        try {
+          // Passing trouble is tried again on later runs, a few times; anything else fails now.
+          if (isTransientError(error) && (await countAttempt(db, org.id, id)) < APPLY_MAX_ATTEMPTS)
+            continue;
+          // Once failed it is not tried again until a person sends it again.
+          result.failed += 1;
+          const code = error instanceof DomainError ? error.code : 'errors.movements.applyFailed';
+          await markFailed(db, org.id, id, code);
+        } catch (failure) {
+          console.warn(`[movements] failure not recorded: ${(failure as Error).name}`);
+        }
       }
     }
   }
   return result;
+}
+
+async function countAttempt(db: Database, orgId: string, id: string): Promise<number> {
+  return withScope(db, systemActor(orgId), async (s) => {
+    const [row] = await s.tx
+      .update(movements)
+      .set({ applyAttempts: sql`${movements.applyAttempts} + 1` })
+      .where(and(eq(movements.id, id), eq(movements.status, 'scheduled')))
+      .returning({ attempts: movements.applyAttempts });
+    return row?.attempts ?? 0;
+  });
 }
 
 /** Records why a scheduled move could not be applied and tells who proposed and approved it. */

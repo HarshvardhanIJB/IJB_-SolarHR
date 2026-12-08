@@ -25,6 +25,16 @@ const addDays = (iso: string, days: number) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const day = (iso: string) => iso.split('-').reverse().join('-');
 
+const warned = new Set<string>();
+/** Once for each policy version, not once an hour. */
+function warnNoStop(versionId: string): void {
+  if (warned.has(versionId)) return;
+  warned.add(versionId);
+  console.warn(
+    `[assets] policy version ${versionId} has no replacement_reminder_stop_days: reminding without a stop`,
+  );
+}
+
 export async function runAssetReminders(
   db: Database,
   options: { now?: Date } = {},
@@ -38,9 +48,12 @@ export async function runAssetReminders(
         let days: ReturnType<typeof reminderDays>;
         try {
           days = reminderDays(await policyBook(s), today);
-        } catch {
-          return;
+        } catch (error) {
+          // No asset policy at all means nothing is set up; a policy that cannot be read is a fault.
+          if ((error as { code?: string }).code === 'errors.assets.noPolicy') return;
+          throw error;
         }
+        if (days.stopAfter === null) warnNoStop(days.versionId);
         /** Claims the reminder and sends it in one savepoint; false when there was nothing to do. */
         const deliver = async (
           kind: 'warranty' | 'replacement',
@@ -125,7 +138,7 @@ export async function runAssetReminders(
         for (const row of due) {
           const on = row.holding.replacementDueOn!;
           if (on > addDays(today, days.replacement)) continue;
-          if (on < addDays(today, -days.stopAfter)) continue;
+          if (days.stopAfter !== null && on < addDays(today, -days.stopAfter)) continue;
           const vars = { itemName: row.typeName, personName: row.personName, dueDate: day(on) };
           const sent = await deliver('replacement', row.holding.id, on, [
             { to: staff, vars, path: '/staff/assets/handovers' },
