@@ -77,7 +77,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | ready |
 | 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | ready |
 | 54 | Offboarding | S | 37 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | todo |
-| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | ready |
+| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | running |
 
 ## Phase 6 — Insight and extend
 
