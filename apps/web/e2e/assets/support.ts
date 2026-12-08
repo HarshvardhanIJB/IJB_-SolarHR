@@ -160,6 +160,11 @@ export async function restoreAstData(): Promise<void> {
     await run(`delete from movement_pay_markers where person_id = any($1)`, [people]);
     await run(`delete from movement_letters where person_id = any($1)`, [people]);
     await run(`delete from movements where person_id = any($1)`, [people]);
+    // The position changes a move recorded for this package's own seats.
+    await run(
+      `delete from position_change_requests where position_id in (select id from positions where code like 'AST-%')`,
+      [],
+    );
     await run(`delete from person_change_requests where person_id = any($1)`, [people]);
     await run(`delete from person_celebration_preferences where person_id = any($1)`, [people]);
     await run(`delete from person_addresses where person_id = any($1)`, [people]);

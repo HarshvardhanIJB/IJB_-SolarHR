@@ -28,6 +28,7 @@ test('HR issues a standard kit with the keyboard', async ({ page }) => {
   const env = readEnv();
   await page.goto(`/staff/assets/handovers/new?person=${env.persons.keyboard}`);
   await expect(page.getByTestId('handover-line')).toHaveCount(3);
+  await expect(page.getByTestId('issue')).toBeEnabled();
   await tabTo(page, page.getByTestId('issue'));
   await page.keyboard.press('Enter');
   await expect(page.getByText('Issued and sent for signature')).toBeVisible();
@@ -38,7 +39,9 @@ test('HR proposes a redesignation with the keyboard', async ({ page }) => {
   await page.goto(`/staff/people/moves/new?person=${env.persons.keyboard}`);
   await expect(page.getByTestId('move-person')).toBeVisible();
   await tabTo(page, page.getByRole('radio', { name: 'Promotion' }));
+  // The arrow moves along the group; Space chooses.
   await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
   await expect(page.getByRole('radio', { name: 'Redesignation' })).toBeChecked();
   await tabTo(page, page.getByTestId('new-title'));
   await page.keyboard.type('Quality Specialist');

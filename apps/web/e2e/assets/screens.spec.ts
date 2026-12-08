@@ -1,5 +1,4 @@
-import { test } from '../auth/fixtures';
-import { setTheme } from '../auth/fixtures';
+import { expect, setTheme, test } from '../auth/fixtures';
 import { AST_APPROVER_STATE, AST_PEOPLE, AST_TAG } from './env';
 import { readEnv } from './support';
 import { check, sessionOf, THEMES } from './screens.shared';
@@ -23,6 +22,8 @@ for (const theme of THEMES) {
         .getByRole('searchbox', { name: 'Search tag, serial, name or holder' })
         .fill(AST_TAG);
       await page.getByRole('link', { name: `${AST_TAG}-LT-3` }).waitFor();
+      // The filter has been applied once the demo stock is gone.
+      await expect(page.getByRole('link', { name: 'DHE-LT-001' })).toHaveCount(0);
       await check(page, 'register', theme);
       await page.goto(`/staff/assets/${env.screens.assetId}`);
       await page.getByRole('heading', { name: 'History' }).waitFor();

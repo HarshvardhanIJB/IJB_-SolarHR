@@ -156,7 +156,8 @@ test('at exit the recovery is approved and ready for the settlement', async ({
     await line.getByRole('combobox', { name: 'What happened' }).click();
     await hr.getByRole('option', { name: outcome, exact: true }).click();
     await line.getByTestId('save-line').click();
-    await expect(line.getByText(outcome, { exact: true }).first()).toBeVisible();
+    // The line's own badge changes once the server has the figure.
+    await expect(line.getByText('Not marked')).toHaveCount(0);
   };
   await mark('Laptop', 'Returned damaged');
   await mark('Mobile phone', 'Not returned');
