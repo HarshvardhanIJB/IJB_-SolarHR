@@ -58,6 +58,7 @@ import {
 } from './context';
 import { deadlineOf, gatherFacts } from './facts';
 import { releaseSettlementClaims } from './claims';
+import { noOtherApprover } from './waiting';
 import { settlementPermissions as p } from './permissions';
 import { PolicyMissingError, rulesBook } from './policy';
 import {
@@ -755,8 +756,11 @@ export async function submitStage(
         eq(approvalRequests.status, 'sent_back'),
       ),
     );
+  // The leaver is the subject: the engine never assigns or lets them decide. Passed on resubmit
+  // too, so a request sent back before the subject rule existed gains its subject.
+  const facts = { legalEntityId: input.row.legalEntityId, subjectId: input.row.personId };
   if (sentBack) {
-    await resubmitRequest(s, sentBack.id, { title, comment: null });
+    await resubmitRequest(s, sentBack.id, { title, comment: null, facts });
     return;
   }
   await submitForApproval(s, {
@@ -764,7 +768,7 @@ export async function submitStage(
     entityId: input.row.id,
     makerId: input.makerId,
     title,
-    facts: { legalEntityId: input.row.legalEntityId },
+    facts,
   });
 }
 
@@ -1002,6 +1006,11 @@ export interface SettlementView extends SettlementListRow {
    * a later payroll run.
    */
   reopenBlocked: 'run_locked' | null;
+  /**
+   * The open stage waits with nobody: only the leaver could have taken it, and the engine never
+   * assigns the person a request is about. Someone who manages approvals must reassign it.
+   */
+  noOtherApprover: boolean;
   /** Why the caller cannot act on the waiting stage, when they hold the permission. */
   refusal: string | null;
   recoveries: { id: string; label: string; type: string }[] | null;
@@ -1061,6 +1070,10 @@ export async function getSettlement(
   );
   const waiting = nextAction(status, row.onHold);
   const runLocked = status === 'approved' && (await carriedByLockedRun(s, row));
+  const stuck =
+    status === 'verifying' || status === 'verified'
+      ? await noOtherApprover(t, status === 'verifying' ? VERIFY_ENTITY : APPROVE_ENTITY, row.id)
+      : false;
   const refusal =
     waiting && waiting.action !== 'pay' && can(s, waiting.permission) && me
       ? refuseActor(waiting.action, me, who)
@@ -1126,6 +1139,7 @@ export async function getSettlement(
       seeFigures,
     },
     reopenBlocked: runLocked ? 'run_locked' : null,
+    noOtherApprover: stuck,
     refusal,
     recoveries,
     recoveredOn: row.recoveredOn,

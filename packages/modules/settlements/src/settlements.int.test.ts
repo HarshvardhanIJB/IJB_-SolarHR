@@ -11,7 +11,10 @@ import {
 import {
   AccessDeniedError,
   NotFoundError,
+  getRequestDetail,
   loadActor,
+  reassignApproval,
+  sendBackRequest,
   systemActor,
   withScope,
   type Actor,
@@ -324,6 +327,87 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     expect(after.result!.items.some((i) => i.code === 'rec_r3')).toBe(true);
     expect(after.recoveries.map((r) => r.amount)).toEqual(['2500000']);
+  });
+
+  it('names the leaver as the subject of each stage, and shows when no one else can act (subject rule)', async () => {
+    const leaverUser = st.employees.chetan.userId!;
+    const request = async () => {
+      const { rows } = await t.client.pool.query<{
+        id: string;
+        subject_id: string | null;
+        status: string;
+      }>(
+        `select id, subject_id, status from approval_requests
+          where org_id = $1 and entity_type = $2 and entity_id = $3
+          order by created_at desc limit 1`,
+        [t.orgId, 'settlements.settlement_verification', settlementId],
+      );
+      return rows[0]!;
+    };
+    const view = () => as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    const first = await request();
+    expect(first.subject_id).toBe(chetanId);
+    const { rows: assigned } = await t.client.pool.query<{ approver_id: string }>(
+      `select approver_id from approval_assignments where org_id = $1 and request_id = $2`,
+      [t.orgId, first.id],
+    );
+    expect(assigned.length).toBeGreaterThan(0);
+    expect(assigned.map((a) => a.approver_id)).not.toContain(leaverUser);
+    expect((await view()).noOtherApprover).toBe(false);
+
+    // A request sent back from the inbox before the subject rule existed has no subject: sending
+    // the settlement again (the resubmit path) gives it the leaver.
+    await as(st, st.verifier, (s) =>
+      sendBackRequest(s, first.id, { comment: 'Sent back from the inbox.' }),
+    );
+    expect((await view()).status).toBe('draft');
+    await t.client.pool.query(`update approval_requests set subject_id = null where id = $1`, [
+      first.id,
+    ]);
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    const again = await request();
+    expect(again.id).toBe(first.id);
+    expect(again.subject_id).toBe(chetanId);
+
+    // The engine's "no one else can approve this" state, written as the engine writes it when the
+    // leaver was the only candidate: the step's assignments gone, `step_unassigned` with its reason.
+    await t.client.pool.query(
+      `update approval_assignments set status = 'reassigned'
+        where org_id = $1 and request_id = $2 and status = 'pending'`,
+      [t.orgId, again.id],
+    );
+    await t.client.pool.query(
+      `insert into approval_actions (org_id, request_id, round, step_order, action, metadata, occurred_at)
+       select r.org_id, r.id, r.round, st.step_order, 'step_unassigned', $2::jsonb, now()
+         from approval_requests r
+         join approval_request_steps st
+           on st.request_id = r.id and st.round = r.round and st.status = 'active'
+        where r.id = $1`,
+      [again.id, JSON.stringify({ fallbackRoleKey: null, reason: 'noOtherApprover' })],
+    );
+    const stuck = await view();
+    expect(stuck.noOtherApprover).toBe(true);
+    // The same answer as the engine's own request detail.
+    const detail = await as(st, st.approver, (s) => getRequestDetail(s, again.id));
+    expect(detail.noOtherApprover).toBe(true);
+    // What the banner tells the user to do clears it: someone who manages approvals reassigns it.
+    expect(
+      await refusal(
+        as(st, st.approver, (s) =>
+          reassignApproval(s, { requestId: again.id, toUserId: leaverUser }),
+        ),
+      ),
+    ).toMatch(/subjectChecker/);
+    await as(st, st.approver, (s) =>
+      reassignApproval(s, { requestId: again.id, toUserId: st.verifier.userId! }),
+    );
+    expect((await view()).noOtherApprover).toBe(false);
+    // Back to draft for the next test, which goes through the stages from the start.
+    await as(st, st.verifier, (s) =>
+      sendBackSettlement(s, { id: settlementId, comment: 'Start the stages again.' }),
+    );
+    expect((await view()).status).toBe('draft');
   });
 
   it('goes through verification and approval by three different people, never the leaver', async () => {

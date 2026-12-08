@@ -68,6 +68,8 @@ export function registerSettlementApprovals(): void {
   defineApprovalEntity({
     entityType: VERIFY_ENTITY,
     readPermission: p['settlements.settlement.read'],
+    // About the leaver: the engine never assigns them, and `refuse` bars them again.
+    subject: 'person',
     onApproved: async ({ session, trusted, request, comment }) => {
       const row = await load(trusted, request.entityId);
       if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
@@ -95,6 +97,8 @@ export function registerSettlementApprovals(): void {
   defineApprovalEntity({
     entityType: APPROVE_ENTITY,
     readPermission: p['settlements.settlement.read'],
+    // About the leaver: the engine never assigns them, and `refuse` bars them again.
+    subject: 'person',
     onApproved: async ({ session, trusted, request, comment }) => {
       const row = await load(trusted, request.entityId);
       if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');

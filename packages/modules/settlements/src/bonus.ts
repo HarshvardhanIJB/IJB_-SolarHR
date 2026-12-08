@@ -528,6 +528,9 @@ export function registerBonusApproval(): void {
   defineApprovalEntity({
     entityType: BONUS_ENTITY,
     readPermission: p['settlements.bonus.read'],
+    subject: 'none',
+    noSubjectReason:
+      'a bonus run covers everyone eligible in a legal entity for a year, not one person; its preparer is the maker and cannot approve it',
     onApproved: async ({ session, trusted, request }) => {
       const [run] = await trusted.tx
         .select()
