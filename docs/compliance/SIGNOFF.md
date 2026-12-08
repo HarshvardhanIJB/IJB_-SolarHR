@@ -4,7 +4,7 @@ Generated from `packages/rules/src/packs` by `signoff.test.ts` (do not edit by h
 
 **Nothing below is verified.** Every version is seeded with `verified: false`. Work pack by pack: confirm or correct each value against the source, then mark the version verified in the rules screen (maker-checker). Payroll for a state cannot be locked while any pack it uses is unverified.
 
-Totals: 16 packs, 120 versions (incl. regime selectors), 570 seeded values — 21 primary confirmed, 217 secondary only, 332 assumed from catalogue / general knowledge.
+Totals: 16 packs, 120 versions (incl. regime selectors), 572 seeded values — 21 primary confirmed, 217 secondary only, 334 assumed from catalogue / general knowledge.
 
 Confidence: **primary confirmed** = read in a gazette, Act or government page; **secondary only** = law-firm, news or payroll-vendor summary; **assumed** = catalogue hint, policy proposal or general knowledge with no source read.
 
@@ -81,7 +81,7 @@ Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, w
 3. New effective-dated value: close the current version with `effectiveTo` = the day before, add a new version from the change date. Never edit an approved version’s values.
 4. Run `pnpm exec vitest run packages/rules -u` to regenerate this list, then `pnpm check`.
 
-## Low-confidence values (assumed) — 332
+## Low-confidence values (assumed) — 334
 
 - `wages_definition.exclusion_cap_share` — IN old_act 2025-04-01 →
 - `wages_definition.pf_includes_other_allowances` — IN old_act 2025-04-01 →; IN new_code 2025-11-21 →
@@ -205,6 +205,7 @@ Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, w
 - `separation_tax.leave_encashment_exempt_limit` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `separation_tax.leave_encashment_salary_months` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `separation_tax.leave_days_per_year` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.heirs_payments_exempt` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `separation_tax.gratuity_exemption` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `separation_tax.leave_encashment_exemption` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `working_hours:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
@@ -1118,6 +1119,7 @@ Regime selector `wage_payment:regime`:
 | leave_encashment_exempt_limit | IN |  | 2025-04-01 → 2026-03-31 | ₹25,00,000 | catalogue | assumed from catalogue | Confirm ₹25 lakh (Notification 31/2023, from 1 Apr 2023) and its carry-over to the 2025 Act; a per-life limit. |
 | leave_encashment_salary_months | IN |  | 2025-04-01 → 2026-03-31 | 10 | catalogue | assumed from catalogue | Confirm ten months’ average salary. |
 | leave_days_per_year | IN |  | 2025-04-01 → 2026-03-31 | 30 | catalogue | assumed from catalogue | Confirm 30 days per completed year, and whether leave taken during service must be subtracted. |
+| heirs_payments_exempt | IN |  | 2025-04-01 → 2026-03-31 | yes | catalogue | assumed from catalogue | Confirm that gratuity, leave encashment and other dues paid to legal heirs after a death are not salary of the deceased, so no TDS is deducted from them. |
 | gratuity_exemption | IN |  | 2025-04-01 → 2026-03-31 | components: exempt (see below) | catalogue | assumed from catalogue | Confirm: exempt = least of gratuity received, 15 days’ wages per completed year (the statutory amount) and the limit. |
 | leave_encashment_exemption | IN |  | 2025-04-01 → 2026-03-31 | components: salary_cap, days_counted, cash_value, exempt (see below) | catalogue | assumed from catalogue | Confirm the four-way test; the cash value here uses the days encashed (capped at 30 per completed year) and a 30-day month, and the average salary is the last full month’s basic + DA. _Note: Average salary is defined over the ten months before retirement; the settlement passes the last month._ |
 | gratuity_section | IN |  | 2026-04-01 → | (empty) | catalogue | assumed from catalogue | Enter the 2025-Act reference for exempt gratuity (not found in the WP-37 session). |
@@ -1126,6 +1128,7 @@ Regime selector `wage_payment:regime`:
 | leave_encashment_exempt_limit | IN |  | 2026-04-01 → | ₹25,00,000 | catalogue | assumed from catalogue | Confirm ₹25 lakh (Notification 31/2023, from 1 Apr 2023) and its carry-over to the 2025 Act; a per-life limit. |
 | leave_encashment_salary_months | IN |  | 2026-04-01 → | 10 | catalogue | assumed from catalogue | Confirm ten months’ average salary. |
 | leave_days_per_year | IN |  | 2026-04-01 → | 30 | catalogue | assumed from catalogue | Confirm 30 days per completed year, and whether leave taken during service must be subtracted. |
+| heirs_payments_exempt | IN |  | 2026-04-01 → | yes | catalogue | assumed from catalogue | Confirm that gratuity, leave encashment and other dues paid to legal heirs after a death are not salary of the deceased, so no TDS is deducted from them. |
 | gratuity_exemption | IN |  | 2026-04-01 → | components: exempt (see below) | catalogue | assumed from catalogue | Confirm: exempt = least of gratuity received, 15 days’ wages per completed year (the statutory amount) and the limit. |
 | leave_encashment_exemption | IN |  | 2026-04-01 → | components: salary_cap, days_counted, cash_value, exempt (see below) | catalogue | assumed from catalogue | Confirm the four-way test; the cash value here uses the days encashed (capped at 30 per completed year) and a 30-day month, and the average salary is the last full month’s basic + DA. _Note: Average salary is defined over the ten months before retirement; the settlement passes the last month._ |
 
