@@ -4,7 +4,7 @@ Generated from `packages/rules/src/packs` by `signoff.test.ts` (do not edit by h
 
 **Nothing below is verified.** Every version is seeded with `verified: false`. Work pack by pack: confirm or correct each value against the source, then mark the version verified in the rules screen (maker-checker). Payroll for a state cannot be locked while any pack it uses is unverified.
 
-Totals: 15 packs, 118 versions (incl. regime selectors), 554 seeded values — 21 primary confirmed, 217 secondary only, 316 assumed from catalogue / general knowledge.
+Totals: 16 packs, 120 versions (incl. regime selectors), 570 seeded values — 21 primary confirmed, 217 secondary only, 332 assumed from catalogue / general knowledge.
 
 Confidence: **primary confirmed** = read in a gazette, Act or government page; **secondary only** = law-firm, news or payroll-vendor summary; **assumed** = catalogue hint, policy proposal or general knowledge with no source read.
 
@@ -22,12 +22,18 @@ Confidence: **primary confirmed** = read in a gazette, Act or government page; *
 10. LWF: confirm Delhi applies to salaried staff at all, Tamil Nadu amounts and due date, Karnataka’s change date from ₹20/₹40 to ₹50/₹100, and which managerial/supervisory staff each state excludes.
 11. PF in September 2026: EPFO requires 1–16 and 17–30 September computed separately. Is the monthly ceiling (₹15,000 / ₹25,000) applied to each part as is, or pro rata by days like the wages? The data gives both segments; the method is WP-32’s and needs your answer.
 12. Rounding: confirm nearest-rupee PF, next-rupee ESI, nearest-rupee gratuity and bonus, paisa rounding of the Code add-back, and rounding down of the deduction cap.
-13. Salary TDS regime (WP-35): may an employee change the regime intimated for TDS during the year, and up to which month? Seeded `regime_change_until_month` = 0 (no change) for both years; Circular 04/2023 (1961 Act) as read does not say, and no 2025-Act instruction was located.
-14. Salary TDS under the 2025 Act (WP-35): name the Income-tax Rules 2026 forms replacing Form 12BB (claims, s.392(5)(b)) and Form 12B (previous employer, s.392(4)(a)(i)) — seeded blank; confirm the rule prescribing HRA limits and the 50 % city list (secondary sources: rule 279; Ahmedabad, Bengaluru, Hyderabad and Pune added from 1 Apr 2026) and the children education / hostel amounts (₹3,000 / ₹9,000).
-15. Salary for HRA and the employer-NPS limit (WP-35): seeded as basic + DA wage categories. Does the company’s DA form part of retirement benefits, and is any turnover-based commission paid (both change “salary”)?
-16. Motor car perquisite for FY 2025-26 (WP-35): KPMG gives ₹1,800 / ₹2,400 (+ ₹900 driver) as the pre-2026 values; some secondary sources state ₹5,000 / ₹7,000 earlier. Which applied up to 31 Mar 2026?
-17. TDS rounding per pay period (WP-35): seeded nearest rupee; the 2025 Bill’s rounding section (s.516) speaks of any amount payable rounded to ₹10. Confirm the rule for each TDS deduction under both Acts.
-18. Deduction sections under the 2025 Act (WP-35): sources disagree whether pension-fund (80CCC) and own NPS (80CCD(1)) contributions sit in s.123 (Schedule XV) or s.124; donations are taken at the qualifying amount declared (fund-wise limits and the 10 % cap not modelled) — acceptable for TDS?
+13. Final settlement (WP-37): gratuity counts completed months only, so 6 months and some days is not "more than six months". Should days count? Is the 4 years 240 days reading of continuous service to be applied?
+14. Final settlement (WP-37): which wage-definition category do gratuity, leave encashment on separation, notice pay and ex-gratia on termination belong to? The Code excludes (j) gratuity and (k) retirement benefits outside the 50% proviso, but the pack has no category for them (see wages_definition).
+15. Final settlement (WP-37): does the deduction cap (50% of wages) apply to recovering a notice shortfall from final dues? Today the payroll engine caps it and the rest is shown as recoverable from the person.
+16. Final settlement (WP-37): leave encashment exemption — the settlement uses the last full month’s basic + DA as the ten-month average salary and the days encashed (30 per completed year) as the leave earned; confirm or supply the leave taken over the whole service.
+17. Final settlement (WP-37): the deadline (2 working days of leaving under the Code) counts working days by the holiday calendar and the weekly off of the person’s location; confirm which calendar applies and whether state rules extend it.
+18. Statutory bonus (WP-37): days worked are taken as the paid days of each month (leave with wages counted); confirm, and confirm that a month above the eligibility wage earns no statutory bonus even if other months qualify.
+19. Salary TDS regime (WP-35): may an employee change the regime intimated for TDS during the year, and up to which month? Seeded `regime_change_until_month` = 0 (no change) for both years; Circular 04/2023 (1961 Act) as read does not say, and no 2025-Act instruction was located.
+20. Salary TDS under the 2025 Act (WP-35): name the Income-tax Rules 2026 forms replacing Form 12BB (claims, s.392(5)(b)) and Form 12B (previous employer, s.392(4)(a)(i)) — seeded blank; confirm the rule prescribing HRA limits and the 50 % city list (secondary sources: rule 279; Ahmedabad, Bengaluru, Hyderabad and Pune added from 1 Apr 2026) and the children education / hostel amounts (₹3,000 / ₹9,000).
+21. Salary for HRA and the employer-NPS limit (WP-35): seeded as basic + DA wage categories. Does the company’s DA form part of retirement benefits, and is any turnover-based commission paid (both change “salary”)?
+22. Motor car perquisite for FY 2025-26 (WP-35): KPMG gives ₹1,800 / ₹2,400 (+ ₹900 driver) as the pre-2026 values; some secondary sources state ₹5,000 / ₹7,000 earlier. Which applied up to 31 Mar 2026?
+23. TDS rounding per pay period (WP-35): seeded nearest rupee; the 2025 Bill’s rounding section (s.516) speaks of any amount payable rounded to ₹10. Confirm the rule for each TDS deduction under both Acts.
+24. Deduction sections under the 2025 Act (WP-35): sources disagree whether pension-fund (80CCC) and own NPS (80CCD(1)) contributions sit in s.123 (Schedule XV) or s.124; donations are taken at the qualifying amount declared (fund-wise limits and the 10 % cap not modelled) — acceptable for TDS?
 
 ## Payroll blockers by state (as of 2026-11-19)
 
@@ -50,6 +56,7 @@ Confidence: **primary confirmed** = read in a gazette, Act or government page; *
 | tds_calendar | unverified | unverified | unverified | unverified | unverified | unverified |
 | statutory_calendar | unverified | unverified | unverified | unverified | unverified | unverified |
 | wage_payment | unverified | unverified | unverified | unverified | unverified | unverified |
+| separation_tax | unverified | unverified | unverified | unverified | unverified | unverified |
 
 Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, working_hours, leave_statutory) has no data and blocks payroll until seeded.
 
@@ -74,7 +81,7 @@ Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, w
 3. New effective-dated value: close the current version with `effectiveTo` = the day before, add a new version from the change date. Never edit an approved version’s values.
 4. Run `pnpm exec vitest run packages/rules -u` to regenerate this list, then `pnpm check`.
 
-## Low-confidence values (assumed) — 316
+## Low-confidence values (assumed) — 332
 
 - `wages_definition.exclusion_cap_share` — IN old_act 2025-04-01 →
 - `wages_definition.pf_includes_other_allowances` — IN old_act 2025-04-01 →; IN new_code 2025-11-21 →
@@ -192,6 +199,14 @@ Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, w
 - `wage_payment.deduction_cap_share_with_cooperative` — IN old_act 2025-04-01 →; IN new_code 2025-11-21 →
 - `wage_payment.coverage_wage_ceiling` — IN old_act 2025-04-01 →; IN new_code 2025-11-21 →
 - `wage_payment.max_deductions` — IN old_act 2025-04-01 →; IN new_code 2025-11-21 →
+- `separation_tax.gratuity_section` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.leave_encashment_section` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.gratuity_exempt_limit` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.leave_encashment_exempt_limit` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.leave_encashment_salary_months` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.leave_days_per_year` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.gratuity_exemption` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `separation_tax.leave_encashment_exemption` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `working_hours:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 - `leave_statutory:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 
@@ -1092,6 +1107,42 @@ Regime selector `wage_payment:regime`:
 | IN/TN | 2025-11-21 → | new_code | secondary only | Confirm the Code provision behind this pack was in force from 21 Nov 2025 for this scope (commencement notifications S.O. 5319(E)–5322(E)). |
 | IN/DL | 2025-04-01 → 2025-11-20 | old_act | secondary only | Confirm the Code provision behind this pack was in force from 21 Nov 2025 for this scope (commencement notifications S.O. 5319(E)–5322(E)). |
 | IN/DL | 2025-11-21 → | new_code | secondary only | Confirm the Code provision behind this pack was in force from 21 Nov 2025 for this scope (commencement notifications S.O. 5319(E)–5322(E)). |
+
+### `separation_tax` — Income tax on payments at separation
+
+| Field | Scope | Regime | Effective | Seeded value | Source | Confidence | Reviewer must confirm |
+|---|---|---|---|---|---|---|---|
+| gratuity_section | IN |  | 2025-04-01 → 2026-03-31 | “10(10)(iii)” | catalogue | assumed from catalogue | Confirm the section reference. |
+| gratuity_exempt_limit | IN |  | 2025-04-01 → 2026-03-31 | ₹20,00,000 | catalogue | assumed from catalogue | Confirm ₹20 lakh (Notification 8 Mar 2019 under s.10(10)(iii)) and its carry-over to the 2025 Act; the limit is per working life, so gratuity exempted earlier (another employer) reduces it. _Note: Earlier exemptions with other employers are not recorded: the whole limit is applied._ |
+| leave_encashment_section | IN |  | 2025-04-01 → 2026-03-31 | “10(10AA)(ii)” | catalogue | assumed from catalogue | Confirm the section reference. |
+| leave_encashment_exempt_limit | IN |  | 2025-04-01 → 2026-03-31 | ₹25,00,000 | catalogue | assumed from catalogue | Confirm ₹25 lakh (Notification 31/2023, from 1 Apr 2023) and its carry-over to the 2025 Act; a per-life limit. |
+| leave_encashment_salary_months | IN |  | 2025-04-01 → 2026-03-31 | 10 | catalogue | assumed from catalogue | Confirm ten months’ average salary. |
+| leave_days_per_year | IN |  | 2025-04-01 → 2026-03-31 | 30 | catalogue | assumed from catalogue | Confirm 30 days per completed year, and whether leave taken during service must be subtracted. |
+| gratuity_exemption | IN |  | 2025-04-01 → 2026-03-31 | components: exempt (see below) | catalogue | assumed from catalogue | Confirm: exempt = least of gratuity received, 15 days’ wages per completed year (the statutory amount) and the limit. |
+| leave_encashment_exemption | IN |  | 2025-04-01 → 2026-03-31 | components: salary_cap, days_counted, cash_value, exempt (see below) | catalogue | assumed from catalogue | Confirm the four-way test; the cash value here uses the days encashed (capped at 30 per completed year) and a 30-day month, and the average salary is the last full month’s basic + DA. _Note: Average salary is defined over the ten months before retirement; the settlement passes the last month._ |
+| gratuity_section | IN |  | 2026-04-01 → | (empty) | catalogue | assumed from catalogue | Enter the 2025-Act reference for exempt gratuity (not found in the WP-37 session). |
+| gratuity_exempt_limit | IN |  | 2026-04-01 → | ₹20,00,000 | catalogue | assumed from catalogue | Confirm ₹20 lakh (Notification 8 Mar 2019 under s.10(10)(iii)) and its carry-over to the 2025 Act; the limit is per working life, so gratuity exempted earlier (another employer) reduces it. _Note: Earlier exemptions with other employers are not recorded: the whole limit is applied._ |
+| leave_encashment_section | IN |  | 2026-04-01 → | (empty) | catalogue | assumed from catalogue | Enter the 2025-Act reference for exempt leave encashment (not found in the WP-37 session). |
+| leave_encashment_exempt_limit | IN |  | 2026-04-01 → | ₹25,00,000 | catalogue | assumed from catalogue | Confirm ₹25 lakh (Notification 31/2023, from 1 Apr 2023) and its carry-over to the 2025 Act; a per-life limit. |
+| leave_encashment_salary_months | IN |  | 2026-04-01 → | 10 | catalogue | assumed from catalogue | Confirm ten months’ average salary. |
+| leave_days_per_year | IN |  | 2026-04-01 → | 30 | catalogue | assumed from catalogue | Confirm 30 days per completed year, and whether leave taken during service must be subtracted. |
+| gratuity_exemption | IN |  | 2026-04-01 → | components: exempt (see below) | catalogue | assumed from catalogue | Confirm: exempt = least of gratuity received, 15 days’ wages per completed year (the statutory amount) and the limit. |
+| leave_encashment_exemption | IN |  | 2026-04-01 → | components: salary_cap, days_counted, cash_value, exempt (see below) | catalogue | assumed from catalogue | Confirm the four-way test; the cash value here uses the days encashed (capped at 30 per completed year) and a 30-day month, and the average salary is the last full month’s basic + DA. _Note: Average salary is defined over the ten months before retirement; the settlement passes the last month._ |
+
+Formula — gratuity_exemption: IN 2025-04-01 → 2026-03-31; gratuity_exemption: IN 2026-04-01 →:
+
+```
+exempt = min(gratuity_paid, statutory_gratuity, separation_tax.gratuity_exempt_limit)
+```
+
+Formula — leave_encashment_exemption: IN 2025-04-01 → 2026-03-31; leave_encashment_exemption: IN 2026-04-01 →:
+
+```
+salary_cap = round_paise(average_monthly_salary * separation_tax.leave_encashment_salary_months)
+days_counted = min(days_encashed, completed_years * separation_tax.leave_days_per_year)
+cash_value = round_paise(average_monthly_salary * days_counted / 30)
+exempt = max(min(encashment_paid, separation_tax.leave_encashment_exempt_limit, salary_cap, cash_value), ₹0)
+```
 
 ## Sources
 

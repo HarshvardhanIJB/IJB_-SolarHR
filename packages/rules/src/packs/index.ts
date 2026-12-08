@@ -29,6 +29,7 @@ import { professionalTaxPack, professionalTaxVersions } from './professional-tax
 import type { ProvenanceIndex } from './provenance';
 import { regimeSelectorVersions } from './regimes';
 import type { Seeded } from './seed';
+import { separationTaxPack, separationTaxVersions } from './separation-tax';
 import { wagePaymentPack, wagePaymentVersions } from './wage-payment';
 import { wagesDefinitionPack, wagesDefinitionVersions } from './wages-definition';
 import {
@@ -56,7 +57,7 @@ export { WAGE_CATEGORY_VARIABLES } from './wages-definition';
 export { CODE_TEXT_PACKS, REGIME_AWARE_PACKS, STATE_GOVERNED_PACKS } from './regimes';
 export { ENGINE_GAPS, OPEN_QUESTIONS, renderSignoff, payrollBlockers } from './signoff';
 
-/** The fifteen statutory packs, in catalogue order. */
+/** The sixteen statutory packs, in catalogue order (WP-37 added `separation_tax`). */
 export const STATUTORY_PACKS: readonly PackDefinition[] = [
   wagesDefinitionPack,
   pfPack,
@@ -73,6 +74,7 @@ export const STATUTORY_PACKS: readonly PackDefinition[] = [
   tdsCalendarPack,
   statutoryCalendarPack,
   wagePaymentPack,
+  separationTaxPack,
 ];
 
 export const STATUTORY_SEEDS: readonly Seeded[] = [
@@ -91,6 +93,7 @@ export const STATUTORY_SEEDS: readonly Seeded[] = [
   ...tdsCalendarVersions,
   ...statutoryCalendarVersions,
   ...wagePaymentVersions,
+  ...separationTaxVersions,
   ...regimeSelectorVersions,
 ];
 
