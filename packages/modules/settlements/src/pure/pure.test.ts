@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  exactRupees,
   accountingYearOf,
   deadlineState,
   itemWords,
@@ -195,5 +196,14 @@ describe('review fixes (WP-37)', () => {
       { id: 'sent', status: 'verifying', mine: false },
     ];
     expect(prepareQueue(rows).map((r) => r.id)).toEqual(['other']);
+  });
+
+  it('writes register money as exact rupee text, never through a float', () => {
+    // 2^53 + 1 paise: a float rounds it to …992 and loses the last paisa.
+    expect(exactRupees(9007199254740993n)).toBe('90071992547409.93');
+    expect(exactRupees('123456789012345678')).toBe('1234567890123456.78');
+    expect(exactRupees('5')).toBe('0.05');
+    expect(exactRupees('-100050')).toBe('-1000.50');
+    expect(exactRupees(null)).toBe('0.00');
   });
 });

@@ -3,6 +3,7 @@ import { requestDownload, storeDocument, type DocumentDeps } from '@solarhr/core
 import { AUDIT, BONUS_REGISTER_DOC_TYPE, REGISTER_FILE_ACCESS } from './constants';
 import { delegated } from './context';
 import { getBonusRun } from './bonus';
+import { exactRupees } from './pure';
 
 /*
  * The bonus register as an Excel file (STAT-05): one row per person of the run with the outcome,
@@ -22,13 +23,8 @@ const REASON: Record<string, string> = {
   no_wages: 'No bonus wages in the year',
   settled: 'Paid in the final settlement',
 };
-/** Exact rupee text ("1234.56"): money never passes through a float (review). */
-const rupees = (paise: string | null) => {
-  const p = BigInt(paise ?? '0');
-  const neg = p < 0n;
-  const a = neg ? -p : p;
-  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
-};
+/** Exact rupee text: money never passes through a float (review). */
+const rupees = (paise: string | null) => exactRupees(paise);
 
 export async function exportBonusRegister(
   s: ScopedSession,

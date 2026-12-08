@@ -39,3 +39,11 @@ export function payMonthLate(payMonth: string, dueOn: string | null): boolean {
 export function prepareQueue<T extends { status: string; mine: boolean }>(rows: readonly T[]): T[] {
   return rows.filter((r) => r.status === 'draft' && !r.mine);
 }
+
+/** Exact rupee text from paise ("1234.56"), for files: money never passes through a float. */
+export function exactRupees(paise: string | bigint | null): string {
+  const p = BigInt(paise ?? '0');
+  const neg = p < 0n;
+  const a = neg ? -p : p;
+  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
+}
