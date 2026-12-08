@@ -393,6 +393,7 @@ export function registerHoldApproval(): void {
     };
   defineApprovalEntity({
     entityType: HOLD_ENTITY,
+    subject: 'person',
     readPermission: p['payroll.hold.read'],
     onApproved: decide('approved'),
     onRejected: decide('rejected'),

@@ -79,6 +79,8 @@
     "approvals_notPending": "This request is no longer waiting for a decision.",
     "approvals_notSentBack": "This request was not sent back.",
     "approvals_selfDelegation": "You cannot delegate to yourself.",
+    "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
+    "approvals_subjectRequired": "This request does not say who it is about, so it cannot be sent for approval.",
     "core_notFound": "This could not be found."
   },
   "me": {
@@ -346,6 +348,8 @@
       },
       "sentBackTitle": "Sent back with a comment",
       "makerCannotApprove": "You asked for this, so someone else decides it.",
+      "noOtherApproverTitle": "No one else can approve this",
+      "noOtherApproverBody": "Only the person this request is about could take this step, and they cannot approve their own request. Take it back, or ask an administrator to add an approver.",
       "waiting": "Waiting for someone else to decide.",
       "decideInTitle": "This one is decided in {module}",
       "decideInBody": "Its details and checks are there, so it is not decided from the inbox.",

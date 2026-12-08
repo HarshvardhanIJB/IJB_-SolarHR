@@ -906,6 +906,7 @@ async function lockRequest(t: ScopedSession, id: string): Promise<LeaveRequestRo
 export function registerRequestApprovals(): void {
   defineApprovalEntity({
     entityType: REQUEST_ENTITY,
+    subject: 'person',
     readPermission: p['leave.request.read'],
     onApproved: async ({ session, trusted, request }) => {
       const row = await lockRequest(trusted, request.entityId);
@@ -1012,6 +1013,7 @@ export function registerRequestApprovals(): void {
 
   defineApprovalEntity({
     entityType: CANCELLATION_ENTITY,
+    subject: 'person',
     readPermission: p['leave.request.read'],
     onApproved: async ({ session, trusted, request }) => {
       const [cancellation] = await trusted.tx

@@ -120,6 +120,6 @@ function handlers(emergency: boolean) {
 }
 
 export function registerClaimApprovals(): void {
-  defineApprovalEntity({ entityType: CLAIM_ENTITY, ...handlers(false) });
-  defineApprovalEntity({ entityType: EMERGENCY_ENTITY, ...handlers(true) });
+  defineApprovalEntity({ entityType: CLAIM_ENTITY, subject: 'person', ...handlers(false) });
+  defineApprovalEntity({ entityType: EMERGENCY_ENTITY, subject: 'person', ...handlers(true) });
 }

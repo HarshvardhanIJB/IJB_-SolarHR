@@ -147,9 +147,9 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await boss.createQueue(SLA_SWEEP_QUEUE, { policy: 'stately', retryLimit: 1 });
   await boss.work(SLA_SWEEP_QUEUE, async () => {
     const result = await runSlaSweep(deps.db, { now: now() });
-    if (result.reminded || result.escalated || result.errors) {
+    if (result.reminded || result.escalated || result.rerouted || result.errors) {
       console.info(
-        `[worker] sla-sweep reminded=${result.reminded} escalated=${result.escalated} errors=${result.errors}`,
+        `[worker] sla-sweep reminded=${result.reminded} escalated=${result.escalated} rerouted=${result.rerouted} errors=${result.errors}`,
       );
     }
     return result;

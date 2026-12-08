@@ -662,6 +662,8 @@ export function registerBankApprovals(): void {
   registered = true;
   defineApprovalEntity({
     entityType: RELEASE_ENTITY,
+    subject: 'none',
+    noSubjectReason: 'A bank file pays a whole run, not one person.',
     readPermission: 'payroll.bankfile.read',
     onApproved: async ({ session, trusted, request }) => {
       const [file] = await trusted.tx

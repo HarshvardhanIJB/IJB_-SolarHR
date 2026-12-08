@@ -173,6 +173,7 @@ export async function listAdjustments(
 export function registerAdjustmentApproval(): void {
   defineApprovalEntity({
     entityType: ADJUSTMENT_ENTITY,
+    subject: 'person',
     readPermission: p['period.adjustment.read'],
     onApproved: async ({ trusted, request }) => {
       // The adjustment counts from the day it is approved: the organisation's date, in an open period.

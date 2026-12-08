@@ -350,6 +350,7 @@ export function registerAdjustmentApproval(): void {
     };
   defineApprovalEntity({
     entityType: ADJUSTMENT_ENTITY,
+    subject: 'person',
     readPermission: p['payroll.adjustment.read'],
     onApproved: decide('approved'),
     onRejected: decide('rejected'),
