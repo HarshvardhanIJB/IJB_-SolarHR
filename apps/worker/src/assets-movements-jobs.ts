@@ -20,7 +20,11 @@ export async function registerAssetAndMovementJobs(
     renderer?: PdfRenderer | undefined;
     /** Also look for letters to make this often (ms); cron alone has a one-minute floor. */
     pollMs?: number | undefined;
-    schedules: { assetReminders?: string; movementsApply?: string; movementsLetters?: string } | null;
+    schedules: {
+      assetReminders?: string;
+      movementsApply?: string;
+      movementsLetters?: string;
+    } | null;
   },
   timers: { current?: ReturnType<typeof setInterval> | undefined },
 ): Promise<void> {
@@ -72,9 +76,6 @@ export async function registerAssetAndMovementJobs(
     await boss.schedule(MOVEMENTS_APPLY_QUEUE, deps.schedules.movementsApply ?? '*/15 * * * *');
     await boss.schedule(ASSET_REMINDERS_QUEUE, deps.schedules.assetReminders ?? '50 * * * *');
     if (renderer)
-      await boss.schedule(
-        MOVEMENTS_LETTERS_QUEUE,
-        deps.schedules.movementsLetters ?? '* * * * *',
-      );
+      await boss.schedule(MOVEMENTS_LETTERS_QUEUE, deps.schedules.movementsLetters ?? '* * * * *');
   }
 }

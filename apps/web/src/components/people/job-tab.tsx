@@ -281,6 +281,16 @@ function itemFor(entry: TimelineEntry, t: Translate): TimelineItem {
       tone: entry.kind === 'joined' ? 'positive' : entry.kind === 'exited' ? 'neutral' : 'accent',
     };
   }
+  if (entry.source === 'movements' && t.has(`timeline.moves.${entry.kind}`)) {
+    return {
+      ...base,
+      title: t(`timeline.moves.${entry.kind}`, values),
+      body: [t('timeline.was', { from: values.from }), entry.detail ?? '']
+        .filter(Boolean)
+        .join(' · '),
+      tone: 'positive',
+    };
+  }
   // An entry another module registered: its own label and values, clearly attributed.
   return {
     ...base,

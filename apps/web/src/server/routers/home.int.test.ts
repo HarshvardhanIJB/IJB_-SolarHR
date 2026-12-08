@@ -70,6 +70,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   compliance: (c) => c.statutory.calendar.entities(),
   'my-claims': (c) => c.expenses.claims.mine(),
   expenses: (c) => c.expenses.settings.overview(),
+  'my-assets': (c) => c.assets.mine.get(),
+  assets: (c) => c.assets.register.list(),
+  celebrations: (c) => c.records.celebrations.list(),
+  moves: (c) => c.movements.list(),
+  'record-changes': (c) => c.records.changes.list(),
   rules: (c) => c.rules.packs.list({ asOf: FROM }),
   grades: (c) => c.org.grades.list(),
 };
@@ -91,6 +96,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
+  'my-assets',
 ]);
 
 const ROLES = [

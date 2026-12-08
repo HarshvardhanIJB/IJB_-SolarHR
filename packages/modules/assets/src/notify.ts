@@ -1,9 +1,4 @@
-import {
-  defineNotificationEvent,
-  getFieldCipher,
-  notify,
-  ScopedSession,
-} from '@solarhr/core';
+import { defineNotificationEvent, getFieldCipher, notify, ScopedSession } from '@solarhr/core';
 
 /*
  * What the module tells people: names of things and dates, never an amount or a typed reason.
@@ -35,7 +30,10 @@ export const assetEvents = {
     key: 'assets.warranty.ending',
     variables: ['itemName', 'dueDate'],
     defaultChannels: [...inApp],
-    english: { title: 'Warranty ending', body: 'The warranty of {{itemName}} ends on {{dueDate}}.' },
+    english: {
+      title: 'Warranty ending',
+      body: 'The warranty of {{itemName}} ends on {{dueDate}}.',
+    },
   }),
   replacement: defineNotificationEvent({
     key: 'assets.replacement.due',

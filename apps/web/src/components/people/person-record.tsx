@@ -114,6 +114,15 @@ export function PersonRecord({
         title: s.fullName,
         subtitle: [s.title, s.department].filter(Boolean).join(' · ') || undefined,
         back: { href: backHref, label: t('back') },
+        ...(own
+          ? {
+              actions: (
+                <Button asChild>
+                  <Link href="/staff/me/changes">{t('askChange')}</Link>
+                </Button>
+              ),
+            }
+          : {}),
         leading: (
           <SharedElement name={sharedName('person', personId)}>
             <Avatar name={s.fullName} size="xl" decorative />

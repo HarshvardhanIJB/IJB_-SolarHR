@@ -171,7 +171,10 @@ describe.skipIf(!gate.available)('movements (database)', () => {
     expect(row!.status).toBe('scheduled');
     expect(await runDueMovements(t.client.db)).toEqual({ applied: 0, failed: 0 });
     const holds = async () =>
-      t.client.db.select().from(employments).where(eq(employments.personId, person('POS-0005')));
+      t.client.db
+        .select()
+        .from(employments)
+        .where(eq(employments.personId, person('POS-0005')));
     expect(await holds()).toHaveLength(1);
 
     const on = new Date(`${inDays(30)}T09:00:00+05:30`);

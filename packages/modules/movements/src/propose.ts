@@ -158,8 +158,8 @@ async function submit(
 
 /** After a "send back", the proposer sends the same move again (or withdraws it). */
 export async function resubmitMovement(s: ScopedSession, movementId: string): Promise<void> {
-  const [row] = await trustedSession(s).tx
-    .select()
+  const [row] = await trustedSession(s)
+    .tx.select()
     .from(movements)
     .where(eq(movements.id, movementId));
   if (!row || row.createdBy !== s.actor.userId) throw new NotFoundError();

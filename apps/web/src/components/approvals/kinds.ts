@@ -25,7 +25,9 @@ export type ModuleKey =
   | 'org'
   | 'compensation'
   | 'rules'
-  | 'templates';
+  | 'templates'
+  | 'assets'
+  | 'movements';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -164,6 +166,27 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'people_bank_change',
     module: 'people',
     screen: to('/staff/people'),
+  },
+  'people.profile_change': {
+    key: 'people_profile_change',
+    module: 'people',
+    screen: (id) => `/staff/people/changes/${id}`,
+  },
+  // Each is decided on its own screen, where the before and after (or the figures) are.
+  'movements.move': {
+    key: 'movements_move',
+    module: 'movements',
+    screen: (id) => `/staff/people/moves/${id}`,
+  },
+  'assets.recovery': {
+    key: 'assets_recovery',
+    module: 'assets',
+    screen: (id) => `/staff/assets/clearance/request/${id}`,
+  },
+  'assets.write_off': {
+    key: 'assets_write_off',
+    module: 'assets',
+    screen: (id) => `/staff/assets/write-offs/${id}`,
   },
   'org.position_change': {
     key: 'org_position_change',

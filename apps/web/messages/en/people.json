@@ -164,7 +164,8 @@
     "allPresent": "Nothing is missing",
     "blocksPayroll": "Blocks payroll",
     "reducedTitle": "Reduced view",
-    "reducedBody": "You see the job facts of people in your reporting line. Personal details, identifiers, bank and family stay with HR."
+    "reducedBody": "You see the job facts of people in your reporting line. Personal details, identifiers, bank and family stay with HR.",
+    "askChange": "Ask for a change"
   },
   "profile": {
     "optional": "optional",
@@ -379,7 +380,13 @@
         "grade": "Grade: {from} → {to}",
         "entity": "Entity: {from} → {to}",
         "location": "Location: {from} → {to}",
-        "manager": "Manager: {from} → {to}"
+        "manager": "Manager: {from} → {to}",
+        "position": "Position: {from} → {to}"
+      },
+      "moves": {
+        "transfer": "Transferred: {to}",
+        "promotion": "Promoted: {to}",
+        "redesignation": "Redesignated: {to}"
       }
     }
   },

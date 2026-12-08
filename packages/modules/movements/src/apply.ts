@@ -1,11 +1,5 @@
 import { and, eq, lte } from '@solarhr/db/orm';
-import {
-  movementLetters,
-  movementPayMarkers,
-  movements,
-  orgs,
-  type Database,
-} from '@solarhr/db';
+import { movementLetters, movementPayMarkers, movements, orgs, type Database } from '@solarhr/db';
 import {
   ConflictError,
   DomainError,
@@ -114,7 +108,10 @@ export async function applyMovement(
     }
   }
 
-  const scope = { legalEntityId: plan.result.legalEntityId, departmentId: plan.result.departmentId };
+  const scope = {
+    legalEntityId: plan.result.legalEntityId,
+    departmentId: plan.result.departmentId,
+  };
   await t.tx
     .insert(movementLetters)
     .values({ orgId: row.orgId, movementId: row.id, personId: row.personId, ...scope });

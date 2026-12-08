@@ -680,10 +680,7 @@ async function identifierApproved(context: ApprovalOutcomeContext) {
   await settleChangeRequest(context, { sealedRecordId: context.request.entityId }, 'approved');
 }
 
-async function settleIdentifier(
-  context: ApprovalOutcomeContext,
-  status: 'rejected' | 'withdrawn',
-) {
+async function settleIdentifier(context: ApprovalOutcomeContext, status: 'rejected' | 'withdrawn') {
   const { session, trusted, request } = context;
   await settleChangeRequest(context, { sealedRecordId: request.entityId }, status);
   const [row] = await trusted.tx
@@ -745,10 +742,7 @@ async function bankApproved(context: ApprovalOutcomeContext) {
   await settleChangeRequest(context, { sealedRecordId: context.request.entityId }, 'approved');
 }
 
-async function settleBank(
-  context: ApprovalOutcomeContext,
-  status: 'rejected' | 'withdrawn',
-) {
+async function settleBank(context: ApprovalOutcomeContext, status: 'rejected' | 'withdrawn') {
   const { session, trusted, request } = context;
   await settleChangeRequest(context, { sealedRecordId: request.entityId }, status);
   const [row] = await trusted.tx

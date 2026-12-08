@@ -39,11 +39,51 @@ export const demoAssetId = (name: string) => {
 };
 
 const STOCK = [
-  { type: 'LAPTOP', tag: 'DHE-LT-001', serial: 'DEMO-LT-5001', name: 'Demo Notebook 14', value: 60000, bought: '2026-01-12', warranty: '2029-01-11' },
-  { type: 'LAPTOP', tag: 'DHE-LT-002', serial: 'DEMO-LT-5002', name: 'Demo Notebook 14', value: 60000, bought: '2026-01-12', warranty: '2029-01-11' },
-  { type: 'PHONE', tag: 'DHE-PH-001', serial: 'DEMO-PH-7001', name: 'Demo Phone A5', value: 20000, bought: '2026-03-02', warranty: '2027-03-01' },
-  { type: 'SIM', tag: 'DHE-SIM-001', serial: null, name: 'Demo mobile connection', value: null, bought: null, warranty: null },
-  { type: 'TOOLKIT', tag: 'DHE-TK-001', serial: null, name: 'Demo electrician tool kit', value: 8000, bought: '2026-02-10', warranty: null },
+  {
+    type: 'LAPTOP',
+    tag: 'DHE-LT-001',
+    serial: 'DEMO-LT-5001',
+    name: 'Demo Notebook 14',
+    value: 60000,
+    bought: '2026-01-12',
+    warranty: '2029-01-11',
+  },
+  {
+    type: 'LAPTOP',
+    tag: 'DHE-LT-002',
+    serial: 'DEMO-LT-5002',
+    name: 'Demo Notebook 14',
+    value: 60000,
+    bought: '2026-01-12',
+    warranty: '2029-01-11',
+  },
+  {
+    type: 'PHONE',
+    tag: 'DHE-PH-001',
+    serial: 'DEMO-PH-7001',
+    name: 'Demo Phone A5',
+    value: 20000,
+    bought: '2026-03-02',
+    warranty: '2027-03-01',
+  },
+  {
+    type: 'SIM',
+    tag: 'DHE-SIM-001',
+    serial: null,
+    name: 'Demo mobile connection',
+    value: null,
+    bought: null,
+    warranty: null,
+  },
+  {
+    type: 'TOOLKIT',
+    tag: 'DHE-TK-001',
+    serial: null,
+    name: 'Demo electrician tool kit',
+    value: 8000,
+    bought: '2026-02-10',
+    warranty: null,
+  },
 ] as const;
 
 const KITS = [
@@ -117,9 +157,7 @@ export async function seedAssets(
         name: workflow.name,
         effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
         fallbackRoleKey: 'admin',
-        steps: [
-          { name: workflow.step, approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
-        ],
+        steps: [{ name: workflow.step, approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
       },
       { id },
     );

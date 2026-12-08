@@ -4,7 +4,8 @@ import { definePermissions } from '@solarhr/core';
 export const movementPermissions = definePermissions({
   'movements.move.read': 'View transfers, promotions and redesignations in scope',
   'movements.move.propose': 'Propose a transfer, promotion or redesignation for people in scope',
-  'movements.move.cancel': 'Cancel an approved move before it takes effect (not one’s own proposal)',
+  'movements.move.cancel':
+    'Cancel an approved move before it takes effect (not one’s own proposal)',
   'movements.pay_marker.read': 'See which moves are waiting for a pay revision',
   'movements.pay_marker.manage': 'Mark a pay revision after a move as dealt with',
 });

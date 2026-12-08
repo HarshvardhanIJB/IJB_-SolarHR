@@ -15,13 +15,11 @@ export const departmentOnly = (
   permissions: readonly string[],
 ): Actor => ({
   ...actor,
-  grants: permissions.map(
-    (permission): Grant => ({
-      permission,
-      scopeType: 'department',
-      scopeRef: departmentId,
-      departmentIds: [departmentId],
-      roleKey: 'test',
-    }),
-  ),
+  grants: permissions.map((permission): Grant => ({
+    permission,
+    scopeType: 'department',
+    scopeRef: departmentId,
+    departmentIds: [departmentId],
+    roleKey: 'test',
+  })),
 });

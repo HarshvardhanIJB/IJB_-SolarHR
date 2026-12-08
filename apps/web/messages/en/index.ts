@@ -2,6 +2,7 @@
  * English messages, one file per namespace. Feature modules add their own file and a line here.
  */
 import app from './app.json';
+import assets from './assets.json';
 import attendance from './attendance.json';
 import auth from './auth.json';
 import compensation from './compensation.json';
@@ -15,6 +16,7 @@ import joining from './joining.json';
 import offers from './offers.json';
 import onboarding from './onboarding.json';
 import leave from './leave.json';
+import movements from './movements.json';
 import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
@@ -22,12 +24,14 @@ import statutory from './statutory.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
+import records from './records.json';
 import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
 
 const en = {
   app,
+  assets,
   attendance,
   auth,
   compensation,
@@ -41,6 +45,7 @@ const en = {
   offers,
   onboarding,
   leave,
+  movements,
   org,
   people,
   payrollOutputs,
@@ -48,6 +53,7 @@ const en = {
   payrollRun,
   periodClose,
   pipeline,
+  records,
   rules,
   showcase,
   screens,

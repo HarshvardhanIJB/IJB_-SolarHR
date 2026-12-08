@@ -67,10 +67,7 @@ export const assetTypes = pgTable(
   },
   (t) => [
     unique('asset_types_org_code_uq').on(t.orgId, t.code),
-    check(
-      'asset_types_interval_ck',
-      sql`${t.replacementDays} is null or ${t.replacementDays} > 0`,
-    ),
+    check('asset_types_interval_ck', sql`${t.replacementDays} is null or ${t.replacementDays} > 0`),
     orgIsolation(t.orgId),
   ],
 );
@@ -113,10 +110,7 @@ export const assets = pgTable(
       .on(t.orgId, sql`lower(${t.serialNo})`)
       .where(sql`${t.serialNo} is not null`),
     index('assets_status_idx').on(t.orgId, t.status),
-    check(
-      'assets_value_ck',
-      sql`${t.purchaseValuePaise} is null or ${t.purchaseValuePaise} >= 0`,
-    ),
+    check('assets_value_ck', sql`${t.purchaseValuePaise} is null or ${t.purchaseValuePaise} >= 0`),
     orgIsolation(t.orgId),
   ],
 );
@@ -299,7 +293,9 @@ export const assetClearances = pgTable(
     clearanceDate: date('clearance_date').notNull(),
     status: text('status').notNull().default('draft'),
     note: text('note'),
-    totalPaise: paise('total_paise').notNull().default(sql`0`),
+    totalPaise: paise('total_paise')
+      .notNull()
+      .default(sql`0`),
     submittedBy: uuid('submitted_by'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     decidedBy: uuid('decided_by'),
@@ -337,9 +333,13 @@ export const assetClearanceLines = pgTable(
     outcome: text('outcome').notNull().default('pending'),
     note: text('note'),
     /** What the policy works out. */
-    computedPaise: paise('computed_paise').notNull().default(sql`0`),
+    computedPaise: paise('computed_paise')
+      .notNull()
+      .default(sql`0`),
     /** What is to be recovered: the computed figure unless changed with a reason. */
-    finalPaise: paise('final_paise').notNull().default(sql`0`),
+    finalPaise: paise('final_paise')
+      .notNull()
+      .default(sql`0`),
     adjustReason: text('adjust_reason'),
     /** How the figure was worked out (amounts as digit strings). */
     basis: jsonb('basis').$type<Record<string, string>>().notNull().default({}),
@@ -352,10 +352,7 @@ export const assetClearanceLines = pgTable(
       'asset_clearance_lines_outcome_ck',
       sql`${t.outcome} in ('pending', 'returned', 'returned_damaged', 'not_returned')`,
     ),
-    check(
-      'asset_clearance_lines_amount_ck',
-      sql`${t.computedPaise} >= 0 and ${t.finalPaise} >= 0`,
-    ),
+    check('asset_clearance_lines_amount_ck', sql`${t.computedPaise} >= 0 and ${t.finalPaise} >= 0`),
     check(
       'asset_clearance_lines_reason_ck',
       sql`${t.finalPaise} = ${t.computedPaise} or ${t.adjustReason} is not null`,

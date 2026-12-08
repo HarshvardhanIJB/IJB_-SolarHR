@@ -10,12 +10,7 @@ import {
 } from '@solarhr/db';
 import { insertWorkflowVersion, systemActor, withScope } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
-import {
-  LETTER_DOCUMENT_TYPE,
-  LETTER_TEMPLATES,
-  MOVE_ENTITY,
-  ROLE_GRANTS,
-} from './permissions';
+import { LETTER_DOCUMENT_TYPE, LETTER_TEMPLATES, MOVE_ENTITY, ROLE_GRANTS } from './permissions';
 import { registerMovementsModule } from './register';
 
 /*

@@ -8,6 +8,7 @@ import {
   assetTypeInput,
   assetRecoveriesFor,
   cancelClearance,
+  clearancePersonId,
   clearanceView,
   closeReport,
   completeAssetUpload,
@@ -48,6 +49,7 @@ import {
   signHandover,
   submitClearance,
   updateAsset,
+  writeOffAssetId,
 } from '@solarhr/module-assets';
 import { and, asc, eq } from '@solarhr/db/orm';
 import { departments, designations, grades, legalEntities, locations } from '@solarhr/db';
@@ -76,18 +78,16 @@ const signature = z.object({
 
 const mine = router({
   get: authedProcedure.query(({ ctx }) => ctx.scope((s) => myAssets(s))),
-  sign: authedProcedure
-    .input(z.object({ handoverId: id, signature }))
-    .mutation(({ ctx, input }) =>
-      ctx.scope((s) =>
-        signHandover(s, {
-          handoverId: input.handoverId,
-          method: input.signature.method,
-          typedName: input.signature.typedName ?? null,
-          drawnPng: input.signature.drawnPng ?? null,
-        }),
-      ),
+  sign: authedProcedure.input(z.object({ handoverId: id, signature })).mutation(({ ctx, input }) =>
+    ctx.scope((s) =>
+      signHandover(s, {
+        handoverId: input.handoverId,
+        method: input.signature.method,
+        typedName: input.signature.typedName ?? null,
+        drawnPng: input.signature.drawnPng ?? null,
+      }),
     ),
+  ),
   report: authedProcedure
     .input(reportInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => reportProblem(s, input))),
@@ -161,7 +161,9 @@ export const assetsRouter = router({
         return { ok: true as const };
       }),
     repair: authedProcedure
-      .input(z.object({ assetId: id, underRepair: z.boolean(), note: z.string().max(200).nullish() }))
+      .input(
+        z.object({ assetId: id, underRepair: z.boolean(), note: z.string().max(200).nullish() }),
+      )
       .mutation(async ({ ctx, input }) => {
         await ctx.scope((s) =>
           setRepair(s, input.assetId, {
@@ -171,6 +173,11 @@ export const assetsRouter = router({
         );
         return { ok: true as const };
       }),
+    writeOffAsset: authedProcedure
+      .input(z.object({ writeOffId: id }))
+      .query(({ ctx, input }) =>
+        ctx.scope(async (s) => ({ assetId: await writeOffAssetId(s, input.writeOffId) })),
+      ),
     writeOff: authedProcedure
       .input(
         z.object({
@@ -179,9 +186,7 @@ export const assetsRouter = router({
           reason: z.string().trim().min(5).max(300),
         }),
       )
-      .mutation(({ ctx, input }) =>
-        ctx.scope((s) => requestWriteOff(s, input.assetId, input)),
-      ),
+      .mutation(({ ctx, input }) => ctx.scope((s) => requestWriteOff(s, input.assetId, input))),
     export: authedProcedure
       .input(assetFilters.optional())
       .mutation(({ ctx, input }) => ctx.scope((s) => exportRegister(s, input ?? {}))),
@@ -282,6 +287,11 @@ export const assetsRouter = router({
 
   clearance: router({
     list: authedProcedure.query(({ ctx }) => ctx.scope((s) => listClearances(s))),
+    person: authedProcedure
+      .input(z.object({ clearanceId: id }))
+      .query(({ ctx, input }) =>
+        ctx.scope(async (s) => ({ personId: await clearancePersonId(s, input.clearanceId) })),
+      ),
     get: authedProcedure
       .input(z.object({ personId: id }))
       .query(({ ctx, input }) => ctx.scope((s) => clearanceView(s, input.personId))),

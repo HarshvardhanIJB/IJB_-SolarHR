@@ -69,7 +69,10 @@ function bookValue(policy: RecoveryPolicy, cost: Rational, months: number): Rati
     if (policy.usefulLifeMonths <= 0n) return cost;
     const used =
       BigInt(months) < policy.usefulLifeMonths ? BigInt(months) : policy.usefulLifeMonths;
-    const lost = mul(sub(cost, salvage), div(fromBigInt(used), fromBigInt(policy.usefulLifeMonths)));
+    const lost = mul(
+      sub(cost, salvage),
+      div(fromBigInt(used), fromBigInt(policy.usefulLifeMonths)),
+    );
     return sub(cost, lost);
   }
   // Declining balance: the yearly rate on what is left for each full year, pro rata by month after.

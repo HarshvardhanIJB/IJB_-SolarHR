@@ -321,9 +321,7 @@ describe.skipIf(!gate.available)('assets (database)', () => {
       .from(assets)
       .where(eq(assets.id, stock('DHE-SIM-001')));
     expect(before!.status).toBe('in_stock');
-    await expect(
-      as(hrExec, (s) => approveRequest(s, request.approvalRequestId)),
-    ).rejects.toThrow();
+    await expect(as(hrExec, (s) => approveRequest(s, request.approvalRequestId))).rejects.toThrow();
     await as(hrAdmin, (s) => approveRequest(s, request.approvalRequestId));
     const [after] = await t.client.db
       .select()

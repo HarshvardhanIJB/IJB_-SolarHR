@@ -90,6 +90,11 @@ export function HomePage() {
               <OrganisationToday organisation={data.organisation} />
             </div>
           )}
+          {data.celebrations && (
+            <div className="order-6 lg:order-none">
+              <CelebrationsCard rows={data.celebrations} today={data.today} />
+            </div>
+          )}
           {data.hasPerson && (
             <div className="order-6 lg:order-none">
               <HolidaysCard holidays={data.holidays} />
@@ -284,4 +289,65 @@ function MyRequests({ requests }: { requests: HomeData['requests'] }) {
       </Card>
     </section>
   );
+}
+
+/** Birthdays (day and month only), work anniversaries and people who joined lately. */
+function CelebrationsCard({
+  rows,
+  today,
+}: {
+  rows: NonNullable<HomeData['celebrations']>;
+  today: string;
+}) {
+  const t = useTranslations('home.me.celebrations');
+  const line = (row: (typeof rows)[number]) => {
+    if (row.kind === 'joiner') return t('joiner', { date: formatDate(row.joinedOn, 'en-IN') });
+    const when = row.inDays === 0 ? t('today') : upcomingDay(row, today);
+    return row.kind === 'birthday'
+      ? `${t('birthday')} · ${when}`
+      : `${t('anniversary', { years: row.years })} · ${when}`;
+  };
+  return (
+    <Card data-testid="home-celebrations">
+      <CardHeader
+        title={t('title')}
+        action={
+          <Button asChild variant="link" size="sm">
+            <Link href="/staff/company/celebrations">{t('all')}</Link>
+          </Button>
+        }
+      />
+      {rows.length === 0 ? (
+        <p className="text-callout text-text-2">{t('none')}</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((row) => (
+            <li key={`${row.kind}:${row.personId}`} className="flex items-center gap-3">
+              <Avatar name={row.name} size="sm" />
+              <div className="min-w-0">
+                <p className="truncate text-body">{row.name}</p>
+                <p className="truncate text-callout text-text-2">{line(row)}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** "12 December": a day and month, from the anniversary date or the birthday's own parts. */
+function upcomingDay(
+  row: { kind: 'birthday'; month: number; day: number } | { kind: 'anniversary'; on: string },
+  today: string,
+): string {
+  const iso =
+    row.kind === 'anniversary'
+      ? row.on
+      : `${today.slice(0, 4)}-${String(row.month).padStart(2, '0')}-${String(row.day).padStart(2, '0')}`;
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(`${iso}T00:00:00Z`));
 }

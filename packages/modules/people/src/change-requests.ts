@@ -43,7 +43,12 @@ import {
 } from '@solarhr/core/documents';
 import { recordPersonConsent } from './documents';
 import { removeListRow, saveListRow, saveNomination, setAddress, updateDetails } from './profile';
-import { BANK_CHANGE, IDENTIFIER_CHANGE, PERSON_AUDIT, peoplePermissions as p } from './permissions';
+import {
+  BANK_CHANGE,
+  IDENTIFIER_CHANGE,
+  PERSON_AUDIT,
+  peoplePermissions as p,
+} from './permissions';
 import { identifierKinds, proposeBankAccount, proposeIdentifier } from './sealed';
 import { today } from './scope';
 import { SECTION_NAMES, settleChangeRequest } from './settle';
@@ -135,15 +140,13 @@ function withGrants(
   permissions: readonly string[],
   scopeType: 'self' | 'all',
 ): ScopedSession {
-  const grants = permissions.map(
-    (permission): Grant => ({
-      permission,
-      scopeType,
-      scopeRef: null,
-      departmentIds: [],
-      roleKey: 'people',
-    }),
-  );
+  const grants = permissions.map((permission): Grant => ({
+    permission,
+    scopeType,
+    scopeRef: null,
+    departmentIds: [],
+    roleKey: 'people',
+  }));
   const actor: Actor = { ...s.actor, grants: [...s.actor.grants, ...grants] };
   return new ScopedSession(s.tx, actor, getFieldCipher());
 }
@@ -461,7 +464,11 @@ async function apply(context: ApprovalOutcomeContext): Promise<void> {
     .where(eq(personChangeRequests.id, context.request.entityId))
     .for('update');
   if (!row || row.status !== 'pending') throw new ConflictError('errors.people.notPending');
-  const s = withGrants(context.session, [p['people.profile.read'], p['people.profile.manage']], 'all');
+  const s = withGrants(
+    context.session,
+    [p['people.profile.read'], p['people.profile.manage']],
+    'all',
+  );
   const { payload, personId, effectiveFrom } = row;
   const section = row.section as ChangeSection;
   if (section === 'details') await updateDetails(s, personId, payload);

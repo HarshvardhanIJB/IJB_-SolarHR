@@ -115,8 +115,7 @@ export async function issueHandover(
       ),
     );
   const assetIds = input.items.map((i) => i.assetId).filter((id): id is string => Boolean(id));
-  if (new Set(assetIds).size !== assetIds.length)
-    throw new ValidationError('errors.assets.twice');
+  if (new Set(assetIds).size !== assetIds.length) throw new ValidationError('errors.assets.twice');
 
   const scope = { legalEntityId: seat.legalEntityId, departmentId: seat.departmentId };
   const [handover] = await s.tx
@@ -416,12 +415,7 @@ export async function handoverDocumentLink(
   }
   if (!(await s.allows(handoversResource, p['assets.register.read'], handover)))
     throw new NotFoundError();
-  const link = await requestDownload(
-    delegated(s, SIGNING_GRANTS),
-    handover.documentId!,
-    {},
-    deps,
-  );
+  const link = await requestDownload(delegated(s, SIGNING_GRANTS), handover.documentId!, {}, deps);
   return { url: link.url, fileName: link.fileName };
 }
 
@@ -691,7 +685,10 @@ export async function prepareHandover(
     .select({ id: assets.id, typeId: assets.typeId, tag: assets.tag, name: assets.name })
     .from(assets)
     .where(
-      and(await s.where(assetsResource, p['assets.register.manage']), eq(assets.status, 'in_stock')),
+      and(
+        await s.where(assetsResource, p['assets.register.manage']),
+        eq(assets.status, 'in_stock'),
+      ),
     )
     .orderBy(asc(assets.tag));
   const used = new Set<string>();

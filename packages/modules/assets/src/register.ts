@@ -571,3 +571,14 @@ export async function exportRegister(
     rows: rows.length,
   };
 }
+
+/** The asset a write-off request is about: the approval screen knows only the record. */
+export async function writeOffAssetId(s: ScopedSession, writeOffId: string): Promise<string> {
+  const [row] = await s.tx
+    .select({ assetId: assetWriteOffs.assetId })
+    .from(assetWriteOffs)
+    .where(and(eq(assetWriteOffs.orgId, s.actor.orgId), eq(assetWriteOffs.id, writeOffId)));
+  if (!row) throw new NotFoundError();
+  await requireAsset(s, row.assetId, p['assets.register.read']);
+  return row.assetId;
+}

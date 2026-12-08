@@ -72,7 +72,10 @@ export async function carryBlockers(
         and not exists (select 1 from employment_details where employment_id = ${employmentId}::uuid
                           and confirmation_date is not null)) as probation`);
   const row = result.rows[0]!;
-  return [...(row.pay ? (['pay'] as const) : []), ...(row.probation ? (['probation'] as const) : [])];
+  return [
+    ...(row.pay ? (['pay'] as const) : []),
+    ...(row.probation ? (['probation'] as const) : []),
+  ];
 }
 
 export async function planMove(

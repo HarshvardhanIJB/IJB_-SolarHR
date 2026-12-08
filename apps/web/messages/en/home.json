@@ -56,7 +56,12 @@
       "cost-reports": "Cost reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "my-assets": "My assets",
+      "assets": "Assets",
+      "celebrations": "Celebrations",
+      "moves": "Moves",
+      "record-changes": "Record changes"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -119,6 +124,15 @@
       "ready": "{month} payslip is ready",
       "paidOn": "Paid on {date}",
       "open": "Open"
+    },
+    "celebrations": {
+      "title": "Celebrations",
+      "all": "See all",
+      "birthday": "Birthday",
+      "anniversary": "{years, plural, one {# year with us} other {# years with us}}",
+      "joiner": "Joined {date}",
+      "today": "Today",
+      "none": "Nothing coming up in the next two weeks."
     }
   },
   "punch": {
@@ -156,7 +170,10 @@
     "probation_decision": "{count, plural, one {# probation to decide} other {# probations to decide}}",
     "approvals": "{count} to decide",
     "expense_verify": "{count, plural, one {# expense claim waiting to be verified} other {# expense claims waiting to be verified}}",
-    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}"
+    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}",
+    "asset_acknowledgement": "{count, plural, one {# handover to sign for} other {# handovers to sign for}}",
+    "move_letter": "{count, plural, one {# letter to sign} other {# letters to sign}}",
+    "asset_report": "{count, plural, one {# loss or damage report to handle} other {# loss or damage reports to handle}}"
   },
   "team": {
     "title": "Team",
@@ -393,7 +410,9 @@
       "compensation": "Compensation",
       "rules": "Rules",
       "templates": "Templates",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "assets": "Assets",
+      "movements": "Moves"
     },
     "kinds": {
       "leave_request": {
@@ -539,6 +558,22 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "people_profile_change": {
+        "name": "Record change",
+        "needs": "{count, plural, one {# record change} other {# record changes}} to decide"
+      },
+      "movements_move": {
+        "name": "Transfer or promotion",
+        "needs": "{count, plural, one {# move} other {# moves}} to decide"
+      },
+      "assets_recovery": {
+        "name": "Asset recovery",
+        "needs": "{count, plural, one {# asset recovery} other {# asset recoveries}} to decide"
+      },
+      "assets_write_off": {
+        "name": "Asset write-off",
+        "needs": "{count, plural, one {# asset write-off} other {# asset write-offs}} to decide"
       }
     },
     "delegations": {

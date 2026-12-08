@@ -111,9 +111,7 @@ export async function getMovement(s: ScopedSession, movementId: string) {
   const [approval] = await t.tx
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
-    .where(
-      and(eq(approvalRequests.entityType, MOVE_ENTITY), eq(approvalRequests.entityId, row.id)),
-    )
+    .where(and(eq(approvalRequests.entityType, MOVE_ENTITY), eq(approvalRequests.entityId, row.id)))
     .orderBy(desc(approvalRequests.createdAt))
     .limit(1);
   const assigned = approval

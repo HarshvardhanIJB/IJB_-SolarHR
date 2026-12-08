@@ -14,6 +14,7 @@ export {
   requestWriteOff,
   setRepair,
   updateAsset,
+  writeOffAssetId,
   type AssetFilters,
   type AssetInput,
   type AssetListRow,
@@ -39,6 +40,7 @@ export * from './mine';
 export {
   assetRecoveriesFor,
   cancelClearance,
+  clearancePersonId,
   clearanceView,
   lineInput,
   listClearances,

@@ -108,10 +108,7 @@ export interface ReportView {
   resolution: string | null;
 }
 
-async function views(
-  s: ScopedSession,
-  where: ReturnType<typeof and>,
-): Promise<ReportView[]> {
+async function views(s: ScopedSession, where: ReturnType<typeof and>): Promise<ReportView[]> {
   const rows = await s.tx
     .select({ report: assetReports, personName: people.fullName })
     .from(assetReports)
@@ -166,7 +163,10 @@ export async function closeReport(
     .select()
     .from(assetReports)
     .where(
-      and(await s.where(reportsResource, p['assets.register.manage']), eq(assetReports.id, reportId)),
+      and(
+        await s.where(reportsResource, p['assets.register.manage']),
+        eq(assetReports.id, reportId),
+      ),
     )
     .for('update');
   if (!report) throw new NotFoundError();

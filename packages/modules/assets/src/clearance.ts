@@ -541,7 +541,8 @@ export function registerRecoveryApproval(): void {
     entityType: RECOVERY_ENTITY,
     readPermission: p['assets.recovery.read'],
     onApproved: ({ trusted, request, session }) => {
-      if (!hasPermission(session.actor, p['assets.recovery.approve'])) throw new AccessDeniedError();
+      if (!hasPermission(session.actor, p['assets.recovery.approve']))
+        throw new AccessDeniedError();
       return applyClearance(trusted, request.entityId, session.actor.userId);
     },
     onRejected: ({ trusted, request }) => backToDraft(trusted, request.entityId),
@@ -732,4 +733,15 @@ export async function listClearances(s: ScopedSession): Promise<ClearanceListRow
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Whose clearance a request is about: the approval screen knows only the record. */
+export async function clearancePersonId(s: ScopedSession, clearanceId: string): Promise<string> {
+  const [row] = await trustedSession(s)
+    .tx.select({ personId: assetClearances.personId })
+    .from(assetClearances)
+    .where(and(eq(assetClearances.orgId, s.actor.orgId), eq(assetClearances.id, clearanceId)));
+  if (!row) throw new NotFoundError();
+  await readableSeat(s, row.personId);
+  return row.personId;
 }

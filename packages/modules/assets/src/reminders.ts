@@ -96,13 +96,7 @@ export async function runAssetReminders(
           if (!(await claim('replacement', row.holding.id, on))) continue;
           const vars = { itemName: row.typeName, personName: row.personName, dueDate: day(on) };
           await notifyQuietly(s, assetEvents.replacement, staff, vars, '/staff/assets/handovers');
-          await notifyQuietly(
-            s,
-            assetEvents.replacement,
-            [row.userId],
-            vars,
-            '/staff/me/assets',
-          );
+          await notifyQuietly(s, assetEvents.replacement, [row.userId], vars, '/staff/me/assets');
           result.replacement += 1;
         }
       });

@@ -73,9 +73,7 @@ export async function seedPeopleRequests(
         name: 'Employee record change',
         effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
         fallbackRoleKey: 'admin',
-        steps: [
-          { name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
-        ],
+        steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
       },
       { id },
     );
