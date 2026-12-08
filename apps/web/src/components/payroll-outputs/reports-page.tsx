@@ -1,5 +1,6 @@
 'use client';
 
+import { financialYear } from '@solarhr/module-statutory/client';
 import {
   Banner,
   Button,
@@ -50,7 +51,8 @@ export function ReportsPage() {
     () => (runs.data ?? []).filter((r) => r.status === 'locked' || r.status === 'paid'),
     [runs.data],
   );
-  const fromValue = from || `${today.slice(0, 4)}-04`;
+  // April of the financial year today is in, so January to March still reach back to last April.
+  const fromValue = from || financialYear(today).from.slice(0, 7);
   const toValue = to || today.slice(0, 7);
   const run = runId || locked[0]?.id || '';
   const input =

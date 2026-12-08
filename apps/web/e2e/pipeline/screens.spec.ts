@@ -107,7 +107,31 @@ for (const theme of THEMES) {
         .getByRole('button', { name: 'Search' })
         .click();
       await expect(page.getByText('Chitra Demo-Nair')).toHaveCount(0);
+      await expect(page.getByText('Anita Demo-Rao').locator('visible=true').first()).toBeVisible();
       await check(page, 'talent-pool-filtered', theme);
+    });
+
+    test('the talent pool shows it is loading while a search is on its way', async ({ page }) => {
+      await page.goto('/staff/hiring/talent-pool');
+      const anita = page.getByText('Anita Demo-Rao').locator('visible=true').first();
+      await expect(anita).toBeVisible();
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.route(/pipeline\.pool\.search/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.getByLabel('Location').fill('Pune');
+      await page
+        .getByRole('search', { name: 'Search the talent pool' })
+        .getByRole('button', { name: 'Search' })
+        .click();
+      // The rows of the search before are gone, and placeholders stand in for the new ones.
+      await expect(page.getByText('Chitra Demo-Nair')).toHaveCount(0);
+      await expect(page.locator('main .sh-skeleton').first()).toBeVisible();
+      answer();
+      await expect(anita).toBeVisible();
+      await expect(page.locator('main .sh-skeleton')).toHaveCount(0);
     });
 
     test('settings: stage sets, reasons, messages, candidate status, resume reading', async ({

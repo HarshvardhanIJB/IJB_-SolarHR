@@ -2,7 +2,13 @@ import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { APPROVER_STATE, MAKER_STATE, MANAGER_STATE } from './env';
-import { closeCompDb, linkLoginToSeat, resetCompensationData, structureIdByCode } from './db';
+import {
+  closeCompDb,
+  linkLoginToSeat,
+  removeEmergencyContacts,
+  resetCompensationData,
+  structureIdByCode,
+} from './db';
 
 /**
  * Starts the compensation browser tests from the demo seed (see playwright.config.ts): restores
@@ -13,6 +19,7 @@ import { closeCompDb, linkLoginToSeat, resetCompensationData, structureIdByCode 
 setup('reset compensation data, sign in and prepare a draft', async ({ browser, baseURL }) => {
   setup.setTimeout(300_000);
   await resetCompensationData();
+  await removeEmergencyContacts('POS-0005');
 
   const maker = await browser.newContext({ baseURL: baseURL! });
   await signInAs(maker, baseURL!, 'Hana Demo-Maker', ['hr_admin']);

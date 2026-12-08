@@ -68,6 +68,17 @@ export async function resetCompensationData(): Promise<void> {
   });
 }
 
+/**
+ * The screens picture the record of the person in this seat, with "Emergency contact" among what is
+ * missing (the demo seed gives them none). The people tests import one for the same person, so it is
+ * removed here: the pictures then do not depend on which of the two packages ran first.
+ */
+export async function removeEmergencyContacts(seatCode: string): Promise<void> {
+  await query(`delete from emergency_contacts where person_id = $1`, [
+    await personIdBySeat(seatCode),
+  ]);
+}
+
 /** Links a login to the invented person who holds a seat (so "self" and "team" resolve for them). */
 export async function linkLoginToSeat(userId: string, seatCode: string): Promise<void> {
   await query(

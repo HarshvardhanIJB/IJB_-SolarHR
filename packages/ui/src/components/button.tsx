@@ -134,7 +134,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       content={
         <span className="inline-flex items-center gap-2">
           {label}
-          {shortcut && <Kbd combo={shortcut} />}
+          {/* A key to press means nothing to a finger. */}
+          {shortcut && <Kbd combo={shortcut} className="pointer-coarse:hidden" />}
         </span>
       }
     >

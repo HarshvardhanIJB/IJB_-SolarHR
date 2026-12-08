@@ -19,6 +19,7 @@ import {
   sortFn_text,
   tableFeatures,
   useTable,
+  type Cell,
   type ColumnDef,
   type ColumnFiltersState,
   type Row,
@@ -509,7 +510,14 @@ export function DataTable<T extends RowData>({
               onClick={() => onRowOpen?.(row.original)}
               className="block w-full px-4 py-3 text-left active:bg-hover"
             >
-              {renderMobileRow ? renderMobileRow(row.original) : <DefaultMobileRow row={row} />}
+              {renderMobileRow ? (
+                renderMobileRow(row.original)
+              ) : (
+                <DefaultMobileRow
+                  row={row}
+                  renderCell={(cell) => <table.FlexRender cell={cell} />}
+                />
+              )}
             </button>
           );
           return (
@@ -704,18 +712,31 @@ function countBy<T>(data: T[], key: (r: T) => string): Record<string, number> {
   return out;
 }
 
-function DefaultMobileRow<T extends RowData>({ row }: { row: Row<DataTableFeatures, T> }) {
+/**
+ * The card shows each value the way the table cell does (labels, names, badges), never the raw value;
+ * an empty value is left out. The whole card is one button, so a table with controls in these cells
+ * gives its own `renderMobileRow`.
+ */
+function DefaultMobileRow<T extends RowData>({
+  row,
+  renderCell,
+}: {
+  row: Row<DataTableFeatures, T>;
+  renderCell: (cell: Cell<DataTableFeatures, T, unknown>) => ReactNode;
+}) {
   const cells = row.getVisibleCells();
   const primary = cells.find((c) => c.column.columnDef.meta?.primary) ?? cells[0];
   const rest = cells.filter((c) => c !== primary).slice(0, 2);
+  const show = (c: Cell<DataTableFeatures, T, unknown>) => {
+    const value = c.getValue();
+    return value === null || value === undefined || value === '' ? null : renderCell(c);
+  };
   return (
     <div className="flex flex-col gap-1">
-      <div className="text-body font-medium">
-        {primary ? String(primary.getValue() ?? '') : null}
-      </div>
+      <div className="text-body font-medium">{primary ? show(primary) : null}</div>
       <div className="flex flex-wrap gap-x-3 text-callout text-text-2">
         {rest.map((c) => (
-          <span key={c.id}>{String(c.getValue() ?? '')}</span>
+          <span key={c.id}>{show(c)}</span>
         ))}
       </div>
     </div>

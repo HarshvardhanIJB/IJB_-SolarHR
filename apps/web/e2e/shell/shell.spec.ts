@@ -1,6 +1,5 @@
 import { NAV_ENTRIES } from '@solarhr/module-home/pure';
 import { expect, setTheme, settle, test, type Page, type Theme } from '../auth/fixtures';
-import type { TestInfo } from '@playwright/test';
 import { closeHiringDb, lendSeat, query } from '../hiring/support';
 import { allRoleKeys, closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
@@ -67,7 +66,7 @@ test('every staff role has a shell picture', async () => {
 });
 
 /** Takes the desktop picture (the whole sidebar) or the phone ones (tab bar, whole "More" list) of the current page. */
-async function takePictures(page: Page, phone: boolean, name: string, info: TestInfo) {
+async function takePictures(page: Page, phone: boolean, name: string) {
   // What is under test is the frame, not the page in it (nor the dev server's own issue badge).
   await page.addStyleTag({
     content:
@@ -85,12 +84,10 @@ async function takePictures(page: Page, phone: boolean, name: string, info: Test
   await expect(page.getByRole('dialog')).toBeVisible();
   await settle(page);
   await growToFit(page, '[role="dialog"]');
-  // Focus lands on the sheet's close button when it opens, which shows its "Close Esc" hint (the same for a
-  // finger: the focus moves by itself). The hint is noted on the test, then the focus is let go so the
-  // picture shows the list and not a tooltip over its header.
-  const hint = await page.getByRole('tooltip').count();
-  info.annotations.push({ type: 'close-hint-on-open', description: String(hint) });
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  // The sheet puts focus on its close button by itself; no "Close Esc" hint opens for that.
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }),
+  ).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await expect(page).toHaveScreenshot(`${name}-more.png`);
 }
@@ -102,7 +99,7 @@ for (const { role, name, themes } of ROLES) {
       await signInAs(context, baseURL!, name, [role]);
       await page.goto('/staff');
       await settle(page);
-      await takePictures(page, info.project.name.endsWith('phone'), `shell-${role}-${theme}`, info);
+      await takePictures(page, info.project.name.endsWith('phone'), `shell-${role}-${theme}`);
     });
   }
 }
@@ -153,7 +150,7 @@ for (const { key, name, seat, flag } of PERSON_CASES) {
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
       }
-      await takePictures(page, phone, `shell-${key}-light`, info);
+      await takePictures(page, phone, `shell-${key}-light`);
     } finally {
       await query(`update people set user_id = $2 where id = $1`, [holder!.id, holder!.user_id]);
     }
