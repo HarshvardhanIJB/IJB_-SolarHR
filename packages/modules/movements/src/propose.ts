@@ -364,6 +364,7 @@ export function registerMovementApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: MOVE_ENTITY,
+    subject: 'person',
     readPermission: p['movements.move.read'],
     onApproved,
     onRejected: settle('rejected'),

@@ -613,6 +613,7 @@ async function refuseSubject(context: ApprovalOutcomeContext): Promise<void> {
 export function registerRecoveryApproval(): void {
   defineApprovalEntity({
     entityType: RECOVERY_ENTITY,
+    subject: 'person',
     readPermission: p['assets.recovery.read'],
     onApproved: async (context) => {
       const { trusted, request, session } = context;

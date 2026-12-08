@@ -814,6 +814,7 @@ export function registerProfileChangeApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: PROFILE_CHANGE,
+    subject: 'person',
     readPermission: p['people.profile.manage'],
     onApproved: apply,
     onRejected: (c) => settleChangeRequest(c, { id: c.request.entityId }, 'rejected'),

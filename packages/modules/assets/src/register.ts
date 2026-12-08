@@ -536,6 +536,8 @@ async function closeWriteOff(
 export function registerWriteOffApproval(): void {
   defineApprovalEntity({
     entityType: WRITE_OFF_ENTITY,
+    // About the holder when the thing is issued to someone; about nobody otherwise.
+    subject: 'optional',
     readPermission: p['assets.register.read'],
     onApproved: applyWriteOff,
     onRejected: async (context) => {

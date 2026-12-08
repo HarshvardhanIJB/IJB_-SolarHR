@@ -271,6 +271,9 @@
       "laterChangeScheduled": "A later change to this position is already scheduled.",
       "seatHeld": "That position is already held.",
       "otherEmployer": "A move to another legal entity is a change of employer and cannot be made here."
+    },
+    "approvals": {
+      "subjectChecker": "This request is about you, so someone else has to decide it."
     }
   },
   "decide": {

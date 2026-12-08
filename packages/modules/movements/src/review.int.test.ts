@@ -80,12 +80,12 @@ describe.skipIf(!gate.available)('movements: review findings (database)', () => 
     await expect(
       as(subject, (s) => approveRequest(s, proposed.approvalRequestId)),
     ).rejects.toMatchObject({
-      code: expect.stringMatching(/subjectChecker|ownDecision|notAnApprover/),
+      code: 'errors.approvals.subjectChecker',
     });
     await expect(
       as(subject, (s) => rejectRequest(s, proposed.approvalRequestId, { comment: 'Not for me' })),
     ).rejects.toMatchObject({
-      code: expect.stringMatching(/subjectChecker|ownDecision|notAnApprover/),
+      code: 'errors.approvals.subjectChecker',
     });
     expect((await statusOf(proposed.id)).status).toBe('pending');
     await as(hrAdmin, (s) => approveRequest(s, proposed.approvalRequestId));

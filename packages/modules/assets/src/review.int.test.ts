@@ -112,7 +112,7 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     expect(listed.filter((i) => i.requestId === approvalRequestId)).toEqual([]);
     // The decision is refused too: by the engine, with the module’s own refusal behind it.
     await expect(as(subject, (s) => approveRequest(s, approvalRequestId))).rejects.toMatchObject({
-      code: 'errors.assets.ownDecision',
+      code: 'errors.approvals.subjectChecker',
     });
   });
 
