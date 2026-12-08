@@ -10,7 +10,7 @@ import {
 import { orgPermissions as p } from './permissions';
 import { positionsResource } from './resources';
 import { loadNodes } from './structure';
-import { assertDate, holdsOrgWide, orgToday } from './util';
+import { assertDate, dayBefore, holdsOrgWide, orgToday } from './util';
 
 /*
  * People and employment. A person is an individual, an employment puts one person in one seat for
@@ -173,4 +173,34 @@ export async function endEmployment(
     after: { endDate: input.endDate },
   });
   return updated!;
+}
+
+/**
+ * Moves a person to another seat on `effectiveFrom`: the employment in the old seat ends the day
+ * before and the next one starts, so the old seat is vacant from that day and nothing is rewritten.
+ */
+export async function transferEmployment(
+  s: ScopedSession,
+  input: { employmentId: string; toPositionId: string; effectiveFrom: string; reason?: string },
+) {
+  assertDate(input.effectiveFrom);
+  const [current] = await s.tx
+    .select()
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, input.employmentId)))
+    .for('update');
+  if (!current) throw new NotFoundError();
+  if (current.positionId === input.toPositionId) throw new ValidationError('errors.org.sameSeat');
+  if (input.effectiveFrom <= current.startDate) throw new ValidationError('errors.org.badDate');
+  if (current.endDate) throw new ValidationError('errors.org.alreadyEnded');
+  await endEmployment(s, current.id, {
+    endDate: dayBefore(input.effectiveFrom),
+    reason: input.reason ?? 'Moved to another position',
+  });
+  return startEmployment(s, {
+    personId: current.personId,
+    positionId: input.toPositionId,
+    startDate: input.effectiveFrom,
+    source: 'movement',
+  });
 }

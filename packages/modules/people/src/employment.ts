@@ -243,3 +243,37 @@ export async function issueMissingEmployeeCodes(s: ScopedSession): Promise<BulkI
   }
   return out;
 }
+
+/**
+ * Job facts of the employment that follows a seat move: the same engagement, so the employee code,
+ * joining date, type and confirmation carry over. The earlier row keeps them too.
+ */
+export async function carryEmploymentDetails(
+  s: ScopedSession,
+  input: { fromEmploymentId: string; toEmploymentId: string },
+): Promise<void> {
+  const orgId = s.actor.orgId;
+  const [from] = await s.tx
+    .select({ employment: employments, details: employmentDetails })
+    .from(employments)
+    .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
+    .where(and(eq(employments.orgId, orgId), eq(employments.id, input.fromEmploymentId)));
+  if (!from) throw new NotFoundError();
+  await s.tx.insert(employmentDetails).values({
+    orgId,
+    employmentId: input.toEmploymentId,
+    employeeCode: from.details?.employeeCode ?? null,
+    dateOfJoining: from.details?.dateOfJoining ?? from.employment.startDate,
+    employmentType: from.details?.employmentType ?? 'permanent',
+    confirmationDate: from.details?.confirmationDate ?? null,
+    continuesEmploymentId: from.employment.id,
+    createdBy: s.actor.userId,
+    updatedBy: s.actor.userId,
+  });
+  await s.audit({
+    action: 'people.employment.carry',
+    entityType: PERSON_AUDIT,
+    entityId: from.employment.personId,
+    metadata: { fromEmploymentId: from.employment.id, toEmploymentId: input.toEmploymentId },
+  });
+}

@@ -629,6 +629,54 @@ export async function applyChangeRequest(
   return { positionId: positionId!, versionId: written.versionId };
 }
 
+/**
+ * Writes an approved change to one seat from a date, with the same checks as a position change
+ * (references, reporting loop, one head per department). For a caller that has its own approval,
+ * such as an employee movement (WP-55); the session needs no permission of its own.
+ */
+export async function applySeatChange(
+  trusted: ScopedSession,
+  input: {
+    positionId: string;
+    effectiveFrom: string;
+    values: Partial<PositionValues>;
+    reason?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<void> {
+  assertDate(input.effectiveFrom);
+  const orgId = trusted.actor.orgId;
+  const asOf = await orgToday(trusted.tx, orgId);
+  const probeDate = input.effectiveFrom > asOf ? input.effectiveFrom : asOf;
+  const nodes = await loadNodes(trusted.tx, orgId, probeDate);
+  const current = nodes.find((node) => node.positionId === input.positionId);
+  if (!current) throw new NotFoundError();
+  const change = changeInputSchema.parse({
+    kind: 'move',
+    positionId: input.positionId,
+    effectiveFrom: input.effectiveFrom,
+    values: input.values,
+  });
+  const result = resultOf(change, current);
+  await validateResult(trusted.tx, orgId, change, result, current, nodes);
+  const written = await writeVersion(trusted.tx, {
+    orgId,
+    positionId: input.positionId,
+    effectiveFrom: input.effectiveFrom,
+    values: result,
+    by: trusted.actor.userId,
+    reason: input.reason ?? null,
+  });
+  await trusted.audit({
+    action: 'org.position.change.apply',
+    entityType: 'org.position',
+    entityId: input.positionId,
+    before: written.before,
+    after: result,
+    metadata: { effectiveFrom: input.effectiveFrom, ...input.metadata },
+  });
+}
+
 async function setRequestStatus(
   trusted: ScopedSession,
   requestId: string,

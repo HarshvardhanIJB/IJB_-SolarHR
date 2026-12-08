@@ -92,6 +92,9 @@ interface VersionRow extends Record<string, unknown> {
   date_of_joining: string | null;
   confirmation_date: string | null;
   exit_date: string | null;
+  /** The earlier employment this one carries on from (a seat move). */
+  continues_employment_id: string | null;
+  continued: boolean;
 }
 
 /**
@@ -111,7 +114,8 @@ async function organisationEntries(
            v.reports_to_position_id,
            mv.title as manager_title, mp.full_name as manager_name,
            ed.date_of_joining::text as date_of_joining, ed.confirmation_date::text as confirmation_date,
-           ed.exit_date::text as exit_date
+           ed.exit_date::text as exit_date, ed.continues_employment_id,
+           exists (select 1 from employment_details nx where nx.continues_employment_id = e.id) as continued
       from employments e
       join positions pos on pos.id = e.position_id
       join position_versions v
@@ -148,13 +152,18 @@ async function organisationEntries(
   for (const row of result.rows) {
     const manager = row.manager_name ?? (row.manager_title ? `(${row.manager_title})` : null);
     if (row.employment_id !== previousEmployment) {
-      const joined = row.date_of_joining ?? row.start_date;
-      entry(joined, 'joined', null, row.title, `${row.position_code} · ${row.department}`);
-      if (row.confirmation_date) entry(row.confirmation_date, 'confirmed', null, null);
-      if (row.exit_date ?? row.end_date) {
-        entry((row.exit_date ?? row.end_date)!, 'exited', row.title, null);
+      // An employment that carries on from another (a seat move) is neither a join nor an exit.
+      const carried = row.continues_employment_id !== null && previous !== null;
+      if (!carried) {
+        const joined = row.date_of_joining ?? row.start_date;
+        entry(joined, 'joined', null, row.title, `${row.position_code} · ${row.department}`);
+        previous = null;
+      } else {
+        entry(row.start_date, 'position', previous!.position_code, row.position_code);
       }
-      previous = null;
+      if (row.confirmation_date && !carried) entry(row.confirmation_date, 'confirmed', null, null);
+      const left = row.exit_date ?? (row.continued ? null : row.end_date);
+      if (left) entry(left, 'exited', row.title, null);
       previousEmployment = row.employment_id;
     }
     if (previous) {
