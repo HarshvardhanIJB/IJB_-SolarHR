@@ -112,7 +112,8 @@ export const BONUS_MOVES: Readonly<Record<BonusRunStatus, readonly BonusRunStatu
 };
 
 /** Why a draft settlement no longer matches the facts (stable keys the screen turns into words). */
-export type StaleReason = 'pay_changed' | 'leave_changed' | 'policy_changed' | 'held_changed' | 'bonus_changed';
+export type StaleReason =
+  'pay_changed' | 'leave_changed' | 'policy_changed' | 'held_changed' | 'bonus_changed';
 
 export interface SettlementFingerprint {
   v: 1;

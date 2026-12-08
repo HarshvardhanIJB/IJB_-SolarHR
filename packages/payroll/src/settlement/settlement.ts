@@ -24,11 +24,7 @@ import {
 } from '@solarhr/rules';
 import { RuleContext, uniq } from '../context';
 import { computeEmployee } from '../employee';
-import type {
-  DeductionInput,
-  EmployeeInput,
-  OneOffEarning,
-} from '../input';
+import type { DeductionInput, EmployeeInput, OneOffEarning } from '../input';
 import type { EmployeeResult, ExplainBlock, PayLine } from '../output';
 import { salaryTaxCalculator } from '../tax/index';
 import { dec } from '../time';
@@ -135,12 +131,7 @@ export interface SettlementInput {
 }
 
 export type SettlementGroup =
-  | 'encashment'
-  | 'notice'
-  | 'gratuity'
-  | 'bonus'
-  | 'ex_gratia'
-  | 'recovery';
+  'encashment' | 'notice' | 'gratuity' | 'bonus' | 'ex_gratia' | 'recovery';
 
 /** One payment or recovery the settlement adds to the final period (a payroll input item). */
 export interface SettlementItem {
@@ -208,7 +199,11 @@ export interface SettlementResult {
   readonly gratuity: GratuityOutcome | null;
   readonly bonus: BonusOutcome | null;
   /** Full-month figures the daily rates came from. */
-  readonly rates: { readonly basicDa: bigint; readonly gross: bigint; readonly gratuityWage: bigint };
+  readonly rates: {
+    readonly basicDa: bigint;
+    readonly gross: bigint;
+    readonly gratuityWage: bigint;
+  };
   readonly totals: SettlementTotals;
   readonly issues: readonly SettlementIssue[];
   readonly versionIds: readonly string[];
@@ -391,7 +386,8 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
   const encashment: EncashmentOutcome[] = [];
   let encashedTotal = 0n;
   let encashedDays = dec('0');
-  const encashmentItems: { base: Omit<SettlementItem, 'amount' | 'taxable'>; amount: bigint }[] = [];
+  const encashmentItems: { base: Omit<SettlementItem, 'amount' | 'taxable'>; amount: bigint }[] =
+    [];
   for (const leave of raw.leave) {
     if (!leave.encashable || !positive(leave.balanceDays)) {
       encashment.push({
@@ -579,7 +575,10 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
         );
     } catch (error) {
       issues.push(
-        settlementIssue('RULE_MISSING', 'blocking', { pack: 'gratuity', message: errorText(error) }),
+        settlementIssue('RULE_MISSING', 'blocking', {
+          pack: 'gratuity',
+          message: errorText(error),
+        }),
       );
     }
   }
@@ -638,8 +637,8 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
       periodFrom: base.period.from,
       bonusWage: finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n,
       daysWorked: finalPeriod.facts.time?.payableDays ?? '0',
-      minimumWageMonthly: raw.bonusMonths.find((m) => m.periodFrom === base.period.from)
-        ?.minimumWageMonthly ?? 0n,
+      minimumWageMonthly:
+        raw.bonusMonths.find((m) => m.periodFrom === base.period.from)?.minimumWageMonthly ?? 0n,
     };
     const months = [
       ...raw.bonusMonths.filter((m) => m.periodFrom !== base.period.from),
@@ -701,7 +700,12 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
       kind: 'recovery',
       amount: r.amount,
       recoveryType: r.type,
-      explain: [factsBlock('settlement.explain.recovery', [['what', r.label], ['amount', r.amount]])],
+      explain: [
+        factsBlock('settlement.explain.recovery', [
+          ['what', r.label],
+          ['amount', r.amount],
+        ]),
+      ],
       versionIds: [],
     });
   }
@@ -709,14 +713,19 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
   // ---- the final period with every item, through the engine (statutory deductions, TDS, caps)
   const input: EmployeeInput = {
     ...base,
-    oneOffEarnings: [...base.oneOffEarnings, ...items.filter((i) => i.kind === 'earning').map(toEarning)],
+    oneOffEarnings: [
+      ...base.oneOffEarnings,
+      ...items.filter((i) => i.kind === 'earning').map(toEarning),
+    ],
     deductions: [...base.deductions, ...items.filter((i) => i.kind !== 'earning').map(toDeduction)],
   };
   const engine = computeEmployee(book, input, { taxCalculator: salaryTaxCalculator });
   if (engine.status !== 'ok')
     issues.push(
       settlementIssue('ENGINE_BLOCKED', 'blocking', {
-        codes: [...new Set(engine.issues.filter((i) => i.severity === 'blocking').map((i) => i.code))].join(','),
+        codes: [
+          ...new Set(engine.issues.filter((i) => i.severity === 'blocking').map((i) => i.code)),
+        ].join(','),
       }),
     );
   const byCode = new Map(items.map((i) => [settlementLineCode(i), i]));

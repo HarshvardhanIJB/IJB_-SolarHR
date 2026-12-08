@@ -141,8 +141,7 @@ export function gratuityAccrual(book: RuleBook, input: GratuityAccrualInput): Gr
       isFixedTerm: input.isFixedTerm,
       deathOrDisablement: false,
     });
-    const amount =
-      input.accrueBeforeEligibility || actual.eligible ? liability.amount : 0n;
+    const amount = input.accrueBeforeEligibility || actual.eligible ? liability.amount : 0n;
     return { amount, liability, eligible: actual.eligible };
   };
   const closing = at(input.monthEnd, input.wage);

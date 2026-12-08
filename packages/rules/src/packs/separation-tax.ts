@@ -79,8 +79,7 @@ const GRATUITY = components([
   {
     name: 'exempt',
     label: 'Exempt gratuity',
-    formula:
-      'min(gratuity_paid, statutory_gratuity, separation_tax.gratuity_exempt_limit)',
+    formula: 'min(gratuity_paid, statutory_gratuity, separation_tax.gratuity_exempt_limit)',
   },
 ]);
 

@@ -103,9 +103,10 @@ export function computeBonus(book: RuleBook, input: BonusInput): BonusOutcome {
     const d = dec(m.daysWorked);
     days = { n: days.n * d.d + d.n * days.d, d: days.d * d.d };
     if (above) {
-      const capped = input.exGratia && input.exGratia.monthlyCap > 0n && m.bonusWage > input.exGratia.monthlyCap
-        ? input.exGratia.monthlyCap
-        : m.bonusWage;
+      const capped =
+        input.exGratia && input.exGratia.monthlyCap > 0n && m.bonusWage > input.exGratia.monthlyCap
+          ? input.exGratia.monthlyCap
+          : m.bonusWage;
       exWages += capped;
       exMonths += 1;
     }

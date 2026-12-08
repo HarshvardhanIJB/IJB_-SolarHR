@@ -24,7 +24,13 @@ const text = (value: string): FieldValue => ({ kind: 'text', value });
 const bool = (value: boolean): FieldValue => ({ kind: 'boolean', value });
 const formula = (source: string): FieldValue => ({ kind: 'formula', source });
 const components = (
-  list: { name: string; formula: string; eligibility?: string; result?: 'money' | 'number' | 'boolean'; label?: string }[],
+  list: {
+    name: string;
+    formula: string;
+    eligibility?: string;
+    result?: 'money' | 'number' | 'boolean';
+    label?: string;
+  }[],
 ): FieldValue => ({ kind: 'components', components: list });
 
 function v(

@@ -21,12 +21,7 @@ import { addDays, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SETTLEMENT_SOURCE } from './constants';
 import { delegated, keyedHash } from './context';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
-import {
-  accountingYearOf,
-  monthStart,
-  workingDaysAfter,
-  type SettlementFingerprint,
-} from './pure';
+import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
 
 /*
  * The facts a settlement is computed from, gathered from the modules that own them: the final
@@ -157,13 +152,15 @@ export async function gatherFacts(
   const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
     ? (row.reason as SettlementInput['reason'])
     : 'resignation';
-  const ruleVersions = ['gratuity', 'bonus', 'separation_tax', 'wages_definition'].flatMap((key) => {
-    try {
-      return book.resolve(key, { date: lwd, scope: { country: COUNTRY } }).versionIds;
-    } catch {
-      return [];
-    }
-  });
+  const ruleVersions = ['gratuity', 'bonus', 'separation_tax', 'wages_definition'].flatMap(
+    (key) => {
+      try {
+        return book.resolve(key, { date: lwd, scope: { country: COUNTRY } }).versionIds;
+      } catch {
+        return [];
+      }
+    },
+  );
   const orgId = s.actor.orgId;
   const fingerprint: SettlementFingerprint = {
     v: 1,
@@ -203,7 +200,9 @@ export async function deadlineOf(
   const lwd = input.lastWorkingDay;
   const policy = readSettlementPolicy(book, lwd);
   const r = book.resolve('wage_payment', { date: lwd, scope: { country: COUNTRY } });
-  const days = Number(r.count('final_settlement_working_days').n / r.count('final_settlement_working_days').d);
+  const days = Number(
+    r.count('final_settlement_working_days').n / r.count('final_settlement_working_days').d,
+  );
   const covered = input.reason !== 'resignation' || r.boolean('final_settlement_on_resignation');
   if (!covered) return { dueOn: addDays(lwd, policy.resignationDays), rule: 'policy_days' };
   const holidays = await holidaysFor(s, {

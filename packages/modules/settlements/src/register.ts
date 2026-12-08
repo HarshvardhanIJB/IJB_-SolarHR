@@ -18,10 +18,18 @@ export function registerSettlementsModule(): void {
     key: 'gratuity',
     async load(s, run) {
       if (run.kind !== 'regular') return [];
-      const total = await accrualTotal(s, { legalEntityId: run.legalEntityId, month: run.periodFrom });
+      const total = await accrualTotal(s, {
+        legalEntityId: run.legalEntityId,
+        month: run.periodFrom,
+      });
       if (!total) return [];
       return [
-        { key: 'provision:gratuity', label: 'Gratuity provision (expense)', side: 'debit', amount: total },
+        {
+          key: 'provision:gratuity',
+          label: 'Gratuity provision (expense)',
+          side: 'debit',
+          amount: total,
+        },
         {
           key: 'provision_payable:gratuity',
           label: 'Gratuity provision (liability)',

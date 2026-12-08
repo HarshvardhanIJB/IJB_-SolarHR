@@ -47,7 +47,13 @@ export {
   type BonusRunListRow,
   type BonusRunView,
 } from './bonus';
-export { accrualTotal, computeAccrual, gratuityOverview, listAccruals, type GratuityRow } from './gratuity';
+export {
+  accrualTotal,
+  computeAccrual,
+  gratuityOverview,
+  listAccruals,
+  type GratuityRow,
+} from './gratuity';
 export {
   downloadStatement,
   myStatements,

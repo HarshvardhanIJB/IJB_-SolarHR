@@ -36,12 +36,15 @@ export async function settlementWork(
       ? null
       : {
           count: list.length,
-          earliestDue: list.map((r) => r.dueOn).filter((d): d is string => !!d).sort()[0] ?? null,
+          earliestDue:
+            list
+              .map((r) => r.dueOn)
+              .filter((d): d is string => !!d)
+              .sort()[0] ?? null,
           overdue: list.some((r) => r.deadline === 'overdue'),
         };
   const me = s.actor.userId;
-  if (prepare)
-    out.prepare = item(rows.filter((r) => r.status === 'draft' && r.personId !== me));
+  if (prepare) out.prepare = item(rows.filter((r) => r.status === 'draft' && r.personId !== me));
   if (pay) out.pay = item(rows.filter((r) => r.status === 'approved' && !r.onHold));
   return out;
 }

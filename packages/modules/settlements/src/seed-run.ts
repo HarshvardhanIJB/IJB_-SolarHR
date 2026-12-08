@@ -19,9 +19,7 @@ const client = createDb(env.DATABASE_URL, { max: 2 });
 try {
   const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
   const summary = await seedSettlements(client.db, orgId);
-  console.info(
-    `Settlements: ${summary.permissions} role permissions added.`,
-  );
+  console.info(`Settlements: ${summary.permissions} role permissions added.`);
 } finally {
   await client.close();
 }

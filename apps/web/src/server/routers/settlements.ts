@@ -121,14 +121,21 @@ const settlement = router({
     )
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) =>
-        addRecovery(s, { id: input.id, label: input.label, amountPaise: BigInt(input.amount), type: input.type }),
+        addRecovery(s, {
+          id: input.id,
+          label: input.label,
+          amountPaise: BigInt(input.amount),
+          type: input.type,
+        }),
       );
       return { ok: true };
     }),
-  removeRecovery: prepare.input(z.object({ id, recoveryId: id })).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => removeRecovery(s, input));
-    return { ok: true };
-  }),
+  removeRecovery: prepare
+    .input(z.object({ id, recoveryId: id }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => removeRecovery(s, input));
+      return { ok: true };
+    }),
   hold: prepare
     .input(z.object({ id, onHold: z.boolean(), reason: text(200).optional() }))
     .mutation(async ({ ctx, input }) => {

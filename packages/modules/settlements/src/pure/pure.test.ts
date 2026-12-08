@@ -36,14 +36,21 @@ describe('settlement stages', () => {
     expect(deadlineState({ ...base, status: 'draft' }, '2026-09-20')).toBe('due');
     expect(deadlineState({ ...base, status: 'draft' }, '2026-09-21')).toBe('due_today');
     expect(deadlineState({ ...base, status: 'approved' }, '2026-09-22')).toBe('overdue');
-    expect(deadlineState({ ...base, status: 'paid', paidOn: '2026-09-21' }, '2026-10-01')).toBe('paid_on_time');
-    expect(deadlineState({ ...base, status: 'paid', paidOn: '2026-09-30' }, '2026-10-01')).toBe('paid_late');
+    expect(deadlineState({ ...base, status: 'paid', paidOn: '2026-09-21' }, '2026-10-01')).toBe(
+      'paid_on_time',
+    );
+    expect(deadlineState({ ...base, status: 'paid', paidOn: '2026-09-30' }, '2026-10-01')).toBe(
+      'paid_late',
+    );
     expect(deadlineState({ ...base, status: 'cancelled' }, '2026-10-01')).toBe('none');
   });
   it('names what changed since the draft was computed', () => {
     const fp = { v: 1 as const, pay: 'a', leave: 'b', policy: 'c', held: 'd', bonus: 'e' };
     expect(staleReasons(fp, fp)).toEqual([]);
-    expect(staleReasons(fp, { ...fp, leave: 'x', held: 'y' })).toEqual(['leave_changed', 'held_changed']);
+    expect(staleReasons(fp, { ...fp, leave: 'x', held: 'y' })).toEqual([
+      'leave_changed',
+      'held_changed',
+    ]);
     expect(staleReasons(null, fp)).toEqual([]);
   });
 });
@@ -72,11 +79,14 @@ describe('dates', () => {
 describe('words and the statement', () => {
   it('words a settlement item for the payroll sheet', () => {
     expect(
-      itemWords({ label: 'settlement.item.encashment', labelParams: { leave: 'Earned leave', days: '12', part: 'exempt' } }),
+      itemWords({
+        label: 'settlement.item.encashment',
+        labelParams: { leave: 'Earned leave', days: '12', part: 'exempt' },
+      }),
     ).toBe('Leave encashment: Earned leave, 12 days (exempt)');
-    expect(itemWords({ label: 'settlement.item.noticeRecovery', labelParams: { days: '20' } })).toBe(
-      'Notice not served: 20 days',
-    );
+    expect(
+      itemWords({ label: 'settlement.item.noticeRecovery', labelParams: { days: '20' } }),
+    ).toBe('Notice not served: 20 days');
   });
   it('prints rupees with Indian grouping and escapes every value', () => {
     expect(rupees(12345678901n)).toBe('₹12,34,56,789.01');

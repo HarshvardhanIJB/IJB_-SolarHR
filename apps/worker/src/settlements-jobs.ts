@@ -24,11 +24,16 @@ export async function registerSettlementsJobs(
   await boss.work(SETTLEMENTS_STATEMENT_QUEUE, async () => {
     const result = await runStatementSweep(deps.db, { renderer });
     if (result.rendered || result.failed) {
-      console.info(`[worker] settlement statements rendered=${result.rendered} failed=${result.failed}`);
+      console.info(
+        `[worker] settlement statements rendered=${result.rendered} failed=${result.failed}`,
+      );
     }
     return result;
   });
   if (deps.schedules) {
-    await boss.schedule(SETTLEMENTS_STATEMENT_QUEUE, deps.schedules.settlementStatements ?? '* * * * *');
+    await boss.schedule(
+      SETTLEMENTS_STATEMENT_QUEUE,
+      deps.schedules.settlementStatements ?? '* * * * *',
+    );
   }
 }

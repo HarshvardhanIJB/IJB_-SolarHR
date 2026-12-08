@@ -59,7 +59,9 @@ export function rupees(paise: bigint): string {
 }
 
 const rows = (list: StatementLine[]) =>
-  list.map((l) => `<tr><td>${esc(l.label)}</td><td class="n">${rupees(l.amount)}</td></tr>`).join('');
+  list
+    .map((l) => `<tr><td>${esc(l.label)}</td><td class="n">${rupees(l.amount)}</td></tr>`)
+    .join('');
 
 export function statementBody(d: StatementData): string {
   const facts: [string, string][] = [

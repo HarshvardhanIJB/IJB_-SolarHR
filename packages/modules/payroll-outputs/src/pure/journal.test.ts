@@ -178,7 +178,11 @@ describe('journal extras (WP-37)', () => {
     expect(journal!.lines).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ ledger: 'Gratuity expense', side: 'debit', amount: 3000000n }),
-        expect.objectContaining({ ledger: 'Provision for gratuity', side: 'credit', amount: 3000000n }),
+        expect.objectContaining({
+          ledger: 'Provision for gratuity',
+          side: 'credit',
+          amount: 3000000n,
+        }),
       ]),
     );
     // Net payable is not touched by a provision.
@@ -191,7 +195,11 @@ describe('journal extras (WP-37)', () => {
     expect(journal!.lines).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ ledger: 'Gratuity expense', side: 'credit', amount: 500000n }),
-        expect.objectContaining({ ledger: 'Provision for gratuity', side: 'debit', amount: 500000n }),
+        expect.objectContaining({
+          ledger: 'Provision for gratuity',
+          side: 'debit',
+          amount: 500000n,
+        }),
       ]),
     );
   });

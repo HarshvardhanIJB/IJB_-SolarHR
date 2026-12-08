@@ -81,16 +81,18 @@ async function event(
   action: string,
   extra: { from?: string; to?: string; comment?: string | null } = {},
 ) {
-  await trustedSession(s).tx.insert(settlementEvents).values({
-    orgId: s.actor.orgId,
-    settlementId: row.id,
-    personId: row.personId,
-    action,
-    fromStatus: extra.from ?? null,
-    toStatus: extra.to ?? null,
-    actorId: s.actor.userId,
-    comment: extra.comment ?? null,
-  });
+  await trustedSession(s)
+    .tx.insert(settlementEvents)
+    .values({
+      orgId: s.actor.orgId,
+      settlementId: row.id,
+      personId: row.personId,
+      action,
+      fromStatus: extra.from ?? null,
+      toStatus: extra.to ?? null,
+      actorId: s.actor.userId,
+      comment: extra.comment ?? null,
+    });
 }
 
 /** Reads a settlement the caller may see (scope by entity, department and person). */
@@ -173,7 +175,8 @@ export async function openSettlement(
     )
   )[0];
   if (!facts || facts.personId !== input.personId) throw new NotFoundError();
-  if (input.lastWorkingDay < facts.startDate) throw new ValidationError('errors.settlements.beforeJoining');
+  if (input.lastWorkingDay < facts.startDate)
+    throw new ValidationError('errors.settlements.beforeJoining');
   if (facts.endDate && facts.endDate !== input.lastWorkingDay)
     throw new ConflictError('errors.settlements.employmentEndsOtherDay');
   if (!facts.legalEntityId) throw new ConflictError('errors.settlements.noLegalEntity');
@@ -204,7 +207,8 @@ export async function openSettlement(
     }
   }
   required = Math.trunc(required ?? 0);
-  if (!(required >= 0 && required <= 365)) throw new ValidationError('errors.settlements.badNotice');
+  if (!(required >= 0 && required <= 365))
+    throw new ValidationError('errors.settlements.badNotice');
 
   const [person] = await s.tx
     .select({ userId: people.userId })
@@ -265,7 +269,11 @@ export async function openSettlement(
     action: 'settlements.settlement.opened',
     entityType: AUDIT.settlement,
     entityId: row.id,
-    after: { reason: input.reason, lastWorkingDay: input.lastWorkingDay, dueOn: due?.dueOn ?? null },
+    after: {
+      reason: input.reason,
+      lastWorkingDay: input.lastWorkingDay,
+      dueOn: due?.dueOn ?? null,
+    },
   });
   return computeRow(s, row, options);
 }
@@ -329,7 +337,11 @@ interface StoredInput {
   format: 'solarhr.settlement-input/1';
   input: SettlementInput | null;
   problems: string[];
-  sources: { key: string; label: string; items: { code: string; label: string; kind: string; amount: bigint }[] }[];
+  sources: {
+    key: string;
+    label: string;
+    items: { code: string; label: string; kind: string; amount: bigint }[];
+  }[];
   attendance: { periodId: string | null; closed: boolean; inSnapshot: boolean };
   payDate: string;
 }
@@ -442,7 +454,8 @@ export async function addRecovery(
   refuse('prepare', s, row);
   if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
   const label = input.label.trim();
-  if (label.length < 2 || label.length > 80) throw new ValidationError('errors.settlements.badLabel');
+  if (label.length < 2 || label.length > 80)
+    throw new ValidationError('errors.settlements.badLabel');
   if (input.amountPaise <= 0n || input.amountPaise > 10_000_000_000n)
     throw new ValidationError('errors.settlements.badAmount');
   if (!(RECOVERY_TYPES as readonly string[]).includes(input.type))
@@ -793,7 +806,10 @@ export async function listSettlements(
     .where(and(scope, ...(statusCond ? [statusCond] : [])))
     .orderBy(asc(settlements.dueOn), desc(settlements.createdAt))
     .limit(500);
-  const names = await personNames(trustedSession(s), rows.map((r) => r.personId));
+  const names = await personNames(
+    trustedSession(s),
+    rows.map((r) => r.personId),
+  );
   return {
     today,
     rows: rows.map((r) => ({
@@ -872,13 +888,18 @@ export async function getSettlement(
   const users = await userNames(t, [row.openedBy, row.preparedBy, row.verifiedBy, row.approvedBy]);
   const status = row.status as SettlementStatus;
   const me = s.actor.userId ?? '';
-  const who = { personUserId: row.personUserId, preparedBy: row.preparedBy, verifiedBy: row.verifiedBy };
+  const who = {
+    personUserId: row.personUserId,
+    preparedBy: row.preparedBy,
+    verifiedBy: row.verifiedBy,
+  };
   const seeFigures = can(s, p['settlements.settlement.figures']);
   const stored =
     row.inputEnc && can(s, p['settlements.settlement.figures'])
       ? await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc)
       : null;
-  const stale = status === 'draft' && can(s, p['settlements.settlement.prepare']) ? await staleOf(s, row) : [];
+  const stale =
+    status === 'draft' && can(s, p['settlements.settlement.prepare']) ? await staleOf(s, row) : [];
   const recoveries = seeFigures
     ? (
         await s.tx
@@ -898,7 +919,10 @@ export async function getSettlement(
     .from(settlementEvents)
     .where(eq(settlementEvents.settlementId, row.id))
     .orderBy(asc(settlementEvents.at));
-  const trailNames = await userNames(t, trail.map((e) => e.actorId));
+  const trailNames = await userNames(
+    t,
+    trail.map((e) => e.actorId),
+  );
   const waiting = nextAction(status, row.onHold);
   const refusal =
     waiting && waiting.action !== 'pay' && can(s, waiting.permission) && me
@@ -939,11 +963,21 @@ export async function getSettlement(
     can: {
       compute: status === 'draft' && prepare,
       send: status === 'draft' && prepare && row.resultStatus === 'ok' && stale.length === 0,
-      verify: status === 'verifying' && can(s, p['settlements.settlement.verify']) && !refuseActor('verify', me, who),
-      approve: status === 'verified' && can(s, p['settlements.settlement.approve']) && !refuseActor('approve', me, who),
+      verify:
+        status === 'verifying' &&
+        can(s, p['settlements.settlement.verify']) &&
+        !refuseActor('verify', me, who),
+      approve:
+        status === 'verified' &&
+        can(s, p['settlements.settlement.approve']) &&
+        !refuseActor('approve', me, who),
       sendBack:
-        (status === 'verifying' && can(s, p['settlements.settlement.verify']) && !refuseActor('verify', me, who)) ||
-        (status === 'verified' && can(s, p['settlements.settlement.approve']) && !refuseActor('approve', me, who)),
+        (status === 'verifying' &&
+          can(s, p['settlements.settlement.verify']) &&
+          !refuseActor('verify', me, who)) ||
+        (status === 'verified' &&
+          can(s, p['settlements.settlement.approve']) &&
+          !refuseActor('approve', me, who)),
       hold: prepare && status !== 'paid' && status !== 'cancelled',
       cancel: status === 'draft' && can(s, p['settlements.settlement.prepare']),
       recordRecovery:
@@ -976,7 +1010,11 @@ export async function getSettlement(
 export async function getSettlementFigures(
   s: ScopedSession,
   input: { id: string },
-): Promise<{ result: SettlementResult | null; sources: StoredInput['sources']; problems: string[] }> {
+): Promise<{
+  result: SettlementResult | null;
+  sources: StoredInput['sources'];
+  problems: string[];
+}> {
   require_(s, p['settlements.settlement.figures']);
   const row = await loadSettlement(s, input.id);
   await s.audit({

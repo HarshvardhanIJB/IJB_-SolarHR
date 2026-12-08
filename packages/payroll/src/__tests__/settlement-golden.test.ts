@@ -133,7 +133,9 @@ describe('full and final settlement golden cases', () => {
     // 31,133 can be taken; 13,867 is recoverable. Net paid nil; net position −13,867.
     const r = settle({
       lastWorkingDay: '2026-11-20',
-      recoveries: [{ code: 'laptop', label: 'Laptop not returned', amount: rs(45000), type: 'asset' }],
+      recoveries: [
+        { code: 'laptop', label: 'Laptop not returned', amount: rs(45000), type: 'asset' },
+      ],
     });
     expect(lines(r)['recovery.src.settlement.rec_laptop']).toBe('31133.00');
     expect(totals(r)).toMatchObject({

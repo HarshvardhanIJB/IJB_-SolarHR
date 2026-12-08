@@ -43,8 +43,7 @@ function plusMonths(from: BusinessDate, months: number): BusinessDate {
  * is reached (31 Jan → 28 Feb counts a month: the day is clamped to the month's last day).
  */
 export function serviceLength(from: BusinessDate, to: BusinessDate): ServiceLength {
-  if (to < from)
-    return { from, to, months: 0, completedYears: 0, extraMonths: 0, extraDays: 0 };
+  if (to < from) return { from, to, months: 0, completedYears: 0, extraMonths: 0, extraDays: 0 };
   const end = addDays(to, 1);
   const a = parseDate(from);
   const b = parseDate(end);

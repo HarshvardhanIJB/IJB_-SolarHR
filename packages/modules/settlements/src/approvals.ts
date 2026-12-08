@@ -1,6 +1,11 @@
 import { and, eq } from '@solarhr/db/orm';
 import { settlements } from '@solarhr/db';
-import { AccessDeniedError, ConflictError, defineApprovalEntity, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  defineApprovalEntity,
+  type ScopedSession,
+} from '@solarhr/core';
 import { now as clockNow } from './clock';
 import { APPROVE_ENTITY, VERIFY_ENTITY } from './constants';
 import { settlementPermissions as p } from './permissions';
@@ -40,12 +45,26 @@ let registered = false;
 export function registerSettlementApprovals(): void {
   if (registered) return;
   registered = true;
-  type Args = { session: ScopedSession; trusted: ScopedSession; request: { entityId: string }; comment: string | null };
-  const back = (label: string) => async ({ session, trusted, request, comment }: Args) => {
-    const row = await load(trusted, request.entityId);
-    if (row.status !== 'verifying' && row.status !== 'verified') return;
-    await moveSettlement(session, row, 'draft', { sentBackComment: comment ?? label }, 'sent_back', comment);
+  type Args = {
+    session: ScopedSession;
+    trusted: ScopedSession;
+    request: { entityId: string };
+    comment: string | null;
   };
+  const back =
+    (label: string) =>
+    async ({ session, trusted, request, comment }: Args) => {
+      const row = await load(trusted, request.entityId);
+      if (row.status !== 'verifying' && row.status !== 'verified') return;
+      await moveSettlement(
+        session,
+        row,
+        'draft',
+        { sentBackComment: comment ?? label },
+        'sent_back',
+        comment,
+      );
+    };
   defineApprovalEntity({
     entityType: VERIFY_ENTITY,
     readPermission: p['settlements.settlement.read'],
@@ -81,7 +100,8 @@ export function registerSettlementApprovals(): void {
       if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
       refuse('approve', session, row);
       const result = await resultOf(trusted, row);
-      if (!result || result.status !== 'ok') throw new ConflictError('errors.settlements.notComputed');
+      if (!result || result.status !== 'ok')
+        throw new ConflictError('errors.settlements.notComputed');
       await moveSettlement(
         session,
         row,

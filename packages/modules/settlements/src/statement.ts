@@ -40,7 +40,20 @@ import { loadSettlement, referenceOf, resultOf } from './settlements';
  * rules as a payslip. The person sees it under their payslips.
  */
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 const monthWords = (iso: string) => {
   const [y, m] = iso.split('-') as [string, string];
   return `${MONTHS[Number(m) - 1]} ${y}`;
@@ -75,7 +88,10 @@ export async function statementData(
   const words = (l: SettlementResult['lines'][number]) =>
     l.code.includes('src.settlement.') || l.code.includes('src.')
       ? itemLabel(l)
-      : lineWords({ code: l.code, labelKey: l.labelKey, labelParams: l.labelParams ?? {} }, monthWords);
+      : lineWords(
+          { code: l.code, labelKey: l.labelKey, labelParams: l.labelParams ?? {} },
+          monthWords,
+        );
   const earnings = result.lines
     .filter((l) => l.effect === 'earning' && l.amount !== 0n)
     .map((l) => ({ label: words(l), amount: l.amount }));
@@ -87,7 +103,9 @@ export async function statementData(
   if (result.gratuity && !result.gratuity.eligible)
     notes.push('No gratuity: the service is below the qualifying period.');
   if (result.totals.recoverable > 0n)
-    notes.push('The amount recoverable could not be deducted from the final pay and is due from you.');
+    notes.push(
+      'The amount recoverable could not be deducted from the final pay and is due from you.',
+    );
   return {
     reference: referenceOf(row),
     name: person?.name ?? '',
@@ -99,7 +117,10 @@ export async function statementData(
     notice: `${result.notice.servedDays} of ${result.notice.requiredDays} days served`,
     earnings,
     deductions,
-    held: result.heldSalary.map((h) => ({ label: `Held pay of ${monthWords(h.periodFrom)}`, amount: h.net })),
+    held: result.heldSalary.map((h) => ({
+      label: `Held pay of ${monthWords(h.periodFrom)}`,
+      amount: h.net,
+    })),
     gross: result.totals.gross,
     totalDeductions: result.totals.deductions,
     paidNow: result.totals.paidNow,
@@ -112,7 +133,10 @@ export async function statementData(
 }
 
 const PART: Record<string, string> = { exempt: ' (exempt)', taxable: ' (taxable part)', all: '' };
-function itemLabel(l: { labelKey: string; labelParams?: Readonly<Record<string, string>> }): string {
+function itemLabel(l: {
+  labelKey: string;
+  labelParams?: Readonly<Record<string, string>>;
+}): string {
   const q = l.labelParams ?? {};
   const part = q['part'] ? (PART[q['part']] ?? '') : '';
   switch (l.labelKey) {
@@ -136,7 +160,10 @@ function itemLabel(l: { labelKey: string; labelParams?: Readonly<Record<string, 
 }
 
 /** Queues the statement to be made (again). Payroll; the settlement must be approved or paid. */
-export async function requestStatement(s: ScopedSession, input: { id: string }): Promise<SettlementRow> {
+export async function requestStatement(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.figures']);
   const row = await loadSettlement(s, input.id);
   if (row.status !== 'approved' && row.status !== 'paid')
@@ -146,7 +173,11 @@ export async function requestStatement(s: ScopedSession, input: { id: string }):
     .set({ statementState: 'queued', statementError: null })
     .where(eq(settlements.id, row.id))
     .returning();
-  await s.audit({ action: 'settlements.statement.requested', entityType: AUDIT.statement, entityId: row.id });
+  await s.audit({
+    action: 'settlements.statement.requested',
+    entityType: AUDIT.statement,
+    entityId: row.id,
+  });
   return updated!;
 }
 
@@ -224,9 +255,11 @@ async function renderOne(
       legalName: entity?.legalName ?? '',
       tradeName: entity?.tradeName ?? null,
       cin: entity?.cin ?? null,
-      addressLines: [entity?.addressLine1, entity?.addressLine2, entity ? `${entity.city} ${entity.pincode}` : null].filter(
-        (l): l is string => Boolean(l),
-      ),
+      addressLines: [
+        entity?.addressLine1,
+        entity?.addressLine2,
+        entity ? `${entity.city} ${entity.pincode}` : null,
+      ].filter((l): l is string => Boolean(l)),
     },
     logoDataUri: null,
     letterheadDataUri: null,
@@ -256,7 +289,11 @@ async function renderOne(
     .update(settlements)
     .set({ statementState: 'ready', statementDocumentId: stored.document.id, statementError: null })
     .where(eq(settlements.id, row.id));
-  await s.audit({ action: 'settlements.statement.generated', entityType: AUDIT.statement, entityId: row.id });
+  await s.audit({
+    action: 'settlements.statement.generated',
+    entityType: AUDIT.statement,
+    entityId: row.id,
+  });
 }
 
 /** The person themself (own statement) or payroll with figure rights within scope. */

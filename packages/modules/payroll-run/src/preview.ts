@@ -143,9 +143,13 @@ export async function previewPersonPay(
   const members = await loadMembers(s, run);
   const member = members.find((m) => m.personId === input.personId) ?? null;
   if (!member) return empty(['NOT_EMPLOYED_IN_PERIOD'], null);
-  const env = await loadEnv(s, { ...run, attendancePeriodId: attendance?.id ?? null }, {
-    withSnapshot: true,
-  });
+  const env = await loadEnv(
+    s,
+    { ...run, attendancePeriodId: attendance?.id ?? null },
+    {
+      withSnapshot: true,
+    },
+  );
   const comp = await compensationOf(s, run, member.employmentId);
   if (comp.problems.length > 0 || !comp.statutory) return empty([...comp.problems], member);
   const earlier = (await loadEarlier(s, run, [member.personId])).get(member.personId) ?? [];
@@ -184,9 +188,12 @@ export async function previewPersonPay(
           .returning();
         sourceRun = { ...temp!, kind: 'regular' } as RunRow;
       }
-      const loaded = await loadOneOffs(session, sourceRun, [
-        { personId: member.personId, employmentId: member.employmentId },
-      ], { skipSources: skip });
+      const loaded = await loadOneOffs(
+        session,
+        sourceRun,
+        [{ personId: member.personId, employmentId: member.employmentId }],
+        { skipSources: skip },
+      );
       const mine = loaded.get(member.personId);
       if (mine) oneOffs = mine;
       throw new PreviewRollback();
@@ -231,7 +238,10 @@ export async function previewPersonPay(
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     });
-    built = { ...built, oneOffEarnings: [...built.oneOffEarnings, ...priced.map((x) => x.earning)] };
+    built = {
+      ...built,
+      oneOffEarnings: [...built.oneOffEarnings, ...priced.map((x) => x.earning)],
+    };
   }
   const signature = keyedHash(s.actor.orgId, {
     comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory },
@@ -354,10 +364,7 @@ export interface HeldPay {
  * A person's pay held in locked runs, and where it was released. Needs `payroll.result.read`; the
  * caller checks its own permission and scope for the person first.
  */
-export async function heldPayOf(
-  s: ScopedSession,
-  input: { personId: string },
-): Promise<HeldPay[]> {
+export async function heldPayOf(s: ScopedSession, input: { personId: string }): Promise<HeldPay[]> {
   require_(s, p['payroll.result.read']);
   const rows = await s.tx
     .select({ row: payrollRunPeople, run: payrollRuns })

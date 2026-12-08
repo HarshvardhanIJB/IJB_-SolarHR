@@ -61,6 +61,7 @@ export function monthsBetween(from: string, to: string): string[] {
 /** Last day of the month of a date. */
 export function monthEnd(date: string): string {
   const { year, month } = parseDate(date);
-  const next = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
+  const next =
+    month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
   return addDays(next, -1);
 }

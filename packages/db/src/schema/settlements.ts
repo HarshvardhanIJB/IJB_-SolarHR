@@ -56,7 +56,13 @@ export const SETTLEMENT_REASON_VALUES = [
   'death',
   'disablement',
 ] as const;
-export const BONUS_RUN_STATUS_VALUES = ['draft', 'approving', 'approved', 'paid', 'cancelled'] as const;
+export const BONUS_RUN_STATUS_VALUES = [
+  'draft',
+  'approving',
+  'approved',
+  'paid',
+  'cancelled',
+] as const;
 export const STATEMENT_STATES = ['none', 'queued', 'ready', 'failed'] as const;
 
 /** One settlement for one employment that ends. */

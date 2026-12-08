@@ -325,7 +325,13 @@ export async function computeBonusRun(
       personId: person.personId,
       employmentId: person.employmentId,
       departmentId: person.departmentId,
-      outcome: !o ? 'excluded' : o.bonus > 0n ? 'eligible' : o.exGratia > 0n ? 'ex_gratia' : 'excluded',
+      outcome: !o
+        ? 'excluded'
+        : o.bonus > 0n
+          ? 'eligible'
+          : o.exGratia > 0n
+            ? 'ex_gratia'
+            : 'excluded',
       exclusion: !o ? 'settled' : o.bonus > 0n ? null : (o.exclusion ?? 'no_wages'),
       resultEnc: o ? await sealJson(s, SEAL.bonusPerson, o) : null,
       settledElsewhere: person.settled,
@@ -390,7 +396,10 @@ const titleOf = async (s: ScopedSession, run: BonusRunRow) => {
 };
 
 /** Sends a computed, current draft for approval. The sender is the preparer. */
-export async function sendBonusRun(s: ScopedSession, input: { runId: string }): Promise<BonusRunRow> {
+export async function sendBonusRun(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<BonusRunRow> {
   require_(s, p['settlements.bonus.prepare']);
   const run = await loadRun(s, input.runId, true);
   if (run.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
@@ -450,7 +459,8 @@ export async function approveBonusRun(
   require_(s, p['settlements.bonus.approve']);
   const run = await loadRun(s, input.runId, true);
   if (run.status !== 'approving') throw new ConflictError('errors.settlements.notApproving');
-  if (run.preparedBy === s.actor.userId) throw new AccessDeniedError('errors.settlements.ownBonusRun');
+  if (run.preparedBy === s.actor.userId)
+    throw new AccessDeniedError('errors.settlements.ownBonusRun');
   await approveRequest(s, (await pending(s, run.id)).id, { comment: input.comment ?? null });
   return loadRun(s, run.id);
 }
@@ -464,12 +474,16 @@ export async function sendBackBonusRun(
   if (comment.length < 3) throw new ValidationError('errors.settlements.commentRequired');
   const run = await loadRun(s, input.runId, true);
   if (run.status !== 'approving') throw new ConflictError('errors.settlements.notApproving');
-  if (run.preparedBy === s.actor.userId) throw new AccessDeniedError('errors.settlements.ownBonusRun');
+  if (run.preparedBy === s.actor.userId)
+    throw new AccessDeniedError('errors.settlements.ownBonusRun');
   await rejectRequest(s, (await pending(s, run.id)).id, { comment });
   return loadRun(s, run.id);
 }
 
-export async function cancelBonusRun(s: ScopedSession, input: { runId: string }): Promise<BonusRunRow> {
+export async function cancelBonusRun(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<BonusRunRow> {
   require_(s, p['settlements.bonus.prepare']);
   const run = await loadRun(s, input.runId, true);
   if (run.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
@@ -491,7 +505,10 @@ export function registerBonusApproval(): void {
     request: { entityId: string };
     comment: string | null;
   }) => {
-    const [run] = await trusted.tx.select().from(bonusRuns).where(eq(bonusRuns.id, request.entityId));
+    const [run] = await trusted.tx
+      .select()
+      .from(bonusRuns)
+      .where(eq(bonusRuns.id, request.entityId));
     if (!run || run.status !== 'approving') return;
     await move(session, run, 'draft', { sentBackComment: comment ?? 'Sent back.' }, 'sent_back');
   };
@@ -504,7 +521,8 @@ export function registerBonusApproval(): void {
         .from(bonusRuns)
         .where(eq(bonusRuns.id, request.entityId))
         .for('update');
-      if (!run || run.status !== 'approving') throw new ConflictError('errors.settlements.notApproving');
+      if (!run || run.status !== 'approving')
+        throw new ConflictError('errors.settlements.notApproving');
       if (run.preparedBy === session.actor.userId)
         throw new AccessDeniedError('errors.settlements.ownBonusRun');
       await move(
@@ -595,7 +613,13 @@ export interface BonusRunView extends BonusRunListRow {
   preparedBy: string | null;
   approvedBy: string | null;
   can: { compute: boolean; send: boolean; approve: boolean; cancel: boolean };
-  totals: { bonus: string; exGratia: string; people: number; eligible: number; exGratiaPeople: number } | null;
+  totals: {
+    bonus: string;
+    exGratia: string;
+    people: number;
+    eligible: number;
+    exGratiaPeople: number;
+  } | null;
   register: BonusRegisterRow[];
   minimumRate: string;
   maximumRate: string;
@@ -622,7 +646,10 @@ export async function getBonusRun(
     .from(bonusRunPeople)
     .where(eq(bonusRunPeople.runId, run.id))
     .orderBy(asc(bonusRunPeople.personId));
-  const names = await personNames(trustedSession(s), people.map((x) => x.personId));
+  const names = await personNames(
+    trustedSession(s),
+    people.map((x) => x.personId),
+  );
   const users = await userNames(trustedSession(s), [run.preparedBy, run.approvedBy]);
   const register: BonusRegisterRow[] = [];
   for (const person of people) {
@@ -645,7 +672,9 @@ export async function getBonusRun(
     });
   }
   register.sort((a, b) => a.name.localeCompare(b.name));
-  const totals = run.totalsEnc ? await unsealJson<BonusTotals>(s, SEAL.bonusTotals, run.totalsEnc) : null;
+  const totals = run.totalsEnc
+    ? await unsealJson<BonusTotals>(s, SEAL.bonusTotals, run.totalsEnc)
+    : null;
   const isStale = can(s, p['settlements.bonus.prepare']) ? await stale(s, run) : false;
   const limits = await bonusLimits(s, { yearTo: run.yearTo });
   const me = s.actor.userId;
@@ -669,9 +698,15 @@ export async function getBonusRun(
     approvedBy: run.approvedBy ? (users.get(run.approvedBy) ?? null) : null,
     can: {
       compute: run.status === 'draft' && can(s, p['settlements.bonus.prepare']),
-      send: run.status === 'draft' && can(s, p['settlements.bonus.prepare']) && !isStale && !!run.computedAt,
+      send:
+        run.status === 'draft' &&
+        can(s, p['settlements.bonus.prepare']) &&
+        !isStale &&
+        !!run.computedAt,
       approve:
-        run.status === 'approving' && can(s, p['settlements.bonus.approve']) && run.preparedBy !== me,
+        run.status === 'approving' &&
+        can(s, p['settlements.bonus.approve']) &&
+        run.preparedBy !== me,
       cancel: run.status === 'draft' && can(s, p['settlements.bonus.prepare']),
     },
     totals: totals

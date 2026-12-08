@@ -72,7 +72,11 @@ export function registerSettlementPayroll(): void {
       const out = new Map<string, PayrollInputItem[]>();
       if (run.kind === 'off_cycle') return out;
       const t = trustedSession(s);
-      const rows = await carried(t, run, people.map((p) => p.personId));
+      const rows = await carried(
+        t,
+        run,
+        people.map((p) => p.personId),
+      );
       for (const row of rows) {
         if (row.onHold) continue;
         const result = await sealedResult(t, row);
@@ -227,7 +231,9 @@ export function registerSettlementPayroll(): void {
       await t.tx
         .update(bonusRunPeople)
         .set({ paidRunId: event.runId })
-        .where(and(eq(bonusRunPeople.runId, run.id), inArray(bonusRunPeople.personId, [...paidHere])));
+        .where(
+          and(eq(bonusRunPeople.runId, run.id), inArray(bonusRunPeople.personId, [...paidHere])),
+        );
       await t.tx
         .update(bonusRuns)
         .set({ status: 'paid', paidRunId: event.runId, paidOn: event.payDate })

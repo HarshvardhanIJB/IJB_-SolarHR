@@ -35,7 +35,12 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     }),
   'settlements.settlement.recompute': (c) => c.settlements.settlement.recompute({ id: ID }),
   'settlements.settlement.addRecovery': (c) =>
-    c.settlements.settlement.addRecovery({ id: ID, label: 'Laptop', amount: '100000', type: 'asset' }),
+    c.settlements.settlement.addRecovery({
+      id: ID,
+      label: 'Laptop',
+      amount: '100000',
+      type: 'asset',
+    }),
   'settlements.settlement.removeRecovery': (c) =>
     c.settlements.settlement.removeRecovery({ id: ID, recoveryId: ID }),
   'settlements.settlement.hold': (c) =>
@@ -48,7 +53,11 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.settlement.sendBack': (c) =>
     c.settlements.settlement.sendBack({ id: ID, comment: 'Router test' }),
   'settlements.settlement.recordRecovery': (c) =>
-    c.settlements.settlement.recordRecovery({ id: ID, receivedOn: '2026-09-01', reference: 'REF-001' }),
+    c.settlements.settlement.recordRecovery({
+      id: ID,
+      receivedOn: '2026-09-01',
+      reference: 'REF-001',
+    }),
   'settlements.settlement.requestStatement': (c) =>
     c.settlements.settlement.requestStatement({ id: ID }),
   'settlements.statement.mine': (c) => c.settlements.statement.mine(),
@@ -66,7 +75,12 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       payMonth: '2031-05-01',
     }),
   'settlements.bonus.update': (c) =>
-    c.settlements.bonus.update({ runId: ID, ratePercent: '10', exGratia: false, payMonth: '2031-05-01' }),
+    c.settlements.bonus.update({
+      runId: ID,
+      ratePercent: '10',
+      exGratia: false,
+      payMonth: '2031-05-01',
+    }),
   'settlements.bonus.compute': (c) => c.settlements.bonus.compute({ runId: ID }),
   'settlements.bonus.send': (c) => c.settlements.bonus.send({ runId: ID }),
   'settlements.bonus.approve': (c) => c.settlements.bonus.approve({ runId: ID }),
@@ -79,7 +93,11 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.settlements.gratuity.accrue({ legalEntityId: ID, month: '2026-08-01' }),
 };
 
-const READ = ['settlements.settlement.today', 'settlements.settlement.list', 'settlements.settlement.get'];
+const READ = [
+  'settlements.settlement.today',
+  'settlements.settlement.list',
+  'settlements.settlement.get',
+];
 const FIGURES = ['settlements.settlement.figures', 'settlements.settlement.requestStatement'];
 const OPEN = ['settlements.settlement.candidates', 'settlements.settlement.start'];
 const PREPARE = [

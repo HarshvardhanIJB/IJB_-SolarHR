@@ -64,7 +64,11 @@ export async function gratuityOverview(
   s: ScopedSession,
   input: { asOf?: string | undefined; legalEntityId?: string | undefined } = {},
   options: { now?: Date } = {},
-): Promise<{ asOf: string; rows: GratuityRow[]; totals: { liability: string; eligible: number; people: number } }> {
+): Promise<{
+  asOf: string;
+  rows: GratuityRow[];
+  totals: { liability: string; eligible: number; people: number };
+}> {
   require_(s, p['settlements.gratuity.read']);
   const asOf = input.asOf ?? (await orgToday(s, options.now));
   if (!isBusinessDate(asOf)) throw new ValidationError('errors.settlements.badDate');
@@ -80,9 +84,17 @@ export async function gratuityOverview(
   const wages = ids.length ? await latestWages(s, ids, asOf) : new Map();
   const types = ids.length
     ? await trustedSession(s)
-        .tx.select({ employmentId: employmentDetails.employmentId, type: employmentDetails.employmentType })
+        .tx.select({
+          employmentId: employmentDetails.employmentId,
+          type: employmentDetails.employmentType,
+        })
         .from(employmentDetails)
-        .where(inArray(employmentDetails.employmentId, facts.map((f) => f.employmentId)))
+        .where(
+          inArray(
+            employmentDetails.employmentId,
+            facts.map((f) => f.employmentId),
+          ),
+        )
     : [];
   const fixed = new Set(types.filter((t) => t.type === 'fixed_term').map((t) => t.employmentId));
   const book = await rulesBook(s);
@@ -151,7 +163,8 @@ export async function computeAccrual(
   options: { now?: Date } = {},
 ): Promise<{ month: string; people: number; accrual: string; closing: string }> {
   require_(s, p['settlements.gratuity.accrue']);
-  if (!/^\d{4}-\d{2}-01$/.test(input.month)) throw new ValidationError('errors.settlements.badDate');
+  if (!/^\d{4}-\d{2}-01$/.test(input.month))
+    throw new ValidationError('errors.settlements.badDate');
   const today = await orgToday(s, options.now);
   if (input.month > today) throw new ValidationError('errors.settlements.inFuture');
   const end = monthEnd(input.month);
@@ -168,9 +181,17 @@ export async function computeAccrual(
   const wages = ids.length ? await latestWages(s, ids, end) : new Map();
   const types = ids.length
     ? await trustedSession(s)
-        .tx.select({ employmentId: employmentDetails.employmentId, type: employmentDetails.employmentType })
+        .tx.select({
+          employmentId: employmentDetails.employmentId,
+          type: employmentDetails.employmentType,
+        })
         .from(employmentDetails)
-        .where(inArray(employmentDetails.employmentId, facts.map((f) => f.employmentId)))
+        .where(
+          inArray(
+            employmentDetails.employmentId,
+            facts.map((f) => f.employmentId),
+          ),
+        )
     : [];
   const fixed = new Set(types.filter((t) => t.type === 'fixed_term').map((t) => t.employmentId));
   const book = await rulesBook(s);
@@ -246,7 +267,18 @@ export async function computeAccrual(
 /** The stored provisions the caller may see, newest month first. */
 export async function listAccruals(
   s: ScopedSession,
-): Promise<{ id: string; legalEntityId: string; entityName: string; month: string; people: number; accrual: string; closing: string; computedAt: string }[]> {
+): Promise<
+  {
+    id: string;
+    legalEntityId: string;
+    entityName: string;
+    month: string;
+    people: number;
+    accrual: string;
+    closing: string;
+    computedAt: string;
+  }[]
+> {
   require_(s, p['settlements.gratuity.read']);
   const rows = await s.tx
     .select({ row: gratuityAccruals, name: legalEntities.legalName })
