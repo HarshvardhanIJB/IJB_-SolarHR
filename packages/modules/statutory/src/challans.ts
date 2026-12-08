@@ -432,6 +432,7 @@ export function registerChallanApprovals(): void {
   defineApprovalEntity({
     entityType: CHALLAN_ENTITY,
     subject: 'none',
+    noSubjectReason: "A challan is the organisation's own payment or filing, not about one person.",
     readPermission: 'statutory.filing.read',
     onApproved: async ({ session, trusted, request }) => {
       const [row] = await trusted.tx

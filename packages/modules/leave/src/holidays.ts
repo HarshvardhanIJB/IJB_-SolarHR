@@ -527,6 +527,7 @@ export function registerCalendarApproval(): void {
   defineApprovalEntity({
     entityType: CALENDAR_ENTITY,
     subject: 'none',
+    noSubjectReason: 'A holiday calendar applies to everyone at a place, not one person.',
     readPermission: p['leave.holiday.read'],
     onApproved: async ({ trusted, request }) => {
       await publishVersion(trusted, request.entityId);

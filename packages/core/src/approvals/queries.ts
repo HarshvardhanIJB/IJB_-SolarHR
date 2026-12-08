@@ -228,17 +228,23 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
   const trail = await readTrail(s, request.id);
   // The active step waits with nobody because only the subject could have taken it.
   const active = steps.find((step) => step.round === request.round && step.status === 'active');
-  const lastForActive = active
+  // The latest "nobody assigned" of the active step, whatever came after it (a reminder, an
+  // escalation that found nobody): the state lasts until someone is assigned.
+  const unassigned = active
     ? [...trail]
         .reverse()
-        .find((item) => item.round === request.round && item.stepOrder === active.stepOrder)
+        .find(
+          (item) =>
+            item.round === request.round &&
+            item.stepOrder === active.stepOrder &&
+            item.action === 'step_unassigned',
+        )
     : undefined;
   const noOtherApprover =
     request.status === 'pending' &&
     !!active &&
     !assignments.some((a) => a.requestStepId === active.id && a.status === 'pending') &&
-    lastForActive?.action === 'step_unassigned' &&
-    (lastForActive.metadata as { reason?: string } | null)?.reason === NO_OTHER_APPROVER;
+    (unassigned?.metadata as { reason?: string } | null | undefined)?.reason === NO_OTHER_APPROVER;
   return {
     request: { ...request, makerName: names.get(request.makerId) ?? null },
     steps,

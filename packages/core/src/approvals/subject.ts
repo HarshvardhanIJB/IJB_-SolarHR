@@ -1,8 +1,8 @@
-import { and, eq, sql, type SQL } from '@solarhr/db/orm';
+import { and, eq, inArray, sql, type SQL } from '@solarhr/db/orm';
 import { approvalRequests, people } from '@solarhr/db';
 import type { AnyPgColumn } from '@solarhr/db/pg-core';
 import type { ScopedSession } from '../access/scope';
-import type { ApprovalRequestRow } from './registry';
+import { findApprovalEntity, type ApprovalRequestRow } from './registry';
 
 /*
  * The subject rule: the person a request is about never approves it. A request names its subject
@@ -15,15 +15,17 @@ import type { ApprovalRequestRow } from './registry';
 /** User ids that stand for the request's subject (empty when the request names none). */
 export async function subjectUserIds(
   s: ScopedSession,
-  request: Pick<ApprovalRequestRow, 'subjectId'>,
+  request: ApprovalRequestRow,
 ): Promise<Set<string>> {
-  const ids = new Set<string>();
-  if (!request.subjectId) return ids;
-  ids.add(request.subjectId);
+  const named = new Set<string>(request.subjectId ? [request.subjectId] : []);
+  const current = findApprovalEntity(request.entityType)?.currentSubjects;
+  if (current) for (const id of await current(s, request)) named.add(id);
+  const ids = new Set<string>(named);
+  if (named.size === 0) return ids;
   const rows = await s.tx
     .select({ userId: people.userId })
     .from(people)
-    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, request.subjectId)));
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...named])));
   for (const row of rows) if (row.userId) ids.add(row.userId);
   return ids;
 }

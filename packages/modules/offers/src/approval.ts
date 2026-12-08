@@ -85,6 +85,8 @@ async function closeVersion(
 defineApprovalEntity({
   entityType: OFFER_APPROVAL,
   subject: 'none',
+  noSubjectReason:
+    'candidates are not people records until conversion; internal applicants are an open item',
   onApproved: async (c) => {
     const { version, offer, candidateName, openingTitle } = await context(c);
     if (version.status !== 'pending') throw new ConflictError('errors.offers.notPending');
@@ -231,6 +233,8 @@ async function backToAccepted(c: ApprovalOutcomeContext, outcome: string) {
 defineApprovalEntity({
   entityType: OFFER_WITHDRAWAL_APPROVAL,
   subject: 'none',
+  noSubjectReason:
+    'candidates are not people records until conversion; internal applicants are an open item',
   onApproved: async (c) => {
     const { offer, candidateName, openingTitle } = await withdrawalContext(c);
     if (offer.state !== 'withdrawal_pending') throw new ConflictError('errors.offers.notPending');

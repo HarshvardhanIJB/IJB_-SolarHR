@@ -92,6 +92,11 @@ export class ScopedSession {
     readonly tx: Transaction,
     readonly actor: Actor,
     private readonly cipher: FieldCipher,
+    /**
+     * The database the transaction came from, when the session was opened by withScope. Only for
+     * a record that must outlive a rolled-back transaction (a refused attempt, as a security signal).
+     */
+    readonly db?: Database,
   ) {}
 
   private subjects(kind: 'self' | 'team'): Promise<readonly string[]> {
@@ -406,7 +411,7 @@ export async function withScope<R>(
       sql`select set_config('app.org_id', ${actor.orgId}, true), set_config('app.user_id', ${actor.userId ?? ''}, true)`,
     );
     await tx.execute(sql`set local role solarhr_app`);
-    return work(new ScopedSession(tx, actor, options.cipher ?? getFieldCipher()));
+    return work(new ScopedSession(tx, actor, options.cipher ?? getFieldCipher(), db));
   });
 }
 

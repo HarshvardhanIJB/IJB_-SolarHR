@@ -68,9 +68,17 @@ export interface ApprovalEntityDef {
   entityType: string;
   /**
    * Who its requests are about. Every product entity declares it (a guard test checks); left
-   * out it means `none`.
+   * out it means `none`. `none` must say why in `noSubjectReason` (the type requires it).
    */
   subject?: ApprovalSubjectKind;
+  /** Why requests of this kind are about no one person: a stated decision a reviewer reads. */
+  noSubjectReason?: string;
+  /**
+   * Who the request is about now, when that can change after submission (the holder of a seat):
+   * person or user ids, added to the stored subject at assignment, at decision and when the
+   * sweep re-routes. The inbox filter uses the stored subject only; the decision check holds.
+   */
+  currentSubjects?: (s: ScopedSession, request: ApprovalRequestRow) => Promise<readonly string[]>;
   /** Extra permission whose holders (in scope of the request) may read requests of this type. */
   readPermission?: string;
   onApproved?: ApprovalOutcomeHandler;
@@ -91,7 +99,14 @@ const entities = new Map<string, ApprovalEntityDef>();
  *     onRejected: async ({ trusted, request }) => { ... },
  *   });
  */
-export function defineApprovalEntity(def: ApprovalEntityDef): ApprovalEntityDef {
+/** A `none` declaration carries its reason; `person` and `optional` carry none. */
+export type ApprovalEntityDeclaration = ApprovalEntityDef &
+  (
+    | { subject?: 'person' | 'optional'; noSubjectReason?: undefined }
+    | { subject: 'none'; noSubjectReason: string }
+  );
+
+export function defineApprovalEntity(def: ApprovalEntityDeclaration): ApprovalEntityDef {
   if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(def.entityType)) {
     throw new Error(`Approval entity type "${def.entityType}" must look like module.record`);
   }

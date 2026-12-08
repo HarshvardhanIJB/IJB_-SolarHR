@@ -359,6 +359,7 @@ export function registerStageApprovals(): void {
   defineApprovalEntity({
     entityType: VERIFY_ENTITY,
     subject: 'none',
+    noSubjectReason: 'A payroll run covers every employee of the entity, not one person.',
     readPermission: p['payroll.run.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);
@@ -391,6 +392,7 @@ export function registerStageApprovals(): void {
   defineApprovalEntity({
     entityType: APPROVE_ENTITY,
     subject: 'none',
+    noSubjectReason: 'A payroll run covers every employee of the entity, not one person.',
     readPermission: p['payroll.run.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);

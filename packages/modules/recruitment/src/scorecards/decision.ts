@@ -382,6 +382,8 @@ export function registerDecisionApproval(): void {
   defineApprovalEntity({
     entityType: DECISION_ENTITY,
     subject: 'none',
+    noSubjectReason:
+      'candidates are not people records until conversion; internal applicants are an open item',
     readPermission: p['recruitment.scorecard.read'],
     onApproved: (ctx) => applyOutcome(ctx, 'approved'),
     onRejected: (ctx) => applyOutcome(ctx, 'rejected'),

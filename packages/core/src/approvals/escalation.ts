@@ -28,8 +28,11 @@ export interface SweepResult {
   rerouted: number;
 }
 
-async function sweepOrg(s: ScopedSession, now: Date): Promise<SweepResult> {
-  const rerouted = await rerouteSubjectAssignments(s, now);
+async function sweepOrg(
+  s: ScopedSession,
+  now: Date,
+): Promise<SweepResult & { rerouteErrors: number }> {
+  const { rerouted, errors: rerouteErrors } = await rerouteSubjectAssignments(s, now);
   const org = eq(approvalRequestSteps.orgId, s.actor.orgId);
   // Escalate first, so a step reminded by this sweep is never escalated by the same sweep.
   const toEscalate = await s.tx
@@ -62,7 +65,7 @@ async function sweepOrg(s: ScopedSession, now: Date): Promise<SweepResult> {
     )
     .returning();
   for (const step of toRemind) await remindStep(s, step, now);
-  return { reminded: toRemind.length, escalated: toEscalate.length, rerouted };
+  return { reminded: toRemind.length, escalated: toEscalate.length, rerouted, rerouteErrors };
 }
 
 /**
@@ -104,6 +107,7 @@ export async function runSlaSweep(
       total.reminded += result.reminded;
       total.escalated += result.escalated;
       total.rerouted += result.rerouted;
+      total.errors += result.rerouteErrors;
     } catch (error) {
       total.errors += 1;
       console.error(`[approvals] SLA sweep failed for org ${orgId}:`, (error as Error).name);

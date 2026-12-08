@@ -7,8 +7,8 @@ import {
   approvalWorkflows,
   users,
 } from '@solarhr/db';
-import { systemActor } from '../access/actor';
-import { ScopedSession } from '../access/scope';
+import { loadActor, systemActor } from '../access/actor';
+import { ScopedSession, withScope } from '../access/scope';
 import { getFieldCipher } from '../crypto/sensitive';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
 import { assertNoSensitiveText } from '../notifications/guard';
@@ -65,6 +65,7 @@ const ORG_ADMIN_ROLE_KEY = 'admin';
 export const SUBJECT_EXCLUDED = 'subjectExcluded';
 /** Trail metadata `reason` on `step_unassigned` when only the subject could have taken the step. */
 export const NO_OTHER_APPROVER = 'noOtherApprover';
+const SUBJECT_CHECKER = 'errors.approvals.subjectChecker';
 
 function requireUser(s: ScopedSession): string {
   if (!s.actor.userId) throw new AccessDeniedError();
@@ -126,7 +127,8 @@ async function record(s: ScopedSession, request: ApprovalRequestRow, entry: Trai
     metadata: entry.metadata ?? null,
     occurredAt: entry.at,
   });
-  await s.audit({
+  // A route change the engine made is the system's, not the user whose action happened to cause it.
+  await (entry.system ? trustedSession(s) : s).audit({
     action: `approval.${entry.action}`,
     entityType: request.entityType,
     entityId: request.entityId,
@@ -227,6 +229,30 @@ async function exclusionsFor(
 type Route = 'rule' | 'fallback' | 'admin';
 
 /**
+ * Of `ids`, those who may read the request: the entity's read permission (or, without one,
+ * approvals.request.read) in a scope covering it — what the approval detail needs to show it.
+ * Used for administrators, who are reached only through the subject rule and are not otherwise
+ * chosen for this kind of request (a bank or identifier change, pay).
+ */
+async function mayReadRequest(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  ids: string[],
+): Promise<string[]> {
+  const permission =
+    findApprovalEntity(request.entityType)?.readPermission ??
+    approvalPermissions['approvals.request.read'];
+  const row = request as unknown as Record<string, unknown>;
+  const allowed: string[] = [];
+  for (const userId of ids) {
+    const actor = await loadActor(s.tx, { orgId: s.actor.orgId, userId });
+    const theirs = new ScopedSession(s.tx, actor, getFieldCipher());
+    if (await theirs.allows(approvalRequestsResource, permission, row)) allowed.push(userId);
+  }
+  return allowed;
+}
+
+/**
  * Resolves `rule`, removes excluded people and the subject and, if nobody is left, tries the
  * workflow's fallback role; if still nobody is left only because the subject was removed, the
  * organisation's administrators (subject excluded again). Inserts the assignments and returns the
@@ -266,9 +292,17 @@ async function assignApprovers(
     subjectExcluded ||= hitsSubject(resolved);
     ids = eligible(resolved);
   }
+  // Each stage above is tried only when the one before came out empty, and `subjectExcluded`
+  // says the subject was an otherwise eligible candidate at a stage that came out empty: so the
+  // subject's exclusion is what emptied the step. Maker, submitter or earlier-approver exclusions
+  // alone never get here.
   if (ids.length === 0 && subjectExcluded && !tried.has(ORG_ADMIN_ROLE_KEY)) {
     route = 'admin';
-    ids = eligible(await resolveRule(s, { kind: 'role', ref: ORG_ADMIN_ROLE_KEY }, context));
+    ids = await mayReadRequest(
+      s,
+      request,
+      eligible(await resolveRule(s, { kind: 'role', ref: ORG_ADMIN_ROLE_KEY }, context)),
+    );
   }
   if (ids.length > 0) {
     await s.tx.insert(approvalAssignments).values(
@@ -672,7 +706,15 @@ export async function resubmitRequest(
   const request = await lockVisibleRequest(s, id, at);
   if (request.makerId !== me && request.submittedBy !== me) throw new AccessDeniedError();
   if (request.status !== 'sent_back') throw new ConflictError('errors.approvals.notSentBack');
-  const facts = input.facts ?? decodeFacts(request.facts);
+  // New facts replace the old ones, but never drop the subject: kept unless new facts name one.
+  const facts: ApprovalFacts = input.facts
+    ? {
+        ...input.facts,
+        ...(request.subjectId && typeof input.facts.subjectId !== 'string'
+          ? { subjectId: request.subjectId }
+          : {}),
+      }
+    : decodeFacts(request.facts);
   assertSubject(getApprovalEntity(request.entityType), facts);
   const title = input.title?.trim() || request.title;
   assertNoSensitiveText('title', title);
@@ -725,6 +767,33 @@ async function advance(
 
 export type Decision = 'approve' | 'reject' | 'send_back';
 
+/**
+ * Refuses the subject (or someone acting only for them). The refusal rolls the caller's
+ * transaction back, so one audit row (who, which request, what was tried, the reason code) is
+ * written in a transaction of its own first, as a security signal. Never hides the refusal.
+ */
+async function refuseSubject(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  attempted: string,
+): Promise<never> {
+  if (s.db) {
+    try {
+      await withScope(s.db, s.actor, (own) =>
+        own.audit({
+          action: 'approval.refused',
+          entityType: request.entityType,
+          entityId: request.entityId,
+          metadata: { requestId: request.id, attempted, code: SUBJECT_CHECKER },
+        }),
+      );
+    } catch (error) {
+      console.error('[approvals] could not record a refused attempt:', (error as Error).name);
+    }
+  }
+  throw new AccessDeniedError(SUBJECT_CHECKER);
+}
+
 export interface DecisionInput {
   comment?: string | null;
   /** Act for this approver (a delegator); by default the actor's own assignment is used first. */
@@ -757,7 +826,7 @@ export async function decide(
   }
   // Read now, from the person's current link: holds even when an assignment is stale.
   const subject = await subjectUserIds(s, request);
-  if (subject.has(me)) throw new AccessDeniedError('errors.approvals.subjectChecker');
+  if (subject.has(me)) await refuseSubject(s, request, decision);
   const workflow = await loadWorkflow(s, request.workflowId);
   const steps = await stepsOfRound(s, request);
   const step = steps.find((row) => row.status === 'active');
@@ -785,9 +854,8 @@ export async function decide(
     const onlyForSubject = input.onBehalfOf
       ? subject.has(input.onBehalfOf) && reachable.some((r) => r.approverId === input.onBehalfOf)
       : reachable.length > 0;
-    throw new AccessDeniedError(
-      onlyForSubject ? 'errors.approvals.subjectChecker' : 'errors.approvals.notAnApprover',
-    );
+    if (onlyForSubject) await refuseSubject(s, request, decision);
+    throw new AccessDeniedError('errors.approvals.notAnApprover');
   }
 
   if (!workflow.allowRepeatApprover) {
@@ -807,7 +875,12 @@ export async function decide(
   const actorName = await userName(s, me);
 
   if (decision === 'approve') {
-    const othersPending = pending.filter((row) => row.id !== chosen.id);
+    // A pending row held by the subject (made before the subject rule) never counts as owed: it
+    // can never be approved. It is superseded with the others when the step completes.
+    const othersPending = pending.filter(
+      (row) => row.id !== chosen.id && !subject.has(row.approverId),
+    );
+    const subjectPending = pending.filter((row) => subject.has(row.approverId));
     const stepDone =
       step.mode === 'any' || chosen.source === 'escalation' || othersPending.length === 0;
     const hasNext = steps.some((row) => row.status === 'waiting');
@@ -824,14 +897,15 @@ export async function decide(
       .update(approvalRequestSteps)
       .set({ status: 'approved', completedAt: at, updatedAt: at })
       .where(eq(approvalRequestSteps.id, step.id));
-    if (othersPending.length > 0) {
+    const toSupersede = [...othersPending, ...subjectPending];
+    if (toSupersede.length > 0) {
       await s.tx
         .update(approvalAssignments)
         .set({ status: 'superseded', updatedAt: at })
         .where(
           inArray(
             approvalAssignments.id,
-            othersPending.map((row) => row.id),
+            toSupersede.map((row) => row.id),
           ),
         );
     }
@@ -946,13 +1020,13 @@ export async function reassignApproval(
     throw new AccessDeniedError('errors.approvals.makerChecker');
   }
   const subject = await subjectUserIds(s, request);
-  if (subject.has(me)) throw new AccessDeniedError('errors.approvals.subjectChecker');
+  if (subject.has(me)) await refuseSubject(s, request, 'reassign');
   const workflow = await loadWorkflow(s, request.workflowId);
   const excluded = await exclusionsFor(s, request, workflow);
   if (input.toUserId === request.makerId || input.toUserId === request.submittedBy) {
     throw new AccessDeniedError('errors.approvals.makerChecker');
   }
-  if (subject.has(input.toUserId)) throw new AccessDeniedError('errors.approvals.subjectChecker');
+  if (subject.has(input.toUserId)) throw new AccessDeniedError(SUBJECT_CHECKER);
   if (excluded.has(input.toUserId)) throw new AccessDeniedError('errors.approvals.alreadyApproved');
   const [target] = await s.tx
     .select({ id: users.id })
@@ -1005,8 +1079,10 @@ export async function reassignApproval(
 
 /** Sends the reminder for a step whose SLA has passed. Called once per step by the sweep. */
 export async function remindStep(s: ScopedSession, step: StepRow, at: Date): Promise<void> {
-  const request = await lockRequest(s, step.requestId);
   const pending = (await assignmentsOfStep(s, step.id)).filter((a) => a.status === 'pending');
+  // Nobody is assigned (the step waits for a reassignment): there is no one to remind.
+  if (pending.length === 0) return;
+  const request = await lockRequest(s, step.requestId);
   await record(s, request, {
     action: 'remind',
     at,
@@ -1088,38 +1164,65 @@ export async function staleSubjectAssignments(s: ScopedSession): Promise<Assignm
  * with nobody, assigns it again by its rule (fallback role, then administrators, never the
  * subject). Run by the SLA sweep; returns the number of requests re-routed.
  */
-export async function rerouteSubjectAssignments(s: ScopedSession, at: Date): Promise<number> {
+export async function rerouteSubjectAssignments(
+  s: ScopedSession,
+  at: Date,
+): Promise<{ rerouted: number; errors: number }> {
   const requestIds = [...new Set((await staleSubjectAssignments(s)).map((a) => a.requestId))];
-  let rerouted = 0;
+  const result = { rerouted: 0, errors: 0 };
   for (const requestId of requestIds) {
-    const request = await lockRequest(s, requestId);
-    if (request.status !== 'pending') continue;
-    const step = (await stepsOfRound(s, request)).find((row) => row.status === 'active');
-    if (!step) continue;
-    const subject = await subjectUserIds(s, request);
-    const assignments = (await assignmentsOfStep(s, step.id)).filter((a) => a.status === 'pending');
-    const stale = assignments.filter((a) => subject.has(a.approverId));
-    if (stale.length === 0) continue;
-    await s.tx
-      .update(approvalAssignments)
-      .set({ status: 'reassigned', updatedAt: at })
-      .where(
-        inArray(
-          approvalAssignments.id,
-          stale.map((a) => a.id),
-        ),
+    // One request at a time in a savepoint: one that cannot be re-routed never blocks the others.
+    try {
+      const done = await s.tx.transaction((inner) =>
+        rerouteOne(new ScopedSession(inner, s.actor, getFieldCipher()), requestId, at),
       );
-    await record(s, request, {
-      action: 'reassign',
-      at,
-      stepOrder: step.stepOrder,
-      system: true,
-      metadata: { reason: SUBJECT_EXCLUDED, fromUserIds: stale.map((a) => a.approverId) },
-    });
-    if (assignments.length === stale.length) {
-      await assignStep(s, request, await loadWorkflow(s, request.workflowId), step, at);
+      if (done) result.rerouted += 1;
+    } catch (error) {
+      result.errors += 1;
+      console.error(`[approvals] re-routing request ${requestId} failed:`, (error as Error).name);
     }
-    rerouted += 1;
   }
-  return rerouted;
+  return result;
+}
+
+async function rerouteOne(s: ScopedSession, requestId: string, at: Date): Promise<boolean> {
+  const request = await lockRequest(s, requestId);
+  if (request.status !== 'pending') return false;
+  const step = (await stepsOfRound(s, request)).find((row) => row.status === 'active');
+  if (!step) return false;
+  const subject = await subjectUserIds(s, request);
+  const assignments = await assignmentsOfStep(s, step.id);
+  const pending = assignments.filter((a) => a.status === 'pending');
+  const stale = pending.filter((a) => subject.has(a.approverId));
+  if (stale.length === 0) return false;
+  await s.tx
+    .update(approvalAssignments)
+    .set({ status: 'reassigned', updatedAt: at })
+    .where(
+      inArray(
+        approvalAssignments.id,
+        stale.map((a) => a.id),
+      ),
+    );
+  await record(s, request, {
+    action: 'reassign',
+    at,
+    stepOrder: step.stepOrder,
+    system: true,
+    metadata: { reason: SUBJECT_EXCLUDED, fromUserIds: stale.map((a) => a.approverId) },
+  });
+  if (pending.length > stale.length) return true;
+  const workflow = await loadWorkflow(s, request.workflowId);
+  if (assignments.some((a) => a.status === 'approved')) {
+    // An "all of" step whose every other approver has approved: the subject's row was the only
+    // one left, and it can never be approved, so the step is complete.
+    await s.tx
+      .update(approvalRequestSteps)
+      .set({ status: 'approved', completedAt: at, updatedAt: at })
+      .where(eq(approvalRequestSteps.id, step.id));
+    await advance(s, request, workflow, at);
+    return true;
+  }
+  await assignStep(s, request, workflow, step, at);
+  return true;
 }

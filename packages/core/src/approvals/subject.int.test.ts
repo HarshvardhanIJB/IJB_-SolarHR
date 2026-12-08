@@ -5,6 +5,8 @@ import {
   approvalActions,
   approvalAssignments,
   approvalRequests,
+  approvalRequestSteps,
+  auditLog,
   notifications,
   people,
   roleAssignments,
@@ -17,6 +19,7 @@ import {
   approveRequest,
   reassignApproval,
   rejectRequest,
+  resubmitRequest,
   sendBackRequest,
   submitForApproval,
   withdrawRequest,
@@ -25,7 +28,7 @@ import {
 import { runSlaSweep } from './escalation';
 import type { ApprovalFacts } from './facts';
 import { getRequestDetail, inboxCounts, listInbox } from './queries';
-import { defineApprovalEntity, type ApprovalSubjectKind } from './registry';
+import { defineApprovalEntity, type ApprovalEntityDef, type ApprovalSubjectKind } from './registry';
 import { insertWorkflowVersion, type WorkflowInput } from './workflows';
 import { runner } from './test-fixture';
 
@@ -61,7 +64,7 @@ function codeOf(error: unknown): string | undefined {
  * docs/handoffs/approval-subject-rule.md), with the role that decides it in the seeded workflows.
  * Each gets a one-step workflow here; the engine rule is the same for all of them.
  */
-const SUBJECT_ENTITIES: { entityType: string; subject: ApprovalSubjectKind }[] = [
+const SUBJECT_ENTITIES: { entityType: string; subject: Exclude<ApprovalSubjectKind, 'none'> }[] = [
   { entityType: 'leave.request', subject: 'person' },
   { entityType: 'leave.cancellation', subject: 'person' },
   { entityType: 'leave.adjustment', subject: 'person' },
@@ -103,10 +106,11 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
     entityType: string,
     role: string,
     fallback: string,
-    subject: ApprovalSubjectKind = 'person',
+    subject: 'person' | 'optional' = 'person',
     extra: Partial<WorkflowInput> = {},
+    hooks: Pick<ApprovalEntityDef, 'readPermission' | 'currentSubjects'> = {},
   ) {
-    defineApprovalEntity({ entityType, subject });
+    defineApprovalEntity({ entityType, subject, ...hooks });
     await insertWorkflowVersion(db, t.orgId, { ...ONE_STEP(entityType, role, fallback), ...extra });
   }
 
@@ -501,6 +505,299 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
         reason: 'subjectExcluded',
         route: 'rule',
       });
+    });
+  });
+
+  describe('review fixes', () => {
+    const HOUR = 3_600_000;
+    const ALL_OF = (entityType: string): Partial<WorkflowInput> => ({
+      steps: [{ name: 'Both', approver: { kind: 'role', ref: 'hr_admin' }, mode: 'all' }],
+      fallbackRoleKey: 'hr_admin',
+      entityType,
+    });
+
+    /** Adds a pending assignment to the request's active step, as the old engine could have. */
+    const staleRow = (requestId: string, userId: string) =>
+      db.execute(sql`
+        insert into approval_assignments (org_id, request_id, request_step_id, approver_id, source)
+        select org_id, request_id, request_step_id, ${userId}::uuid, 'rule'
+          from approval_assignments where request_id = ${requestId}::uuid limit 1`);
+
+    const stepStatus = async (requestId: string) =>
+      (
+        await db
+          .select({ status: approvalRequestSteps.status })
+          .from(approvalRequestSteps)
+          .where(eq(approvalRequestSteps.requestId, requestId))
+      ).map((row) => row.status);
+
+    const statusOf = async (requestId: string) =>
+      (
+        await db
+          .select({ status: approvalRequests.status })
+          .from(approvalRequests)
+          .where(eq(approvalRequests.id, requestId))
+      )[0]?.status;
+
+    beforeAll(async () => {
+      await entity(
+        'test.subject_all_decide',
+        'hr_admin',
+        'hr_admin',
+        'person',
+        ALL_OF('test.subject_all_decide'),
+      );
+      await entity(
+        'test.subject_all_sweep',
+        'hr_admin',
+        'hr_admin',
+        'person',
+        ALL_OF('test.subject_all_sweep'),
+      );
+      await entity(
+        'test.subject_all_old',
+        'hr_admin',
+        'hr_admin',
+        'person',
+        ALL_OF('test.subject_all_old'),
+      );
+      await entity(
+        'test.subject_sealed',
+        'director',
+        'director',
+        'person',
+        {},
+        {
+          readPermission: 'test.sealed.read',
+        },
+      );
+      await entity('test.subject_others', 'payroll', 'payroll');
+      await entity('test.subject_remind', 'admin', 'admin', 'person', {
+        steps: [
+          {
+            name: 'Decide',
+            approver: { kind: 'role', ref: 'admin' },
+            slaHours: 1,
+            escalateAfterHours: 1,
+          },
+        ],
+      });
+      await entity('test.subject_escalate_only', 'payroll', 'hr_admin', 'person', {
+        steps: [
+          {
+            name: 'Decide',
+            approver: { kind: 'role', ref: 'payroll' },
+            slaHours: 1,
+            escalateAfterHours: 1,
+            escalateTo: { kind: 'role', ref: 'director' },
+          },
+        ],
+      });
+    });
+
+    // 1. An "all of" step with a stale row held by its subject.
+    it('all of, decision first: the other approver completes the step; the stale row is superseded', async () => {
+      const request = await submit('employee', 'test.subject_all_decide', person.get('hrexec')!);
+      expect(await pendingApprovers(request.id)).toEqual([uid('hradmin')]);
+      await staleRow(request.id, uid('hrexec'));
+      const done = await r.as('hradmin', (s) => approveRequest(s, request.id));
+      expect(done.status).toBe('approved');
+      expect(await pendingApprovers(request.id)).toEqual([]);
+      expect(await stepStatus(request.id)).toEqual(['approved']);
+    });
+
+    it('all of, sweep first: the stale row goes, the step is not re-assigned, the other approver completes it', async () => {
+      const request = await submit('employee', 'test.subject_all_sweep', person.get('hrexec')!);
+      await staleRow(request.id, uid('hrexec'));
+      await runSlaSweep(db, { now: new Date() });
+      expect(await pendingApprovers(request.id)).toEqual([uid('hradmin')]);
+      expect(await assignedEver(request.id)).toHaveLength(2);
+      expect((await r.as('hradmin', (s) => approveRequest(s, request.id))).status).toBe('approved');
+    });
+
+    it('all of, approved under the old engine: the sweep completes the step instead of re-assigning it', async () => {
+      const request = await submit('employee', 'test.subject_all_old', person.get('hrexec')!);
+      await staleRow(request.id, uid('hrexec'));
+      // hradmin approved before the change; only the subject's row is left pending.
+      await db
+        .update(approvalAssignments)
+        .set({ status: 'approved', actedBy: uid('hradmin'), actedAt: new Date() })
+        .where(
+          and(
+            eq(approvalAssignments.requestId, request.id),
+            eq(approvalAssignments.approverId, uid('hradmin')),
+          ),
+        );
+      await runSlaSweep(db, { now: new Date() });
+      expect(await statusOf(request.id)).toBe('approved');
+      expect(await stepStatus(request.id)).toEqual(['approved']);
+      expect(await assignedEver(request.id)).toHaveLength(2);
+    });
+
+    // 2. The administrator route.
+    it('never widens to administrators when exclusions other than the subject empty the step', async () => {
+      // The payroll officer is the maker and the only payroll holder; the subject is not a candidate.
+      const request = await submit('payroll', 'test.subject_others', person.get('director')!);
+      expect(await pendingApprovers(request.id)).toEqual([]);
+      const last = (await trailOf(request.id)).at(-1);
+      expect(last?.metadata).toEqual({ fallbackRoleKey: 'payroll' });
+      expect(await eventsFor(request.id, 'approvals.request.no_other_approver')).toEqual([]);
+    });
+
+    it('assigns only administrators who may read the kind of request (sealed entity)', async () => {
+      // Only the director holds the step and fallback role, and is the subject; the administrator
+      // lacks the entity's read permission, so nobody is assigned and the maker is told.
+      const request = await submit('employee', 'test.subject_sealed', person.get('director')!);
+      expect(await pendingApprovers(request.id)).toEqual([]);
+      expect((await trailOf(request.id)).at(-1)?.metadata).toEqual({
+        fallbackRoleKey: 'director',
+        reason: 'noOtherApprover',
+      });
+      expect(await eventsFor(request.id, 'approvals.request.no_other_approver')).toEqual([
+        uid('employee'),
+      ]);
+      expect((await r.as('employee', (s) => getRequestDetail(s, request.id))).noOtherApprover).toBe(
+        true,
+      );
+    });
+
+    // 3. The state survives reminders and escalations; nobody is reminded.
+    it('keeps "no one else can approve" after the SLA passes, and reminds nobody', async () => {
+      const t0 = new Date('2026-07-01T04:00:00Z');
+      const request = await submit('employee', 'test.subject_remind', uid('admin'), { now: t0 });
+      expect((await r.as('employee', (s) => getRequestDetail(s, request.id))).noOtherApprover).toBe(
+        true,
+      );
+      await runSlaSweep(db, { now: new Date(t0.getTime() + 2 * HOUR) });
+      await runSlaSweep(db, { now: new Date(t0.getTime() + 4 * HOUR) });
+      const actions = (await trailOf(request.id)).map((row) => row.action);
+      expect(actions).not.toContain('remind');
+      expect(actions).toContain('escalate');
+      expect(await eventsFor(request.id, 'approvals.request.reminder')).toEqual([]);
+      expect((await r.as('employee', (s) => getRequestDetail(s, request.id))).noOtherApprover).toBe(
+        true,
+      );
+    });
+
+    // Notes.
+    it('records each refused attempt by the subject in an audit row that survives the rollback', async () => {
+      const request = await submit('payroll', 'leave.request', person.get('hradmin')!);
+      await refusedAll('hradmin', request.id, 'errors.approvals.subjectChecker');
+      const rows = await db
+        .select({
+          actorUserId: auditLog.actorUserId,
+          metadata: auditLog.metadata,
+        })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'approval.refused'),
+            sql`${auditLog.metadata}->>'requestId' = ${request.id}`,
+          ),
+        );
+      expect(rows.map((row) => (row.metadata as { attempted: string }).attempted).sort()).toEqual([
+        'approve',
+        'reject',
+        'send_back',
+      ]);
+      expect(rows.every((row) => row.actorUserId === uid('hradmin'))).toBe(true);
+      expect(rows[0]!.metadata).toMatchObject({ code: 'errors.approvals.subjectChecker' });
+    });
+
+    it('audits an engine re-route as the system, not the user who caused it', async () => {
+      const request = await submit('employee', 'test.subject_fallback', person.get('payroll')!);
+      const [row] = await db
+        .select({ actorType: auditLog.actorType, actorUserId: auditLog.actorUserId })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'approval.reassign'),
+            sql`${auditLog.metadata}->>'requestId' = ${request.id}`,
+          ),
+        );
+      expect(row).toEqual({ actorType: 'system', actorUserId: null });
+    });
+
+    it('keeps the subject on resubmit when the new facts name none', async () => {
+      const request = await submit('payroll', 'leave.request', person.get('hradmin')!);
+      await r.as('hrexec', (s) => sendBackRequest(s, request.id, { comment: 'Add the dates' }));
+      const again = await r.as('payroll', (s) =>
+        resubmitRequest(s, request.id, { facts: { legalEntityId: t.id('entity:DHE') } }),
+      );
+      expect(again.subjectId).toBe(person.get('hradmin'));
+      expect(await pendingApprovers(request.id)).toEqual([uid('hrexec')]);
+      await refusedAll('hradmin', request.id, 'errors.approvals.subjectChecker');
+    });
+
+    it('protects a person who had no login when the request was made and got one later', async () => {
+      const [joiner] = await db
+        .insert(people)
+        .values({ orgId: t.orgId, fullName: 'Nisha Demo-Kapoor' })
+        .returning({ id: people.id });
+      const request = await submit('payroll', 'people.bank_change', joiner!.id);
+      expect(await pendingApprovers(request.id)).toEqual([uid('hradmin'), uid('hrexec')].sort());
+      // The joiner's login turns out to be hrexec's: move the link (hrexec's own record first).
+      await db
+        .update(people)
+        .set({ userId: null })
+        .where(eq(people.id, person.get('hrexec')!));
+      await db
+        .update(people)
+        .set({ userId: uid('hrexec') })
+        .where(eq(people.id, joiner!.id));
+      try {
+        expect(await inboxIds('hrexec')).not.toContain(request.id);
+        await refusedAll('hrexec', request.id, 'errors.approvals.subjectChecker');
+        await runSlaSweep(db, { now: new Date() });
+        expect(await pendingApprovers(request.id)).toEqual([uid('hradmin')]);
+      } finally {
+        await db.update(people).set({ userId: null }).where(eq(people.id, joiner!.id));
+        await db
+          .update(people)
+          .set({ userId: uid('hrexec') })
+          .where(eq(people.id, person.get('hrexec')!));
+      }
+    });
+
+    it('refuses at decision the subject the entity names now (a seat holder changed after proposal)', async () => {
+      // The stored subject is the employee; the entity says hradmin holds the seat now.
+      await entity(
+        'test.subject_current',
+        'hr_admin',
+        'hr_admin',
+        'optional',
+        {},
+        {
+          currentSubjects: async () => [person.get('hradmin')!],
+        },
+      );
+      const request = await submit('payroll', 'test.subject_current', person.get('employee')!);
+      expect(await pendingApprovers(request.id)).toEqual([uid('hrexec')]);
+      // Simulate the holder changing after assignment: hradmin got a row before the change.
+      await staleRow(request.id, uid('hradmin'));
+      await refusedAll('hradmin', request.id, 'errors.approvals.subjectChecker');
+      expect((await r.as('hrexec', (s) => approveRequest(s, request.id))).status).toBe('approved');
+    });
+
+    it('escalates past a subject who is the only escalation target, to the fallback role', async () => {
+      const t0 = new Date('2026-08-03T04:00:00Z');
+      const request = await submit(
+        'employee',
+        'test.subject_escalate_only',
+        person.get('director')!,
+        {
+          now: t0,
+        },
+      );
+      await runSlaSweep(db, { now: new Date(t0.getTime() + 2 * HOUR) });
+      await runSlaSweep(db, { now: new Date(t0.getTime() + 4 * HOUR) });
+      const escalate = (await trailOf(request.id)).find((row) => row.action === 'escalate');
+      expect(escalate?.metadata).toEqual({
+        escalatedTo: [uid('hradmin'), uid('hrexec')].sort(),
+        reason: 'subjectExcluded',
+        route: 'fallback',
+      });
+      expect(await assignedEver(request.id)).not.toContain(uid('director'));
     });
   });
 });

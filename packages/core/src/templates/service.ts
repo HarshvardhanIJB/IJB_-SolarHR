@@ -57,6 +57,7 @@ async function setVersionStatus(
 defineApprovalEntity({
   entityType: TEMPLATE_APPROVAL_ENTITY,
   subject: 'none',
+  noSubjectReason: 'A document template is not about any one person.',
   onApproved: async ({ session, trusted, request, comment }) => {
     const [version] = await trusted.tx
       .select()

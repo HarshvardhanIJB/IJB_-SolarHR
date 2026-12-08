@@ -669,6 +669,7 @@ export function registerRequisitionApproval(): void {
   defineApprovalEntity({
     entityType: REQUISITION_ENTITY,
     subject: 'none',
+    noSubjectReason: 'A requisition is about a position, not a person.',
     readPermission: p['recruitment.requisition.read'],
     onApproved: ({ trusted, request, session }) =>
       applyOutcome(

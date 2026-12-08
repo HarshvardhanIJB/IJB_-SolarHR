@@ -5,9 +5,13 @@ import { describe, expect, it } from 'vitest';
 /*
  * The subject rule (the person a request is about never approves it) rests on every module saying
  * who its requests are about. Each `defineApprovalEntity` call in product code must declare
- * `subject: 'person' | 'optional' | 'none'`; for `person` the engine refuses a request without
- * `facts.subjectId` (core `subject.test.ts`), so a module that forgets it fails its own tests the
- * first time it creates a request. A new approval entity without the declaration fails here.
+ * `subject: 'person' | 'optional' | 'none'` as a top-level property, and a `none` must carry a
+ * written `noSubjectReason`, so "about nobody" is a stated decision a reviewer reads. For `person`
+ * the engine refuses a request without `facts.subjectId` (core `subject.test.ts`), so a module
+ * that forgets it fails its own tests the first time it creates a request.
+ *
+ * Entities are keyed on their entity type string: a constant name is resolved in its own package
+ * (three modules each have an `ADJUSTMENT_ENTITY`). Scans packages/core, every module and apps/*.
  */
 
 const root = resolve(import.meta.dirname, '../../../../..');
@@ -23,60 +27,128 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** The object literal passed to the call starting at `at` (its `{` … matching `}`). */
-function objectAt(text: string, at: number): string {
-  const start = text.indexOf('{', at);
+/** The call's object literal, reduced to its top level: nested objects, calls and functions removed. */
+function topLevel(text: string, from: number): string {
+  const start = text.indexOf('{', from);
   let depth = 0;
+  let out = '';
   for (let i = start; i < text.length; i += 1) {
-    if (text[i] === '{') depth += 1;
-    else if (text[i] === '}') {
-      depth -= 1;
-      if (depth === 0) return text.slice(start, i + 1);
+    const c = text[i]!;
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
+      if (depth === 1) out += text.slice(i, j + 1);
+      i = j;
+      continue;
     }
+    if (c === '{' || c === '(' || c === '[') {
+      depth += 1;
+      continue;
+    }
+    if (c === '}' || c === ')' || c === ']') {
+      depth -= 1;
+      if (depth === 0) return out;
+      continue;
+    }
+    if (depth === 1) out += c;
   }
-  return text.slice(start);
+  return out;
 }
 
 interface Declared {
   file: string;
   entityType: string;
   subject: string | null;
+  reason: string | null;
+}
+
+function packageDirs(): string[] {
+  const list = (dir: string) => readdirSync(join(root, dir)).map((name) => join(root, dir, name));
+  return [
+    join(root, 'packages/core/src'),
+    ...list('packages/modules').map((dir) => join(dir, 'src')),
+    ...list('apps').map((dir) => join(dir, 'src')),
+  ];
 }
 
 function declarations(): Declared[] {
-  const dirs = [
-    join(root, 'packages/core/src'),
-    ...readdirSync(join(root, 'packages/modules')).map((m) =>
-      join(root, 'packages/modules', m, 'src'),
-    ),
-  ];
   const found: Declared[] = [];
-  for (const dir of dirs) {
+  for (const dir of packageDirs()) {
     let files: string[];
     try {
       files = sourceFiles(dir);
     } catch {
       continue;
     }
-    for (const file of files) {
+    const texts = new Map(files.map((f) => [f, readFileSync(f, 'utf8')]));
+    const constants = new Map<string, string>();
+    for (const text of texts.values()) {
+      for (const m of text.matchAll(
+        /(?:export )?const ([A-Z][A-Z0-9_]+)\s*(?::\s*string)?\s*=\s*'([a-z_]+\.[a-z_]+)'/g,
+      )) {
+        constants.set(m[1]!, m[2]!);
+      }
+    }
+    for (const [file, text] of texts) {
       if (/approvals\/(registry|test-fixture)\.ts$/.test(file)) continue;
-      const text = readFileSync(file, 'utf8');
       for (const call of text.matchAll(/defineApprovalEntity\(\{/g)) {
-        const literal = objectAt(text, call.index!);
-        const type = /entityType:\s*([A-Za-z_]+|'[^']+')/.exec(literal)?.[1] ?? '?';
-        const subject = /\bsubject:\s*'([a-z]+)'/.exec(literal)?.[1] ?? null;
-        found.push({ file: file.slice(root.length + 1), entityType: type, subject });
+        const props = topLevel(text, call.index!);
+        const ref = /\bentityType:\s*([A-Za-z_]+|'[^']+')/.exec(props)?.[1] ?? '?';
+        const entityType = ref.startsWith("'") ? ref.slice(1, -1) : (constants.get(ref) ?? ref);
+        found.push({
+          file: file.slice(root.length + 1),
+          entityType,
+          subject: /\bsubject:\s*'([a-z]+)'/.exec(props)?.[1] ?? null,
+          reason: /\bnoSubjectReason:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(props)?.[2] ?? null,
+        });
       }
     }
   }
   return found;
 }
 
+/** Every entity whose requests are about one person (see docs/handoffs/approval-subject-rule.md). */
+const ABOUT_A_PERSON: Record<string, 'person' | 'optional'> = {
+  'leave.request': 'person',
+  'leave.cancellation': 'person',
+  'leave.adjustment': 'person',
+  'attendance.regularisation': 'person',
+  'attendance.holiday_work': 'person',
+  'period_close.overtime': 'person',
+  'period_close.adjustment': 'person',
+  'payroll.adjustment': 'person',
+  'payroll.hold': 'person',
+  'expenses.claim': 'person',
+  'expenses.emergency_claim': 'person',
+  'joining.conversion': 'person',
+  'joining.probation_decision': 'person',
+  'people.identifier_change': 'person',
+  'people.bank_change': 'person',
+  'compensation.pay_assignment': 'person',
+  'compensation.contribution_setting': 'person',
+  'compensation.allowance_exception': 'person',
+  'org.position_change': 'optional',
+};
+
+/** About a candidate, who has no person record until conversion: accepted as `none` for now. */
+const CANDIDATES = [
+  'recruitment.hiring_decision',
+  'offers.offer_version',
+  'offers.offer_withdrawal',
+];
+
 describe('approval entities declare who their requests are about', () => {
   const all = declarations();
+  const byType = new Map(all.map((d) => [d.entityType, d]));
 
-  it('finds the approval entities in the source', () => {
+  it('finds the approval entities in the source, each type once, by its type string', () => {
     expect(all.length).toBeGreaterThan(30);
+    for (const d of all) expect(d.entityType, d.file).toMatch(/^[a-z][a-z0-9_]*\.[a-z0-9_.]+$/);
+    expect(new Set(all.map((d) => d.entityType)).size).toBe(all.length);
+    // The three adjustment entities share a constant name but are three entities.
+    for (const type of ['leave.adjustment', 'period_close.adjustment', 'payroll.adjustment']) {
+      expect(byType.has(type), type).toBe(true);
+    }
   });
 
   it('every entity declares subject person, optional or none', () => {
@@ -86,28 +158,32 @@ describe('approval entities declare who their requests are about', () => {
     expect(missing).toEqual([]);
   });
 
-  it('keeps the entities about a person declared as such', () => {
-    // A request about one employee must name them; changing one of these to `none` drops the rule.
-    const person = all.filter((d) => d.subject === 'person').map((d) => d.entityType);
-    for (const type of [
-      'REQUEST_ENTITY',
-      'CANCELLATION_ENTITY',
-      'ADJUSTMENT_ENTITY',
-      'REGULARISATION_ENTITY',
-      'HOLIDAY_WORK_ENTITY',
-      'OVERTIME_ENTITY',
-      'HOLD_ENTITY',
-      'CLAIM_ENTITY',
-      'EMERGENCY_ENTITY',
-      'PROBATION_APPROVAL',
-      'CONVERSION_APPROVAL',
-      'IDENTIFIER_CHANGE',
-      'BANK_CHANGE',
-      'PAY_ASSIGNMENT',
-      'CONTRIBUTION_SETTING',
-      'ALLOWANCE_EXCEPTION',
-    ]) {
-      expect(person, type).toContain(type);
+  it('every none says why, in words', () => {
+    const silent = all
+      .filter((d) => d.subject === 'none' && (d.reason ?? '').trim().length < 15)
+      .map((d) => `${d.file}: ${d.entityType}`);
+    expect(silent).toEqual([]);
+  });
+
+  it('keeps every entity about a person declared as such', () => {
+    for (const [type, kind] of Object.entries(ABOUT_A_PERSON)) {
+      expect(byType.get(type)?.subject, type).toBe(kind);
     }
+  });
+
+  it('accepts none for candidate entities only with the stated reason', () => {
+    for (const type of CANDIDATES) {
+      const d = byType.get(type);
+      expect(d?.subject, type).toBe('none');
+      expect(d?.reason, type).toBe(
+        'candidates are not people records until conversion; internal applicants are an open item',
+      );
+    }
+  });
+
+  it('reads only top-level properties of the declaration', () => {
+    const text = `defineApprovalEntity({ entityType: 'a.b', onApproved: () => f({ subject: 'person' }) })`;
+    expect(/\bsubject:/.test(topLevel(text, 0))).toBe(false);
+    expect(topLevel(text, 0)).toContain("entityType: 'a.b'");
   });
 });
