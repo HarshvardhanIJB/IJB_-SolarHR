@@ -150,6 +150,7 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
       );
       throw new Error(
         `${String(error)}: ${JSON.stringify(checks.checks.filter((c) => c.blocking && c.count > 0))}`,
+        { cause: error },
       );
     }
   }
