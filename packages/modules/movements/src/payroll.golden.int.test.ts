@@ -1,5 +1,5 @@
 import { eq, sql } from '@solarhr/db/orm';
-import { employments, payAssignments } from '@solarhr/db';
+import { auditLog, employments, payAssignments } from '@solarhr/db';
 import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -171,6 +171,18 @@ describe.skipIf(!gate.available)('a seat move and payroll (database)', () => {
       .from(employments)
       .where(eq(employments.id, team.employments.asha));
     expect(live).toMatchObject({ positionId: newSeat, startDate: '2026-08-16', endDate: null });
+  });
+
+  it('names who proposed and who approved on the seat move’s own audit rows', async () => {
+    const rows = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'org.employment.move'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.metadata).toMatchObject({
+      proposedBy: team.hr.userId,
+      approvedBy: team.reviewer.userId,
+    });
   });
 
   it('still pays a real mid-month joiner for their days only', async () => {
