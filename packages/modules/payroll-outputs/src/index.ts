@@ -89,3 +89,10 @@ export { seedPayrollOutputs } from './seed';
 export { registerPayrollOutputsModule };
 
 registerPayrollOutputsModule();
+export {
+  journalExtrasFor,
+  registerJournalExtras,
+  resetJournalExtras,
+  type JournalExtrasRun,
+  type JournalExtrasSource,
+} from './journal-extras';

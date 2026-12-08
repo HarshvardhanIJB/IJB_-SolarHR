@@ -1,0 +1,220 @@
+import { and, eq, inArray } from '@solarhr/db/orm';
+import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
+import type { ScopedSession } from '@solarhr/core';
+import { holidaysFor } from '@solarhr/module-attendance';
+import { balancesFor } from '@solarhr/module-leave';
+import {
+  heldPayOf,
+  previewPersonPay,
+  wageHistory,
+  type PersonPayPreview,
+} from '@solarhr/module-payroll-run';
+import {
+  SEPARATION_REASONS,
+  type BonusMonth,
+  type HeldSalary,
+  type SettlementInput,
+  type SettlementLeave,
+  type SettlementRecovery,
+} from '@solarhr/payroll';
+import { addDays, type RuleBook } from '@solarhr/rules';
+import { BONUS_SOURCE, COUNTRY, SETTLEMENT_SOURCE } from './constants';
+import { delegated, keyedHash } from './context';
+import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
+import {
+  accountingYearOf,
+  monthStart,
+  workingDaysAfter,
+  type SettlementFingerprint,
+} from './pure';
+
+/*
+ * The facts a settlement is computed from, gathered from the modules that own them: the final
+ * month's pay input exactly as the payroll run builds it (payroll-run's preview), the leave
+ * balances on the last working day (leave), pay held in earlier months (payroll-run), the bonus
+ * wages of the accounting year so far (locked runs), the recoveries typed on the settlement and the
+ * company policy. Every figure stays inside the sealed input.
+ */
+
+export const READ_GRANTS = [
+  'payroll.result.read',
+  'leave.balance.read',
+  'compensation.payroll_input.read',
+] as const;
+
+export interface Gathered {
+  preview: PersonPayPreview;
+  input: SettlementInput | null;
+  problems: string[];
+  fingerprint: SettlementFingerprint;
+  policy: SettlementPolicySettings;
+  /** Earlier held months, with the payroll rows they came from. */
+  held: (HeldSalary & { rowId: string; runId: string })[];
+}
+
+const milliText = (milli: number): string => {
+  const neg = milli < 0;
+  const a = Math.abs(milli);
+  const whole = (a - (a % 1000)) / 1000;
+  const frac = String(a % 1000)
+    .padStart(3, '0')
+    .replace(/0+$/, '');
+  return `${neg ? '-' : ''}${whole}${frac ? `.${frac}` : ''}`;
+};
+
+export async function gatherFacts(
+  s: ScopedSession,
+  row: SettlementRow,
+  book: RuleBook,
+): Promise<Gathered> {
+  const d = delegated(s, READ_GRANTS);
+  const lwd = row.lastWorkingDay;
+  const policy = readSettlementPolicy(book, lwd);
+  const problems: string[] = [];
+  if (!row.payGroupId) problems.push('NO_PAY_GROUP');
+  const preview: PersonPayPreview = row.payGroupId
+    ? await previewPersonPay(d, {
+        payGroupId: row.payGroupId,
+        month: lwd.slice(0, 7),
+        personId: row.personId,
+        skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
+      })
+    : {
+        input: null,
+        problems: [],
+        member: null,
+        period: { from: monthStart(lwd), to: lwd, payDate: lwd },
+        attendance: { periodId: null, closed: false, inSnapshot: false },
+        sources: [],
+        signature: '',
+        policyVersionIds: [],
+      };
+  problems.push(...preview.problems);
+  if (preview.member && preview.member.exitDate !== lwd) problems.push('EMPLOYMENT_NOT_ENDED');
+
+  // Leave balances on the last working day.
+  const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
+  const leave: SettlementLeave[] = balances
+    .filter((b) => b.tracked)
+    .map((b) => ({
+      code: b.code,
+      label: b.name,
+      balanceDays: milliText(b.balanceMilli > 0 ? b.balanceMilli : 0),
+      encashable: policy.encashable.has(b.code.toUpperCase()),
+      capDays: policy.capDays,
+    }));
+
+  // Pay held in earlier months and not released yet.
+  const heldRows = await heldPayOf(d, { personId: row.personId });
+  const held = heldRows
+    .filter((h) => !h.releasedInRunId && h.periodFrom < monthStart(lwd))
+    .map((h) => ({ periodFrom: h.periodFrom, net: h.net, rowId: h.rowId, runId: h.runId }));
+
+  // Bonus wages of the accounting year so far (the final month is added by the calculation).
+  let bonusMonths: BonusMonth[] | null = null;
+  if (policy.settlementBonus) {
+    const year = accountingYearOf(lwd, policy.bonusYearStartMonth);
+    const paidRun = await s.tx
+      .select({ id: bonusRunPeople.id })
+      .from(bonusRunPeople)
+      .innerJoin(bonusRuns, eq(bonusRuns.id, bonusRunPeople.runId))
+      .where(
+        and(
+          eq(bonusRunPeople.orgId, s.actor.orgId),
+          eq(bonusRunPeople.personId, row.personId),
+          eq(bonusRuns.yearFrom, year.from),
+          inArray(bonusRuns.status, ['approved', 'paid']),
+        ),
+      );
+    if (paidRun.length === 0) {
+      const months = await wageHistory(d, {
+        personIds: [row.personId],
+        from: year.from,
+        to: addDays(monthStart(lwd), -1),
+      });
+      bonusMonths = months.map((m) => ({
+        periodFrom: m.periodFrom,
+        bonusWage: m.bonusWage,
+        daysWorked: m.payableDays,
+        // No current minimum-wage order is seeded (minimum_wage resolves nowhere): not applied.
+        minimumWageMonthly: 0n,
+      }));
+    }
+  }
+
+  const recoveries: SettlementRecovery[] = (
+    await s.tx
+      .select()
+      .from(settlementRecoveries)
+      .where(
+        and(
+          eq(settlementRecoveries.orgId, s.actor.orgId),
+          eq(settlementRecoveries.settlementId, row.id),
+        ),
+      )
+  ).map((r) => ({ code: r.code, label: r.label, amount: r.amountPaise, type: r.recoveryType }));
+
+  const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
+    ? (row.reason as SettlementInput['reason'])
+    : 'resignation';
+  const ruleVersions = ['gratuity', 'bonus', 'separation_tax', 'wages_definition'].flatMap((key) => {
+    try {
+      return book.resolve(key, { date: lwd, scope: { country: COUNTRY } }).versionIds;
+    } catch {
+      return [];
+    }
+  });
+  const orgId = s.actor.orgId;
+  const fingerprint: SettlementFingerprint = {
+    v: 1,
+    pay: keyedHash(orgId, { preview: preview.signature, problems }),
+    leave: keyedHash(orgId, leave),
+    policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
+    held: keyedHash(orgId, held),
+    bonus: keyedHash(orgId, bonusMonths),
+  };
+  const input: SettlementInput | null = preview.input
+    ? {
+        base: preview.input,
+        reason,
+        lastWorkingDay: lwd,
+        isFixedTerm: row.fixedTerm,
+        notice: { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays },
+        leave,
+        bonusMonths,
+        heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
+        recoveries,
+        policy: policy.policy,
+      }
+    : null;
+  return { preview, input, problems, fingerprint, policy, held };
+}
+
+/**
+ * The pay-by date of a settlement: the `wage_payment` pack's working days after the last working
+ * day (holidays of the legal entity and the policy's weekly off skipped); when the statute's
+ * deadline does not cover the reason (resignation under the old Act), the policy's calendar days.
+ */
+export async function deadlineOf(
+  s: ScopedSession,
+  book: RuleBook,
+  input: { lastWorkingDay: string; reason: string; legalEntityId: string },
+): Promise<{ dueOn: string; rule: string }> {
+  const lwd = input.lastWorkingDay;
+  const policy = readSettlementPolicy(book, lwd);
+  const r = book.resolve('wage_payment', { date: lwd, scope: { country: COUNTRY } });
+  const days = Number(r.count('final_settlement_working_days').n / r.count('final_settlement_working_days').d);
+  const covered = input.reason !== 'resignation' || r.boolean('final_settlement_on_resignation');
+  if (!covered) return { dueOn: addDays(lwd, policy.resignationDays), rule: 'policy_days' };
+  const holidays = await holidaysFor(s, {
+    from: lwd,
+    to: addDays(lwd, 60),
+    legalEntityId: input.legalEntityId,
+    locationId: null,
+    stateCode: null,
+  });
+  return {
+    dueOn: workingDaysAfter(lwd, days, policy.weeklyOff, new Set(holidays.map((h) => h.date))),
+    rule: 'wage_payment',
+  };
+}

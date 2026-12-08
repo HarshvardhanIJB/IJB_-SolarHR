@@ -355,6 +355,7 @@ export async function loadOneOffs(
   s: ScopedSession,
   run: RunRow,
   people: readonly { personId: string; employmentId: string }[],
+  options: { skipSources?: ReadonlySet<string> } = {},
 ): Promise<Map<string, OneOffs>> {
   const out = new Map<string, OneOffs>();
   const get = (id: string): OneOffs => {
@@ -402,6 +403,7 @@ export async function loadOneOffs(
     });
   }
   for (const source of listPayrollInputSources()) {
+    if (options.skipSources?.has(source.key)) continue;
     const loaded = await source.load(s, {
       run: {
         id: run.id,

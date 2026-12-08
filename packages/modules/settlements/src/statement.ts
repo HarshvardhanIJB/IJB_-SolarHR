@@ -1,0 +1,349 @@
+import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import {
+  employmentDetails,
+  employments,
+  legalEntities,
+  people,
+  settlements,
+  type Database,
+  type SettlementRow,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ScopedSession,
+  getFieldCipher,
+  hasPermission,
+  systemActor,
+  withScope,
+} from '@solarhr/core';
+import {
+  readDocument,
+  requestDownload,
+  storeDocument,
+  type DocumentDeps,
+} from '@solarhr/core/documents';
+import { buildDocumentHtml, type PdfRenderer } from '@solarhr/core/templates';
+import { lineWords } from '@solarhr/module-payroll-run';
+import type { SettlementResult } from '@solarhr/payroll';
+import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
+import { delegated, require_, trustedSession } from './context';
+import { settlementPermissions as p } from './permissions';
+import { dayLabel, statementBody, type StatementData } from './pure';
+import { loadSettlement, referenceOf, resultOf } from './settlements';
+
+/*
+ * The settlement statement (PDF) for the person: made by the worker once the settlement is paid
+ * (or on request by payroll), stored as a restricted core document (a read permission nobody
+ * holds), opened only through this module after its own checks, every download audited — the same
+ * rules as a payslip. The person sees it under their payslips.
+ */
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthWords = (iso: string) => {
+  const [y, m] = iso.split('-') as [string, string];
+  return `${MONTHS[Number(m) - 1]} ${y}`;
+};
+const REASONS: Record<string, string> = {
+  resignation: 'Resignation',
+  termination: 'Termination by the company',
+  retrenchment: 'Retrenchment',
+  dismissal: 'Dismissal',
+  retirement: 'Retirement',
+  end_of_contract: 'End of fixed-term contract',
+  death: 'Death in service',
+  disablement: 'Disablement',
+};
+
+/** What the statement prints, from the sealed result. */
+export async function statementData(
+  s: ScopedSession,
+  row: SettlementRow,
+  result: SettlementResult,
+): Promise<StatementData> {
+  const t = trustedSession(s);
+  const [person] = await t.tx
+    .select({ name: people.fullName })
+    .from(people)
+    .where(eq(people.id, row.personId));
+  const [job] = await t.tx
+    .select({ start: employments.startDate, code: employmentDetails.employeeCode })
+    .from(employments)
+    .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
+    .where(eq(employments.id, row.employmentId));
+  const words = (l: SettlementResult['lines'][number]) =>
+    l.code.includes('src.settlement.') || l.code.includes('src.')
+      ? itemLabel(l)
+      : lineWords({ code: l.code, labelKey: l.labelKey, labelParams: l.labelParams ?? {} }, monthWords);
+  const earnings = result.lines
+    .filter((l) => l.effect === 'earning' && l.amount !== 0n)
+    .map((l) => ({ label: words(l), amount: l.amount }));
+  const deductions = result.lines
+    .filter((l) => l.effect === 'deduction' && l.amount !== 0n)
+    .map((l) => ({ label: words(l), amount: l.amount }));
+  const svc = result.service;
+  const notes: string[] = [];
+  if (result.gratuity && !result.gratuity.eligible)
+    notes.push('No gratuity: the service is below the qualifying period.');
+  if (result.totals.recoverable > 0n)
+    notes.push('The amount recoverable could not be deducted from the final pay and is due from you.');
+  return {
+    reference: referenceOf(row),
+    name: person?.name ?? '',
+    employeeCode: job?.code ?? null,
+    joiningDate: job?.start ?? result.service.from,
+    lastWorkingDay: row.lastWorkingDay,
+    reason: REASONS[row.reason] ?? row.reason,
+    service: `${svc.completedYears} years ${svc.extraMonths} months ${svc.extraDays} days`,
+    notice: `${result.notice.servedDays} of ${result.notice.requiredDays} days served`,
+    earnings,
+    deductions,
+    held: result.heldSalary.map((h) => ({ label: `Held pay of ${monthWords(h.periodFrom)}`, amount: h.net })),
+    gross: result.totals.gross,
+    totalDeductions: result.totals.deductions,
+    paidNow: result.totals.paidNow,
+    payable: result.totals.payable,
+    recoverable: result.totals.recoverable,
+    net: result.totals.net,
+    paidOn: row.paidOn,
+    notes,
+  };
+}
+
+const PART: Record<string, string> = { exempt: ' (exempt)', taxable: ' (taxable part)', all: '' };
+function itemLabel(l: { labelKey: string; labelParams?: Readonly<Record<string, string>> }): string {
+  const q = l.labelParams ?? {};
+  const part = q['part'] ? (PART[q['part']] ?? '') : '';
+  switch (l.labelKey) {
+    case 'settlement.item.encashment':
+      return `Leave encashment: ${q['leave']}, ${q['days']} days${part}`;
+    case 'settlement.item.noticePay':
+      return `Notice pay: ${q['days']} days`;
+    case 'settlement.item.noticeRecovery':
+      return `Notice not served: ${q['days']} days`;
+    case 'settlement.item.gratuity':
+      return `Gratuity: ${q['years']} years${part}`;
+    case 'settlement.item.bonus':
+      return `Statutory bonus (pro rata) at ${q['rate']}%`;
+    case 'settlement.item.exGratia':
+      return 'Ex-gratia';
+    case 'settlement.item.recovery':
+      return `Recovery: ${q['what']}`;
+    default:
+      return l.labelKey;
+  }
+}
+
+/** Queues the statement to be made (again). Payroll; the settlement must be approved or paid. */
+export async function requestStatement(s: ScopedSession, input: { id: string }): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.figures']);
+  const row = await loadSettlement(s, input.id);
+  if (row.status !== 'approved' && row.status !== 'paid')
+    throw new ConflictError('errors.settlements.notApproved');
+  const [updated] = await trustedSession(s)
+    .tx.update(settlements)
+    .set({ statementState: 'queued', statementError: null })
+    .where(eq(settlements.id, row.id))
+    .returning();
+  await s.audit({ action: 'settlements.statement.requested', entityType: AUDIT.statement, entityId: row.id });
+  return updated!;
+}
+
+/** Renders every queued statement of one organisation (the worker; tests call it with a fake renderer). */
+export async function renderQueuedStatements(
+  db: Database,
+  orgId: string,
+  deps: DocumentDeps & { renderer: PdfRenderer },
+): Promise<{ rendered: number; failed: number }> {
+  return withScope(db, systemActor(orgId), async (s) => {
+    const rows = await s.tx
+      .select()
+      .from(settlements)
+      .where(and(eq(settlements.orgId, orgId), eq(settlements.statementState, 'queued')))
+      .orderBy(asc(settlements.updatedAt))
+      .limit(50);
+    let rendered = 0;
+    let failed = 0;
+    for (const row of rows) {
+      try {
+        await s.tx.transaction(async (inner) => {
+          const session = new ScopedSession(inner, s.actor, getFieldCipher());
+          await renderOne(session, row, deps);
+        });
+        rendered += 1;
+      } catch (error) {
+        if (process.env.SETTLEMENTS_DEBUG) console.error(error);
+        failed += 1;
+        await s.tx
+          .update(settlements)
+          .set({ statementState: 'failed', statementError: 'RENDER_FAILED' })
+          .where(eq(settlements.id, row.id));
+      }
+    }
+    return { rendered, failed };
+  });
+}
+
+/** The worker's sweep over every organisation with a statement waiting. */
+export async function runStatementSweep(
+  db: Database,
+  deps: DocumentDeps & { renderer: PdfRenderer },
+): Promise<{ rendered: number; failed: number }> {
+  const orgs = await db
+    .selectDistinct({ orgId: settlements.orgId })
+    .from(settlements)
+    .where(eq(settlements.statementState, 'queued'));
+  let rendered = 0;
+  let failed = 0;
+  for (const { orgId } of orgs) {
+    const r = await renderQueuedStatements(db, orgId, deps);
+    rendered += r.rendered;
+    failed += r.failed;
+  }
+  return { rendered, failed };
+}
+
+async function renderOne(
+  s: ScopedSession,
+  row: SettlementRow,
+  deps: DocumentDeps & { renderer: PdfRenderer },
+): Promise<void> {
+  const result = await resultOf(s, row);
+  if (!result) throw new Error('no result');
+  const data = await statementData(s, row, result);
+  const [entity] = await s.tx
+    .select()
+    .from(legalEntities)
+    .where(eq(legalEntities.id, row.legalEntityId));
+  const title = `Full and final settlement ${data.reference}`;
+  const html = buildDocumentHtml({
+    title,
+    bodyHtml: statementBody(data),
+    entity: {
+      legalName: entity?.legalName ?? '',
+      tradeName: entity?.tradeName ?? null,
+      cin: entity?.cin ?? null,
+      addressLines: [entity?.addressLine1, entity?.addressLine2, entity ? `${entity.city} ${entity.pincode}` : null].filter(
+        (l): l is string => Boolean(l),
+      ),
+    },
+    logoDataUri: null,
+    letterheadDataUri: null,
+    letterNumber: data.reference,
+    issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
+    fontCss: deps.renderer.fontCss,
+  });
+  const pdf = await deps.renderer.render({ html, footerLeft: title });
+  const stored = await storeDocument(
+    delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
+    {
+      typeKey: STATEMENT_DOC_TYPE,
+      documentId: row.statementDocumentId ?? undefined,
+      ownerEntityType: AUDIT.settlement,
+      ownerEntityId: row.id,
+      subjectUserId: row.personUserId,
+      legalEntityId: row.legalEntityId,
+      title,
+      fileName: `final-settlement-${row.lastWorkingDay}.pdf`,
+      mediaType: 'application/pdf',
+      bytes: pdf,
+      source: 'generated',
+    },
+    deps,
+  );
+  await s.tx
+    .update(settlements)
+    .set({ statementState: 'ready', statementDocumentId: stored.document.id, statementError: null })
+    .where(eq(settlements.id, row.id));
+  await s.audit({ action: 'settlements.statement.generated', entityType: AUDIT.statement, entityId: row.id });
+}
+
+/** The person themself (own statement) or payroll with figure rights within scope. */
+async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
+  const t = trustedSession(s);
+  const [row] = await t.tx
+    .select()
+    .from(settlements)
+    .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, id)));
+  if (!row) throw new NotFoundError();
+  const own = row.personUserId !== null && row.personUserId === s.actor.userId;
+  if (own) {
+    if (!hasPermission(s.actor, p['settlements.statement.own'])) throw new AccessDeniedError();
+    if (row.status !== 'paid') throw new NotFoundError();
+    return row;
+  }
+  require_(s, p['settlements.settlement.figures']);
+  return loadSettlement(s, id);
+}
+
+export async function downloadStatement(
+  s: ScopedSession,
+  input: { id: string },
+  deps: DocumentDeps = {},
+): Promise<{ url: string; fileName: string }> {
+  const row = await openable(s, input.id);
+  if (!row.statementDocumentId || row.statementState !== 'ready')
+    throw new ConflictError('errors.settlements.statementNotReady');
+  const link = await requestDownload(
+    delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),
+    row.statementDocumentId,
+    {},
+    deps,
+  );
+  await s.audit({
+    action: 'settlements.statement.downloaded',
+    entityType: AUDIT.statement,
+    entityId: row.id,
+    metadata: { own: row.personUserId === s.actor.userId },
+  });
+  return { url: link.url, fileName: link.fileName };
+}
+
+/** The PDF's bytes (tests and a print route; same checks and audit as a download). */
+export async function readStatementFile(
+  s: ScopedSession,
+  input: { id: string },
+  deps: DocumentDeps = {},
+): Promise<Buffer> {
+  const row = await openable(s, input.id);
+  if (!row.statementDocumentId || row.statementState !== 'ready')
+    throw new ConflictError('errors.settlements.statementNotReady');
+  const file = await readDocument(
+    delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),
+    row.statementDocumentId,
+    {},
+    deps,
+  );
+  await s.audit({
+    action: 'settlements.statement.downloaded',
+    entityType: AUDIT.statement,
+    entityId: row.id,
+    metadata: { own: row.personUserId === s.actor.userId },
+  });
+  return file.bytes;
+}
+
+/** The signed-in person's own statements (paid settlements), for the payslips page. No amount. */
+export async function myStatements(
+  s: ScopedSession,
+): Promise<{ id: string; lastWorkingDay: string; paidOn: string | null; ready: boolean }[]> {
+  if (!s.actor.userId || !hasPermission(s.actor, p['settlements.statement.own'])) return [];
+  const rows = await trustedSession(s)
+    .tx.select()
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, s.actor.orgId),
+        eq(settlements.personUserId, s.actor.userId),
+        inArray(settlements.status, ['paid']),
+      ),
+    )
+    .orderBy(desc(settlements.lastWorkingDay));
+  return rows.map((r) => ({
+    id: r.id,
+    lastWorkingDay: r.lastWorkingDay,
+    paidOn: r.paidOn,
+    ready: r.statementState === 'ready',
+  }));
+}

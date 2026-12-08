@@ -141,3 +141,58 @@ describe('tally voucher', () => {
     expect(amounts.reduce((a, b) => a + b, 0n)).toBe(0n);
   });
 });
+
+describe('journal extras (WP-37)', () => {
+  const PROVISION = new Map(FULL);
+  PROVISION.set('provision:gratuity', {
+    key: 'provision:gratuity',
+    ledger: 'Gratuity expense',
+    splitDepartment: false,
+    splitCostCentre: false,
+  });
+  PROVISION.set('provision_payable:gratuity', {
+    key: 'provision_payable:gratuity',
+    ledger: 'Provision for gratuity',
+    splitDepartment: false,
+    splitCostCentre: false,
+  });
+  const extras = (amount: bigint) => [
+    { key: 'provision:gratuity', label: 'Gratuity provision', side: 'debit' as const, amount },
+    {
+      key: 'provision_payable:gratuity',
+      label: 'Gratuity provision payable',
+      side: 'credit' as const,
+      amount,
+    },
+  ];
+
+  it('adds balanced entries and needs their mapping', () => {
+    expect(buildJournal(TEAM, FULL, extras(3000000n)).unmapped.map((u) => u.key)).toEqual([
+      'provision:gratuity',
+      'provision_payable:gratuity',
+    ]);
+    const without = buildJournal(TEAM, PROVISION).journal!;
+    const { journal } = buildJournal(TEAM, PROVISION, extras(3000000n));
+    expect(journal!.balanced).toBe(true);
+    expect(journal!.debit - without.debit).toBe(3000000n);
+    expect(journal!.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ledger: 'Gratuity expense', side: 'debit', amount: 3000000n }),
+        expect.objectContaining({ ledger: 'Provision for gratuity', side: 'credit', amount: 3000000n }),
+      ]),
+    );
+    // Net payable is not touched by a provision.
+    expect(journal!.netPayable).toBe(without.netPayable);
+  });
+
+  it('flips a negative provision (released liability) to the other side', () => {
+    const { journal } = buildJournal(TEAM, PROVISION, extras(-500000n));
+    expect(journal!.balanced).toBe(true);
+    expect(journal!.lines).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ledger: 'Gratuity expense', side: 'credit', amount: 500000n }),
+        expect.objectContaining({ ledger: 'Provision for gratuity', side: 'debit', amount: 500000n }),
+      ]),
+    );
+  });
+});

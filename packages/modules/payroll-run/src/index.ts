@@ -105,3 +105,11 @@ export { today as payrollRunToday } from './context';
 export { registerPayrollRunModule };
 
 registerPayrollRunModule();
+export {
+  heldPayOf,
+  previewPersonPay,
+  wageHistory,
+  type HeldPay,
+  type PersonPayPreview,
+  type WageMonth,
+} from './preview';

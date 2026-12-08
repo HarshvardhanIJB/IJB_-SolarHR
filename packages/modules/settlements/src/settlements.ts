@@ -1,0 +1,1000 @@
+import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  employmentDetails,
+  payrollPayGroups,
+  people,
+  settlementEvents,
+  settlementRecoveries,
+  settlements,
+  type SettlementRow,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  approveRequest,
+  rejectRequest,
+  resubmitRequest,
+  submitForApproval,
+  type ScopedSession,
+} from '@solarhr/core';
+import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
+import { endEmployment } from '@solarhr/module-org';
+import {
+  SEPARATION_REASONS,
+  computeSettlement,
+  type SettlementInput,
+  type SettlementResult,
+  type SeparationReason,
+} from '@solarhr/payroll';
+import { isBusinessDate } from '@solarhr/rules';
+import { now as clockNow } from './clock';
+import { APPROVE_ENTITY, AUDIT, RECOVERY_TYPES, SEAL, VERIFY_ENTITY } from './constants';
+import {
+  can,
+  delegated,
+  keyedHash,
+  orgToday,
+  personNames,
+  require_,
+  sealJson,
+  trustedSession,
+  unsealJson,
+  userNames,
+} from './context';
+import { deadlineOf, gatherFacts } from './facts';
+import { settlementPermissions as p } from './permissions';
+import { PolicyMissingError, rulesBook } from './policy';
+import {
+  deadlineState,
+  nextAction,
+  refuseActor,
+  stageIndex,
+  staleReasons,
+  type DeadlineState,
+  type SettlementFingerprint,
+  type StaleReason,
+} from './pure';
+import { settlementsResource } from './resources';
+import type { SettlementStatus } from './constants';
+
+/*
+ * Full and final settlement (PAY-13). A settlement is opened for an employment that ends (by
+ * offboarding through `openSettlement`, or from payroll's "Start settlement" form), computed from
+ * the facts the owning modules give (see facts.ts) with the pure calculator, recomputed while it is
+ * a draft and marked stale when a fact changes, sent for verification and approval through the
+ * approval engine (three different people, never the leaver), and paid by the payroll run of the
+ * leaving month, which must reproduce the approved figures before it can lock (payroll.ts).
+ * Figures are sealed; the list and the tracker carry no amount.
+ */
+
+export type { SettlementRow };
+
+const reasonOk = (r: string): r is SeparationReason =>
+  (SEPARATION_REASONS as readonly string[]).includes(r);
+
+async function event(
+  s: ScopedSession,
+  row: Pick<SettlementRow, 'id' | 'personId'>,
+  action: string,
+  extra: { from?: string; to?: string; comment?: string | null } = {},
+) {
+  await trustedSession(s).tx.insert(settlementEvents).values({
+    orgId: s.actor.orgId,
+    settlementId: row.id,
+    personId: row.personId,
+    action,
+    fromStatus: extra.from ?? null,
+    toStatus: extra.to ?? null,
+    actorId: s.actor.userId,
+    comment: extra.comment ?? null,
+  });
+}
+
+/** Reads a settlement the caller may see (scope by entity, department and person). */
+export async function loadSettlement(s: ScopedSession, id: string): Promise<SettlementRow> {
+  return s.get(settlementsResource, id);
+}
+
+async function lockRow(s: ScopedSession, id: string): Promise<SettlementRow> {
+  await loadSettlement(s, id);
+  const [row] = await trustedSession(s)
+    .tx.select()
+    .from(settlements)
+    .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, id)))
+    .for('update');
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+async function update(
+  s: ScopedSession,
+  row: SettlementRow,
+  patch: Partial<typeof settlements.$inferInsert>,
+): Promise<SettlementRow> {
+  const [out] = await trustedSession(s)
+    .tx.update(settlements)
+    .set({ ...patch, updatedBy: s.actor.userId })
+    .where(eq(settlements.id, row.id))
+    .returning();
+  return out!;
+}
+
+function refuse(action: 'prepare' | 'verify' | 'approve', s: ScopedSession, row: SettlementRow) {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  const key = refuseActor(action, s.actor.userId, {
+    personUserId: row.personUserId,
+    preparedBy: row.preparedBy,
+    verifiedBy: row.verifiedBy,
+  });
+  if (key) throw new AccessDeniedError(key);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Opening
+
+export interface OpenSettlementInput {
+  personId: string;
+  employmentId: string;
+  /** Last day of service. */
+  lastWorkingDay: string;
+  reason: SeparationReason;
+  /** Days of notice served. */
+  noticeServedDays: number;
+  /** Days of notice required (default: the grade policy's notice days). */
+  noticeRequiredDays?: number;
+}
+
+/**
+ * Opens a settlement (the service offboarding, WP-54, calls). Records the end of the employment on
+ * the last working day when it is not recorded yet, computes the deadline from the `wage_payment`
+ * pack and computes the settlement. Needs `settlements.settlement.open`, within the caller's scope
+ * for the person's legal entity and department.
+ */
+export async function openSettlement(
+  s: ScopedSession,
+  input: OpenSettlementInput,
+  options: { now?: Date } = {},
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.open']);
+  if (!isBusinessDate(input.lastWorkingDay))
+    throw new ValidationError('errors.settlements.badDate');
+  if (!reasonOk(input.reason)) throw new ValidationError('errors.settlements.badReason');
+  const served = Math.trunc(input.noticeServedDays);
+  if (!(served >= 0 && served <= 365)) throw new ValidationError('errors.settlements.badNotice');
+  const facts = (
+    await employmentFactsList(
+      delegated(s, ['compensation.payroll_input.read']),
+      input.lastWorkingDay,
+      'compensation.payroll_input.read',
+      sql`e.id = ${input.employmentId}::uuid`,
+    )
+  )[0];
+  if (!facts || facts.personId !== input.personId) throw new NotFoundError();
+  if (input.lastWorkingDay < facts.startDate) throw new ValidationError('errors.settlements.beforeJoining');
+  if (facts.endDate && facts.endDate !== input.lastWorkingDay)
+    throw new ConflictError('errors.settlements.employmentEndsOtherDay');
+  if (!facts.legalEntityId) throw new ConflictError('errors.settlements.noLegalEntity');
+  const [clash] = await trustedSession(s)
+    .tx.select({ id: settlements.id })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, s.actor.orgId),
+        eq(settlements.employmentId, input.employmentId),
+        ne(settlements.status, 'cancelled'),
+      ),
+    );
+  if (clash) throw new ConflictError('errors.settlements.alreadyOpen');
+
+  const book = await rulesBook(s);
+  let required = input.noticeRequiredDays;
+  if (required === undefined) {
+    try {
+      const policy = await gradePolicyFor(
+        delegated(s, ['compensation.policy.read']),
+        facts.gradeCode,
+        input.lastWorkingDay,
+      );
+      required = Number(policy.noticeDays ?? 0) || 0;
+    } catch {
+      required = 0;
+    }
+  }
+  required = Math.trunc(required ?? 0);
+  if (!(required >= 0 && required <= 365)) throw new ValidationError('errors.settlements.badNotice');
+
+  const [person] = await s.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
+  const [detail] = await s.tx
+    .select({ type: employmentDetails.employmentType })
+    .from(employmentDetails)
+    .where(eq(employmentDetails.employmentId, input.employmentId));
+  const [group] = await s.tx
+    .select({ id: payrollPayGroups.id })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.legalEntityId, facts.legalEntityId),
+        eq(payrollPayGroups.active, true),
+      ),
+    )
+    .orderBy(asc(payrollPayGroups.code))
+    .limit(1);
+  let due: { dueOn: string; rule: string } | null = null;
+  try {
+    due = await deadlineOf(s, book, {
+      lastWorkingDay: input.lastWorkingDay,
+      reason: input.reason,
+      legalEntityId: facts.legalEntityId,
+    });
+  } catch (error) {
+    if (!(error instanceof PolicyMissingError) && !(error instanceof Error)) throw error;
+  }
+
+  const row = await s.create(settlementsResource, {
+    personId: input.personId,
+    employmentId: input.employmentId,
+    legalEntityId: facts.legalEntityId,
+    departmentId: facts.departmentId,
+    payGroupId: group?.id ?? null,
+    personUserId: person?.userId ?? null,
+    reason: input.reason,
+    lastWorkingDay: input.lastWorkingDay,
+    noticeRequiredDays: required,
+    noticeServedDays: served,
+    fixedTerm: detail?.type === 'fixed_term',
+    dueOn: due?.dueOn ?? null,
+    dueRule: due?.rule ?? null,
+    status: 'draft',
+    openedBy: s.actor.userId!,
+  });
+  if (!facts.endDate) {
+    await endEmployment(delegated(s, ['org.position.manage']), input.employmentId, {
+      endDate: input.lastWorkingDay,
+      reason: `Final settlement: ${input.reason}`,
+    });
+  }
+  await event(s, row, 'opened', { to: 'draft' });
+  await s.audit({
+    action: 'settlements.settlement.opened',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    after: { reason: input.reason, lastWorkingDay: input.lastWorkingDay, dueOn: due?.dueOn ?? null },
+  });
+  return computeRow(s, row, options);
+}
+
+/**
+ * Payroll's "Start settlement" form: finds the employment the person holds on the last working day
+ * and opens the settlement for it.
+ */
+export async function startSettlement(
+  s: ScopedSession,
+  input: Omit<OpenSettlementInput, 'employmentId'>,
+  options: { now?: Date } = {},
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.open']);
+  if (!isBusinessDate(input.lastWorkingDay))
+    throw new ValidationError('errors.settlements.badDate');
+  const list = await employmentFactsList(
+    delegated(s, ['compensation.payroll_input.read']),
+    input.lastWorkingDay,
+    'compensation.payroll_input.read',
+    sql`e.person_id = ${input.personId}::uuid and e.start_date <= ${input.lastWorkingDay}::date and (e.end_date is null or e.end_date >= ${input.lastWorkingDay}::date)`,
+  );
+  const job = list[0];
+  if (!job) throw new ConflictError('errors.settlements.noEmployment');
+  return openSettlement(s, { ...input, employmentId: job.employmentId }, options);
+}
+
+/** People the caller may start a settlement for: employed on the date, no settlement open. */
+export async function settlementCandidates(
+  s: ScopedSession,
+  input: { asOf: string },
+): Promise<{ personId: string; name: string; employeeCode: string | null; title: string }[]> {
+  require_(s, p['settlements.settlement.open']);
+  if (!isBusinessDate(input.asOf)) throw new ValidationError('errors.settlements.badDate');
+  const list = await employmentFactsList(
+    delegated(s, ['compensation.payroll_input.read']),
+    input.asOf,
+    'compensation.payroll_input.read',
+    sql`e.start_date <= ${input.asOf}::date and (e.end_date is null or e.end_date >= ${input.asOf}::date)`,
+  );
+  const open = await trustedSession(s)
+    .tx.select({ employmentId: settlements.employmentId })
+    .from(settlements)
+    .where(and(eq(settlements.orgId, s.actor.orgId), ne(settlements.status, 'cancelled')));
+  const taken = new Set(open.map((o) => o.employmentId));
+  return list
+    .filter((f) => !taken.has(f.employmentId) && f.legalEntityId)
+    .map((f) => ({
+      personId: f.personId,
+      name: f.personName,
+      employeeCode: f.employeeCode,
+      title: f.title,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Computing
+
+interface StoredInput {
+  format: 'solarhr.settlement-input/1';
+  input: SettlementInput | null;
+  problems: string[];
+  sources: { key: string; label: string; items: { code: string; label: string; kind: string; amount: bigint }[] }[];
+  attendance: { periodId: string | null; closed: boolean; inSnapshot: boolean };
+  payDate: string;
+}
+
+async function computeRow(
+  s: ScopedSession,
+  row: SettlementRow,
+  options: { now?: Date } = {},
+): Promise<SettlementRow> {
+  if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
+  const book = await rulesBook(s);
+  let gathered;
+  try {
+    gathered = await gatherFacts(s, row, book);
+  } catch (error) {
+    const code =
+      error instanceof PolicyMissingError
+        ? 'POLICY_MISSING'
+        : error instanceof AccessDeniedError
+          ? 'ACCESS_DENIED'
+          : 'FACTS_FAILED';
+    if (process.env.SETTLEMENTS_DEBUG) console.error(error);
+    const updated = await update(s, row, {
+      resultStatus: 'failed',
+      resultEnc: null,
+      inputEnc: await sealJson(s, SEAL.input, {
+        format: 'solarhr.settlement-input/1',
+        input: null,
+        problems: [code],
+        sources: [],
+        attendance: { periodId: null, closed: false, inSnapshot: false },
+        payDate: row.lastWorkingDay,
+      } satisfies StoredInput),
+      computedAt: options.now ?? clockNow(),
+      computedBy: s.actor.userId,
+    });
+    await s.audit({
+      action: 'settlements.settlement.compute_failed',
+      entityType: AUDIT.settlement,
+      entityId: row.id,
+      after: { code },
+    });
+    return updated;
+  }
+  const result: SettlementResult | null =
+    gathered.input && gathered.problems.length === 0
+      ? computeSettlement(book, gathered.input)
+      : null;
+  const stored: StoredInput = {
+    format: 'solarhr.settlement-input/1',
+    input: gathered.input,
+    problems: gathered.problems,
+    sources: gathered.preview.sources,
+    attendance: gathered.preview.attendance,
+    payDate: gathered.preview.period.payDate,
+  };
+  const status = result ? result.status : 'blocked';
+  const updated = await update(s, row, {
+    inputEnc: await sealJson(s, SEAL.input, stored),
+    resultEnc: result ? await sealJson(s, SEAL.result, result) : null,
+    resultStatus: status,
+    fingerprint: gathered.fingerprint as unknown as Record<string, unknown>,
+    recoverable: result ? result.totals.net < 0n : false,
+    computedAt: options.now ?? clockNow(),
+    computedBy: s.actor.userId,
+  });
+  await event(s, row, 'computed');
+  await s.audit({
+    action: 'settlements.settlement.computed',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    after: { status, problems: gathered.problems.length },
+  });
+  return updated;
+}
+
+/** Recomputes a draft settlement from the current facts. Needs `settlements.settlement.prepare`. */
+export async function recomputeSettlement(
+  s: ScopedSession,
+  input: { id: string },
+  options: { now?: Date } = {},
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  refuse('prepare', s, row);
+  return computeRow(s, row, options);
+}
+
+/** Why a draft no longer matches the facts (empty when current, or when not a draft). */
+export async function staleOf(s: ScopedSession, row: SettlementRow): Promise<StaleReason[]> {
+  if (row.status !== 'draft' || !row.fingerprint) return [];
+  const book = await rulesBook(s);
+  try {
+    const current = await gatherFacts(s, row, book);
+    return staleReasons(row.fingerprint as unknown as SettlementFingerprint, current.fingerprint);
+  } catch {
+    return ['pay_changed'];
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recoveries and hold (draft)
+
+export async function addRecovery(
+  s: ScopedSession,
+  input: { id: string; label: string; amountPaise: bigint; type: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  refuse('prepare', s, row);
+  if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
+  const label = input.label.trim();
+  if (label.length < 2 || label.length > 80) throw new ValidationError('errors.settlements.badLabel');
+  if (input.amountPaise <= 0n || input.amountPaise > 10_000_000_000n)
+    throw new ValidationError('errors.settlements.badAmount');
+  if (!(RECOVERY_TYPES as readonly string[]).includes(input.type))
+    throw new ValidationError('errors.settlements.badType');
+  const existing = await s.tx
+    .select({ code: settlementRecoveries.code })
+    .from(settlementRecoveries)
+    .where(eq(settlementRecoveries.settlementId, row.id));
+  const code = `r${existing.length + 1}`;
+  const [rec] = await trustedSession(s)
+    .tx.insert(settlementRecoveries)
+    .values({
+      orgId: s.actor.orgId,
+      settlementId: row.id,
+      personId: row.personId,
+      code,
+      label,
+      recoveryType: input.type,
+      amountPaise: input.amountPaise,
+      createdBy: s.actor.userId,
+    })
+    .returning();
+  await s.audit({
+    action: 'settlements.recovery.added',
+    entityType: AUDIT.recovery,
+    entityId: rec!.id,
+    metadata: { settlementId: row.id, type: input.type },
+  });
+  return computeRow(s, row);
+}
+
+export async function removeRecovery(
+  s: ScopedSession,
+  input: { id: string; recoveryId: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  refuse('prepare', s, row);
+  if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
+  const removed = await trustedSession(s)
+    .tx.delete(settlementRecoveries)
+    .where(
+      and(
+        eq(settlementRecoveries.settlementId, row.id),
+        eq(settlementRecoveries.id, input.recoveryId),
+      ),
+    )
+    .returning({ id: settlementRecoveries.id });
+  if (removed.length === 0) throw new NotFoundError();
+  await s.audit({
+    action: 'settlements.recovery.removed',
+    entityType: AUDIT.recovery,
+    entityId: input.recoveryId,
+    metadata: { settlementId: row.id },
+  });
+  return computeRow(s, row);
+}
+
+/** Holds the payment (clearance pending, a dispute) or lets it go. Not once paid. */
+export async function setHold(
+  s: ScopedSession,
+  input: { id: string; onHold: boolean; reason?: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  refuse('prepare', s, row);
+  if (row.status === 'paid' || row.status === 'cancelled')
+    throw new ConflictError('errors.settlements.closed');
+  const reason = input.reason?.trim() ?? '';
+  if (input.onHold && (reason.length < 3 || reason.length > 200))
+    throw new ValidationError('errors.settlements.reasonRequired');
+  const updated = await update(s, row, {
+    onHold: input.onHold,
+    holdReason: input.onHold ? reason : null,
+  });
+  await event(s, row, input.onHold ? 'held' : 'hold_lifted', {
+    comment: input.onHold ? reason : null,
+  });
+  await s.audit({
+    action: input.onHold ? 'settlements.settlement.held' : 'settlements.settlement.hold_lifted',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+  });
+  return updated;
+}
+
+/** Cancels a draft (opened in error). The employment end stays as recorded. */
+export async function cancelSettlement(
+  s: ScopedSession,
+  input: { id: string; reason: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 200)
+    throw new ValidationError('errors.settlements.reasonRequired');
+  const updated = await update(s, row, { status: 'cancelled', cancelledReason: reason });
+  await event(s, row, 'cancelled', { from: 'draft', to: 'cancelled', comment: reason });
+  await s.audit({
+    action: 'settlements.settlement.cancelled',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    before: { status: 'draft' },
+    after: { status: 'cancelled' },
+  });
+  return updated;
+}
+
+/** Records that the amount recoverable from the person was received. */
+export async function recordRecovery(
+  s: ScopedSession,
+  input: { id: string; receivedOn: string; reference: string },
+  options: { now?: Date } = {},
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  if (row.status !== 'approved' && row.status !== 'paid')
+    throw new ConflictError('errors.settlements.notApproved');
+  if (!row.recoverable) throw new ConflictError('errors.settlements.nothingRecoverable');
+  if (row.recoveredOn) throw new ConflictError('errors.settlements.alreadyRecovered');
+  if (!isBusinessDate(input.receivedOn)) throw new ValidationError('errors.settlements.badDate');
+  if (input.receivedOn > (await orgToday(s, options.now)))
+    throw new ValidationError('errors.settlements.inFuture');
+  const reference = input.reference.trim();
+  if (reference.length < 3 || reference.length > 60)
+    throw new ValidationError('errors.settlements.badReference');
+  const updated = await update(s, row, {
+    recoveredOn: input.receivedOn,
+    recoveryReference: reference,
+    recoveryRecordedBy: s.actor.userId,
+  });
+  await event(s, row, 'recovered', { comment: reference });
+  await s.audit({
+    action: 'settlements.settlement.recovered',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    metadata: { receivedOn: input.receivedOn },
+  });
+  return updated;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stages
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** A short reference for inboxes (no name, no amount). */
+export const referenceOf = (row: Pick<SettlementRow, 'id' | 'lastWorkingDay'>): string => {
+  const [y, m] = row.lastWorkingDay.split('-').map(Number) as [number, number];
+  return `FNF-${row.id.slice(0, 6).toUpperCase()} (${MONTHS[m - 1]} ${y})`;
+};
+
+async function openRequest(s: ScopedSession, entityType: string, id: string) {
+  const [request] = await s.tx
+    .select()
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, entityType),
+        eq(approvalRequests.entityId, id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  if (!request) throw new NotFoundError();
+  return request;
+}
+
+/** Starts a stage's approval, or continues one the inbox sent back. */
+export async function submitStage(
+  s: ScopedSession,
+  input: { entityType: string; row: SettlementRow; makerId: string; verb: string },
+): Promise<void> {
+  const title = `${input.verb}: final settlement ${referenceOf(input.row)}`;
+  const [sentBack] = await s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, input.entityType),
+        eq(approvalRequests.entityId, input.row.id),
+        eq(approvalRequests.status, 'sent_back'),
+      ),
+    );
+  if (sentBack) {
+    await resubmitRequest(s, sentBack.id, { title, comment: null });
+    return;
+  }
+  await submitForApproval(s, {
+    entityType: input.entityType,
+    entityId: input.row.id,
+    makerId: input.makerId,
+    title,
+    facts: { legalEntityId: input.row.legalEntityId },
+  });
+}
+
+export async function moveSettlement(
+  s: ScopedSession,
+  row: SettlementRow,
+  to: SettlementStatus,
+  patch: Partial<typeof settlements.$inferInsert>,
+  action: string,
+  comment?: string | null,
+): Promise<SettlementRow> {
+  const updated = await update(s, row, { status: to, ...patch });
+  await event(s, row, action, { from: row.status, to, comment: comment ?? null });
+  await s.audit({
+    action: `settlements.settlement.${action}`,
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    before: { status: row.status },
+    after: { status: to },
+  });
+  return updated;
+}
+
+/** Sends a computed, current draft for verification. The sender is the preparer. */
+export async function sendForVerification(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id);
+  if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
+  refuse('prepare', s, row);
+  if (row.resultStatus !== 'ok' || !row.resultEnc)
+    throw new ConflictError('errors.settlements.notComputed');
+  if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
+  const moved = await moveSettlement(
+    s,
+    row,
+    'verifying',
+    {
+      preparedBy: s.actor.userId,
+      preparedAt: clockNow(),
+      verifiedBy: null,
+      verifiedAt: null,
+      sentBackComment: null,
+    },
+    'sent_for_verification',
+  );
+  await submitStage(s, {
+    entityType: VERIFY_ENTITY,
+    row: moved,
+    makerId: s.actor.userId!,
+    verb: 'Verify',
+  });
+  return moved;
+}
+
+/** The verifier passes it on to approval. Needs `settlements.settlement.verify`. */
+export async function verifySettlement(
+  s: ScopedSession,
+  input: { id: string; comment?: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.verify']);
+  const row = await lockRow(s, input.id);
+  if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
+  refuse('verify', s, row);
+  const request = await openRequest(s, VERIFY_ENTITY, row.id);
+  await approveRequest(s, request.id, { comment: input.comment ?? null });
+  return loadSettlement(s, row.id);
+}
+
+/** Approves a verified settlement: its figures are fixed. Needs `settlements.settlement.approve`. */
+export async function approveSettlement(
+  s: ScopedSession,
+  input: { id: string; comment?: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.approve']);
+  const row = await lockRow(s, input.id);
+  if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
+  refuse('approve', s, row);
+  const request = await openRequest(s, APPROVE_ENTITY, row.id);
+  await approveRequest(s, request.id, { comment: input.comment ?? null });
+  return loadSettlement(s, row.id);
+}
+
+/** Sends it back to draft with a comment (the verifier or the approver). */
+export async function sendBackSettlement(
+  s: ScopedSession,
+  input: { id: string; comment: string },
+): Promise<SettlementRow> {
+  const comment = input.comment.trim();
+  if (comment.length < 3) throw new ValidationError('errors.settlements.commentRequired');
+  const row = await lockRow(s, input.id);
+  if (row.status === 'verifying') {
+    require_(s, p['settlements.settlement.verify']);
+    refuse('verify', s, row);
+    await rejectRequest(s, (await openRequest(s, VERIFY_ENTITY, row.id)).id, { comment });
+  } else if (row.status === 'verified') {
+    require_(s, p['settlements.settlement.approve']);
+    refuse('approve', s, row);
+    await rejectRequest(s, (await openRequest(s, APPROVE_ENTITY, row.id)).id, { comment });
+  } else throw new ConflictError('errors.settlements.cannotSendBack');
+  return loadSettlement(s, row.id);
+}
+
+/** The digest the payout run is checked against (keyed: reveals nothing). */
+export function digestOf(orgId: string, result: SettlementResult): string {
+  return keyedHash(orgId, {
+    totals: result.engine.totals,
+    items: result.items.map((i) => [i.code, i.amount, i.kind]),
+    held: result.heldSalary,
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reads
+
+export interface SettlementListRow {
+  id: string;
+  reference: string;
+  personId: string;
+  personName: string;
+  reason: string;
+  lastWorkingDay: string;
+  dueOn: string | null;
+  deadline: DeadlineState;
+  status: SettlementStatus;
+  onHold: boolean;
+  recoverable: boolean;
+  resultStatus: string | null;
+  paidOn: string | null;
+  nextAction: 'prepare' | 'verify' | 'approve' | 'pay' | null;
+}
+
+/** Settlements the caller may see, with the deadline tracker (no amounts). */
+export async function listSettlements(
+  s: ScopedSession,
+  input: { status?: SettlementStatus | 'open' } = {},
+  options: { now?: Date } = {},
+): Promise<{ today: string; rows: SettlementListRow[] }> {
+  require_(s, p['settlements.settlement.read']);
+  const today = await orgToday(s, options.now);
+  const scope = await s.where(settlementsResource, p['settlements.settlement.read']);
+  const statusCond =
+    input.status === 'open'
+      ? inArray(settlements.status, ['draft', 'verifying', 'verified', 'approved'])
+      : input.status
+        ? eq(settlements.status, input.status)
+        : undefined;
+  const rows = await s.tx
+    .select()
+    .from(settlements)
+    .where(and(scope, ...(statusCond ? [statusCond] : [])))
+    .orderBy(asc(settlements.dueOn), desc(settlements.createdAt))
+    .limit(500);
+  const names = await personNames(trustedSession(s), rows.map((r) => r.personId));
+  return {
+    today,
+    rows: rows.map((r) => ({
+      id: r.id,
+      reference: referenceOf(r),
+      personId: r.personId,
+      personName: names.get(r.personId) ?? '',
+      reason: r.reason,
+      lastWorkingDay: r.lastWorkingDay,
+      dueOn: r.dueOn,
+      deadline: deadlineState(
+        { status: r.status as SettlementStatus, dueOn: r.dueOn, paidOn: r.paidOn },
+        today,
+      ),
+      status: r.status as SettlementStatus,
+      onHold: r.onHold,
+      recoverable: r.recoverable,
+      resultStatus: r.resultStatus,
+      paidOn: r.paidOn,
+      nextAction: nextAction(r.status as SettlementStatus, r.onHold)?.action ?? null,
+    })),
+  };
+}
+
+export interface SettlementView extends SettlementListRow {
+  employmentId: string;
+  legalEntityId: string;
+  noticeRequiredDays: number;
+  noticeServedDays: number;
+  fixedTerm: boolean;
+  dueRule: string | null;
+  holdReason: string | null;
+  stage: number;
+  stale: StaleReason[];
+  problems: string[];
+  actors: {
+    openedBy: string | null;
+    preparedBy: string | null;
+    verifiedBy: string | null;
+    approvedBy: string | null;
+  };
+  /** What the caller may do now. */
+  can: {
+    compute: boolean;
+    send: boolean;
+    verify: boolean;
+    approve: boolean;
+    sendBack: boolean;
+    hold: boolean;
+    cancel: boolean;
+    recordRecovery: boolean;
+    seeFigures: boolean;
+  };
+  /** Why the caller cannot act on the waiting stage, when they hold the permission. */
+  refusal: string | null;
+  recoveries: { id: string; label: string; type: string; amount: string }[] | null;
+  recoveredOn: string | null;
+  recoveryReference: string | null;
+  sentBackComment: string | null;
+  statementState: string;
+  attendanceClosed: boolean | null;
+  trail: { action: string; at: string; actor: string | null; comment: string | null }[];
+}
+
+/** A settlement's page (no figures; `getSettlementFigures` gives them). */
+export async function getSettlement(
+  s: ScopedSession,
+  input: { id: string },
+  options: { now?: Date } = {},
+): Promise<SettlementView> {
+  require_(s, p['settlements.settlement.read']);
+  const row = await loadSettlement(s, input.id);
+  const today = await orgToday(s, options.now);
+  const t = trustedSession(s);
+  const names = await personNames(t, [row.personId]);
+  const users = await userNames(t, [row.openedBy, row.preparedBy, row.verifiedBy, row.approvedBy]);
+  const status = row.status as SettlementStatus;
+  const me = s.actor.userId ?? '';
+  const who = { personUserId: row.personUserId, preparedBy: row.preparedBy, verifiedBy: row.verifiedBy };
+  const seeFigures = can(s, p['settlements.settlement.figures']);
+  const stored =
+    row.inputEnc && can(s, p['settlements.settlement.figures'])
+      ? await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc)
+      : null;
+  const stale = status === 'draft' && can(s, p['settlements.settlement.prepare']) ? await staleOf(s, row) : [];
+  const recoveries = seeFigures
+    ? (
+        await s.tx
+          .select()
+          .from(settlementRecoveries)
+          .where(eq(settlementRecoveries.settlementId, row.id))
+          .orderBy(asc(settlementRecoveries.createdAt))
+      ).map((r) => ({
+        id: r.id,
+        label: r.label,
+        type: r.recoveryType,
+        amount: r.amountPaise.toString(),
+      }))
+    : null;
+  const trail = await t.tx
+    .select()
+    .from(settlementEvents)
+    .where(eq(settlementEvents.settlementId, row.id))
+    .orderBy(asc(settlementEvents.at));
+  const trailNames = await userNames(t, trail.map((e) => e.actorId));
+  const waiting = nextAction(status, row.onHold);
+  const refusal =
+    waiting && waiting.action !== 'pay' && can(s, waiting.permission) && me
+      ? refuseActor(waiting.action, me, who)
+      : null;
+  const prepare = can(s, p['settlements.settlement.prepare']) && !refuseActor('prepare', me, who);
+  return {
+    id: row.id,
+    reference: referenceOf(row),
+    personId: row.personId,
+    personName: names.get(row.personId) ?? '',
+    reason: row.reason,
+    lastWorkingDay: row.lastWorkingDay,
+    dueOn: row.dueOn,
+    deadline: deadlineState({ status, dueOn: row.dueOn, paidOn: row.paidOn }, today),
+    status,
+    onHold: row.onHold,
+    recoverable: row.recoverable,
+    resultStatus: row.resultStatus,
+    paidOn: row.paidOn,
+    nextAction: waiting?.action ?? null,
+    employmentId: row.employmentId,
+    legalEntityId: row.legalEntityId,
+    noticeRequiredDays: row.noticeRequiredDays,
+    noticeServedDays: row.noticeServedDays,
+    fixedTerm: row.fixedTerm,
+    dueRule: row.dueRule,
+    holdReason: row.holdReason,
+    stage: stageIndex(status),
+    stale,
+    problems: stored?.problems ?? [],
+    actors: {
+      openedBy: users.get(row.openedBy) ?? null,
+      preparedBy: row.preparedBy ? (users.get(row.preparedBy) ?? null) : null,
+      verifiedBy: row.verifiedBy ? (users.get(row.verifiedBy) ?? null) : null,
+      approvedBy: row.approvedBy ? (users.get(row.approvedBy) ?? null) : null,
+    },
+    can: {
+      compute: status === 'draft' && prepare,
+      send: status === 'draft' && prepare && row.resultStatus === 'ok' && stale.length === 0,
+      verify: status === 'verifying' && can(s, p['settlements.settlement.verify']) && !refuseActor('verify', me, who),
+      approve: status === 'verified' && can(s, p['settlements.settlement.approve']) && !refuseActor('approve', me, who),
+      sendBack:
+        (status === 'verifying' && can(s, p['settlements.settlement.verify']) && !refuseActor('verify', me, who)) ||
+        (status === 'verified' && can(s, p['settlements.settlement.approve']) && !refuseActor('approve', me, who)),
+      hold: prepare && status !== 'paid' && status !== 'cancelled',
+      cancel: status === 'draft' && can(s, p['settlements.settlement.prepare']),
+      recordRecovery:
+        can(s, p['settlements.settlement.prepare']) &&
+        (status === 'approved' || status === 'paid') &&
+        row.recoverable &&
+        !row.recoveredOn,
+      seeFigures,
+    },
+    refusal,
+    recoveries,
+    recoveredOn: row.recoveredOn,
+    recoveryReference: row.recoveryReference,
+    sentBackComment: row.sentBackComment,
+    statementState: row.statementState,
+    attendanceClosed: stored ? stored.attendance.closed : null,
+    trail: trail.map((e) => ({
+      action: e.action,
+      at: e.at.toISOString(),
+      actor: e.actorId ? (trailNames.get(e.actorId) ?? null) : null,
+      comment: e.comment,
+    })),
+  };
+}
+
+/**
+ * The settlement's figures: lines with their explanation, the parts (encashment, notice, gratuity,
+ * bonus), held salary and totals. Needs `settlements.settlement.figures`; every opening is audited.
+ */
+export async function getSettlementFigures(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<{ result: SettlementResult | null; sources: StoredInput['sources']; problems: string[] }> {
+  require_(s, p['settlements.settlement.figures']);
+  const row = await loadSettlement(s, input.id);
+  await s.audit({
+    action: 'settlements.settlement.figures_opened',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+  });
+  const stored = row.inputEnc ? await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc) : null;
+  const result = row.resultEnc
+    ? await unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc)
+    : null;
+  return { result, sources: stored?.sources ?? [], problems: stored?.problems ?? [] };
+}
+
+/** The sealed result (for the payroll seams and the statement), read as trusted code. */
+export async function resultOf(
+  s: ScopedSession,
+  row: SettlementRow,
+): Promise<SettlementResult | null> {
+  return row.resultEnc ? unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc) : null;
+}

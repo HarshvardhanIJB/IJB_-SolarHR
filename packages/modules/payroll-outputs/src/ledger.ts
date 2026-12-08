@@ -1,3 +1,4 @@
+import { journalExtrasFor } from './journal-extras';
 import { and, asc, desc, eq, isNull, lte, or, sql } from '@solarhr/db/orm';
 import { payrollLedgerMappings, payrollOutputFiles } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
@@ -175,7 +176,15 @@ async function build(s: ScopedSession, runId: string) {
   const people = await loadRegisterPeople(s, runId);
   if (people.length === 0) throw new ConflictError('errors.payrollOutputs.notReady');
   const mapping = await mappingOn(s, run.payDate);
-  const built = buildJournal(people, mapping);
+  const runRow = await s.get(runsResource, runId);
+  const extras = await journalExtrasFor(s, {
+    id: run.id,
+    kind: run.kind,
+    legalEntityId: runRow.legalEntityId,
+    periodFrom: run.periodFrom,
+    payDate: run.payDate,
+  });
+  const built = buildJournal(people, mapping, extras);
   return { run, people, ...built };
 }
 

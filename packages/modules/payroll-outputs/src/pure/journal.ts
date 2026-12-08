@@ -89,12 +89,28 @@ export function keysNeeded(people: readonly RegisterPerson[]): KeyNeed[] {
   return [...out.values()];
 }
 
+/**
+ * An entry another module adds to a run's journal (WP-37: the month's gratuity provision). Given in
+ * balanced pairs by the source; posted on its natural side (a negative amount flips it).
+ */
+export interface JournalExtra {
+  key: string;
+  label: string;
+  side: Side;
+  amount: bigint;
+}
+
 /** Builds the journal. `unmapped` lists the keys that have no ledger; the journal is not usable until that is empty. */
 export function buildJournal(
   people: readonly RegisterPerson[],
   mapping: ReadonlyMap<string, LedgerMapping>,
+  extras: readonly JournalExtra[] = [],
 ): { journal: Journal | null; unmapped: KeyNeed[] } {
-  const unmapped = keysNeeded(people).filter((n) => !mapping.has(n.key));
+  const needed = keysNeeded(people);
+  for (const e of extras)
+    if (!needed.some((n) => n.key === e.key))
+      needed.push({ key: e.key, label: e.label, side: e.side, kind: 'employer' });
+  const unmapped = needed.filter((n) => !mapping.has(n.key));
   if (unmapped.length > 0) return { journal: null, unmapped };
 
   // signed amount on the natural side, by ledger and dimensions
@@ -125,6 +141,22 @@ export function buildJournal(
     }
     put(NET_PAYABLE_KEY, 'credit', p, p.totals.net + p.releasedNet);
     put(HELD_RELEASE_KEY, 'debit', p, p.releasedNet);
+  }
+  for (const e of extras) {
+    if (e.amount === 0n) continue;
+    const m = mapping.get(e.key)!;
+    const id = `${e.side}|${m.ledger}||`;
+    const row = acc.get(id);
+    if (row) row.amount += e.amount;
+    else
+      acc.set(id, {
+        ledger: m.ledger,
+        side: e.side,
+        natural: e.side,
+        departmentId: null,
+        costCentreId: null,
+        amount: e.amount,
+      });
   }
   const lines: JournalLine[] = [];
   for (const row of acc.values()) {
