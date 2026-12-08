@@ -28,6 +28,7 @@
       "badAmount": "Enter a whole amount above zero.",
       "invalidComponent": "The component is not complete: check the code, label, category and formula.",
       "unknownCategory": "That pay category does not exist in the wage definition.",
+      "terminalBenefitsCategory": "Payments on leaving (gratuity, retirement benefits) cannot be part of a salary. Choose another pay category.",
       "invalidFormula": "The formula does not work. Check it against the rules formula language.",
       "structureInvalid": "This structure is not valid, so it cannot go further. See the validation panel for which components and by how much.",
       "invalidStructure": "Give the structure a code and a name.",
@@ -62,6 +63,7 @@
     "STRUCTURE_INVALID": "The structure does not compile",
     "STRUCTURE_EVALUATION_FAILED": "The structure could not be evaluated",
     "UNKNOWN_WAGE_CATEGORY": "Unknown pay category",
+    "TERMINAL_BENEFITS_CATEGORY": "Payment on leaving used in a salary",
     "NO_REGIME": "No wage regime selected",
     "MISSING_INPUT": "Missing input",
     "STATUTORY_DEDUCTIONS_EXCEED_CAP": "Statutory deductions exceed the cap",
@@ -115,7 +117,8 @@
       "employer_contributions": "Employer contributions",
       "special_expenses": "Special expenses",
       "other_excluded": "Other excluded pay",
-      "other_allowances": "Other allowances"
+      "other_allowances": "Other allowances",
+      "terminal_benefits": "Payments on leaving"
     },
     "regimes": {
       "old_act": "Old Acts",
@@ -677,6 +680,7 @@
     "STRUCTURE_INVALID": "The structure does not compile.",
     "STRUCTURE_EVALUATION_FAILED": "The structure could not be evaluated.",
     "UNKNOWN_WAGE_CATEGORY": "A component uses a pay category the wage definition does not have.",
+    "TERMINAL_BENEFITS_CATEGORY": "Component {component} uses the category for payments on leaving (gratuity, retirement benefits). A salary cannot use it: choose another category.",
     "NO_REGIME": "No wage regime is selected on {date}.",
     "MISSING_INPUT": "An input is missing.",
     "STATUTORY_DEDUCTIONS_EXCEED_CAP": "Statutory deductions exceed the cap.",

@@ -11,6 +11,7 @@ import { delegated, orgToday, require_, sealJson, trustedSession, unsealJson } f
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
 import { monthEnd } from './pure';
+import { serviceStarts } from './service';
 
 /*
  * Gratuity (STAT-06): who is eligible, their service and the liability on a date (the gratuity if
@@ -80,8 +81,12 @@ export async function gratuityOverview(
       p['settlements.gratuity.read'],
       sql`e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)`,
     )
-  ).filter((f) => !input.legalEntityId || f.legalEntityId === input.legalEntityId);
+  )
+    .filter((f) => !input.legalEntityId || f.legalEntityId === input.legalEntityId)
+    // One row per person: the live employment (a person never counts twice).
+    .filter((f, i, all) => all.findIndex((x) => x.personId === f.personId) === i);
   const ids = facts.map((f) => f.personId);
+  const starts = await serviceStarts(s, ids);
   const wages = ids.length ? await latestWages(s, ids, asOf) : new Map();
   const types = ids.length
     ? await trustedSession(s)
@@ -106,7 +111,7 @@ export async function gratuityOverview(
     const wage = wageAt(wages.get(f.personId), `${asOf.slice(0, 7)}-01`);
     const base = {
       scope: { country: COUNTRY },
-      joiningDate: f.startDate,
+      joiningDate: starts.get(f.personId) ?? f.startDate,
       lastWorkingDay: asOf,
       lastWage: wage ?? 0n,
       isFixedTerm: fixed.has(f.employmentId),
@@ -120,7 +125,7 @@ export async function gratuityOverview(
       name: f.personName,
       employeeCode: f.employeeCode,
       legalEntityId: f.legalEntityId,
-      joiningDate: f.startDate,
+      joiningDate: starts.get(f.personId) ?? f.startDate,
       fixedTerm: fixed.has(f.employmentId),
       completedYears: actual.service.completedYears,
       extraMonths: actual.service.extraMonths,
@@ -186,8 +191,11 @@ export async function computeAccrual(
       'compensation.payroll_input.read',
       sql`e.start_date <= ${end}::date and (e.end_date is null or e.end_date >= ${end}::date)`,
     )
-  ).filter((f) => f.legalEntityId === input.legalEntityId);
+  )
+    .filter((f) => f.legalEntityId === input.legalEntityId)
+    .filter((f, i, all) => all.findIndex((x) => x.personId === f.personId) === i);
   const ids = facts.map((f) => f.personId);
+  const starts = await serviceStarts(s, ids);
   const wages = ids.length ? await latestWages(s, ids, end) : new Map();
   const types = ids.length
     ? await trustedSession(s)
@@ -215,7 +223,7 @@ export async function computeAccrual(
     const previous = wageAt(list, `${prevEnd.slice(0, 7)}-01`) ?? wage;
     const a = gratuityAccrual(book, {
       scope: { country: COUNTRY },
-      joiningDate: f.startDate,
+      joiningDate: starts.get(f.personId) ?? f.startDate,
       isFixedTerm: fixed.has(f.employmentId),
       monthEnd: end,
       previousMonthEnd: prevEnd,

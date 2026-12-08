@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, like, ne, sql } from '@solarhr/db/orm';
-import { auditLog, departments, employments, settlements } from '@solarhr/db';
+import { auditLog, departments, employmentDetails, employments, settlements } from '@solarhr/db';
 import { AccessDeniedError, NotFoundError, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -43,6 +43,7 @@ import {
   myStatements,
   recomputeSettlement,
   renderQueuedStatements,
+  serviceStartOf,
   sendBackSettlement,
   sendBonusRun,
   sendForVerification,
@@ -489,6 +490,54 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(await refusal(as(st, employee, (s) => gratuityOverview(s)))).toMatch(
       /AccessDenied|accessDenied|errors\.core/i,
     );
+  });
+
+  it('counts service across a seat transfer: six years, not the three of the live row', async () => {
+    // Invented history for Lata (lead): a first seat from 1 Oct 2020 to 30 Sep 2023, then the live
+    // seat from 1 Oct 2023 (a transfer three years ago). No date of joining recorded: service starts
+    // on her earliest row. On 30 Sep 2026 that is 6 years 0 months: eligible, 6 years counted.
+    const lead = st.team.fx.persons.lead;
+    const [live] = await db()
+      .select()
+      .from(employments)
+      .where(and(eq(employments.personId, lead), sql`${employments.endDate} is null`));
+    await db()
+      .update(employmentDetails)
+      .set({ dateOfJoining: null })
+      .where(eq(employmentDetails.employmentId, live!.id));
+    await db()
+      .update(employments)
+      .set({ startDate: '2023-10-01' })
+      .where(eq(employments.id, live!.id));
+    await db().insert(employments).values({
+      orgId: t.orgId,
+      personId: lead,
+      positionId: st.team.fx.seats.vacant,
+      startDate: '2020-10-01',
+      endDate: '2023-09-30',
+      endReason: 'Transferred (invented test history)',
+    });
+    expect(await as(st, st.preparer, (s) => serviceStartOf(s, lead))).toBe('2020-10-01');
+    const overview = await as(st, st.preparer, (s) => gratuityOverview(s, { asOf: '2026-09-30' }));
+    const rows = overview.rows.filter((r) => r.personId === lead);
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect(row).toMatchObject({
+      completedYears: 6,
+      extraMonths: 0,
+      eligible: true,
+      joiningDate: '2020-10-01',
+    });
+    // Liability = last wage × 15 / 26 × 6, to the rupee.
+    const wage = BigInt(row.lastWage!);
+    const rupees = (wage * 90n * 2n + 26n * 100n) / (26n * 100n * 2n);
+    expect(BigInt(row.liability!)).toBe(rupees * 100n);
+    // With a date of joining recorded, that date wins.
+    await db()
+      .update(employmentDetails)
+      .set({ dateOfJoining: '2020-06-15' })
+      .where(eq(employmentDetails.employmentId, live!.id));
+    expect(await as(st, st.preparer, (s) => serviceStartOf(s, lead))).toBe('2020-06-15');
   });
 
   it('runs the statutory bonus for the year: limits, eligibility list, approval by another person', async () => {

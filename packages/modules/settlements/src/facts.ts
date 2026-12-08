@@ -20,6 +20,7 @@ import {
 import { addDays, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SETTLEMENT_SOURCE } from './constants';
 import { delegated, keyedHash } from './context';
+import { serviceStartOf } from './service';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
 
@@ -169,9 +170,10 @@ export async function gatherFacts(
     },
   );
   const orgId = s.actor.orgId;
+  const serviceFrom = (await serviceStartOf(s, row.personId)) ?? undefined;
   const fingerprint: SettlementFingerprint = {
     v: 1,
-    pay: keyedHash(orgId, { preview: preview.signature, problems }),
+    pay: keyedHash(orgId, { preview: preview.signature, problems, serviceFrom }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
     held: keyedHash(orgId, held),
@@ -180,6 +182,7 @@ export async function gatherFacts(
   const input: SettlementInput | null = preview.input
     ? {
         base: preview.input,
+        serviceFrom,
         reason,
         lastWorkingDay: lwd,
         isFixedTerm: row.fixedTerm,

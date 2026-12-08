@@ -194,6 +194,40 @@ describe('full and final settlement golden cases', () => {
     expect(totals(r)).toMatchObject({ gross: '56666.00', paidNow: '54466.00', net: '54466.00' });
   });
 
+  it('pays gratuity outside every wage base (terminal_benefits), exempt from tax', () => {
+    // Joined 1 Apr 2020, resigned 30 Nov 2026 with full notice: 6 years 8 months → 7 years counted.
+    // Gratuity wage = the full month's Code wages 50,000: 50,000 × 15 / 26 × 7 = 52,50,000 / 26 =
+    // 2,01,923.08 → ₹2,01,923, all exempt (below ₹20 lakh), category terminal_benefits: it counts in
+    // no base, so PF stays 2,200 on the ceiling. TDS: 3,50,000 + 50,000 − 70,000 = 3,30,000 → nil.
+    // Net = 50,000 + 2,01,923 − 2,200 = 2,49,723.
+    const r = settle({
+      base: base({ employment: { joiningDate: '2020-04-01' } }),
+      lastWorkingDay: '2026-11-30',
+    });
+    expect(r.gratuity).toMatchObject({ eligible: true, countableYears: '7', amount: 20192300n });
+    expect(r.items.map((i) => [i.code, show(i.amount), i.taxable, i.category])).toEqual([
+      ['gratuity_x', '201923.00', false, 'terminal_benefits'],
+    ]);
+    expect(lines(r)['oneoff.src.settlement.gratuity_x']).toBe('201923.00');
+    expect(lines(r)['pf.employee']).toBe('2200.00');
+    expect(
+      r.engine.lines.find((l) => l.code === 'oneoff.src.settlement.gratuity_x')?.wageBases,
+    ).toEqual([]);
+    expect(totals(r)).toMatchObject({ gross: '251923.00', paidNow: '249723.00', net: '249723.00' });
+  });
+
+  it('takes the start of service from the date given, not the employment row (seat transfer)', () => {
+    // The employment row in the base input starts on 1 Oct 2023 (a seat transfer); service began
+    // on 1 Apr 2020: 6 years 8 months → gratuity on 7 years, as above.
+    const r = settle({
+      base: base({ employment: { joiningDate: '2023-10-01' } }),
+      serviceFrom: '2020-04-01',
+      lastWorkingDay: '2026-11-30',
+    });
+    expect(r.service).toMatchObject({ completedYears: 6, extraMonths: 8 });
+    expect(r.gratuity?.amount).toBe(20192300n);
+  });
+
   it('is deterministic and every settlement line explains itself', () => {
     const input = {
       leave: [

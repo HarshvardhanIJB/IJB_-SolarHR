@@ -110,7 +110,7 @@ export async function statementData(
     reference: referenceOf(row),
     name: person?.name ?? '',
     employeeCode: job?.code ?? null,
-    joiningDate: job?.start ?? result.service.from,
+    joiningDate: result.service.from ?? job?.start,
     lastWorkingDay: row.lastWorkingDay,
     reason: REASONS[row.reason] ?? row.reason,
     service: `${svc.completedYears} years ${svc.extraMonths} months ${svc.extraDays} days`,

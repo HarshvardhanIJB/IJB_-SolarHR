@@ -3,6 +3,7 @@ import { bandPosition, salaryBand } from './policy';
 import {
   checkStructureFormulas,
   computeSample,
+  salaryCategories,
   validateStructure,
   wageCategories,
   type StructureReport,
@@ -39,6 +40,20 @@ describe('wage-rule validator', () => {
   it('reads the wage categories from the pack', () => {
     expect(wageCategories(book)).toContain('basic');
     expect(wageCategories(book)).toContain('hra');
+  });
+
+  it('refuses a salary component in the category of payments on leaving (WP-37)', () => {
+    const tagged = VALID_COMPONENTS.map((c, i) =>
+      i === VALID_COMPONENTS.length - 1 ? { ...c, category: 'terminal_benefits' } : c,
+    );
+    const report = check(tagged);
+    expect(report.ok).toBe(false);
+    expect(report.engineProblems).toContainEqual({
+      code: 'TERMINAL_BENEFITS_CATEGORY',
+      params: { component: tagged[tagged.length - 1]!.code },
+    });
+    expect(salaryCategories(book)).not.toContain('terminal_benefits');
+    expect(wageCategories(book)).toContain('terminal_benefits');
   });
 
   it('accepts a structure under both regimes and across the band', () => {

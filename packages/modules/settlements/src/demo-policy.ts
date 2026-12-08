@@ -33,9 +33,9 @@ export function demoSettlementPolicy(): RuleVersion {
       pay_ex_gratia: { kind: 'boolean', value: true },
       ex_gratia: { kind: 'formula', source: 'round_rupee(year_wages * 8.33 / 100)' },
       ex_gratia_monthly_cap: { kind: 'money', paise: '700000' },
-      encashment_category: { kind: 'text', value: 'other_excluded' },
+      encashment_category: { kind: 'text', value: 'other_allowances' },
       notice_pay_category: { kind: 'text', value: 'other_allowances' },
-      gratuity_category: { kind: 'text', value: 'other_excluded' },
+      gratuity_category: { kind: 'text', value: 'terminal_benefits' },
       ex_gratia_category: { kind: 'text', value: 'other_excluded' },
       gratuity_provision: {
         kind: 'formula',

@@ -116,6 +116,11 @@ export interface HeldSalary {
 export interface SettlementInput {
   /** The final period's input as the payroll run builds it, without settlement items. */
   readonly base: EmployeeInput;
+  /**
+   * First day of continuous service (date of joining). Defaults to the employment's joining date in
+   * `base`; give it when the employment row starts later (a seat transfer keeps the service).
+   */
+  readonly serviceFrom?: BusinessDate | undefined;
   readonly reason: SeparationReason;
   readonly lastWorkingDay: BusinessDate;
   readonly isFixedTerm: boolean;
@@ -321,7 +326,8 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
   };
   const scope = base.scope;
   const ctx = new RuleContext(book, book, scope);
-  const service = serviceLength(base.employment.joiningDate, lwd);
+  const serviceFrom = raw.serviceFrom ?? base.employment.joiningDate;
+  const service = serviceLength(serviceFrom, lwd);
   const policy = raw.policy;
 
   // Full month on the same pay: daily rates, the last wage, the gratuity wage.
@@ -560,7 +566,7 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
     try {
       gratuity = computeGratuity(book, {
         scope,
-        joiningDate: base.employment.joiningDate,
+        joiningDate: serviceFrom,
         lastWorkingDay: lwd,
         lastWage: gratuityWage,
         isFixedTerm: raw.isFixedTerm,

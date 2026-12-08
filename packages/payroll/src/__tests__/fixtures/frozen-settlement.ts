@@ -183,7 +183,7 @@ export const SETTLEMENT_POLICY: SettlementPolicy = {
   categories: {
     encashment: 'other_excluded',
     noticePay: 'other_allowances',
-    gratuity: 'other_excluded',
+    gratuity: 'terminal_benefits',
     bonus: 'statutory_bonus',
     exGratia: 'other_excluded',
   },

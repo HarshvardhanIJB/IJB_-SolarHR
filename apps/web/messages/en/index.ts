@@ -25,6 +25,7 @@ import pipeline from './pipeline.json';
 import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
+import settlements from './settlements.json';
 
 const en = {
   app,
@@ -51,5 +52,6 @@ const en = {
   rules,
   showcase,
   screens,
+  settlements,
 };
 export default en;

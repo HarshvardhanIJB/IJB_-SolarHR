@@ -69,3 +69,4 @@ export { exportBonusRegister } from './register-file';
 export { registerSettlementsModule };
 
 registerSettlementsModule();
+export { serviceStartOf, serviceStarts } from './service';

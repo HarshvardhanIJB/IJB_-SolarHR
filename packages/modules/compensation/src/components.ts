@@ -14,7 +14,7 @@ import { COUNTRY } from './packs';
 import { AUDIT, compensationPermissions as p } from './permissions';
 import { policyBook } from './policy';
 import { COMPONENT_CODE } from './structure-model';
-import { checkStructureFormulas, wageCategories } from './validate';
+import { checkStructureFormulas, salaryCategories, wageCategories } from './validate';
 
 /*
  * The salary component library (CMP-01). A component is a code, a label, a formula in the rules
@@ -128,6 +128,8 @@ export async function saveComponent(s: ScopedSession, raw: ComponentInput): Prom
   const categories = wageCategories(book);
   if (categories.length > 0 && !categories.includes(input.category))
     throw new ValidationError('errors.compensation.unknownCategory');
+  if (!salaryCategories(book).includes(input.category))
+    throw new ValidationError('errors.compensation.terminalBenefitsCategory');
 
   const current = await listComponentsUnchecked(s);
   const previous = current.find((c) => c.code === input.code);
@@ -304,6 +306,6 @@ export async function wageFlagsByCategory(
   const on = requireDate(date ?? (await orgToday(s.tx, s.actor.orgId)));
   const book = await policyBook(s);
   const flags: Record<string, WageFlags | null> = {};
-  for (const category of wageCategories(book)) flags[category] = wageFlags(book, category, on);
+  for (const category of salaryCategories(book)) flags[category] = wageFlags(book, category, on);
   return { date: on, flags };
 }
