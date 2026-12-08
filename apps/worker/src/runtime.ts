@@ -6,6 +6,7 @@ import { createDb } from '@solarhr/db';
 import { extractionConfigFrom } from '@solarhr/module-recruitment';
 import { createClaudeResumeExtractor } from '@solarhr/module-recruitment/extraction/claude';
 import { PgBoss } from 'pg-boss';
+import { connectionWatch } from './connections';
 import { registerJobs, stopJobTimers } from './jobs';
 import type { RuntimeHandle } from './quiet';
 
@@ -55,13 +56,20 @@ export async function catchUp(boss: PgBoss): Promise<string[]> {
 /** Starts pg-boss and every queue, worker and schedule. `stop()` closes everything it opened. */
 export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHandle> {
   const { env, quiet } = options;
-  const boss = new PgBoss({ connectionString: env.DATABASE_URL, max: 4 });
+  const connections = connectionWatch();
+  const boss = new PgBoss({
+    connectionString: env.DATABASE_URL,
+    max: 4,
+    // Not in pg-boss's own option types; it reaches pg's pool, so its connections are watched too.
+    ...({ Client: connections.Client } as object),
+  });
   boss.on('error', (error) => console.error('[worker] pg-boss error:', error));
   const client = createDb(env.DATABASE_URL, {
     max: 5,
     // A database waking from sleep needs longer than the default 3 s to accept a connection.
     ...(quiet ? { connectionTimeoutMillis: 30_000 } : {}),
   });
+  client.pool.on('connect', connections.watch);
 
   const renderer =
     options.renderer ??
@@ -101,24 +109,27 @@ export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHand
       console.info(`[worker] caught up: ran ${queues.length} sweeps for whatever fell due`);
     }
   } catch (error) {
-    await stopRuntime(boss, renderer, client.close).catch(() => undefined);
+    await stopRuntime(boss, renderer, client.close, connections.closed).catch(() => undefined);
     throw error;
   }
 
   console.info(
     '[worker] ready: pg-boss started; health, approvals, notification, document, e-sign and PDF jobs registered',
   );
-  return { stop: () => stopRuntime(boss, renderer, client.close) };
+  return { stop: () => stopRuntime(boss, renderer, client.close, connections.closed) };
 }
 
 async function stopRuntime(
   boss: PgBoss,
   renderer: { close(): Promise<void> },
   closeClient: () => Promise<void>,
+  connectionsClosed: () => Promise<number>,
 ): Promise<void> {
   stopJobTimers();
   // Finishes jobs in flight (up to 30 s), then closes pg-boss's own connections.
   await boss.stop({ graceful: true, close: true, timeout: 30_000 });
   await renderer.close();
   await closeClient();
+  const left = await connectionsClosed();
+  if (left) console.warn(`[worker] stopped with ${left} database connections not yet closed`);
 }
