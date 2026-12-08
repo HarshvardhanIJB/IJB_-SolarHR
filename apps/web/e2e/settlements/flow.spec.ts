@@ -96,6 +96,10 @@ test('an approved bonus run says who pays each person not yet paid', async ({
   const maker = await session(browser, baseURL!, MAKER_STATE);
   await open(maker.page, path);
   await expect(maker.page.getByTestId('bonus-unpaid')).toHaveCount(0);
+  // Asha's settlement, approved above, paid her share of the year: the run is computed again first.
+  await expect(maker.page.getByTestId('bonus-stale')).toBeVisible();
+  await maker.page.getByTestId('bonus-compute').click();
+  await expect(maker.page.getByTestId('bonus-stale')).toHaveCount(0);
   await maker.page.getByTestId('bonus-send').click();
   await expect(maker.page.getByTestId('bonus-send')).toHaveCount(0);
   const approver = await session(browser, baseURL!, APPROVER_STATE);

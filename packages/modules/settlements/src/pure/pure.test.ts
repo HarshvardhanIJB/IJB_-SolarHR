@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aggregateShown,
+  fingerprintMonths,
   bonusPayer,
   exactRupees,
   accountingYearOf,
@@ -247,5 +248,22 @@ describe('review fixes (WP-37)', () => {
     expect(aggregateShown(1500000n, 1, true)).toBe('1500000');
     expect(aggregateShown(3000000n, 2, false)).toBe('3000000');
     expect(aggregateShown(0n, 0, false)).toBe('0');
+  });
+
+  it("fingerprints a bonus run's months in a fixed order, whatever order the database returns", () => {
+    const months = [
+      { personId: 'p2', periodFrom: '2026-08-01', runIds: ['r1'] },
+      { personId: 'p1', periodFrom: '2026-09-01', runIds: ['r3', 'r2'] },
+      { personId: 'p1', periodFrom: '2026-08-01', runIds: ['r1'] },
+    ];
+    const expected = fingerprintMonths(months);
+    expect(expected[0]).toEqual(['p1', '2026-08-01', ['r1']]);
+    expect(expected[1]).toEqual(['p1', '2026-09-01', ['r2', 'r3']]);
+    for (const order of [
+      [2, 1, 0],
+      [1, 0, 2],
+      [0, 2, 1],
+    ])
+      expect(fingerprintMonths(order.map((i) => months[i]!))).toEqual(expected);
   });
 });

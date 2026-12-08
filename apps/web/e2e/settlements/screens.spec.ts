@@ -278,6 +278,9 @@ const screens: Screen[] = [
     path: () => `/staff/payroll/bonus/${ids().bonusRunId}`,
     prepare: async (page) => {
       await expect(page.getByTestId('bonus-register')).toBeVisible();
+      // Nothing changed since it was computed: no "compute again" banner (its fingerprint once
+      // depended on the order the database returned people in, and the banner came and went).
+      await expect(page.getByTestId('bonus-stale')).toHaveCount(0);
       // Each person's figures are hidden until a reason is given.
       await expect(page.getByTestId('bonus-register')).toContainText('Hidden');
       await reveal(page, 'reveal-bonus');

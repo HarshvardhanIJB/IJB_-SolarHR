@@ -60,3 +60,16 @@ export function aggregateShown(
 ): string | null {
   return revealed || contributors !== 1 ? value.toString() : null;
 }
+
+/**
+ * The months a bonus run was computed from, in a fixed order for its fingerprint: the database
+ * returns one run's people in no particular order, and the fingerprint must not change with it
+ * (it did, and the run showed as stale at random).
+ */
+export function fingerprintMonths(
+  months: readonly { personId: string; periodFrom: string; runIds: readonly string[] }[],
+): [string, string, string[]][] {
+  return months
+    .map((m): [string, string, string[]] => [m.personId, m.periodFrom, [...m.runIds].sort()])
+    .sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+}

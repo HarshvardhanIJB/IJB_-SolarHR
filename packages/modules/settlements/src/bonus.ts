@@ -40,7 +40,13 @@ import {
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
 import { bonusUnpaid, type BonusUnpaidRow } from './unpaid';
-import { accountingYearOf, aggregateShown, monthEnd, payMonthLate } from './pure';
+import {
+  accountingYearOf,
+  aggregateShown,
+  fingerprintMonths,
+  monthEnd,
+  payMonthLate,
+} from './pure';
 import { minimumWageOf } from './facts';
 import { bonusRunsResource } from './resources';
 
@@ -302,7 +308,7 @@ async function gather(s: ScopedSession, run: BonusRunRow, book: RuleBook): Promi
   }
   totals.versionIds = [...new Set(totals.versionIds)].sort();
   const fingerprint = keyedHash(s.actor.orgId, {
-    months: months.map((m) => [m.personId, m.periodFrom, m.runIds]),
+    months: fingerprintMonths(months),
     settled: [...settled].sort(),
     rate: run.ratePercent,
     exGratia: run.exGratia,
