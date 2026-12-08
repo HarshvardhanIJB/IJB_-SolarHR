@@ -256,7 +256,11 @@ export function DatePicker({
             className,
           )}
         >
-          <span className={cn('num truncate', !value && 'text-text-2')}>
+          {/* data-date-value: the chosen day, so a test can check the words against it. */}
+          <span
+            data-date-value={value ?? undefined}
+            className={cn('num truncate', !value && 'text-text-2')}
+          >
             {value ? formatDate(value, locale) : (placeholder ?? t('pickDate'))}
           </span>
           <CalendarDays aria-hidden="true" className="size-4 text-text-2" />

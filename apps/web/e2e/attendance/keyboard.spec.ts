@@ -56,7 +56,7 @@ test.describe('an employee', () => {
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
     const sheet = page.getByRole('dialog');
-    await expect(sheet.getByRole('heading', { name: 'Tuesday, November 24, 2026' })).toBeVisible();
+    await expect(sheet.getByRole('heading', { name: 'Tuesday, 24 November 2026' })).toBeVisible();
     await closeSheet(page);
     await expect(page.locator('[data-day="2026-11-24"]')).toBeFocused();
 
@@ -86,7 +86,7 @@ test.describe('a manager', () => {
     setServerClockIst('2026-11-23', '12:00');
     await page.goto('/staff/attendance/team');
     await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
-    const cell = page.getByRole('button', { name: /Sameer Demo-Patil, Monday, November 23, 2026/ });
+    const cell = page.getByRole('button', { name: /Sameer Demo-Patil, Monday, 23 November 2026/ });
     await tabTo(page, cell);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog').getByText('Why this status')).toBeVisible();

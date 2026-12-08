@@ -95,7 +95,7 @@ const screens: Screen[] = [
     path: () => '/staff/attendance/team',
     prepare: async (page) => {
       await page
-        .getByRole('button', { name: /Sameer Demo-Patil, Monday, November 16, 2026/ })
+        .getByRole('button', { name: /Sameer Demo-Patil, Monday, 16 November 2026/ })
         .click();
       await expect(page.getByRole('dialog').getByText('Why this status')).toBeVisible();
     },

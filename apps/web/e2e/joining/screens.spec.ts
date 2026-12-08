@@ -21,7 +21,7 @@ import { DATE_TEXT, expectScreen } from '../shared/screen';
  */
 
 const THEMES = ['light', 'dark'] as const;
-const DATE = /\b(\d{1,2} [A-Z][a-z]{2} \d{4}|[A-Z][a-z]{2} \d{1,2}, \d{4})\b/;
+const DATE = /\b\d{1,2} [A-Z][a-z]{2,3} \d{4}\b/;
 
 /** What changes from run to run: the dates (the days to joining stay the same). */
 function volatile(page: Page): Locator[] {

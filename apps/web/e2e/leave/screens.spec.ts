@@ -57,7 +57,7 @@ const screens: Screen[] = [
       await expect(
         page
           .getByTestId('ledger')
-          .getByText(/Leave policy by grade and leave type, in force since Jan 1, 2026/)
+          .getByText(/Leave policy by grade and leave type, in force since 1 Jan 2026/)
           .first(),
       ).toBeVisible();
     },

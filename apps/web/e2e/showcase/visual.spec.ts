@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { allPages } from './pages';
 import { collectErrors, open, type Theme } from './helpers';
+import { expectDayFirst } from '../shared/screen';
 
 // Visual baselines: every component group, page pattern and signature screen, light and dark,
 // at desktop (1440) and phone (360) widths. Run `pnpm test:e2e --update-snapshots` to refresh.
@@ -18,6 +19,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
         // Suite-wide 1 % tolerance. A tighter 0.1 % caught the stale verification baselines but
         // was not stable across three loaded runs; small but meaningful changes are guarded by
         // targeted geometry/contrast tests in defects.spec.ts instead.
+        await expectDayFirst(page, `${p.name}-${theme}.png`);
         await expect(page).toHaveScreenshot(`${p.name}-${theme}.png`, { timeout: 20_000 });
         expect(errors, errors.join('\n')).toEqual([]);
       });

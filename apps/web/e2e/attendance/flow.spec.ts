@@ -114,7 +114,7 @@ test('punch on a phone, late by the rule, a corrected missed punch, the managerâ
   await open(page, '/staff/attendance/regularisations');
   await expect(
     page
-      .getByText(/24 Nov Â· A punch I missed|Nov 24 Â· A punch I missed/)
+      .getByText(/24 Nov Â· A punch I missed/)
       .locator('visible=true')
       .first(),
   ).toBeVisible();
@@ -138,7 +138,7 @@ test('punch on a phone, late by the rule, a corrected missed punch, the managerâ
   // The manager's team view shows the corrected day.
   await open(manager, '/staff/attendance/team');
   const cell = manager.getByRole('button', {
-    name: /Sameer Demo-Patil, Tuesday, November 24, 2026, Present/,
+    name: /Sameer Demo-Patil, Tuesday, 24 November 2026, Present/,
   });
   await expect(cell).toBeVisible();
   await cell.click();

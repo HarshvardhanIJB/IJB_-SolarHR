@@ -275,7 +275,7 @@ test('a correction made afterwards is late loss of pay and a reversal in the nex
   await open(employee.page, '/staff/attendance');
   await employee.page
     .getByRole('grid')
-    .getByRole('gridcell', { name: /^Thursday, July 10, 2031/ })
+    .getByRole('gridcell', { name: /^Thursday, 10 July 2031/ })
     .click();
   await expect(employee.page.getByTestId('closed-day')).toContainText('Closed');
   // A closed day takes no correction.

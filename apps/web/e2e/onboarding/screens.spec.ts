@@ -3,7 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { ready } from '../hiring/session';
 import { CANDIDATES, onbCandidateState } from './env';
 import { readEnv } from './support';
-import { DATE_TEXT, expectScreen } from '../shared/screen';
+import { DATE_TEXT, expectDayFirst, expectScreen } from '../shared/screen';
 
 /*
  * Every onboarding screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and dark,
@@ -331,6 +331,7 @@ for (const theme of THEMES) {
       await expect(dialog.getByTestId('reject-confirm')).toBeDisabled();
       await ready(page);
       await expectNoAxeViolations(page, `reject dialog ${theme}`);
+      await expectDayFirst(page, `reject-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`reject-dialog-${theme}.png`);
     });
 

@@ -81,7 +81,7 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
   await expect(page.getByText('Request sent to your manager')).toBeVisible();
 
   // Open the new request from the list and withdraw it.
-  await tabToText(page, '[data-testid="upcoming-requests"] button', 'Mar 20, 2030');
+  await tabToText(page, '[data-testid="upcoming-requests"] button', '20 Mar 2030');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog').getByText('Keyboard only request')).toBeVisible();
   await tabTo(page, '[data-testid="withdraw-leave"]');
