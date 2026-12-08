@@ -452,6 +452,25 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       ).not.toContain(net);
   });
 
+  it('blocks a settlement whose leaving month a locked run already paid in full', async () => {
+    const late = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: st.team.fx.persons.asha,
+        lastWorkingDay: '2026-09-24',
+        reason: 'resignation',
+        noticeServedDays: 30,
+        noticeRequiredDays: 30,
+      }),
+    );
+    expect(late.resultStatus).toBe('blocked');
+    const view = await as(st, st.preparer, (s) => getSettlement(s, { id: late.id }));
+    expect(view.problems).toContain('FINAL_MONTH_LOCKED');
+    expect(view.can.send).toBe(false);
+    await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id: late.id, reason: 'Opened too late.' }),
+    );
+  });
+
   it('lists gratuity eligibility and liability and posts the month provision to the journal', async () => {
     const overview = await as(st, st.preparer, (s) => gratuityOverview(s, { asOf: '2026-09-30' }));
     const team = overview.rows.filter((r) => r.legalEntityId === st.team.fx.entityId);

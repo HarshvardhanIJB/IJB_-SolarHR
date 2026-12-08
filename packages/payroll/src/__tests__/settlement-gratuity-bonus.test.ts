@@ -167,6 +167,27 @@ describe('gratuity golden cases', () => {
     expect(a.accrual).toBe(3000000n);
   });
 
+  it('monthly accrual with a pro-rata provision policy moves every month', () => {
+    // Policy: wage × 15 / 26 × completed months / 12, capped. Joined 1 Jan 2020 at ₹52,000:
+    // 30 Jun 2026 = 78 months → 52,000 × 15 / 26 × 78 / 12 = ₹1,95,000;
+    // 31 Jul 2026 = 79 months → 30,000 × 79 / 12 = ₹1,97,500. Accrual July = ₹2,500.
+    const a = gratuityAccrual(book, {
+      scope: IN,
+      joiningDate: '2020-01-01',
+      isFixedTerm: false,
+      monthEnd: '2026-07-31',
+      previousMonthEnd: '2026-06-30',
+      wage: rs(52000),
+      previousWage: rs(52000),
+      accrueBeforeEligibility: true,
+      provisionFormula:
+        'min(round_rupee(wage * gratuity.days_wages_per_year / gratuity.days_divisor * service_years), gratuity.ceiling)',
+    });
+    expect(a.opening).toBe(19500000n);
+    expect(a.closing).toBe(19750000n);
+    expect(a.accrual).toBe(250000n);
+  });
+
   it('accrual before eligibility follows the policy switch', () => {
     // Joined 1 Jan 2024: 2 years 6 months on 30 Jun 2026 (2 years), 2 years 7 months on 31 Jul
     // (3 years) at ₹26,000: liability 30,000 → 45,000; not eligible, so nil when the switch is off.

@@ -5,7 +5,7 @@
  * pack at the last working day. The liability (provision) is the same amount as if service ended on
  * a date, eligibility waived; the monthly accrual is the change in that liability.
  */
-import type { BusinessDate, RuleBook, Scope } from '@solarhr/rules';
+import type { BusinessDate, FormulaType, RuleBook, Scope } from '@solarhr/rules';
 import { RuleContext, uniq } from '../context';
 import type { ExplainBlock } from '../output';
 import {
@@ -18,6 +18,12 @@ import {
 } from './common';
 
 export const GRATUITY_PACK = 'gratuity';
+
+const PROVISION_VARS: Readonly<Record<string, FormulaType>> = {
+  wage: 'money',
+  service_years: 'number',
+  statutory_liability: 'money',
+};
 
 export interface GratuityInput {
   readonly scope: Scope;
@@ -111,6 +117,12 @@ export interface GratuityAccrualInput {
   readonly previousWage: bigint;
   /** When false, no liability is provided for until the person is eligible (company policy). */
   readonly accrueBeforeEligibility: boolean;
+  /**
+   * Company policy formula for the provision: money ← wage (money), service_years (number:
+   * completed months / 12), statutory_liability (money: the statutory figure, part years rounded).
+   * Omitted: the statutory figure itself (it moves only when a part year crosses the threshold).
+   */
+  readonly provisionFormula?: string | undefined;
 }
 
 export interface GratuityAccrual {
@@ -141,7 +153,17 @@ export function gratuityAccrual(book: RuleBook, input: GratuityAccrualInput): Gr
       isFixedTerm: input.isFixedTerm,
       deathOrDisablement: false,
     });
-    const amount = input.accrueBeforeEligibility || actual.eligible ? liability.amount : 0n;
+    let provision = liability.amount;
+    if (input.provisionFormula) {
+      const ctx = new RuleContext(book, book, input.scope);
+      const out = ctx.policyFormula(input.provisionFormula, PROVISION_VARS, 'money', date, {
+        wage,
+        service_years: { n: BigInt(liability.service.months), d: 12n },
+        statutory_liability: liability.amount,
+      });
+      provision = moneyValue(out.value);
+    }
+    const amount = input.accrueBeforeEligibility || actual.eligible ? provision : 0n;
     return { amount, liability, eligible: actual.eligible };
   };
   const closing = at(input.monthEnd, input.wage);

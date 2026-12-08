@@ -96,6 +96,14 @@ export const settlementPolicyPack: PackDefinition = {
     category('gratuity_category', 'Wage category of gratuity'),
     category('ex_gratia_category', 'Wage category of ex-gratia'),
     {
+      name: 'gratuity_provision',
+      kind: 'formula',
+      result: 'money',
+      variables: [money('wage'), number('service_years'), money('statutory_liability')],
+      label:
+        'Monthly gratuity provision: the liability on a date (service_years = completed months / 12)',
+    },
+    {
       name: 'gratuity_accrue_before_eligibility',
       kind: 'boolean',
       label: 'Provide for gratuity before the service threshold is reached',

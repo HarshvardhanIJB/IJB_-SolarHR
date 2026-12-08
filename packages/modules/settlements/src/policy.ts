@@ -32,6 +32,7 @@ export interface SettlementPolicySettings {
   weeklyOff: number[];
   resignationDays: number;
   accrueBeforeEligibility: boolean;
+  provisionFormula: string;
   versionIds: string[];
 }
 
@@ -87,6 +88,7 @@ export function readSettlementPolicy(book: RuleBook, date: string): SettlementPo
       .filter((x): x is number => x !== undefined),
     resignationDays: whole(r.count('resignation_settlement_days')),
     accrueBeforeEligibility: r.boolean('gratuity_accrue_before_eligibility'),
+    provisionFormula: r.formula('gratuity_provision').source,
     versionIds: [...r.versionIds],
   };
 }

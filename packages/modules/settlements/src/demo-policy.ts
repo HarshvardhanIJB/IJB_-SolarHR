@@ -37,6 +37,11 @@ export function demoSettlementPolicy(): RuleVersion {
       notice_pay_category: { kind: 'text', value: 'other_allowances' },
       gratuity_category: { kind: 'text', value: 'other_excluded' },
       ex_gratia_category: { kind: 'text', value: 'other_excluded' },
+      gratuity_provision: {
+        kind: 'formula',
+        source:
+          'min(round_rupee(wage * gratuity.days_wages_per_year / gratuity.days_divisor * service_years), gratuity.ceiling)',
+      },
       gratuity_accrue_before_eligibility: { kind: 'boolean', value: true },
       weekly_off_days: { kind: 'text', value: 'sun' },
       resignation_settlement_days: { kind: 'count', value: '30' },

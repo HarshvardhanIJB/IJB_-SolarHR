@@ -86,6 +86,13 @@ export async function gatherFacts(
       };
   problems.push(...preview.problems);
   if (preview.member && preview.member.exitDate !== lwd) problems.push('EMPLOYMENT_NOT_ENDED');
+  // The leaving month already computed in full by a locked run: the settlement cannot ride on it.
+  const lockedFinal = await wageHistory(d, {
+    personIds: [row.personId],
+    from: monthStart(lwd),
+    to: monthStart(lwd),
+  });
+  if (lockedFinal.length > 0) problems.push('FINAL_MONTH_LOCKED');
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });

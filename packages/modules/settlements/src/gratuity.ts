@@ -222,6 +222,7 @@ export async function computeAccrual(
       wage,
       previousWage: previous,
       accrueBeforeEligibility: policy.accrueBeforeEligibility,
+      provisionFormula: policy.provisionFormula,
     });
     a.versionIds.forEach((v) => versionIds.add(v));
     figures.people.push({

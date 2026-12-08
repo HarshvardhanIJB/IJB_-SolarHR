@@ -404,7 +404,7 @@ async function computeRow(
     resultEnc: result ? await sealJson(s, SEAL.result, result) : null,
     resultStatus: status,
     fingerprint: gathered.fingerprint as unknown as Record<string, unknown>,
-    recoverable: result ? result.totals.net < 0n : false,
+    recoverable: result ? result.totals.recoverable > 0n : false,
     computedAt: options.now ?? clockNow(),
     computedBy: s.actor.userId,
   });
