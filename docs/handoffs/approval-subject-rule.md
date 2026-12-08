@@ -118,6 +118,12 @@ All subjects passed today are **person ids**; none is a user id. "Local check" m
 - `packages/core/src/approvals/subject.test.ts` (pure): the `person` declaration refuses a request without a subject before touching the database.
 - Guard, `apps/web/src/components/approvals/subjects.test.ts`: every product `defineApprovalEntity` declares `subject`, and the 16 entity constants about a person stay `person`. A static check that each call site passes `subjectId` is not reliable, because facts are built in helpers (`submitChange`, `personFacts`). The runtime refusal makes a forgetful module fail its own tests the first time it submits.
 
+## Runs on this head
+
+- Approval database tests (`packages/core/src/approvals/`, 3 workers): 5 files, 65 tests passed.
+- `VITEST_MAX_WORKERS=3 TEST_REQUIRE_DB=true TEST_REQUIRE_STORAGE=true pnpm check` on a freshly migrated `solarhr_approvals`: typecheck and lint clean; 216 files, 2,460 tests passed (including `apps/worker/src/quiet.int.test.ts`). No existing test was changed.
+- Playwright: not run (not allowed in this slot).
+
 ## Open items
 
 - Internal-move applications are not linked to the applicant's person record. Hiring decisions and offers therefore cannot name their subject: an employee who applies internally and holds an approving role is not barred by the engine. Recruitment needs an application → person link; then pass it and declare `optional`.

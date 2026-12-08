@@ -27,7 +27,10 @@ import type { ApprovalFacts } from './facts';
 import { getRequestDetail, inboxCounts, listInbox } from './queries';
 import { defineApprovalEntity, type ApprovalSubjectKind } from './registry';
 import { insertWorkflowVersion, type WorkflowInput } from './workflows';
-import { runner, WORKFLOW_START } from './test-fixture';
+import { runner } from './test-fixture';
+
+/** After the seeded versions (2024-04-01), so these one-step workflows are the ones in force. */
+const WORKFLOW_START = new Date('2025-01-01T00:00:00Z');
 
 /*
  * The subject rule: the person a request is about is never assigned to it, never sees it as theirs
@@ -185,12 +188,13 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
   /** Every way of deciding, as `key`: each must be refused with `code`. */
   async function refusedAll(key: string, requestId: string, code: string, onBehalfOf?: string) {
     const input = onBehalfOf ? { onBehalfOf } : {};
-    for (const attempt of [
-      r.as(key, (s) => approveRequest(s, requestId, input)),
-      r.as(key, (s) => rejectRequest(s, requestId, { ...input, comment: 'No' })),
-      r.as(key, (s) => sendBackRequest(s, requestId, { ...input, comment: 'Fix it' })),
-    ]) {
-      const error = await errorOf(attempt);
+    const attempts = [
+      () => r.as(key, (s) => approveRequest(s, requestId, input)),
+      () => r.as(key, (s) => rejectRequest(s, requestId, { ...input, comment: 'No' })),
+      () => r.as(key, (s) => sendBackRequest(s, requestId, { ...input, comment: 'Fix it' })),
+    ];
+    for (const attempt of attempts) {
+      const error = await errorOf(attempt());
       expect(error).toBeInstanceOf(AccessDeniedError);
       expect(codeOf(error)).toBe(code);
     }
