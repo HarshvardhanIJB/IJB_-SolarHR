@@ -2,7 +2,14 @@ import { randomBytes } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import { assetRecoveriesFor } from '@solarhr/module-assets';
 import { expect, hydrated, test } from '../auth/fixtures';
-import { AST_APPROVER_STATE, AST_HOLDER_STATE, AST_HR_STATE, AST_PEOPLE, AST_TAG } from './env';
+import {
+  AST_APPROVER_STATE,
+  AST_HOLDER_STATE,
+  AST_HR_STATE,
+  AST_PEOPLE,
+  AST_SCREENS_STATE,
+  AST_TAG,
+} from './env';
 import { actorById, as, closeAstDb, makeLetters, query, readEnv } from './support';
 
 /*
@@ -207,4 +214,86 @@ test('at exit the recovery is approved and ready for the settlement', async ({
   expect(status.map((r) => r.status).sort()).toEqual(['lost', 'under_repair']);
   await approver.context().close();
   await hr.context().close();
+});
+
+test('a change overtaken by HR is not applied; sent back and sent again, it is', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  // Someone in HR corrects the address while Sia's own request is still waiting.
+  await query(
+    `update person_addresses set line1 = '5 Corrected Demo Road'
+      where person_id = $1 and kind = 'current' and effective_to is null`,
+    [env.persons.screens],
+  );
+  const approver = await open(browser, baseURL!, AST_APPROVER_STATE);
+  await approver.goto(`/staff/people/changes/${env.screens.changeId}`);
+  await expect(approver.getByText('The record changed after this was asked')).toBeVisible();
+  await expect(approver.getByTestId('on-record-now')).toContainText('5 Corrected Demo Road');
+  await approver.getByTestId('approve').click();
+  await expect(
+    approver.getByText('The record changed after this was asked. Send it back or reject it.'),
+  ).toBeVisible();
+  await approver.getByRole('button', { name: 'Send back' }).click();
+  await approver.getByRole('dialog').getByRole('textbox').fill('Please check the street again');
+  await approver.getByRole('dialog').getByRole('button', { name: 'Send back' }).click();
+  await expect(approver.getByText('Sent back').first()).toBeVisible();
+
+  const mine = await open(browser, baseURL!, AST_SCREENS_STATE, PHONE);
+  await mine.goto('/staff/me/changes');
+  await expect(mine.getByTestId('my-change')).toContainText('HR: Please check the street again');
+  await mine.getByRole('button', { name: 'Send again' }).click();
+  await expect(mine.getByTestId('my-change')).toContainText('Waiting for HR');
+  await mine.context().close();
+
+  await approver.goto(`/staff/people/changes/${env.screens.changeId}`);
+  await expect(approver.getByTestId('before-after')).toContainText('5 Corrected Demo Road');
+  await expect(approver.getByText('The record changed after this was asked')).toHaveCount(0);
+  await approver.getByTestId('approve').click();
+  await expect(approver.getByText('Approved').first()).toBeVisible();
+  await approver.context().close();
+});
+
+test('writing off a held laptop decides what is recovered from its holder', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const hr = await open(browser, baseURL!, AST_HR_STATE);
+  await hr.goto(`/staff/assets/${env.screens.assetId}`);
+  await hr.getByRole('button', { name: 'Write off as lost' }).click();
+  const dialog = hr.getByRole('dialog');
+  // Laptop ₹60,000, 12 months old: 60,000 − 54,000 × 12/36 = ₹42,000; not returned takes all of it.
+  await expect(dialog.getByRole('textbox', { name: 'To recover from the holder' })).toHaveValue(
+    '42,000',
+  );
+  await dialog
+    .getByRole('textbox', { name: 'Reason', exact: true })
+    .fill('Lost on the way to site');
+  await dialog.getByRole('button', { name: 'Write off as lost' }).click();
+  await expect(hr.getByText('Waiting for approval: Lost')).toBeVisible();
+  await hr.context().close();
+
+  const [writeOff] = await query<{ id: string }>(
+    `select id from asset_write_offs where asset_id = $1 and status = 'pending'`,
+    [env.screens.assetId],
+  );
+  const approver = await open(browser, baseURL!, AST_APPROVER_STATE);
+  await approver.goto(`/staff/assets/write-offs/${writeOff!.id}`);
+  await expect(approver.getByTestId('write-off-recovery')).toHaveText(
+    'To recover from the holder: ₹42,000',
+  );
+  await approver.getByTestId('approve').click();
+  // The page shows the asset's new status once the decision has been applied.
+  await expect(approver.getByTestId('approve')).toHaveCount(0);
+  await expect(approver.getByTestId('write-off-recovery')).toHaveCount(0);
+  const lines = await query<{ final_paise: string }>(
+    `select l.final_paise::text from asset_clearance_lines l
+       join asset_clearances c on c.id = l.clearance_id
+      where c.person_id = $1 and c.status = 'approved'`,
+    [env.persons.screens],
+  );
+  expect(lines.map((l) => l.final_paise)).toEqual(['4200000']);
+  await approver.context().close();
 });
