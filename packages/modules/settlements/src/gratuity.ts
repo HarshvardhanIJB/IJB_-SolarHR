@@ -62,7 +62,7 @@ const wageAt = (list: WageMonth[] | undefined, month: string): bigint | null => 
 /** Eligibility and liability on a date for everyone employed then whom the caller may see. */
 export async function gratuityOverview(
   s: ScopedSession,
-  input: { asOf?: string; legalEntityId?: string } = {},
+  input: { asOf?: string | undefined; legalEntityId?: string | undefined } = {},
   options: { now?: Date } = {},
 ): Promise<{ asOf: string; rows: GratuityRow[]; totals: { liability: string; eligible: number; people: number } }> {
   require_(s, p['settlements.gratuity.read']);

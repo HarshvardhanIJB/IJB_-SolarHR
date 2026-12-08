@@ -56,7 +56,10 @@
       "cost-reports": "Cost reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "settlements": "Final settlements",
+      "bonus": "Bonus",
+      "gratuity": "Gratuity"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -156,7 +159,9 @@
     "probation_decision": "{count, plural, one {# probation to decide} other {# probations to decide}}",
     "approvals": "{count} to decide",
     "expense_verify": "{count, plural, one {# expense claim waiting to be verified} other {# expense claims waiting to be verified}}",
-    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}"
+    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}",
+    "settlement_prepare": "{count, plural, one {# final settlement to prepare} other {# final settlements to prepare}}",
+    "settlement_pay": "{count, plural, one {# approved final settlement to pay with payroll} other {# approved final settlements to pay with payroll}}"
   },
   "team": {
     "title": "Team",
@@ -539,6 +544,18 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "settlements_settlement_verification": {
+        "name": "Final settlement check",
+        "needs": "{count, plural, one {# final settlement} other {# final settlements}} to check"
+      },
+      "settlements_settlement_approval": {
+        "name": "Final settlement approval",
+        "needs": "{count, plural, one {# final settlement} other {# final settlements}} to approve"
+      },
+      "settlements_bonus_run_approval": {
+        "name": "Statutory bonus run",
+        "needs": "{count, plural, one {# bonus run} other {# bonus runs}} to approve"
       }
     },
     "delegations": {

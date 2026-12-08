@@ -125,6 +125,21 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: (id) => `/staff/compliance/challans/${id}`,
   },
+  'settlements.settlement_verification': {
+    key: 'settlements_settlement_verification',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/settlements/${id}`,
+  },
+  'settlements.settlement_approval': {
+    key: 'settlements_settlement_approval',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/settlements/${id}`,
+  },
+  'settlements.bonus_run_approval': {
+    key: 'settlements_bonus_run_approval',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/bonus/${id}`,
+  },
   'recruitment.requisition': {
     key: 'recruitment_requisition',
     module: 'hiring',

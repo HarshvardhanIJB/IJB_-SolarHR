@@ -144,7 +144,7 @@ export interface OpenSettlementInput {
   /** Days of notice served. */
   noticeServedDays: number;
   /** Days of notice required (default: the grade policy's notice days). */
-  noticeRequiredDays?: number;
+  noticeRequiredDays?: number | undefined;
 }
 
 /**
@@ -504,7 +504,7 @@ export async function removeRecovery(
 /** Holds the payment (clearance pending, a dispute) or lets it go. Not once paid. */
 export async function setHold(
   s: ScopedSession,
-  input: { id: string; onHold: boolean; reason?: string },
+  input: { id: string; onHold: boolean; reason?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.prepare']);
   const row = await lockRow(s, input.id);
@@ -698,7 +698,7 @@ export async function sendForVerification(
 /** The verifier passes it on to approval. Needs `settlements.settlement.verify`. */
 export async function verifySettlement(
   s: ScopedSession,
-  input: { id: string; comment?: string },
+  input: { id: string; comment?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.verify']);
   const row = await lockRow(s, input.id);
@@ -712,7 +712,7 @@ export async function verifySettlement(
 /** Approves a verified settlement: its figures are fixed. Needs `settlements.settlement.approve`. */
 export async function approveSettlement(
   s: ScopedSession,
-  input: { id: string; comment?: string },
+  input: { id: string; comment?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.approve']);
   const row = await lockRow(s, input.id);
@@ -775,7 +775,7 @@ export interface SettlementListRow {
 /** Settlements the caller may see, with the deadline tracker (no amounts). */
 export async function listSettlements(
   s: ScopedSession,
-  input: { status?: SettlementStatus | 'open' } = {},
+  input: { status?: SettlementStatus | 'open' | undefined } = {},
   options: { now?: Date } = {},
 ): Promise<{ today: string; rows: SettlementListRow[] }> {
   require_(s, p['settlements.settlement.read']);

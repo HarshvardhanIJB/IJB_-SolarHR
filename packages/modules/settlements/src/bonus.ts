@@ -445,7 +445,7 @@ async function pending(s: ScopedSession, runId: string) {
 
 export async function approveBonusRun(
   s: ScopedSession,
-  input: { runId: string; comment?: string },
+  input: { runId: string; comment?: string | undefined },
 ): Promise<BonusRunRow> {
   require_(s, p['settlements.bonus.approve']);
   const run = await loadRun(s, input.runId, true);

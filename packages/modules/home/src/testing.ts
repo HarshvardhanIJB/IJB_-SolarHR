@@ -1,3 +1,4 @@
+import { seedSettlements } from '@solarhr/module-settlements/seed';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
@@ -34,6 +35,7 @@ export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'or
   await seedOnboardingForTest(t);
   await seedJoiningForTest(t);
   await seedExpenses(t.client.db, t.orgId);
+  await seedSettlements(t.client.db, t.orgId);
 }
 
 export const TZ = 'Asia/Kolkata';

@@ -101,6 +101,9 @@ importers:
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../../packages/modules/settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../../packages/modules/statutory
@@ -219,6 +222,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../../packages/modules/settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../../packages/modules/statutory
@@ -478,6 +484,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../statutory
