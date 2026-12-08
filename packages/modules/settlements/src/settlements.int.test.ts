@@ -34,6 +34,7 @@ import {
   computeAccrual,
   createBonusRun,
   downloadStatement,
+  exportBonusRegister,
   getBonusRun,
   getSettlement,
   getSettlementFigures,
@@ -510,6 +511,10 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect((await as(st, st.preparer, (s) => getBonusRun(s, { runId: run.id }))).status).toBe(
       'approved',
     );
+    const file = await as(st, st.preparer, (s) =>
+      exportBonusRegister(s, { runId: run.id }, { store: store.store }),
+    );
+    expect(file.fileName).toBe('bonus-register-2026-27.xlsx');
   });
 
   it('holds a settlement and refuses a hold without a reason', async () => {

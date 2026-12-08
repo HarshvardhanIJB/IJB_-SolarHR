@@ -28,6 +28,7 @@
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/payroll": "workspace:*",
     "@solarhr/rules": "workspace:*",
+    "exceljs": "4.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

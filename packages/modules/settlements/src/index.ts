@@ -65,6 +65,7 @@ export {
 } from './statement';
 export { settlementWork, type SettlementWork, type SettlementWorkItem } from './work';
 export { ensureSettlementPacks } from './seed-packs';
+export { exportBonusRegister } from './register-file';
 export { registerSettlementsModule };
 
 registerSettlementsModule();

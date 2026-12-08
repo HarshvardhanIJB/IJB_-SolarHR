@@ -33,8 +33,11 @@ export const BONUS_SOURCE = 'bonus';
 export const BONUS_SOURCE_LABEL = 'Statutory bonus';
 
 export const STATEMENT_DOC_TYPE = 'settlement_statement';
+export const BONUS_REGISTER_DOC_TYPE = 'bonus_register';
 /** A permission no role holds: the statement opens only through this module's procedures. */
 export const STATEMENT_FILE_ACCESS = 'settlements.statement.file_access';
+/** A permission no role holds: the bonus register opens only through this module. */
+export const REGISTER_FILE_ACCESS = 'settlements.register.file_access';
 export const STATEMENT_QUEUE = 'settlements.statement-render';
 
 export const SETTLEMENT_STATUSES = [

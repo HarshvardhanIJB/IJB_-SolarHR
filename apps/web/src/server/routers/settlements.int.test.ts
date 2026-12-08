@@ -64,6 +64,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.statement.download': (c) => c.settlements.statement.download({ id: ID }),
   'settlements.bonus.list': (c) => c.settlements.bonus.list(),
   'settlements.bonus.get': (c) => c.settlements.bonus.get({ runId: ID }),
+  'settlements.bonus.exportRegister': (c) => c.settlements.bonus.exportRegister({ runId: ID }),
   'settlements.bonus.limits': (c) => c.settlements.bonus.limits({ yearTo: '2026-03-31' }),
   'settlements.bonus.options': (c) => c.settlements.bonus.options(),
   'settlements.bonus.create': (c) =>
@@ -110,7 +111,12 @@ const PREPARE = [
   'settlements.settlement.recordRecovery',
 ];
 const STATEMENT = ['settlements.statement.mine', 'settlements.statement.download'];
-const BONUS_READ = ['settlements.bonus.list', 'settlements.bonus.get', 'settlements.bonus.limits'];
+const BONUS_READ = [
+  'settlements.bonus.list',
+  'settlements.bonus.get',
+  'settlements.bonus.exportRegister',
+  'settlements.bonus.limits',
+];
 const BONUS_PREPARE = [
   'settlements.bonus.options',
   'settlements.bonus.create',

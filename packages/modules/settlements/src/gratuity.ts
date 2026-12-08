@@ -67,6 +67,7 @@ export async function gratuityOverview(
 ): Promise<{
   asOf: string;
   rows: GratuityRow[];
+  entities: { id: string; name: string }[];
   totals: { liability: string; eligible: number; people: number };
 }> {
   require_(s, p['settlements.gratuity.read']);
@@ -136,9 +137,18 @@ export async function gratuityOverview(
     metadata: { people: rows.length, asOf },
   });
   rows.sort((a, b) => a.name.localeCompare(b.name));
+  const entityIds = [...new Set(rows.map((r) => r.legalEntityId).filter((x): x is string => !!x))];
+  const entities = entityIds.length
+    ? await s.tx
+        .select({ id: legalEntities.id, name: legalEntities.legalName })
+        .from(legalEntities)
+        .where(and(eq(legalEntities.orgId, s.actor.orgId), inArray(legalEntities.id, entityIds)))
+        .orderBy(asc(legalEntities.legalName))
+    : [];
   return {
     asOf,
     rows,
+    entities,
     totals: { liability: total.toString(), eligible: eligibleCount, people: rows.length },
   };
 }
@@ -265,9 +275,7 @@ export async function computeAccrual(
 }
 
 /** The stored provisions the caller may see, newest month first. */
-export async function listAccruals(
-  s: ScopedSession,
-): Promise<
+export async function listAccruals(s: ScopedSession): Promise<
   {
     id: string;
     legalEntityId: string;

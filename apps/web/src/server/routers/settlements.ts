@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { hasPermission } from '@solarhr/core';
 import {
@@ -13,6 +14,7 @@ import {
   computeBonusRun,
   createBonusRun,
   downloadStatement,
+  exportBonusRegister,
   getBonusRun,
   getSettlement,
   getSettlementFigures,
@@ -37,6 +39,7 @@ import {
   verifySettlement,
   RECOVERY_TYPES,
   SETTLEMENT_STATUSES,
+  setSettlementsClockOverride,
 } from '@solarhr/module-settlements';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
@@ -44,8 +47,26 @@ import { authedProcedure, permissionProcedure, router } from '../trpc';
 /*
  * Full and final settlement, statutory bonus and gratuity (WP-37). Every procedure goes through the
  * module's services, which apply permission and scope; this file validates the shape of the input
- * and turns amounts (bigint paise) into text for the wire.
+ * and turns amounts (bigint paise) into text for the wire. Browser tests may point
+ * PAYROLL_TEST_CLOCK_FILE at a file holding an instant (the payroll story's own clock, ignored in
+ * production), so "today" and the deadlines are those of the story.
  */
+
+function readTestClock(): Date {
+  const file = process.env.PAYROLL_TEST_CLOCK_FILE;
+  if (file) {
+    try {
+      const at = new Date(readFileSync(file, 'utf8').trim());
+      if (!Number.isNaN(at.getTime())) return at;
+    } catch {
+      // No fixed time: the real clock applies.
+    }
+  }
+  return new Date();
+}
+if (process.env.PAYROLL_TEST_CLOCK_FILE && process.env.NODE_ENV !== 'production') {
+  setSettlementsClockOverride(readTestClock);
+}
 
 const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -192,6 +213,9 @@ const bonus = router({
   get: bonusRead
     .input(z.object({ runId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => getBonusRun(s, input))),
+  exportRegister: bonusRead
+    .input(z.object({ runId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => exportBonusRegister(s, input))),
   limits: bonusRead
     .input(z.object({ yearTo: date }))
     .query(({ ctx, input }) => ctx.scope((s) => bonusLimits(s, input))),

@@ -6,6 +6,8 @@ import { upsertDocumentType } from '@solarhr/core/documents';
 import {
   APPROVE_ENTITY,
   BONUS_ENTITY,
+  BONUS_REGISTER_DOC_TYPE,
+  REGISTER_FILE_ACCESS,
   STATEMENT_DOC_TYPE,
   STATEMENT_FILE_ACCESS,
   VERIFY_ENTITY,
@@ -117,6 +119,15 @@ export async function seedSettlements(
       maxSizeBytes: 10 * MB,
       sensitive: true,
       readPermission: STATEMENT_FILE_ACCESS,
+      retentionDays: 8 * 365,
+    });
+    await upsertDocumentType(s, {
+      key: BONUS_REGISTER_DOC_TYPE,
+      name: 'Bonus register',
+      allowedMediaTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+      maxSizeBytes: 10 * MB,
+      sensitive: true,
+      readPermission: REGISTER_FILE_ACCESS,
       retentionDays: 8 * 365,
     });
   });
