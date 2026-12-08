@@ -246,19 +246,28 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
   });
 
   it('answers a tag saved twice at once in the same words', async () => {
-    const save = () =>
-      as(hrAdmin, (s) =>
-        createAsset(s, {
-          typeId: type('LAPTOP'),
-          tag: 'RV-TWICE',
-          serialNo: 'RV-TWICE-SN',
-          name: 'Review notebook',
-        }),
-      );
-    const results = await Promise.allSettled([save(), save()]);
-    const refused = results.filter((r) => r.status === 'rejected');
-    expect(refused).toHaveLength(1);
-    expect(refused[0]!.reason.code).toMatch(/errors\.assets\.(tag|serial)Taken/);
+    const values = {
+      typeId: type('LAPTOP'),
+      tag: 'RV-TWICE',
+      serialNo: 'RV-TWICE-SN',
+      name: 'Review notebook',
+    };
+    // The first save is held open, so the second cannot see it and reaches the index.
+    let commit = () => undefined as void;
+    const release = new Promise<void>((resolve) => (commit = resolve));
+    let written = () => undefined as void;
+    const inserted = new Promise<void>((resolve) => (written = resolve));
+    const first = as(hrAdmin, async (s) => {
+      await createAsset(s, values);
+      written();
+      await release;
+    });
+    await inserted;
+    const second = as(hrAdmin, (s) => createAsset(s, values)).catch((error: unknown) => error);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    commit();
+    await first;
+    expect(await second).toMatchObject({ code: 'errors.assets.tagTaken' });
   });
 
   it('sends a reminder that failed on the next run, and stops long after it was due', async () => {
