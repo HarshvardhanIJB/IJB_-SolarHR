@@ -3,7 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { ready } from '../hiring/session';
 import { CANDIDATES, OFFERS_CANDIDATE_STATE } from './env';
 import { readEnv } from './support';
-import { expectDayFirst, expectScreen } from '../shared/screen';
+import { expectDayFirst, expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Every offers screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and dark,
@@ -108,6 +108,7 @@ for (const theme of THEMES) {
       await expect(lines).toContainText('PF (employee)');
       await expect(lines).toContainText('Professional tax');
       await noEngineKeys(page);
+      await expectPickedDate(page);
       await check(page, 'builder', theme);
     });
 

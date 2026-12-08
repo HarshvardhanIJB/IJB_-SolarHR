@@ -284,23 +284,24 @@ export function PositionRecord({ id }: { id: string }) {
                   },
                   {
                     label: t('reports'),
-                    value:
-                      (reports.data ?? []).length > 0 ? (
-                        <ul className="flex flex-col gap-1">
-                          {(reports.data ?? []).map((r) => (
-                            <li key={r.positionId}>
-                              <Link
-                                className="text-accent-ink hover:underline"
-                                href={`/staff/organisation/positions/${r.positionId}`}
-                              >
-                                {r.title}
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        '—'
-                      ),
+                    value: reports.isLoadingError ? (
+                      <LoadError query={reports} />
+                    ) : (reports.data ?? []).length > 0 ? (
+                      <ul className="flex flex-col gap-1">
+                        {(reports.data ?? []).map((r) => (
+                          <li key={r.positionId}>
+                            <Link
+                              className="text-accent-ink hover:underline"
+                              href={`/staff/organisation/positions/${r.positionId}`}
+                            >
+                              {r.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      '—'
+                    ),
                   },
                 ]}
               />

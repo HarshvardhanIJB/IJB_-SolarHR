@@ -1,7 +1,7 @@
 import { buildFixtureWorkbook } from '@solarhr/module-org/testing';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { closeOrgDb } from './db';
-import { expectScreen } from '../shared/screen';
+import { expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * The import wizard's screens (upload, map, review, approval) in light and dark at 1440 and 360:
@@ -90,6 +90,7 @@ test('import wizard screens', async ({ page }) => {
     await page.goto(url);
     await expect(page.getByRole('heading', { name: 'Map the file to your masters' })).toBeVisible();
     // The start date defaults to today, so it is masked.
+    await expectPickedDate(page);
     await check(page, 'import-map', [page.getByLabel('Positions start on')]);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { name: 'Review the dry run' })).toBeVisible();

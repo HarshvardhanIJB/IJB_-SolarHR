@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { closeOrgDb, positionIdByCode } from './db';
-import { expectScreen } from '../shared/screen';
+import { expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Every organisation screen (except the import steps, see import-screens.spec.ts) in light and
@@ -15,6 +15,8 @@ test.afterAll(async () => {
 
 interface Screen {
   name: string;
+  /** The picture shows a date picker with a chosen day. */
+  picker?: boolean;
   path: (ids: { four: string }) => string;
   /** Ready condition and any interaction before the check. */
   prepare: (page: Page) => Promise<void>;
@@ -53,6 +55,7 @@ const screens: Screen[] = [
   },
   {
     name: 'position-new',
+    picker: true,
     path: () => '/staff/organisation',
     prepare: async (page) => {
       await page.getByRole('button', { name: 'New position' }).click();
@@ -160,6 +163,7 @@ for (const theme of ['light', 'dark'] as const) {
       await screen.prepare(page);
       await settle(page);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
+      if (screen.picker) await expectPickedDate(page);
       await expectScreen(page, `${screen.name}-${theme}.png`, {
         mask: screen.mask?.(page) ?? [],
       });

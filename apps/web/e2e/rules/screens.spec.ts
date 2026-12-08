@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { closeRulesDb, fixtures } from './db';
-import { expectScreen } from '../shared/screen';
+import { expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Every rules screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with no
@@ -15,6 +15,8 @@ test.afterAll(async () => {
 
 interface Screen {
   name: string;
+  /** The picture shows a date picker with a chosen day. */
+  picker?: boolean;
   path: () => string;
   prepare: (page: Page) => Promise<void>;
   /** Parts that change from day to day (today's date) are masked in the baseline. */
@@ -26,6 +28,7 @@ const MH = 'asOf=2026-11-19&state=MH';
 const screens: Screen[] = [
   {
     name: 'packs',
+    picker: true,
     path: () => `/staff/settings/rules?${MH}`,
     prepare: async (page) => {
       await expect(
@@ -35,6 +38,7 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-values',
+    picker: true,
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await expect(
@@ -47,6 +51,7 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-formula-test',
+    picker: true,
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await page.getByRole('button', { name: 'Try it' }).first().click();
@@ -62,6 +67,7 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-versions',
+    picker: true,
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await page.getByRole('tab', { name: /Versions/ }).click();
@@ -70,6 +76,7 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-changes',
+    picker: true,
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await page.getByRole('tab', { name: 'Log' }).click();
@@ -85,6 +92,7 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-regime',
+    picker: true,
     path: () => `/staff/settings/rules/wages_definition?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await page.getByRole('tab', { name: 'Regime' }).click();
@@ -127,6 +135,7 @@ const screens: Screen[] = [
   },
   {
     name: 'version-edit',
+    picker: true,
     path: () => `/staff/settings/rules/versions/${fixtures().draft}/edit`,
     prepare: async (page) => {
       await expect(page.getByRole('heading', { name: 'What will change' })).toBeVisible();
@@ -188,6 +197,7 @@ for (const theme of ['light', 'dark'] as const) {
       // Hover colours of the design system's primary button and soft badges are not part of this check.
       await page.mouse.move(0, 0);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
+      if (screen.picker) await expectPickedDate(page);
       await expectScreen(page, `${screen.name}-${theme}.png`, {
         mask: screen.mask?.(page) ?? [],
       });

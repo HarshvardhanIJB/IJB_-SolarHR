@@ -102,6 +102,18 @@ export async function expectDayFirst(page: Page, name: string) {
   }
 }
 
+/**
+ * For a screen whose picture shows a date picker with a chosen day: the picker is there and says that
+ * day first. With a dialog or side sheet open, the picker meant is the one inside it.
+ */
+export async function expectPickedDate(page: Page) {
+  const dialog = page.locator('[role="dialog"]');
+  const scope = (await dialog.count()) > 0 ? dialog : page.locator('body');
+  await expect(scope.locator('[data-date-value]').first()).toHaveText(
+    /^\d{1,2} [A-Z][a-z]{2,3} \d{4}$/,
+  );
+}
+
 export async function expectScreen(page: Page, name: string, options: ScreenOptions = {}) {
   const {
     mask = [],
