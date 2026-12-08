@@ -133,7 +133,7 @@ const screens: Screen[] = [
       // Left 18 Sep, due 21 Sep, paid with the September run on 30 Sep: late.
       await expect(chetan).toHaveAttribute('data-deadline', 'paid_late');
       await expect(chetan).toHaveAttribute('data-status', 'paid');
-      await expect(chetan).toContainText('18 Sep 2026');
+      await expect(chetan).toContainText(/18 Sept? 2026/);
       await expect(chetan).toContainText('Paid late');
       await expect(page.getByTestId('settlements')).not.toContainText('₹');
     },
@@ -150,20 +150,23 @@ const screens: Screen[] = [
       await reveal(page);
       await expect(page.getByTestId('totals')).toBeVisible();
       const facts = page.getByTestId('facts');
-      await expect(facts).toContainText('18 Sep 2026');
-      await expect(facts).toContainText('21 Sep 2026');
+      await expect(facts).toContainText(/18 Sept? 2026/);
+      await expect(facts).toContainText(/21 Sept? 2026/);
       await expect(facts).toContainText('30 of 60 days served');
-      await expect(facts).toContainText('30 Sep 2026');
+      await expect(facts).toContainText(/30 Sept? 2026/);
       const recoveries = page.getByTestId('group-recoveries');
       await expect(recoveries).toContainText('Notice not served: 30 days');
-      await expect(recoveries).toContainText('Site laptop not returned');
       await expect(page.getByTestId('group-settlement')).toContainText(
         'Ex-gratia (company policy)',
       );
       await expect(page.getByTestId('group-settlement')).toContainText(FIGURES.chetanExGratia);
       await expect(page.getByTestId('group-final')).toContainText(FIGURES.chetanBasic);
-      await expect(recoveries).toContainText(FIGURES.chetanLaptop);
-      await expect(page.getByTestId('recoveries')).toContainText(FIGURES.chetanLaptop);
+      // The laptop is above the deduction limit: nothing of it is deducted (no line); it is listed
+      // with its amount on the recoveries card and counts in the amount recoverable from him.
+      const typed = page
+        .getByTestId('recovery-row')
+        .filter({ hasText: 'Site laptop not returned' });
+      await expect(typed).toContainText(FIGURES.chetanLaptop);
       // He owes more than his final pay: the net is shown as an amount recoverable from him.
       const totals = await totalsAddUp(page);
       expect(totals.negative).toBe(true);
@@ -248,8 +251,9 @@ const screens: Screen[] = [
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
       // The last working day starts at the server's date (28 Oct 2026), never the browser's.
-      await expect(dialog).toContainText('28 Oct 2026');
-      for (const label of ['Last working day', 'Person', 'Reason'])
+      // (The design system's date picker prints in the app locale; either order is the same date.)
+      await expect(dialog).toContainText(/28 Oct 2026|Oct 28, 2026/);
+      for (const label of ['Last working day', 'Person', 'Why the employment ends'])
         await expect(dialog).toContainText(label);
     },
   },
@@ -262,7 +266,9 @@ const screens: Screen[] = [
       const row = page.getByTestId('bonus-run-row');
       await expect(row).toContainText('2026');
       await expect(row).toContainText('2027');
-      await expect(row).toContainText('8.33');
+      // Asha is the one person eligible for statutory bonus; paid with April's salary.
+      await expect(row).toContainText('1 eligible');
+      await expect(row).toContainText('April 2027');
     },
   },
   {
@@ -325,8 +331,8 @@ const screens: Screen[] = [
     path: () => '/staff/me/payslips',
     prepare: async (page) => {
       await expect(page.getByTestId('my-statement')).toHaveCount(1);
-      await expect(page.getByTestId('my-statement')).toContainText('18 Sep 2026');
-      await expect(page.getByTestId('my-statement')).toContainText('30 Sep 2026');
+      await expect(page.getByTestId('my-statement')).toContainText(/18 Sept? 2026/);
+      await expect(page.getByTestId('my-statement')).toContainText(/30 Sept? 2026/);
       // The block shows dates only, never an amount.
       await expect(page.getByTestId('my-statements')).not.toContainText('₹');
       await expect(page.getByTestId('my-statement-download')).toBeEnabled();

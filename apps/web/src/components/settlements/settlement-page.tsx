@@ -26,12 +26,13 @@ import {
   usePreset,
 } from '@solarhr/ui';
 import { ChevronDown, ChevronUp, Download, Trash2 } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { blockWords, lineWords } from '@solarhr/module-payroll-run/client';
 import { trpc } from '../../trpc/client';
 import { saveLink } from '../payroll-outputs/hooks';
 import {
+  DATE_LOCALE,
   DEADLINE_TONE,
   STATUS_TONE,
   rupeesToPaise,
@@ -732,7 +733,7 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
 
 function Trail({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.trail');
-  const locale = useLocale();
+  const locale = DATE_LOCALE;
   const when = (iso: string) =>
     new Intl.DateTimeFormat(locale, {
       day: 'numeric',

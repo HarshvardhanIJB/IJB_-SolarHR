@@ -38,7 +38,15 @@ test('a settlement is started and sent by keyboard', async ({ browser, baseURL }
   await page.keyboard.press('Enter');
   await page.keyboard.type('Lata Shah');
   await expect(page.getByRole('option', { name: new RegExp(PEOPLE.lead) }).first()).toBeVisible();
-  await page.keyboard.press('Enter');
+  // Enter picks the highlighted option; pressed before the list highlights it, the list stays open
+  // and Tab stays inside it. Press until the list has closed on the choice.
+  await expect(async () => {
+    if ((await page.getByRole('listbox').count()) > 0) await page.keyboard.press('Enter');
+    await expect(page.getByRole('listbox')).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
+  await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Person' })).toContainText(
+    PEOPLE.lead,
+  );
   await tabTo(page, focus('notice-served'));
   await page.keyboard.press('Control+A');
   await page.keyboard.type('15');

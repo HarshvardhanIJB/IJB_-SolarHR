@@ -299,9 +299,14 @@ export async function createFnfStory(logins: {
   );
   await as(preparer, (s) => sendForVerification(s, { id: dev.id }));
 
-  // The September provision, then the 2026-27 bonus run (opened after the year ends).
+  // The September provision (September's run is locked: an explicit, audited correction), then the
+  // 2026-27 bonus run (opened after the year ends).
   await as(preparer, (s) =>
-    computeAccrual(s, { legalEntityId: st.team.fx.entityId, month: '2026-09-01' }),
+    computeAccrual(s, {
+      legalEntityId: st.team.fx.entityId,
+      month: '2026-09-01',
+      correction: { reason: 'First provision for September (browser test setup).' },
+    }),
   );
   pinAllClocks(at('2027-04-10'));
   const bonus = await as(preparer, (s) =>

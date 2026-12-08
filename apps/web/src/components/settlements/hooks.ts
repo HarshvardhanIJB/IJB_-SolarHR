@@ -2,7 +2,7 @@
 
 import { TRPCClientError } from '@trpc/client';
 import { formatMoney } from '@solarhr/ui';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useCallback, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import type { RouterOutputs as All } from '../org/hooks';
@@ -136,9 +136,15 @@ export function useMoney() {
   );
 }
 
+/**
+ * Dates are day-first, as on every other screen (the design system's `formatDate` uses the same
+ * locale): "18 Sep 2026", never "Sep 18, 2026".
+ */
+export const DATE_LOCALE = 'en-IN';
+
 /** "18 Sep 2026" for a calendar date, never shifted by a zone. */
 export function useDayLabel() {
-  const locale = useLocale();
+  const locale = DATE_LOCALE;
   return useCallback(
     (date: string | null | undefined): string =>
       date
@@ -155,7 +161,7 @@ export function useDayLabel() {
 
 /** "Sep 2026" (or "September 2026") for a calendar date's month. */
 export function useMonthLabel() {
-  const locale = useLocale();
+  const locale = DATE_LOCALE;
   return useCallback(
     (date: string, long = false): string =>
       new Intl.DateTimeFormat(locale, {
