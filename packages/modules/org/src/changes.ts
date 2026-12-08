@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
   approvalRequests,
   costCentres,
   departments,
   designations,
+  employments,
   grades,
   legalEntities,
   locations,
@@ -21,6 +22,7 @@ import {
   nextNumber,
   submitForApproval,
   ValidationError,
+  type ApprovalRequestRow,
   type ScopedSession,
 } from '@solarhr/core';
 import { orgPermissions as p } from './permissions';
@@ -366,6 +368,8 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
       kind: input.kind,
       departmentId: result.departmentId,
       ...(result.legalEntityId ? { legalEntityId: result.legalEntityId } : {}),
+      // A change to a filled seat is about its holder: they never approve it.
+      ...(current?.holder ? { subjectId: current.holder.personId } : {}),
     },
   });
   return { request: request!, approvalRequestId: approval.id };
@@ -686,6 +690,34 @@ async function setRequestStatus(
     );
 }
 
+/**
+ * Whoever holds the changed seat today (person ids): the holder may change between proposal and
+ * decision, and the one in the seat at decision time must not approve a change to it.
+ */
+async function currentHolders(s: ScopedSession, request: ApprovalRequestRow): Promise<string[]> {
+  const orgId = s.actor.orgId;
+  const [change] = await s.tx
+    .select({ positionId: positionChangeRequests.positionId })
+    .from(positionChangeRequests)
+    .where(
+      and(eq(positionChangeRequests.orgId, orgId), eq(positionChangeRequests.id, request.entityId)),
+    );
+  if (!change?.positionId) return [];
+  const today = await orgToday(s.tx, orgId);
+  const rows = await s.tx
+    .select({ personId: employments.personId })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, orgId),
+        eq(employments.positionId, change.positionId),
+        lte(employments.startDate, today),
+        or(isNull(employments.endDate), gte(employments.endDate, today)),
+      ),
+    );
+  return rows.map((row) => row.personId);
+}
+
 let registered = false;
 /** Registers the approval entity for position changes (idempotent). */
 export function registerChangeApproval(): void {
@@ -693,6 +725,8 @@ export function registerChangeApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: ENTITY_TYPE,
+    subject: 'optional',
+    currentSubjects: currentHolders,
     readPermission: p['org.position.read'],
     onApproved: ({ trusted, request, session }) =>
       applyChangeRequest(trusted, request.entityId, session.actor.userId).then(() => undefined),

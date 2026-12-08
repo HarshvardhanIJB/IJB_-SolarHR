@@ -235,6 +235,8 @@ export function registerCompensationApprovals(): void {
   registered = true;
   defineApprovalEntity({
     entityType: STRUCTURE_VERSION,
+    subject: 'none',
+    noSubjectReason: 'A salary structure applies to grades, not to one person.',
     readPermission: p['compensation.structure.read'],
     onApproved: onStructureApproved,
     onRejected: (c) => settle(c, salaryStructureVersions, 'rejected', 'structure', AUDIT.structure),
@@ -245,6 +247,8 @@ export function registerCompensationApprovals(): void {
   });
   defineApprovalEntity({
     entityType: GRADE_STRUCTURE,
+    subject: 'none',
+    noSubjectReason: 'A grade default structure applies to a grade, not to one person.',
     readPermission: p['compensation.structure.read'],
     onApproved: onGradeMapApproved,
     onRejected: (c) => settle(c, gradeStructureMaps, 'rejected', 'grade_structure', AUDIT.gradeMap),
@@ -253,6 +257,7 @@ export function registerCompensationApprovals(): void {
   });
   defineApprovalEntity({
     entityType: PAY_ASSIGNMENT,
+    subject: 'person',
     readPermission: p['compensation.pay.read'],
     onApproved: onPayApproved,
     onRejected: (c) => settle(c, payAssignments, 'rejected', 'pay', AUDIT.pay),
@@ -260,6 +265,7 @@ export function registerCompensationApprovals(): void {
   });
   defineApprovalEntity({
     entityType: CONTRIBUTION_SETTING,
+    subject: 'person',
     readPermission: p['compensation.contribution.read'],
     onApproved: onContributionApproved,
     onRejected: (c) =>
@@ -269,6 +275,7 @@ export function registerCompensationApprovals(): void {
   });
   defineApprovalEntity({
     entityType: ALLOWANCE_EXCEPTION,
+    subject: 'person',
     readPermission: p['compensation.exception.read'],
     onApproved: onExceptionApproved,
     onRejected: (c) => settle(c, allowanceExceptions, 'rejected', 'exception', AUDIT.exception),

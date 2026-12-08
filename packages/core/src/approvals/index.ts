@@ -63,10 +63,12 @@ export {
   getApprovalEntity,
   registerApproverResolver,
   unregisterApproverResolver,
+  type ApprovalEntityDeclaration,
   type ApprovalEntityDef,
   type ApprovalOutcomeContext,
   type ApprovalOutcomeHandler,
   type ApprovalRequestRow,
+  type ApprovalSubjectKind,
   type ApproverResolver,
   type ApproverResolverInput,
 } from './registry';

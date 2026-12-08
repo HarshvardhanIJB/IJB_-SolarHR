@@ -29,6 +29,7 @@ export function useErrorText() {
       if (message === 'errors.core.notFound') return t('notFound');
       if (message.startsWith('errors.documents.')) return t('document');
       if (message === 'errors.core.makerChecker') return t('makerChecker');
+      if (message === 'errors.approvals.subjectChecker') return t('subjectChecker');
       return t('generic');
     },
     [t],

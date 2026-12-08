@@ -773,6 +773,7 @@ export function registerSealedApprovals(): void {
   registered = true;
   defineApprovalEntity({
     entityType: IDENTIFIER_CHANGE,
+    subject: 'person',
     readPermission: p['people.identifier.read'],
     onApproved: identifierApproved,
     onRejected: (context) => settleIdentifier(context, 'rejected'),
@@ -783,6 +784,7 @@ export function registerSealedApprovals(): void {
   });
   defineApprovalEntity({
     entityType: BANK_CHANGE,
+    subject: 'person',
     readPermission: p['people.bank.read'],
     onApproved: bankApproved,
     onRejected: (context) => settleBank(context, 'rejected'),

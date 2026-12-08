@@ -618,6 +618,7 @@
       "conflict": "That conflicts with something that already exists."
     },
     "approvals": {
+      "subjectChecker": "This request is about you, so someone else has to decide it.",
       "makerChecker": "You made this change, so someone else has to approve it.",
       "notPending": "This request is no longer waiting for approval.",
       "alreadyOpen": "This draft is already waiting for approval.",
