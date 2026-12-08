@@ -528,7 +528,6 @@ function RecoveredDialog({
               value={date}
               onValueChange={setOn}
               {...(today.data ? { today: today.data, max: today.data } : {})}
-              aria-label={t('date')}
             />
           </Field>
           <Field label={t('reference')}>
@@ -745,13 +744,14 @@ function Figures({ id, name }: { id: string; name: string }) {
           <Total label={t('heldSalary')} value={money(r.totals.heldSalary)} />
           <Total label={t('payable')} value={money(r.totals.payable)} />
           <Total label={t('recoverable')} value={money(r.totals.recoverable)} />
-          <div className="sm:col-span-2" data-testid="net" data-negative={net < 0n}>
-            <Total
-              strong
-              label={net < 0n ? t('owes', { name }) : t('net')}
-              value={money((net < 0n ? -net : net).toString())}
-            />
-          </div>
+          <Total
+            strong
+            className="sm:col-span-2"
+            testId="net"
+            negative={net < 0n}
+            label={net < 0n ? t('owes', { name }) : t('net')}
+            value={money((net < 0n ? -net : net).toString())}
+          />
         </dl>
       </Card>
       <Parts result={r} />
@@ -792,9 +792,27 @@ function Figures({ id, name }: { id: string; name: string }) {
   );
 }
 
-function Total({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Total({
+  label,
+  value,
+  strong,
+  className,
+  testId,
+  negative,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  className?: string;
+  testId?: string;
+  negative?: boolean;
+}) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
+    <div
+      className={cn('flex items-baseline justify-between gap-3', className)}
+      {...(testId ? { 'data-testid': testId } : {})}
+      {...(negative !== undefined ? { 'data-negative': negative } : {})}
+    >
       <dt className={cn('text-callout text-text-2', strong && 'text-body font-semibold text-text')}>
         {label}
       </dt>
@@ -943,7 +961,7 @@ function LineRow({ line }: { line: WireLine }) {
             {line.explain.map((block, i) => (
               <div key={i} className="mb-2 last:mb-0">
                 <p className="text-caption font-medium text-text-2">{title(block)}</p>
-                <ol className="mt-1 overflow-x-auto font-mono text-caption">
+                <ol className="mt-1 min-w-0 break-words font-mono text-caption">
                   {block.steps.map((step, j) => (
                     <li
                       key={j}

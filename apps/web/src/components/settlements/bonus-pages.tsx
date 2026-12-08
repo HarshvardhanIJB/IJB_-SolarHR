@@ -80,37 +80,41 @@ export function BonusRunsPage() {
         <EmptyState illustration="chart" title={t('emptyTitle')} description={t('emptyText')} />
       )}
       {runs.data && runs.data.length > 0 && (
-        <Stagger as="ul" className="flex flex-col gap-3" role="list" data-testid="bonus-runs">
-          {runs.data.map((run) => (
-            <Card
-              key={run.id}
-              as="li"
-              interactive
-              padding="md"
-              data-testid="bonus-run-row"
-              data-status={run.status}
-            >
-              <Link
-                href={`/staff/payroll/bonus/${run.id}`}
-                className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+        <div data-testid="bonus-runs">
+          <Stagger as="ul" className="flex flex-col gap-3" role="list">
+            {runs.data.map((run) => (
+              <Card
+                key={run.id}
+                interactive
+                padding="md"
+                data-testid="bonus-run-row"
+                data-status={run.status}
               >
-                <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-                  <span className="block text-headline sm:truncate">
-                    {t('runTitle', { from: run.yearFrom.slice(0, 4), to: run.yearTo.slice(0, 4) })}
+                <Link
+                  href={`/staff/payroll/bonus/${run.id}`}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+                >
+                  <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+                    <span className="block text-headline sm:truncate">
+                      {t('runTitle', {
+                        from: run.yearFrom.slice(0, 4),
+                        to: run.yearTo.slice(0, 4),
+                      })}
+                    </span>
+                    <span className="block text-callout text-text-2">{run.entityName}</span>
                   </span>
-                  <span className="block text-callout text-text-2">{run.entityName}</span>
-                </span>
-                <span className="text-callout text-text-2">
-                  {t('people', { count: run.personCount, eligible: run.eligibleCount })}
-                </span>
-                <span className="text-callout text-text-2">
-                  {t('payWith', { month: month(run.payMonth, true) })}
-                </span>
-                <Badge tone={BONUS_TONE[run.status]}>{ts(run.status)}</Badge>
-              </Link>
-            </Card>
-          ))}
-        </Stagger>
+                  <span className="text-callout text-text-2">
+                    {t('people', { count: run.personCount, eligible: run.eligibleCount })}
+                  </span>
+                  <span className="text-callout text-text-2">
+                    {t('payWith', { month: month(run.payMonth, true) })}
+                  </span>
+                  <Badge tone={BONUS_TONE[run.status]}>{ts(run.status)}</Badge>
+                </Link>
+              </Card>
+            ))}
+          </Stagger>
+        </div>
       )}
       {creating && <NewRunDialog onClose={() => setCreating(false)} />}
     </Page>
@@ -456,7 +460,7 @@ function Register({ run }: { run: BonusRunView }) {
       <div className="px-4 pt-4">
         <CardHeader title={t('title')} subtitle={t('subtitle')} />
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
         <table className="w-full min-w-[720px] text-callout">
           <caption className="sr-only">{t('title')}</caption>
           <thead>

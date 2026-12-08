@@ -63,7 +63,6 @@ export function GratuityPage() {
             value={date}
             onValueChange={setAsOf}
             {...(today.data ? { today: today.data } : {})}
-            aria-label={t('asOf')}
           />
         </Field>
         <Field label={t('entity')}>
@@ -95,7 +94,7 @@ export function GratuityPage() {
             />
           ) : (
             <Card padding="none" data-testid="gratuity-table">
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
                 <table className="w-full min-w-[640px] text-callout">
                   <caption className="sr-only">{t('title')}</caption>
                   <thead>

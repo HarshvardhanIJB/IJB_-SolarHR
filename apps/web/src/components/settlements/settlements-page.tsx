@@ -25,7 +25,7 @@ import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import {
   DEADLINE_TONE,
@@ -53,6 +53,7 @@ export function SettlementsPage() {
     { retry: false },
   );
   const [starting, setStarting] = useState(false);
+  const startButton = useRef<HTMLButtonElement>(null);
   const rows = list.data?.rows ?? [];
   const overdue = rows.filter((r) => r.deadline === 'overdue').length;
   const dueToday = rows.filter((r) => r.deadline === 'due_today').length;
@@ -67,6 +68,7 @@ export function SettlementsPage() {
             <Button
               variant="primary"
               leading={<Plus />}
+              ref={startButton}
               onClick={() => setStarting(true)}
               data-testid="start-settlement"
             >
@@ -109,7 +111,14 @@ export function SettlementsPage() {
         </>
       )}
       {starting && (
-        <StartDialog today={list.data?.today ?? ''} onClose={() => setStarting(false)} />
+        <StartDialog
+          today={list.data?.today ?? ''}
+          onClose={() => {
+            setStarting(false);
+            // The dialog has no trigger of its own: give focus back to the button that opened it.
+            requestAnimationFrame(() => startButton.current?.focus());
+          }}
+        />
       )}
     </Page>
   );
@@ -123,44 +132,45 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
   const tn = useTranslations('settlements.next');
   const day = useDayLabel();
   return (
-    <Stagger as="ul" className="flex flex-col gap-3" role="list" data-testid="settlements">
-      {rows.map((row) => (
-        <Card
-          key={row.id}
-          as="li"
-          interactive
-          padding="md"
-          data-testid="settlement-row"
-          data-status={row.status}
-          data-deadline={row.deadline}
-        >
-          <Link
-            href={`/staff/payroll/settlements/${row.id}`}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+    <div data-testid="settlements">
+      <Stagger as="ul" className="flex flex-col gap-3" role="list">
+        {rows.map((row) => (
+          <Card
+            key={row.id}
+            interactive
+            padding="md"
+            data-testid="settlement-row"
+            data-status={row.status}
+            data-deadline={row.deadline}
           >
-            <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-              <span className="block text-headline sm:truncate">{row.personName}</span>
-              <span className="block text-callout text-text-2">
-                {tr(row.reason as 'resignation')} ·{' '}
-                {t('lastDay', { date: day(row.lastWorkingDay) })}
+            <Link
+              href={`/staff/payroll/settlements/${row.id}`}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+            >
+              <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+                <span className="block text-headline sm:truncate">{row.personName}</span>
+                <span className="block text-callout text-text-2">
+                  {tr(row.reason as 'resignation')} ·{' '}
+                  {t('lastDay', { date: day(row.lastWorkingDay) })}
+                </span>
+                {row.nextAction && (
+                  <span className="block text-caption text-text-2">{tn(row.nextAction)}</span>
+                )}
               </span>
-              {row.nextAction && (
-                <span className="block text-caption text-text-2">{tn(row.nextAction)}</span>
+              {row.dueOn && (
+                <span className="text-callout text-text-2">
+                  {t('dueOn', { date: day(row.dueOn) })}
+                </span>
               )}
-            </span>
-            {row.dueOn && (
-              <span className="text-callout text-text-2">
-                {t('dueOn', { date: day(row.dueOn) })}
-              </span>
-            )}
-            <Badge tone={DEADLINE_TONE[row.deadline]}>{td(row.deadline)}</Badge>
-            {row.onHold && <Badge tone="warning">{t('onHold')}</Badge>}
-            {row.recoverable && <Badge tone="warning">{t('recoverable')}</Badge>}
-            <Badge tone={STATUS_TONE[row.status]}>{ts(row.status)}</Badge>
-          </Link>
-        </Card>
-      ))}
-    </Stagger>
+              <Badge tone={DEADLINE_TONE[row.deadline]}>{td(row.deadline)}</Badge>
+              {row.onHold && <Badge tone="warning">{t('onHold')}</Badge>}
+              {row.recoverable && <Badge tone="warning">{t('recoverable')}</Badge>}
+              <Badge tone={STATUS_TONE[row.status]}>{ts(row.status)}</Badge>
+            </Link>
+          </Card>
+        ))}
+      </Stagger>
+    </div>
   );
 }
 
@@ -228,12 +238,7 @@ function StartDialog({ today, onClose }: { today: string; onClose: () => void })
       >
         <div className="flex flex-col gap-4">
           <Field label={t('lastDay')} hint={t('lastDayHint')}>
-            <DatePicker
-              value={lastDay}
-              onValueChange={setLastDay}
-              {...(today ? { today } : {})}
-              aria-label={t('lastDay')}
-            />
+            <DatePicker value={lastDay} onValueChange={setLastDay} {...(today ? { today } : {})} />
           </Field>
           <Field label={t('person')}>
             <Combobox

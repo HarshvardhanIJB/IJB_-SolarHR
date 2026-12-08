@@ -70,7 +70,7 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('stage-bar')).toHaveAttribute('data-status', 'paid');
       await expect(page.getByTestId('totals')).toBeVisible();
-      await expect(page.getByTestId('group-settlement')).toContainText('Notice not served');
+      await expect(page.getByTestId('group-recoveries')).toContainText('Notice not served');
       await expect(page.getByTestId('statement-download')).toBeVisible();
     },
     mask: (page) => [page.getByTestId('trail')],
