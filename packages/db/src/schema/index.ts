@@ -29,3 +29,4 @@ export * from './payroll-outputs';
 export * from './demo-suggestions';
 export * from './statutory';
 export * from './expenses';
+export * from './settlements';
