@@ -204,6 +204,13 @@
       "when": 1795619964629,
       "tag": "0028_statutory",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796723685623,
+      "tag": "0029_assets_movements",
+      "breakpoints": true
     }
   ]
 }

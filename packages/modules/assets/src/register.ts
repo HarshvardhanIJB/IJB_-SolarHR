@@ -1,0 +1,573 @@
+import ExcelJS from 'exceljs';
+import { z } from 'zod';
+import { and, asc, desc, eq, ilike, or, sql } from '@solarhr/db/orm';
+import {
+  assetEvents as assetHistory,
+  assetHoldings,
+  assets,
+  assetTypes,
+  assetWriteOffs,
+  departments,
+  legalEntities,
+  locations,
+  people,
+  users,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  defineApprovalEntity,
+  hasPermission,
+  NotFoundError,
+  submitForApproval,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
+import { neutralizeCell } from '@solarhr/core/excel';
+import { AUDIT, WRITE_OFF_ENTITY } from './constants';
+import { assetsResource, orgToday, requireUser } from './context';
+import { assetsPermissions as p } from './permissions';
+import { ASSET_STATUSES, type AssetStatus } from './pure/constants';
+
+/*
+ * The equipment register. Status moves by the work itself (issue, return, repair); retiring or
+ * writing a thing off is a request a second person approves.
+ */
+
+export type AssetRow = typeof assets.$inferSelect;
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const assetInput = z.object({
+  typeId: z.uuid(),
+  tag: z.string().trim().min(2).max(40),
+  serialNo: z.string().trim().max(60).nullish(),
+  name: z.string().trim().min(2).max(120),
+  purchaseDate: date.nullish(),
+  /** Digits of paise. */
+  purchaseValuePaise: z
+    .string()
+    .regex(/^\d{1,14}$/)
+    .nullish(),
+  warrantyEnd: date.nullish(),
+  locationId: z.uuid().nullish(),
+  legalEntityId: z.uuid().nullish(),
+  departmentId: z.uuid().nullish(),
+  note: z.string().trim().max(500).nullish(),
+});
+export type AssetInput = z.input<typeof assetInput>;
+
+export async function recordAssetEvent(
+  s: ScopedSession,
+  input: {
+    assetId: string;
+    kind: string;
+    onDate: string;
+    personId?: string | null;
+    detail?: Record<string, unknown>;
+  },
+): Promise<void> {
+  await s.tx.insert(assetHistory).values({
+    orgId: s.actor.orgId,
+    assetId: input.assetId,
+    kind: input.kind,
+    onDate: input.onDate,
+    personId: input.personId ?? null,
+    actorId: s.actor.userId,
+    detail: input.detail ?? {},
+  });
+}
+
+/**
+ * Where a thing sat before it was last issued: it goes back there when it leaves a person, so
+ * company stock does not stay with the last holder's department.
+ */
+export async function stockScope(
+  s: ScopedSession,
+  assetId: string,
+): Promise<{ departmentId: string | null; legalEntityId: string | null }> {
+  const [issue] = await s.tx
+    .select({ detail: assetHistory.detail })
+    .from(assetHistory)
+    .where(and(eq(assetHistory.assetId, assetId), eq(assetHistory.kind, 'issued')))
+    .orderBy(desc(assetHistory.createdAt))
+    .limit(1);
+  return {
+    departmentId: (issue?.detail.fromDepartmentId as string | null | undefined) ?? null,
+    legalEntityId: (issue?.detail.fromLegalEntityId as string | null | undefined) ?? null,
+  };
+}
+
+const values = (input: z.output<typeof assetInput>) => ({
+  typeId: input.typeId,
+  tag: input.tag,
+  serialNo: input.serialNo || null,
+  name: input.name,
+  purchaseDate: input.purchaseDate ?? null,
+  purchaseValuePaise: input.purchaseValuePaise ? BigInt(input.purchaseValuePaise) : null,
+  warrantyEnd: input.warrantyEnd ?? null,
+  locationId: input.locationId ?? null,
+  legalEntityId: input.legalEntityId ?? null,
+  departmentId: input.departmentId ?? null,
+  note: input.note ?? null,
+});
+
+async function checkUnique(s: ScopedSession, tag: string, serialNo: string | null, self?: string) {
+  const rows = await s.tx
+    .select({ id: assets.id, tag: assets.tag, serialNo: assets.serialNo })
+    .from(assets)
+    .where(
+      and(
+        eq(assets.orgId, s.actor.orgId),
+        serialNo
+          ? or(
+              sql`lower(${assets.tag}) = lower(${tag})`,
+              sql`lower(${assets.serialNo}) = lower(${serialNo})`,
+            )
+          : sql`lower(${assets.tag}) = lower(${tag})`,
+      ),
+    );
+  for (const row of rows) {
+    if (row.id === self) continue;
+    if (row.tag.toLowerCase() === tag.toLowerCase())
+      throw new ConflictError('errors.assets.tagTaken');
+    throw new ConflictError('errors.assets.serialTaken');
+  }
+}
+
+async function equipmentType(s: ScopedSession, typeId: string) {
+  const [type] = await s.tx
+    .select()
+    .from(assetTypes)
+    .where(and(eq(assetTypes.orgId, s.actor.orgId), eq(assetTypes.id, typeId)));
+  if (!type || type.family !== 'equipment') throw new ValidationError('errors.assets.unknownType');
+  return type;
+}
+
+export async function createAsset(s: ScopedSession, raw: AssetInput): Promise<{ id: string }> {
+  const parsed = assetInput.safeParse(raw);
+  if (!parsed.success) throw new ValidationError('errors.assets.invalid');
+  const row = { ...values(parsed.data), orgId: s.actor.orgId, custodianPersonId: null };
+  if (!(await s.allows(assetsResource, p['assets.register.manage'], row)))
+    throw new AccessDeniedError();
+  const type = await equipmentType(s, row.typeId);
+  if (type.requiresSerial && !row.serialNo)
+    throw new ValidationError('errors.assets.serialRequired');
+  await checkUnique(s, row.tag, row.serialNo);
+  const [created] = await s.tx
+    .insert(assets)
+    .values({ ...row, createdBy: s.actor.userId, updatedBy: s.actor.userId })
+    .returning({ id: assets.id });
+  const today = await orgToday(s.tx, s.actor.orgId);
+  await recordAssetEvent(s, { assetId: created!.id, kind: 'added', onDate: today });
+  await s.audit({
+    action: 'assets.asset.create',
+    entityType: AUDIT.asset,
+    entityId: created!.id,
+    after: { tag: row.tag, typeId: row.typeId, status: 'in_stock' },
+  });
+  return { id: created!.id };
+}
+
+/** The asset, when it is in the actor's scope for `permission`. */
+export async function requireAsset(
+  s: ScopedSession,
+  assetId: string,
+  permission: string,
+): Promise<AssetRow> {
+  const scope = await s.where(assetsResource, permission);
+  const [row] = await s.tx
+    .select()
+    .from(assets)
+    .where(and(scope, eq(assets.id, assetId)))
+    .for('update');
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+export async function updateAsset(
+  s: ScopedSession,
+  assetId: string,
+  raw: AssetInput,
+): Promise<void> {
+  const parsed = assetInput.safeParse(raw);
+  if (!parsed.success) throw new ValidationError('errors.assets.invalid');
+  const before = await requireAsset(s, assetId, p['assets.register.manage']);
+  const next = values(parsed.data);
+  if (next.typeId !== before.typeId) throw new ValidationError('errors.assets.typeFixed');
+  // While issued, the holder's seat decides who sees the thing.
+  if (before.status === 'issued') {
+    next.departmentId = before.departmentId;
+    next.legalEntityId = before.legalEntityId;
+  }
+  if (
+    !(await s.allows(assetsResource, p['assets.register.manage'], {
+      ...next,
+      orgId: s.actor.orgId,
+      custodianPersonId: before.custodianPersonId,
+    }))
+  )
+    throw new AccessDeniedError();
+  const type = await equipmentType(s, next.typeId);
+  if (type.requiresSerial && !next.serialNo)
+    throw new ValidationError('errors.assets.serialRequired');
+  await checkUnique(s, next.tag, next.serialNo, assetId);
+  await s.tx
+    .update(assets)
+    .set({ ...next, updatedBy: s.actor.userId })
+    .where(eq(assets.id, assetId));
+  const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
+    (key) => String(next[key] ?? '') !== String(before[key] ?? ''),
+  );
+  if (changed.length === 0) return;
+  const today = await orgToday(s.tx, s.actor.orgId);
+  await recordAssetEvent(s, { assetId, kind: 'edited', onDate: today, detail: { changed } });
+  await s.audit({
+    action: 'assets.asset.update',
+    entityType: AUDIT.asset,
+    entityId: assetId,
+    metadata: { fields: changed },
+  });
+}
+
+/** Into repair from stock, or back from repair. */
+export async function setRepair(
+  s: ScopedSession,
+  assetId: string,
+  input: { underRepair: boolean; note?: string | null },
+): Promise<void> {
+  const row = await requireAsset(s, assetId, p['assets.register.manage']);
+  const from: AssetStatus = input.underRepair ? 'in_stock' : 'under_repair';
+  const to: AssetStatus = input.underRepair ? 'under_repair' : 'in_stock';
+  if (row.status !== from) throw new ConflictError('errors.assets.wrongStatus');
+  await s.tx
+    .update(assets)
+    .set({ status: to, updatedBy: s.actor.userId })
+    .where(eq(assets.id, assetId));
+  const today = await orgToday(s.tx, s.actor.orgId);
+  await recordAssetEvent(s, {
+    assetId,
+    kind: input.underRepair ? 'sent_for_repair' : 'repaired',
+    onDate: today,
+    detail: input.note ? { note: input.note.slice(0, 200) } : {},
+  });
+  await s.audit({
+    action: 'assets.asset.status',
+    entityType: AUDIT.asset,
+    entityId: assetId,
+    before: { status: from },
+    after: { status: to },
+  });
+}
+
+export async function requestWriteOff(
+  s: ScopedSession,
+  assetId: string,
+  input: { toStatus: 'lost' | 'retired'; reason: string },
+): Promise<{ id: string; approvalRequestId: string }> {
+  const userId = requireUser(s);
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.assets.reasonRequired');
+  const row = await requireAsset(s, assetId, p['assets.register.manage']);
+  if (row.status === input.toStatus || row.status === 'retired')
+    throw new ConflictError('errors.assets.wrongStatus');
+  // A thing somebody holds can be written off as lost; it cannot be retired from under them.
+  if (row.status === 'issued' && input.toStatus === 'retired')
+    throw new ConflictError('errors.assets.returnFirst');
+  const [open] = await s.tx
+    .select({ id: assetWriteOffs.id })
+    .from(assetWriteOffs)
+    .where(and(eq(assetWriteOffs.assetId, assetId), eq(assetWriteOffs.status, 'pending')));
+  if (open) throw new ConflictError('errors.assets.requestOpen');
+  const [request] = await s.tx
+    .insert(assetWriteOffs)
+    .values({
+      orgId: s.actor.orgId,
+      assetId,
+      toStatus: input.toStatus,
+      reason,
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+      createdBy: userId,
+      updatedBy: userId,
+    })
+    .returning({ id: assetWriteOffs.id });
+  await s.audit({
+    action: 'assets.write_off.request',
+    entityType: AUDIT.writeOff,
+    entityId: request!.id,
+    metadata: { assetId, toStatus: input.toStatus },
+  });
+  const approval = await submitForApproval(s, {
+    entityType: WRITE_OFF_ENTITY,
+    entityId: request!.id,
+    makerId: userId,
+    title: `${input.toStatus === 'lost' ? 'Write off' : 'Retire'} ${row.tag}`,
+    facts: {
+      ...(row.departmentId ? { departmentId: row.departmentId } : {}),
+      ...(row.legalEntityId ? { legalEntityId: row.legalEntityId } : {}),
+    },
+  });
+  return { id: request!.id, approvalRequestId: approval.id };
+}
+
+async function applyWriteOff(trusted: ScopedSession, requestId: string, by: string | null) {
+  const [request] = await trusted.tx
+    .select()
+    .from(assetWriteOffs)
+    .where(eq(assetWriteOffs.id, requestId))
+    .for('update');
+  if (!request || request.status !== 'pending') throw new ConflictError('errors.assets.notPending');
+  const [asset] = await trusted.tx
+    .select()
+    .from(assets)
+    .where(eq(assets.id, request.assetId))
+    .for('update');
+  if (!asset) throw new NotFoundError();
+  const today = await orgToday(trusted.tx, trusted.actor.orgId);
+  await trusted.tx
+    .update(assetHoldings)
+    .set({ outcome: 'not_returned', returnedOn: today, returnNote: 'Written off', updatedBy: by })
+    .where(and(eq(assetHoldings.assetId, asset.id), eq(assetHoldings.outcome, 'held')));
+  const home = asset.status === 'issued' ? await stockScope(trusted, asset.id) : {};
+  await trusted.tx
+    .update(assets)
+    .set({ status: request.toStatus, custodianPersonId: null, ...home, updatedBy: by })
+    .where(eq(assets.id, asset.id));
+  await trusted.tx
+    .update(assetWriteOffs)
+    .set({ status: 'approved', decidedAt: new Date() })
+    .where(eq(assetWriteOffs.id, requestId));
+  await recordAssetEvent(trusted, {
+    assetId: asset.id,
+    kind: request.toStatus,
+    onDate: today,
+    personId: asset.custodianPersonId,
+    detail: { approvedBy: by },
+  });
+  await trusted.audit({
+    action: 'assets.asset.status',
+    entityType: AUDIT.asset,
+    entityId: asset.id,
+    before: { status: asset.status },
+    after: { status: request.toStatus },
+    metadata: { writeOffId: requestId, proposedBy: request.createdBy, approvedBy: by },
+  });
+}
+
+async function closeWriteOff(
+  trusted: ScopedSession,
+  requestId: string,
+  status: 'rejected' | 'withdrawn',
+) {
+  await trusted.tx
+    .update(assetWriteOffs)
+    .set({ status, decidedAt: new Date() })
+    .where(and(eq(assetWriteOffs.id, requestId), eq(assetWriteOffs.status, 'pending')));
+}
+
+export function registerWriteOffApproval(): void {
+  defineApprovalEntity({
+    entityType: WRITE_OFF_ENTITY,
+    readPermission: p['assets.register.read'],
+    onApproved: ({ trusted, request, session }) =>
+      applyWriteOff(trusted, request.entityId, session.actor.userId),
+    onRejected: ({ trusted, request }) => closeWriteOff(trusted, request.entityId, 'rejected'),
+    onWithdrawn: ({ trusted, request }) => closeWriteOff(trusted, request.entityId, 'withdrawn'),
+  });
+}
+
+export const assetFilters = z.object({
+  q: z.string().trim().max(60).optional(),
+  status: z.enum(ASSET_STATUSES).optional(),
+  typeId: z.uuid().optional(),
+  departmentId: z.uuid().optional(),
+  locationId: z.uuid().optional(),
+  legalEntityId: z.uuid().optional(),
+});
+export type AssetFilters = z.input<typeof assetFilters>;
+
+export interface AssetListRow {
+  id: string;
+  tag: string;
+  serialNo: string | null;
+  name: string;
+  typeId: string;
+  typeName: string;
+  status: AssetStatus;
+  holderId: string | null;
+  holderName: string | null;
+  department: string | null;
+  location: string | null;
+  entity: string | null;
+  purchaseDate: string | null;
+  purchaseValuePaise: string | null;
+  warrantyEnd: string | null;
+}
+
+export async function listAssets(
+  s: ScopedSession,
+  raw: AssetFilters = {},
+): Promise<AssetListRow[]> {
+  const filters = assetFilters.parse(raw);
+  const scope = await s.where(assetsResource, p['assets.register.read']);
+  const like = filters.q ? `%${filters.q.replace(/[\\%_]/g, '\\$&')}%` : null;
+  const rows = await s.tx
+    .select({
+      asset: assets,
+      typeName: assetTypes.name,
+      holderName: people.fullName,
+      department: departments.name,
+      location: locations.name,
+      entity: legalEntities.code,
+    })
+    .from(assets)
+    .innerJoin(assetTypes, eq(assetTypes.id, assets.typeId))
+    .leftJoin(people, eq(people.id, assets.custodianPersonId))
+    .leftJoin(departments, eq(departments.id, assets.departmentId))
+    .leftJoin(locations, eq(locations.id, assets.locationId))
+    .leftJoin(legalEntities, eq(legalEntities.id, assets.legalEntityId))
+    .where(
+      and(
+        scope,
+        filters.status ? eq(assets.status, filters.status) : undefined,
+        filters.typeId ? eq(assets.typeId, filters.typeId) : undefined,
+        filters.departmentId ? eq(assets.departmentId, filters.departmentId) : undefined,
+        filters.locationId ? eq(assets.locationId, filters.locationId) : undefined,
+        filters.legalEntityId ? eq(assets.legalEntityId, filters.legalEntityId) : undefined,
+        like
+          ? or(
+              ilike(assets.tag, like),
+              ilike(assets.serialNo, like),
+              ilike(assets.name, like),
+              ilike(people.fullName, like),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(asc(assets.tag));
+  return rows.map(({ asset, ...rest }) => ({
+    id: asset.id,
+    tag: asset.tag,
+    serialNo: asset.serialNo,
+    name: asset.name,
+    typeId: asset.typeId,
+    status: asset.status,
+    holderId: asset.custodianPersonId,
+    purchaseDate: asset.purchaseDate,
+    purchaseValuePaise: asset.purchaseValuePaise?.toString() ?? null,
+    warrantyEnd: asset.warrantyEnd,
+    ...rest,
+  }));
+}
+
+export async function getAsset(s: ScopedSession, assetId: string) {
+  const [row] = await listAssetsById(s, assetId);
+  if (!row) throw new NotFoundError();
+  const [asset] = await s.tx.select().from(assets).where(eq(assets.id, assetId));
+  const history = await s.tx
+    .select({
+      id: assetHistory.id,
+      kind: assetHistory.kind,
+      onDate: assetHistory.onDate,
+      detail: assetHistory.detail,
+      personName: people.fullName,
+      actorName: users.name,
+    })
+    .from(assetHistory)
+    .leftJoin(people, eq(people.id, assetHistory.personId))
+    .leftJoin(users, eq(users.id, assetHistory.actorId))
+    .where(and(eq(assetHistory.orgId, s.actor.orgId), eq(assetHistory.assetId, assetId)))
+    .orderBy(desc(assetHistory.createdAt));
+  const [writeOff] = await s.tx
+    .select({
+      id: assetWriteOffs.id,
+      toStatus: assetWriteOffs.toStatus,
+      reason: assetWriteOffs.reason,
+    })
+    .from(assetWriteOffs)
+    .where(and(eq(assetWriteOffs.assetId, assetId), eq(assetWriteOffs.status, 'pending')));
+  const [holding] = await s.tx
+    .select({ id: assetHoldings.id, issuedOn: assetHoldings.issuedOn })
+    .from(assetHoldings)
+    .where(and(eq(assetHoldings.assetId, assetId), eq(assetHoldings.outcome, 'held')));
+  return {
+    ...row,
+    locationId: asset!.locationId,
+    legalEntityId: asset!.legalEntityId,
+    departmentId: asset!.departmentId,
+    note: asset!.note,
+    holding: holding ?? null,
+    writeOff: writeOff ?? null,
+    history,
+    can: {
+      manage: await s.allows(assetsResource, p['assets.register.manage'], asset!),
+      seeMoney: hasPermission(s.actor, p['assets.register.read']),
+    },
+  };
+}
+
+async function listAssetsById(s: ScopedSession, assetId: string) {
+  const [asset] = await s.tx
+    .select({ tag: assets.tag })
+    .from(assets)
+    .where(and(await s.where(assetsResource, p['assets.register.read']), eq(assets.id, assetId)));
+  if (!asset) return [];
+  return (await listAssets(s, { q: asset.tag })).filter((r) => r.id === assetId);
+}
+
+/** The register as a workbook, with the same filters and scope as the screen. */
+export async function exportRegister(
+  s: ScopedSession,
+  filters: AssetFilters = {},
+): Promise<{ fileName: string; base64: string; rows: number }> {
+  const rows = await listAssets(s, filters);
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('Assets');
+  sheet.columns = [
+    { header: 'Asset tag', key: 'tag', width: 16 },
+    { header: 'Type', key: 'typeName', width: 18 },
+    { header: 'Name', key: 'name', width: 28 },
+    { header: 'Serial number', key: 'serialNo', width: 20 },
+    { header: 'Status', key: 'status', width: 14 },
+    { header: 'Held by', key: 'holderName', width: 24 },
+    { header: 'Department', key: 'department', width: 20 },
+    { header: 'Location', key: 'location', width: 20 },
+    { header: 'Legal entity', key: 'entity', width: 12 },
+    { header: 'Purchased', key: 'purchaseDate', width: 14 },
+    { header: 'Purchase value (₹)', key: 'value', width: 18 },
+    { header: 'Warranty ends', key: 'warrantyEnd', width: 14 },
+  ];
+  const day = (iso: string | null) => (iso ? iso.split('-').reverse().join('-') : '');
+  for (const row of rows) {
+    const paise = row.purchaseValuePaise ? BigInt(row.purchaseValuePaise) : null;
+    sheet.addRow({
+      tag: neutralizeCell(row.tag),
+      typeName: neutralizeCell(row.typeName),
+      name: neutralizeCell(row.name),
+      serialNo: neutralizeCell(row.serialNo ?? ''),
+      status: row.status.replace('_', ' '),
+      holderName: neutralizeCell(row.holderName ?? ''),
+      department: neutralizeCell(row.department ?? ''),
+      location: neutralizeCell(row.location ?? ''),
+      entity: neutralizeCell(row.entity ?? ''),
+      purchaseDate: day(row.purchaseDate),
+      value: paise === null ? '' : `${paise / 100n}.${String(paise % 100n).padStart(2, '0')}`,
+      warrantyEnd: day(row.warrantyEnd),
+    });
+  }
+  sheet.getRow(1).font = { bold: true };
+  await s.audit({
+    action: 'export',
+    entityType: AUDIT.asset,
+    entityId: s.actor.orgId,
+    metadata: { rows: rows.length, filters },
+  });
+  const buffer = await book.xlsx.writeBuffer();
+  const today = await orgToday(s.tx, s.actor.orgId);
+  return {
+    fileName: `asset-register-${today}.xlsx`,
+    base64: Buffer.from(buffer).toString('base64'),
+    rows: rows.length,
+  };
+}

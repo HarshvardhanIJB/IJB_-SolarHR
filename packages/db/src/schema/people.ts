@@ -325,6 +325,11 @@ export const employmentDetails = pgTable(
     confirmationDate: date('confirmation_date'),
     exitDate: date('exit_date'),
     exitReason: text('exit_reason'),
+    /**
+     * Set on the employment that follows a move to another seat (WP-55): the same engagement carries
+     * on, so the employee code and joining date are the earlier ones and it is not a new join.
+     */
+    continuesEmploymentId: uuid('continues_employment_id').references(() => employments.id),
     ...makers(),
     ...timestamps(),
   },
@@ -332,7 +337,7 @@ export const employmentDetails = pgTable(
     uniqueIndex('employment_details_employment_uq').on(t.employmentId),
     uniqueIndex('employment_details_code_uq')
       .on(t.orgId, t.employeeCode)
-      .where(sql`${t.employeeCode} is not null`),
+      .where(sql`${t.employeeCode} is not null and ${t.continuesEmploymentId} is null`),
     check(
       'employment_details_exit_ck',
       sql`${t.exitDate} is null or ${t.dateOfJoining} is null or ${t.exitDate} >= ${t.dateOfJoining}`,
