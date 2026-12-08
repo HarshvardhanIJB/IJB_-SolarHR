@@ -54,7 +54,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 34 | Payroll outputs | S | 04, 33 | PAY-08..11, 15 | Payslip, salary register, bank file, journal match engine totals to the paisa | done |
 | 35 | Income tax | O | 32 | TAX-01, 03, 04, 07 as a pure calculator; declaration storage and screens, certificates and return data (TAX-02, 05, 06) follow as a later package | Golden tax cases for both regimes and both tax-law versions | done |
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | done |
-| 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | ready |
+| 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | running |
 | 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | ready |
 
 ## Phase 4 — Requests and rewards
@@ -77,7 +77,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | ready |
 | 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | ready |
 | 54 | Offboarding | S | 37 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | todo |
-| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | ready |
+| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | running |
 
 ## Phase 6 — Insight and extend
 
