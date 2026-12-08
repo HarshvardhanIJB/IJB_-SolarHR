@@ -9,6 +9,7 @@ import {
 } from '@solarhr/core/testing';
 import { employmentFactsList } from '@solarhr/module-compensation';
 import {
+  addOneOffPeople,
   approveRun,
   createPayGroup,
   createRun,
@@ -493,7 +494,11 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
           (BigInt(r.bonus ?? '0') > 0n || BigInt(r.exGratia ?? '0') > 0n),
       )
       .map((r) => r.personId);
-    const leaverA = payable.find((p) => groupA.includes(p))!;
+    const payableA = payable.filter((p) => groupA.includes(p));
+    // Two people of the first group: one leaves (then stays), one is left out of the run.
+    expect(payableA.length).toBeGreaterThan(1);
+    const leaverA = payableA[0]!;
+    const missedA = payableA[1]!;
     const ashaId = st.team.fx.persons.asha;
     expect(leaverA).toBeTruthy();
     expect(payable).toContain(ashaId);
@@ -566,43 +571,47 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     const runA = await as(st, st.preparer, (s) =>
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2027-01' }),
     );
-    await approveThrough(runA.id);
-    expect(await sheetHasBonus(runA.id, leaverA)).toBe(false);
-    // The exit was a mistake: cancelled, the run is computed again; the person is now left out of
-    // the run (N6: a supplementary run of the month pays the bonus of someone left out).
-    await as(st, st.preparer, (s) =>
-      cancelSettlement(s, { id: exit.id, reason: 'Resignation withdrawn (test).' }),
-    );
-    await sendBack(runA.id, 'Resignation withdrawn: compute again.');
+    // N6: someone left out of the pay month's run.
     await as(st, st.preparer, (s) =>
       excludePerson(s, {
         runId: runA.id,
-        personId: leaverA,
+        personId: missedA,
         reason: 'Paid in a supplementary run.',
       }),
     );
     await approveThrough(runA.id);
+    expect(await sheetHasBonus(runA.id, leaverA)).toBe(false);
     await lock(runA.id);
     await pay(runA.id, '2027-01-28', 'FNP-JAN-A');
     let paid = await paidBy();
     for (const p of payable)
-      expect(paid.get(p)).toBe(groupA.includes(p) && p !== leaverA ? runA.id : null);
+      expect(paid.get(p)).toBe(
+        groupA.includes(p) && p !== leaverA && p !== missedA ? runA.id : null,
+      );
     expect(await status()).toBe('approved');
-
+    // The exit was a mistake, found after the January run was paid: the settlement is cancelled
+    // and the bonus it was to pay is now payroll's. A payroll user creates a supplementary run of
+    // January and adds the person for one-off payments: the bonus comes with it.
+    const cancelled = await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id: exit.id, reason: 'Resignation withdrawn (test).' }),
+    );
+    expect(cancelled.employment).toBe('reopened');
     const suppA = await as(st, st.preparer, (s) =>
       createRun(s, {
         payGroupId: st.team.payGroupId,
         kind: 'supplementary',
         month: '2027-01',
-        label: 'Left out of January',
+        label: 'Bonus after a withdrawn resignation, and the person left out',
         payDate: '2027-01-28',
       }),
     );
+    await as(st, st.preparer, (s) => addOneOffPeople(s, { runId: suppA.id, personIds: [leaverA] }));
     await approveThrough(suppA.id);
     await lock(suppA.id);
     await pay(suppA.id, '2027-01-28', 'FNP-JAN-A2');
     paid = await paidBy();
     expect(paid.get(leaverA)).toBe(suppA.id);
+    expect(paid.get(missedA)).toBe(suppA.id);
     expect(await status()).toBe('approved');
 
     // Second pay group, Asha's pay held in it (N6): her bonus waits for the release.

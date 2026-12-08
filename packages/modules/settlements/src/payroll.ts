@@ -3,6 +3,7 @@ import {
   bonusRunPeople,
   bonusRuns,
   payrollRunPeople,
+  payrollRuns,
   settlements,
   type SettlementRow,
 } from '@solarhr/db';
@@ -156,13 +157,36 @@ export function registerSettlementPayroll(): void {
       const t = trustedSession(s);
       let personIds = people.map((p) => p.personId);
       if (run.kind === 'supplementary') {
-        // Only the people the regular run of the month left out (they are computed in full here).
-        const full = await t.tx
-          .select({ personId: payrollRunPeople.personId })
+        // People the regular run of the month left out (computed in full here), and people added
+        // for one-off payments whose regular run of the month is already paid without their bonus
+        // (a settlement that was to pay it was cancelled afterwards): never someone whose regular
+        // run is still unpaid, which may yet pay it.
+        const here = await t.tx
+          .select({ personId: payrollRunPeople.personId, mode: payrollRunPeople.mode })
           .from(payrollRunPeople)
-          .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.mode, 'full')));
-        const inFull = new Set(full.map((f) => f.personId));
-        personIds = personIds.filter((id) => inFull.has(id));
+          .where(eq(payrollRunPeople.runId, run.id));
+        const full = new Set(here.filter((h) => h.mode === 'full').map((h) => h.personId));
+        const oneOff = here.filter((h) => h.mode === 'one_off').map((h) => h.personId);
+        const settledRegular = oneOff.length
+          ? await t.tx
+              .select({ personId: payrollRunPeople.personId })
+              .from(payrollRunPeople)
+              .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+              .where(
+                and(
+                  eq(payrollRuns.orgId, t.actor.orgId),
+                  eq(payrollRuns.legalEntityId, run.legalEntityId),
+                  eq(payrollRuns.kind, 'regular'),
+                  eq(payrollRuns.status, 'paid'),
+                  eq(payrollRuns.periodFrom, run.periodFrom),
+                  eq(payrollRunPeople.mode, 'full'),
+                  eq(payrollRunPeople.state, 'included'),
+                  inArray(payrollRunPeople.personId, oneOff),
+                ),
+              )
+          : [];
+        const late = new Set(settledRegular.map((r) => r.personId));
+        personIds = personIds.filter((id) => full.has(id) || late.has(id));
       }
       const rows = await dueBonusRows(t, {
         legalEntityId: run.legalEntityId,
