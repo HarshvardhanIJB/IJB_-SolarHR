@@ -30,6 +30,7 @@ import {
   useErrorText,
   useFail,
   useNs,
+  useReturnFocus,
 } from '../records/shared';
 
 /** What the signed-in person holds, what they still have to sign for, and reporting a problem. */
@@ -48,6 +49,7 @@ export function MyAssetsPage() {
   const photoRequest = trpc.assets.mine.photoRequest.useMutation();
   const photoComplete = trpc.assets.mine.photoComplete.useMutation();
   const [problem, setProblem] = useState<{ id: string; item: string } | null>(null);
+  useReturnFocus(problem !== null);
   const [kind, setKind] = useState<'damaged' | 'lost'>('damaged');
   const [when, setWhen] = useState('');
   const [what, setWhat] = useState('');

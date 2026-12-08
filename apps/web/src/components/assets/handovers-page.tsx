@@ -22,7 +22,16 @@ import { CONDITIONS, type Condition } from '@solarhr/module-assets/pure';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { day, openLink, Row, sendFile, useErrorText, useFail, useNs } from '../records/shared';
+import {
+  day,
+  openLink,
+  Row,
+  sendFile,
+  useErrorText,
+  useFail,
+  useNs,
+  useReturnFocus,
+} from '../records/shared';
 import { AssetsNav } from './nav';
 
 /** Who was given what; take things back and chase signatures. */
@@ -49,6 +58,7 @@ export function HandoversPage() {
     item: string;
     assetId: string | null;
   } | null>(null);
+  useReturnFocus(returning !== null);
   const [condition, setCondition] = useState<Condition>('good');
   const [note, setNote] = useState('');
   const refresh = () => void utils.assets.invalidate();

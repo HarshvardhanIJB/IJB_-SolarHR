@@ -168,6 +168,10 @@
   },
   "errors": {
     "generic": "Something went wrong. Try again.",
+    "core": {
+      "accessDenied": "You do not have access to this.",
+      "notFound": "This is not here, or you do not have access to it."
+    },
     "assets": {
       "noPolicy": "No asset policy is in force on that date.",
       "invalid": "Check the entries and try again.",

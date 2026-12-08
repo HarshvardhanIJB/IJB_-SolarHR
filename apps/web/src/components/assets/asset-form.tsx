@@ -13,7 +13,7 @@ import {
 } from '@solarhr/ui';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { DateField, useFail, useNs } from '../records/shared';
+import { DateField, useFail, useNs, useReturnFocus } from '../records/shared';
 
 export interface AssetValues {
   typeId: string;
@@ -59,6 +59,7 @@ export function AssetForm({
 }) {
   const t = useNs('assets.form');
   const fail = useFail();
+  useReturnFocus(open);
   const utils = trpc.useUtils();
   const options = trpc.assets.options.useQuery(undefined, { enabled: open });
   const types = trpc.assets.types.list.useQuery(undefined, { enabled: open });

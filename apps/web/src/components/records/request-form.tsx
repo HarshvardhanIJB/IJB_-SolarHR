@@ -26,7 +26,7 @@ import {
   type FieldDef,
   type Section,
 } from './fields';
-import { DateField, sendFile, useFail, useNs } from './shared';
+import { DateField, sendFile, useFail, useNs, useReturnFocus } from './shared';
 
 type Values = Record<string, string | boolean>;
 interface Nominee {
@@ -65,6 +65,7 @@ export function RequestForm({
   const tf = useNs('records.field');
   const to = useNs('records.option');
   const fail = useFail();
+  useReturnFocus(open);
   const utils = trpc.useUtils();
   const profile = trpc.people.profile.get.useQuery({ personId }, { enabled: open, retry: false });
   const request = trpc.records.changes.request.useMutation();

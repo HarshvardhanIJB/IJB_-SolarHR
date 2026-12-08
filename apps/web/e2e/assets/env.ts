@@ -6,6 +6,7 @@ const auth = (name: string) => join(import.meta.dirname, '..', 'org', '.auth', n
 export const AST_HR_STATE = auth('ast-hr.json');
 export const AST_APPROVER_STATE = auth('ast-approver.json');
 export const AST_HOLDER_STATE = auth('ast-holder.json');
+export const AST_SCREENS_STATE = auth('ast-screens.json');
 export const AST_ENV_FILE = auth('ast-env.json');
 
 /** Invented people of this package. */
@@ -42,3 +43,43 @@ export interface AstRunEnv {
     moveId: string;
   };
 }
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sept',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/** A date as a screen has to print it, day first: "8 Dec 2026". Built by hand, not by the app. */
+export function dayFirst(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+export const addDays = (iso: string, days: number) =>
+  new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * The birthday and joining dates the setup gives, all relative to the organisation's today, so the
+ * celebration list has the same people on any day: Sia's birthday in 3 days, Aarav's today (kept
+ * private), Kavya four years at the company in 5 days, Arun joined 10 days ago.
+ */
+export const celebrationDates = (today: string) => ({
+  siaBirthday: `1992-${addDays(today, 3).slice(5)}`,
+  aaravBirthday: `1992-${today.slice(5)}`,
+  kavyaJoined: `${Number(addDays(today, 5).slice(0, 4)) - 4}-${addDays(today, 5).slice(5)}`,
+  arunJoined: addDays(today, -10),
+});
+
+/** When the equipment was bought: the 1st of this month a year ago, so it is 12 months old. */
+export const boughtOn = (today: string) =>
+  `${Number(today.slice(0, 4)) - 1}-${today.slice(5, 7)}-01`;

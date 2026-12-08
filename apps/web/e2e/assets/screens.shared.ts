@@ -45,6 +45,7 @@ export async function sessionOf(
     baseURL,
     storageState,
     viewport,
+    locale: 'en-GB',
     reducedMotion: 'reduce',
     deviceScaleFactor: viewport.width < 500 ? 2 : 1,
   });

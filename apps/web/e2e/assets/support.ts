@@ -53,7 +53,9 @@ export async function makePerson(input: {
   fullName: string;
   userId: string;
   email: string;
+  joinedOn?: string;
 }): Promise<string> {
+  const joined = input.joinedOn ?? '2024-04-01';
   const org = await orgId();
   await query(
     `insert into positions (org_id, code) values ($1, $2) on conflict (org_id, code) do nothing`,
@@ -61,7 +63,7 @@ export async function makePerson(input: {
   );
   await query(
     `insert into position_versions (org_id, position_id, effective_from, status, title, department_id, grade_id, legal_entity_id)
-     select $1, p.id, '2024-04-01', 'active', $3, d.id, g.id,
+     select $1, p.id, '2020-04-01', 'active', $3, d.id, g.id,
             (select id from legal_entities where org_id = $1 and code = 'DHE')
        from positions p, departments d, grades g
       where p.org_id = $1 and p.code = $2 and d.org_id = $1 and d.name = 'Quality' and g.org_id = $1 and g.code = 'L6'
@@ -75,13 +77,13 @@ export async function makePerson(input: {
   );
   await query(
     `insert into employments (org_id, person_id, position_id, start_date, source)
-     select $1, $2, p.id, '2024-04-01', 'ast-e2e' from positions p where p.org_id = $1 and p.code = $3`,
-    [org, person!.id, input.seatCode],
+     select $1, $2, p.id, $4::date, 'ast-e2e' from positions p where p.org_id = $1 and p.code = $3`,
+    [org, person!.id, input.seatCode, joined],
   );
   await query(
     `insert into employment_details (org_id, employment_id, employee_code, date_of_joining)
-     select $1, e.id, $3, '2024-04-01' from employments e where e.person_id = $2`,
-    [org, person!.id, input.seatCode],
+     select $1, e.id, $3, $4::date from employments e where e.person_id = $2`,
+    [org, person!.id, input.seatCode, joined],
   );
   await query(
     `insert into person_addresses (org_id, person_id, kind, line1, city, state_code, pincode, effective_from)
@@ -168,6 +170,7 @@ export async function restoreAstData(): Promise<void> {
     await run(`delete from person_change_requests where person_id = any($1)`, [people]);
     await run(`delete from person_celebration_preferences where person_id = any($1)`, [people]);
     await run(`delete from person_addresses where person_id = any($1)`, [people]);
+    await run(`delete from person_details where person_id = any($1)`, [people]);
     await run(
       `delete from employment_details where employment_id in (select id from employments where person_id = any($1))`,
       [people],

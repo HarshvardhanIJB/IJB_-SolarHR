@@ -22,7 +22,7 @@ import { ASSET_FAMILIES, type AssetFamily } from '@solarhr/module-assets/pure';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { Row, useFail, useNs } from '../records/shared';
+import { Row, useFail, useNs, useReturnFocus } from '../records/shared';
 import { AssetsNav } from './nav';
 
 const ANY = 'any';
@@ -59,6 +59,8 @@ export function KitsPage() {
   const saveType = trpc.assets.types.save.useMutation();
   const [kit, setKit] = useState<Draft | null>(null);
   const [type, setType] = useState<TypeDraft | null>(null);
+  useReturnFocus(kit !== null);
+  useReturnFocus(type !== null);
   const canEdit = options.data?.can.catalog;
   const done = () => {
     setKit(null);

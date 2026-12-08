@@ -19,8 +19,11 @@ import {
   AST_HR_STATE,
   AST_KIT,
   AST_PEOPLE,
+  AST_SCREENS_STATE,
   AST_SEATS,
   AST_TAG,
+  boughtOn,
+  celebrationDates,
   type AstRunEnv,
 } from './env';
 import {
@@ -60,6 +63,12 @@ setup('make the people, the equipment and the sign-ins', async ({ browser, baseU
     hr: AST_HR_STATE,
     approver: AST_APPROVER_STATE,
     story: AST_HOLDER_STATE,
+    screens: AST_SCREENS_STATE,
+  };
+  const dates = celebrationDates(today());
+  const joined: Partial<Record<keyof typeof roles, string>> = {
+    keyboard: dates.kavyaJoined,
+    approver: dates.arunJoined,
   };
   const users = {} as Record<keyof typeof roles, string>;
   const persons = {} as AstRunEnv['persons'];
@@ -75,8 +84,24 @@ setup('make the people, the equipment and the sign-ins', async ({ browser, baseU
       fullName: AST_PEOPLE[key],
       userId: staff.id,
       email: `${key}.ast@demo.solarhr.test`,
+      ...(joined[key] ? { joinedOn: joined[key] } : {}),
     });
   }
+  for (const [key, born] of [
+    ['screens', dates.siaBirthday],
+    ['story', dates.aaravBirthday],
+  ] as const) {
+    await query(
+      `insert into person_details (org_id, person_id, date_of_birth)
+       select org_id, id, $2 from people where id = $1`,
+      [persons[key], born],
+    );
+  }
+  await query(
+    `insert into person_celebration_preferences (org_id, person_id, hide_birthday)
+     select org_id, id, true from people where id = $1`,
+    [persons.story],
+  );
 
   const hr = await actorById(users.hr);
   const holder = await actorById(users.screens);
@@ -85,7 +110,7 @@ setup('make the people, the equipment and the sign-ins', async ({ browser, baseU
   const type = (code: string) => types.find((t) => t.code === code)!.id;
 
   // Bought a year before today, so the recovery figures do not move with the day they are run.
-  const bought = `${Number(today().slice(0, 4)) - 1}${today().slice(4, 8)}01`;
+  const bought = boughtOn(today());
   const stock: [string, string, number, string][] = [];
   for (let n = 1; n <= 3; n++) {
     stock.push([`${AST_TAG}-LT-${n}`, 'LAPTOP', 60000, 'Demo Notebook 14']);

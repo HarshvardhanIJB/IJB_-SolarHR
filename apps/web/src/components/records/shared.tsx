@@ -5,7 +5,7 @@ import { TRPCClientError } from '@trpc/client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { putToSignedUrl } from '../documents';
 
 /* Small pieces the WP-55 screens (assets, moves, record changes) share. */
@@ -47,6 +47,31 @@ export function useErrorText() {
 export function useFail() {
   const text = useErrorText();
   return useCallback((error: unknown) => toast({ title: text(error), tone: 'negative' }), [text]);
+}
+
+/**
+ * Gives the focus back to whatever opened a sheet or dialog when it closes (these are opened from
+ * state, not from a trigger of the dialog library, which then leaves the focus nowhere).
+ */
+export function useReturnFocus(open: boolean): void {
+  const opener = useRef<HTMLElement | null>(null);
+  const pending = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!open) return;
+    window.clearTimeout(pending.current);
+    opener.current ??=
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Runs on close and also when the sheet is taken off the page.
+    return () => {
+      // The library restores focus on a timer; this runs just after it.
+      pending.current = window.setTimeout(() => {
+        setTimeout(() => {
+          opener.current?.focus();
+          opener.current = null;
+        }, 0);
+      }, 0);
+    };
+  }, [open]);
 }
 
 export const day = (iso: string) => formatDate(iso, 'en-IN');

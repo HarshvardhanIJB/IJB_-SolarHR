@@ -31,6 +31,7 @@ async function open(
     storageState,
     viewport,
     hasTouch: viewport.width < 500,
+    locale: 'en-GB',
     reducedMotion: 'reduce',
     extraHTTPHeaders: { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` },
   });
@@ -180,11 +181,24 @@ test('at exit the recovery is approved and ready for the settlement', async ({
     assetRecoveriesFor(s, { personId: env.persons.story }),
   );
   expect(recoveries.map((r) => r.outcome).sort()).toEqual(['not_returned', 'returned_damaged']);
-  expect(recoveries.every((r) => r.amountPaise > 0n)).toBe(true);
-  const total = recoveries.reduce((sum, r) => sum + r.amountPaise, 0n);
-  await expect(approver.getByTestId('clearance-total')).toContainText(
-    new Intl.NumberFormat('en-IN').format(Number(total / 100n)),
-  );
+  // Both bought 12 months ago (demo policy).
+  // Laptop ₹60,000, straight line over 36 months down to 10% (₹6,000):
+  //   60,000 − (60,000 − 6,000) × 12/36 = 42,000; returned damaged takes 50% = ₹21,000.
+  // Phone ₹20,000, declining balance 40% a year: 20,000 × 60% = 12,000; not returned takes 100%.
+  // Helmet returned: nothing. Total ₹33,000.
+  expect(Object.fromEntries(recoveries.map((r) => [r.outcome, r.amountPaise]))).toEqual({
+    returned_damaged: 2_100_000n,
+    not_returned: 1_200_000n,
+  });
+  await expect(approver.getByTestId('clearance-total')).toHaveText('₹33,000');
+  const shown = approver.getByTestId('clearance-line');
+  const laptop = shown.filter({ hasText: 'Laptop' });
+  for (const fact of ['Returned damaged', '₹21,000', '₹60,000 · 12 months old · 50% of ₹42,000'])
+    await expect(laptop).toContainText(fact);
+  const mobile = shown.filter({ hasText: 'Mobile phone' });
+  for (const fact of ['Not returned', '₹12,000', '₹20,000 · 12 months old · 100% of ₹12,000'])
+    await expect(mobile).toContainText(fact);
+  await expect(shown.filter({ hasText: 'Safety helmet' })).toContainText('₹0');
   const status = await query<{ status: string }>(
     `select a.status from assets a join asset_holdings h on h.asset_id = a.id
       where h.person_id = $1 and a.tag like $2 order by a.tag`,

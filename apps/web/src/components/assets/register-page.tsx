@@ -135,14 +135,16 @@ export function RegisterPage() {
         subtitle={t('subtitle')}
         actions={
           <>
-            <Button
-              leading={<Download aria-hidden="true" />}
-              loading={exporter.isPending}
-              onClick={download}
-              data-testid="asset-export"
-            >
-              {t('export')}
-            </Button>
+            {query.isSuccess && (
+              <Button
+                leading={<Download aria-hidden="true" />}
+                loading={exporter.isPending}
+                onClick={download}
+                data-testid="asset-export"
+              >
+                {t('export')}
+              </Button>
+            )}
             {options.data?.can.manage && (
               <Button
                 variant="primary"
