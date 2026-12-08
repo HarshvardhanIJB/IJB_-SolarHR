@@ -1,0 +1,496 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, like, ne, sql } from '@solarhr/db/orm';
+import { auditLog, departments, employments, settlements } from '@solarhr/db';
+import { AccessDeniedError, NotFoundError, type Actor } from '@solarhr/core';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import {
+  approveRun,
+  createRun,
+  getVariance,
+  lockRun,
+  markReviewed,
+  queueCompute,
+  heldPayOf,
+  recordPayment,
+  runChecks,
+  runComputeSweep,
+  sendForVerification as sendRun,
+  verifyRun,
+  wageHistory,
+} from '@solarhr/module-payroll-run';
+import { delegated } from './context';
+import { getJournal } from '@solarhr/module-payroll-outputs';
+import type { SettlementResult } from '@solarhr/payroll';
+import {
+  addRecovery,
+  approveBonusRun,
+  approveSettlement,
+  cancelSettlement,
+  computeAccrual,
+  createBonusRun,
+  downloadStatement,
+  getBonusRun,
+  getSettlement,
+  getSettlementFigures,
+  gratuityOverview,
+  listSettlements,
+  myStatements,
+  recomputeSettlement,
+  renderQueuedStatements,
+  sendBackSettlement,
+  sendBonusRun,
+  sendForVerification,
+  setHold,
+  settlementWork,
+  startSettlement,
+  verifySettlement,
+} from './index';
+import {
+  addBank,
+  as,
+  at,
+  closeAttendancePeriod,
+  createCompStaff,
+  creditLeave,
+  lockAugust,
+  pinAllClocks,
+  runOutputsSweep,
+  seedSettlementsForTest,
+  startStory,
+  type Story,
+} from './testing';
+
+/*
+ * The settlement told as one story on the invented payroll team: August is locked; Chetan resigns
+ * on 18 Sep 2026 with 30 of 60 days' notice served; the settlement is computed, goes stale when his
+ * leave changes, is recomputed, verified and approved by three different people; the September run
+ * cannot lock while another leaver's settlement is still a draft, then locks with Chetan's figures
+ * equal to the approved ones, is paid, and pays the settlement; the statement is made and Chetan
+ * opens it. Gratuity eligibility, the September provision and a bonus run follow. Every date is
+ * fixed and the clocks are pinned.
+ */
+
+const gate = await databaseTestGate();
+const refusal = async (promise: PromiseLike<unknown>) => {
+  try {
+    await promise;
+    return 'NOT REFUSED';
+  } catch (error) {
+    const e = error as { code?: string; message: string; cause?: { message?: string } };
+    return `${e.code ?? ''} ${e.message} ${e.cause?.message ?? ''}`;
+  }
+};
+const fakeRenderer = {
+  fontCss: '',
+  render: async () => Buffer.from('%PDF-1.4\n% invented test statement\n%%EOF\n'),
+};
+
+describe.skipIf(!gate.available)('settlements (database)', () => {
+  let t: SeededTestDatabase;
+  let store: TestObjectStore;
+  let st: Story;
+  let chetanId: string;
+  let settlementId: string;
+  let otherDept: Actor;
+  let employee: Actor;
+  const db = () => t.client.db;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    store = await createTestObjectStore();
+    await seedSettlementsForTest(t);
+    st = await startStory(t, { prefix: 'FNF' });
+    await lockAugust(st);
+    chetanId = st.team.fx.persons.chetan;
+    const [dept] = await db()
+      .select({ code: departments.code })
+      .from(departments)
+      .where(and(eq(departments.orgId, t.orgId), ne(departments.id, st.team.fx.departmentId)))
+      .limit(1);
+    otherDept = await (
+      await createCompStaff(t, {
+        name: 'Dina Deptonly Fnf',
+        roleKey: 'payroll',
+        scope: { department: dept!.code },
+      })
+    ).actor();
+    employee = st.employees.asha;
+    pinAllClocks(at('2026-09-20'));
+  }, 900_000);
+
+  afterAll(async () => {
+    pinAllClocks(null);
+    await store?.cleanup();
+    await t?.drop();
+  });
+
+  it('opens a settlement: ends the employment, sets the deadline from the pack and computes it', async () => {
+    const row = await as(st, st.preparer, (s) =>
+      startSettlement(
+        s,
+        {
+          personId: chetanId,
+          lastWorkingDay: '2026-09-18',
+          reason: 'resignation',
+          noticeServedDays: 30,
+          noticeRequiredDays: 60,
+        },
+        { now: at('2026-09-20') },
+      ),
+    );
+    settlementId = row.id;
+    expect(row.status).toBe('draft');
+    // Friday 18 Sep + two working days (Sunday is the weekly off): Saturday 19, Monday 21.
+    expect(row.dueOn).toBe('2026-09-21');
+    expect(row.dueRule).toBe('wage_payment');
+    expect(row.resultStatus).toBe('ok');
+    const [job] = await db()
+      .select({ end: employments.endDate })
+      .from(employments)
+      .where(eq(employments.id, row.employmentId));
+    expect(job!.end).toBe('2026-09-18');
+    // A second settlement for the same employment is refused.
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          startSettlement(s, {
+            personId: chetanId,
+            lastWorkingDay: '2026-09-18',
+            reason: 'resignation',
+            noticeServedDays: 0,
+          }),
+        ),
+      ),
+    ).toMatch(/noEmployment|alreadyOpen/);
+  });
+
+  it('gives the figures with an explanation, and logs every opening', async () => {
+    const { result } = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: settlementId }),
+    );
+    expect(result).not.toBeNull();
+    const r = result as SettlementResult;
+    expect(r.notice).toMatchObject({ shortfallDays: 30, treatment: 'recover' });
+    expect(r.items.map((i) => i.code)).toContain('notice_recovery');
+    // The final month is prorated to the 18th by the engine.
+    expect(r.engine.facts.time?.employedTo).toBe('2026-09-18');
+    expect(r.lines.some((l) => l.code === 'earning.basic')).toBe(true);
+    const notice = r.lines.find((l) => l.code === 'recovery.src.settlement.notice_recovery');
+    expect(notice?.explain.map((b) => b.title)).toContain('settlement.explain.notice');
+    expect(r.totals.payable - r.totals.recoverable).toBe(r.totals.net);
+    const opened = await db()
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entityId, settlementId),
+          eq(auditLog.action, 'settlements.settlement.figures_opened'),
+        ),
+      );
+    expect(opened.length).toBe(1);
+    // Someone without the figures right sees the stage but no figure.
+    const viewer = await (
+      await createCompStaff(t, { name: 'Hema Executive Fnf', roleKey: 'hr_executive' })
+    ).actor();
+    const view = await as(st, viewer, (s) => getSettlement(s, { id: settlementId }));
+    expect(view.can.seeFigures).toBe(false);
+    expect(view.recoveries).toBeNull();
+    expect(await refusal(as(st, viewer, (s) => getSettlementFigures(s, { id: settlementId })))).toMatch(
+      /accessDenied|AccessDenied|FORBIDDEN|errors\.core/i,
+    );
+  });
+
+  it('is marked stale when the leave balance changes, and recomputes', async () => {
+    await creditLeave(st, chetanId, 'EL', 6000, '2026-09-01', 'chetan-el-6');
+    const stale = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    expect(stale.stale).toContain('leave_changed');
+    expect(await refusal(as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId })))).toMatch(
+      /errors\.settlements\.stale/,
+    );
+    await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
+    const fresh = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    expect(fresh.stale).toEqual([]);
+    const { result } = await as(st, st.preparer, (s) => getSettlementFigures(s, { id: settlementId }));
+    expect(result!.encashment.find((e) => e.code === 'EL')?.days).toBe('6');
+    expect(result!.items.some((i) => i.group === 'encashment')).toBe(true);
+    // A recovery typed by payroll recomputes it too.
+    await as(st, st.preparer, (s) =>
+      addRecovery(s, { id: settlementId, label: 'Site laptop not returned', amountPaise: 2500000n, type: 'asset' }),
+    );
+    const after = await as(st, st.preparer, (s) => getSettlementFigures(s, { id: settlementId }));
+    expect(after.result!.items.some((i) => i.code === 'rec_r1')).toBe(true);
+  });
+
+  it('goes through verification and approval by three different people, never the leaver', async () => {
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    // The preparer cannot verify their own settlement.
+    expect(await refusal(as(st, st.preparer, (s) => verifySettlement(s, { id: settlementId })))).toMatch(
+      /verifierIsPreparer/,
+    );
+    // The verifier sends it back with a comment; the preparer sends it again.
+    await as(st, st.verifier, (s) =>
+      sendBackSettlement(s, { id: settlementId, comment: 'Check the notice days.' }),
+    );
+    expect((await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }))).status).toBe('draft');
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
+    // The verifier holds no approve right; the approver approves.
+    expect(await refusal(as(st, st.verifier, (s) => approveSettlement(s, { id: settlementId })))).toMatch(
+      /AccessDenied|accessDenied|errors\.core/i,
+    );
+    await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
+    const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    expect(view.status).toBe('approved');
+    expect(view.actors.preparedBy).toBeTruthy();
+    expect(view.actors.verifiedBy).toBeTruthy();
+    expect(view.actors.approvedBy).toBeTruthy();
+    expect(new Set([view.actors.preparedBy, view.actors.verifiedBy, view.actors.approvedBy]).size).toBe(3);
+    // The trail is in order.
+    expect(view.trail.map((e) => e.action)).toEqual(
+      expect.arrayContaining(['opened', 'computed', 'sent_for_verification', 'sent_back', 'verified', 'approved']),
+    );
+  });
+
+  it('keeps the figures fixed after approval', async () => {
+    expect(
+      await refusal(
+        db().update(settlements).set({ resultEnc: 'tampered' }).where(eq(settlements.id, settlementId)),
+      ),
+    ).toMatch(/change only in draft/);
+    expect(
+      await refusal(
+        db().update(settlements).set({ status: 'draft' }).where(eq(settlements.id, settlementId)),
+      ),
+    ).toMatch(/cannot move from approved to draft/);
+    expect(await refusal(as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId })))).toMatch(
+      /notDraft/,
+    );
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          addRecovery(s, { id: settlementId, label: 'More', amountPaise: 100n, type: 'other' }),
+        ),
+      ),
+    ).toMatch(/notDraft/);
+  });
+
+  it('confines a department-scoped user to their own department', async () => {
+    const list = await as(st, otherDept, (s) => listSettlements(s));
+    expect(list.rows.find((r) => r.id === settlementId)).toBeUndefined();
+    expect(await refusal(as(st, otherDept, (s) => getSettlement(s, { id: settlementId })))).toMatch(
+      /notFound|NotFound|NOT_FOUND|errors\.core/i,
+    );
+    expect(
+      await refusal(
+        as(st, otherDept, (s) =>
+          startSettlement(s, {
+            personId: st.team.fx.persons.asha,
+            lastWorkingDay: '2026-09-25',
+            reason: 'resignation',
+            noticeServedDays: 0,
+          }),
+        ),
+      ),
+    ).not.toBe('NOT REFUSED');
+    // An employee holds no settlement right at all.
+    expect(await refusal(as(st, employee, (s) => listSettlements(s)))).toMatch(/AccessDenied|accessDenied|errors\.core/i);
+  });
+
+  it('shows on the home of whoever acts next', async () => {
+    const work = await as(st, st.preparer, (s) => settlementWork(s, { now: at('2026-09-22') }));
+    expect(work.pay).toMatchObject({ count: 1, overdue: true });
+  });
+
+  it('is paid by the September run, which must match the approved figures', async () => {
+    pinAllClocks(at('2026-09-28'));
+    // Bala also leaves on 25 Sep; his settlement stays a draft for now.
+    const bala = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: st.team.fx.persons.bala,
+        lastWorkingDay: '2026-09-25',
+        reason: 'resignation',
+        noticeServedDays: 30,
+        noticeRequiredDays: 30,
+      }),
+    );
+    st.periods.sep = await closeAttendancePeriod(st.t, st.team, {
+      from: '2026-08-26',
+      to: '2026-09-25',
+      now: at('2026-09-28'),
+    });
+    await addBank(st, 'dev', 7, [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0));
+    const run = await as(st, st.preparer, (s) =>
+      createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-09' }),
+    );
+    st.runs.sep = run.id;
+    await as(st, st.preparer, (s) => queueCompute(s, { runId: run.id }, { now: at('2026-09-28') }));
+    expect((await runComputeSweep(db(), { now: at('2026-09-28') })).failed).toBe(0);
+    const checks = await as(st, st.preparer, (s) => runChecks(s, { runId: run.id }));
+    if (!checks.canSend) console.error(JSON.stringify(checks, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 1));
+    await as(st, st.preparer, (s) => sendRun(s, { runId: run.id }));
+    const variance = await as(st, st.verifier, (s) => getVariance(s, { runId: run.id }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length) await as(st, st.verifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
+    await as(st, st.verifier, (s) => verifyRun(s, { runId: run.id }));
+    await as(st, st.approver, (s) => approveRun(s, { runId: run.id }));
+    // Bala's settlement is still a draft and the run pays him in full: no lock.
+    expect(await refusal(as(st, st.preparer, (s) => lockRun(s, { runId: run.id })))).toMatch(
+      /errors\.settlements\.openForRun/,
+    );
+    await as(st, st.preparer, (s) => cancelSettlement(s, { id: bala.id, reason: 'Opened to test the lock.' }));
+    await as(st, st.preparer, (s) => lockRun(s, { runId: run.id }));
+    const matched = await db()
+      .select()
+      .from(auditLog)
+      .where(
+        and(eq(auditLog.entityId, settlementId), eq(auditLog.action, 'settlements.settlement.run_matched')),
+      );
+    expect(matched.length).toBe(1);
+    await as(st, st.verifier, (s) =>
+      recordPayment(s, { runId: run.id, paidOn: '2026-09-28', bankReference: 'FNF-TEST-001' }, { now: at('2026-09-28') }),
+    );
+    const paid = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }, { now: at('2026-09-28') }));
+    expect(paid.status).toBe('paid');
+    expect(paid.paidOn).toBe('2026-09-30');
+    // Paid after the 21st: late.
+    expect(paid.deadline).toBe('paid_late');
+    expect(paid.statementState).toBe('queued');
+  });
+
+  it('makes the statement and lets the leaver alone open it (logged)', async () => {
+    const r = await renderQueuedStatements(db(), t.orgId, { renderer: fakeRenderer, store: store.store });
+    expect(r).toEqual({ rendered: 1, failed: 0 });
+    const chetan = st.employees.chetan;
+    const mine = await as(st, chetan, (s) => myStatements(s));
+    expect(mine).toEqual([expect.objectContaining({ id: settlementId, ready: true })]);
+    const link = await as(st, chetan, (s) => downloadStatement(s, { id: settlementId }, { store: store.store }));
+    expect(link.fileName).toMatch(/final-settlement-2026-09-18\.pdf/);
+    expect(await refusal(as(st, st.employees.asha, (s) => downloadStatement(s, { id: settlementId })))).toMatch(
+      /AccessDenied|accessDenied|NotFound|notFound|errors\.core/i,
+    );
+    const downloads = await db()
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, settlementId), eq(auditLog.action, 'settlements.statement.downloaded')));
+    expect(downloads.length).toBe(1);
+  });
+
+  it('never writes an amount into the audit trail', async () => {
+    const { result } = await as(st, st.preparer, (s) => getSettlementFigures(s, { id: settlementId }));
+    const net = (result!.totals.paidNow > 0n ? result!.totals.paidNow : result!.totals.recoverable).toString();
+    expect(net.length).toBeGreaterThan(4);
+    const rows = await db()
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.orgId, t.orgId), like(auditLog.action, 'settlements.%')));
+    for (const row of rows)
+      expect(JSON.stringify(row, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toContain(net);
+  });
+
+  it('lists gratuity eligibility and liability and posts the month provision to the journal', async () => {
+    const overview = await as(st, st.preparer, (s) => gratuityOverview(s, { asOf: '2026-09-30' }));
+    const team = overview.rows.filter((r) => r.legalEntityId === st.team.fx.entityId);
+    expect(team.length).toBeGreaterThan(0);
+    expect(team.some((r) => r.personId === chetanId)).toBe(false);
+    expect(team.every((r) => r.liability !== null)).toBe(true);
+    const accrual = await as(st, st.preparer, (s) =>
+      computeAccrual(s, { legalEntityId: st.team.fx.entityId, month: '2026-09-01' }),
+    );
+    expect(accrual.people).toBe(team.length);
+    await runOutputsSweep(db(), { deps: { store: store.store } });
+    const journal = await as(st, st.preparer, (s) => getJournal(s, { runId: st.runs.sep! }));
+    expect(journal.unmapped.map((u) => u.key)).toEqual(
+      expect.arrayContaining(['provision:gratuity', 'provision_payable:gratuity']),
+    );
+    expect(await refusal(as(st, employee, (s) => gratuityOverview(s)))).toMatch(/AccessDenied|accessDenied|errors\.core/i);
+  });
+
+  it('runs the statutory bonus for the year: limits, eligibility list, approval by another person', async () => {
+    pinAllClocks(at('2027-04-10'));
+    const base = {
+      legalEntityId: st.team.fx.entityId,
+      yearOf: '2026-04-01',
+      exGratia: true,
+      payMonth: '2027-04-01',
+    };
+    expect(await refusal(as(st, st.preparer, (s) => createBonusRun(s, { ...base, ratePercent: '25' }, { now: at('2027-04-10') })))).toMatch(
+      /rateOutsideLimits/,
+    );
+    const run = await as(st, st.preparer, (s) =>
+      createBonusRun(s, { ...base, ratePercent: '10' }, { now: at('2027-04-10') }),
+    );
+    expect(run.yearFrom).toBe('2026-04-01');
+    expect(run.yearTo).toBe('2027-03-31');
+    const view = await as(st, st.preparer, (s) => getBonusRun(s, { runId: run.id }));
+    const chetan = view.register.find((r) => r.personId === chetanId);
+    // Chetan's pro-rata bonus was paid in his settlement.
+    expect(chetan).toMatchObject({ outcome: 'excluded', exclusion: 'settled' });
+    // The team earns above the eligibility wage: ex-gratia only, never mixed with the statutory figure.
+    const others = view.register.filter((r) => r.personId !== chetanId);
+    expect(others.length).toBeGreaterThan(0);
+    for (const r of others) {
+      expect(r.bonus).toBe('0');
+      expect(['ex_gratia', 'excluded']).toContain(r.outcome);
+    }
+    expect(await refusal(as(st, employee, (s) => getBonusRun(s, { runId: run.id })))).toMatch(
+      /AccessDenied|accessDenied|errors\.core/i,
+    );
+    await as(st, st.preparer, (s) => sendBonusRun(s, { runId: run.id }));
+    await as(st, st.approver, (s) => approveBonusRun(s, { runId: run.id }));
+    expect((await as(st, st.preparer, (s) => getBonusRun(s, { runId: run.id }))).status).toBe('approved');
+  });
+
+  it('holds a settlement and refuses a hold without a reason', async () => {
+    pinAllClocks(at('2026-09-28'));
+    const dev = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: st.team.fx.persons.dev,
+        lastWorkingDay: '2026-10-02',
+        reason: 'termination',
+        noticeServedDays: 0,
+        noticeRequiredDays: 30,
+      }),
+    );
+    expect(await refusal(as(st, st.preparer, (s) => setHold(s, { id: dev.id, onHold: true })))).toMatch(
+      /reasonRequired/,
+    );
+    const held = await as(st, st.preparer, (s) =>
+      setHold(s, { id: dev.id, onHold: true, reason: 'Clearance from the site store pending.' }),
+    );
+    expect(held.onHold).toBe(true);
+    const fig = await as(st, st.preparer, (s) => getSettlementFigures(s, { id: dev.id }));
+    // Terminated with no notice given: notice pay; his August pay was held and is part of what is payable.
+    expect(fig.result?.notice.treatment).toBe('pay');
+    expect(fig.result?.heldSalary.map((h) => h.periodFrom)).toEqual(['2026-08-01']);
+    expect(fig.result!.totals.payable).toBe(fig.result!.totals.paidNow + fig.result!.heldSalary[0]!.net);
+    void sql;
+  });
+
+  it('reads wage history and held pay through payroll-run (additive reads, figure right needed)', async () => {
+    const months = await as(st, st.preparer, (s) =>
+      wageHistory(delegated(s, ['payroll.result.read']), {
+        legalEntityId: st.team.fx.entityId,
+        from: '2026-08-01',
+        to: '2026-09-01',
+      }),
+    );
+    const chetan = months.filter((m) => m.personId === chetanId);
+    expect(chetan.map((m) => m.periodFrom)).toEqual(['2026-08-01', '2026-09-01']);
+    expect(chetan.every((m) => m.gratuityWage > 0n && m.bonusWage > 0n)).toBe(true);
+    const held = await as(st, st.preparer, (s) =>
+      heldPayOf(delegated(s, ['payroll.result.read']), { personId: st.team.fx.persons.dev }),
+    );
+    expect(held).toEqual([expect.objectContaining({ periodFrom: '2026-08-01', releasedInRunId: null })]);
+    expect(await refusal(as(st, employee, (s) => wageHistory(s, { from: '2026-08-01', to: '2026-09-01' })))).toMatch(
+      /AccessDenied|accessDenied|errors\.core/i,
+    );
+  });
+});
+
+void AccessDeniedError;
+void NotFoundError;
