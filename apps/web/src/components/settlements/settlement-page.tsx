@@ -45,6 +45,7 @@ import {
   type WireLine,
   type WireResult,
 } from './hooks';
+import { RevealGate } from './reveal';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
 
@@ -61,6 +62,8 @@ export function SettlementPage({ id }: { id: string }) {
   const errorText = useErrorText();
   const day = useDayLabel();
   const view = trpc.settlements.settlement.get.useQuery({ id }, { retry: false });
+  // The figures open only with a reason (logged with the opening); kept for this page view.
+  const [reason, setReason] = useState<string | null>(null);
   if (view.isLoading)
     return (
       <Page>
@@ -96,14 +99,18 @@ export function SettlementPage({ id }: { id: string }) {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="flex min-w-0 flex-col gap-6">
             {s.can.seeFigures ? (
-              <Figures id={s.id} name={s.personName} />
+              reason ? (
+                <Figures id={s.id} name={s.personName} reason={reason} />
+              ) : (
+                <RevealGate testId="reveal-figures" onReveal={setReason} />
+              )
             ) : (
               <Banner tone="info" title={t('noFigures')} />
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-6">
             <Facts view={s} />
-            {s.recoveries && <Recoveries view={s} />}
+            {s.recoveries && <Recoveries view={s} reason={reason} />}
             <Trail view={s} />
           </div>
         </div>
@@ -154,6 +161,7 @@ function Notices({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.detail');
   const tst = useTranslations('settlements.stale');
   const tp = useTranslations('settlements.problem');
+  const tw = useTranslations('settlements.warning');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const recompute = trpc.settlements.settlement.recompute.useMutation({
@@ -190,6 +198,17 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.warnings.length > 0 && (
+        <div data-testid="warnings">
+          <Banner tone="warning" title={t('warningsTitle')}>
+            <ul className="list-disc pl-5">
+              {view.warnings.map((w) => (
+                <li key={w}>{tw.has(w as never) ? tw(w as never) : tw('other')}</li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
       {view.problems.length > 0 && (
         <div data-testid="problems">
           <Banner tone="negative" title={t('problemsTitle')}>
@@ -218,7 +237,7 @@ function Notices({ view }: { view: SettlementView }) {
   );
 }
 
-type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered';
+type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
 
 function Actions({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.actions');
@@ -331,6 +350,12 @@ function Actions({ view }: { view: SettlementView }) {
         </Button>
       ),
     );
+  if (view.can.reopen)
+    buttons.push(
+      <Button key="reopen" onClick={() => setPending('reopen')} data-testid="reopen">
+        {t('reopen')}
+      </Button>,
+    );
   if (view.can.recordRecovery)
     buttons.push(
       <Button key="recovered" onClick={() => setPending('recovered')} data-testid="record-recovery">
@@ -386,6 +411,14 @@ function Actions({ view }: { view: SettlementView }) {
           onDone={done(t('sentBack'))}
         />
       )}
+      {pending === 'reopen' && (
+        <TextDialog
+          kind="reopen"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('reopened'))}
+        />
+      )}
       {pending === 'hold' && (
         <TextDialog
           kind="hold"
@@ -420,7 +453,7 @@ function TextDialog({
   onClose,
   onDone,
 }: {
-  kind: 'sendBack' | 'hold' | 'cancel';
+  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen';
   id: string;
   onClose: () => void;
   onDone: () => void;
@@ -438,11 +471,16 @@ function TextDialog({
     onSuccess: onDone,
     onError: fail,
   });
-  const busy = sendBack.isPending || hold.isPending || cancel.isPending;
+  const reopen = trpc.settlements.settlement.reopen.useMutation({
+    onSuccess: onDone,
+    onError: fail,
+  });
+  const busy = sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending;
   const submit = () => {
     const value = text.trim();
     if (kind === 'sendBack') sendBack.mutate({ id, comment: value });
     else if (kind === 'hold') hold.mutate({ id, onHold: true, reason: value });
+    else if (kind === 'reopen') reopen.mutate({ id, reason: value });
     else cancel.mutate({ id, reason: value });
   };
   return (
@@ -582,7 +620,7 @@ function Facts({ view }: { view: SettlementView }) {
   );
 }
 
-function Recoveries({ view }: { view: SettlementView }) {
+function Recoveries({ view, reason }: { view: SettlementView; reason: string | null }) {
   const t = useTranslations('settlements.recoveries');
   const tt = useTranslations('settlements.recoveryType');
   const errorText = useErrorText();
@@ -608,6 +646,17 @@ function Recoveries({ view }: { view: SettlementView }) {
   });
   const paise = rupeesToPaise(amount);
   const list = view.recoveries ?? [];
+  // Amounts arrive with the figures, once a reason was given.
+  const figures = trpc.settlements.settlement.figures.useQuery(
+    { id: view.id, reason: reason ?? '' },
+    { retry: false, enabled: !!reason },
+  );
+  const amounts = new Map(
+    ((figures.data as unknown as WireFigures | undefined)?.recoveries ?? []).map((r) => [
+      r.id,
+      r.amount,
+    ]),
+  );
   if (!editable && list.length === 0) return null;
   return (
     <Card padding="md" data-testid="recoveries">
@@ -620,7 +669,7 @@ function Recoveries({ view }: { view: SettlementView }) {
                 <span className="block text-body">{r.label}</span>
                 <span className="block text-caption text-text-2">{tt(r.type as 'asset')}</span>
               </span>
-              <span className="num">{money(r.amount)}</span>
+              <span className="num">{amounts.has(r.id) ? money(amounts.get(r.id)) : '••••'}</span>
               {editable && (
                 <Button
                   size="sm"
@@ -722,12 +771,12 @@ function groupOf(line: WireLine): Group {
   return 'final';
 }
 
-function Figures({ id, name }: { id: string; name: string }) {
+function Figures({ id, name, reason }: { id: string; name: string; reason: string }) {
   const t = useTranslations('settlements.figures');
   const errorText = useErrorText();
   const money = useMoney();
   const month = useMonthLabel();
-  const query = trpc.settlements.settlement.figures.useQuery({ id }, { retry: false });
+  const query = trpc.settlements.settlement.figures.useQuery({ id, reason }, { retry: false });
   if (query.isLoading) return <Skeleton className="h-96" rounded="card" />;
   if (query.isError) return <Banner tone="negative" title={errorText(query.error)} />;
   const data = query.data as unknown as WireFigures;

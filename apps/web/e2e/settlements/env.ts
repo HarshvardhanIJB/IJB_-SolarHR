@@ -37,3 +37,6 @@ export const PEOPLE = {
   chetan: 'Chetan Iyer Demo-Close',
   dev: 'Dev Anand Demo-Close',
 } as const;
+
+/** Asha's revised annual pay from August 2026 (paise; invented): ₹3,00,000, ₹25,000 a month. */
+export const ASHA_REVISED_ANNUAL = '30000000';

@@ -102,3 +102,15 @@ export async function userNames(
   }
   return out;
 }
+
+export async function sealText(s: ScopedSession, purpose: string, value: string): Promise<string> {
+  return getFieldCipher().encrypt(value, { orgId: s.actor.orgId, purpose });
+}
+
+export async function unsealText(
+  s: ScopedSession,
+  purpose: string,
+  envelope: string,
+): Promise<string> {
+  return getFieldCipher().decrypt(envelope, { orgId: s.actor.orgId, purpose });
+}

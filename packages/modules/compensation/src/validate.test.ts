@@ -3,6 +3,7 @@ import { bandPosition, salaryBand } from './policy';
 import {
   checkStructureFormulas,
   computeSample,
+  componentCategoryProblem,
   salaryCategories,
   validateStructure,
   wageCategories,
@@ -40,6 +41,18 @@ describe('wage-rule validator', () => {
   it('reads the wage categories from the pack', () => {
     expect(wageCategories(book)).toContain('basic');
     expect(wageCategories(book)).toContain('hra');
+  });
+
+  it('checks a component category without refusing everything when the pack lists none (WP-37 review)', () => {
+    // An organisation whose wage definition lists no categories: any category is accepted, as before.
+    expect(componentCategoryProblem([], 'basic')).toBeNull();
+    expect(componentCategoryProblem([], 'terminal_benefits')).toBe(
+      'errors.compensation.terminalBenefitsCategory',
+    );
+    expect(componentCategoryProblem(['basic'], 'hra')).toBe('errors.compensation.unknownCategory');
+    expect(componentCategoryProblem(['basic', 'terminal_benefits'], 'terminal_benefits')).toBe(
+      'errors.compensation.terminalBenefitsCategory',
+    );
   });
 
   it('refuses a salary component in the category of payments on leaving (WP-37)', () => {

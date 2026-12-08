@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useErrorText, useMoney, useMonthLabel, useSettlementAccess } from './hooks';
+import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
 
 const ALL = 'all';
@@ -43,16 +44,19 @@ export function GratuityPage() {
   const [asOf, setAsOf] = useState<string | null>(null);
   const date = asOf ?? today.data ?? null;
   const [entity, setEntity] = useState(ALL);
+  // Each person's wage and liability open with a reason (logged); the totals are always shown.
+  const [reason, setReason] = useState<string | null>(null);
   const overview = trpc.settlements.gratuity.overview.useQuery(
-    { asOf: date ?? undefined },
+    {
+      asOf: date ?? undefined,
+      ...(entity === ALL ? {} : { legalEntityId: entity }),
+      ...(reason ? { reveal: { reason } } : {}),
+    },
     { retry: false, enabled: !!date },
   );
-  const rows = useMemo(
-    () => (overview.data?.rows ?? []).filter((r) => entity === ALL || r.legalEntityId === entity),
-    [overview.data, entity],
-  );
-  const liability = rows.reduce((sum, r) => sum + BigInt(r.liability ?? '0'), 0n);
-  const eligible = rows.filter((r) => r.eligible).length;
+  const rows = useMemo(() => overview.data?.rows ?? [], [overview.data]);
+  const liability = BigInt(overview.data?.totals.liability ?? '0');
+  const eligible = overview.data?.totals.eligible ?? 0;
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
@@ -93,64 +97,85 @@ export function GratuityPage() {
               description={t('emptyText')}
             />
           ) : (
-            <Card padding="none" data-testid="gratuity-table">
-              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
-                <table className="w-full min-w-[640px] text-callout">
-                  <caption className="sr-only">{t('title')}</caption>
-                  <thead>
-                    <tr className="border-b border-border text-left text-text-2">
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        {t('name')}
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        {t('service')}
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        {t('status')}
-                      </th>
-                      <th scope="col" className="px-4 py-2 text-right font-medium">
-                        {t('lastWage')}
-                      </th>
-                      <th scope="col" className="px-4 py-2 text-right font-medium">
-                        {t('liabilityColumn')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {rows.map((r) => (
-                      <tr key={r.personId} data-testid="gratuity-row" data-eligible={r.eligible}>
-                        <th scope="row" className="px-4 py-2 text-left font-normal">
-                          <span className="block">{r.name}</span>
-                          {r.employeeCode && (
-                            <span className="block text-caption text-text-2">{r.employeeCode}</span>
-                          )}
+            <>
+              {!overview.data?.revealed && (
+                <RevealGate
+                  testId="reveal-gratuity"
+                  title={t('revealTitle')}
+                  onReveal={setReason}
+                />
+              )}
+              <Card padding="none" data-testid="gratuity-table">
+                <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
+                  <table className="w-full min-w-[640px] text-callout">
+                    <caption className="sr-only">{t('title')}</caption>
+                    <thead>
+                      <tr className="border-b border-border text-left text-text-2">
+                        <th scope="col" className="px-4 py-2 font-medium">
+                          {t('name')}
                         </th>
-                        <td className="px-4 py-2">
-                          {t('serviceValue', { years: r.completedYears, months: r.extraMonths })}
-                          {r.fixedTerm && (
-                            <span className="block text-caption text-text-2">{t('fixedTerm')}</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-2">
-                          <Badge tone={r.eligible ? 'positive' : 'neutral'}>
-                            {r.eligible ? t('eligible') : t('notYet')}
-                          </Badge>
-                        </td>
-                        <td className="num px-4 py-2 text-right">
-                          {r.lastWage ? money(r.lastWage) : t('noWage')}
-                        </td>
-                        <td className="num px-4 py-2 text-right">
-                          {r.liability ? money(r.liability) : t('noWage')}
-                          {r.ceilingReached && (
-                            <span className="block text-caption text-text-2">{t('ceiling')}</span>
-                          )}
-                        </td>
+                        <th scope="col" className="px-4 py-2 font-medium">
+                          {t('service')}
+                        </th>
+                        <th scope="col" className="px-4 py-2 font-medium">
+                          {t('status')}
+                        </th>
+                        <th scope="col" className="px-4 py-2 text-right font-medium">
+                          {t('lastWage')}
+                        </th>
+                        <th scope="col" className="px-4 py-2 text-right font-medium">
+                          {t('liabilityColumn')}
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {rows.map((r) => (
+                        <tr key={r.personId} data-testid="gratuity-row" data-eligible={r.eligible}>
+                          <th scope="row" className="px-4 py-2 text-left font-normal">
+                            <span className="block">{r.name}</span>
+                            {r.employeeCode && (
+                              <span className="block text-caption text-text-2">
+                                {r.employeeCode}
+                              </span>
+                            )}
+                          </th>
+                          <td className="px-4 py-2">
+                            {t('serviceValue', { years: r.completedYears, months: r.extraMonths })}
+                            {r.fixedTerm && (
+                              <span className="block text-caption text-text-2">
+                                {t('fixedTerm')}
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2">
+                            <Badge tone={r.eligible ? 'positive' : 'neutral'}>
+                              {r.eligible ? t('eligible') : t('notYet')}
+                            </Badge>
+                          </td>
+                          <td className="num px-4 py-2 text-right">
+                            {!r.hasWage
+                              ? t('noWage')
+                              : r.lastWage
+                                ? money(r.lastWage)
+                                : t('masked')}
+                          </td>
+                          <td className="num px-4 py-2 text-right">
+                            {!r.hasWage
+                              ? t('noWage')
+                              : r.liability
+                                ? money(r.liability)
+                                : t('masked')}
+                            {r.ceilingReached && (
+                              <span className="block text-caption text-text-2">{t('ceiling')}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            </>
           )}
           <Accruals
             entities={overview.data.entities}

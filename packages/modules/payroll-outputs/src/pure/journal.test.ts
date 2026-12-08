@@ -166,11 +166,29 @@ describe('journal extras (WP-37)', () => {
     },
   ];
 
-  it('adds balanced entries and needs their mapping', () => {
-    expect(buildJournal(TEAM, FULL, extras(3000000n)).unmapped.map((u) => u.key)).toEqual([
+  it('leaves out an extra whose ledger is not mapped, without blanking the journal (review 9)', () => {
+    const without = buildJournal(TEAM, FULL).journal!;
+    const built = buildJournal(TEAM, FULL, extras(3000000n));
+    expect(built.unmapped).toEqual([]);
+    expect(built.journal).toEqual(without);
+    expect(built.unmappedExtras.map((u) => u.key).sort()).toEqual([
       'provision:gratuity',
       'provision_payable:gratuity',
     ]);
+    // One side mapped, the other not: neither is posted (the journal stays balanced).
+    const half = new Map(FULL);
+    half.set('provision:gratuity', {
+      key: 'provision:gratuity',
+      ledger: 'Gratuity expense',
+      splitDepartment: false,
+      splitCostCentre: false,
+    });
+    const partly = buildJournal(TEAM, half, extras(3000000n));
+    expect(partly.journal).toEqual(without);
+    expect(partly.unmappedExtras.map((u) => u.key)).toContain('provision:gratuity');
+  });
+
+  it('adds balanced entries once both ledgers are mapped', () => {
     const without = buildJournal(TEAM, PROVISION).journal!;
     const { journal } = buildJournal(TEAM, PROVISION, extras(3000000n));
     expect(journal!.balanced).toBe(true);

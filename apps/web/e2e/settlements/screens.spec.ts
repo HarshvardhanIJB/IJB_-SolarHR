@@ -56,16 +56,40 @@ async function totalsAddUp(page: Page) {
 }
 
 /*
- * Headline figures. The setup's dates, people and pay are fixed (invented), so the figures are fixed;
- * these are the ones the screens rendered on the first run of 8 Dec 2026 (fresh database), kept here so
- * a picture that stays stable but shows a wrong figure fails a plain assertion.
+ * Headline figures, worked out by hand from the setup (support.ts) and the invented demo data:
+ * monthly pay = annual / 12 (Chetan ₹9,60,000 → ₹80,000; Bala ₹8,40,000 → ₹70,000; Dev ₹6,00,000 →
+ * ₹50,000); basic = 50 % of that; basic is prorated by calendar days and rounded to the rupee (demo
+ * payroll policy). Demo settlement policy: notice pay = round_rupee(monthly gross × days / days in
+ * the month); ex-gratia = round_rupee(the year's bonus wages × 8.33 %), each month above the
+ * ₹21,000 eligibility wage counted at the ₹7,000 calculation ceiling.
  */
 const FIGURES = {
-  chetanOwes: '₹56,908',
+  // Chetan left 18 Sep (18 of 30 days): basic 40,000 × 18 / 30 = 24,000.
+  chetanBasic: '₹24,000',
+  // Ex-gratia: August and September: 2 × 7,000 = 14,000 × 8.33 % = 1,166.20 → ₹1,166.
   chetanExGratia: '₹1,166',
-  balaNet: '₹2,66,247',
-  devNet: '₹2,83,179',
+  // The laptop recovery typed in the setup.
+  chetanLaptop: '₹25,000',
+  // Bala left 23 Oct (23 of 31 days): basic 35,000 × 23 / 31 = 25,967.74 → ₹25,968.
+  // Ex-gratia: August, September, October: 3 × 7,000 = 21,000 × 8.33 % = 1,749.30 → ₹1,749.
+  balaBasic: '₹25,968',
+  balaExGratia: '₹1,749',
+  // Dev was terminated 23 Oct, no notice given of his 30 days: 50,000 × 30 / 31 = 48,387.10 →
+  // ₹48,387. Basic 25,000 × 23 / 31 = 18,548.39 → ₹18,548. Ex-gratia as Bala's (3 months).
+  devNoticePay: '₹48,387',
+  devBasic: '₹18,548',
+  devExGratia: '₹1,749',
+  // Asha, revised to ₹3,00,000 a year from 1 Aug, is eligible: her Code wages stay under ₹21,000, so
+  // August and September each count ₹7,000: 14,000 × 8.33 % = 1,166.20 → ₹1,166 (over the minimum
+  // bonus floor and the 30 days worked).
+  ashaBonus: '₹1,166',
 };
+
+/** Figures open with a reason (logged on the server): give one, as a payroll reader would. */
+async function reveal(page: Page, testId = 'reveal-figures') {
+  await page.getByTestId(`${testId}-reason`).fill('Screen check of the settlement');
+  await page.getByTestId(`${testId}-show`).click();
+}
 
 /** Only this package's own legal entity in a picture. */
 async function mine(page: Page) {
@@ -120,6 +144,10 @@ const screens: Screen[] = [
     path: () => `/staff/payroll/settlements/${ids().settlements.chetan}`,
     prepare: async (page) => {
       await expect(page.getByTestId('stage-bar')).toHaveAttribute('data-status', 'paid');
+      // Masked until a reason is given.
+      await expect(page.getByTestId('figures')).toHaveCount(0);
+      await expect(page.getByTestId('recoveries')).toContainText('••••');
+      await reveal(page);
       await expect(page.getByTestId('totals')).toBeVisible();
       const facts = page.getByTestId('facts');
       await expect(facts).toContainText('18 Sep 2026');
@@ -133,13 +161,15 @@ const screens: Screen[] = [
         'Ex-gratia (company policy)',
       );
       await expect(page.getByTestId('group-settlement')).toContainText(FIGURES.chetanExGratia);
+      await expect(page.getByTestId('group-final')).toContainText(FIGURES.chetanBasic);
+      await expect(recoveries).toContainText(FIGURES.chetanLaptop);
+      await expect(page.getByTestId('recoveries')).toContainText(FIGURES.chetanLaptop);
       // He owes more than his final pay: the net is shown as an amount recoverable from him.
       const totals = await totalsAddUp(page);
       expect(totals.negative).toBe(true);
       await expect(page.getByTestId('net')).toContainText(
         `Amount recoverable from ${PEOPLE.chetan}`,
       );
-      await expect(page.getByTestId('net')).toContainText(FIGURES.chetanOwes);
       await expect(page.getByTestId('statement-download')).toBeVisible();
     },
     mask: (page) => [page.getByTestId('trail')],
@@ -149,6 +179,7 @@ const screens: Screen[] = [
     state: MAKER_STATE,
     path: () => `/staff/payroll/settlements/${ids().settlements.chetan}`,
     prepare: async (page) => {
+      await reveal(page);
       const line = page
         .getByTestId('group-recoveries')
         .getByTestId('line')
@@ -174,12 +205,14 @@ const screens: Screen[] = [
       await expect(page.getByTestId('recovery-add')).toBeVisible();
       await expect(page.getByTestId('facts')).toContainText('23 Oct 2026');
       await expect(page.getByTestId('facts')).toContainText('30 of 30 days served');
+      await reveal(page);
       // Full notice served: nothing recovered for notice.
       await expect(page.getByTestId('figures')).not.toContainText('Notice not served');
+      await expect(page.getByTestId('group-final')).toContainText(FIGURES.balaBasic);
+      await expect(page.getByTestId('group-settlement')).toContainText(FIGURES.balaExGratia);
       const totals = await totalsAddUp(page);
       expect(totals.negative).toBe(false);
-      await expect(page.getByTestId('net')).toContainText('Net settlement');
-      await expect(page.getByTestId('net')).toContainText(FIGURES.balaNet);
+      await expect(page.getByTestId('net')).toContainText('Net position');
     },
     mask: (page) => [page.getByTestId('trail')],
   },
@@ -193,13 +226,16 @@ const screens: Screen[] = [
       await expect(page.getByTestId('stage-bar')).toHaveAttribute('data-status', 'verifying');
       // Terminated with no notice given: 30 days' notice pay.
       await expect(page.getByTestId('facts')).toContainText('0 of 30 days served');
+      await reveal(page);
       await expect(page.getByTestId('group-settlement')).toContainText('Notice pay: 30 days');
+      await expect(page.getByTestId('group-settlement')).toContainText(FIGURES.devNoticePay);
+      await expect(page.getByTestId('group-settlement')).toContainText(FIGURES.devExGratia);
+      await expect(page.getByTestId('group-final')).toContainText(FIGURES.devBasic);
       // His August pay was held: it is part of what is payable.
       await expect(page.getByTestId('group-held')).toContainText('August');
       const totals = await totalsAddUp(page);
       expect(totals.held).toBeGreaterThan(0n);
       expect(totals.negative).toBe(false);
-      await expect(page.getByTestId('net')).toContainText(FIGURES.devNet);
     },
     mask: (page) => [page.getByTestId('trail')],
   },
@@ -235,21 +271,32 @@ const screens: Screen[] = [
     path: () => `/staff/payroll/bonus/${ids().bonusRunId}`,
     prepare: async (page) => {
       await expect(page.getByTestId('bonus-register')).toBeVisible();
+      // Each person's figures are hidden until a reason is given.
+      await expect(page.getByTestId('bonus-register')).toContainText('Hidden');
+      await reveal(page, 'reveal-bonus');
+      await expect(page.getByTestId('bonus-register')).not.toContainText('Hidden');
+      // Asha is eligible for statutory bonus (worked out above).
+      const asha = page.getByTestId('register-row').filter({ hasText: PEOPLE.asha });
+      await expect(asha).toHaveAttribute('data-outcome', 'eligible');
+      await expect(asha).toContainText(FIGURES.ashaBonus);
       const chetan = page.getByTestId('register-row').filter({ hasText: PEOPLE.chetan });
       // His pro-rata bonus was paid in his settlement.
       await expect(chetan).toHaveAttribute('data-outcome', 'excluded');
       await expect(chetan).toContainText('Not eligible');
-      // The invented team earns above the eligibility wage: ex-gratia only, never statutory bonus.
-      const others = page.getByTestId('register-row').filter({ hasNotText: PEOPLE.chetan });
+      // The rest of the invented team earns above the eligibility wage: ex-gratia only.
+      const others = page
+        .getByTestId('register-row')
+        .filter({ hasNotText: PEOPLE.chetan })
+        .filter({ hasNotText: PEOPLE.asha });
       expect(await others.count()).toBeGreaterThan(0);
       for (const row of await others.all())
         await expect(row).toHaveAttribute('data-outcome', /ex_gratia|excluded/);
       await expect(
         page.locator('[data-testid="register-row"][data-outcome="eligible"]'),
-      ).toHaveCount(0);
-      // No statutory bonus in total; ex-gratia on its own tile.
+      ).toHaveCount(1);
+      // The statutory bonus total is Asha's alone; ex-gratia on its own tile.
       await expect(page.getByTestId('bonus-totals')).toContainText('Statutory bonus');
-      await expect(page.getByTestId('bonus-totals')).toContainText('₹0');
+      await expect(page.getByTestId('bonus-totals')).toContainText(FIGURES.ashaBonus);
       await expect(page.getByTestId('bonus-totals')).toContainText('Ex-gratia');
     },
   },
@@ -265,6 +312,9 @@ const screens: Screen[] = [
         await expect(page.getByTestId('gratuity-table')).not.toContainText(gone);
       await expect(page.getByTestId('gratuity-row')).toHaveCount(4);
       await expect(page.getByTestId('gratuity-totals')).toContainText('4');
+      // Each person's wage and liability stay hidden until a reason is given.
+      await expect(page.getByTestId('reveal-gratuity')).toBeVisible();
+      await expect(page.getByTestId('gratuity-table')).toContainText('Hidden');
       await expect(page.getByTestId('accrual-row').first()).toBeVisible();
       await expect(page.getByTestId('accrual-row').first()).toContainText('2026');
     },

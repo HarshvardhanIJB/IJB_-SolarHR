@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, like, ne, sql } from '@solarhr/db/orm';
-import { auditLog, departments, employmentDetails, employments, settlements } from '@solarhr/db';
-import { AccessDeniedError, NotFoundError, type Actor } from '@solarhr/core';
+import {
+  auditLog,
+  departments,
+  employmentDetails,
+  employments,
+  settlementRecoveries,
+  settlements,
+} from '@solarhr/db';
+import { AccessDeniedError, NotFoundError, loadActor, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -42,12 +49,15 @@ import {
   listSettlements,
   myStatements,
   recomputeSettlement,
+  removeRecovery,
   renderQueuedStatements,
-  serviceStartOf,
+  reopenSettlement,
   sendBackSettlement,
+  serviceOf,
   sendBonusRun,
   sendForVerification,
   setHold,
+  settlementCandidates,
   settlementWork,
   startSettlement,
   verifySettlement,
@@ -59,6 +69,7 @@ import {
   closeAttendancePeriod,
   createCompStaff,
   creditLeave,
+  grantDepartmentRole,
   lockAugust,
   pinAllClocks,
   runOutputsSweep,
@@ -156,6 +167,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       .from(employments)
       .where(eq(employments.id, row.employmentId));
     expect(job!.end).toBe('2026-09-18');
+    expect(row.endedEmployment).toBe(true);
     // A second settlement for the same employment is refused.
     expect(
       await refusal(
@@ -173,7 +185,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
 
   it('gives the figures with an explanation, and logs every opening', async () => {
     const { result } = await as(st, st.preparer, (s) =>
-      getSettlementFigures(s, { id: settlementId }),
+      getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
     );
     expect(result).not.toBeNull();
     const r = result as SettlementResult;
@@ -195,6 +207,16 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         ),
       );
     expect(opened.length).toBe(1);
+    // Review 11: the opening carries the reader's reason; no reason, no figures.
+    expect(opened[0]!.metadata).toMatchObject({ reason: 'Settlement test check' });
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) => getSettlementFigures(s, { id: settlementId, reason: ' ' })),
+      ),
+    ).toMatch(/revealReason/);
+    // The page itself lists recoveries without amounts.
+    const page = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    for (const r of page.recoveries ?? []) expect(r).not.toHaveProperty('amount');
     // Someone without the figures right sees the stage but no figure.
     const viewer = await (
       await createCompStaff(t, { name: 'Hema Executive Fnf', roleKey: 'hr_executive' })
@@ -203,7 +225,11 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(view.can.seeFigures).toBe(false);
     expect(view.recoveries).toBeNull();
     expect(
-      await refusal(as(st, viewer, (s) => getSettlementFigures(s, { id: settlementId }))),
+      await refusal(
+        as(st, viewer, (s) =>
+          getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
+        ),
+      ),
     ).toMatch(/accessDenied|AccessDenied|FORBIDDEN|errors\.core/i);
   });
 
@@ -218,7 +244,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     const fresh = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(fresh.stale).toEqual([]);
     const { result } = await as(st, st.preparer, (s) =>
-      getSettlementFigures(s, { id: settlementId }),
+      getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
     );
     expect(result!.encashment.find((e) => e.code === 'EL')?.days).toBe('6');
     expect(result!.items.some((i) => i.group === 'encashment')).toBe(true);
@@ -231,8 +257,48 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         type: 'asset',
       }),
     );
-    const after = await as(st, st.preparer, (s) => getSettlementFigures(s, { id: settlementId }));
-    expect(after.result!.items.some((i) => i.code === 'rec_r1')).toBe(true);
+    // Review 11: the amount is sealed at rest; no plain paise anywhere in the row.
+    const [stored] = await db()
+      .select()
+      .from(settlementRecoveries)
+      .where(eq(settlementRecoveries.settlementId, settlementId));
+    expect(JSON.stringify(stored)).not.toContain('2500000');
+    // Review 7: add r2, remove r1, add again: a free code (r3), never a clash with r2.
+    const spare = await as(st, st.preparer, (s) =>
+      addRecovery(s, { id: settlementId, label: 'Spare item', amountPaise: 10000n, type: 'other' }),
+    );
+    void spare;
+    const codes = async () =>
+      (
+        await db()
+          .select({
+            id: settlementRecoveries.id,
+            code: settlementRecoveries.code,
+            label: settlementRecoveries.label,
+          })
+          .from(settlementRecoveries)
+          .where(eq(settlementRecoveries.settlementId, settlementId))
+      ).sort((a, b) => a.code.localeCompare(b.code));
+    const first = (await codes()).find((c) => c.code === 'r1')!;
+    await as(st, st.preparer, (s) => removeRecovery(s, { id: settlementId, recoveryId: first.id }));
+    await as(st, st.preparer, (s) =>
+      addRecovery(s, {
+        id: settlementId,
+        label: 'Site laptop not returned',
+        amountPaise: 2500000n,
+        type: 'asset',
+      }),
+    );
+    expect((await codes()).map((c) => c.code)).toEqual(['r2', 'r3']);
+    const spareRow = (await codes()).find((c) => c.code === 'r2')!;
+    await as(st, st.preparer, (s) =>
+      removeRecovery(s, { id: settlementId, recoveryId: spareRow.id }),
+    );
+    const after = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
+    );
+    expect(after.result!.items.some((i) => i.code === 'rec_r3')).toBe(true);
+    expect(after.recoveries.map((r) => r.amount)).toEqual(['2500000']);
   });
 
   it('goes through verification and approval by three different people, never the leaver', async () => {
@@ -287,9 +353,12 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     ).toMatch(/change only in draft/);
     expect(
       await refusal(
-        db().update(settlements).set({ status: 'draft' }).where(eq(settlements.id, settlementId)),
+        db()
+          .update(settlements)
+          .set({ status: 'verified' })
+          .where(eq(settlements.id, settlementId)),
       ),
-    ).toMatch(/cannot move from approved to draft/);
+    ).toMatch(/cannot move from approved to verified/);
     expect(
       await refusal(as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }))),
     ).toMatch(/notDraft/);
@@ -300,6 +369,78 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         ),
       ),
     ).toMatch(/notDraft/);
+  });
+
+  it('reopens an approved settlement with a reason, for a fresh check and approval (review 1)', async () => {
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) => reopenSettlement(s, { id: settlementId, reason: '' })),
+      ),
+    ).toMatch(/reasonRequired/);
+    const reopened = await as(st, st.preparer, (s) =>
+      reopenSettlement(s, { id: settlementId, reason: 'Attendance corrected after approval.' }),
+    );
+    expect(reopened.status).toBe('draft');
+    expect(reopened.approvedBy).toBeNull();
+    expect(reopened.verifiedBy).toBeNull();
+    expect(reopened.approvedDigest).toBeNull();
+    const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    expect(view.trail.map((e) => e.action)).toContain('reopened');
+    // The usual three different people again.
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    expect(
+      await refusal(as(st, st.preparer, (s) => verifySettlement(s, { id: settlementId }))),
+    ).toMatch(/verifierIsPreparer/);
+    await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
+    await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
+    expect((await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }))).status).toBe(
+      'approved',
+    );
+  });
+
+  it('scopes every action by the permission exercised, not the read grant (review 6)', async () => {
+    // Read everywhere (hr_executive, organisation-wide) plus prepare in another department only.
+    const split = await createCompStaff(t, {
+      name: 'Rohit Splitscope Fnf',
+      roleKey: 'hr_executive',
+    });
+    const [dept] = await db()
+      .select({ id: departments.id })
+      .from(departments)
+      .where(and(eq(departments.orgId, t.orgId), ne(departments.id, st.team.fx.departmentId)))
+      .limit(1);
+    const before = await split.actor();
+    await grantDepartmentRole(t, before, 'payroll', dept!.id);
+    const actor = await loadActor(db(), { orgId: t.orgId, userId: split.id });
+    // Reads Chetan's settlement, but cannot act on it or open its figures.
+    await as(st, actor, (s) => getSettlement(s, { id: settlementId }));
+    expect(
+      await refusal(
+        as(st, actor, (s) => setHold(s, { id: settlementId, onHold: true, reason: 'Scope test.' })),
+      ),
+    ).toMatch(/notFound|NotFound|NOT_FOUND/);
+    expect(
+      await refusal(
+        as(st, actor, (s) =>
+          getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
+        ),
+      ),
+    ).toMatch(/notFound|NotFound|accessDenied|AccessDenied|errors\.core/i);
+    // Candidates under the caller's own opening scope: none of the team's department.
+    const candidates = await as(st, otherDept, (s) =>
+      settlementCandidates(s, { asOf: '2026-09-20' }),
+    );
+    expect(candidates.some((c) => c.personId === st.team.fx.persons.asha)).toBe(false);
+    const all = await as(st, st.preparer, (s) => settlementCandidates(s, { asOf: '2026-09-20' }));
+    expect(all.some((c) => c.personId === st.team.fx.persons.asha)).toBe(true);
+    // A provision for an entity outside the caller's grant is refused.
+    expect(
+      await refusal(
+        as(st, otherDept, (s) =>
+          computeAccrual(s, { legalEntityId: st.team.fx.entityId, month: '2026-08-01' }),
+        ),
+      ),
+    ).toMatch(/AccessDenied|accessDenied|errors\.core/i);
   });
 
   it('confines a department-scoped user to their own department', async () => {
@@ -437,7 +578,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
 
   it('never writes an amount into the audit trail', async () => {
     const { result } = await as(st, st.preparer, (s) =>
-      getSettlementFigures(s, { id: settlementId }),
+      getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
     );
     const net = (
       result!.totals.paidNow > 0n ? result!.totals.paidNow : result!.totals.recoverable
@@ -467,26 +608,121 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     const view = await as(st, st.preparer, (s) => getSettlement(s, { id: late.id }));
     expect(view.problems).toContain('FINAL_MONTH_LOCKED');
     expect(view.can.send).toBe(false);
+    // Asha holds payroll rights herself: never on her own settlement (smaller items, review 12).
+    await grantDepartmentRole(t, employee, 'payroll', st.team.fx.departmentId);
+    const asha = await loadActor(db(), { orgId: t.orgId, userId: employee.userId! });
+    expect(
+      await refusal(
+        as(st, asha, (s) => cancelSettlement(s, { id: late.id, reason: 'My own settlement.' })),
+      ),
+    ).toMatch(/ownSettlement/);
+    // Hers is the only open settlement: her preparer queue stays empty.
+    const queue = await as(st, asha, (s) => settlementWork(s, { now: at('2026-09-28') }));
+    expect(queue.prepare).toBeNull();
+    await t.client.pool.query(
+      `delete from role_assignments where org_id = $1 and user_id = $2
+          and role_id = (select id from roles where org_id = $1 and key = 'payroll')`,
+      [t.orgId, employee.userId],
+    );
+    // Cancelling undoes exactly what opening did: the end date and reason it wrote, audited.
+    const [ended] = await db()
+      .select()
+      .from(employments)
+      .where(eq(employments.id, late.employmentId));
+    expect(ended!.endDate).toBe('2026-09-24');
     await as(st, st.preparer, (s) =>
       cancelSettlement(s, { id: late.id, reason: 'Opened too late.' }),
     );
+    const [back] = await db()
+      .select()
+      .from(employments)
+      .where(eq(employments.id, late.employmentId));
+    expect(back!.endDate).toBeNull();
+    expect(back!.endReason).toBeNull();
+    const reopenAudit = await db()
+      .select()
+      .from(auditLog)
+      .where(
+        and(eq(auditLog.entityId, late.employmentId), eq(auditLog.action, 'org.employment.reopen')),
+      );
+    expect(reopenAudit).toHaveLength(1);
+  });
+
+  it('leaves an employment end alone when someone else has changed it since', async () => {
+    const again = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: st.team.fx.persons.asha,
+        lastWorkingDay: '2026-10-30',
+        reason: 'resignation',
+        noticeServedDays: 30,
+        noticeRequiredDays: 30,
+      }),
+    );
+    await db()
+      .update(employments)
+      .set({ endDate: '2026-10-31', endReason: 'Changed by HR (invented)' })
+      .where(eq(employments.id, again.employmentId));
+    await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id: again.id, reason: 'Wrong date, HR owns the end now.' }),
+    );
+    const [kept] = await db()
+      .select()
+      .from(employments)
+      .where(eq(employments.id, again.employmentId));
+    expect(kept).toMatchObject({ endDate: '2026-10-31', endReason: 'Changed by HR (invented)' });
+    await db()
+      .update(employments)
+      .set({ endDate: null, endReason: null })
+      .where(eq(employments.id, again.employmentId));
   });
 
   it('lists gratuity eligibility and liability and posts the month provision to the journal', async () => {
-    const overview = await as(st, st.preparer, (s) => gratuityOverview(s, { asOf: '2026-09-30' }));
+    // Review 11: each person's wage and liability are masked until a reason is given.
+    const masked = await as(st, st.preparer, (s) => gratuityOverview(s, { asOf: '2026-09-30' }));
+    const hidden = masked.rows.filter((r) => r.legalEntityId === st.team.fx.entityId);
+    expect(masked.revealed).toBe(false);
+    expect(hidden.every((r) => r.liability === null && r.lastWage === null && r.hasWage)).toBe(
+      true,
+    );
+    const overview = await as(st, st.preparer, (s) =>
+      gratuityOverview(s, { asOf: '2026-09-30', reveal: { reason: 'Provision check' } }),
+    );
     const team = overview.rows.filter((r) => r.legalEntityId === st.team.fx.entityId);
     expect(team.length).toBeGreaterThan(0);
     expect(team.some((r) => r.personId === chetanId)).toBe(false);
     expect(team.every((r) => r.liability !== null)).toBe(true);
+    expect(masked.totals).toEqual(overview.totals);
+    // Review 9: September's run is locked and paid: no change without an explicit correction.
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          computeAccrual(s, { legalEntityId: st.team.fx.entityId, month: '2026-09-01' }),
+        ),
+      ),
+    ).toMatch(/monthLocked/);
     const accrual = await as(st, st.preparer, (s) =>
-      computeAccrual(s, { legalEntityId: st.team.fx.entityId, month: '2026-09-01' }),
+      computeAccrual(s, {
+        legalEntityId: st.team.fx.entityId,
+        month: '2026-09-01',
+        correction: { reason: 'First provision for September (test).' },
+      }),
     );
     expect(accrual.people).toBe(team.length);
+    const corrected = await db()
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.orgId, t.orgId), like(auditLog.action, 'settlements.gratuity.%')));
+    expect(corrected.some((a) => JSON.stringify(a.metadata).includes('First provision'))).toBe(
+      true,
+    );
     await runOutputsSweep(db(), { deps: { store: store.store } });
+    // An unmapped provision ledger is left out of the journal; it never blanks the run's journal.
     const journal = await as(st, st.preparer, (s) => getJournal(s, { runId: st.runs.sep! }));
-    expect(journal.unmapped.map((u) => u.key)).toEqual(
+    expect(journal.skipped.map((u) => u.key)).toEqual(
       expect.arrayContaining(['provision:gratuity', 'provision_payable:gratuity']),
     );
+    expect(journal.unmapped).toEqual([]);
+    expect(journal.lines.length).toBeGreaterThan(0);
     expect(await refusal(as(st, employee, (s) => gratuityOverview(s)))).toMatch(
       /AccessDenied|accessDenied|errors\.core/i,
     );
@@ -517,8 +753,14 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       endDate: '2023-09-30',
       endReason: 'Transferred (invented test history)',
     });
-    expect(await as(st, st.preparer, (s) => serviceStartOf(s, lead))).toBe('2020-10-01');
-    const overview = await as(st, st.preparer, (s) => gratuityOverview(s, { asOf: '2026-09-30' }));
+    const startOf = () =>
+      as(st, st.preparer, (s) =>
+        serviceOf(s, { personId: lead, employmentId: live!.id }, '2026-09-30'),
+      ).then((x) => x?.start);
+    expect(await startOf()).toBe('2020-10-01');
+    const overview = await as(st, st.preparer, (s) =>
+      gratuityOverview(s, { asOf: '2026-09-30', reveal: { reason: 'Service check' } }),
+    );
     const rows = overview.rows.filter((r) => r.personId === lead);
     expect(rows).toHaveLength(1);
     const row = rows[0]!;
@@ -532,12 +774,22 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     const wage = BigInt(row.lastWage!);
     const rupees = (wage * 90n * 2n + 26n * 100n) / (26n * 100n * 2n);
     expect(BigInt(row.liability!)).toBe(rupees * 100n);
-    // With a date of joining recorded, that date wins.
+    // Review 4: an earlier employment before a real gap (a rehire) does not count.
+    await db().insert(employments).values({
+      orgId: t.orgId,
+      personId: lead,
+      positionId: st.team.fx.seats.vacant,
+      startDate: '2014-01-01',
+      endDate: '2016-12-31',
+      endReason: 'Resigned (invented test history)',
+    });
+    expect(await startOf()).toBe('2020-10-01');
+    // With a date of joining recorded inside the continuous service, that date wins.
     await db()
       .update(employmentDetails)
-      .set({ dateOfJoining: '2020-06-15' })
+      .set({ dateOfJoining: '2020-10-15' })
       .where(eq(employmentDetails.employmentId, live!.id));
-    expect(await as(st, st.preparer, (s) => serviceStartOf(s, lead))).toBe('2020-06-15');
+    expect(await startOf()).toBe('2020-10-15');
   });
 
   it('runs the statutory bonus for the year: limits, eligibility list, approval by another person', async () => {
@@ -560,7 +812,12 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     expect(run.yearFrom).toBe('2026-04-01');
     expect(run.yearTo).toBe('2027-03-31');
-    const view = await as(st, st.preparer, (s) => getBonusRun(s, { runId: run.id }));
+    // Review 11: each person's figures are masked until a reason is given.
+    const masked = await as(st, st.preparer, (s) => getBonusRun(s, { runId: run.id }));
+    expect(masked.register.every((r) => r.bonus === null)).toBe(true);
+    const view = await as(st, st.preparer, (s) =>
+      getBonusRun(s, { runId: run.id, reveal: { reason: 'Bonus check' } }),
+    );
     const chetan = view.register.find((r) => r.personId === chetanId);
     // Chetan's pro-rata bonus was paid in his settlement.
     expect(chetan).toMatchObject({ outcome: 'excluded', exclusion: 'settled' });
@@ -580,7 +837,11 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       'approved',
     );
     const file = await as(st, st.preparer, (s) =>
-      exportBonusRegister(s, { runId: run.id }, { store: store.store }),
+      exportBonusRegister(
+        s,
+        { runId: run.id, reason: 'Register for filing' },
+        { store: store.store },
+      ),
     );
     expect(file.fileName).toBe('bonus-register-2026-27.xlsx');
   });
@@ -603,7 +864,9 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       setHold(s, { id: dev.id, onHold: true, reason: 'Clearance from the site store pending.' }),
     );
     expect(held.onHold).toBe(true);
-    const fig = await as(st, st.preparer, (s) => getSettlementFigures(s, { id: dev.id }));
+    const fig = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: dev.id, reason: 'Settlement test check' }),
+    );
     // Terminated with no notice given: notice pay; his August pay was held and is part of what is payable.
     expect(fig.result?.notice.treatment).toBe('pay');
     expect(fig.result?.heldSalary.map((h) => h.periodFrom)).toEqual(['2026-08-01']);

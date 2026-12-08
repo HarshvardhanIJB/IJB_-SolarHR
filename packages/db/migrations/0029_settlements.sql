@@ -89,13 +89,12 @@ CREATE TABLE "settlement_recoveries" (
 	"code" text NOT NULL,
 	"label" text NOT NULL,
 	"recovery_type" text DEFAULT 'other' NOT NULL,
-	"amount_paise" bigint NOT NULL,
+	"amount_enc" text NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "settlement_recoveries_code_uq" UNIQUE("settlement_id","code"),
-	CONSTRAINT "settlement_recoveries_amount_ck" CHECK ("settlement_recoveries"."amount_paise" > 0)
+	CONSTRAINT "settlement_recoveries_code_uq" UNIQUE("settlement_id","code")
 );
 --> statement-breakpoint
 ALTER TABLE "settlement_recoveries" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -139,6 +138,7 @@ CREATE TABLE "settlements" (
 	"recovered_on" date,
 	"recovery_reference" text,
 	"recovery_recorded_by" uuid,
+	"ended_employment" boolean DEFAULT false NOT NULL,
 	"statement_state" text DEFAULT 'none' NOT NULL,
 	"statement_document_id" uuid,
 	"statement_error" text,
@@ -179,7 +179,8 @@ CREATE POLICY "org_isolation" ON "gratuity_accruals" AS PERMISSIVE FOR ALL TO "s
 CREATE POLICY "org_isolation" ON "settlement_events" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("settlement_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("settlement_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "settlement_recoveries" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("settlement_recoveries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("settlement_recoveries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "settlements" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("settlements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("settlements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
--- Guards (WP-37). A settlement moves forward only (or back to draft before approval); the preparer,
+-- Guards (WP-37). A settlement moves forward only, or back to draft before payment (an approved one is
+-- reopened with a reason when its payout run disagrees); the preparer,
 -- the verifier and the approver are three different people and none of them is the leaver; its
 -- figures change only in draft and never after approval; the trail is append-only.
 CREATE FUNCTION settlements_guard() RETURNS trigger
@@ -202,7 +203,7 @@ BEGIN
       WHEN 'draft' THEN NEW.status IN ('verifying', 'cancelled')
       WHEN 'verifying' THEN NEW.status IN ('verified', 'draft')
       WHEN 'verified' THEN NEW.status IN ('approved', 'draft')
-      WHEN 'approved' THEN NEW.status IN ('paid')
+      WHEN 'approved' THEN NEW.status IN ('paid', 'draft')
       ELSE false
     END;
     IF NOT allowed THEN
@@ -223,7 +224,8 @@ BEGIN
     OR NEW.fixed_term <> OLD.fixed_term) THEN
     RAISE EXCEPTION 'The figures of a settlement change only in draft' USING ERRCODE = 'check_violation';
   END IF;
-  IF OLD.status IN ('approved', 'paid') AND (
+  -- Reopening (approved -> draft) clears the approvals; nothing else may touch them once approved.
+  IF OLD.status IN ('approved', 'paid') AND NOT (OLD.status = 'approved' AND NEW.status = 'draft') AND (
        NEW.approved_digest IS DISTINCT FROM OLD.approved_digest
     OR NEW.approved_by IS DISTINCT FROM OLD.approved_by
     OR NEW.verified_by IS DISTINCT FROM OLD.verified_by
@@ -303,7 +305,7 @@ BEGIN
     allowed := CASE OLD.status
       WHEN 'draft' THEN NEW.status IN ('approving', 'cancelled')
       WHEN 'approving' THEN NEW.status IN ('approved', 'draft')
-      WHEN 'approved' THEN NEW.status IN ('paid')
+      WHEN 'approved' THEN NEW.status IN ('paid', 'draft')
       ELSE false
     END;
     IF NOT allowed THEN

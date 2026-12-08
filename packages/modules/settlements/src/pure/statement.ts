@@ -94,9 +94,9 @@ export function statementBody(d: StatementData): string {
 ${d.held.length ? `<table><tr><th>Pay held earlier, paid now</th><th class="n">Amount</th></tr>${rows(d.held)}</table>` : ''}
 <table>
 <tr><td>Net pay of the final month</td><td class="n">${rupees(d.paidNow)}</td></tr>
-<tr><td>Payable to you</td><td class="n">${rupees(d.payable)}</td></tr>
-${d.recoverable > 0n ? `<tr><td>Recoverable from you</td><td class="n">${rupees(d.recoverable)}</td></tr>` : ''}
-<tr class="total"><td>${d.net < 0n ? 'Net amount you owe' : 'Net settlement'}</td><td class="n">${rupees(d.net < 0n ? -d.net : d.net)}</td></tr>
+<tr><td>Paid to you by payroll (with any held pay)</td><td class="n">${rupees(d.payable)}</td></tr>
+${d.recoverable > 0n ? `<tr><td>Due from you separately (not deducted)</td><td class="n">${rupees(d.recoverable)}</td></tr>` : ''}
+<tr class="total"><td>${d.net < 0n ? 'Net position: you owe' : 'Net position'}</td><td class="n">${rupees(d.net < 0n ? -d.net : d.net)}</td></tr>
 </table>
 ${d.notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}
 </section>`;

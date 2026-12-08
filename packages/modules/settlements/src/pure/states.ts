@@ -4,8 +4,8 @@ import type { BonusRunStatus, SettlementStatus } from '../constants';
  * The stages of a settlement (pure; migration 0029 enforces the same moves):
  *
  *   draft ──send──▶ verifying ──verify──▶ verified ──approve──▶ approved ──run paid──▶ paid
- *     ▲                 │                     │
- *     └─────send back───┴─────────────────────┘          draft ──cancel──▶ cancelled
+ *     ▲                 │                     │                    │
+ *     └─────send back───┴─────────────────────┘◀────reopen─────────┘   draft ──cancel──▶ cancelled
  *
  * The preparer (who sends it), the verifier and the approver are three different people and none
  * of them is the leaver. Figures change only in draft; an approved settlement is paid by the payroll
@@ -16,7 +16,8 @@ export const SETTLEMENT_MOVES: Readonly<Record<SettlementStatus, readonly Settle
   draft: ['verifying', 'cancelled'],
   verifying: ['verified', 'draft'],
   verified: ['approved', 'draft'],
-  approved: ['paid'],
+  // Reopened (with a reason) when the payout run disagrees with the approved figures.
+  approved: ['paid', 'draft'],
   paid: [],
   cancelled: [],
 };

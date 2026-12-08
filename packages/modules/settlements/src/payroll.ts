@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, ne } from '@solarhr/db/orm';
 import { bonusRunPeople, bonusRuns, settlements, type SettlementRow } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
@@ -18,8 +18,8 @@ import {
   SETTLEMENT_SOURCE_LABEL,
 } from './constants';
 import { delegated, trustedSession, unsealJson } from './context';
-import { itemWords } from './pure';
-import { digestOf, moveSettlement, resultOf } from './settlements';
+import { bonusRunSettled, itemWords } from './pure';
+import { digestOf, moveSettlement, resultOf, storedOf } from './settlements';
 
 /*
  * Paying through payroll (PAY-13, PAY-14). An approved settlement that is not held is carried by
@@ -105,6 +105,26 @@ export function registerSettlementPayroll(): void {
       const out = new Map<string, PayrollInputItem[]>();
       if (run.kind !== 'regular' || people.length === 0) return out;
       const t = trustedSession(s);
+      // A leaver with a settlement in progress or paid is paid any approved bonus by the settlement
+      // (review 1, 2): never by the run as well.
+      const leavers = new Set(
+        (
+          await t.tx
+            .select({ personId: settlements.personId })
+            .from(settlements)
+            .where(
+              and(
+                eq(settlements.orgId, t.actor.orgId),
+                ne(settlements.status, 'cancelled'),
+                lte(settlements.lastWorkingDay, run.periodTo),
+                inArray(
+                  settlements.personId,
+                  people.map((p) => p.personId),
+                ),
+              ),
+            )
+        ).map((r) => r.personId),
+      );
       const rows = await t.tx
         .select({ person: bonusRunPeople, bonus: bonusRuns })
         .from(bonusRunPeople)
@@ -116,6 +136,7 @@ export function registerSettlementPayroll(): void {
             eq(bonusRuns.payMonth, run.periodFrom),
             eq(bonusRuns.status, 'approved'),
             eq(bonusRunPeople.settledElsewhere, false),
+            isNull(bonusRunPeople.paidRunId),
             inArray(
               bonusRunPeople.personId,
               people.map((p) => p.personId),
@@ -123,7 +144,8 @@ export function registerSettlementPayroll(): void {
           ),
         );
       for (const { person, bonus } of rows) {
-        if (!person.resultEnc || person.outcome === 'excluded') continue;
+        if (!person.resultEnc || person.outcome === 'excluded' || leavers.has(person.personId))
+          continue;
         const outcome = await unsealJson<BonusOutcome & { exGratiaCategory: string }>(
           t,
           SEAL.bonusPerson,
@@ -164,18 +186,24 @@ export function registerSettlementPayroll(): void {
     );
     const full = runPeople.filter((p) => p.mode === 'full');
     const byPerson = new Map(full.map((p) => [p.personId, p]));
-    // A settlement still in progress for someone the run pays in full: not yet.
-    const open = await carried(
+    const releases = new Set(
+      runPeople.map((p) => p.releasesRowId).filter((x): x is string => x !== null),
+    );
+    // Every settlement not yet paid whose leaver this run computes in full for the leaving month.
+    const pending = await carried(
       t,
       event,
-      full.filter((p) => p.state === 'included').map((p) => p.personId),
-      ['draft', 'verifying', 'verified'],
+      [...byPerson.keys()],
+      ['draft', 'verifying', 'verified', 'approved'],
     );
-    if (open.length > 0) throw new ConflictError('errors.settlements.openForRun');
-    for (const row of await carried(t, event, [...byPerson.keys()])) {
-      if (row.onHold) continue;
-      const result: SettlementResult | null = await sealedResult(t, row);
+    for (const row of pending) {
       const person = byPerson.get(row.personId)!;
+      if (row.status !== 'approved') throw new ConflictError('errors.settlements.openForRun');
+      // A held settlement, or a leaver held in this run: the final month must wait outside the run
+      // (exclude the person); a supplementary run of the month pays it with the settlement (review 5).
+      if (row.onHold) throw new ConflictError('errors.settlements.heldForRun');
+      if (person.state !== 'included') throw new ConflictError('errors.settlements.excludeLeaver');
+      const result: SettlementResult | null = await sealedResult(t, row);
       if (!result || digestOf(t.actor.orgId, result) !== row.approvedDigest)
         throw new ConflictError('errors.settlements.runDiffers');
       const total = result.engine.totals;
@@ -185,6 +213,10 @@ export function registerSettlementPayroll(): void {
         person.totals.net !== total.net.toString()
       )
         throw new ConflictError('errors.settlements.runDiffers');
+      // Pay held earlier counts as payable in the settlement: this run must release it (review 10).
+      const { heldRows } = await storedOf(t, row);
+      if (heldRows.some((h) => !releases.has(h.rowId)))
+        throw new ConflictError('errors.settlements.releaseHeldPay');
       await t.audit({
         action: 'settlements.settlement.run_matched',
         entityType: AUDIT.settlement,
@@ -204,6 +236,7 @@ export function registerSettlementPayroll(): void {
     const paidHere = new Set(
       runPeople.filter((p) => p.mode === 'full' && p.state === 'included').map((p) => p.personId),
     );
+    const touchedBonusRuns = new Set<string>();
     for (const row of await carried(t, event, [...paidHere])) {
       if (row.onHold) continue;
       await moveSettlement(
@@ -213,37 +246,81 @@ export function registerSettlementPayroll(): void {
         { paidRunId: event.runId, paidOn: event.payDate, statementState: 'queued' },
         'paid',
       );
+      // The earlier bonus this settlement paid is paid in its bonus run too.
+      const { bonusRows } = await storedOf(t, row);
+      if (bonusRows.length > 0) {
+        const marked = await t.tx
+          .update(bonusRunPeople)
+          .set({ paidRunId: event.runId })
+          .where(and(inArray(bonusRunPeople.id, bonusRows), isNull(bonusRunPeople.paidRunId)))
+          .returning({ runId: bonusRunPeople.runId });
+        marked.forEach((m) => touchedBonusRuns.add(m.runId));
+      }
     }
-    // Bonus runs paid with this run.
-    const due = await t.tx
-      .select()
-      .from(bonusRuns)
-      .where(
-        and(
-          eq(bonusRuns.orgId, t.actor.orgId),
-          eq(bonusRuns.legalEntityId, event.legalEntityId),
-          eq(bonusRuns.payMonth, event.periodFrom),
-          eq(bonusRuns.status, 'approved'),
-        ),
-      );
-    if (event.kind !== 'regular') return;
-    for (const run of due) {
-      await t.tx
-        .update(bonusRunPeople)
-        .set({ paidRunId: event.runId })
+    // Bonus paid with this regular run: only the people this run paid (whatever their pay group).
+    if (event.kind === 'regular') {
+      const due = await t.tx
+        .select({ id: bonusRuns.id })
+        .from(bonusRuns)
         .where(
-          and(eq(bonusRunPeople.runId, run.id), inArray(bonusRunPeople.personId, [...paidHere])),
+          and(
+            eq(bonusRuns.orgId, t.actor.orgId),
+            eq(bonusRuns.legalEntityId, event.legalEntityId),
+            eq(bonusRuns.payMonth, event.periodFrom),
+            eq(bonusRuns.status, 'approved'),
+          ),
         );
-      await t.tx
+      for (const run of due) {
+        const paidLines = runPeople.filter(
+          (p) =>
+            paidHere.has(p.personId) &&
+            p.lines.some((l) => l.code.startsWith(`oneoff.src.${BONUS_SOURCE}.`)),
+        );
+        if (paidLines.length > 0)
+          await t.tx
+            .update(bonusRunPeople)
+            .set({ paidRunId: event.runId })
+            .where(
+              and(
+                eq(bonusRunPeople.runId, run.id),
+                isNull(bonusRunPeople.paidRunId),
+                inArray(
+                  bonusRunPeople.personId,
+                  paidLines.map((p) => p.personId),
+                ),
+              ),
+            );
+        touchedBonusRuns.add(run.id);
+      }
+    }
+    // A bonus run is paid once every payable person in it is paid (review 2, 3).
+    for (const runId of touchedBonusRuns) {
+      const people = await t.tx
+        .select()
+        .from(bonusRunPeople)
+        .where(eq(bonusRunPeople.runId, runId));
+      if (
+        !bonusRunSettled(
+          people.map((p) => ({
+            outcome: p.outcome,
+            settledElsewhere: p.settledElsewhere,
+            paid: p.paidRunId !== null,
+          })),
+        )
+      )
+        continue;
+      const [updated] = await t.tx
         .update(bonusRuns)
         .set({ status: 'paid', paidRunId: event.runId, paidOn: event.payDate })
-        .where(eq(bonusRuns.id, run.id));
-      await t.audit({
-        action: 'settlements.bonus_run.paid',
-        entityType: AUDIT.bonusRun,
-        entityId: run.id,
-        metadata: { runId: event.runId },
-      });
+        .where(and(eq(bonusRuns.id, runId), eq(bonusRuns.status, 'approved')))
+        .returning({ id: bonusRuns.id });
+      if (updated)
+        await t.audit({
+          action: 'settlements.bonus_run.paid',
+          entityType: AUDIT.bonusRun,
+          entityId: runId,
+          metadata: { runId: event.runId },
+        });
     }
   });
 }

@@ -26,6 +26,7 @@ import {
   recomputeSettlement,
   recordRecovery,
   removeRecovery,
+  reopenSettlement,
   requestStatement,
   sendBackBonusRun,
   sendBackSettlement,
@@ -108,7 +109,7 @@ const settlement = router({
     .query(({ ctx, input }) => ctx.scope((s) => listSettlements(s, input))),
   get: read.input(key).query(({ ctx, input }) => ctx.scope((s) => getSettlement(s, input))),
   figures: figures
-    .input(key)
+    .input(z.object({ id, reason: text(200).min(3) }))
     .query(async ({ ctx, input }) => wire(await ctx.scope((s) => getSettlementFigures(s, input)))),
   candidates: open
     .input(z.object({ asOf: date }))
@@ -195,6 +196,12 @@ const settlement = router({
       await ctx.scope((s) => recordRecovery(s, input));
       return { ok: true };
     }),
+  reopen: prepare
+    .input(z.object({ id, reason: text(200).min(3) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => reopenSettlement(s, input));
+      return { ok: true };
+    }),
   requestStatement: figures.input(key).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => requestStatement(s, input));
     return { ok: true };
@@ -211,10 +218,10 @@ const statement = router({
 const bonus = router({
   list: bonusRead.query(({ ctx }) => ctx.scope((s) => listBonusRuns(s))),
   get: bonusRead
-    .input(z.object({ runId: id }))
+    .input(z.object({ runId: id, reveal: z.object({ reason: text(200).min(3) }).optional() }))
     .query(({ ctx, input }) => ctx.scope((s) => getBonusRun(s, input))),
   exportRegister: bonusRead
-    .input(z.object({ runId: id }))
+    .input(z.object({ runId: id, reason: text(200).min(3) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => exportBonusRegister(s, input))),
   limits: bonusRead
     .input(z.object({ yearTo: date }))
@@ -275,11 +282,23 @@ const bonus = router({
 
 const gratuity = router({
   overview: gratuityRead
-    .input(z.object({ asOf: date.optional(), legalEntityId: id.optional() }))
+    .input(
+      z.object({
+        asOf: date.optional(),
+        legalEntityId: id.optional(),
+        reveal: z.object({ reason: text(200).min(3) }).optional(),
+      }),
+    )
     .query(({ ctx, input }) => ctx.scope((s) => gratuityOverview(s, input))),
   accruals: gratuityRead.query(({ ctx }) => ctx.scope((s) => listAccruals(s))),
   accrue: gratuityAccrue
-    .input(z.object({ legalEntityId: id, month }))
+    .input(
+      z.object({
+        legalEntityId: id,
+        month,
+        correction: z.object({ reason: text(200).min(3) }).optional(),
+      }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => computeAccrual(s, input))),
 });
 

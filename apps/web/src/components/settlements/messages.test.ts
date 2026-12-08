@@ -100,8 +100,11 @@ describe('settlements messages', () => {
     for (const a of actions) expect((en.trail as Record<string, string>)[a], a).toBeTruthy();
     const facts = readFileSync(join(moduleSrc, 'facts.ts'), 'utf8');
     const settlements = readFileSync(join(moduleSrc, 'settlements.ts'), 'utf8');
+    // Each code is either a problem (stops the calculation) or a warning (shown beside the figures).
+    const warning = en.warning as Record<string, string>;
     for (const m of `${facts}\n${settlements}`.matchAll(/'([A-Z][A-Z_]{4,})'/g))
-      expect((en.problem as Record<string, string>)[m[1]!], m[1]).toBeTruthy();
+      expect((en.problem as Record<string, string>)[m[1]!] ?? warning[m[1]!], m[1]).toBeTruthy();
+    expect(warning.MINIMUM_WAGE_UNKNOWN).toBeTruthy();
   });
 
   it('has text for every error code the module throws', () => {

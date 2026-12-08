@@ -24,6 +24,7 @@ export const SEAL = {
   bonusTotals: 'bonus_runs.totals',
   bonusPerson: 'bonus_run_people.result',
   accrual: 'gratuity_accruals.figures',
+  recovery: 'settlement_recoveries.amount',
 } as const;
 
 /** The payroll input sources this module registers (part of every line code in a run). */

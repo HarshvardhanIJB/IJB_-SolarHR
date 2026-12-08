@@ -39,6 +39,10 @@ test('a settlement is started, checked and approved by three people', async ({
   await page.waitForURL(/\/staff\/payroll\/settlements\/[0-9a-f-]{36}$/);
   const url = page.url();
   await expect(stage(page)).toHaveAttribute('data-status', 'draft');
+  // Figures open with a reason, logged on the server.
+  await expect(page.getByTestId('totals')).toHaveCount(0);
+  await page.getByTestId('reveal-figures-reason').fill('Preparing the settlement');
+  await page.getByTestId('reveal-figures-show').click();
   await expect(page.getByTestId('totals')).toBeVisible();
   await page.getByTestId('recompute').click();
   await expect(page.getByTestId('stale')).toHaveCount(0);

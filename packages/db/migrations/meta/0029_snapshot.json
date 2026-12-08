@@ -1,5 +1,5 @@
 {
-  "id": "b79b0bfb-7750-4b09-a145-e59431c8ea72",
+  "id": "9d1520e0-cd2a-4c9c-86c7-7423129dcdfe",
   "prevId": "72170bbb-83d1-4d7c-b386-72fe4de6deff",
   "version": "7",
   "dialect": "postgresql",
@@ -43477,9 +43477,9 @@
           "notNull": true,
           "default": "'other'"
         },
-        "amount_paise": {
-          "name": "amount_paise",
-          "type": "bigint",
+        "amount_enc": {
+          "name": "amount_enc",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -43575,12 +43575,7 @@
           "withCheck": "\"settlement_recoveries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
-      "checkConstraints": {
-        "settlement_recoveries_amount_ck": {
-          "name": "settlement_recoveries_amount_ck",
-          "value": "\"settlement_recoveries\".\"amount_paise\" > 0"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.settlements": {
@@ -43827,6 +43822,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "ended_employment": {
+          "name": "ended_employment",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "statement_state": {
           "name": "statement_state",

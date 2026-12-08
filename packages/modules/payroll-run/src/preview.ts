@@ -291,6 +291,8 @@ export interface WageMonth {
   payableDays: string;
   /** Minimum-wage zone and skill the month was paid under (null = not applicable). */
   minimumWage: { zone: string; skill: string } | null;
+  /** The work state the month was paid under (minimum wage, professional tax), when known. */
+  state: string | null;
 }
 
 /**
@@ -344,6 +346,7 @@ export async function wageHistory(
       minimumWage: stored.statutory.minimumWage
         ? { zone: stored.statutory.minimumWage.zone, skill: stored.statutory.minimumWage.skill }
         : null,
+      state: stored.scope.state ?? null,
     });
   }
   return [...out.values()];

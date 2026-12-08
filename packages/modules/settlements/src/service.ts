@@ -1,50 +1,90 @@
-import { and, asc, eq, inArray, isNotNull } from '@solarhr/db/orm';
-import { employmentDetails, employments } from '@solarhr/db';
+import { and, asc, eq, inArray, ne } from '@solarhr/db/orm';
+import { employmentDetails, employments, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import { trustedSession } from './context';
+import { trustedSession, unsealJson } from './context';
+import { SEAL } from './constants';
+import { continuousServiceStart, type EmploymentSpan } from './pure';
 
 /*
- * The first day of a person's continuous service, for gratuity, bonus and settlement service. An
- * employment row's start date is not that: after a seat transfer the live row starts in the new
- * seat (WP-55). Service starts on the date of joining recorded in the people module's employment
- * details; when none is recorded, on the person's earliest employment row. One function, so it can
- * be swapped for WP-55's helper when that lands. Read as trusted code after the caller's checks.
+ * The first day of a person's continuous service, for gratuity, bonus and settlement service, and
+ * whether gratuity was already paid for it. An employment row's start date is not that: after a seat
+ * move the live row starts in the new seat (WP-55), and a rehire after a gap starts new service.
+ * Service runs from the first row of the unbroken chain ending in the anchor employment
+ * (`pure/service.ts`); the people module's date of joining wins when it lies inside that chain. One
+ * function, to swap for WP-55's helper when it lands. Read as trusted code after the caller's checks.
  */
+
+export interface ServiceOf {
+  start: string;
+  /** Employment rows of the continuous service. */
+  chain: string[];
+}
+
 export async function serviceStarts(
   s: ScopedSession,
-  personIds: readonly string[],
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  const ids = [...new Set(personIds)];
-  if (ids.length === 0) return out;
+  anchors: readonly { personId: string; employmentId: string }[],
+  asOf: string,
+): Promise<Map<string, ServiceOf>> {
+  const out = new Map<string, ServiceOf>();
+  const personIds = [...new Set(anchors.map((a) => a.personId))];
+  if (personIds.length === 0) return out;
   const t = trustedSession(s);
   const rows = await t.tx
-    .select({ personId: employments.personId, start: employments.startDate })
+    .select({
+      id: employments.id,
+      personId: employments.personId,
+      start: employments.startDate,
+      end: employments.endDate,
+      doj: employmentDetails.dateOfJoining,
+    })
     .from(employments)
-    .where(and(eq(employments.orgId, s.actor.orgId), inArray(employments.personId, ids)))
+    .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
+    .where(and(eq(employments.orgId, s.actor.orgId), inArray(employments.personId, personIds)))
     .orderBy(asc(employments.startDate));
-  for (const r of rows) if (!out.has(r.personId)) out.set(r.personId, r.start);
-  const joined = await t.tx
-    .select({ personId: employments.personId, doj: employmentDetails.dateOfJoining })
-    .from(employmentDetails)
-    .innerJoin(employments, eq(employments.id, employmentDetails.employmentId))
-    .where(
-      and(
-        eq(employments.orgId, s.actor.orgId),
-        inArray(employments.personId, ids),
-        isNotNull(employmentDetails.dateOfJoining),
-      ),
-    )
-    .orderBy(asc(employmentDetails.dateOfJoining));
-  const seen = new Set<string>();
-  for (const j of joined) {
-    if (seen.has(j.personId) || !j.doj) continue;
-    seen.add(j.personId);
-    out.set(j.personId, j.doj);
+  for (const anchor of anchors) {
+    const mine = rows.filter((r) => r.personId === anchor.personId);
+    const spans: EmploymentSpan[] = mine.map((r) => ({ id: r.id, start: r.start, end: r.end }));
+    const doj = mine.find((r) => r.id === anchor.employmentId)?.doj ?? null;
+    const found = continuousServiceStart(spans, anchor.employmentId, asOf, doj);
+    if (found) out.set(anchor.personId, found);
   }
   return out;
 }
 
-export async function serviceStartOf(s: ScopedSession, personId: string): Promise<string | null> {
-  return (await serviceStarts(s, [personId])).get(personId) ?? null;
+export async function serviceOf(
+  s: ScopedSession,
+  anchor: { personId: string; employmentId: string },
+  asOf: string,
+): Promise<ServiceOf | null> {
+  return (await serviceStarts(s, [anchor], asOf)).get(anchor.personId) ?? null;
+}
+
+/** Gratuity already paid by another settlement of the same continuous service. */
+export async function gratuityPaidFor(
+  s: ScopedSession,
+  input: { settlementId: string; chain: readonly string[] },
+): Promise<boolean> {
+  if (input.chain.length === 0) return false;
+  const t = trustedSession(s);
+  const earlier = await t.tx
+    .select({ resultEnc: settlements.resultEnc })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, s.actor.orgId),
+        inArray(settlements.employmentId, [...input.chain]),
+        ne(settlements.id, input.settlementId),
+        eq(settlements.status, 'paid'),
+      ),
+    );
+  for (const r of earlier) {
+    if (!r.resultEnc) continue;
+    const result = await unsealJson<{ gratuity: { amount: bigint } | null }>(
+      t,
+      SEAL.result,
+      r.resultEnc,
+    );
+    if (result.gratuity && result.gratuity.amount > 0n) return true;
+  }
+  return false;
 }

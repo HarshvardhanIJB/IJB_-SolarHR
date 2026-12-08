@@ -1,6 +1,5 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint,
   boolean,
   check,
   date,
@@ -23,8 +22,8 @@ import { employments, people } from './org-structure';
  * salary data: the calculation (input and result) is sealed with the core cipher and never stored
  * in plain columns; plain columns hold dates, states, who acted and how many. A settlement moves
  * draft → verifying → verified (waiting for approval) → approved → paid; its figures cannot change
- * after approval (migration guards). Recoveries typed on a settlement are plain paise (amounts the
- * company is owed, entered by payroll).
+ * after approval (migration guards) unless it is reopened to draft with a reason. Recoveries typed on
+ * a settlement are sealed too.
  */
 
 const orgRef = () =>
@@ -35,7 +34,6 @@ const personRef = () =>
   uuid('person_id')
     .notNull()
     .references(() => people.id);
-const paise = (name: string) => bigint(name, { mode: 'bigint' });
 const list = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(', '));
 
 export const SETTLEMENT_STATUS_VALUES = [
@@ -120,6 +118,8 @@ export const settlements = pgTable(
     recoveredOn: date('recovered_on'),
     recoveryReference: text('recovery_reference'),
     recoveryRecordedBy: uuid('recovery_recorded_by'),
+    /** This settlement recorded the end of the employment (cancelling it undoes exactly that). */
+    endedEmployment: boolean('ended_employment').notNull().default(false),
     statementState: text('statement_state').notNull().default('none'),
     statementDocumentId: uuid('statement_document_id'),
     statementError: text('statement_error'),
@@ -158,13 +158,13 @@ export const settlementRecoveries = pgTable(
     label: text('label').notNull(),
     /** Priority type ranked by the payroll policy (`asset`, `advance`, `loan`, `other`). */
     recoveryType: text('recovery_type').notNull().default('other'),
-    amountPaise: paise('amount_paise').notNull(),
+    /** Sealed amount (paise as text): money owed by a person is kept like the other figures. */
+    amountEnc: text('amount_enc').notNull(),
     ...makers(),
     ...timestamps(),
   },
   (t) => [
     unique('settlement_recoveries_code_uq').on(t.settlementId, t.code),
-    check('settlement_recoveries_amount_ck', sql`${t.amountPaise} > 0`),
     orgIsolation(t.orgId),
   ],
 );

@@ -18,6 +18,7 @@ export {
   openSettlement,
   recomputeSettlement,
   recordRecovery,
+  reopenSettlement,
   removeRecovery,
   sendBackSettlement,
   sendForVerification,
@@ -69,4 +70,4 @@ export { exportBonusRegister } from './register-file';
 export { registerSettlementsModule };
 
 registerSettlementsModule();
-export { serviceStartOf, serviceStarts } from './service';
+export { gratuityPaidFor, serviceOf, serviceStarts, type ServiceOf } from './service';

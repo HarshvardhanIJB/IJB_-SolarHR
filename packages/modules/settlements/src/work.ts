@@ -1,5 +1,6 @@
 import { hasPermission, type ScopedSession } from '@solarhr/core';
 import { settlementPermissions as p } from './permissions';
+import { prepareQueue } from './pure';
 import { listSettlements } from './settlements';
 
 export interface SettlementWorkItem {
@@ -43,8 +44,8 @@ export async function settlementWork(
               .sort()[0] ?? null,
           overdue: list.some((r) => r.deadline === 'overdue'),
         };
-  const me = s.actor.userId;
-  if (prepare) out.prepare = item(rows.filter((r) => r.status === 'draft' && r.personId !== me));
+  // Never the reader's own settlement (rows carry `mine`: the leaver's login is the reader).
+  if (prepare) out.prepare = item(prepareQueue(rows));
   if (pay) out.pay = item(rows.filter((r) => r.status === 'approved' && !r.onHold));
   return out;
 }

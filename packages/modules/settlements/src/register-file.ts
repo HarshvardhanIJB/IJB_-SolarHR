@@ -22,19 +22,21 @@ const REASON: Record<string, string> = {
   no_wages: 'No bonus wages in the year',
   settled: 'Paid in the final settlement',
 };
-const rupees = (paise: string) => {
-  const p = BigInt(paise);
+/** Exact rupee text ("1234.56"): money never passes through a float (review). */
+const rupees = (paise: string | null) => {
+  const p = BigInt(paise ?? '0');
   const neg = p < 0n;
   const a = neg ? -p : p;
-  return Number(`${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`);
+  return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
 };
 
 export async function exportBonusRegister(
   s: ScopedSession,
-  input: { runId: string },
+  input: { runId: string; reason: string },
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
-  const run = await getBonusRun(s, input);
+  // The file holds every person's figures: the same reveal rule as the screen.
+  const run = await getBonusRun(s, { runId: input.runId, reveal: { reason: input.reason } });
   const { default: ExcelJS } = await import('exceljs');
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet('Bonus register');
@@ -68,7 +70,7 @@ export async function exportBonusRegister(
       rupees(r.exGratia),
       r.paid ? 'Yes' : 'No',
     ]);
-    for (const c of [6, 8, 9, 10]) row.getCell(c).numFmt = '#,##0.00';
+    for (const c of [6, 8, 9, 10]) row.getCell(c).alignment = { horizontal: 'right' };
   }
   const bytes = Buffer.from(await book.xlsx.writeBuffer());
   const fileName = `bonus-register-${run.yearFrom.slice(0, 4)}-${run.yearTo.slice(2, 4)}.xlsx`;
@@ -98,7 +100,7 @@ export async function exportBonusRegister(
     action: 'settlements.bonus_run.register_exported',
     entityType: AUDIT.bonusRun,
     entityId: run.id,
-    metadata: { people: run.register.length },
+    metadata: { people: run.register.length, reason: input.reason.trim() },
   });
   return { url: link.url, fileName };
 }

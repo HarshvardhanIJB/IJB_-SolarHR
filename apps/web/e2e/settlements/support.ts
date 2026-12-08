@@ -1,6 +1,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { findOrgIdBySlug, getEnv, loadActor, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  findOrgIdBySlug,
+  getEnv,
+  loadActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import { proposePayAssignment } from '@solarhr/module-compensation';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createDb, roles, users } from '@solarhr/db';
 import { eq, sql } from '@solarhr/db/orm';
@@ -38,7 +46,7 @@ import {
   runOutputsSweep,
   startStory,
 } from '@solarhr/module-settlements/testing';
-import { NOW, PREFIX } from './env';
+import { ASHA_REVISED_ANNUAL, NOW, PREFIX } from './env';
 
 /*
  * Database access for the settlement browser tests only (the e2e database, never production).
@@ -187,6 +195,17 @@ export async function createFnfStory(logins: {
       },
     },
   });
+  // Asha's pay is revised down from August (invented): her bonus wage falls within the bonus
+  // eligibility wage, so the 2026-27 bonus run has one person who IS eligible for statutory bonus.
+  const revision = await withScope(db, st.team.hr, (s) =>
+    proposePayAssignment(s, st.team.employments.asha, {
+      annualPay: ASHA_REVISED_ANNUAL,
+      effectiveFrom: '2026-08-01',
+      reason: 'revision',
+      note: 'Invented revision for the settlement browser tests.',
+    }),
+  );
+  await withScope(db, st.approver, (s) => approveRequest(s, revision.approvalRequestId));
   await lockAugust(st);
   await runOutputsSweep(db, { deps: {} });
   const p = st.team.fx.persons;

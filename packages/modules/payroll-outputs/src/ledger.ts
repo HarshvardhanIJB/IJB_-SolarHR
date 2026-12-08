@@ -159,6 +159,8 @@ export interface JournalView {
   run: { id: string; periodFrom: string; payDate: string; kind: string; status: string };
   /** Keys with no ledger on the pay date; while any, no journal is made. */
   unmapped: { key: string; label: string; side: 'debit' | 'credit' }[];
+  /** Entries another module adds (gratuity provision) left out because their ledger is not mapped. */
+  skipped: { key: string; label: string; side: 'debit' | 'credit' }[];
   lines: {
     ledger: string;
     side: 'debit' | 'credit';
@@ -191,9 +193,10 @@ async function build(s: ScopedSession, runId: string) {
 export async function getJournal(s: ScopedSession, input: { runId: string }): Promise<JournalView> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
-  const { run, journal, unmapped } = await build(s, input.runId);
+  const { run, journal, unmapped, unmappedExtras } = await build(s, input.runId);
   const names = await unitNames(s);
   return {
+    skipped: unmappedExtras.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     run: {
       id: run.id,
       periodFrom: run.periodFrom,

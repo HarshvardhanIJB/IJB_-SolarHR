@@ -113,8 +113,87 @@ describe('words and the statement', () => {
       notes: [],
     });
     expect(html).toContain('Invented &lt;Person&gt;');
-    expect(html).toContain('Net amount you owe');
+    expect(html).toContain('Net position: you owe');
+    expect(html).toContain('Due from you separately (not deducted)');
     expect(html).toContain('₹3,000.00');
     expect(html).toContain('18 Sep 2026');
+  });
+});
+
+describe('review fixes (WP-37)', () => {
+  it('lets an approved settlement be reopened to draft, never a paid one', async () => {
+    const { canMove } = await import('./index');
+    expect(canMove('approved', 'draft')).toBe(true);
+    expect(canMove('paid', 'draft')).toBe(false);
+  });
+
+  it('counts continuous service across a seat move, not across a rehire gap', async () => {
+    const { continuousServiceStart } = await import('./index');
+    const rows = [
+      { id: 'a', start: '2015-01-01', end: '2018-06-30' }, // first stint (gratuity paid at exit)
+      { id: 'b', start: '2019-01-01', end: '2022-09-30' }, // rehired after a 6-month gap
+      { id: 'c', start: '2022-10-01', end: null }, // seat move: the day after b ends
+      { id: 'd', start: '2031-01-01', end: null }, // never started by the date
+    ];
+    expect(continuousServiceStart(rows, 'c', '2026-11-30', null)).toEqual({
+      start: '2019-01-01',
+      chain: ['b', 'c'],
+    });
+    // A date of joining inside the chain wins; one from the earlier stint is ignored.
+    expect(continuousServiceStart(rows, 'c', '2026-11-30', '2019-02-01')?.start).toBe('2019-02-01');
+    expect(continuousServiceStart(rows, 'c', '2026-11-30', '2015-01-01')?.start).toBe('2019-01-01');
+    // WP-55's link continues the service even when the dates do not touch.
+    const linked = [
+      { id: 'x', start: '2020-01-01', end: '2023-03-31', continuedBy: 'y' },
+      { id: 'y', start: '2023-04-03', end: null },
+    ];
+    expect(continuousServiceStart(linked, 'y', '2026-11-30', null)?.start).toBe('2020-01-01');
+    expect(continuousServiceStart(rows, 'd', '2026-11-30', null)).toBeNull();
+  });
+
+  it('gives a free recovery code after one was removed', async () => {
+    const { nextRecoveryCode } = await import('./index');
+    expect(nextRecoveryCode([])).toBe('r1');
+    // r1 and r2 added, r1 removed: the next is r3, not r2 again.
+    expect(nextRecoveryCode(['r2'])).toBe('r3');
+  });
+
+  it('orders the tracker by deadline and never drops the newest', async () => {
+    const { trackerOrder } = await import('./index');
+    const rows = [
+      { id: 'paid', dueOn: '2026-01-05', openedAt: '2026-01-01', deadline: 'paid_late' as const },
+      { id: 'late', dueOn: '2026-11-02', openedAt: '2026-10-30', deadline: 'overdue' as const },
+      { id: 'new', dueOn: '2026-12-10', openedAt: '2026-12-08', deadline: 'due' as const },
+    ];
+    expect(trackerOrder(rows).map((r) => r.id)).toEqual(['late', 'new', 'paid']);
+  });
+
+  it('pays a bonus run only when every payable person is paid', async () => {
+    const { bonusRunSettled } = await import('./index');
+    const p = (outcome: string, paid: boolean, settledElsewhere = false) => ({
+      outcome,
+      paid,
+      settledElsewhere,
+    });
+    expect(bonusRunSettled([p('eligible', true), p('excluded', false)])).toBe(true);
+    // The second pay group's people are not paid yet.
+    expect(bonusRunSettled([p('eligible', true), p('ex_gratia', false)])).toBe(false);
+    expect(bonusRunSettled([p('eligible', false, true)])).toBe(true);
+  });
+
+  it('warns when the bonus pay month ends after the pay-by date', async () => {
+    const { payMonthLate } = await import('./index');
+    expect(payMonthLate('2027-10-01', '2027-11-30')).toBe(false);
+    expect(payMonthLate('2027-12-01', '2027-11-30')).toBe(true);
+  });
+
+  it('never puts a leaver’s own settlement in their preparer queue', async () => {
+    const { prepareQueue } = await import('./index');
+    const rows = [
+      { id: 'own', status: 'draft', mine: true },
+      { id: 'other', status: 'draft', mine: false },
+      { id: 'sent', status: 'verifying', mine: false },
+    ];
+    expect(prepareQueue(rows).map((r) => r.id)).toEqual(['other']);
   });
 });

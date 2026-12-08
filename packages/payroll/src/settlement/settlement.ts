@@ -106,6 +106,16 @@ export interface SettlementRecovery {
   readonly type: string;
 }
 
+export interface EarlierBonus {
+  /** Accounting year, e.g. "2026-27". */
+  readonly year: string;
+  readonly bonus: bigint;
+  readonly exGratia: bigint;
+  /** Rate applied in that run, percent. */
+  readonly rate: string;
+  readonly exGratiaCategory: string;
+}
+
 export interface HeldSalary {
   /** First day of the pay month that was held. */
   readonly periodFrom: BusinessDate;
@@ -130,6 +140,11 @@ export interface SettlementInput {
   readonly bonusMonths: readonly BonusMonth[] | null;
   /** Gratuity already settled for this service (e.g. paid earlier): skip it. */
   readonly gratuityPaid?: boolean;
+  /**
+   * Bonus of an earlier accounting year from an approved bonus run that has not reached the person
+   * (they left before its pay month): paid here, as computed and approved in that run.
+   */
+  readonly earlierBonus?: readonly EarlierBonus[];
   readonly heldSalary: readonly HeldSalary[];
   readonly recoveries: readonly SettlementRecovery[];
   readonly policy: SettlementPolicy;
@@ -693,6 +708,45 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
         settlementIssue('RULE_MISSING', 'blocking', { pack: 'bonus', message: errorText(error) }),
       );
     }
+  }
+
+  // ---- bonus of an earlier year approved in a bonus run, not yet paid to the person
+  for (const e of raw.earlierBonus ?? []) {
+    const year = codeOf(e.year);
+    const explain = [
+      factsBlock('settlement.explain.earlierBonus', [
+        ['year', e.year],
+        ['rate', e.rate],
+        ['bonus', e.bonus],
+        ['ex_gratia', e.exGratia],
+      ]),
+    ];
+    if (e.bonus > 0n)
+      items.push({
+        code: `bonus_${year}`,
+        group: 'bonus',
+        label: 'settlement.item.earlierBonus',
+        labelParams: { year: e.year, rate: e.rate },
+        kind: 'earning',
+        amount: e.bonus,
+        category: policy.categories.bonus,
+        taxable: !heirsExempt,
+        explain,
+        versionIds: [],
+      });
+    if (e.exGratia > 0n)
+      items.push({
+        code: `ex_gratia_${year}`,
+        group: 'ex_gratia',
+        label: 'settlement.item.earlierExGratia',
+        labelParams: { year: e.year },
+        kind: 'earning',
+        amount: e.exGratia,
+        category: e.exGratiaCategory,
+        taxable: !heirsExempt,
+        explain,
+        versionIds: [],
+      });
   }
 
   // ---- recoveries entered on the settlement

@@ -1,4 +1,4 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, ne } from '@solarhr/db/orm';
 import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { holidaysFor } from '@solarhr/module-attendance';
@@ -11,16 +11,19 @@ import {
 } from '@solarhr/module-payroll-run';
 import {
   SEPARATION_REASONS,
+  minimumWageMonthly,
   type BonusMonth,
+  type BonusOutcome,
+  type EarlierBonus,
   type HeldSalary,
   type SettlementInput,
   type SettlementLeave,
   type SettlementRecovery,
 } from '@solarhr/payroll';
 import { addDays, type RuleBook } from '@solarhr/rules';
-import { BONUS_SOURCE, COUNTRY, SETTLEMENT_SOURCE } from './constants';
-import { delegated, keyedHash } from './context';
-import { serviceStartOf } from './service';
+import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE } from './constants';
+import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
+import { gratuityPaidFor, serviceOf } from './service';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
 
@@ -46,6 +49,10 @@ export interface Gathered {
   policy: SettlementPolicySettings;
   /** Earlier held months, with the payroll rows they came from. */
   held: (HeldSalary & { rowId: string; runId: string })[];
+  /** Bonus-run rows (approved, not paid to the person) this settlement pays. */
+  bonusRows: string[];
+  /** Facts that did not stop the calculation but a reader must know (e.g. MINIMUM_WAGE_UNKNOWN). */
+  warnings: string[];
 }
 
 const milliText = (milli: number): string => {
@@ -58,6 +65,28 @@ const milliText = (milli: number): string => {
   return `${neg ? '-' : ''}${whole}${frac ? `.${frac}` : ''}`;
 };
 
+/** The monthly minimum wage for the bonus ceiling; a missing order is a warning, never a silent zero. */
+export function minimumWageOf(
+  book: RuleBook,
+  month: {
+    periodFrom: string;
+    state: string | null;
+    minimumWage: { zone: string; skill: string } | null;
+  },
+  warnings: string[],
+): bigint {
+  const mw = minimumWageMonthly(book, {
+    date: month.periodFrom,
+    state: month.state,
+    zone: month.minimumWage?.zone ?? null,
+    skill: month.minimumWage?.skill ?? null,
+  });
+  if (mw.kind === 'applies') return mw.amount;
+  if (mw.kind === 'missing' && !warnings.includes('MINIMUM_WAGE_UNKNOWN'))
+    warnings.push('MINIMUM_WAGE_UNKNOWN');
+  return 0n;
+}
+
 export async function gatherFacts(
   s: ScopedSession,
   row: SettlementRow,
@@ -67,6 +96,7 @@ export async function gatherFacts(
   const lwd = row.lastWorkingDay;
   const policy = readSettlementPolicy(book, lwd);
   const problems: string[] = [];
+  const warnings: string[] = [];
   if (!row.payGroupId) problems.push('NO_PAY_GROUP');
   const preview: PersonPayPreview = row.payGroupId
     ? await previewPersonPay(d, {
@@ -139,23 +169,62 @@ export async function gatherFacts(
         periodFrom: m.periodFrom,
         bonusWage: m.bonusWage,
         daysWorked: m.payableDays,
-        // No current minimum-wage order is seeded (minimum_wage resolves nowhere): not applied.
-        minimumWageMonthly: 0n,
+        minimumWageMonthly: minimumWageOf(book, m, warnings),
       }));
     }
   }
 
-  const recoveries: SettlementRecovery[] = (
-    await s.tx
-      .select()
-      .from(settlementRecoveries)
-      .where(
-        and(
-          eq(settlementRecoveries.orgId, s.actor.orgId),
-          eq(settlementRecoveries.settlementId, row.id),
-        ),
-      )
-  ).map((r) => ({ code: r.code, label: r.label, amount: r.amountPaise, type: r.recoveryType }));
+  // Bonus of an earlier year approved in a bonus run that has not reached the person: paid here.
+  const pendingBonus = await s.tx
+    .select({ person: bonusRunPeople, run: bonusRuns })
+    .from(bonusRunPeople)
+    .innerJoin(bonusRuns, eq(bonusRuns.id, bonusRunPeople.runId))
+    .where(
+      and(
+        eq(bonusRunPeople.orgId, s.actor.orgId),
+        eq(bonusRunPeople.personId, row.personId),
+        eq(bonusRuns.status, 'approved'),
+        eq(bonusRunPeople.settledElsewhere, false),
+        ne(bonusRunPeople.outcome, 'excluded'),
+        isNull(bonusRunPeople.paidRunId),
+      ),
+    );
+  const earlierBonus: EarlierBonus[] = [];
+  const bonusRows: string[] = [];
+  for (const { person, run } of pendingBonus) {
+    if (!person.resultEnc) continue;
+    const o = await unsealJson<BonusOutcome & { exGratiaCategory: string }>(
+      trustedSession(s),
+      SEAL.bonusPerson,
+      person.resultEnc,
+    );
+    earlierBonus.push({
+      year: `${run.yearFrom.slice(0, 4)}-${run.yearTo.slice(2, 4)}`,
+      bonus: o.bonus,
+      exGratia: o.exGratia,
+      rate: o.rateApplied,
+      exGratiaCategory: o.exGratiaCategory || policy.policy.categories.exGratia,
+    });
+    bonusRows.push(person.id);
+  }
+
+  const recoveries = await s.tx
+    .select()
+    .from(settlementRecoveries)
+    .where(
+      and(
+        eq(settlementRecoveries.orgId, s.actor.orgId),
+        eq(settlementRecoveries.settlementId, row.id),
+      ),
+    );
+  const recoveryList: SettlementRecovery[] = [];
+  for (const r of recoveries)
+    recoveryList.push({
+      code: r.code,
+      label: r.label,
+      amount: BigInt(await unsealText(s, SEAL.recovery, r.amountEnc)),
+      type: r.recoveryType,
+    });
 
   const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
     ? (row.reason as SettlementInput['reason'])
@@ -170,14 +239,22 @@ export async function gatherFacts(
     },
   );
   const orgId = s.actor.orgId;
-  const serviceFrom = (await serviceStartOf(s, row.personId)) ?? undefined;
+  const service = await serviceOf(
+    s,
+    { personId: row.personId, employmentId: row.employmentId },
+    lwd,
+  );
+  const serviceFrom = service?.start;
+  const gratuityPaid = service
+    ? await gratuityPaidFor(s, { settlementId: row.id, chain: service.chain })
+    : false;
   const fingerprint: SettlementFingerprint = {
     v: 1,
-    pay: keyedHash(orgId, { preview: preview.signature, problems, serviceFrom }),
+    pay: keyedHash(orgId, { preview: preview.signature, problems, serviceFrom, gratuityPaid }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
     held: keyedHash(orgId, held),
-    bonus: keyedHash(orgId, bonusMonths),
+    bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),
   };
   const input: SettlementInput | null = preview.input
     ? {
@@ -190,11 +267,13 @@ export async function gatherFacts(
         leave,
         bonusMonths,
         heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
-        recoveries,
+        recoveries: recoveryList,
         policy: policy.policy,
+        gratuityPaid,
+        earlierBonus,
       }
     : null;
-  return { preview, input, problems, fingerprint, policy, held };
+  return { preview, input, problems, fingerprint, policy, held, bonusRows, warnings };
 }
 
 /**

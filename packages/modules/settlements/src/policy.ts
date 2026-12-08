@@ -51,6 +51,10 @@ export function readSettlementPolicy(book: RuleBook, date: string): SettlementPo
     throw new PolicyMissingError();
   }
   const cap = whole(r.count('encashment_cap_days'));
+  // The accounting year's first month is policy data: a value outside 1–12 is a broken policy, not a
+  // reason to assume April (review).
+  const startMonth = whole(r.count('bonus_year_start_month'));
+  if (!(startMonth >= 1 && startMonth <= 12)) throw new PolicyMissingError();
   const exGratia = r.boolean('pay_ex_gratia')
     ? { formula: r.formula('ex_gratia').source, monthlyCap: r.money('ex_gratia_monthly_cap') }
     : null;
@@ -80,7 +84,7 @@ export function readSettlementPolicy(book: RuleBook, date: string): SettlementPo
     ),
     capDays: cap > 0 ? String(cap) : null,
     settlementBonus: r.boolean('settlement_bonus'),
-    bonusYearStartMonth: whole(r.count('bonus_year_start_month')) || 4,
+    bonusYearStartMonth: startMonth,
     weeklyOff: r
       .text('weekly_off_days')
       .split(',')

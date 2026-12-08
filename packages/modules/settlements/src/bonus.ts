@@ -39,7 +39,8 @@ import {
 } from './context';
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
-import { accountingYearOf, monthEnd } from './pure';
+import { accountingYearOf, monthEnd, payMonthLate } from './pure';
+import { minimumWageOf } from './facts';
 import { bonusRunsResource } from './resources';
 
 /*
@@ -64,6 +65,8 @@ interface BonusTotals {
   people: number;
   eligible: number;
   exGratiaPeople: number;
+  /** People with a month whose minimum wage should apply but no order resolves. */
+  minimumWageUnknown?: number;
   versionIds: string[];
 }
 
@@ -265,15 +268,18 @@ async function gather(s: ScopedSession, run: BonusRunRow, book: RuleBook): Promi
     const isSettled = settled.has(personId);
     let outcome: BonusPersonOutcome | null = null;
     if (!isSettled) {
+      const warnings: string[] = [];
+      const months = list.map((m) => ({
+        periodFrom: m.periodFrom,
+        bonusWage: m.bonusWage,
+        daysWorked: m.payableDays,
+        minimumWageMonthly: minimumWageOf(book, m, warnings),
+      }));
+      if (warnings.length > 0) totals.minimumWageUnknown = (totals.minimumWageUnknown ?? 0) + 1;
       const o = computeBonus(book, {
         scope: { country: COUNTRY },
         date: run.yearTo,
-        months: list.map((m) => ({
-          periodFrom: m.periodFrom,
-          bonusWage: m.bonusWage,
-          daysWorked: m.payableDays,
-          minimumWageMonthly: 0n,
-        })),
+        months,
         ratePercent: run.ratePercent,
         exGratia: run.exGratia ? policy.policy.exGratia : null,
       });
@@ -598,12 +604,12 @@ export interface BonusRegisterRow {
   exclusion: string | null;
   months: number;
   daysWorked: string;
-  /** Paise as text. */
-  bonusWages: string;
+  /** Paise as text; null while masked (reveal with a reason). */
+  bonusWages: string | null;
   rateApplied: string;
-  bonus: string;
-  exGratiaWages: string;
-  exGratia: string;
+  bonus: string | null;
+  exGratiaWages: string | null;
+  exGratia: string | null;
   paid: boolean;
 }
 
@@ -623,20 +629,30 @@ export interface BonusRunView extends BonusRunListRow {
   register: BonusRegisterRow[];
   minimumRate: string;
   maximumRate: string;
+  revealed: boolean;
+  /** The pay month ends after the statutory pay-by date. */
+  payLate: boolean;
+  minimumWageUnknown: number;
 }
 
 /** A bonus run with its eligibility list and register (figures; the opening is audited). */
 export async function getBonusRun(
   s: ScopedSession,
-  input: { runId: string },
+  input: { runId: string; reveal?: { reason: string } | undefined },
 ): Promise<BonusRunView> {
   require_(s, p['settlements.bonus.read']);
   const run = await loadRun(s, input.runId);
+  const reason = input.reveal?.reason.trim() ?? null;
+  if (reason !== null && (reason.length < 3 || reason.length > 200))
+    throw new ValidationError('errors.settlements.revealReason');
   await s.audit({
-    action: 'settlements.bonus_run.opened',
+    action: reason ? 'settlements.bonus_run.revealed' : 'settlements.bonus_run.opened',
     entityType: AUDIT.bonusRun,
     entityId: run.id,
+    ...(reason ? { metadata: { reason } } : {}),
   });
+  // Each person's wages, bonus and ex-gratia stay masked unless revealed with a reason.
+  const shown = (v: bigint | undefined) => (reason ? (v ?? 0n).toString() : null);
   const [entity] = await s.tx
     .select({ name: legalEntities.legalName })
     .from(legalEntities)
@@ -663,11 +679,11 @@ export async function getBonusRun(
       exclusion: person.exclusion,
       months: o?.months.length ?? 0,
       daysWorked: o?.daysWorked ?? '0',
-      bonusWages: (o?.yearBonusWages ?? 0n).toString(),
+      bonusWages: shown(o?.yearBonusWages),
       rateApplied: o?.rateApplied ?? '0',
-      bonus: (o?.bonus ?? 0n).toString(),
-      exGratiaWages: (o?.exGratiaWages ?? 0n).toString(),
-      exGratia: (o?.exGratia ?? 0n).toString(),
+      bonus: shown(o?.bonus),
+      exGratiaWages: shown(o?.exGratiaWages),
+      exGratia: shown(o?.exGratia),
       paid: person.paidRunId !== null,
     });
   }
@@ -721,6 +737,9 @@ export async function getBonusRun(
     register,
     minimumRate: limits.minimumRate,
     maximumRate: limits.maximumRate,
+    revealed: reason !== null,
+    payLate: payMonthLate(run.payMonth, run.dueOn),
+    minimumWageUnknown: totals?.minimumWageUnknown ?? 0,
   };
 }
 

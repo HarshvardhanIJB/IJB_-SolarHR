@@ -28,10 +28,10 @@ import { buildDocumentHtml, type PdfRenderer } from '@solarhr/core/templates';
 import { lineWords } from '@solarhr/module-payroll-run';
 import type { SettlementResult } from '@solarhr/payroll';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
-import { delegated, require_, trustedSession } from './context';
+import { delegated, trustedSession } from './context';
 import { settlementPermissions as p } from './permissions';
 import { dayLabel, statementBody, type StatementData } from './pure';
-import { loadSettlement, referenceOf, resultOf } from './settlements';
+import { loadFor, referenceOf, resultOf } from './settlements';
 
 /*
  * The settlement statement (PDF) for the person: made by the worker once the settlement is paid
@@ -102,9 +102,13 @@ export async function statementData(
   const notes: string[] = [];
   if (result.gratuity && !result.gratuity.eligible)
     notes.push('No gratuity: the service is below the qualifying period.');
+  if (result.heldSalary.length > 0)
+    notes.push(
+      'Pay held in earlier months is released by the same payroll run that pays this settlement, as it was computed in its month.',
+    );
   if (result.totals.recoverable > 0n)
     notes.push(
-      'The amount recoverable could not be deducted from the final pay and is due from you.',
+      'The amount recoverable could not be deducted from what is paid to you (the deduction limit or the pay was not enough). It is not offset: it is due from you separately.',
     );
   return {
     reference: referenceOf(row),
@@ -164,8 +168,7 @@ export async function requestStatement(
   s: ScopedSession,
   input: { id: string },
 ): Promise<SettlementRow> {
-  require_(s, p['settlements.settlement.figures']);
-  const row = await loadSettlement(s, input.id);
+  const row = await loadFor(s, input.id, p['settlements.settlement.figures']);
   if (row.status !== 'approved' && row.status !== 'paid')
     throw new ConflictError('errors.settlements.notApproved');
   const [updated] = await trustedSession(s)
@@ -310,8 +313,7 @@ async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
     if (row.status !== 'paid') throw new NotFoundError();
     return row;
   }
-  require_(s, p['settlements.settlement.figures']);
-  return loadSettlement(s, id);
+  return loadFor(s, id, p['settlements.settlement.figures']);
 }
 
 export async function downloadStatement(

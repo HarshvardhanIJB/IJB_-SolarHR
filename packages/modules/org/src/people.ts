@@ -1,4 +1,4 @@
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, gt, ne } from '@solarhr/db/orm';
 import { employments, people, positions } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -130,6 +130,59 @@ export async function startEmployment(
     }
     throw error;
   }
+}
+
+/**
+ * Takes back an end recorded on an employment when the step that recorded it is cancelled (WP-37:
+ * a final settlement opened in error). Only the exact end given is taken back, never an end someone
+ * changed since, and never when the seat has a later holder. Audited.
+ */
+export async function reopenEmployment(
+  s: ScopedSession,
+  employmentId: string,
+  input: { endDate: string; endReason: string | null },
+) {
+  const [row] = await s.tx
+    .select()
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, employmentId)))
+    .for('update');
+  if (!row) throw new NotFoundError();
+  const scope = await s.where(positionsResource, p['org.position.manage']);
+  const nodes = await loadNodes(
+    s.tx,
+    s.actor.orgId,
+    row.startDate,
+    and(scope, eq(positions.id, row.positionId)),
+  );
+  if (nodes.length === 0) throw new NotFoundError();
+  if (row.endDate !== input.endDate || (row.endReason ?? null) !== input.endReason)
+    throw new ConflictError('errors.org.endChanged');
+  const later = await s.tx
+    .select({ id: employments.id })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        eq(employments.positionId, row.positionId),
+        ne(employments.id, row.id),
+        gt(employments.startDate, input.endDate),
+      ),
+    );
+  if (later.length > 0) throw new ConflictError('errors.org.seatTaken');
+  const [updated] = await s.tx
+    .update(employments)
+    .set({ endDate: null, endReason: null, updatedBy: s.actor.userId })
+    .where(eq(employments.id, employmentId))
+    .returning();
+  await s.audit({
+    action: 'org.employment.reopen',
+    entityType: 'org.employment',
+    entityId: employmentId,
+    before: { endDate: row.endDate },
+    after: { endDate: null },
+  });
+  return updated!;
 }
 
 /** Ends an employment on `endDate` (the last day in the seat). */

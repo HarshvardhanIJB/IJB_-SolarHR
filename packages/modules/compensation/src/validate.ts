@@ -149,6 +149,21 @@ export function wageCategories(book: RuleBook): string[] {
   return bases && bases.kind === 'components' ? bases.variables.map((v) => v.name) : [];
 }
 
+/**
+ * Why a salary component may not use a category: unknown to the wage definition (when the pack lists
+ * any), or the category of payments on leaving. Null when it may.
+ */
+export function componentCategoryProblem(
+  categories: readonly string[],
+  category: string,
+): 'errors.compensation.unknownCategory' | 'errors.compensation.terminalBenefitsCategory' | null {
+  if (category === TERMINAL_BENEFITS_CATEGORY)
+    return 'errors.compensation.terminalBenefitsCategory';
+  if (categories.length > 0 && !categories.includes(category))
+    return 'errors.compensation.unknownCategory';
+  return null;
+}
+
 /** The categories a salary component may use: every wage category except payments on leaving. */
 export function salaryCategories(book: RuleBook): string[] {
   return wageCategories(book).filter((c) => c !== TERMINAL_BENEFITS_CATEGORY);

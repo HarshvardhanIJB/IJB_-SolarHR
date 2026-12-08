@@ -1,6 +1,12 @@
 import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
-import { employmentDetails, gratuityAccruals, legalEntities } from '@solarhr/db';
-import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
+import { employmentDetails, gratuityAccruals, legalEntities, payrollRuns } from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  ValidationError,
+  grantsFor,
+  type ScopedSession,
+} from '@solarhr/core';
 import { employmentFactsList } from '@solarhr/module-compensation';
 import { wageHistory, type WageMonth } from '@solarhr/module-payroll-run';
 import { computeGratuity, gratuityAccrual, gratuityLiability } from '@solarhr/payroll';
@@ -11,6 +17,7 @@ import { delegated, orgToday, require_, sealJson, trustedSession, unsealJson } f
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
 import { monthEnd } from './pure';
+import { accrualsResource } from './resources';
 import { serviceStarts } from './service';
 
 /*
@@ -31,7 +38,9 @@ export interface GratuityRow {
   completedYears: number;
   extraMonths: number;
   eligible: boolean;
-  /** Paise as text; null when no locked month gives a wage yet. */
+  /** A locked month gives a wage (the figures exist, masked or not). */
+  hasWage: boolean;
+  /** Paise as text; null when masked or when no locked month gives a wage yet. */
   lastWage: string | null;
   liability: string | null;
   ceilingReached: boolean;
@@ -60,13 +69,30 @@ const wageAt = (list: WageMonth[] | undefined, month: string): bigint | null => 
   return earlier.length ? earlier[earlier.length - 1]!.gratuityWage : null;
 };
 
+/** The legal entity is inside one of the caller's grants of `permission` (all, or that entity). */
+export function entityInGrant(
+  s: ScopedSession,
+  permission: string,
+  legalEntityId: string,
+): boolean {
+  return grantsFor(s.actor, permission).some(
+    (g) => g.scopeType === 'all' || (g.scopeType === 'entity' && g.scopeRef === legalEntityId),
+  );
+}
+
 /** Eligibility and liability on a date for everyone employed then whom the caller may see. */
 export async function gratuityOverview(
   s: ScopedSession,
-  input: { asOf?: string | undefined; legalEntityId?: string | undefined } = {},
+  input: {
+    asOf?: string | undefined;
+    legalEntityId?: string | undefined;
+    /** Show each person's wage and liability: a reason is required and logged (masked otherwise). */
+    reveal?: { reason: string } | undefined;
+  } = {},
   options: { now?: Date } = {},
 ): Promise<{
   asOf: string;
+  revealed: boolean;
   rows: GratuityRow[];
   entities: { id: string; name: string }[];
   totals: { liability: string; eligible: number; people: number };
@@ -74,7 +100,10 @@ export async function gratuityOverview(
   require_(s, p['settlements.gratuity.read']);
   const asOf = input.asOf ?? (await orgToday(s, options.now));
   if (!isBusinessDate(asOf)) throw new ValidationError('errors.settlements.badDate');
-  const facts = (
+  const reason = input.reveal?.reason.trim() ?? null;
+  if (reason !== null && (reason.length < 3 || reason.length > 200))
+    throw new ValidationError('errors.settlements.revealReason');
+  const everyone = (
     await employmentFactsList(
       s,
       asOf,
@@ -82,11 +111,21 @@ export async function gratuityOverview(
       sql`e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)`,
     )
   )
-    .filter((f) => !input.legalEntityId || f.legalEntityId === input.legalEntityId)
     // One row per person: the live employment (a person never counts twice).
     .filter((f, i, all) => all.findIndex((x) => x.personId === f.personId) === i);
+  // The entities the caller can choose from: every entity of the people in view, before filtering.
+  const entityIds = [
+    ...new Set(everyone.map((f) => f.legalEntityId).filter((x): x is string => !!x)),
+  ];
+  const facts = everyone.filter(
+    (f) => !input.legalEntityId || f.legalEntityId === input.legalEntityId,
+  );
   const ids = facts.map((f) => f.personId);
-  const starts = await serviceStarts(s, ids);
+  const starts = await serviceStarts(
+    s,
+    facts.map((f) => ({ personId: f.personId, employmentId: f.employmentId })),
+    asOf,
+  );
   const wages = ids.length ? await latestWages(s, ids, asOf) : new Map();
   const types = ids.length
     ? await trustedSession(s)
@@ -111,7 +150,7 @@ export async function gratuityOverview(
     const wage = wageAt(wages.get(f.personId), `${asOf.slice(0, 7)}-01`);
     const base = {
       scope: { country: COUNTRY },
-      joiningDate: starts.get(f.personId) ?? f.startDate,
+      joiningDate: starts.get(f.personId)?.start ?? f.startDate,
       lastWorkingDay: asOf,
       lastWage: wage ?? 0n,
       isFixedTerm: fixed.has(f.employmentId),
@@ -125,24 +164,25 @@ export async function gratuityOverview(
       name: f.personName,
       employeeCode: f.employeeCode,
       legalEntityId: f.legalEntityId,
-      joiningDate: starts.get(f.personId) ?? f.startDate,
+      joiningDate: starts.get(f.personId)?.start ?? f.startDate,
       fixedTerm: fixed.has(f.employmentId),
       completedYears: actual.service.completedYears,
       extraMonths: actual.service.extraMonths,
       eligible: actual.eligible,
-      lastWage: wage === null ? null : wage.toString(),
-      liability: liability ? liability.amount.toString() : null,
+      hasWage: wage !== null,
+      // Each person's figures stay masked unless revealed with a reason (the totals are aggregates).
+      lastWage: reason && wage !== null ? wage.toString() : null,
+      liability: reason && liability ? liability.amount.toString() : null,
       ceilingReached: liability?.ceilingReached ?? false,
     });
   }
   await s.audit({
-    action: 'settlements.gratuity.viewed',
+    action: reason ? 'settlements.gratuity.revealed' : 'settlements.gratuity.viewed',
     entityType: AUDIT.gratuity,
     entityId: input.legalEntityId ?? 'all',
-    metadata: { people: rows.length, asOf },
+    metadata: { people: rows.length, asOf, ...(reason ? { reason } : {}) },
   });
   rows.sort((a, b) => a.name.localeCompare(b.name));
-  const entityIds = [...new Set(rows.map((r) => r.legalEntityId).filter((x): x is string => !!x))];
   const entities = entityIds.length
     ? await s.tx
         .select({ id: legalEntities.id, name: legalEntities.legalName })
@@ -152,6 +192,7 @@ export async function gratuityOverview(
     : [];
   return {
     asOf,
+    revealed: reason !== null,
     rows,
     entities,
     totals: { liability: total.toString(), eligible: eligibleCount, people: rows.length },
@@ -174,12 +215,52 @@ interface AccrualFigures {
 /** Computes (or recomputes) the gratuity provision of a legal entity for a month. */
 export async function computeAccrual(
   s: ScopedSession,
-  input: { legalEntityId: string; month: string },
+  input: {
+    legalEntityId: string;
+    month: string;
+    /** Changing a month whose payroll run is locked or paid needs an explicit correction. */
+    correction?: { reason: string } | undefined;
+  },
   options: { now?: Date } = {},
 ): Promise<{ month: string; people: number; accrual: string; closing: string }> {
   require_(s, p['settlements.gratuity.accrue']);
+  // The entity must be inside the caller's own grant for computing provisions (review 6).
+  if (!entityInGrant(s, p['settlements.gratuity.accrue'], input.legalEntityId))
+    throw new AccessDeniedError();
   if (!/^\d{4}-\d{2}-01$/.test(input.month))
     throw new ValidationError('errors.settlements.badDate');
+  const correction = input.correction?.reason.trim() ?? null;
+  if (correction !== null && (correction.length < 3 || correction.length > 200))
+    throw new ValidationError('errors.settlements.reasonRequired');
+  const t0 = trustedSession(s);
+  const [closedRun] = await t0.tx
+    .select({ id: payrollRuns.id })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.legalEntityId, input.legalEntityId),
+        eq(payrollRuns.kind, 'regular'),
+        eq(payrollRuns.periodFrom, input.month),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+      ),
+    )
+    .limit(1);
+  // A locked month's journal may already be exported: no silent change (review 9).
+  if (closedRun && correction === null) throw new ConflictError('errors.settlements.monthLocked');
+  const [before] = await t0.tx
+    .select()
+    .from(gratuityAccruals)
+    .where(
+      and(
+        eq(gratuityAccruals.orgId, s.actor.orgId),
+        eq(gratuityAccruals.legalEntityId, input.legalEntityId),
+        eq(gratuityAccruals.month, input.month),
+      ),
+    );
+  const beforeFigures = before
+    ? await unsealJson<AccrualFigures>(t0, SEAL.accrual, before.figuresEnc)
+    : null;
   const today = await orgToday(s, options.now);
   if (input.month > today) throw new ValidationError('errors.settlements.inFuture');
   const end = monthEnd(input.month);
@@ -195,7 +276,11 @@ export async function computeAccrual(
     .filter((f) => f.legalEntityId === input.legalEntityId)
     .filter((f, i, all) => all.findIndex((x) => x.personId === f.personId) === i);
   const ids = facts.map((f) => f.personId);
-  const starts = await serviceStarts(s, ids);
+  const starts = await serviceStarts(
+    s,
+    facts.map((f) => ({ personId: f.personId, employmentId: f.employmentId })),
+    end,
+  );
   const wages = ids.length ? await latestWages(s, ids, end) : new Map();
   const types = ids.length
     ? await trustedSession(s)
@@ -223,7 +308,7 @@ export async function computeAccrual(
     const previous = wageAt(list, `${prevEnd.slice(0, 7)}-01`) ?? wage;
     const a = gratuityAccrual(book, {
       scope: { country: COUNTRY },
-      joiningDate: starts.get(f.personId) ?? f.startDate,
+      joiningDate: starts.get(f.personId)?.start ?? f.startDate,
       isFixedTerm: fixed.has(f.employmentId),
       monthEnd: end,
       previousMonthEnd: prevEnd,
@@ -269,11 +354,20 @@ export async function computeAccrual(
       },
     })
     .returning();
+  // Entity totals only (no person's figure): before and after, and the correction's reason.
   await s.audit({
-    action: 'settlements.gratuity.accrued',
+    action: correction ? 'settlements.gratuity.accrual_corrected' : 'settlements.gratuity.accrued',
     entityType: AUDIT.gratuity,
     entityId: row!.id,
-    metadata: { month: input.month, people: figures.people.length },
+    before: beforeFigures
+      ? { accrual: beforeFigures.accrual.toString(), closing: beforeFigures.closing.toString() }
+      : null,
+    after: { accrual: figures.accrual.toString(), closing: figures.closing.toString() },
+    metadata: {
+      month: input.month,
+      people: figures.people.length,
+      ...(correction ? { reason: correction } : {}),
+    },
   });
   return {
     month: input.month,
@@ -297,11 +391,12 @@ export async function listAccruals(s: ScopedSession): Promise<
   }[]
 > {
   require_(s, p['settlements.gratuity.read']);
+  const scope = await s.where(accrualsResource, p['settlements.gratuity.read']);
   const rows = await s.tx
     .select({ row: gratuityAccruals, name: legalEntities.legalName })
     .from(gratuityAccruals)
     .innerJoin(legalEntities, eq(legalEntities.id, gratuityAccruals.legalEntityId))
-    .where(eq(gratuityAccruals.orgId, s.actor.orgId))
+    .where(scope)
     .orderBy(sql`${gratuityAccruals.month} desc`, asc(legalEntities.legalName))
     .limit(60);
   const out = [];

@@ -228,6 +228,41 @@ describe('full and final settlement golden cases', () => {
     expect(r.gratuity?.amount).toBe(20192300n);
   });
 
+  it('pays an earlier year’s approved bonus the person left before receiving (review 2)', () => {
+    // Left 30 Nov 2026; the 2025-26 bonus run approved ₹6,997 bonus and ₹500 ex-gratia for him but
+    // pays with a later month's salary he will not draw. Both are paid here: gross 50,000 + 6,997 +
+    // 500 = 57,497; PF stays 2,200 (bonus is outside PF wages; ex-gratia other_excluded is within the
+    // 40 % exclusion share). TDS: 3,50,000 + 57,497 = 4,07,497 − 70,000 = 3,37,500 → nil.
+    // Net = 57,497 − 2,200 = 55,297.
+    const r = settle({
+      lastWorkingDay: '2026-11-30',
+      earlierBonus: [
+        {
+          year: '2025-26',
+          bonus: rs(6997),
+          exGratia: rs(500),
+          rate: '8.33',
+          exGratiaCategory: 'other_excluded',
+        },
+      ],
+    });
+    expect(r.items.map((i) => [i.code, show(i.amount)])).toEqual([
+      ['bonus_2025_26', '6997.00'],
+      ['ex_gratia_2025_26', '500.00'],
+    ]);
+    expect(totals(r)).toMatchObject({ gross: '57497.00', paidNow: '55297.00' });
+  });
+
+  it('pays no gratuity when it was already paid for this service (review 4)', () => {
+    const r = settle({
+      base: base({ employment: { joiningDate: '2020-04-01' } }),
+      lastWorkingDay: '2026-11-30',
+      gratuityPaid: true,
+    });
+    expect(r.gratuity).toBeNull();
+    expect(r.items.filter((i) => i.group === 'gratuity')).toEqual([]);
+  });
+
   it('is deterministic and every settlement line explains itself', () => {
     const input = {
       leave: [

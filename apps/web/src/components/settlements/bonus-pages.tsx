@@ -38,6 +38,7 @@ import {
   useSettlementAccess,
   type BonusRunView,
 } from './hooks';
+import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
 
 const rateOk = (v: string) => /^\d{1,2}(\.\d{1,2})?$/.test(v);
@@ -228,7 +229,12 @@ export function BonusRunPage({ runId }: { runId: string }) {
   const month = useMonthLabel();
   const day = useDayLabel();
   const utils = trpc.useUtils();
-  const run = trpc.settlements.bonus.get.useQuery({ runId }, { retry: false });
+  // Each person's figures open with a reason (logged); the totals are always shown.
+  const [reason, setReason] = useState<string | null>(null);
+  const run = trpc.settlements.bonus.get.useQuery(
+    { runId, ...(reason ? { reveal: { reason } } : {}) },
+    { retry: false },
+  );
   const [backing, setBacking] = useState(false);
   const done = (title: string) => () => {
     toast({ title, tone: 'positive' });
@@ -277,6 +283,19 @@ export function BonusRunPage({ runId }: { runId: string }) {
         meta={<Badge tone={BONUS_TONE[r.status]}>{ts(r.status)}</Badge>}
       />
       <div className="flex flex-col gap-6">
+        {r.payLate && (
+          <div data-testid="bonus-pay-late">
+            <Banner tone="warning" title={t('payLate')} />
+          </div>
+        )}
+        {r.minimumWageUnknown > 0 && (
+          <div data-testid="bonus-minimum-wage">
+            <Banner
+              tone="warning"
+              title={t('minimumWageUnknown', { count: r.minimumWageUnknown })}
+            />
+          </div>
+        )}
         {r.stale && (
           <div data-testid="bonus-stale">
             <Banner tone="warning" title={t('stale')} />
@@ -362,11 +381,11 @@ export function BonusRunPage({ runId }: { runId: string }) {
               <Button onClick={() => setBacking(true)}>{t('sendBack')}</Button>
             </>
           )}
-          {r.register.length > 0 && (
+          {r.register.length > 0 && reason && (
             <Button
               leading={<Download />}
               loading={exportRegister.isPending}
-              onClick={() => exportRegister.mutate({ runId })}
+              onClick={() => exportRegister.mutate({ runId, reason })}
               data-testid="bonus-register-download"
             >
               {t('downloadRegister')}
@@ -382,6 +401,9 @@ export function BonusRunPage({ runId }: { runId: string }) {
             </Button>
           )}
         </div>
+        {!r.revealed && r.register.length > 0 && (
+          <RevealGate testId="reveal-bonus" title={t('revealTitle')} onReveal={setReason} />
+        )}
         <Register run={r} />
       </div>
       {backing && <SendBackDialog runId={runId} onClose={() => setBacking(false)} />}
@@ -445,7 +467,9 @@ function Register({ run }: { run: BonusRunView }) {
   const t = useTranslations('settlements.bonus.register');
   const to = useTranslations('settlements.bonus.outcome');
   const tx = useTranslations('settlements.parts.exclusion');
+  const tg = useTranslations('settlements.gratuity');
   const money = useMoney();
+  const shown = (v: string | null) => (v === null ? tg('masked') : money(v));
   if (run.register.length === 0)
     return (
       <EmptyState
@@ -504,9 +528,9 @@ function Register({ run }: { run: BonusRunView }) {
                 </td>
                 <td className="num px-4 py-2 text-right">{row.months}</td>
                 <td className="num px-4 py-2 text-right">{row.daysWorked}</td>
-                <td className="num px-4 py-2 text-right">{money(row.bonusWages)}</td>
-                <td className="num px-4 py-2 text-right">{money(row.bonus)}</td>
-                <td className="num px-4 py-2 text-right">{money(row.exGratia)}</td>
+                <td className="num px-4 py-2 text-right">{shown(row.bonusWages)}</td>
+                <td className="num px-4 py-2 text-right">{shown(row.bonus)}</td>
+                <td className="num px-4 py-2 text-right">{shown(row.exGratia)}</td>
               </tr>
             ))}
           </tbody>

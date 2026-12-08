@@ -80,6 +80,7 @@ export interface WireFigures {
   result: WireResult | null;
   sources: { key: string; label: string }[];
   problems: string[];
+  recoveries: { id: string; label: string; type: string; amount: string }[];
 }
 
 /** Turns an API error into a translated message: server messages are translation keys. */

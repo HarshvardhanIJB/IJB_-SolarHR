@@ -23,7 +23,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.settlement.today': (c) => c.settlements.settlement.today(),
   'settlements.settlement.list': (c) => c.settlements.settlement.list({}),
   'settlements.settlement.get': (c) => c.settlements.settlement.get({ id: ID }),
-  'settlements.settlement.figures': (c) => c.settlements.settlement.figures({ id: ID }),
+  'settlements.settlement.figures': (c) =>
+    c.settlements.settlement.figures({ id: ID, reason: 'Router test' }),
   'settlements.settlement.candidates': (c) =>
     c.settlements.settlement.candidates({ asOf: '2026-09-18' }),
   'settlements.settlement.start': (c) =>
@@ -58,13 +59,16 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       receivedOn: '2026-09-01',
       reference: 'REF-001',
     }),
+  'settlements.settlement.reopen': (c) =>
+    c.settlements.settlement.reopen({ id: ID, reason: 'Router test' }),
   'settlements.settlement.requestStatement': (c) =>
     c.settlements.settlement.requestStatement({ id: ID }),
   'settlements.statement.mine': (c) => c.settlements.statement.mine(),
   'settlements.statement.download': (c) => c.settlements.statement.download({ id: ID }),
   'settlements.bonus.list': (c) => c.settlements.bonus.list(),
   'settlements.bonus.get': (c) => c.settlements.bonus.get({ runId: ID }),
-  'settlements.bonus.exportRegister': (c) => c.settlements.bonus.exportRegister({ runId: ID }),
+  'settlements.bonus.exportRegister': (c) =>
+    c.settlements.bonus.exportRegister({ runId: ID, reason: 'Router test' }),
   'settlements.bonus.limits': (c) => c.settlements.bonus.limits({ yearTo: '2026-03-31' }),
   'settlements.bonus.options': (c) => c.settlements.bonus.options(),
   'settlements.bonus.create': (c) =>
@@ -109,6 +113,7 @@ const PREPARE = [
   'settlements.settlement.cancel',
   'settlements.settlement.send',
   'settlements.settlement.recordRecovery',
+  'settlements.settlement.reopen',
 ];
 const STATEMENT = ['settlements.statement.mine', 'settlements.statement.download'];
 const BONUS_READ = [

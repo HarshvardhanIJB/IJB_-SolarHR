@@ -97,7 +97,8 @@
     "problemsTitle": "It cannot be computed yet",
     "sentBack": "Sent back",
     "heldTitle": "Payment on hold",
-    "attendanceOpen": "The leaving month's attendance is not closed yet: loss of pay can still change the final pay."
+    "attendanceOpen": "The leaving month's attendance is not closed yet: loss of pay can still change the final pay.",
+    "warningsTitle": "Worth a look"
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -140,7 +141,9 @@
     "requestStatement": "Make the statement",
     "statementWaiting": "Statement being made",
     "statementQueued": "The statement is being made",
-    "download": "Download statement"
+    "download": "Download statement",
+    "reopen": "Reopen",
+    "reopened": "Reopened: compute, check and approve it again"
   },
   "dialog": {
     "close": "Close",
@@ -158,7 +161,7 @@
     },
     "cancel": {
       "title": "Cancel this settlement",
-      "text": "Only a draft opened in error is cancelled. The end of the employment stays as recorded.",
+      "text": "Only a draft opened in error is cancelled. If opening it recorded the end of the employment, that end is taken back.",
       "label": "Why",
       "action": "Cancel settlement"
     },
@@ -168,6 +171,12 @@
       "date": "Received on",
       "reference": "Reference",
       "action": "Record"
+    },
+    "reopen": {
+      "title": "Reopen this approved settlement",
+      "text": "Use when the payroll run's figures differ from the approved ones (a correction after approval). It goes back to draft, is computed again and needs checking and approval again.",
+      "label": "Why",
+      "action": "Reopen"
     }
   },
   "facts": {
@@ -217,18 +226,19 @@
     "cancelled": "Cancelled",
     "recovered": "Amount received",
     "paid": "Paid",
-    "other": "Changed"
+    "other": "Changed",
+    "reopened": "Reopened"
   },
   "figures": {
     "totals": "What is due",
     "paidNow": "Net pay of the final month",
     "heldSalary": "Pay held earlier",
-    "payable": "Payable to the person",
-    "recoverable": "Recoverable from the person",
-    "net": "Net settlement",
+    "payable": "Paid to the person by payroll (with held pay)",
+    "recoverable": "To collect from the person (not deducted)",
+    "net": "Net position",
     "owes": "Amount recoverable from {name}",
     "notComputed": "Not computed yet.",
-    "heldText": "Paid now as it was computed in its month.",
+    "heldText": "Released by the same payroll run that pays the settlement, as computed in its month.",
     "heldMonth": "Held pay of {month}",
     "group": {
       "final": "Final month's pay",
@@ -276,7 +286,9 @@
     "gratuity": "Gratuity: {years} years",
     "bonus": "Statutory bonus (pro rata) at {rate}%",
     "exGratia": "Ex-gratia (company policy)",
-    "recovery": "Recovery: {what}"
+    "recovery": "Recovery: {what}",
+    "earlierBonus": "Statutory bonus {year} at {rate}%",
+    "earlierExGratia": "Ex-gratia {year} (company policy)"
   },
   "part": {
     "exempt": "(exempt from tax)",
@@ -300,7 +312,8 @@
     "gratuity": "Gratuity rule",
     "bonus": "Bonus rule",
     "bonusMonth": "Bonus wage of {month}",
-    "other": "How it was worked out"
+    "other": "How it was worked out",
+    "earlierBonus": "Bonus approved in an earlier bonus run"
   },
   "bonus": {
     "title": "Statutory bonus",
@@ -354,7 +367,10 @@
       "sendBack": "Send back",
       "cancel": "Cancel run",
       "cancelled": "Bonus run cancelled",
-      "downloadRegister": "Download register"
+      "downloadRegister": "Download register",
+      "payLate": "The pay month ends after the date the law sets for paying this bonus.",
+      "minimumWageUnknown": "{count, plural, one {# person has} other {# people have}} a month whose minimum wage should count but no current order is in the rules.",
+      "revealTitle": "Register figures are hidden"
     },
     "register": {
       "title": "Bonus register",
@@ -414,7 +430,9 @@
       "none": "No provision computed yet.",
       "people": "{count} people",
       "closing": "Liability {amount}"
-    }
+    },
+    "revealTitle": "Wages and liability are hidden",
+    "masked": "Hidden"
   },
   "mine": {
     "title": "Full and final settlement",
@@ -427,7 +445,7 @@
   "errors": {
     "generic": "That did not work. Try again.",
     "accessDenied": "You may not do that.",
-    "notFound": "That settlement does not exist or you may not see it.",
+    "notFound": "That record does not exist or you may not see it.",
     "makerChecker": "Someone else has to decide this.",
     "payroll": "The payroll run refused that.",
     "alreadyOpen": "A settlement is already open for this employment.",
@@ -450,24 +468,38 @@
     "inFuture": "That date is still to come.",
     "noEmployment": "The person holds no employment on that day.",
     "noLegalEntity": "The person's seat has no legal entity.",
-    "notApproved": "The settlement is not approved yet.",
+    "notApproved": "Only an approved settlement can do that.",
     "notApproving": "The bonus run is not waiting for approval.",
     "notComputed": "Compute it first, without problems.",
     "notDraft": "Only a draft can change.",
-    "notFound": "That record does not exist or you may not see it.",
     "notVerified": "The settlement has not been checked yet.",
     "notVerifying": "The settlement is not being checked.",
     "nothingRecoverable": "Nothing is due from the person.",
-    "openForRun": "A leaver in this run has a settlement still in progress: approve it, or leave the person out of the run.",
+    "openForRun": "A settlement for someone this run pays in full is not approved yet: approve it, or exclude the person from this run.",
     "ownBonusRun": "You prepared this bonus run: another person approves it.",
     "ownSettlement": "Nobody acts on their own settlement.",
     "payMonthEarly": "The pay month must come after the accounting year.",
     "rateOutsideLimits": "The rate is outside the law's limits.",
     "reasonRequired": "Write a reason of 3 to 200 characters.",
-    "runDiffers": "The payroll run's figures for a leaver differ from the approved settlement: compute it again and have it approved.",
+    "runDiffers": "This run's figures for a leaver differ from the approved settlement: reopen the settlement, compute it again and have it approved.",
     "stale": "Something changed since it was computed: compute it again first.",
     "statementNotReady": "The statement is not ready yet.",
     "verifierIsPreparer": "You prepared this settlement: a second person checks it.",
-    "yearNotEnded": "The accounting year has not ended yet."
+    "yearNotEnded": "The accounting year has not ended yet.",
+    "heldForRun": "This person's settlement is on hold: exclude them from this run; a supplementary run of the month pays them once the hold is lifted.",
+    "excludeLeaver": "The leaver is held in this run: exclude them instead; a supplementary run of the month pays the final month with the settlement.",
+    "releaseHeldPay": "The settlement counts pay held earlier: release it in this run before locking.",
+    "monthLocked": "That month's payroll is locked: compute it again only as a correction, with a reason.",
+    "revealReason": "Say why you need the figures (3 to 200 characters)."
+  },
+  "reveal": {
+    "title": "Figures are hidden",
+    "text": "Pay figures open when you say why you need them. Your reason is recorded with the opening.",
+    "reason": "Reason",
+    "show": "Show figures"
+  },
+  "warning": {
+    "MINIMUM_WAGE_UNKNOWN": "A minimum wage should count in the bonus ceiling but no current order is in the rules: the bonus uses the calculation ceiling alone. Enter the order in the rules studio.",
+    "other": "Something needs a look."
   }
 }

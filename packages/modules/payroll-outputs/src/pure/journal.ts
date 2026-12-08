@@ -100,18 +100,33 @@ export interface JournalExtra {
   amount: bigint;
 }
 
+/** The other side of an extra's balanced pair (the entry of the same amount on the opposite side). */
+function partnerOf(e: JournalExtra, extras: readonly JournalExtra[]): string {
+  return extras.find((x) => x !== e && x.side !== e.side && x.amount === e.amount)?.key ?? e.key;
+}
+
 /** Builds the journal. `unmapped` lists the keys that have no ledger; the journal is not usable until that is empty. */
 export function buildJournal(
   people: readonly RegisterPerson[],
   mapping: ReadonlyMap<string, LedgerMapping>,
   extras: readonly JournalExtra[] = [],
-): { journal: Journal | null; unmapped: KeyNeed[] } {
-  const needed = keysNeeded(people);
+): { journal: Journal | null; unmapped: KeyNeed[]; unmappedExtras: KeyNeed[] } {
+  // An extra whose ledger is not mapped yet is left out (and named): it never blanks a journal that
+  // the run's own lines make on their own.
+  const unmappedExtras: KeyNeed[] = [];
   for (const e of extras)
-    if (!needed.some((n) => n.key === e.key))
-      needed.push({ key: e.key, label: e.label, side: e.side, kind: 'employer' });
-  const unmapped = needed.filter((n) => !mapping.has(n.key));
-  if (unmapped.length > 0) return { journal: null, unmapped };
+    if (!mapping.has(e.key) && !unmappedExtras.some((n) => n.key === e.key))
+      unmappedExtras.push({ key: e.key, label: e.label, side: e.side, kind: 'employer' });
+  const skipped = new Set(
+    extras.filter((e) => unmappedExtras.some((n) => n.key === e.key)).map((e) => e.key),
+  );
+  // A pair is posted only when both of its sides are mapped.
+  const posted = extras.filter((e) => !skipped.has(e.key) && !skipped.has(partnerOf(e, extras)));
+  for (const e of extras)
+    if (skipped.has(partnerOf(e, extras)) && !skipped.has(e.key))
+      unmappedExtras.push({ key: e.key, label: e.label, side: e.side, kind: 'employer' });
+  const unmapped = keysNeeded(people).filter((n) => !mapping.has(n.key));
+  if (unmapped.length > 0) return { journal: null, unmapped, unmappedExtras };
 
   // signed amount on the natural side, by ledger and dimensions
   const acc = new Map<string, JournalLine & { natural: Side }>();
@@ -142,7 +157,7 @@ export function buildJournal(
     put(NET_PAYABLE_KEY, 'credit', p, p.totals.net + p.releasedNet);
     put(HELD_RELEASE_KEY, 'debit', p, p.releasedNet);
   }
-  for (const e of extras) {
+  for (const e of posted) {
     if (e.amount === 0n) continue;
     const m = mapping.get(e.key)!;
     const id = `${e.side}|${m.ledger}||`;
@@ -183,5 +198,6 @@ export function buildJournal(
   return {
     journal: { lines, debit, credit, balanced: debit === credit, netPayable },
     unmapped: [],
+    unmappedExtras,
   };
 }
