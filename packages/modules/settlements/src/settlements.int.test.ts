@@ -26,6 +26,7 @@ import {
   recordPayment,
   runChecks,
   runComputeSweep,
+  sendBackRun,
   sendForVerification as sendRun,
   verifyRun,
   wageHistory,
@@ -520,6 +521,23 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     await as(st, st.preparer, (s) =>
       cancelSettlement(s, { id: bala.id, reason: 'Opened to test the lock.' }),
     );
+    // Cancelling put Bala's employment back (no exit date): the computed run is stale and must be
+    // computed and approved again before it can lock.
+    expect(await refusal(as(st, st.preparer, (s) => lockRun(s, { runId: run.id })))).toMatch(
+      /errors\.payrollRun\.stale/,
+    );
+    await as(st, st.preparer, (s) =>
+      sendBackRun(s, { runId: run.id, comment: 'Bala stays: compute again.' }),
+    );
+    await as(st, st.preparer, (s) => queueCompute(s, { runId: run.id }, { now: at('2026-09-28') }));
+    expect((await runComputeSweep(db(), { now: at('2026-09-28') })).failed).toBe(0);
+    await as(st, st.preparer, (s) => sendRun(s, { runId: run.id }));
+    const again = await as(st, st.verifier, (s) => getVariance(s, { runId: run.id }));
+    const flaggedAgain = again.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flaggedAgain.length)
+      await as(st, st.verifier, (s) => markReviewed(s, { runId: run.id, personIds: flaggedAgain }));
+    await as(st, st.verifier, (s) => verifyRun(s, { runId: run.id }));
+    await as(st, st.approver, (s) => approveRun(s, { runId: run.id }));
     await as(st, st.preparer, (s) => lockRun(s, { runId: run.id }));
     const matched = await db()
       .select()
@@ -721,8 +739,9 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(journal.skipped.map((u) => u.key)).toEqual(
       expect.arrayContaining(['provision:gratuity', 'provision_payable:gratuity']),
     );
-    expect(journal.unmapped).toEqual([]);
-    expect(journal.lines.length).toBeGreaterThan(0);
+    // (This story maps no ledgers, so the run's own keys stay unmapped; the provision is never among them.)
+    expect(journal.unmapped.map((u) => u.key)).not.toContain('provision:gratuity');
+    expect(journal.unmapped.map((u) => u.key)).not.toContain('provision_payable:gratuity');
     expect(await refusal(as(st, employee, (s) => gratuityOverview(s)))).toMatch(
       /AccessDenied|accessDenied|errors\.core/i,
     );

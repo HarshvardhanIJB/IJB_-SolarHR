@@ -29,6 +29,7 @@ import {
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
+import { periodsFor, preCloseChecks } from '@solarhr/module-period-close';
 import { ruleRepository } from '@solarhr/module-rules';
 import type { RuleVersion } from '@solarhr/rules';
 import { delegated } from './context';
@@ -136,6 +137,23 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     return total;
   }
 
+  /** Closes the team's attendance period; a refusal names the blocking checks. */
+  async function closeOrExplain(from: string, to: string, holidays: string[] = []) {
+    try {
+      await closeAttendancePeriod(st.t, st.team, { from, to, holidays, now: clock });
+    } catch (error) {
+      const [period] = await as(st, st.team.hr, (s) =>
+        periodsFor(s, { legalEntityId: st.team.fx.entityId, from, to: from }),
+      );
+      const checks = await as(st, st.team.hr, (s) =>
+        preCloseChecks(s, { periodId: period!.id }, { now: clock }),
+      );
+      throw new Error(
+        `${String(error)}: ${JSON.stringify(checks.checks.filter((c) => c.blocking && c.count > 0))}`,
+      );
+    }
+  }
+
   async function approveSettlementFully(id: string) {
     await as(st, st.preparer, (s) => sendForVerification(s, { id }));
     await as(st, st.verifier, (s) => verifySettlement(s, { id }));
@@ -153,6 +171,10 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     // This story's company counts its bonus year by the calendar year (an invented policy version
     // from 1 Jan 2026, otherwise the demo values): the bonus run of 2026 is paid in January 2027.
     const demo = demoSettlementPolicy();
+    // End the demo version on 31 Dec 2025 (an approved version's end may only move earlier).
+    await withScope(db(), systemActor(t.orgId), (s) =>
+      ruleRepository(s).saveVersion({ ...demo, effectiveTo: '2025-12-31' } as RuleVersion),
+    );
     await withScope(db(), systemActor(t.orgId), (s) =>
       ruleRepository(s).saveVersion({
         ...demo,
@@ -304,11 +326,8 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     const before = await figures(dev.id);
     expect(before.result!.heldSalary.map((h) => h.periodFrom)).toEqual(['2026-08-01']);
     await approveSettlementFully(dev.id);
-    await closeAttendancePeriod(st.t, st.team, {
-      from: '2026-09-26',
-      to: '2026-10-25',
-      now: clock,
-    });
+    // 2 Oct is a holiday of the demo calendar: nobody punches that day.
+    await closeOrExplain('2026-09-26', '2026-10-25', ['2026-10-02']);
     const run = await as(st, st.preparer, (s) =>
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-10' }),
     );
@@ -427,11 +446,7 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
       });
 
     setClock('2027-01-28');
-    await closeAttendancePeriod(st.t, st.team, {
-      from: '2026-12-26',
-      to: '2027-01-25',
-      now: clock,
-    });
+    await closeOrExplain('2026-12-26', '2027-01-25');
     const bonusLines = async (runId: string) => {
       const people = await as(st, st.preparer, (s) =>
         runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId }),
