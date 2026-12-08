@@ -179,7 +179,7 @@ async function syncLines(s: ScopedSession, clearance: ClearanceRow): Promise<voi
 
 export async function openClearance(
   s: ScopedSession,
-  input: { personId: string; clearanceDate?: string },
+  input: { personId: string; clearanceDate?: string | undefined },
 ): Promise<{ id: string }> {
   const { seat, userId } = await requirePreparer(s, input.personId);
   const today = await orgToday(s.tx, s.actor.orgId);

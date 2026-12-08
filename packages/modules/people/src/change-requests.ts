@@ -566,7 +566,7 @@ export async function myChangeRequests(s: ScopedSession): Promise<ChangeRequestS
 /** HR's queue: requests of people in the actor's scope. */
 export async function listProfileChangeRequests(
   s: ScopedSession,
-  input: { open?: boolean } = {},
+  input: { open?: boolean | undefined } = {},
 ): Promise<ChangeRequestSummary[]> {
   const scope = await s.where(resource, p['people.profile.manage']);
   return summaries(

@@ -307,7 +307,7 @@ export async function movableePeople(s: ScopedSession, q: string) {
 /** Everything the proposal form chooses from, as of the date the move takes effect. */
 export async function movementOptions(
   s: ScopedSession,
-  input: { personId: string; effectiveOn?: string },
+  input: { personId: string; effectiveOn?: string | undefined },
 ) {
   const today = await orgToday(s.tx, s.actor.orgId);
   const on = input.effectiveOn ?? today;

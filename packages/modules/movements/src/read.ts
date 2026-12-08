@@ -62,7 +62,7 @@ async function summaries(
 
 export async function listMovements(
   s: ScopedSession,
-  input: { personId?: string; open?: boolean } = {},
+  input: { personId?: string | undefined; open?: boolean | undefined } = {},
 ): Promise<{ today: string; rows: MovementSummary[]; canPropose: boolean }> {
   const scope = await s.where(movementsResource, p['movements.move.read']);
   return {

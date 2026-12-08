@@ -53,6 +53,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../../packages/modules/assets
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
@@ -74,6 +77,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../../packages/modules/movements
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
@@ -189,6 +195,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../../packages/modules/assets
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
@@ -201,6 +210,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../../packages/modules/movements
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers

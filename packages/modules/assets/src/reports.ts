@@ -141,7 +141,7 @@ async function views(
 
 export async function listReports(
   s: ScopedSession,
-  input: { status?: 'open' | 'closed' } = {},
+  input: { status?: 'open' | 'closed' | undefined } = {},
 ): Promise<ReportView[]> {
   const scope = await s.where(reportsResource, p['assets.register.read']);
   return views(s, and(scope, input.status ? eq(assetReports.status, input.status) : undefined));

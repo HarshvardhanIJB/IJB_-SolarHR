@@ -10,6 +10,7 @@ import { runEsignExpirySweep } from '@solarhr/core/esign';
 import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
+import { registerAssetAndMovementJobs } from './assets-movements-jobs';
 import { registerAttendanceJobs } from './attendance-jobs';
 import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
@@ -75,6 +76,9 @@ export interface JobDeps {
     statutoryReminders?: string;
     statutoryRegisters?: string;
     expenseVouchers?: string;
+    assetReminders?: string;
+    movementsApply?: string;
+    movementsLetters?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -94,6 +98,8 @@ export interface JobDeps {
   offersLetterPollMs?: number;
   onboardingFormPollMs?: number;
   joiningPollMs?: number;
+  /** Also poll for movement letters this often (ms). */
+  movementLetterPollMs?: number;
   /** Also poll for queued payroll runs this often (ms). */
   payrollRunPollMs?: number;
 }
@@ -104,6 +110,7 @@ const offersTimer: { current?: ReturnType<typeof setInterval> | undefined } = {}
 const onboardingTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const joiningTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 const payrollTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
+const movementTimer: { current?: ReturnType<typeof setInterval> | undefined } = {};
 
 /** Stops the poll timers started by registerJobs. */
 export function stopJobTimers(): void {
@@ -119,6 +126,8 @@ export function stopJobTimers(): void {
   joiningTimer.current = undefined;
   if (payrollTimer.current) clearInterval(payrollTimer.current);
   payrollTimer.current = undefined;
+  if (movementTimer.current) clearInterval(movementTimer.current);
+  movementTimer.current = undefined;
 }
 
 export class DeliveryRetry extends Error {
@@ -282,6 +291,11 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerStatutoryJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerExpensesJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
+  await registerAssetAndMovementJobs(
+    boss,
+    { db: deps.db, now, renderer: deps.renderer, pollMs: deps.movementLetterPollMs, schedules },
+    movementTimer,
+  );
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

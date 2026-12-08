@@ -615,7 +615,7 @@ export async function handoverViews(
 
 export async function listHandovers(
   s: ScopedSession,
-  input: { personId?: string; waiting?: boolean } = {},
+  input: { personId?: string | undefined; waiting?: boolean | undefined } = {},
 ): Promise<HandoverView[]> {
   const scope = await s.where(handoversResource, p['assets.register.read']);
   return handoverViews(
@@ -674,7 +674,7 @@ export interface SuggestedKit {
 /** What to prefill when handing things to a person: the kit for their designation or grade. */
 export async function prepareHandover(
   s: ScopedSession,
-  input: { personId: string; kitId?: string | null },
+  input: { personId: string; kitId?: string | null | undefined },
 ): Promise<SuggestedKit> {
   const today = await orgToday(s.tx, s.actor.orgId);
   const seat = await requireHolderInScope(s, input.personId, today);
