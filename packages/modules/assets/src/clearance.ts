@@ -6,7 +6,6 @@ import {
   assetClearances,
   assetHoldings,
   assets,
-  assetTypes,
   people,
   users,
 } from '@solarhr/db';
@@ -19,8 +18,10 @@ import {
   resubmitRequest,
   submitForApproval,
   ValidationError,
+  type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
+import { keepSubjectFromDeciding, refuseOwnDecision } from '@solarhr/module-people';
 import { AUDIT, RECOVERY_ENTITY } from './constants';
 import {
   clearancesResource,
@@ -35,9 +36,10 @@ import {
 } from './context';
 import { holdingViews, type HoldingView } from './handover';
 import { assetsPermissions as p } from './permissions';
-import { policyBook, typePolicy } from './policy';
+import { assetEvents, notifyQuietly } from './notify';
 import { CLEARANCE_OUTCOMES, type ClearanceOutcome } from './pure/constants';
-import { computeRecovery } from './pure/recovery';
+import { recoveryProblem } from './pure/recovery';
+import { proposeRecovery } from './recovery-figure';
 import { recordAssetEvent, stockScope } from './register';
 
 /*
@@ -152,16 +154,20 @@ async function requirePreparer(
   return { seat, userId };
 }
 
-/** Adds a line for anything held that has none yet. */
+/** A draft lists exactly what is held now: lines are added and dropped to match. */
 async function syncLines(s: ScopedSession, clearance: ClearanceRow): Promise<void> {
   const held = await holdingViews(
     s,
     and(eq(assetHoldings.personId, clearance.personId), eq(assetHoldings.outcome, 'held')),
   );
   const existing = await s.tx
-    .select({ holdingId: assetClearanceLines.holdingId })
+    .select({ id: assetClearanceLines.id, holdingId: assetClearanceLines.holdingId })
     .from(assetClearanceLines)
     .where(eq(assetClearanceLines.clearanceId, clearance.id));
+  const now = new Set(held.map((h) => h.id));
+  const gone = existing.filter((e) => !now.has(e.holdingId)).map((e) => e.id);
+  if (gone.length > 0)
+    await s.tx.delete(assetClearanceLines).where(inArray(assetClearanceLines.id, gone));
   const have = new Set(existing.map((e) => e.holdingId));
   const missing = held.filter((h) => !have.has(h.id));
   if (missing.length === 0) return;
@@ -236,46 +242,6 @@ async function draftOf(s: ScopedSession, clearanceId: string): Promise<Clearance
   return row;
 }
 
-/** What the policy proposes for one line, and how it got there. */
-async function propose(
-  s: ScopedSession,
-  clearance: ClearanceRow,
-  holdingId: string,
-  outcome: ClearanceOutcome,
-): Promise<{ computed: bigint; basis: Record<string, string> }> {
-  const [row] = await s.tx
-    .select({ holding: assetHoldings, code: assetTypes.code, asset: assets })
-    .from(assetHoldings)
-    .innerJoin(assetTypes, eq(assetTypes.id, assetHoldings.typeId))
-    .leftJoin(assets, eq(assets.id, assetHoldings.assetId))
-    .where(eq(assetHoldings.id, holdingId));
-  if (!row) throw new NotFoundError();
-  const policy = typePolicy(await policyBook(s), row.code, clearance.clearanceDate);
-  const purchased = row.asset?.purchaseValuePaise ?? null;
-  const value = purchased ?? policy.replacementValuePaise * BigInt(row.holding.quantity);
-  const since = row.asset?.purchaseDate ?? row.holding.issuedOn;
-  const result = computeRecovery(policy, {
-    purchaseValuePaise: value,
-    purchasedOn: since,
-    asOf: clearance.clearanceDate,
-    outcome,
-  });
-  return {
-    computed: result.amountPaise,
-    basis: {
-      basis: policy.basis,
-      method: policy.method,
-      valueSource: purchased === null ? 'policy' : 'purchase',
-      purchaseValuePaise: value.toString(),
-      since,
-      ageMonths: String(result.ageMonths),
-      basisValuePaise: result.basisValuePaise.toString(),
-      sharePercent: String(Number((result.share.n * 10000n) / result.share.d) / 100),
-      versionId: policy.versionId,
-    },
-  };
-}
-
 export const lineInput = z.object({
   lineId: z.uuid(),
   outcome: z.enum(CLEARANCE_OUTCOMES),
@@ -303,11 +269,21 @@ export async function setClearanceLine(
     );
   if (!line) throw new NotFoundError();
   const clearance = await draftOf(s, line.clearanceId);
-  const { computed, basis } = await propose(s, clearance, line.holdingId, input.outcome);
+  const { computed, valuePaise, basis } = await proposeRecovery(s, {
+    holdingId: line.holdingId,
+    asOf: clearance.clearanceDate,
+    outcome: input.outcome,
+  });
   const final = input.finalPaise == null ? computed : BigInt(input.finalPaise);
   const reason = input.adjustReason?.trim() ?? '';
-  if (final !== computed && reason.length < 5)
-    throw new ValidationError('errors.assets.reasonRequired');
+  const problem = recoveryProblem({
+    finalPaise: final,
+    computedPaise: computed,
+    valuePaise,
+    reason,
+    mayExceed: hasPermission(s.actor, p['assets.recovery.approve']),
+  });
+  if (problem) throw new ValidationError(`errors.assets.${problem}`);
   await s.tx
     .update(assetClearanceLines)
     .set({
@@ -349,12 +325,11 @@ export async function setClearanceDate(
     .where(eq(assetClearanceLines.clearanceId, row.id));
   for (const line of lines) {
     if (line.outcome === 'pending') continue;
-    const { computed, basis } = await propose(
-      s,
-      { ...row, clearanceDate: input.clearanceDate },
-      line.holdingId,
-      line.outcome as ClearanceOutcome,
-    );
+    const { computed, basis } = await proposeRecovery(s, {
+      holdingId: line.holdingId,
+      asOf: input.clearanceDate,
+      outcome: line.outcome as ClearanceOutcome,
+    });
     // A figure changed by hand stays as it was typed.
     const adjusted = line.adjustReason !== null && line.finalPaise !== computed;
     await s.tx
@@ -395,6 +370,7 @@ export async function submitClearance(
     .set({
       status: 'pending',
       totalPaise: total,
+      returnedReason: null,
       submittedBy: userId,
       submittedAt: new Date(),
       updatedBy: userId,
@@ -437,6 +413,7 @@ export async function submitClearance(
         title,
         facts,
       });
+  await keepSubjectFromDeciding(trustedSession(s), approval.id, row.personId);
   return { approvalRequestId: approval.id };
 }
 
@@ -474,6 +451,16 @@ async function applyClearance(trusted: ScopedSession, clearanceId: string, by: s
     .from(assetClearanceLines)
     .where(eq(assetClearanceLines.clearanceId, clearance.id));
   const today = await orgToday(trusted.tx, trusted.actor.orgId);
+  const held = await trusted.tx
+    .select({ id: assetHoldings.id })
+    .from(assetHoldings)
+    .where(and(eq(assetHoldings.personId, clearance.personId), eq(assetHoldings.outcome, 'held')))
+    .for('update');
+  const listed = new Set(lines.map((line) => line.holdingId));
+  if (held.length !== listed.size || held.some((h) => !listed.has(h.id))) {
+    await returnToPreparer(trusted, clearance, by);
+    return;
+  }
   for (const line of lines as LineRow[]) {
     const outcome = line.outcome as ClearanceOutcome;
     const [holding] = await trusted.tx
@@ -481,9 +468,7 @@ async function applyClearance(trusted: ScopedSession, clearanceId: string, by: s
       .from(assetHoldings)
       .where(eq(assetHoldings.id, line.holdingId))
       .for('update');
-    // Something returned or written off since the clearance was submitted: do not approve stale figures.
-    if (!holding || holding.outcome !== 'held')
-      throw new ConflictError('errors.assets.changedSince');
+    if (!holding) throw new NotFoundError();
     const on = today < holding.issuedOn ? holding.issuedOn : today;
     await trusted.tx
       .update(assetHoldings)
@@ -529,6 +514,41 @@ async function applyClearance(trusted: ScopedSession, clearanceId: string, by: s
   });
 }
 
+/**
+ * What is held changed after the clearance was sent: nothing is applied. It goes back to the
+ * preparer as a draft that matches what is held now, and says why.
+ */
+async function returnToPreparer(
+  trusted: ScopedSession,
+  clearance: ClearanceRow,
+  by: string | null,
+) {
+  await trusted.tx
+    .update(assetClearances)
+    .set({ status: 'draft', returnedReason: 'items_changed' })
+    .where(eq(assetClearances.id, clearance.id));
+  await syncLines(trusted, clearance);
+  await trusted.audit({
+    action: 'assets.clearance.returned_for_changes',
+    entityType: AUDIT.clearance,
+    entityId: clearance.id,
+    before: { status: 'pending' },
+    after: { status: 'draft', reason: 'items_changed' },
+    metadata: { attemptedBy: by },
+  });
+  const [person] = await trusted.tx
+    .select({ name: people.fullName })
+    .from(people)
+    .where(eq(people.id, clearance.personId));
+  await notifyQuietly(
+    trusted,
+    assetEvents.clearanceReturned,
+    [clearance.submittedBy],
+    { personName: person?.name ?? '' },
+    `/staff/assets/clearance/${clearance.personId}`,
+  );
+}
+
 async function backToDraft(trusted: ScopedSession, clearanceId: string) {
   await trusted.tx
     .update(assetClearances)
@@ -536,17 +556,34 @@ async function backToDraft(trusted: ScopedSession, clearanceId: string) {
     .where(and(eq(assetClearances.id, clearanceId), eq(assetClearances.status, 'pending')));
 }
 
+/** The person a recovery is from takes no decision on it. */
+async function refuseSubject(context: ApprovalOutcomeContext): Promise<void> {
+  const [row] = await context.trusted.tx
+    .select({ personId: assetClearances.personId })
+    .from(assetClearances)
+    .where(eq(assetClearances.id, context.request.entityId));
+  if (row) await refuseOwnDecision(context, row.personId, 'errors.assets.ownDecision');
+}
+
 export function registerRecoveryApproval(): void {
   defineApprovalEntity({
     entityType: RECOVERY_ENTITY,
     readPermission: p['assets.recovery.read'],
-    onApproved: ({ trusted, request, session }) => {
+    onApproved: async (context) => {
+      const { trusted, request, session } = context;
       if (!hasPermission(session.actor, p['assets.recovery.approve']))
         throw new AccessDeniedError();
-      return applyClearance(trusted, request.entityId, session.actor.userId);
+      await refuseSubject(context);
+      await applyClearance(trusted, request.entityId, session.actor.userId);
     },
-    onRejected: ({ trusted, request }) => backToDraft(trusted, request.entityId),
-    onSentBack: ({ trusted, request }) => backToDraft(trusted, request.entityId),
+    onRejected: async (context) => {
+      await refuseSubject(context);
+      await backToDraft(context.trusted, context.request.entityId);
+    },
+    onSentBack: async (context) => {
+      await refuseSubject(context);
+      await backToDraft(context.trusted, context.request.entityId);
+    },
     onWithdrawn: ({ trusted, request }) => backToDraft(trusted, request.entityId),
   });
 }
@@ -585,6 +622,8 @@ export interface ClearanceView {
     preparedBy: string | null;
     approvedBy: string | null;
     approvalRequestId: string | null;
+    /** Set on a draft an approval put back because what is held had changed. */
+    returnedReason: string | null;
     lines: ClearanceLineView[];
   } | null;
   can: { prepare: boolean; approve: boolean };
@@ -649,6 +688,7 @@ export async function clearanceView(s: ScopedSession, personId: string): Promise
       preparedBy: nameOf(current.submittedBy ?? current.createdBy),
       approvedBy: nameOf(current.decidedBy),
       approvalRequestId: approval?.id ?? null,
+      returnedReason: current.status === 'draft' ? current.returnedReason : null,
       lines: lines.map(({ line, holding }) => ({
         id: line.id,
         holdingId: line.holdingId,
@@ -681,7 +721,8 @@ export async function clearanceView(s: ScopedSession, personId: string): Promise
         hasPermission(s.actor, p['assets.recovery.prepare']) &&
         (await coversPerson(s, p['assets.recovery.prepare'], seat)) &&
         seat.userId !== s.actor.userId,
-      approve: hasPermission(s.actor, p['assets.recovery.approve']),
+      approve:
+        hasPermission(s.actor, p['assets.recovery.approve']) && seat.userId !== s.actor.userId,
     },
   };
 }

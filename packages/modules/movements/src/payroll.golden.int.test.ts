@@ -23,6 +23,7 @@ import {
   approveRun,
   createRun,
   getPersonSheet,
+  getRun,
   listRunPeople,
   lockRun,
   queueCompute,
@@ -183,10 +184,64 @@ describe.skipIf(!gate.available)('a seat move and payroll (database)', () => {
     expect(await basicOf('asha')).toBe('3000000');
   });
 
+  it('goes stale when a move changes a pay input of a run already worked out, and not otherwise', async () => {
+    const stale = async () => (await as(preparer, (s) => getRun(s, { runId }))).stale;
+    const [bala] = (
+      await t.client.db.execute<{ department_id: string; other_grade: string }>(sql`
+        select (select id from departments where org_id = ${t.orgId} and code = 'QA') as department_id,
+               (select g.id from grades g where g.org_id = ${t.orgId}
+                  and g.id not in (select v.grade_id from employments e
+                        join position_versions v on v.position_id = e.position_id
+                         and v.effective_to is null
+                       where e.person_id = ${team.fx.persons.dev}) limit 1) as other_grade`)
+    ).rows;
+    const change = async (
+      key: 'bala' | 'dev',
+      kind: 'transfer' | 'promotion',
+      changes: { departmentId?: string; gradeId?: string },
+    ) => {
+      const move = await as(team.hr, (s) =>
+        proposeMovement(s, {
+          personId: team.fx.persons[key],
+          kind,
+          effectiveOn: '2026-08-20',
+          changes,
+          reason: 'Changed while the run is open',
+        }),
+      );
+      await approve(move.approvalRequestId);
+    };
+    // A department changes no figure: the register reads it from the record, so nothing is stale.
+    await change('bala', 'transfer', { departmentId: bala!.department_id });
+    expect(await stale()).toEqual([]);
+    // A grade is an input of the rules: the run says so and cannot go on until worked out again.
+    await change('dev', 'promotion', { gradeId: bala!.other_grade });
+    const found = await stale();
+    expect(found.map((f) => f.reason)).toContain('pay_changed');
+    expect(found.find((f) => f.reason === 'pay_changed')!.people.map((x) => x.id)).toEqual([
+      team.fx.persons.dev,
+    ]);
+    await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
+    await runComputeSweep(t.client.db, { now: clock });
+    expect(await stale()).toEqual([]);
+  }, 600_000);
+
   it('shows the new department on the register, and then refuses a move into the locked month', async () => {
     await as(preparer, (s) => sendForVerification(s, { runId }));
     await as(verifier, (s) => verifyRun(s, { runId }));
     await as(team.reviewer, (s) => approveRun(s, { runId }));
+    // An approved run is as settled as a locked one.
+    await expect(
+      as(team.hr, (s) =>
+        proposeMovement(s, {
+          personId: team.fx.persons.asha,
+          kind: 'redesignation',
+          effectiveOn: '2026-08-31',
+          changes: { title: 'Senior Quality Engineer' },
+          reason: 'The role has grown',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.movements.periodLocked.2026-09-01' });
     await as(preparer, (s) => lockRun(s, { runId }));
     const outputs = await runOutputsSweep(t.client.db, {
       deps: { store: storage.store },

@@ -20,6 +20,7 @@ import {
 import type { MovementKind, MovementStatus, TeamHandling } from './client';
 import { movementsResource, orgToday, requireUser, trustedSession } from './context';
 import { AUDIT, MOVE_ENTITY, movementPermissions as p } from './permissions';
+import { redacted, visibleTo, type Visible } from './visibility';
 
 export interface MovementSummary {
   id: string;
@@ -30,13 +31,15 @@ export interface MovementSummary {
   effectiveOn: string;
   before: JobSnapshot;
   after: JobSnapshot;
-  payRevision: boolean;
+  /** Null in the person's own view: whether pay is to be revised is not theirs to see. */
+  payRevision: boolean | null;
   letter: 'none' | 'queued' | 'waiting_for_template' | 'ready' | 'acknowledged';
 }
 
 async function summaries(
   s: ScopedSession,
   where: ReturnType<typeof and>,
+  view: { own?: boolean; visible?: Visible | null } = {},
 ): Promise<MovementSummary[]> {
   const rows = await s.tx
     .select({ move: movements, personName: people.fullName, letter: movementLetters.status })
@@ -53,9 +56,9 @@ async function summaries(
     kind: move.kind,
     status: move.status as MovementStatus,
     effectiveOn: move.effectiveOn,
-    before: move.before,
-    after: move.after,
-    payRevision: move.payRevision,
+    before: redacted(move.before, view.visible ?? null),
+    after: redacted(move.after, view.visible ?? null),
+    payRevision: view.own ? null : move.payRevision,
     letter: (letter ?? 'none') as MovementSummary['letter'],
   }));
 }
@@ -65,8 +68,9 @@ export async function listMovements(
   input: { personId?: string | undefined; open?: boolean | undefined } = {},
 ): Promise<{ today: string; rows: MovementSummary[]; canPropose: boolean }> {
   const scope = await s.where(movementsResource, p['movements.move.read']);
+  const today = await orgToday(s.tx, s.actor.orgId);
   return {
-    today: await orgToday(s.tx, s.actor.orgId),
+    today,
     canPropose: hasPermission(s.actor, p['movements.move.propose']),
     rows: await summaries(
       s,
@@ -77,6 +81,7 @@ export async function listMovements(
           ? inArray(movements.status, ['pending', 'sent_back', 'scheduled', 'failed'])
           : undefined,
       ),
+      { visible: await visibleTo(s, today) },
     ),
   };
 }
@@ -93,6 +98,7 @@ export async function myMovements(s: ScopedSession): Promise<MovementSummary[]> 
   return summaries(
     t,
     and(eq(movements.personId, person.id), inArray(movements.status, ['scheduled', 'applied'])),
+    { own: true },
   );
 }
 
@@ -127,7 +133,9 @@ export async function getMovement(s: ScopedSession, movementId: string) {
   const ownVisible = own && (row.status === 'scheduled' || row.status === 'applied');
   if (!ownVisible && !inScope && !assigned && row.createdBy !== s.actor.userId)
     throw new NotFoundError();
-  const [summary] = await summaries(t, and(eq(movements.id, row.id)));
+  // The person sees their own line; everyone else only the names they may read.
+  const visible = own ? null : await visibleTo(s, await orgToday(t.tx, s.actor.orgId));
+  const [summary] = await summaries(t, and(eq(movements.id, row.id)), { own, visible });
   const names = await t.tx
     .select({ id: users.id, name: users.name })
     .from(users)
@@ -161,12 +169,15 @@ export async function getMovement(s: ScopedSession, movementId: string) {
     ...summary!,
     reason: own ? null : row.reason,
     teamHandling: own ? null : (row.teamHandling as TeamHandling | null),
-    teamManager: own ? null : (teamManager?.name ?? null),
+    teamManager:
+      own || !teamManager || (visible && !visible.names.has(teamManager.name))
+        ? null
+        : teamManager.name,
     proposedBy: nameOf(row.createdBy),
     approvedBy: nameOf(row.approvedBy),
     failureCode: row.failureCode,
     approvalRequestId: approval?.id ?? null,
-    payMarker: marker?.status ?? null,
+    payMarker: own ? null : (marker?.status ?? null),
     letterSigning: letter?.signing ?? null,
     own,
     can: {
@@ -175,7 +186,8 @@ export async function getMovement(s: ScopedSession, movementId: string) {
         row.createdBy !== s.actor.userId &&
         (await s.allows(movementsResource, p['movements.move.cancel'], row)),
       sign: own && letter?.letter.status === 'ready' && letter.signing === 'pending',
-      resubmit: row.status === 'sent_back' && row.createdBy === s.actor.userId,
+      resubmit:
+        (row.status === 'sent_back' || row.status === 'failed') && row.createdBy === s.actor.userId,
       withdraw:
         (row.status === 'pending' || row.status === 'sent_back') &&
         row.createdBy === s.actor.userId,

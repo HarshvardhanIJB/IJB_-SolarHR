@@ -108,3 +108,20 @@ export function computeRecovery(policy: RecoveryPolicy, input: RecoveryInput): R
     amountPaise: round(mul(basis, share)),
   };
 }
+
+/**
+ * Whether a figure typed in place of the policy's may stand. It needs a reason, and it may not
+ * exceed what the thing is worth on record unless the person typing it holds the higher right.
+ */
+export function recoveryProblem(input: {
+  finalPaise: bigint;
+  computedPaise: bigint;
+  valuePaise: bigint;
+  reason: string;
+  mayExceed: boolean;
+}): 'reasonRequired' | 'aboveValue' | null {
+  if (input.finalPaise === input.computedPaise) return null;
+  if (input.reason.trim().length < 5) return 'reasonRequired';
+  if (input.finalPaise > input.valuePaise && !input.mayExceed) return 'aboveValue';
+  return null;
+}

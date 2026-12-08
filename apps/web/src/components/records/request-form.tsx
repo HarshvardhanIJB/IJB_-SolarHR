@@ -180,9 +180,7 @@ export function RequestForm({
         ...(effective ? { effectiveFrom: effective } : {}),
         ...(remove && entry !== NEW ? { remove: entry } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
-        ...(section === 'identifier' && identifier === 'aadhaar'
-          ? { consentText: t('consent') }
-          : {}),
+        ...(section === 'identifier' && identifier === 'aadhaar' ? { consent: true } : {}),
       });
       if (file) {
         await sendFile(

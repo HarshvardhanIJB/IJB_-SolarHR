@@ -296,6 +296,8 @@ export const assetClearances = pgTable(
     totalPaise: paise('total_paise')
       .notNull()
       .default(sql`0`),
+    /** Why an approval put it back with the preparer instead of approving it. */
+    returnedReason: text('returned_reason'),
     submittedBy: uuid('submitted_by'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     decidedBy: uuid('decided_by'),
@@ -373,6 +375,12 @@ export const assetWriteOffs = pgTable(
     toStatus: assetStatus('to_status').notNull(),
     reason: text('reason').notNull(),
     status: text('status').notNull().default('pending'),
+    /** Writing off a thing somebody holds also decides what is recovered from them. */
+    holdingId: uuid('holding_id').references(() => assetHoldings.id),
+    computedPaise: paise('computed_paise'),
+    recoveryPaise: paise('recovery_paise'),
+    recoveryReason: text('recovery_reason'),
+    recoveryBasis: jsonb('recovery_basis').$type<Record<string, string>>(),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...scopeColumns(),
     ...makers(),

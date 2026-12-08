@@ -1,5 +1,12 @@
-import { and, eq, lte } from '@solarhr/db/orm';
-import { movementLetters, movementPayMarkers, movements, orgs, type Database } from '@solarhr/db';
+import { and, desc, eq, gte, isNull, lte, or } from '@solarhr/db/orm';
+import {
+  employments,
+  movementLetters,
+  movementPayMarkers,
+  movements,
+  orgs,
+  type Database,
+} from '@solarhr/db';
 import {
   ConflictError,
   DomainError,
@@ -27,6 +34,34 @@ import { movementInput, planMove } from './plan';
 export type MovementRow = typeof movements.$inferSelect;
 
 const day = (iso: string) => iso.split('-').reverse().join('-');
+
+/**
+ * Who now holds the seat the team was to report to, when the move reassigns it. The latest to
+ * start is taken, so the answer does not depend on the order rows come back in.
+ */
+export async function teamPersonOf(
+  t: ScopedSession,
+  row: MovementRow,
+  asOf: string,
+): Promise<string | null> {
+  if (row.teamHandling !== 'reassign' || !row.teamToPositionId) return null;
+  const [holder] = await t.tx
+    .select({ personId: employments.personId })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, row.orgId),
+        eq(employments.positionId, row.teamToPositionId),
+        isNull(employments.continuedByEmploymentId),
+        lte(employments.startDate, asOf),
+        or(isNull(employments.endDate), gte(employments.endDate, asOf)),
+      ),
+    )
+    .orderBy(desc(employments.startDate), employments.id)
+    .limit(1);
+  if (!holder) throw new ConflictError('errors.movements.changedSince');
+  return holder.personId;
+}
 
 export async function applyMovement(
   s: ScopedSession,
@@ -58,18 +93,7 @@ export async function applyMovement(
   if (job.employmentId !== row.fromEmploymentId || job.positionId !== row.fromPositionId)
     throw new ConflictError('errors.movements.changedSince');
   // The named manager was resolved to a seat when the move was proposed.
-  let teamPerson: string | null = null;
-  if (row.teamHandling === 'reassign') {
-    const result = await t.tx.query.employments.findFirst({
-      where: (e, { and: all, eq: is, or, isNull, gte }) =>
-        all(
-          is(e.positionId, row.teamToPositionId!),
-          or(isNull(e.endDate), gte(e.endDate, row.effectiveOn)),
-        ),
-    });
-    teamPerson = result?.personId ?? null;
-    if (!teamPerson) throw new ConflictError('errors.movements.changedSince');
-  }
+  const teamPerson = await teamPersonOf(t, row, row.effectiveOn > today ? row.effectiveOn : today);
   const plan = await planMove(t, { ...input, teamToPersonId: teamPerson });
 
   // The same employment moves to the new seat, so pay, probation and the employee code stay.
@@ -84,6 +108,7 @@ export async function applyMovement(
       toPositionId: plan.targetPositionId,
       onDate: row.effectiveOn,
       reason: row.reason,
+      decidedBy: { proposedBy: row.createdBy, approvedBy: row.approvedBy },
     });
   }
   const decided = { proposedBy: row.createdBy, approvedBy: row.approvedBy };
@@ -190,38 +215,44 @@ export async function runDueMovements(
         result.applied += 1;
       } catch (error) {
         result.failed += 1;
-        // A rule said no: record why and tell the proposer. Anything else is retried next run.
-        if (!(error instanceof DomainError)) {
+        // Whatever went wrong, the move is not tried again until a person sends it again.
+        const code = error instanceof DomainError ? error.code : 'errors.movements.applyFailed';
+        if (!(error instanceof DomainError))
           console.warn(`[movements] apply failed: ${(error as Error).name}`);
-          continue;
-        }
-        await withScope(db, systemActor(org.id), async (s) => {
-          const [row] = await s.tx
-            .update(movements)
-            .set({ status: 'failed', failureCode: error.code })
-            .where(and(eq(movements.id, id), eq(movements.status, 'scheduled')))
-            .returning();
-          if (!row) return;
-          await s.audit({
-            action: 'movements.move.failed',
-            entityType: AUDIT,
-            entityId: id,
-            before: { status: 'scheduled' },
-            after: { status: 'failed', failureCode: error.code },
-          });
-          const person = await s.tx.query.people.findFirst({
-            where: (x, { eq: is }) => is(x.id, row.personId),
-          });
-          await notifyQuietly(
-            new ScopedSession(s.tx, systemActor(org.id), getFieldCipher()),
-            movementEvents.failed,
-            [row.createdBy],
-            { personName: person?.fullName ?? '', effectiveDate: day(row.effectiveOn) },
-            `/staff/people/moves/${id}`,
-          );
-        });
+        await markFailed(db, org.id, id, code).catch((failure: unknown) =>
+          console.warn(`[movements] failure not recorded: ${(failure as Error).name}`),
+        );
       }
     }
   }
   return result;
+}
+
+/** Records why a scheduled move could not be applied and tells who proposed and approved it. */
+async function markFailed(db: Database, orgId: string, id: string, code: string): Promise<void> {
+  await withScope(db, systemActor(orgId), async (s) => {
+    const [row] = await s.tx
+      .update(movements)
+      .set({ status: 'failed', failureCode: code })
+      .where(and(eq(movements.id, id), eq(movements.status, 'scheduled')))
+      .returning();
+    if (!row) return;
+    await s.audit({
+      action: 'movements.move.failed',
+      entityType: AUDIT,
+      entityId: id,
+      before: { status: 'scheduled' },
+      after: { status: 'failed', failureCode: code },
+    });
+    const person = await s.tx.query.people.findFirst({
+      where: (x, { eq: is }) => is(x.id, row.personId),
+    });
+    await notifyQuietly(
+      new ScopedSession(s.tx, systemActor(orgId), getFieldCipher()),
+      movementEvents.failed,
+      [row.createdBy, row.approvedBy],
+      { personName: person?.fullName ?? '', effectiveDate: day(row.effectiveOn) },
+      `/staff/people/moves/${id}`,
+    );
+  });
 }

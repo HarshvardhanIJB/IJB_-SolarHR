@@ -27,6 +27,7 @@ import {
   hasPermission,
   maskSensitive,
   NotFoundError,
+  resubmitRequest,
   ScopedSession,
   submitForApproval,
   systemActor,
@@ -51,6 +52,7 @@ import {
   PERSON_AUDIT,
   peoplePermissions as p,
 } from './permissions';
+import { fieldKeyOf, sameRecord } from './record-compare';
 import { identifierKinds, proposeBankAccount, proposeIdentifier } from './sealed';
 import { today } from './scope';
 import { SECTION_NAMES, settleChangeRequest } from './settle';
@@ -77,6 +79,12 @@ import {
 export const PROFILE_CHANGE = 'people.profile_change';
 export const CHANGE_OWNER = 'people.change_request';
 export const CHANGE_DOCUMENT_TYPE = 'change_supporting';
+/**
+ * What the person agrees to when they give an Aadhaar number. The server records this text, not
+ * one sent to it; the screen shows the same words (a test holds the two together).
+ */
+export const AADHAAR_CONSENT_TEXT =
+  'I agree that the company stores my Aadhaar number for statutory records and shows it only masked.';
 
 export const CHANGE_SECTIONS = [
   'details',
@@ -173,7 +181,7 @@ export const changeRequestInput = z.object({
   remove: z.uuid().optional(),
   note: z.string().trim().max(500).optional(),
   /** Aadhaar: the person agrees to the consent text shown to them. */
-  consentText: z.string().trim().max(2000).optional(),
+  consent: z.boolean().optional(),
 });
 export type ChangeRequestInput = z.input<typeof changeRequestInput>;
 
@@ -184,8 +192,72 @@ interface Prepared {
   payload: Record<string, unknown>;
   before: Record<string, unknown>;
   effectiveFrom: string;
-  /** Two requests for the same key cannot both wait. */
-  key: string;
+}
+
+const HIDDEN = [
+  'id',
+  'orgId',
+  'personId',
+  'active',
+  'createdAt',
+  'updatedAt',
+  'createdBy',
+  'updatedBy',
+];
+const ADDRESS_KEYS = ['line1', 'line2', 'city', 'stateCode', 'pincode'] as const;
+const NOMINEE_KEYS = ['fullName', 'relation', 'dateOfBirth', 'shareBp'] as const;
+
+/**
+ * What is on record now for the part a request is about, in the shape of its `before`. Null when
+ * the entry it was to change is no longer on record. A new entry has nothing on record.
+ */
+async function onRecord(
+  s: ScopedSession,
+  personId: string,
+  section: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  const own = <T extends { orgId: unknown; personId: unknown }>(table: T) =>
+    and(
+      eq(table.orgId as typeof familyMembers.orgId, s.actor.orgId),
+      eq(table.personId as typeof familyMembers.personId, personId),
+    );
+  if (section === 'details') {
+    const [person] = await s.tx.select().from(people).where(eq(people.id, personId));
+    const [details] = await s.tx.select().from(personDetails).where(own(personDetails));
+    return pick({ ...details, phone: person?.phone ?? null }, Object.keys(payload));
+  }
+  if (section === 'address') {
+    const kind = payload.kind as 'current' | 'permanent';
+    const [current] = await s.tx
+      .select()
+      .from(personAddresses)
+      .where(and(own(personAddresses), eq(personAddresses.kind, kind)))
+      .orderBy(desc(personAddresses.effectiveFrom))
+      .limit(1);
+    return current ? { kind: current.kind, ...pick(current, ADDRESS_KEYS) } : {};
+  }
+  if (section === 'nomination') {
+    const type = payload.nominationType as 'pf';
+    const open = await s.tx
+      .select()
+      .from(nominees)
+      .where(and(own(nominees), eq(nominees.nominationType, type)))
+      .orderBy(asc(nominees.createdAt), asc(nominees.id));
+    return {
+      nominationType: type,
+      nominees: open.filter((n) => n.effectiveTo === null).map((n) => pick(n, NOMINEE_KEYS)),
+    };
+  }
+  const rowId = (payload.remove ?? payload.id) as string | undefined;
+  if (!rowId) return {};
+  const table = lists[section as ListName].table as typeof familyMembers;
+  const [row] = await s.tx
+    .select()
+    .from(table)
+    .where(and(own(table), eq(table.id, rowId), eq(table.active, true)));
+  if (!row) return null;
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !HIDDEN.includes(key)));
 }
 
 async function prepare(
@@ -194,123 +266,68 @@ async function prepare(
   input: z.output<typeof changeRequestInput>,
   asOf: string,
 ): Promise<Prepared> {
-  const own = <T extends { orgId: unknown; personId: unknown }>(table: T) =>
-    and(
-      eq(table.orgId as typeof familyMembers.orgId, s.actor.orgId),
-      eq(table.personId as typeof familyMembers.personId, person.id),
-    );
   const date = input.effectiveFrom ?? asOf;
+  const before = async (section: string, payload: Record<string, unknown>) => {
+    const found = await onRecord(s, person.id, section, payload);
+    if (!found) throw new NotFoundError();
+    return found;
+  };
 
   if (input.section === 'details') {
     const parsed = parseInput(detailsInput.partial(), input.values) as Record<string, unknown>;
-    const [details] = await s.tx.select().from(personDetails).where(own(personDetails));
-    const current: Record<string, unknown> = { ...details, phone: person.phone };
-    const keys = REQUESTABLE_DETAILS.filter(
-      (key) => key in input.values && (parsed[key] ?? null) !== (current[key] ?? null),
-    );
+    const asked = REQUESTABLE_DETAILS.filter((key) => key in input.values);
+    const current = await before('details', pick(parsed, asked));
+    const keys = asked.filter((key) => (parsed[key] ?? null) !== (current[key] ?? null));
     if (keys.length === 0) throw new ValidationError('errors.people.nothingChanged');
-    return {
-      payload: pick(parsed, keys),
-      before: pick(current, keys),
-      effectiveFrom: date,
-      key: 'details',
-    };
+    return { payload: pick(parsed, keys), before: pick(current, keys), effectiveFrom: date };
   }
 
   if (input.section === 'address') {
     const parsed = parseInput(addressInput, { ...input.values, effectiveFrom: date });
-    const [current] = await s.tx
-      .select()
+    const [latest] = await s.tx
+      .select({ effectiveFrom: personAddresses.effectiveFrom })
       .from(personAddresses)
-      .where(and(own(personAddresses), eq(personAddresses.kind, parsed.kind)))
+      .where(
+        and(
+          eq(personAddresses.orgId, s.actor.orgId),
+          eq(personAddresses.personId, person.id),
+          eq(personAddresses.kind, parsed.kind),
+        ),
+      )
       .orderBy(desc(personAddresses.effectiveFrom))
       .limit(1);
-    if (current && current.effectiveFrom > parsed.effectiveFrom)
+    if (latest && latest.effectiveFrom > parsed.effectiveFrom)
       throw new ValidationError('errors.people.addressDate');
-    const keys = ['line1', 'line2', 'city', 'stateCode', 'pincode'] as const;
-    if (current && keys.every((k) => (current[k] ?? null) === (parsed[k] ?? null)))
+    const payload = { kind: parsed.kind, ...pick(parsed, ADDRESS_KEYS) };
+    const current = await before('address', payload);
+    if (latest && sameRecord(pick(current, ADDRESS_KEYS), pick(parsed, ADDRESS_KEYS)))
       throw new ValidationError('errors.people.nothingChanged');
-    return {
-      payload: { kind: parsed.kind, ...pick(parsed, keys) },
-      before: current ? { kind: current.kind, ...pick(current, keys) } : {},
-      effectiveFrom: parsed.effectiveFrom,
-      key: `address:${parsed.kind}`,
-    };
+    return { payload, before: current, effectiveFrom: parsed.effectiveFrom };
   }
 
   if (input.section === 'nomination') {
     const parsed = parseInput(nominationInput, { ...input.values, effectiveFrom: date });
     assertNomineeShares(parsed.nominees);
-    const open = await s.tx
-      .select()
-      .from(nominees)
-      .where(and(own(nominees), eq(nominees.nominationType, parsed.nominationType)))
-      .orderBy(asc(nominees.createdAt));
-    const keys = ['fullName', 'relation', 'dateOfBirth', 'shareBp'] as const;
+    const payload = { nominationType: parsed.nominationType, nominees: parsed.nominees };
     return {
-      payload: { nominationType: parsed.nominationType, nominees: parsed.nominees },
-      before: {
-        nominationType: parsed.nominationType,
-        nominees: open.filter((n) => n.effectiveTo === null).map((n) => pick(n, keys)),
-      },
+      payload,
+      before: await before('nomination', payload),
       effectiveFrom: parsed.effectiveFrom,
-      key: `nomination:${parsed.nominationType}`,
     };
   }
 
   const section = input.section as ListName;
-  const table = lists[section].table as typeof familyMembers;
-  const rowId = input.remove ?? (input.values.id as string | undefined);
-  let current: Record<string, unknown> | undefined;
-  if (rowId) {
-    const [row] = await s.tx
-      .select()
-      .from(table)
-      .where(and(own(table), eq(table.id, rowId), eq(table.active, true)));
-    if (!row) throw new NotFoundError();
-    current = row;
-  }
-  const hidden = [
-    'id',
-    'orgId',
-    'personId',
-    'active',
-    'createdAt',
-    'updatedAt',
-    'createdBy',
-    'updatedBy',
-  ];
-  const visible = (source: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(source).filter(([key]) => !hidden.includes(key)));
   if (input.remove) {
-    return {
-      payload: { remove: input.remove },
-      before: visible(current!),
-      effectiveFrom: date,
-      key: `${section}:${input.remove}`,
-    };
+    const payload = { remove: input.remove };
+    return { payload, before: await before(section, payload), effectiveFrom: date };
   }
-  const parsed = parseInput(lists[section].schema as never, input.values) as Record<
-    string,
-    unknown
-  >;
-  return {
-    payload: parsed,
-    before: current ? visible(current) : {},
-    effectiveFrom: date,
-    key: `${section}:${rowId ?? 'new'}`,
-  };
+  const parsed = parseInput(lists[section].schema as never, {
+    ...input.values,
+  }) as Record<string, unknown>;
+  const rowId = input.values.id as string | undefined;
+  const payload = rowId ? { ...parsed, id: rowId } : parsed;
+  return { payload, before: await before(section, payload), effectiveFrom: date };
 }
-
-const keyOf = (row: RequestRow): string => {
-  if (row.section === 'details') return 'details';
-  if (row.section === 'address') return `address:${String(row.payload.kind)}`;
-  if (row.section === 'nomination') return `nomination:${String(row.payload.nominationType)}`;
-  if (row.section === 'identifier') return `identifier:${String(row.payload.kind)}`;
-  if (row.section === 'bank') return 'bank';
-  const id = (row.payload.remove ?? row.payload.id) as string | undefined;
-  return `${row.section}:${id ?? 'new'}`;
-};
 
 /** The signed-in person asks for a change to their own record. */
 export async function requestMyChange(
@@ -348,10 +365,10 @@ export async function requestMyChange(
     const kind = z.enum(identifierKinds).parse(input.values.kind);
     const value = z.string().min(1).max(40).parse(input.values.value);
     const mine = withGrants(s, [p['people.identifier.manage']], 'self');
-    if (kind === 'aadhaar' && input.consentText) {
+    if (kind === 'aadhaar' && input.consent) {
       await recordPersonConsent(withGrants(s, ['documents.consent.record'], 'all'), person.id, {
         typeKey: 'identity_proof',
-        text: input.consentText,
+        text: AADHAAR_CONSENT_TEXT,
       });
     }
     const effectiveFrom = input.effectiveFrom ?? asOf;
@@ -394,19 +411,7 @@ export async function requestMyChange(
     };
     sealedApproval = proposed.approvalRequestId;
   } else {
-    const prepared = await prepare(t, person, input, asOf);
-    const open = await t.tx
-      .select()
-      .from(personChangeRequests)
-      .where(
-        and(
-          eq(personChangeRequests.personId, person.id),
-          inArray(personChangeRequests.status, ['pending', 'sent_back']),
-        ),
-      );
-    if (!prepared.key.endsWith(':new') && open.some((row) => keyOf(row) === prepared.key))
-      throw new ConflictError('errors.people.changePending');
-    values = prepared;
+    values = await prepare(t, person, input, asOf);
   }
 
   const [row] = await t.tx
@@ -416,15 +421,19 @@ export async function requestMyChange(
       payload: values.payload,
       before: values.before,
       effectiveFrom: values.effectiveFrom,
+      fieldKey: fieldKeyOf(input.section, values.payload),
       sealedRecordId: values.sealedRecordId ?? null,
     })
+    // The index holds "one waiting per part" even when two are sent at once.
+    .onConflictDoNothing()
     .returning();
+  if (!row) throw new ConflictError('errors.people.changePending');
   await s.audit({
     action: 'people.change_request.create',
     entityType: PERSON_AUDIT,
     entityId: person.id,
     metadata: {
-      requestId: row!.id,
+      requestId: row.id,
       section: input.section,
       fields: Object.keys(values.payload).sort(),
     },
@@ -473,6 +482,10 @@ async function apply(context: ApprovalOutcomeContext): Promise<void> {
   );
   const { payload, personId, effectiveFrom } = row;
   const section = row.section as ChangeSection;
+  // Never write over something that changed since it was asked: the approver sees what is there
+  // now, and sends the request back or rejects it.
+  const now = await onRecord(context.trusted, personId, section, payload);
+  if (!now || !sameRecord(now, row.before)) throw new ConflictError('errors.people.changedSince');
   if (section === 'details') await updateDetails(s, personId, payload);
   else if (section === 'address') await setAddress(s, personId, { ...payload, effectiveFrom });
   else if (section === 'nomination')
@@ -488,6 +501,63 @@ async function apply(context: ApprovalOutcomeContext): Promise<void> {
     }
   }
   await settleChangeRequest(context, { id: row.id }, 'approved');
+}
+
+/** After a "send back", the person sends it again, compared with what is on record by then. */
+export async function resubmitMyChange(s: ScopedSession, requestId: string): Promise<void> {
+  const person = await me(s);
+  const t = trusted(s);
+  const [row] = await t.tx
+    .select()
+    .from(personChangeRequests)
+    .where(
+      and(eq(personChangeRequests.id, requestId), eq(personChangeRequests.personId, person.id)),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  if (row.status !== 'sent_back') throw new ConflictError('errors.people.notSentBack');
+  const approvalId = await approvalOf(t, row);
+  if (!approvalId) throw new NotFoundError();
+  const section = row.section as ChangeSection;
+  let fresh: Partial<Prepared> = {};
+  if (section !== 'identifier' && section !== 'bank') {
+    if (!(await onRecord(t, person.id, section, row.payload)))
+      throw new ConflictError('errors.people.changedSince');
+    const remove = row.payload.remove as string | undefined;
+    fresh = await prepare(
+      t,
+      person,
+      {
+        section,
+        effectiveFrom: row.effectiveFrom,
+        values: row.payload,
+        ...(remove ? { remove } : {}),
+      },
+      await today(t.tx, s.actor.orgId),
+    );
+  }
+  const [waiting] = await t.tx
+    .select({ id: personChangeRequests.id })
+    .from(personChangeRequests)
+    .where(
+      and(
+        eq(personChangeRequests.personId, person.id),
+        eq(personChangeRequests.fieldKey, row.fieldKey),
+        eq(personChangeRequests.status, 'pending'),
+      ),
+    );
+  if (waiting) throw new ConflictError('errors.people.changePending');
+  await t.tx
+    .update(personChangeRequests)
+    .set({ ...fresh, status: 'pending', decidedBy: null, updatedBy: s.actor.userId })
+    .where(eq(personChangeRequests.id, row.id));
+  await resubmitRequest(s, approvalId);
+  await s.audit({
+    action: 'people.change_request.resubmit',
+    entityType: PERSON_AUDIT,
+    entityId: person.id,
+    metadata: { requestId: row.id, section },
+  });
 }
 
 export async function withdrawMyChange(s: ScopedSession, requestId: string): Promise<void> {
@@ -641,8 +711,17 @@ export async function getChangeRequest(s: ScopedSession, requestId: string) {
     withGrants(s, ['documents.document.read', 'documents.sensitive.read'], 'all'),
     { ownerEntityType: CHANGE_OWNER, ownerEntityId: row.id },
   );
+  const open = row.status === 'pending' || row.status === 'sent_back';
+  const sealed = row.section === 'identifier' || row.section === 'bank';
+  const current =
+    open && !sealed
+      ? await onRecord(found.trusted, row.personId, row.section, row.payload)
+      : undefined;
+  const stale = current === null || (current !== undefined && !sameRecord(current, row.before));
   return {
     ...summary!,
+    /** What is on record now, when it is no longer what it was when the change was asked. */
+    changedSince: stale ? { current: current ?? {} } : null,
     before: row.before,
     after: row.payload,
     sealedRecordId: row.sealedRecordId,
@@ -653,6 +732,7 @@ export async function getChangeRequest(s: ScopedSession, requestId: string) {
     can: {
       decide: !own && row.createdBy !== s.actor.userId && row.status === 'pending',
       withdraw: own && (row.status === 'pending' || row.status === 'sent_back'),
+      resubmit: own && row.status === 'sent_back',
     },
     personUserLinked: person.userId !== null,
   };

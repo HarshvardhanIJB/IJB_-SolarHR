@@ -1,5 +1,5 @@
 {
-  "id": "92411021-f174-48f7-aaab-37903023ebed",
+  "id": "787291e8-6ea5-40ad-8507-1808f25de9bd",
   "prevId": "72170bbb-83d1-4d7c-b386-72fe4de6deff",
   "version": "7",
   "dialect": "postgresql",
@@ -43020,6 +43020,12 @@
           "notNull": true,
           "default": "0"
         },
+        "returned_reason": {
+          "name": "returned_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "submitted_by": {
           "name": "submitted_by",
           "type": "uuid",
@@ -44666,6 +44672,36 @@
           "notNull": true,
           "default": "'pending'"
         },
+        "holding_id": {
+          "name": "holding_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "computed_paise": {
+          "name": "computed_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recovery_paise": {
+          "name": "recovery_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recovery_reason": {
+          "name": "recovery_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recovery_basis": {
+          "name": "recovery_basis",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "decided_at": {
           "name": "decided_at",
           "type": "timestamp with time zone",
@@ -44749,6 +44785,19 @@
           "tableTo": "assets",
           "columnsFrom": [
             "asset_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "asset_write_offs_holding_id_asset_holdings_id_fk": {
+          "name": "asset_write_offs_holding_id_asset_holdings_id_fk",
+          "tableFrom": "asset_write_offs",
+          "tableTo": "asset_holdings",
+          "columnsFrom": [
+            "holding_id"
           ],
           "columnsTo": [
             "id"
@@ -46030,6 +46079,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "field_key": {
+          "name": "field_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "payload": {
           "name": "payload",
           "type": "jsonb",
@@ -46151,6 +46206,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "person_change_requests_pending_uq": {
+          "name": "person_change_requests_pending_uq",
+          "columns": [
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "field_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"person_change_requests\".\"status\" = 'pending'",
           "concurrently": false,
           "method": "btree",
           "with": {}

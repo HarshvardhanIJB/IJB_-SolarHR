@@ -17,16 +17,21 @@ import {
   AccessDeniedError,
   ConflictError,
   defineApprovalEntity,
+  hasPermission,
   NotFoundError,
   submitForApproval,
   ValidationError,
+  type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
+import { keepSubjectFromDeciding, refuseOwnDecision } from '@solarhr/module-people';
 import { neutralizeCell } from '@solarhr/core/excel';
 import { AUDIT, WRITE_OFF_ENTITY } from './constants';
-import { assetsResource, orgToday, requireUser } from './context';
+import { assetsResource, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { assetsPermissions as p } from './permissions';
 import { ASSET_STATUSES, type AssetStatus } from './pure/constants';
+import { recoveryProblem } from './pure/recovery';
+import { openClearanceOf, proposeRecovery, recordWriteOffRecovery } from './recovery-figure';
 
 /*
  * The equipment register. Status moves by the work itself (issue, return, repair); retiring or
@@ -133,6 +138,19 @@ async function checkUnique(s: ScopedSession, tag: string, serialNo: string | nul
   }
 }
 
+/** Two people saving at once pass the check above; the index then decides, in the same words. */
+function taken(error: unknown): never {
+  const cause = ((error as { cause?: unknown }).cause ?? error) as {
+    code?: string;
+    constraint?: string;
+  };
+  if (cause.code === '23505' && cause.constraint === 'assets_tag_uq')
+    throw new ConflictError('errors.assets.tagTaken');
+  if (cause.code === '23505' && cause.constraint === 'assets_serial_uq')
+    throw new ConflictError('errors.assets.serialTaken');
+  throw error;
+}
+
 async function equipmentType(s: ScopedSession, typeId: string) {
   const [type] = await s.tx
     .select()
@@ -155,7 +173,8 @@ export async function createAsset(s: ScopedSession, raw: AssetInput): Promise<{ 
   const [created] = await s.tx
     .insert(assets)
     .values({ ...row, createdBy: s.actor.userId, updatedBy: s.actor.userId })
-    .returning({ id: assets.id });
+    .returning({ id: assets.id })
+    .catch(taken);
   const today = await orgToday(s.tx, s.actor.orgId);
   await recordAssetEvent(s, { assetId: created!.id, kind: 'added', onDate: today });
   await s.audit({
@@ -213,7 +232,8 @@ export async function updateAsset(
   await s.tx
     .update(assets)
     .set({ ...next, updatedBy: s.actor.userId })
-    .where(eq(assets.id, assetId));
+    .where(eq(assets.id, assetId))
+    .catch(taken);
   const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
     (key) => String(next[key] ?? '') !== String(before[key] ?? ''),
   );
@@ -258,10 +278,77 @@ export async function setRepair(
   });
 }
 
+/**
+ * Writing off a thing somebody holds takes it from their account, so what is recovered is decided
+ * with it: the policy's figure unless another is given with a reason.
+ */
+async function recoveryFor(
+  s: ScopedSession,
+  assetId: string,
+  input: { recoveryPaise?: string | null | undefined; recoveryReason?: string | null | undefined },
+) {
+  const t = trustedSession(s);
+  const [holding] = await t.tx
+    .select()
+    .from(assetHoldings)
+    .where(and(eq(assetHoldings.assetId, assetId), eq(assetHoldings.outcome, 'held')));
+  if (!holding) throw new ConflictError('errors.assets.wrongStatus');
+  if ((await myPersonId(s)) === holding.personId) throw new ConflictError('errors.assets.ownItems');
+  if (await openClearanceOf(t, holding.personId))
+    throw new ConflictError('errors.assets.clearanceOpen');
+  const figure = await proposeRecovery(t, {
+    holdingId: holding.id,
+    asOf: await orgToday(t.tx, s.actor.orgId),
+    outcome: 'not_returned',
+  });
+  const final = input.recoveryPaise == null ? figure.computed : BigInt(input.recoveryPaise);
+  const reason = input.recoveryReason?.trim() ?? '';
+  const problem = recoveryProblem({
+    finalPaise: final,
+    computedPaise: figure.computed,
+    valuePaise: figure.valuePaise,
+    reason,
+    mayExceed: hasPermission(s.actor, p['assets.recovery.approve']),
+  });
+  if (problem) throw new ValidationError(`errors.assets.${problem}`);
+  return {
+    personId: holding.personId,
+    values: {
+      holdingId: holding.id,
+      computedPaise: figure.computed,
+      recoveryPaise: final,
+      recoveryReason: final === figure.computed ? null : reason,
+      recoveryBasis: figure.basis,
+    },
+  };
+}
+
+/** The figure a write-off of this held thing would start from; null when nobody holds it. */
+export async function writeOffPreview(
+  s: ScopedSession,
+  assetId: string,
+): Promise<{ recoveryPaise: string } | null> {
+  const row = await requireAsset(s, assetId, p['assets.register.manage']);
+  if (row.status !== 'issued') return null;
+  const found = await recoveryFor(s, assetId, {});
+  return { recoveryPaise: found.values.recoveryPaise.toString() };
+}
+
+export const writeOffInput = z.object({
+  toStatus: z.enum(['lost', 'retired']),
+  reason: z.string().trim().min(5).max(300),
+  /** Digits of paise; absent = the policy's figure. Only for a thing somebody holds. */
+  recoveryPaise: z
+    .string()
+    .regex(/^\d{1,14}$/)
+    .nullish(),
+  recoveryReason: z.string().trim().max(300).nullish(),
+});
+
 export async function requestWriteOff(
   s: ScopedSession,
   assetId: string,
-  input: { toStatus: 'lost' | 'retired'; reason: string },
+  input: z.input<typeof writeOffInput>,
 ): Promise<{ id: string; approvalRequestId: string }> {
   const userId = requireUser(s);
   const reason = input.reason.trim();
@@ -278,9 +365,11 @@ export async function requestWriteOff(
     .from(assetWriteOffs)
     .where(and(eq(assetWriteOffs.assetId, assetId), eq(assetWriteOffs.status, 'pending')));
   if (open) throw new ConflictError('errors.assets.requestOpen');
+  const held = row.status === 'issued' ? await recoveryFor(s, assetId, input) : null;
   const [request] = await s.tx
     .insert(assetWriteOffs)
     .values({
+      ...held?.values,
       orgId: s.actor.orgId,
       assetId,
       toStatus: input.toStatus,
@@ -305,18 +394,25 @@ export async function requestWriteOff(
     facts: {
       ...(row.departmentId ? { departmentId: row.departmentId } : {}),
       ...(row.legalEntityId ? { legalEntityId: row.legalEntityId } : {}),
+      ...(held ? { subjectId: held.personId } : {}),
     },
   });
+  if (held) await keepSubjectFromDeciding(trustedSession(s), approval.id, held.personId);
   return { id: request!.id, approvalRequestId: approval.id };
 }
 
-async function applyWriteOff(trusted: ScopedSession, requestId: string, by: string | null) {
+async function applyWriteOff(context: ApprovalOutcomeContext) {
+  const { session, trusted } = context;
+  const requestId = context.request.entityId;
+  const by = session.actor.userId;
+  if (!hasPermission(session.actor, p['assets.write_off.approve'])) throw new AccessDeniedError();
   const [request] = await trusted.tx
     .select()
     .from(assetWriteOffs)
     .where(eq(assetWriteOffs.id, requestId))
     .for('update');
   if (!request || request.status !== 'pending') throw new ConflictError('errors.assets.notPending');
+  if (request.createdBy === by) throw new AccessDeniedError('errors.assets.ownDecision');
   const [asset] = await trusted.tx
     .select()
     .from(assets)
@@ -324,10 +420,44 @@ async function applyWriteOff(trusted: ScopedSession, requestId: string, by: stri
     .for('update');
   if (!asset) throw new NotFoundError();
   const today = await orgToday(trusted.tx, trusted.actor.orgId);
-  await trusted.tx
-    .update(assetHoldings)
-    .set({ outcome: 'not_returned', returnedOn: today, returnNote: 'Written off', updatedBy: by })
-    .where(and(eq(assetHoldings.assetId, asset.id), eq(assetHoldings.outcome, 'held')));
+  const [holding] = await trusted.tx
+    .select()
+    .from(assetHoldings)
+    .where(and(eq(assetHoldings.assetId, asset.id), eq(assetHoldings.outcome, 'held')))
+    .for('update');
+  // Issued, returned or issued to someone else since it was asked: the figure no longer stands.
+  if ((holding?.id ?? null) !== request.holdingId)
+    throw new ConflictError('errors.assets.changedSince');
+  if (holding) {
+    await refuseOwnDecision(context, holding.personId, 'errors.assets.ownDecision');
+    if (!hasPermission(session.actor, p['assets.recovery.approve'])) throw new AccessDeniedError();
+    if (await openClearanceOf(trusted, holding.personId))
+      throw new ConflictError('errors.assets.clearanceOpen');
+    const clearanceId = await recordWriteOffRecovery(trusted, {
+      personId: holding.personId,
+      holdingId: holding.id,
+      description: `${asset.name} (${asset.tag})`,
+      onDate: today,
+      computedPaise: request.computedPaise ?? 0n,
+      finalPaise: request.recoveryPaise ?? 0n,
+      adjustReason: request.recoveryReason,
+      basis: request.recoveryBasis ?? {},
+      note: 'Written off while held',
+      scope: { legalEntityId: holding.legalEntityId, departmentId: holding.departmentId },
+      preparedBy: request.createdBy,
+      approvedBy: by,
+    });
+    await trusted.tx
+      .update(assetHoldings)
+      .set({
+        outcome: 'not_returned',
+        returnedOn: today,
+        returnNote: 'Written off',
+        clearanceId,
+        updatedBy: by,
+      })
+      .where(eq(assetHoldings.id, holding.id));
+  }
   const home = asset.status === 'issued' ? await stockScope(trusted, asset.id) : {};
   await trusted.tx
     .update(assets)
@@ -369,9 +499,16 @@ export function registerWriteOffApproval(): void {
   defineApprovalEntity({
     entityType: WRITE_OFF_ENTITY,
     readPermission: p['assets.register.read'],
-    onApproved: ({ trusted, request, session }) =>
-      applyWriteOff(trusted, request.entityId, session.actor.userId),
-    onRejected: ({ trusted, request }) => closeWriteOff(trusted, request.entityId, 'rejected'),
+    onApproved: applyWriteOff,
+    onRejected: async (context) => {
+      const [row] = await context.trusted.tx
+        .select({ holderId: assetHoldings.personId })
+        .from(assetWriteOffs)
+        .innerJoin(assetHoldings, eq(assetHoldings.id, assetWriteOffs.holdingId))
+        .where(eq(assetWriteOffs.id, context.request.entityId));
+      if (row) await refuseOwnDecision(context, row.holderId, 'errors.assets.ownDecision');
+      await closeWriteOff(context.trusted, context.request.entityId, 'rejected');
+    },
     onWithdrawn: ({ trusted, request }) => closeWriteOff(trusted, request.entityId, 'withdrawn'),
   });
 }
@@ -483,6 +620,7 @@ export async function getAsset(s: ScopedSession, assetId: string) {
       id: assetWriteOffs.id,
       toStatus: assetWriteOffs.toStatus,
       reason: assetWriteOffs.reason,
+      recoveryPaise: assetWriteOffs.recoveryPaise,
     })
     .from(assetWriteOffs)
     .where(and(eq(assetWriteOffs.assetId, assetId), eq(assetWriteOffs.status, 'pending')));
@@ -497,7 +635,9 @@ export async function getAsset(s: ScopedSession, assetId: string) {
     departmentId: asset!.departmentId,
     note: asset!.note,
     holding: holding ?? null,
-    writeOff: writeOff ?? null,
+    writeOff: writeOff
+      ? { ...writeOff, recoveryPaise: writeOff.recoveryPaise?.toString() ?? null }
+      : null,
     history,
     can: {
       manage: await s.allows(assetsResource, p['assets.register.manage'], asset!),

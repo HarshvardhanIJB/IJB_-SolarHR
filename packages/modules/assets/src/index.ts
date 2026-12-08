@@ -12,6 +12,8 @@ export {
   getAsset,
   listAssets,
   requestWriteOff,
+  writeOffInput,
+  writeOffPreview,
   setRepair,
   updateAsset,
   writeOffAssetId,

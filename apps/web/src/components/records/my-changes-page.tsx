@@ -37,6 +37,7 @@ export function MyChangesPage() {
   const person = trpc.people.mine.useQuery();
   const query = trpc.records.changes.mine.useQuery(undefined, { retry: false });
   const withdraw = trpc.records.changes.withdraw.useMutation();
+  const resubmit = trpc.records.changes.resubmit.useMutation();
   const [adding, setAdding] = useState(false);
   const personId = person.data?.personId;
   if (!query.data && !query.isError) return <PageSkeleton kind="record" label={t('title')} />;
@@ -78,6 +79,27 @@ export function MyChangesPage() {
                 actions={
                   <>
                     <Badge tone={changeTone[request.status]}>{tst(request.status)}</Badge>
+                    {request.status === 'sent_back' && (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        loading={resubmit.isPending}
+                        onClick={() =>
+                          resubmit.mutate(
+                            { requestId: request.id },
+                            {
+                              onSuccess: () => {
+                                toast({ title: t('sent'), tone: 'positive' });
+                                void utils.records.invalidate();
+                              },
+                              onError: fail,
+                            },
+                          )
+                        }
+                      >
+                        {t('resubmit')}
+                      </Button>
+                    )}
                     {(request.status === 'pending' || request.status === 'sent_back') && (
                       <Button
                         size="sm"

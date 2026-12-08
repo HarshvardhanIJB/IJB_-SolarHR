@@ -35,6 +35,15 @@ export const assetEvents = {
       body: 'The warranty of {{itemName}} ends on {{dueDate}}.',
     },
   }),
+  clearanceReturned: defineNotificationEvent({
+    key: 'assets.clearance.returned',
+    variables: ['personName'],
+    defaultChannels: [...inApp],
+    english: {
+      title: 'An asset clearance came back to you',
+      body: 'What {{personName}} holds changed after you sent it. Check the lines and send it again.',
+    },
+  }),
   replacement: defineNotificationEvent({
     key: 'assets.replacement.due',
     variables: ['itemName', 'personName', 'dueDate'],

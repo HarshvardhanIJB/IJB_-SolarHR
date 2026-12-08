@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { and, eq, sql } from '@solarhr/db/orm';
 import { employments, type MovementChanges } from '@solarhr/db';
 import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
-import { indexNodes, loadNodes, wouldCreateLoop, type PositionNode } from '@solarhr/module-org';
+import { indexNodes, loadNodes, type PositionNode } from '@solarhr/module-org';
 import { MOVEMENT_KINDS, TEAM_HANDLING } from './client';
 import { jobOn, orgToday, type CurrentJob } from './context';
+import { wouldLoop } from './tree';
 
 /*
  * Turning what was asked into what will be written, and refusing what cannot be. Run when a move is
@@ -55,7 +56,7 @@ const later = (a: string, b: string) => (a > b ? a : b);
 
 /**
  * The first date a move may take effect for a person: the day after the last pay period of theirs
- * whose run is locked or paid, or null when there is none.
+ * whose run is approved, locked or paid, or null when there is none.
  */
 export async function firstAllowedDate(s: ScopedSession, personId: string): Promise<string | null> {
   const result = await s.tx.execute<{ first: string | null }>(sql`
@@ -63,7 +64,7 @@ export async function firstAllowedDate(s: ScopedSession, personId: string): Prom
       from payroll_runs r
       join payroll_run_people rp on rp.run_id = r.id
      where r.org_id = ${s.actor.orgId}::uuid and rp.person_id = ${personId}::uuid
-       and r.status in ('locked', 'paid')`);
+       and r.status in ('approved', 'locked', 'paid')`);
   return result.rows[0]?.first ?? null;
 }
 
@@ -73,7 +74,7 @@ export async function planMove(
 ): Promise<Plan> {
   const orgId = s.actor.orgId;
   const today = await orgToday(s.tx, orgId);
-  // A locked or paid pay period is settled: the message names the first date still open.
+  // An approved, locked or paid pay period is settled: the message names the first date open.
   const first = await firstAllowedDate(s, input.personId);
   if (first && input.effectiveOn < first)
     throw new ValidationError(`errors.movements.periodLocked.${first}`);
@@ -149,10 +150,7 @@ export async function planMove(
     const manager = index.get(result.reportsToPositionId);
     if (!manager || manager.status === 'closed')
       throw new ValidationError('errors.org.badReportsTo');
-    if (
-      result.reportsToPositionId === target.positionId ||
-      wouldCreateLoop(index, target.positionId, result.reportsToPositionId)
-    )
+    if (result.reportsToPositionId === target.positionId)
       throw new ValidationError('errors.org.reportsToLoop');
     // A person cannot report to the seat they are leaving.
     if (seatChange && result.reportsToPositionId === job.positionId)
@@ -176,14 +174,18 @@ export async function planMove(
       const manager = await jobOn(s, input.teamToPersonId, later(input.effectiveOn, today));
       teamToPositionId = manager.positionId;
     }
-    if (teamToPositionId) {
-      for (const report of reports) {
-        if (report.positionId === teamToPositionId) continue;
-        if (wouldCreateLoop(index, report.positionId, teamToPositionId))
-          throw new ValidationError('errors.org.reportsToLoop');
-      }
-    }
   }
+  // The tree as it will be once everything is written, not as it is today.
+  const loops = wouldLoop({
+    current: new Map(nodes.map((n) => [n.positionId, n.reportsToPositionId])),
+    target: {
+      positionId: target.positionId,
+      reportsToPositionId: result.reportsToPositionId,
+    },
+    team: reports.map((r) => r.positionId),
+    teamToPositionId,
+  });
+  if (loops) throw new ValidationError('errors.org.reportsToLoop');
   return {
     job,
     seatChange,

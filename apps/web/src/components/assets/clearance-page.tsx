@@ -135,6 +135,11 @@ export function ClearancePage({ personId }: { personId: string }) {
           {t('approvedBody')}
         </Banner>
       )}
+      {clearance?.returnedReason && (
+        <Banner tone="warning" title={t('returnedTitle')} className="mb-6">
+          {t('returnedBody')}
+        </Banner>
+      )}
       {(!clearance || (clearance.status === 'approved' && outstanding.length > 0)) && (
         <Card className="mb-6">
           <CardHeader title={t('held')} />

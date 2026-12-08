@@ -4,7 +4,7 @@ import { Banner, Button, Card, Page, PageHeader, PageSkeleton } from '@solarhr/u
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { ApprovalActions } from '../records/approval-actions';
-import { useErrorText, useNs } from '../records/shared';
+import { money, useErrorText, useNs } from '../records/shared';
 
 /** Where a second person decides a retire or write-off request. */
 export function WriteOffPage({ writeOffId }: { writeOffId: string }) {
@@ -37,6 +37,11 @@ export function WriteOffPage({ writeOffId }: { writeOffId: string }) {
             <p className="mt-2 text-callout text-text-2">
               {t('reasonGiven', { reason: asset.data.writeOff.reason })}
             </p>
+            {asset.data.writeOff.recoveryPaise !== null && (
+              <p className="mt-2 text-body" data-testid="write-off-recovery">
+                {t('recovery', { amount: money(asset.data.writeOff.recoveryPaise) })}
+              </p>
+            )}
           </>
         ) : (
           <p className="text-body">{ts(asset.data.status)}</p>

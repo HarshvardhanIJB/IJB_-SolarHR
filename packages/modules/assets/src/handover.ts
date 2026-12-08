@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
+  assetClearanceLines,
   assetHandovers,
   assetHoldings,
   assets,
@@ -38,6 +39,7 @@ import { assetEvents, notifyQuietly } from './notify';
 import { assetsPermissions as p } from './permissions';
 import { policyBook, signingWindowDays } from './policy';
 import { CONDITIONS } from './pure/constants';
+import { openClearanceOf } from './recovery-figure';
 import { recordAssetEvent, stockScope } from './register';
 
 /*
@@ -101,6 +103,10 @@ export async function issueHandover(
   if (issuedOn > today) throw new ValidationError('errors.assets.futureDate');
   const seat = await requireHolderInScope(s, input.personId, today);
   if (!seat.employmentId) throw new ConflictError('errors.assets.noEmployment');
+  if (seat.exitDate && seat.exitDate < today) throw new ConflictError('errors.assets.hasLeft');
+  // Anything issued now would be in no line of that clearance and never be recovered.
+  if (await openClearanceOf(trustedSession(s), input.personId))
+    throw new ConflictError('errors.assets.clearanceOpen');
 
   const types = await s.tx
     .select()
@@ -459,6 +465,17 @@ export async function returnHolding(
       updatedBy: userId,
     })
     .where(eq(assetHoldings.id, holding.id));
+  // A draft clearance lists what is held; a pending one is checked again when it is approved.
+  const open = await openClearanceOf(t, holding.personId);
+  if (open?.status === 'draft')
+    await t.tx
+      .delete(assetClearanceLines)
+      .where(
+        and(
+          eq(assetClearanceLines.clearanceId, open.id),
+          eq(assetClearanceLines.holdingId, holding.id),
+        ),
+      );
   if (holding.assetId) {
     await t.tx
       .update(assets)

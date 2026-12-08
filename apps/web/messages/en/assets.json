@@ -113,7 +113,10 @@
     "noDocuments": "No photos or papers yet.",
     "open": "Open",
     "waiting": "Waiting for approval: {status}",
-    "reasonGiven": "Reason: {reason}"
+    "reasonGiven": "Reason: {reason}",
+    "recover": "To recover from the holder",
+    "recoverReason": "Reason for changing the figure",
+    "recovery": "To recover from the holder: {amount}"
   },
   "event": {
     "added": "Added to the register",
@@ -272,7 +275,9 @@
     "approvedTitle": "Approved",
     "approvedBody": "The final settlement picks up the amounts below.",
     "adjusted": "Changed from {amount}: {reason}",
-    "issuedOn": "Issued {date}"
+    "issuedOn": "Issued {date}",
+    "returnedTitle": "Sent back to you",
+    "returnedBody": "What is held changed after the clearance was sent. Check the lines and send it again."
   },
   "mine": {
     "title": "My assets",

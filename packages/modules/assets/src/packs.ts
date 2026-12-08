@@ -39,6 +39,11 @@ export const assetPolicyPack: PackDefinition = {
       label: 'Days before a replacement is due to remind',
     },
     {
+      name: 'replacement_reminder_stop_days',
+      kind: 'count',
+      label: 'Days after a replacement was due when reminding stops',
+    },
+    {
       name: 'acknowledgement_window_days',
       kind: 'count',
       label: 'Days a handover waits for the signature',

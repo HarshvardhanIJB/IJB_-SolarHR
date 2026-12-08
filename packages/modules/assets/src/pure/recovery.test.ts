@@ -1,6 +1,6 @@
 import { rational } from '@solarhr/rules';
 import { describe, expect, it } from 'vitest';
-import { completedMonths, computeRecovery, type RecoveryPolicy } from './recovery';
+import { completedMonths, computeRecovery, recoveryProblem, type RecoveryPolicy } from './recovery';
 
 const laptop: RecoveryPolicy = {
   basis: 'depreciated_value',
@@ -78,5 +78,23 @@ describe('recovery', () => {
     );
     expect(r.amountPaise % 100n).toBe(0n);
     expect(r.amountPaise).toBeLessThanOrEqual(35_000n);
+  });
+});
+
+describe('a figure typed in place of the policy figure', () => {
+  const base = { computedPaise: 2_100_000n, valuePaise: 6_000_000n, mayExceed: false };
+
+  it('stands with a reason up to the value of the thing, and needs one', () => {
+    expect(recoveryProblem({ ...base, finalPaise: 2_100_000n, reason: '' })).toBeNull();
+    expect(recoveryProblem({ ...base, finalPaise: 0n, reason: '' })).toBe('reasonRequired');
+    expect(
+      recoveryProblem({ ...base, finalPaise: 6_000_000n, reason: 'Not repairable' }),
+    ).toBeNull();
+  });
+
+  it('may exceed the value only for someone who holds the higher right', () => {
+    const over = { ...base, finalPaise: 6_000_001n, reason: 'Includes the data recovery' };
+    expect(recoveryProblem(over)).toBe('aboveValue');
+    expect(recoveryProblem({ ...over, mayExceed: true })).toBeNull();
   });
 });

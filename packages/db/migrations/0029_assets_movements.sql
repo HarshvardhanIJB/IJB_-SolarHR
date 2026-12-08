@@ -32,6 +32,7 @@ CREATE TABLE "asset_clearances" (
 	"status" text DEFAULT 'draft' NOT NULL,
 	"note" text,
 	"total_paise" bigint DEFAULT 0 NOT NULL,
+	"returned_reason" text,
 	"submitted_by" uuid,
 	"submitted_at" timestamp with time zone,
 	"decided_by" uuid,
@@ -202,6 +203,11 @@ CREATE TABLE "asset_write_offs" (
 	"to_status" "asset_status" NOT NULL,
 	"reason" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
+	"holding_id" uuid,
+	"computed_paise" bigint,
+	"recovery_paise" bigint,
+	"recovery_reason" text,
+	"recovery_basis" jsonb,
 	"decided_at" timestamp with time zone,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
@@ -328,6 +334,7 @@ CREATE TABLE "person_change_requests" (
 	"section" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"effective_from" date NOT NULL,
+	"field_key" text NOT NULL,
 	"payload" jsonb NOT NULL,
 	"before" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"sealed_record_id" uuid,
@@ -382,6 +389,7 @@ ALTER TABLE "asset_reports" ADD CONSTRAINT "asset_reports_department_id_departme
 ALTER TABLE "asset_types" ADD CONSTRAINT "asset_types_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "asset_write_offs" ADD CONSTRAINT "asset_write_offs_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "asset_write_offs" ADD CONSTRAINT "asset_write_offs_asset_id_assets_id_fk" FOREIGN KEY ("asset_id") REFERENCES "public"."assets"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "asset_write_offs" ADD CONSTRAINT "asset_write_offs_holding_id_asset_holdings_id_fk" FOREIGN KEY ("holding_id") REFERENCES "public"."asset_holdings"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "asset_write_offs" ADD CONSTRAINT "asset_write_offs_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "asset_write_offs" ADD CONSTRAINT "asset_write_offs_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "assets" ADD CONSTRAINT "assets_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -436,6 +444,7 @@ CREATE UNIQUE INDEX "movements_open_uq" ON "movements" USING btree ("person_id")
 CREATE UNIQUE INDEX "person_celebration_preferences_person_uq" ON "person_celebration_preferences" USING btree ("person_id");--> statement-breakpoint
 CREATE INDEX "person_change_requests_person_idx" ON "person_change_requests" USING btree ("person_id","status");--> statement-breakpoint
 CREATE INDEX "person_change_requests_status_idx" ON "person_change_requests" USING btree ("org_id","status");--> statement-breakpoint
+CREATE UNIQUE INDEX "person_change_requests_pending_uq" ON "person_change_requests" USING btree ("person_id","field_key") WHERE "person_change_requests"."status" = 'pending';--> statement-breakpoint
 ALTER TABLE "employments" ADD CONSTRAINT "employments_continued_by_employment_id_employments_id_fk" FOREIGN KEY ("continued_by_employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "employments_continued_by_idx" ON "employments" USING btree ("continued_by_employment_id");--> statement-breakpoint
 ALTER TABLE "employments" ADD CONSTRAINT "employments_continued_closed_ck" CHECK ("employments"."continued_by_employment_id" is null or "employments"."end_date" is not null);--> statement-breakpoint
@@ -485,7 +494,8 @@ CREATE TRIGGER asset_holdings_guard_ck
   BEFORE UPDATE OR DELETE ON asset_holdings
   FOR EACH ROW EXECUTE FUNCTION asset_holdings_guard();
 --> statement-breakpoint
--- Lines are written while the clearance is a draft; once submitted the figures stand.
+-- Lines are written, and dropped when a thing comes back, while the clearance is a draft; once
+-- submitted the figures stand.
 CREATE FUNCTION asset_clearance_lines_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE parent text;
@@ -500,13 +510,16 @@ END
 $$;
 --> statement-breakpoint
 CREATE TRIGGER asset_clearance_lines_guard_ck
-  BEFORE INSERT OR UPDATE ON asset_clearance_lines
+  BEFORE INSERT OR UPDATE OR DELETE ON asset_clearance_lines
   FOR EACH ROW EXECUTE FUNCTION asset_clearance_lines_guard();
 --> statement-breakpoint
 CREATE FUNCTION asset_clearances_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF OLD.status IN ('approved', 'cancelled') THEN
+  -- Who may see it follows the person when they move; nothing else of a decided clearance changes.
+  IF OLD.status IN ('approved', 'cancelled')
+     AND (to_jsonb(NEW) - ARRAY['legal_entity_id', 'department_id', 'updated_at'])
+         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['legal_entity_id', 'department_id', 'updated_at']) THEN
     RAISE EXCEPTION 'a decided clearance cannot be changed' USING ERRCODE = 'check_violation';
   END IF;
   IF OLD.status = 'pending' AND NEW.status = 'pending' AND NEW.total_paise <> OLD.total_paise THEN
@@ -551,7 +564,7 @@ CREATE TRIGGER person_change_requests_guard_ck
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON asset_events, asset_reminders FROM solarhr_app;
 --> statement-breakpoint
-REVOKE DELETE, TRUNCATE ON asset_types, assets, asset_handovers, asset_holdings, asset_kits, asset_reports, asset_clearances, asset_clearance_lines, asset_write_offs, movements, movement_pay_markers, movement_letters, person_change_requests, person_celebration_preferences FROM solarhr_app;
+REVOKE DELETE, TRUNCATE ON asset_types, assets, asset_handovers, asset_holdings, asset_kits, asset_reports, asset_clearances, asset_write_offs, movements, movement_pay_markers, movement_letters, person_change_requests, person_celebration_preferences FROM solarhr_app;
 --> statement-breakpoint
 -- A closed seat period of a moved person is history: it is written once and never changed.
 CREATE FUNCTION employments_history_guard() RETURNS trigger

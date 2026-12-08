@@ -117,6 +117,14 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         subtitle={t('effective', { date: day(request.effectiveFrom) })}
         meta={<Badge tone={changeTone[request.status]}>{tst(request.status)}</Badge>}
       />
+      {request.changedSince && (
+        <Banner tone="warning" title={t('changedTitle')} className="mb-4">
+          {t('changedBody')}
+          <div className="mt-3" data-testid="on-record-now">
+            <Values values={request.changedSince.current} empty={t('gone')} />
+          </div>
+        </Banner>
+      )}
       <div className="grid gap-4 sm:grid-cols-2" data-testid="before-after">
         <Card>
           <CardHeader title={t('before')} />
@@ -175,6 +183,7 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         {request.can.decide && (
           <div className="mt-4 flex flex-wrap gap-2">
             <ApprovalActions
+              sendBack
               entityType={
                 request.section === 'identifier'
                   ? 'people.identifier_change'

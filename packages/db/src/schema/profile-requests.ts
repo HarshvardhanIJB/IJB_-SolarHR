@@ -40,6 +40,8 @@ export const personChangeRequests = pgTable(
     section: text('section').notNull(),
     status: text('status').notNull().default('pending'),
     effectiveFrom: date('effective_from').notNull(),
+    /** Which part of the record it is about: only one request per part waits at a time. */
+    fieldKey: text('field_key').notNull(),
     /** What is asked for (no sealed value). */
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
     /** What was on record when it was asked. */
@@ -58,6 +60,9 @@ export const personChangeRequests = pgTable(
   (t) => [
     index('person_change_requests_person_idx').on(t.personId, t.status),
     index('person_change_requests_status_idx').on(t.orgId, t.status),
+    uniqueIndex('person_change_requests_pending_uq')
+      .on(t.personId, t.fieldKey)
+      .where(sql`${t.status} = 'pending'`),
     check(
       'person_change_requests_status_ck',
       sql`${t.status} in ('pending', 'sent_back', 'approved', 'rejected', 'withdrawn')`,

@@ -122,7 +122,8 @@
     "share": "Share (%)",
     "addNominee": "Add a nominee",
     "removeNominee": "Remove nominee",
-    "currentNumber": "On record: {value}"
+    "currentNumber": "On record: {value}",
+    "resubmit": "Send again"
   },
   "queue": {
     "title": "Record changes",
@@ -149,7 +150,10 @@
     "revealReason": "Why do you need to see it?",
     "revealed": "Full number (logged)",
     "effective": "Takes effect from {date}",
-    "decided": "Decided by {name}"
+    "decided": "Decided by {name}",
+    "changedTitle": "The record changed after this was asked",
+    "changedBody": "It cannot be approved as it is: send it back or reject it. On record now:",
+    "gone": "The entry is no longer on record."
   },
   "celebrations": {
     "title": "Celebrations",
@@ -205,7 +209,11 @@
       "nothingHeld": "This person holds nothing.",
       "notDraft": "The clearance has been sent for approval.",
       "markAll": "Mark every line first.",
-      "changedSince": "Something changed since this was sent. Send it back and prepare it again."
+      "changedSince": "Something changed since this was sent. Send it back and prepare it again.",
+      "hasLeft": "This person has left, so nothing more can be issued to them.",
+      "clearanceOpen": "This person has an asset clearance in progress. Finish or discard it first.",
+      "aboveValue": "The figure is more than the value of the item. Someone who approves recoveries has to enter it.",
+      "ownDecision": "You cannot decide on something that concerns you."
     },
     "movements": {
       "invalid": "Check the entries and try again.",
@@ -233,7 +241,9 @@
       "notPending": "This has already been decided.",
       "nothingToSign": "There is nothing to sign.",
       "otherEmployer": "A move to another legal entity is a change of employer and cannot be made here.",
-      "periodLocked": "Payroll for that period is already locked. The first date allowed is {date}."
+      "periodLocked": "Payroll for that period is already locked. The first date allowed is {date}.",
+      "ownDecision": "You cannot decide on your own move.",
+      "applyFailed": "It could not be applied because of a technical problem. Send it again, or tell support."
     },
     "people": {
       "invalid": "Check the entries and try again.",
@@ -250,7 +260,9 @@
       "sameValue": "This is already the value on record.",
       "duplicateIdentifier": "This number is already on another record.",
       "duplicateBankAccount": "This account is already on another record.",
-      "reasonRequired": "Give a reason of at least five characters."
+      "reasonRequired": "Give a reason of at least five characters.",
+      "changedSince": "The record changed after this was asked. Send it back or reject it.",
+      "notSentBack": "This request was not sent back."
     },
     "org": {
       "reportsToLoop": "That would make the reporting line a loop.",

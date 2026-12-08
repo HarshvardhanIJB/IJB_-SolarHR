@@ -50,6 +50,8 @@ import {
   submitClearance,
   updateAsset,
   writeOffAssetId,
+  writeOffInput,
+  writeOffPreview,
 } from '@solarhr/module-assets';
 import { and, asc, eq } from '@solarhr/db/orm';
 import { departments, designations, grades, legalEntities, locations } from '@solarhr/db';
@@ -178,14 +180,11 @@ export const assetsRouter = router({
       .query(({ ctx, input }) =>
         ctx.scope(async (s) => ({ assetId: await writeOffAssetId(s, input.writeOffId) })),
       ),
+    writeOffPreview: authedProcedure
+      .input(z.object({ assetId: id }))
+      .query(({ ctx, input }) => ctx.scope((s) => writeOffPreview(s, input.assetId))),
     writeOff: authedProcedure
-      .input(
-        z.object({
-          assetId: id,
-          toStatus: z.enum(['lost', 'retired']),
-          reason: z.string().trim().min(5).max(300),
-        }),
-      )
+      .input(writeOffInput.extend({ assetId: id }))
       .mutation(({ ctx, input }) => ctx.scope((s) => requestWriteOff(s, input.assetId, input))),
     export: authedProcedure
       .input(assetFilters.optional())

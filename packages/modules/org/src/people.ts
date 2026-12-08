@@ -184,9 +184,17 @@ export async function endEmployment(
  */
 export async function moveSeat(
   s: ScopedSession,
-  input: { employmentId: string; toPositionId: string; onDate: string; reason: string },
+  input: {
+    employmentId: string;
+    toPositionId: string;
+    onDate: string;
+    reason: string;
+    /** Who asked for and who allowed the move, when the write itself runs as the system. */
+    decidedBy?: { proposedBy: string | null; approvedBy: string | null };
+  },
 ) {
   assertDate(input.onDate);
+  const metadata = input.decidedBy ? { ...input.decidedBy } : {};
   const orgId = s.actor.orgId;
   const [live] = await s.tx
     .select()
@@ -254,6 +262,7 @@ export async function moveSeat(
     entityId: live.id,
     before: { positionId: live.positionId, startDate: live.startDate },
     after: { positionId: input.toPositionId, startDate: input.onDate },
+    metadata,
   });
   await s.audit({
     action: 'org.employment.history',
@@ -265,6 +274,7 @@ export async function moveSeat(
       endDate: dayBefore(input.onDate),
       continuedByEmploymentId: live.id,
     },
+    metadata,
   });
   return { employment: moved!, previous: past! };
 }

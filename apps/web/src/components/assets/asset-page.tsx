@@ -12,6 +12,9 @@ import {
   PageSkeleton,
   Timeline,
   toast,
+  Field,
+  Input,
+  MoneyInput,
 } from '@solarhr/ui';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -47,6 +50,13 @@ export function AssetPage({ assetId }: { assetId: string }) {
   const download = trpc.assets.register.download.useMutation();
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState<'retired' | 'lost' | null>(null);
+  // Writing off a held thing also decides what is recovered; null keeps the policy's figure.
+  const [recovery, setRecovery] = useState<bigint | null>(null);
+  const [why, setWhy] = useState('');
+  const preview = trpc.assets.register.writeOffPreview.useQuery(
+    { assetId },
+    { enabled: asking === 'lost' && query.data?.status === 'issued', retry: false },
+  );
   const refresh = () => void utils.assets.invalidate();
 
   if (query.isError)
@@ -232,10 +242,36 @@ export function AssetPage({ assetId }: { assetId: string }) {
         label={t('reason')}
         confirm={asking === 'lost' ? t('lost') : t('retire')}
         loading={writeOff.isPending}
+        {...(asking === 'lost' && preview.data
+          ? {
+              extra: (
+                <>
+                  <Field label={t('recover')}>
+                    <MoneyInput
+                      value={recovery ?? BigInt(preview.data.recoveryPaise)}
+                      onValueChange={setRecovery}
+                    />
+                  </Field>
+                  {recovery !== null && (
+                    <Field label={t('recoverReason')}>
+                      <Input value={why} onChange={(e) => setWhy(e.target.value)} />
+                    </Field>
+                  )}
+                </>
+              ),
+            }
+          : {})}
         onConfirm={(reason) =>
           asking &&
           writeOff.mutate(
-            { assetId, toStatus: asking, reason },
+            {
+              assetId,
+              toStatus: asking,
+              reason,
+              ...(recovery === null
+                ? {}
+                : { recoveryPaise: String(recovery), recoveryReason: why }),
+            },
             {
               onSuccess: () => {
                 setAsking(null);

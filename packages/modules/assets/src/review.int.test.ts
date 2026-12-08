@@ -1,0 +1,289 @@
+import { and, eq, sql } from '@solarhr/db/orm';
+import {
+  approvalAssignments,
+  assetClearances,
+  assetHandovers,
+  assetHoldings,
+  assetReports,
+  employments,
+} from '@solarhr/db';
+import {
+  approveRequest,
+  listInbox,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
+import { createSeededTestDatabase, databaseTestGate } from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { addStaffUser } from '@solarhr/module-people/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  assetRecoveriesFor,
+  clearanceView,
+  createAsset,
+  issueHandover,
+  openClearance,
+  reportProblem,
+  requestWriteOff,
+  rescopeHeldAssets,
+  returnHolding,
+  runAssetReminders,
+  setClearanceLine,
+  submitClearance,
+} from './index';
+import { demoAssetId, seedAssetsForTest } from './testing';
+
+/* One test per finding of the code review of the assets. */
+
+const gate = await databaseTestGate();
+
+describe.skipIf(!gate.available)('assets: review findings (database)', () => {
+  let t: Awaited<ReturnType<typeof createSeededTestDatabase>>;
+  let storage: TestObjectStore;
+  let hrAdmin: Actor;
+  let hrExec: Actor;
+
+  const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
+    withScope(t.client.db, actor, work);
+  const type = (code: string) => demoAssetId(`type:${code}`);
+  const person = (code: string) => t.id(`person:${code}`);
+  const deps = () => ({ store: storage.store });
+
+  /** A laptop of this test's own. */
+  const laptop = async (tag: string) =>
+    (
+      await as(hrAdmin, (s) =>
+        createAsset(s, {
+          typeId: type('LAPTOP'),
+          tag,
+          serialNo: `${tag}-SN`,
+          name: 'Review notebook',
+          purchaseDate: '2025-01-01',
+          purchaseValuePaise: '6000000',
+        }),
+      )
+    ).id;
+  const issue = (code: string, items: { typeId: string; assetId?: string }[]) =>
+    as(hrExec, (s) => issueHandover(s, { personId: person(code), items }, deps()));
+  const held = (code: string) =>
+    t.client.db
+      .select()
+      .from(assetHoldings)
+      .where(and(eq(assetHoldings.personId, person(code)), eq(assetHoldings.outcome, 'held')));
+  /** Opens a clearance, marks everything not returned and sends it. */
+  const sendClearance = async (code: string) => {
+    const { id } = await as(hrExec, (s) => openClearance(s, { personId: person(code) }));
+    const view = await as(hrExec, (s) => clearanceView(s, person(code)));
+    for (const line of view.clearance!.lines)
+      await as(hrExec, (s) => setClearanceLine(s, { lineId: line.id, outcome: 'not_returned' }));
+    const sent = await as(hrExec, (s) => submitClearance(s, id));
+    return { id, ...sent };
+  };
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    storage = await createTestObjectStore();
+    await seedAssetsForTest(t);
+    hrAdmin = await t.actor('hradmin');
+    hrExec = await t.actor('hrexec');
+  });
+
+  afterAll(async () => {
+    await storage?.cleanup();
+    await t?.drop();
+  });
+
+  it('keeps the person a recovery is from out of its approval', async () => {
+    const subject = await addStaffUser(t, {
+      name: 'Subject Demo-Assets',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: person('POS-0007'),
+    });
+    await issue('POS-0007', [{ typeId: type('HELMET') }]);
+    const { approvalRequestId } = await sendClearance('POS-0007');
+    const listed = await as(subject, (s) => listInbox(s, { entityType: 'assets.recovery' }));
+    expect(listed.filter((i) => i.requestId === approvalRequestId)).toEqual([]);
+    await t.client.db
+      .update(approvalAssignments)
+      .set({ status: 'pending' })
+      .where(
+        and(
+          eq(approvalAssignments.requestId, approvalRequestId),
+          eq(approvalAssignments.approverId, subject.userId!),
+        ),
+      );
+    await expect(as(subject, (s) => approveRequest(s, approvalRequestId))).rejects.toMatchObject({
+      code: 'errors.assets.ownDecision',
+    });
+  });
+
+  it('moves the papers about a person along with them, decided clearances included', async () => {
+    const assetId = await laptop('RV-RS-1');
+    await issue('POS-0008', [{ typeId: type('LAPTOP'), assetId }]);
+    const [holding] = await held('POS-0008');
+    const employee = await addStaffUser(t, {
+      name: 'Report Demo-Person',
+      role: 'employee',
+      scope: 'all',
+      personId: person('POS-0008'),
+    });
+    await as(employee, (s) =>
+      reportProblem(s, {
+        holdingId: holding!.id,
+        kind: 'damaged',
+        occurredOn: '2026-01-05',
+        description: 'The hinge is cracked',
+      }),
+    );
+    const sent = await sendClearance('POS-0008');
+    await as(hrAdmin, (s) => approveRequest(s, sent.approvalRequestId));
+    // As if the rows had been written while the person sat in Sales.
+    const sales = t.id('department:SALES');
+    for (const table of [assetHandovers, assetReports, assetClearances])
+      await t.client.db
+        .update(table)
+        .set({ departmentId: sales })
+        .where(eq(table.personId, person('POS-0008')));
+
+    await as(hrAdmin, (s) => rescopeHeldAssets(s, person('POS-0008')));
+    for (const table of [assetHandovers, assetReports, assetClearances]) {
+      const rows = await t.client.db
+        .select()
+        .from(table)
+        .where(eq(table.personId, person('POS-0008')));
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.map((r) => r.departmentId)).not.toContain(sales);
+    }
+  });
+
+  it('issues nothing to a person who has left or whose clearance is open', async () => {
+    await issue('POS-0009', [{ typeId: type('HELMET') }]);
+    await as(hrExec, (s) => openClearance(s, { personId: person('POS-0009') }));
+    await expect(issue('POS-0009', [{ typeId: type('HELMET') }])).rejects.toMatchObject({
+      code: 'errors.assets.clearanceOpen',
+    });
+    await t.client.db
+      .update(employments)
+      .set({ endDate: '2025-12-31' })
+      .where(eq(employments.personId, person('POS-0010')));
+    await expect(issue('POS-0010', [{ typeId: type('HELMET') }])).rejects.toMatchObject({
+      code: 'errors.assets.hasLeft',
+    });
+  });
+
+  it('keeps a clearance to what is held, and sends it back rather than approving stale lines', async () => {
+    await issue('POS-0005', [{ typeId: type('HELMET') }, { typeId: type('HELMET') }]);
+    const { id } = await as(hrExec, (s) => openClearance(s, { personId: person('POS-0005') }));
+    const lines = async () =>
+      (await as(hrExec, (s) => clearanceView(s, person('POS-0005')))).clearance!.lines;
+    const [first, second] = await held('POS-0005');
+    expect(await lines()).toHaveLength(2);
+    await as(hrExec, (s) => returnHolding(s, { holdingId: first!.id, condition: 'good' }));
+    expect(await lines()).toHaveLength(1);
+
+    await issue('POS-0006', [{ typeId: type('HELMET') }, { typeId: type('HELMET') }]);
+    const sent = await sendClearance('POS-0006');
+    const [returned] = await held('POS-0006');
+    await as(hrExec, (s) => returnHolding(s, { holdingId: returned!.id, condition: 'good' }));
+    await as(hrAdmin, (s) => approveRequest(s, sent.approvalRequestId));
+    const view = await as(hrExec, (s) => clearanceView(s, person('POS-0006')));
+    expect(view.clearance).toMatchObject({ status: 'draft', returnedReason: 'items_changed' });
+    expect(view.clearance!.lines).toHaveLength(1);
+    expect(await held('POS-0006')).toHaveLength(1);
+    const again = await as(hrExec, (s) => submitClearance(s, sent.id));
+    await as(hrAdmin, (s) => approveRequest(s, again.approvalRequestId));
+    expect(await held('POS-0006')).toHaveLength(0);
+    expect(second).toBeDefined();
+    expect(id).toBeDefined();
+  });
+
+  it('decides the recovery when a held thing is written off, by someone who may', async () => {
+    const assetId = await laptop('RV-WO-1');
+    await issue('POS-0003', [{ typeId: type('LAPTOP'), assetId }]);
+    const request = await as(hrAdmin, (s) =>
+      requestWriteOff(s, assetId, { toStatus: 'lost', reason: 'Stolen from a site office' }),
+    );
+    const second = await addStaffUser(t, {
+      name: 'Second Demo-Admin',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: null,
+    });
+    const without: Actor = {
+      ...second,
+      grants: second.grants.filter((g) => g.permission !== 'assets.write_off.approve'),
+    };
+    await expect(
+      as(without, (s) => approveRequest(s, request.approvalRequestId)),
+    ).rejects.toThrow();
+    await as(second, (s) => approveRequest(s, request.approvalRequestId));
+    const recoveries = await as(hrAdmin, (s) =>
+      assetRecoveriesFor(s, { personId: person('POS-0003') }),
+    );
+    expect(recoveries).toHaveLength(1);
+    expect(recoveries[0]).toMatchObject({ outcome: 'not_returned' });
+    expect(recoveries[0]!.amountPaise).toBeGreaterThan(0n);
+  });
+
+  it('caps a typed figure at the value of the thing', async () => {
+    const assetId = await laptop('RV-CAP-1');
+    await issue('POS-0002', [{ typeId: type('LAPTOP'), assetId }]);
+    await as(hrExec, (s) => openClearance(s, { personId: person('POS-0002') }));
+    const [line] = (await as(hrExec, (s) => clearanceView(s, person('POS-0002')))).clearance!.lines;
+    const over = {
+      lineId: line!.id,
+      outcome: 'not_returned' as const,
+      finalPaise: '6000100',
+      adjustReason: 'Includes the data on it',
+    };
+    await expect(as(hrExec, (s) => setClearanceLine(s, over))).rejects.toMatchObject({
+      code: 'errors.assets.aboveValue',
+    });
+    await expect(as(hrAdmin, (s) => setClearanceLine(s, over))).resolves.toBeDefined();
+  });
+
+  it('answers a tag saved twice at once in the same words', async () => {
+    const save = () =>
+      as(hrAdmin, (s) =>
+        createAsset(s, {
+          typeId: type('LAPTOP'),
+          tag: 'RV-TWICE',
+          serialNo: 'RV-TWICE-SN',
+          name: 'Review notebook',
+        }),
+      );
+    const results = await Promise.allSettled([save(), save()]);
+    const refused = results.filter((r) => r.status === 'rejected');
+    expect(refused).toHaveLength(1);
+    expect(refused[0]!.reason.code).toMatch(/errors\.assets\.(tag|serial)Taken/);
+  });
+
+  it('sends a reminder that failed on the next run, and stops long after it was due', async () => {
+    await issue('POS-0004', [{ typeId: type('HELMET') }]);
+    const [holding] = await held('POS-0004');
+    const due = holding!.replacementDueOn!;
+    const near = (days: number) =>
+      new Date(Date.parse(`${due}T10:00:00+05:30`) + days * 86_400_000);
+    await t.client.db.execute(
+      sql.raw(`create function review_mute() returns trigger language plpgsql as
+        $$ begin raise exception 'mail down'; end $$`),
+    );
+    await t.client.db.execute(
+      sql.raw(`create trigger review_mute before insert on notifications
+        for each row execute function review_mute()`),
+    );
+    const failed = await runAssetReminders(t.client.db, { now: near(-5) });
+    expect(failed.replacement).toBe(0);
+    expect(failed.errors).toBeGreaterThan(0);
+    await t.client.db.execute(sql.raw('drop trigger review_mute on notifications'));
+    expect((await runAssetReminders(t.client.db, { now: near(-5) })).replacement).toBeGreaterThan(
+      0,
+    );
+    expect((await runAssetReminders(t.client.db, { now: near(-4) })).replacement).toBe(0);
+    // Sixty days (the demo pack) after it was due, nothing is sent for it any more.
+    await t.client.db.execute(sql.raw('delete from asset_reminders'));
+    expect((await runAssetReminders(t.client.db, { now: near(400) })).replacement).toBe(0);
+  });
+});

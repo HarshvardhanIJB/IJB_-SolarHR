@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { and, asc, desc, eq, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
@@ -21,7 +22,8 @@ import {
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
 import { loadNodes, positionsResource } from '@solarhr/module-org';
-import { applyMovement } from './apply';
+import { keepSubjectFromDeciding, refuseOwnDecision } from '@solarhr/module-people';
+import { applyMovement, teamPersonOf } from './apply';
 import {
   jobOn,
   movementsResource,
@@ -32,6 +34,7 @@ import {
 } from './context';
 import { AUDIT, MOVE_ENTITY, movementPermissions as p } from './permissions';
 import { firstAllowedDate, movementInput, planMove, type MovementInput } from './plan';
+import { redacted, visibleTo } from './visibility';
 
 /*
  * Proposing a move and what its approval does. HR or a manager proposes; the route is data; the
@@ -56,6 +59,28 @@ async function requireProposable(s: ScopedSession, personId: string, on: string)
   return job;
 }
 
+/**
+ * Every seat and person named in a proposal must be one the proposer may read. Anything else is
+ * the same "not found", so a proposal cannot be used to learn whether a seat exists or is held.
+ */
+async function requireNamedInScope(
+  s: ScopedSession,
+  input: z.output<typeof movementInput>,
+  job: Awaited<ReturnType<typeof jobOn>>,
+): Promise<void> {
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const visible = await visibleTo(s, input.effectiveOn > today ? input.effectiveOn : today);
+  if (!visible) return;
+  const seats = [
+    input.toPositionId === job.positionId ? null : input.toPositionId,
+    input.changes.reportsToPositionId === job.reportsToPositionId
+      ? null
+      : input.changes.reportsToPositionId,
+  ];
+  if (seats.some((id) => id && !visible.positions.has(id))) throw new NotFoundError();
+  if (input.teamToPersonId && !visible.people.has(input.teamToPersonId)) throw new NotFoundError();
+}
+
 export async function proposeMovement(
   s: ScopedSession,
   raw: MovementInput,
@@ -65,6 +90,7 @@ export async function proposeMovement(
   const input = parsed.data;
   const userId = requireUser(s);
   const job = await requireProposable(s, input.personId, input.effectiveOn);
+  await requireNamedInScope(s, input, job);
   const t = trustedSession(s);
   const [open] = await t.tx
     .select({ id: movements.id })
@@ -125,6 +151,7 @@ export async function proposeMovement(
     departmentId: job.departmentId,
     ...(job.legalEntityId ? { legalEntityId: job.legalEntityId } : {}),
   });
+  await keepSubjectFromDeciding(t, approval.id, input.personId);
   return { id: row!.id, approvalRequestId: approval.id };
 }
 
@@ -155,30 +182,86 @@ async function submit(
   }
 }
 
-/** After a "send back", the proposer sends the same move again (or withdraws it). */
+/**
+ * The proposer sends the same move again: after a "send back", or after it could not be applied.
+ * Either way it is approved afresh (or the proposer withdraws it).
+ */
 export async function resubmitMovement(s: ScopedSession, movementId: string): Promise<void> {
-  const [row] = await trustedSession(s)
-    .tx.select()
+  const t = trustedSession(s);
+  const [row] = await t.tx
+    .select()
     .from(movements)
-    .where(eq(movements.id, movementId));
+    .where(and(eq(movements.orgId, s.actor.orgId), eq(movements.id, movementId)))
+    .for('update');
   if (!row || row.createdBy !== s.actor.userId) throw new NotFoundError();
-  if (row.status !== 'sent_back') throw new ConflictError('errors.movements.notSentBack');
-  const [approval] = await s.tx
-    .select({ id: approvalRequests.id })
-    .from(approvalRequests)
+  if (row.status !== 'sent_back' && row.status !== 'failed')
+    throw new ConflictError('errors.movements.notSentBack');
+  let approvalId: string;
+  if (row.status === 'sent_back') {
+    const [approval] = await s.tx
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.entityType, MOVE_ENTITY),
+          eq(approvalRequests.entityId, movementId),
+          eq(approvalRequests.status, 'sent_back'),
+        ),
+      );
+    if (!approval) throw new NotFoundError();
+    await resubmitRequest(s, approval.id);
+    approvalId = approval.id;
+  } else {
+    approvalId = (await submitAgain(s, row)).id;
+  }
+  await keepSubjectFromDeciding(t, approvalId, row.personId);
+  await t.tx
+    .update(movements)
+    .set({ status: 'pending', approvedBy: null, decidedAt: null, failureCode: null })
+    .where(eq(movements.id, movementId));
+}
+
+/** A failed move is checked against the organisation as it is now before it is sent again. */
+async function submitAgain(s: ScopedSession, row: typeof movements.$inferSelect) {
+  const t = trustedSession(s);
+  const job = await requireProposable(s, row.personId, row.effectiveOn);
+  const [open] = await t.tx
+    .select({ id: movements.id })
+    .from(movements)
     .where(
       and(
-        eq(approvalRequests.entityType, MOVE_ENTITY),
-        eq(approvalRequests.entityId, movementId),
-        eq(approvalRequests.status, 'sent_back'),
+        eq(movements.personId, row.personId),
+        sql`${movements.status} in ('pending', 'sent_back', 'scheduled')`,
       ),
     );
-  if (!approval) throw new NotFoundError();
-  await resubmitRequest(s, approval.id);
-  await trustedSession(s)
-    .tx.update(movements)
-    .set({ status: 'pending' })
-    .where(eq(movements.id, movementId));
+  if (open) throw new ConflictError('errors.movements.alreadyOpen');
+  if (job.employmentId !== row.fromEmploymentId || job.positionId !== row.fromPositionId)
+    throw new ConflictError('errors.movements.changedSince');
+  const today = await orgToday(t.tx, s.actor.orgId);
+  await planMove(t, {
+    personId: row.personId,
+    kind: row.kind,
+    effectiveOn: row.effectiveOn,
+    toPositionId: row.toPositionId,
+    changes: row.changes,
+    teamHandling: row.teamHandling as 'stay' | 'follow' | 'reassign' | null,
+    teamToPersonId: await teamPersonOf(t, row, row.effectiveOn > today ? row.effectiveOn : today),
+    payRevision: row.payRevision,
+    reason: row.reason,
+  });
+  await s.audit({
+    action: 'movements.move.resubmit',
+    entityType: AUDIT,
+    entityId: row.id,
+    before: { status: 'failed', failureCode: row.failureCode },
+    after: { status: 'pending' },
+  });
+  return submit(s, row.id, row.kind, job.personName, {
+    kind: row.kind,
+    subjectId: row.personId,
+    departmentId: job.departmentId,
+    ...(job.legalEntityId ? { legalEntityId: job.legalEntityId } : {}),
+  });
 }
 
 /** An approved move that has not taken effect can be called off by someone who did not propose it. */
@@ -219,7 +302,18 @@ export async function cancelMovement(
   });
 }
 
-async function onApproved({ session, trusted, request }: ApprovalOutcomeContext) {
+/** The person a move is about takes no decision on it. */
+async function refuseSubject(context: ApprovalOutcomeContext): Promise<void> {
+  const [row] = await context.trusted.tx
+    .select({ personId: movements.personId })
+    .from(movements)
+    .where(eq(movements.id, context.request.entityId));
+  if (row) await refuseOwnDecision(context, row.personId, 'errors.movements.ownDecision');
+}
+
+async function onApproved(context: ApprovalOutcomeContext) {
+  const { session, trusted, request } = context;
+  await refuseSubject(context);
   const [row] = await trusted.tx
     .update(movements)
     .set({ status: 'scheduled', approvedBy: session.actor.userId, decidedAt: new Date() })
@@ -239,8 +333,9 @@ async function onApproved({ session, trusted, request }: ApprovalOutcomeContext)
 }
 
 const settle =
-  (status: 'rejected' | 'withdrawn' | 'sent_back') =>
-  async ({ session, trusted, request }: ApprovalOutcomeContext) => {
+  (status: 'rejected' | 'withdrawn' | 'sent_back') => async (context: ApprovalOutcomeContext) => {
+    const { session, trusted, request } = context;
+    if (status !== 'withdrawn') await refuseSubject(context);
     const [row] = await trusted.tx
       .update(movements)
       .set({ status, decidedAt: status === 'sent_back' ? null : new Date() })
@@ -319,11 +414,12 @@ export async function movementOptions(
   const readable = hasPermission(s.actor, 'org.position.read')
     ? await loadNodes(t.tx, orgId, asOfDate, await s.where(positionsResource, 'org.position.read'))
     : [];
+  const mine = await visibleTo(s, asOfDate);
   const seat = (n: (typeof nodes)[number]) => ({
     positionId: n.positionId,
     code: n.code,
     title: n.title,
-    holder: n.holder?.fullName ?? null,
+    holder: !mine || mine.positions.has(n.positionId) ? (n.holder?.fullName ?? null) : null,
   });
   const named = (table: typeof departments | typeof designations | typeof locations) =>
     t.tx
@@ -349,7 +445,7 @@ export async function movementOptions(
       locationId: job.locationId,
       reportsToPositionId: job.reportsToPositionId,
     },
-    before: await snapshotOf(t, job, today),
+    before: redacted(await snapshotOf(t, job, today), mine),
     // Only seats of the same employer: another legal entity is not handled by a move.
     vacantSeats: readable
       .filter((n) => n.vacant && n.legalEntityId === job.legalEntityId)

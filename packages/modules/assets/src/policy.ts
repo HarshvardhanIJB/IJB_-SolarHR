@@ -67,6 +67,7 @@ export function reminderDays(book: RuleBook, date: string) {
   return {
     warranty: whole(resolution.count('warranty_reminder_days')),
     replacement: whole(resolution.count('replacement_reminder_days')),
+    stopAfter: whole(resolution.count('replacement_reminder_stop_days')),
   };
 }
 

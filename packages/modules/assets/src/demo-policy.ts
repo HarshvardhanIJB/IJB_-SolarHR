@@ -100,6 +100,7 @@ export function demoPolicyVersion(): RuleVersion {
       rounding_mode: { kind: 'text', value: 'nearest' },
       warranty_reminder_days: { kind: 'count', value: '30' },
       replacement_reminder_days: { kind: 'count', value: '15' },
+      replacement_reminder_stop_days: { kind: 'count', value: '60' },
       acknowledgement_window_days: { kind: 'count', value: '30' },
     },
   } as RuleVersion;

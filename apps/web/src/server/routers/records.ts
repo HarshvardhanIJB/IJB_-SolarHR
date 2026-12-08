@@ -10,6 +10,7 @@ import {
   myChangeRequests,
   requestChangeDocument,
   requestMyChange,
+  resubmitMyChange,
   setMyBirthdayPreference,
   withdrawMyChange,
 } from '@solarhr/module-people';
@@ -35,6 +36,10 @@ export const recordsRouter = router({
     request: authedProcedure
       .input(changeRequestInput)
       .mutation(({ ctx, input }) => ctx.scope((s) => requestMyChange(s, input))),
+    resubmit: authedProcedure.input(requestId).mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => resubmitMyChange(s, input.requestId));
+      return { ok: true as const };
+    }),
     withdraw: authedProcedure.input(requestId).mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => withdrawMyChange(s, input.requestId));
       return { ok: true as const };
