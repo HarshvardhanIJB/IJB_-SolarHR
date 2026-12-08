@@ -184,6 +184,9 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     const sent = await sendClearance('POS-0001');
     const [returned] = await held('POS-0001');
     await as(hrExec, (s) => returnHolding(s, { holdingId: returned!.id, condition: 'good' }));
+    const toMaker = () =>
+      t.client.db.select().from(notifications).where(eq(notifications.userId, hrExec.userId!));
+    const before = new Set((await toMaker()).map((n) => n.id));
     // The engine's own "approve" refuses and records nothing.
     await expect(
       as(hrAdmin, (s) => approveRequest(s, sent.approvalRequestId)),
@@ -197,10 +200,7 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     expect(detail.request.status).toBe('rejected');
     expect(detail.trail.map((e) => e.action)).not.toContain('approve');
     expect(detail.trail.find((e) => e.action === 'reject')?.comment).toBe(CHANGED_HOLDINGS_COMMENT);
-    const told = await t.client.db
-      .select()
-      .from(notifications)
-      .where(eq(notifications.userId, hrExec.userId!));
+    const told = (await toMaker()).filter((n) => !before.has(n.id));
     const keys = told.map((n) => n.eventKey);
     expect(keys).toContain('approvals.request.rejected');
     expect(keys).not.toContain('approvals.request.approved');
@@ -268,7 +268,10 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
       overridden: false,
       approvedBy: second.userId,
     });
-    expect(JSON.stringify(trail)).not.toContain('Stolen from a site office');
+    const written = JSON.stringify(trail, (_key, value: unknown) =>
+      typeof value === 'bigint' ? value.toString() : value,
+    );
+    expect(written).not.toContain('Stolen from a site office');
   });
 
   it('never truncates clearance lines, and deletes only those of a draft', async () => {
