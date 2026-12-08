@@ -107,7 +107,7 @@ export function MyChangesPage() {
                   {ts(request.section)}
                 </Link>
                 <p className="text-callout text-text-2">
-                  {t('requested', { date: day(request.requestedOn.toString().slice(0, 10)) })}
+                  {t('requested', { date: day(request.requestedOn) })}
                 </p>
                 {request.decisionComment && (
                   <p className="text-callout">

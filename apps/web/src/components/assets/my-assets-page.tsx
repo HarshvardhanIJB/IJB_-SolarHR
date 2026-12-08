@@ -37,6 +37,7 @@ export function MyAssetsPage() {
   const t = useNs('assets.mine');
   const to = useNs('assets.outcome');
   const tr = useNs('assets.reports');
+  const th = useNs('assets.handovers');
   const errorText = useErrorText();
   const fail = useFail();
   const utils = trpc.useUtils();
@@ -176,6 +177,44 @@ export function MyAssetsPage() {
                     </div>
                   )}
                 </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {data.handovers.length > 0 && (
+          <Card>
+            <CardHeader title={t('acknowledgements')} />
+            <ul>
+              {data.handovers.map((handover) => (
+                <Row
+                  key={handover.id}
+                  testId="acknowledgement"
+                  actions={
+                    <>
+                      <Badge tone={handover.signing === 'signed' ? 'positive' : 'warning'}>
+                        {th(handover.signing)}
+                      </Badge>
+                      {handover.signing !== 'unavailable' && (
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            paper.mutate(
+                              { handoverId: handover.id },
+                              { onSuccess: openLink, onError: fail },
+                            )
+                          }
+                        >
+                          {t('paper')}
+                        </Button>
+                      )}
+                    </>
+                  }
+                >
+                  <p className="text-body">{t('issuedOn', { date: day(handover.issuedOn) })}</p>
+                  <p className="text-callout text-text-2">
+                    {handover.items.map((i) => i.typeName).join(', ')}
+                  </p>
+                </Row>
               ))}
             </ul>
           </Card>

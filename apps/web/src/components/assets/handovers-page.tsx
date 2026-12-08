@@ -22,7 +22,7 @@ import { CONDITIONS, type Condition } from '@solarhr/module-assets/pure';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { day, openLink, Row, useErrorText, useFail, useNs } from '../records/shared';
+import { day, openLink, Row, sendFile, useErrorText, useFail, useNs } from '../records/shared';
 import { AssetsNav } from './nav';
 
 /** Who was given what; take things back and chase signatures. */
@@ -41,7 +41,14 @@ export function HandoversPage() {
   const ask = trpc.assets.handover.askAgain.useMutation();
   const paper = trpc.assets.handover.document.useMutation();
   const takeBack = trpc.assets.handover.returnItem.useMutation();
-  const [returning, setReturning] = useState<{ id: string; item: string } | null>(null);
+  const photoRequest = trpc.assets.register.uploadRequest.useMutation();
+  const photoComplete = trpc.assets.register.uploadComplete.useMutation();
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [returning, setReturning] = useState<{
+    id: string;
+    item: string;
+    assetId: string | null;
+  } | null>(null);
   const [condition, setCondition] = useState<Condition>('good');
   const [note, setNote] = useState('');
   const refresh = () => void utils.assets.invalidate();
@@ -141,7 +148,12 @@ export function HandoversPage() {
                             onClick={() => {
                               setCondition('good');
                               setNote('');
-                              setReturning({ id: item.id, item: item.description });
+                              setPhoto(null);
+                              setReturning({
+                                id: item.id,
+                                item: item.description,
+                                assetId: item.assetId,
+                              });
                             }}
                           >
                             {t('takeBack')}
@@ -174,6 +186,20 @@ export function HandoversPage() {
                   { holdingId: returning.id, condition, note: note || null },
                   {
                     onSuccess: () => {
+                      const assetId = returning.assetId;
+                      if (assetId && photo) {
+                        sendFile(
+                          photo,
+                          (meta) =>
+                            photoRequest.mutateAsync({
+                              assetId,
+                              typeKey: 'asset_photo',
+                              title: t('photoAtReturn'),
+                              ...meta,
+                            }),
+                          (intentId) => photoComplete.mutateAsync({ assetId, intentId }),
+                        ).catch(fail);
+                      }
                       setReturning(null);
                       toast({ title: t('returned'), tone: 'positive' });
                       refresh();
@@ -198,6 +224,15 @@ export function HandoversPage() {
             <Field label={t('returnNote')}>
               <Input value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
+            {returning?.assetId && (
+              <Field label={t('photo')}>
+                <Input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => setPhoto(e.target.files?.[0] ?? null)}
+                />
+              </Field>
+            )}
           </div>
         </DialogContent>
       </Dialog>

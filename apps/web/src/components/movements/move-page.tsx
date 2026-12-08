@@ -88,7 +88,9 @@ export function MovePage({ movementId }: { movementId: string }) {
           {move.approvedBy && ` · ${t('approvedBy', { name: move.approvedBy })}`}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
-          {move.status === 'pending' && <ApprovalActions entityId={move.id} sendBack />}
+          {move.status === 'pending' && (
+            <ApprovalActions entityType="movements.move" entityId={move.id} sendBack />
+          )}
           {move.can.resubmit && (
             <Button
               variant="primary"

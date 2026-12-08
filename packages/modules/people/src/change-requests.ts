@@ -7,6 +7,7 @@ import {
   emergencyContacts,
   familyMembers,
   nominees,
+  orgs,
   people,
   personAddresses,
   personBankAccounts,
@@ -18,6 +19,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  businessDate,
   ConflictError,
   defineApprovalEntity,
   defineResource,
@@ -536,7 +538,8 @@ export interface ChangeRequestSummary {
   section: ChangeSection;
   status: 'pending' | 'sent_back' | 'approved' | 'rejected' | 'withdrawn';
   effectiveFrom: string;
-  requestedOn: Date;
+  /** The organisation's date it was asked on. */
+  requestedOn: string;
   note: string | null;
   decisionComment: string | null;
 }
@@ -552,6 +555,10 @@ async function summaries(
     .where(and(eq(personChangeRequests.orgId, s.actor.orgId), where))
     .orderBy(desc(personChangeRequests.createdAt))
     .limit(200);
+  const [org] = await s.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
   return rows.map(({ row, personName }) => ({
     id: row.id,
     personId: row.personId,
@@ -559,7 +566,7 @@ async function summaries(
     section: row.section as ChangeSection,
     status: row.status as ChangeRequestSummary['status'],
     effectiveFrom: row.effectiveFrom,
-    requestedOn: row.createdAt,
+    requestedOn: businessDate(org?.timezone ?? 'Asia/Kolkata', row.createdAt),
     note: row.note,
     decisionComment: row.decisionComment,
   }));

@@ -17,7 +17,6 @@ import {
   AccessDeniedError,
   ConflictError,
   defineApprovalEntity,
-  hasPermission,
   NotFoundError,
   submitForApproval,
   ValidationError,
@@ -502,7 +501,6 @@ export async function getAsset(s: ScopedSession, assetId: string) {
     history,
     can: {
       manage: await s.allows(assetsResource, p['assets.register.manage'], asset!),
-      seeMoney: hasPermission(s.actor, p['assets.register.read']),
     },
   };
 }

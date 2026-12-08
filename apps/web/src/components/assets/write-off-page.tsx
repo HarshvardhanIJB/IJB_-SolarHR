@@ -42,7 +42,7 @@ export function WriteOffPage({ writeOffId }: { writeOffId: string }) {
           <p className="text-body">{ts(asset.data.status)}</p>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
-          <ApprovalActions entityId={writeOffId} />
+          <ApprovalActions entityType="assets.write_off" entityId={writeOffId} />
           <Button asChild>
             <Link href={`/staff/assets/${asset.data.id}`}>{t('open')}</Link>
           </Button>

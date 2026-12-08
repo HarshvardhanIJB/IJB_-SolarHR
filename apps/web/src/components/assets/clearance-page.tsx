@@ -273,7 +273,9 @@ export function ClearancePage({ personId }: { personId: string }) {
                 </Button>
               </>
             )}
-            {clearance.status === 'pending' && <ApprovalActions entityId={clearance.id} sendBack />}
+            {clearance.status === 'pending' && (
+              <ApprovalActions entityType="assets.recovery" entityId={clearance.id} sendBack />
+            )}
           </div>
         </Card>
       )}

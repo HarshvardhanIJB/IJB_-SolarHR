@@ -19,7 +19,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { PersonPicker, useErrorText, useFail, useNs } from '../records/shared';
+import { PersonPicker, sendFile, useErrorText, useFail, useNs } from '../records/shared';
 
 interface Line {
   key: number;
@@ -29,6 +29,7 @@ interface Line {
   size: string;
   accessLevel: string;
   condition: Condition;
+  photo?: File | null;
 }
 
 const NONE = 'none';
@@ -57,6 +58,8 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
   );
   const types = trpc.assets.types.list.useQuery(undefined, { retry: false });
   const issue = trpc.assets.handover.issue.useMutation();
+  const photoRequest = trpc.assets.register.uploadRequest.useMutation();
+  const photoComplete = trpc.assets.register.uploadComplete.useMutation();
 
   // The kit fills the list once for each person and kit chosen; edits are kept until then.
   const stamp = prepared.data ? `${prepared.data.person.personId}:${kitId ?? 'suggested'}` : null;
@@ -103,7 +106,23 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
         })),
       },
       {
-        onSuccess: (result) => {
+        onSuccess: async (result) => {
+          // Condition photos are filed on the equipment itself, after it is issued.
+          for (const line of lines) {
+            const assetId = line.assetId;
+            if (!assetId || !line.photo) continue;
+            await sendFile(
+              line.photo,
+              (meta) =>
+                photoRequest.mutateAsync({
+                  assetId,
+                  typeKey: 'asset_photo',
+                  title: t('photoAtIssue'),
+                  ...meta,
+                }),
+              (intentId) => photoComplete.mutateAsync({ assetId, intentId }),
+            ).catch(fail);
+          }
           toast({
             title: result.acknowledgement === 'requested' ? t('issued') : t('issuedNoLogin'),
             tone: 'positive',
@@ -251,6 +270,17 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
                             value={line.condition}
                             onValueChange={(v) => patch(line.key, { condition: v as Condition })}
                             options={CONDITIONS.map((c) => ({ value: c, label: tc(c) }))}
+                          />
+                        </Field>
+                      )}
+                      {type?.family === 'equipment' && (
+                        <Field label={t('photo')}>
+                          <Input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={(e) =>
+                              patch(line.key, { photo: e.target.files?.[0] ?? null })
+                            }
                           />
                         </Field>
                       )}

@@ -147,7 +147,9 @@
     "returnCondition": "Condition",
     "returnNote": "Note",
     "confirmReturn": "Record the return",
-    "returned": "Return recorded"
+    "returned": "Return recorded",
+    "photo": "Photo of its condition (optional)",
+    "photoAtReturn": "At return"
   },
   "handover": {
     "title": "New handover",
@@ -175,7 +177,9 @@
     "issue": "Issue",
     "issued": "Issued and sent for signature",
     "issuedNoLogin": "Issued. The person has no login yet, so ask for the signature later.",
-    "empty": "Add at least one item."
+    "empty": "Add at least one item.",
+    "photo": "Photo of its condition (optional)",
+    "photoAtIssue": "At issue"
   },
   "kits": {
     "title": "Standard kits",
@@ -293,7 +297,8 @@
     "addPhoto": "Add a photo",
     "photoAdded": "Photo added",
     "reports": "My reports",
-    "signed": "Signed, thank you"
+    "signed": "Signed, thank you",
+    "acknowledgements": "What I signed for"
   },
   "upload": {
     "choose": "Choose a file",

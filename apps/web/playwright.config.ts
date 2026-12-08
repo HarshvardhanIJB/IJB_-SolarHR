@@ -34,6 +34,7 @@ import {
   MAKER_STATE as STAT_MAKER_STATE,
   DIRECTOR_STATE as STAT_DIRECTOR_STATE,
 } from './e2e/statutory/env';
+import { AST_HR_STATE } from './e2e/assets/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -1324,6 +1325,70 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Assets, record changes, moves and celebrations (WP-55; AST-01, PPL-06, PPL-07, PPL-10). Need the
+    // database and MinIO. `ast-setup` makes five invented people on seats of their own (AST-*), their own
+    // equipment and kit, and signs in two HR people and one employee; the screens run first (1440 and 360 px,
+    // light and dark), then the story (kit signed on a phone, address change, promotion with its letter, exit
+    // recovery), then the keyboard check. `ast-cleanup` (teardown) removes only this package's rows.
+    // E2E_AST_ONLY=true skips the projects before it (it uses none of their data).
+    {
+      name: 'ast-setup',
+      testMatch: /assets\/setup\.spec\.ts/,
+      teardown: 'ast-cleanup',
+      dependencies: process.env.E2E_AST_ONLY ? [] : ['stat-keyboard'],
+    },
+    { name: 'ast-cleanup', testMatch: /assets\/cleanup\.spec\.ts/ },
+    {
+      name: 'ast',
+      testMatch: /(assets|movements)\/screens\.spec\.ts/,
+      dependencies: ['ast-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: AST_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'ast-phone',
+      testMatch: /(assets|movements)\/screens\.spec\.ts/,
+      dependencies: ['ast-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: AST_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'ast-flow',
+      testMatch: /assets\/flow\.spec\.ts/,
+      dependencies: ['ast', 'ast-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'ast-keyboard',
+      testMatch: /assets\/keyboard\.spec\.ts/,
+      dependencies: ['ast-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: AST_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1331,7 +1396,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['stat-keyboard'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['ast-keyboard'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

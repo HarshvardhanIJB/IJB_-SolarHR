@@ -91,7 +91,7 @@ export function HomePage() {
             </div>
           )}
           {data.celebrations && (
-            <div className="order-6 lg:order-none">
+            <div className="order-6 lg:order-none" data-e2e-volatile>
               <CelebrationsCard rows={data.celebrations} today={data.today} />
             </div>
           )}
@@ -308,7 +308,7 @@ function CelebrationsCard({
       : `${t('anniversary', { years: row.years })} · ${when}`;
   };
   return (
-    <Card data-testid="home-celebrations">
+    <Card data-testid="home-celebrations" data-e2e-volatile>
       <CardHeader
         title={t('title')}
         action={

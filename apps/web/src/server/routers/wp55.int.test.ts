@@ -116,8 +116,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.records.changes.uploadRequest({ requestId: ID, title: 'x', ...FILE }),
   'records.changes.uploadComplete': (c) =>
     c.records.changes.uploadComplete({ requestId: ID, intentId: ID }),
-  'records.changes.download': (c) =>
-    c.records.changes.download({ requestId: ID, documentId: ID }),
+  'records.changes.download': (c) => c.records.changes.download({ requestId: ID, documentId: ID }),
   'records.celebrations.list': (c) => c.records.celebrations.list(),
   'records.celebrations.preference': (c) => c.records.celebrations.preference(),
   'records.celebrations.setPreference': (c) =>

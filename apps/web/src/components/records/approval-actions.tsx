@@ -11,9 +11,11 @@ import { useFail, useNs } from './shared';
  * signed-in person (their own inbox says so; the server decides again on the action).
  */
 export function ApprovalActions({
+  entityType,
   entityId,
   sendBack = false,
 }: {
+  entityType: string;
   /** The module's record the approval is about. */
   entityId: string;
   sendBack?: boolean;
@@ -21,7 +23,7 @@ export function ApprovalActions({
   const t = useNs('records.decide');
   const fail = useFail();
   const utils = trpc.useUtils();
-  const inbox = trpc.approvals.inbox.list.useQuery(undefined, { retry: false });
+  const inbox = trpc.approvals.inbox.list.useQuery({ entityType }, { retry: false });
   const approve = trpc.approvals.request.approve.useMutation();
   const reject = trpc.approvals.request.reject.useMutation();
   const back = trpc.approvals.request.sendBack.useMutation();

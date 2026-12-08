@@ -21,7 +21,7 @@ import {
   ValidationError,
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
-import { loadNodes } from '@solarhr/module-org';
+import { loadNodes, positionsResource } from '@solarhr/module-org';
 import { applyMovement } from './apply';
 import {
   jobOn,
@@ -314,7 +314,12 @@ export async function movementOptions(
   const job = await requireProposable(s, input.personId, on);
   const t = trustedSession(s);
   const orgId = s.actor.orgId;
-  const nodes = await loadNodes(t.tx, orgId, on > today ? on : today);
+  const asOfDate = on > today ? on : today;
+  const nodes = await loadNodes(t.tx, orgId, asOfDate);
+  // Seats and holders are named only as far as the proposer may read the organisation.
+  const readable = hasPermission(s.actor, 'org.position.read')
+    ? await loadNodes(t.tx, orgId, asOfDate, await s.where(positionsResource, 'org.position.read'))
+    : [];
   const seat = (n: (typeof nodes)[number]) => ({
     positionId: n.positionId,
     code: n.code,
@@ -351,14 +356,14 @@ export async function movementOptions(
       reportsToPositionId: job.reportsToPositionId,
     },
     before: await snapshotOf(t, job, today),
-    vacantSeats: nodes.filter((n) => n.vacant).map(seat),
-    managerSeats: nodes
+    vacantSeats: readable.filter((n) => n.vacant).map(seat),
+    managerSeats: readable
       .filter((n) => n.status === 'active' && n.positionId !== job.positionId)
       .map(seat),
     team: nodes
       .filter((n) => n.reportsToPositionId === job.positionId && n.status !== 'closed')
       .map(seat),
-    teamPeople: nodes
+    teamPeople: readable
       .filter((n) => n.holder && n.holder.personId !== input.personId)
       .map((n) => ({ personId: n.holder!.personId, name: n.holder!.fullName, title: n.title })),
     departments: await named(departments),

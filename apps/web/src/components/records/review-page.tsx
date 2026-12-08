@@ -174,7 +174,16 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         )}
         {request.can.decide && (
           <div className="mt-4 flex flex-wrap gap-2">
-            <ApprovalActions entityId={sealed ? request.sealedRecordId! : request.id} />
+            <ApprovalActions
+              entityType={
+                request.section === 'identifier'
+                  ? 'people.identifier_change'
+                  : request.section === 'bank'
+                    ? 'people.bank_change'
+                    : 'people.profile_change'
+              }
+              entityId={sealed ? request.sealedRecordId! : request.id}
+            />
           </div>
         )}
       </Card>

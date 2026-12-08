@@ -9,6 +9,7 @@ import {
   designations,
   rolePermissions,
   roles,
+  rulePacks,
   ruleVersions,
   type Database,
 } from '@solarhr/db';
@@ -180,7 +181,11 @@ export async function seedAssets(
     }
 
     const repo = ruleRepository(s);
-    await repo.savePack(assetPolicyPack);
+    const [pack] = await s.tx
+      .select({ key: rulePacks.key })
+      .from(rulePacks)
+      .where(and(eq(rulePacks.orgId, orgId), eq(rulePacks.key, POLICY_PACK)));
+    if (!pack) await repo.savePack(assetPolicyPack);
     const versions = await s.tx
       .select({ id: ruleVersions.id })
       .from(ruleVersions)
