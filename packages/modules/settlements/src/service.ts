@@ -3,7 +3,12 @@ import { employmentDetails, employments, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { trustedSession, unsealJson } from './context';
 import { SEAL } from './constants';
-import { continuousServiceStart, type EmploymentSpan } from './pure';
+import {
+  bonusPayer,
+  continuousServiceStart,
+  type EmploymentSpan,
+  type PayerSettlement,
+} from './pure';
 
 /*
  * The first day of a person's continuous service, for gratuity, bonus and settlement service, and
@@ -87,4 +92,59 @@ export async function gratuityPaidFor(
     if (result.gratuity && result.gratuity.amount > 0n) return true;
   }
   return false;
+}
+
+/**
+ * The settlements (any stage but cancelled) of the given people with their continuous service, for
+ * the one rule on who pays a bonus row (`bonusPayer`, review N5). Read as trusted code.
+ */
+export async function payerSettlements(
+  s: ScopedSession,
+  personIds: readonly string[],
+): Promise<Map<string, PayerSettlement[]>> {
+  const out = new Map<string, PayerSettlement[]>();
+  const ids = [...new Set(personIds)];
+  if (ids.length === 0) return out;
+  const t = trustedSession(s);
+  const rows = await t.tx
+    .select({
+      id: settlements.id,
+      personId: settlements.personId,
+      employmentId: settlements.employmentId,
+      lastWorkingDay: settlements.lastWorkingDay,
+    })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, s.actor.orgId),
+        inArray(settlements.personId, ids),
+        ne(settlements.status, 'cancelled'),
+      ),
+    );
+  for (const r of rows) {
+    const service = await serviceOf(
+      s,
+      { personId: r.personId, employmentId: r.employmentId },
+      r.lastWorkingDay,
+    );
+    const chain = service?.chain.includes(r.employmentId)
+      ? service.chain
+      : [...(service?.chain ?? []), r.employmentId];
+    const list = out.get(r.personId) ?? [];
+    list.push({ id: r.id, chain, lastWorkingDay: r.lastWorkingDay });
+    out.set(r.personId, list);
+  }
+  return out;
+}
+
+/** The settlement that pays a person's bonus row, or null when payroll pays it. */
+export async function bonusPayerOf(
+  s: ScopedSession,
+  rows: readonly { personId: string; employmentId: string | null }[],
+): Promise<(string | null)[]> {
+  const byPerson = await payerSettlements(
+    s,
+    rows.map((r) => r.personId),
+  );
+  return rows.map((r) => bonusPayer(r, byPerson.get(r.personId) ?? []));
 }

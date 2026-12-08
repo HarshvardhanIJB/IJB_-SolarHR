@@ -305,7 +305,7 @@ BEGIN
     allowed := CASE OLD.status
       WHEN 'draft' THEN NEW.status IN ('approving', 'cancelled')
       WHEN 'approving' THEN NEW.status IN ('approved', 'draft')
-      WHEN 'approved' THEN NEW.status IN ('paid', 'draft')
+      WHEN 'approved' THEN NEW.status IN ('paid')
       ELSE false
     END;
     IF NOT allowed THEN

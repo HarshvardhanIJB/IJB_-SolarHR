@@ -156,6 +156,16 @@ export async function reopenEmployment(
     and(scope, eq(positions.id, row.positionId)),
   );
   if (nodes.length === 0) throw new NotFoundError();
+  // As when starting an employment: nobody returns to a position that is closed now.
+  const asOf = await orgToday(s.tx, s.actor.orgId);
+  const [current] = await loadNodes(
+    s.tx,
+    s.actor.orgId,
+    input.endDate > asOf ? input.endDate : asOf,
+    eq(positions.id, row.positionId),
+  );
+  if (!current || current.status === 'closed')
+    throw new ValidationError('errors.org.positionClosed');
   if (row.endDate !== input.endDate || (row.endReason ?? null) !== input.endReason)
     throw new ConflictError('errors.org.endChanged');
   const later = await s.tx

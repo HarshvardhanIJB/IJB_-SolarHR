@@ -47,3 +47,16 @@ export function exactRupees(paise: string | bigint | null): string {
   const a = neg ? -p : p;
   return `${neg ? '-' : ''}${a / 100n}.${String(a % 100n).padStart(2, '0')}`;
 }
+
+/**
+ * A total shown without a reveal must not be one person's figure: a sum over exactly one person
+ * (the filter, the scope or the run has only one) is masked until a reason is given. Zero people
+ * give nothing away, and two or more give an aggregate.
+ */
+export function aggregateShown(
+  value: bigint,
+  contributors: number,
+  revealed: boolean,
+): string | null {
+  return revealed || contributors !== 1 ? value.toString() : null;
+}

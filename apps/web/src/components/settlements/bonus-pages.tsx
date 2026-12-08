@@ -224,6 +224,7 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
 export function BonusRunPage({ runId }: { runId: string }) {
   const t = useTranslations('settlements.bonus.run');
   const ts = useTranslations('settlements.bonusStatus');
+  const tm = useTranslations('settlements.gratuity');
   const errorText = useErrorText();
   const money = useMoney();
   const month = useMonthLabel();
@@ -233,7 +234,8 @@ export function BonusRunPage({ runId }: { runId: string }) {
   const [reason, setReason] = useState<string | null>(null);
   const run = trpc.settlements.bonus.get.useQuery(
     { runId, ...(reason ? { reveal: { reason } } : {}) },
-    { retry: false },
+    // A revealed fetch is logged: no refetch on focus or reconnect.
+    { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
   );
   const [backing, setBacking] = useState(false);
   const done = (title: string) => () => {
@@ -308,15 +310,16 @@ export function BonusRunPage({ runId }: { runId: string }) {
         )}
         {r.totals && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="bonus-totals">
+            {/* A total that is one person's figure stays hidden until a reason is given. */}
             <StatTile
               label={t('totalBonus')}
-              value={BigInt(r.totals.bonus)}
-              format={(v) => money(String(v))}
+              value={BigInt(r.totals.bonus ?? '0')}
+              format={(v) => (r.totals?.bonus === null ? tm('masked') : money(String(v)))}
             />
             <StatTile
               label={t('totalExGratia')}
-              value={BigInt(r.totals.exGratia)}
-              format={(v) => money(String(v))}
+              value={BigInt(r.totals.exGratia ?? '0')}
+              format={(v) => (r.totals?.exGratia === null ? tm('masked') : money(String(v)))}
             />
             <StatTile
               label={t('eligible')}

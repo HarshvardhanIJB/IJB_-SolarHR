@@ -59,3 +59,6 @@ export type RecoveryType = (typeof RECOVERY_TYPES)[number];
 
 /** Notification event keys. */
 export const EVENTS = { statementReady: 'settlements.statement.ready' } as const;
+
+/** A recovery amount is sealed for its own row: an envelope copied to another row does not open. */
+export const recoverySeal = (recoveryId: string) => `${SEAL.recovery}:${recoveryId}`;

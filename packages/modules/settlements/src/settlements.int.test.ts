@@ -8,7 +8,14 @@ import {
   settlementRecoveries,
   settlements,
 } from '@solarhr/db';
-import { AccessDeniedError, NotFoundError, loadActor, type Actor } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  NotFoundError,
+  loadActor,
+  systemActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -31,7 +38,8 @@ import {
   verifyRun,
   wageHistory,
 } from '@solarhr/module-payroll-run';
-import { delegated } from './context';
+import { delegated, unsealText } from './context';
+import { recoverySeal } from './constants';
 import { getJournal } from '@solarhr/module-payroll-outputs';
 import type { SettlementResult } from '@solarhr/payroll';
 import {
@@ -264,6 +272,22 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       .from(settlementRecoveries)
       .where(eq(settlementRecoveries.settlementId, settlementId));
     expect(JSON.stringify(stored)).not.toContain('2500000');
+    // Sealed for its own row: the envelope does not open as another row's amount.
+    expect(
+      await refusal(
+        withScope(db(), systemActor(t.orgId), (s) =>
+          unsealText(s, recoverySeal('00000000-0000-4000-8000-000000000000'), stored!.amountEnc),
+        ),
+      ),
+    ).not.toBe('NOT REFUSED');
+    // Only a positive amount is a recovery.
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          addRecovery(s, { id: settlementId, label: 'Nothing', amountPaise: 0n, type: 'other' }),
+        ),
+      ),
+    ).toMatch(/badAmount/);
     // Review 7: add r2, remove r1, add again: a free code (r3), never a clash with r2.
     const spare = await as(st, st.preparer, (s) =>
       addRecovery(s, { id: settlementId, label: 'Spare item', amountPaise: 10000n, type: 'other' }),
@@ -680,9 +704,10 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       .update(employments)
       .set({ endDate: '2026-10-31', endReason: 'Changed by HR (invented)' })
       .where(eq(employments.id, again.employmentId));
-    await as(st, st.preparer, (s) =>
+    const result = await as(st, st.preparer, (s) =>
       cancelSettlement(s, { id: again.id, reason: 'Wrong date, HR owns the end now.' }),
     );
+    expect(result.employment).toBe('kept_end_changed');
     const [kept] = await db()
       .select()
       .from(employments)
@@ -692,6 +717,54 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       .update(employments)
       .set({ endDate: null, endReason: null })
       .where(eq(employments.id, again.employmentId));
+  });
+
+  it('cancels a settlement opened in error even when the seat has been filled since (N3)', async () => {
+    const head = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: st.team.fx.persons.head,
+        lastWorkingDay: '2026-11-30',
+        reason: 'resignation',
+        noticeServedDays: 30,
+        noticeRequiredDays: 30,
+      }),
+    );
+    const [job] = await db()
+      .select()
+      .from(employments)
+      .where(eq(employments.id, head.employmentId));
+    // Invented: someone holds the seat for a day after the end.
+    await db().insert(employments).values({
+      orgId: t.orgId,
+      personId: st.team.fx.persons.director,
+      positionId: job!.positionId,
+      startDate: '2026-12-01',
+      endDate: '2026-12-01',
+      endReason: 'Invented test seat holder',
+    });
+    const result = await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id: head.id, reason: 'Opened for the wrong person.' }),
+    );
+    // The cancel goes through; the employment stays ended, and the result, trail and audit say so.
+    expect(result.status).toBe('cancelled');
+    expect(result.employment).toBe('kept_seat_taken');
+    const [still] = await db()
+      .select()
+      .from(employments)
+      .where(eq(employments.id, head.employmentId));
+    expect(still!.endDate).toBe('2026-11-30');
+    const [audit] = await db()
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entityId, head.id),
+          eq(auditLog.action, 'settlements.settlement.cancelled'),
+        ),
+      );
+    expect(audit!.metadata).toMatchObject({ employment: 'kept_seat_taken' });
+    const view = await as(st, st.preparer, (s) => getSettlement(s, { id: head.id }));
+    expect(view.trail.map((e) => e.action)).toContain('employment_kept');
   });
 
   it('lists gratuity eligibility and liability and posts the month provision to the journal', async () => {

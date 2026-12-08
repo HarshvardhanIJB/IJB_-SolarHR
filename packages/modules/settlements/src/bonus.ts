@@ -39,7 +39,7 @@ import {
 } from './context';
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
-import { accountingYearOf, monthEnd, payMonthLate } from './pure';
+import { accountingYearOf, aggregateShown, monthEnd, payMonthLate } from './pure';
 import { minimumWageOf } from './facts';
 import { bonusRunsResource } from './resources';
 
@@ -619,9 +619,10 @@ export interface BonusRunView extends BonusRunListRow {
   preparedBy: string | null;
   approvedBy: string | null;
   can: { compute: boolean; send: boolean; approve: boolean; cancel: boolean };
+  /** `bonus` / `exGratia` are null when they are one person's figure and nothing was revealed. */
   totals: {
-    bonus: string;
-    exGratia: string;
+    bonus: string | null;
+    exGratia: string | null;
     people: number;
     eligible: number;
     exGratiaPeople: number;
@@ -727,8 +728,8 @@ export async function getBonusRun(
     },
     totals: totals
       ? {
-          bonus: totals.bonus.toString(),
-          exGratia: totals.exGratia.toString(),
+          bonus: aggregateShown(totals.bonus, totals.eligible, reason !== null),
+          exGratia: aggregateShown(totals.exGratia, totals.exGratiaPeople, reason !== null),
           people: totals.people,
           eligible: totals.eligible,
           exGratiaPeople: totals.exGratiaPeople,

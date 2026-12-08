@@ -18,6 +18,8 @@ export function minimumWageMonthly(
   book: RuleBook,
   input: {
     readonly date: BusinessDate;
+    /** The country of the rule scope (the caller's, never assumed here). */
+    readonly country: string;
     readonly state: string | null;
     readonly zone: string | null;
     readonly skill: string | null;
@@ -28,7 +30,7 @@ export function minimumWageMonthly(
   try {
     const r = book.resolve('minimum_wage', {
       date: input.date,
-      scope: { country: 'IN', state: input.state },
+      scope: { country: input.country, state: input.state },
     });
     const value = evaluateLookup(r.lookup('monthly_rate'), [input.zone, input.skill]);
     if (value.t !== 'money') return { kind: 'missing', reason: 'not money' };

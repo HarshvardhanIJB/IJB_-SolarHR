@@ -177,6 +177,11 @@
       "text": "Use when the payroll run's figures differ from the approved ones (a correction after approval). It goes back to draft, is computed again and needs checking and approval again.",
       "label": "Why",
       "action": "Reopen"
+    },
+    "cancelKept": {
+      "kept_end_changed": "Settlement cancelled. The employment stays ended: its end was changed after the settlement opened. Change it on the organisation screens if needed.",
+      "kept_seat_taken": "Settlement cancelled. The employment stays ended: the position has been filled since. Change it on the organisation screens if needed.",
+      "kept_position_closed": "Settlement cancelled. The employment stays ended: the position is closed. Change it on the organisation screens if needed."
     }
   },
   "facts": {
@@ -205,7 +210,8 @@
     "type": "Kind",
     "add": "Add recovery",
     "added": "Recovery added",
-    "remove": "Remove {what}"
+    "remove": "Remove {what}",
+    "masked": "Hidden"
   },
   "recoveryType": {
     "asset": "Company asset not returned",
@@ -227,7 +233,8 @@
     "recovered": "Amount received",
     "paid": "Paid",
     "other": "Changed",
-    "reopened": "Reopened"
+    "reopened": "Reopened",
+    "employment_kept": "Employment left ended: it could not be put back (changed since, seat filled or position closed)"
   },
   "figures": {
     "totals": "What is due",
@@ -429,7 +436,14 @@
       "done": "Provision computed",
       "none": "No provision computed yet.",
       "people": "{count} people",
-      "closing": "Liability {amount}"
+      "closing": "Liability {amount}",
+      "correction": {
+        "title": "Correct a locked month",
+        "text": "This month's payroll is locked, so its journal may already be exported. Computing the provision again is a correction: say why. The reason and the totals before and after are recorded.",
+        "label": "Reason for the correction",
+        "action": "Compute as a correction",
+        "close": "Close"
+      }
     },
     "revealTitle": "Wages and liability are hidden",
     "masked": "Hidden"
@@ -475,7 +489,7 @@
     "notVerified": "The settlement has not been checked yet.",
     "notVerifying": "The settlement is not being checked.",
     "nothingRecoverable": "Nothing is due from the person.",
-    "openForRun": "A settlement for someone this run pays in full is not approved yet: approve it, or exclude the person from this run.",
+    "openForRun": "A settlement for someone this run pays in full is not approved yet: approve the settlement, or send the run back and exclude the person.",
     "ownBonusRun": "You prepared this bonus run: another person approves it.",
     "ownSettlement": "Nobody acts on their own settlement.",
     "payMonthEarly": "The pay month must come after the accounting year.",
@@ -486,11 +500,15 @@
     "statementNotReady": "The statement is not ready yet.",
     "verifierIsPreparer": "You prepared this settlement: a second person checks it.",
     "yearNotEnded": "The accounting year has not ended yet.",
-    "heldForRun": "This person's settlement is on hold: exclude them from this run; a supplementary run of the month pays them once the hold is lifted.",
-    "excludeLeaver": "The leaver is held in this run: exclude them instead; a supplementary run of the month pays the final month with the settlement.",
-    "releaseHeldPay": "The settlement counts pay held earlier: release it in this run before locking.",
+    "heldForRun": "This person's settlement is on hold: send the run back and exclude them; a supplementary run of the month pays them once the settlement's hold is lifted.",
+    "excludeLeaver": "The leaver's pay is held in this run: send the run back, lift the hold and exclude them; a supplementary run of the month pays the final month with the settlement.",
+    "releaseHeldPay": "The settlement counts pay held earlier: send the run back and choose that held pay to be released in this run.",
     "monthLocked": "That month's payroll is locked: compute it again only as a correction, with a reason.",
-    "revealReason": "Say why you need the figures (3 to 200 characters)."
+    "revealReason": "Say why you need the figures (3 to 200 characters).",
+    "runLocked": "A locked payroll run already carries this settlement's figures and will pay them. It cannot be reopened now; once the run is paid, the settlement is paid.",
+    "bonusPaidElsewhere": "A bonus this settlement pays has been paid by another payroll run. Reopen the settlement so it is computed again without it.",
+    "bonusBySettlement": "This run pays a bonus that a final settlement pays. Send the run back and compute it again: the bonus is then left out.",
+    "amountTooLarge": "An amount is too large to write exactly in the register file."
   },
   "reveal": {
     "title": "Figures are hidden",

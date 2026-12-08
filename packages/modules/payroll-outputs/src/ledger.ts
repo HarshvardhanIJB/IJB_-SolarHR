@@ -251,6 +251,9 @@ async function journalBytes(s: ScopedSession, view: JournalView): Promise<Buffer
     debit: BigInt(view.totals!.debit),
     credit: BigInt(view.totals!.credit),
   });
+  // Extra lines left out for want of a ledger are named in the file, so it is not read as complete.
+  for (const u of view.skipped)
+    rows.push({ ledger: `Not included (no ledger mapped): ${u.label} (${u.side})` });
   const spec: ImportSpec = {
     key: 'payroll.journal',
     version: 1,
@@ -292,7 +295,11 @@ export async function exportJournal(
       company: input.company ?? run.entityName,
       voucherNumber: `PAY/${month}/${run.id.slice(0, 4)}`,
       date: run.payDate,
-      narration: `Salary ${monthLabel(run.periodFrom)}${run.kind === 'regular' ? '' : ` (${run.kind.replace('_', '-')})`}`,
+      narration: `Salary ${monthLabel(run.periodFrom)}${run.kind === 'regular' ? '' : ` (${run.kind.replace('_', '-')})`}${
+        view.skipped.length
+          ? `; not included (no ledger mapped): ${view.skipped.map((u) => u.label).join(', ')}`
+          : ''
+      }`,
       costName: (d, c) => {
         const parts = [
           d ? names.departments.get(d) : null,

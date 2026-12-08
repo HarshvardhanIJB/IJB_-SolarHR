@@ -11,6 +11,7 @@ import {
 import {
   AccessDeniedError,
   ConflictError,
+  ValidationError,
   NotFoundError,
   ScopedSession,
   getFieldCipher,
@@ -316,12 +317,26 @@ async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
   return loadFor(s, id, p['settlements.settlement.figures']);
 }
 
+/**
+ * The leaver opens their own statement without a reason: it is their own pay, as a payslip is.
+ * Staff open someone else's statement only with a reason (3 to 200 characters), logged with the
+ * download, the same rule as revealing the figures on screen.
+ */
+function staffReason(s: ScopedSession, row: { personUserId: string | null }, reason?: string) {
+  if (row.personUserId !== null && row.personUserId === s.actor.userId) return null;
+  const text = reason?.trim() ?? '';
+  if (text.length < 3 || text.length > 200)
+    throw new ValidationError('errors.settlements.revealReason');
+  return text;
+}
+
 export async function downloadStatement(
   s: ScopedSession,
-  input: { id: string },
+  input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
   const row = await openable(s, input.id);
+  const reason = staffReason(s, row, input.reason);
   if (!row.statementDocumentId || row.statementState !== 'ready')
     throw new ConflictError('errors.settlements.statementNotReady');
   const link = await requestDownload(
@@ -334,7 +349,7 @@ export async function downloadStatement(
     action: 'settlements.statement.downloaded',
     entityType: AUDIT.statement,
     entityId: row.id,
-    metadata: { own: row.personUserId === s.actor.userId },
+    metadata: { own: reason === null, ...(reason ? { reason } : {}) },
   });
   return { url: link.url, fileName: link.fileName };
 }
@@ -342,10 +357,11 @@ export async function downloadStatement(
 /** The PDF's bytes (tests and a print route; same checks and audit as a download). */
 export async function readStatementFile(
   s: ScopedSession,
-  input: { id: string },
+  input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<Buffer> {
   const row = await openable(s, input.id);
+  staffReason(s, row, input.reason);
   if (!row.statementDocumentId || row.statementState !== 'ready')
     throw new ConflictError('errors.settlements.statementNotReady');
   const file = await readDocument(

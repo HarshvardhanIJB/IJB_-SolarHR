@@ -8,6 +8,7 @@ const book = settlementBook();
 describe('minimum wage for the bonus ceiling', () => {
   it('reads the zone and skill rate of the state (invented XA: skilled ₹12,000)', () => {
     const mw = minimumWageMonthly(book, {
+      country: 'IN',
       date: '2026-08-01',
       state: 'XA',
       zone: 'z1',
@@ -17,23 +18,40 @@ describe('minimum wage for the bonus ceiling', () => {
   });
   it('is not applicable when no zone is recorded, and missing when no order resolves', () => {
     expect(
-      minimumWageMonthly(book, { date: '2026-08-01', state: 'XA', zone: null, skill: null }),
+      minimumWageMonthly(book, {
+        country: 'IN',
+        date: '2026-08-01',
+        state: 'XA',
+        zone: null,
+        skill: null,
+      }),
     ).toEqual({
       kind: 'not_applicable',
     });
     expect(
-      minimumWageMonthly(book, { date: '2026-08-01', state: 'MH', zone: 'z1', skill: 'skilled' })
-        .kind,
+      minimumWageMonthly(book, {
+        country: 'IN',
+        date: '2026-08-01',
+        state: 'MH',
+        zone: 'z1',
+        skill: 'skilled',
+      }).kind,
     ).toBe('missing');
     expect(
-      minimumWageMonthly(book, { date: '2026-08-01', state: 'XA', zone: 'z9', skill: 'skilled' })
-        .kind,
+      minimumWageMonthly(book, {
+        country: 'IN',
+        date: '2026-08-01',
+        state: 'XA',
+        zone: 'z9',
+        skill: 'skilled',
+      }).kind,
     ).toBe('missing');
   });
   it('lifts the monthly bonus wage to the minimum wage when that is higher than ₹7,000', () => {
     // ₹15,000 bonus wage, minimum wage ₹12,000 > ₹7,000: counted 12,000 a month; 12 × 12,000 = 1,44,000
     // × 12 % = ₹17,280.
     const mw = minimumWageMonthly(book, {
+      country: 'IN',
       date: '2025-04-01',
       state: 'XA',
       zone: 'z1',

@@ -146,7 +146,7 @@ const screens: Screen[] = [
       await expect(page.getByTestId('stage-bar')).toHaveAttribute('data-status', 'paid');
       // Masked until a reason is given.
       await expect(page.getByTestId('figures')).toHaveCount(0);
-      await expect(page.getByTestId('recoveries')).toContainText('••••');
+      await expect(page.getByTestId('recoveries')).toContainText('Hidden');
       await reveal(page);
       await expect(page.getByTestId('totals')).toBeVisible();
       const facts = page.getByTestId('facts');
@@ -173,7 +173,8 @@ const screens: Screen[] = [
       await expect(page.getByTestId('net')).toContainText(
         `Amount recoverable from ${PEOPLE.chetan}`,
       );
-      await expect(page.getByTestId('statement-download')).toBeVisible();
+      // Staff download the statement with the reason they gave for the figures.
+      await expect(page.getByTestId('statement-download')).toBeEnabled();
     },
     mask: (page) => [page.getByTestId('trail')],
   },

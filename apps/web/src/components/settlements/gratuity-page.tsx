@@ -7,6 +7,8 @@ import {
   Card,
   CardHeader,
   DatePicker,
+  Dialog,
+  DialogContent,
   EmptyState,
   Field,
   Input,
@@ -15,6 +17,7 @@ import {
   Select,
   Skeleton,
   StatTile,
+  Textarea,
   toast,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
@@ -52,7 +55,8 @@ export function GratuityPage() {
       ...(entity === ALL ? {} : { legalEntityId: entity }),
       ...(reason ? { reveal: { reason } } : {}),
     },
-    { retry: false, enabled: !!date },
+    // A revealed fetch is logged: no refetch on focus or reconnect.
+    { retry: false, enabled: !!date, refetchOnWindowFocus: false, refetchOnReconnect: false },
   );
   const rows = useMemo(() => overview.data?.rows ?? [], [overview.data]);
   const liability = BigInt(overview.data?.totals.liability ?? '0');
@@ -88,7 +92,14 @@ export function GratuityPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="gratuity-totals">
             <StatTile label={t('people')} value={rows.length} />
             <StatTile label={t('eligibleCount')} value={eligible} />
-            <StatTile label={t('liability')} value={liability} format={(v) => money(String(v))} />
+            {/* One person's liability stays hidden until a reason is given. */}
+            <StatTile
+              label={t('liability')}
+              value={liability}
+              format={(v) =>
+                overview.data?.totals.liability === null ? t('masked') : money(String(v))
+              }
+            />
           </div>
           {rows.length === 0 ? (
             <EmptyState
@@ -207,12 +218,23 @@ function Accruals({
   const [monthValue, setMonth] = useState('');
   const chosenEntity = entity || entities[0]?.id || '';
   const chosenMonth = monthValue || (today ? previousMonth(today) : '');
+  // A month whose payroll is locked changes only as a correction with a reason (logged).
+  const [correcting, setCorrecting] = useState<{ legalEntityId: string; month: string } | null>(
+    null,
+  );
+  const [why, setWhy] = useState('');
   const accrue = trpc.settlements.gratuity.accrue.useMutation({
     onSuccess: () => {
       toast({ title: t('done'), tone: 'positive' });
+      setCorrecting(null);
+      setWhy('');
       void utils.settlements.gratuity.invalidate();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+    onError: (error, variables) => {
+      if (error.message === 'errors.settlements.monthLocked' && !variables.correction)
+        setCorrecting({ legalEntityId: variables.legalEntityId, month: variables.month });
+      else toast({ title: errorText(error), tone: 'negative' });
+    },
   });
   return (
     <Card padding="md" data-testid="accruals">
@@ -241,6 +263,41 @@ function Accruals({
             {t('compute')}
           </Button>
         </div>
+      )}
+      {correcting && (
+        <Dialog open onOpenChange={(o) => !o && setCorrecting(null)}>
+          <DialogContent
+            title={t('correction.title')}
+            description={t('correction.text')}
+            size="sm"
+            footer={
+              <>
+                <Button onClick={() => setCorrecting(null)}>{t('correction.close')}</Button>
+                <Button
+                  variant="primary"
+                  disabled={why.trim().length < 3}
+                  loading={accrue.isPending}
+                  onClick={() =>
+                    accrue.mutate({ ...correcting, correction: { reason: why.trim() } })
+                  }
+                  data-testid="accrual-correction-confirm"
+                >
+                  {t('correction.action')}
+                </Button>
+              </>
+            }
+          >
+            <Field label={t('correction.label')}>
+              <Textarea
+                value={why}
+                onChange={(e) => setWhy(e.target.value)}
+                maxLength={200}
+                rows={3}
+                data-testid="accrual-correction-reason"
+              />
+            </Field>
+          </DialogContent>
+        </Dialog>
       )}
       {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (

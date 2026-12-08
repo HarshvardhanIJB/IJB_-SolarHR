@@ -4,3 +4,4 @@ export * from './words';
 export * from './statement';
 export * from './service';
 export * from './lists';
+export * from './payer';

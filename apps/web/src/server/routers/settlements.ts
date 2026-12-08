@@ -165,8 +165,8 @@ const settlement = router({
       return { ok: true };
     }),
   cancel: prepare.input(z.object({ id, reason: text(200) })).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => cancelSettlement(s, input));
-    return { ok: true };
+    const row = await ctx.scope((s) => cancelSettlement(s, input));
+    return { ok: true, employment: row.employment };
   }),
   send: prepare.input(key).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => sendForVerification(s, input));
@@ -211,7 +211,7 @@ const settlement = router({
 const statement = router({
   mine: statementProcedure.query(({ ctx }) => ctx.scope((s) => myStatements(s))),
   download: statementProcedure
-    .input(key)
+    .input(z.object({ id, reason: text(200).optional() }))
     .mutation(({ ctx, input }) => ctx.scope((s) => downloadStatement(s, input))),
 });
 

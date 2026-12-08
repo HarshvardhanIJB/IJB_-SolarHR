@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   employmentDetails,
   payrollPayGroups,
+  payrollRunPeople,
+  payrollRuns,
   people,
   settlementEvents,
   settlementRecoveries,
@@ -31,7 +33,15 @@ import {
 } from '@solarhr/payroll';
 import { isBusinessDate, RulesError } from '@solarhr/rules';
 import { now as clockNow } from './clock';
-import { APPROVE_ENTITY, AUDIT, RECOVERY_TYPES, SEAL, VERIFY_ENTITY } from './constants';
+import {
+  APPROVE_ENTITY,
+  AUDIT,
+  RECOVERY_TYPES,
+  SEAL,
+  VERIFY_ENTITY,
+  recoverySeal,
+} from './constants';
+import { randomUUID } from 'node:crypto';
 import {
   can,
   delegated,
@@ -511,16 +521,18 @@ export async function addRecovery(
     .from(settlementRecoveries)
     .where(eq(settlementRecoveries.settlementId, row.id));
   const code = nextRecoveryCode(existing.map((e) => e.code));
+  const recoveryId = randomUUID();
   const [rec] = await trustedSession(s)
     .tx.insert(settlementRecoveries)
     .values({
+      id: recoveryId,
       orgId: s.actor.orgId,
       settlementId: row.id,
       personId: row.personId,
       code,
       label,
       recoveryType: input.type,
-      amountEnc: await sealText(s, SEAL.recovery, input.amountPaise.toString()),
+      amountEnc: await sealText(s, recoverySeal(recoveryId), input.amountPaise.toString()),
       createdBy: s.actor.userId,
     })
     .returning();
@@ -592,10 +604,25 @@ export async function setHold(
  * Cancels a draft (opened in error). The employment end this settlement recorded is taken back
  * (only that end, audited by the org module); an end recorded by someone else stays.
  */
+/**
+ * What a cancel did to the employment the settlement ended: put it back, or left it ended because
+ * it can no longer be put back (its end was changed since, the seat was filled after it, or the
+ * position is closed). A cancel always succeeds; when the employment stays ended the result, the
+ * trail and the audit say so and why, and the organisation screens are where to change it.
+ */
+export type CancelEmployment =
+  'reopened' | 'not_ended' | 'kept_end_changed' | 'kept_seat_taken' | 'kept_position_closed';
+
+const KEPT: Record<string, CancelEmployment> = {
+  'errors.org.endChanged': 'kept_end_changed',
+  'errors.org.seatTaken': 'kept_seat_taken',
+  'errors.org.positionClosed': 'kept_position_closed',
+};
+
 export async function cancelSettlement(
   s: ScopedSession,
   input: { id: string; reason: string },
-): Promise<SettlementRow> {
+): Promise<SettlementRow & { employment: CancelEmployment }> {
   require_(s, p['settlements.settlement.prepare']);
   const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
   refuse('prepare', s, row);
@@ -603,18 +630,22 @@ export async function cancelSettlement(
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 200)
     throw new ValidationError('errors.settlements.reasonRequired');
-  // Undo exactly what opening did: the employment end it recorded, if it is still that end. An end
-  // someone has since changed is theirs now and stays; a seat filled after the end refuses the cancel.
-  let employmentReopened = false;
+  // Undo exactly what opening did: the employment end it recorded, if that can still be undone.
+  let employment: CancelEmployment = 'not_ended';
   if (row.endedEmployment)
     try {
       await reopenEmployment(delegated(s, ['org.position.manage']), row.employmentId, {
         endDate: row.lastWorkingDay,
         endReason: endReasonOf(row.reason),
       });
-      employmentReopened = true;
+      employment = 'reopened';
     } catch (error) {
-      if (!(error instanceof ConflictError && error.code === 'errors.org.endChanged')) throw error;
+      const kept =
+        error instanceof ConflictError || error instanceof ValidationError
+          ? KEPT[error.code]
+          : undefined;
+      if (!kept) throw error;
+      employment = kept;
     }
   const updated = await update(s, row, {
     status: 'cancelled',
@@ -622,15 +653,17 @@ export async function cancelSettlement(
     endedEmployment: false,
   });
   await event(s, row, 'cancelled', { from: 'draft', to: 'cancelled', comment: reason });
+  // The employment could not be put back: a trail entry of its own says so (the audit has why).
+  if (employment.startsWith('kept_')) await event(s, row, 'employment_kept', {});
   await s.audit({
     action: 'settlements.settlement.cancelled',
     entityType: AUDIT.settlement,
     entityId: row.id,
     before: { status: 'draft' },
     after: { status: 'cancelled' },
-    metadata: { employmentReopened },
+    metadata: { employment },
   });
-  return updated;
+  return { ...updated, employment };
 }
 
 /** Records that the amount recoverable from the person was received. */
@@ -812,12 +845,15 @@ export async function sendBackSettlement(
 ): Promise<SettlementRow> {
   const comment = input.comment.trim();
   if (comment.length < 3) throw new ValidationError('errors.settlements.commentRequired');
+  // Scoped by the grant of the stage being sent back: the checker's at verification, the
+  // approver's at approval (a reader of the row is not enough).
+  const seen = await loadFor(s, input.id, p['settlements.settlement.read']);
   const row = await loadFor(
     s,
     input.id,
-    can(s, p['settlements.settlement.verify'])
-      ? p['settlements.settlement.verify']
-      : p['settlements.settlement.approve'],
+    seen.status === 'verified'
+      ? p['settlements.settlement.approve']
+      : p['settlements.settlement.verify'],
     { lock: true },
   );
   if (row.status === 'verifying') {
@@ -1126,7 +1162,7 @@ export async function getSettlementFigures(
       id: r.id,
       label: r.label,
       type: r.recoveryType,
-      amount: await unsealText(s, SEAL.recovery, r.amountEnc),
+      amount: await unsealText(s, recoverySeal(r.id), r.amountEnc),
     });
   return { result, sources: stored?.sources ?? [], problems: stored?.problems ?? [], recoveries };
 }
@@ -1144,6 +1180,30 @@ export async function storedOf(
   return { heldRows: stored.heldRows ?? [], bonusRows: stored.bonusRows ?? [] };
 }
 
+/** A locked (not yet paid) payroll run computes the leaver's final month in full. */
+async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
+  const t = trustedSession(s);
+  const [hit] = await t.tx
+    .select({ id: payrollRunPeople.id })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.legalEntityId, row.legalEntityId),
+        eq(payrollRuns.status, 'locked'),
+        ne(payrollRuns.kind, 'off_cycle'),
+        lte(payrollRuns.periodFrom, row.lastWorkingDay),
+        gte(payrollRuns.periodTo, row.lastWorkingDay),
+        eq(payrollRunPeople.personId, row.personId),
+        eq(payrollRunPeople.mode, 'full'),
+        ne(payrollRunPeople.state, 'excluded'),
+      ),
+    )
+    .limit(1);
+  return !!hit;
+}
+
 /**
  * Reopens an approved settlement whose payout run disagrees with it (an attendance correction or a
  * new reimbursement after approval): back to draft with a reason, figures recomputed, approvals
@@ -1154,12 +1214,16 @@ export async function reopenSettlement(
   input: { id: string; reason: string },
   options: { now?: Date } = {},
 ): Promise<SettlementRow> {
+  // The row lock is the one the payroll lock hook takes: a lock in progress finishes first (review N2).
   const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
   refuse('prepare', s, row);
   if (row.status !== 'approved') throw new ConflictError('errors.settlements.notApproved');
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 200)
     throw new ValidationError('errors.settlements.reasonRequired');
+  // A locked run already carries these figures and will pay them: reopening now would pay the
+  // settlement twice. Once that run is paid the settlement is paid and cannot be reopened.
+  if (await carriedByLockedRun(s, row)) throw new ConflictError('errors.settlements.runLocked');
   const reopened = await moveSettlement(
     s,
     row,
@@ -1173,6 +1237,10 @@ export async function reopenSettlement(
       approvedAt: null,
       approvedDigest: null,
       sentBackComment: reason,
+      // A recovery recorded against the approved figures no longer matches them.
+      recoveredOn: null,
+      recoveryReference: null,
+      recoveryRecordedBy: null,
     },
     'reopened',
     reason,

@@ -21,9 +21,9 @@ import {
   type SettlementRecovery,
 } from '@solarhr/payroll';
 import { addDays, type RuleBook } from '@solarhr/rules';
-import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE } from './constants';
+import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE, recoverySeal } from './constants';
 import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
-import { gratuityPaidFor, serviceOf } from './service';
+import { bonusPayerOf, gratuityPaidFor, serviceOf } from './service';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
 
@@ -76,6 +76,7 @@ export function minimumWageOf(
   warnings: string[],
 ): bigint {
   const mw = minimumWageMonthly(book, {
+    country: COUNTRY,
     date: month.periodFrom,
     state: month.state,
     zone: month.minimumWage?.zone ?? null,
@@ -191,7 +192,16 @@ export async function gatherFacts(
     );
   const earlierBonus: EarlierBonus[] = [];
   const bonusRows: string[] = [];
-  for (const { person, run } of pendingBonus) {
+  // Only the rows this settlement pays under the one rule (same continuous service; review N5).
+  const payers = await bonusPayerOf(
+    s,
+    pendingBonus.map(({ person }) => ({
+      personId: person.personId,
+      employmentId: person.employmentId,
+    })),
+  );
+  for (const [i, { person, run }] of pendingBonus.entries()) {
+    if (payers[i] !== row.id) continue;
     if (!person.resultEnc) continue;
     const o = await unsealJson<BonusOutcome & { exGratiaCategory: string }>(
       trustedSession(s),
@@ -222,7 +232,7 @@ export async function gatherFacts(
     recoveryList.push({
       code: r.code,
       label: r.label,
-      amount: BigInt(await unsealText(s, SEAL.recovery, r.amountEnc)),
+      amount: BigInt(await unsealText(s, recoverySeal(r.id), r.amountEnc)),
       type: r.recoveryType,
     });
 

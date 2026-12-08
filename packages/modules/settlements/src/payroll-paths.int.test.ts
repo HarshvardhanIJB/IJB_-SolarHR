@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { bonusRunPeople, bonusRuns, settlements } from '@solarhr/db';
+import { bonusRunPeople, bonusRuns, employments, settlements } from '@solarhr/db';
 import { systemActor, withScope } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -13,6 +13,7 @@ import {
   createPayGroup,
   createRun,
   excludePerson,
+  getPersonSheet,
   getVariance,
   liftHold,
   lockRun,
@@ -34,12 +35,16 @@ import { ruleRepository } from '@solarhr/module-rules';
 import type { RuleVersion } from '@solarhr/rules';
 import { delegated } from './context';
 import { demoSettlementPolicy } from './demo-policy';
+import { storedOf } from './settlements';
 import {
   approveBonusRun,
   approveSettlement,
+  bonusPayerOf,
+  cancelSettlement,
   createBonusRun,
   getBonusRun,
   getSettlementFigures,
+  reopenSettlement,
   sendBonusRun,
   sendForVerification,
   setHold,
@@ -312,7 +317,7 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     }
   });
 
-  it('pay held in an earlier month: no lock until the run releases it, then paid once (review 10)', async () => {
+  it('pay held in an earlier month: no lock until the run releases it, then paid once (review 10, N1, N2)', async () => {
     setClock('2026-10-28');
     const dev = await as(st, st.preparer, (s) =>
       startSettlement(s, {
@@ -327,12 +332,29 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     const before = await figures(dev.id);
     expect(before.result!.heldSalary.map((h) => h.periodFrom)).toEqual(['2026-08-01']);
     await approveSettlementFully(dev.id);
+    // N1: Asha's settlement is still a draft; she is excluded from the run, which clears it.
+    const asha = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: st.team.fx.persons.asha,
+        lastWorkingDay: '2026-10-23',
+        reason: 'resignation',
+        noticeServedDays: 30,
+        noticeRequiredDays: 30,
+      }),
+    );
     // 2 Oct is a holiday of the demo calendar: nobody punches that day.
     await closeOrExplain('2026-09-26', '2026-10-25', ['2026-10-02']);
     const run = await as(st, st.preparer, (s) =>
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-10' }),
     );
     ids.oct = run.id;
+    await as(st, st.preparer, (s) =>
+      excludePerson(s, {
+        runId: run.id,
+        personId: st.team.fx.persons.asha,
+        reason: 'Final settlement still being prepared.',
+      }),
+    );
     await approveThrough(run.id);
     // The settlement counts the held August pay as payable: this run must release it.
     expect(await refusal(lock(run.id))).toMatch(/errors\.settlements\.releaseHeldPay/);
@@ -345,7 +367,30 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     expect(august).toBeTruthy();
     await as(st, st.preparer, (s) => selectRelease(s, { runId: run.id, holdId: august.id }));
     await approveThrough(run.id);
-    await lock(run.id);
+
+    // N2: a reopen and the lock at the same moment. Both take the settlement's row lock, so exactly
+    // one of them goes through and the other sees what it did.
+    const reopen = (reason: string) =>
+      as(st, st.preparer, (s) => reopenSettlement(s, { id: dev.id, reason }));
+    const [reopened, locked] = await Promise.allSettled([
+      reopen('Attendance corrected (race test).'),
+      lock(run.id),
+    ]);
+    expect([reopened.status, locked.status].filter((x) => x === 'fulfilled')).toHaveLength(1);
+    const codeOf = (r: PromiseSettledResult<unknown>) =>
+      r.status === 'rejected' ? String((r.reason as { code?: string }).code ?? r.reason) : '';
+    if (reopened.status === 'fulfilled') {
+      // The reopen went first: the lock saw a draft settlement and refused.
+      expect(codeOf(locked)).toMatch(/openForRun/);
+      await approveSettlementFully(dev.id);
+      await lock(run.id);
+    } else expect(codeOf(reopened)).toMatch(/runLocked/);
+    // One after the other: the run is locked with the approved figures, so no reopen.
+    expect(await refusal(reopen('Too late: the run is locked.'))).toMatch(
+      /errors\.settlements\.runLocked/,
+    );
+    // N1: the lock went through with Asha's draft settlement, because she is excluded.
+    expect((await rowOf(asha.id)).status).toBe('draft');
     await pay(run.id, '2026-10-28', 'FNP-OCT-001');
 
     const row = await rowOf(dev.id);
@@ -371,9 +416,14 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     );
     expect(aug.find((p) => p.personId === st.team.fx.persons.dev)?.releasedIn?.runId).toBe(run.id);
     expect(await paidTo([st.runs.aug!], st.team.fx.persons.dev)).toBe(0n);
+    // Asha's settlement was opened in error: cancelling it puts her employment back.
+    const cancelled = await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id: asha.id, reason: 'Opened in error (test).' }),
+    );
+    expect(cancelled.employment).toBe('reopened');
   });
 
-  it('two pay groups: the bonus run is paid only when both have paid it, nobody twice (review 3)', async () => {
+  it('two pay groups, a settlement and a hold: the bonus run is paid once by whoever pays each person (review 3, N4, N5, N6)', async () => {
     setClock('2027-01-10');
     // Split the entity's people for January 2027: Asha's grade in a second pay group.
     const stayers = (['director', 'head', 'lead', 'asha'] as const).map(
@@ -427,6 +477,12 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
     );
     await as(st, st.preparer, (s) => sendBonusRun(s, { runId: bonus.id }));
     await as(st, st.approver, (s) => approveBonusRun(s, { runId: bonus.id }));
+    // N4: an approved bonus run cannot be put back to draft behind the services' back.
+    expect(
+      await refusal(
+        db().update(bonusRuns).set({ status: 'draft' }).where(eq(bonusRuns.id, bonus.id)),
+      ),
+    ).toMatch(/cannot move from approved to draft/);
     const view = await as(st, st.preparer, (s) =>
       getBonusRun(s, { runId: bonus.id, reveal: { reason: REASON } }),
     );
@@ -437,8 +493,10 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
           (BigInt(r.bonus ?? '0') > 0n || BigInt(r.exGratia ?? '0') > 0n),
       )
       .map((r) => r.personId);
-    expect(payable.some((p) => groupA.includes(p))).toBe(true);
-    expect(payable.some((p) => groupB.includes(p))).toBe(true);
+    const leaverA = payable.find((p) => groupA.includes(p))!;
+    const ashaId = st.team.fx.persons.asha;
+    expect(leaverA).toBeTruthy();
+    expect(payable).toContain(ashaId);
     // The leavers were paid their 2026 bonus in their settlements.
     for (const key of ['chetan', 'bala', 'dev'] as const)
       expect(view.register.find((r) => r.personId === st.team.fx.persons[key])).toMatchObject({
@@ -448,6 +506,24 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
 
     setClock('2027-01-28');
     await closeOrExplain('2026-12-26', '2027-01-25');
+    const status = async () =>
+      (
+        await db()
+          .select({ status: bonusRuns.status })
+          .from(bonusRuns)
+          .where(eq(bonusRuns.id, bonus.id))
+      )[0]!.status;
+    const paidBy = async () =>
+      new Map(
+        (
+          await db()
+            .select({ personId: bonusRunPeople.personId, paidRunId: bonusRunPeople.paidRunId })
+            .from(bonusRunPeople)
+            .where(
+              and(eq(bonusRunPeople.runId, bonus.id), inArray(bonusRunPeople.personId, payable)),
+            )
+        ).map((r) => [r.personId, r.paidRunId]),
+      );
     const bonusLines = async (runId: string) => {
       const people = await as(st, st.preparer, (s) =>
         runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId }),
@@ -459,49 +535,137 @@ describe.skipIf(!gate.available)('settlements paid through payroll runs (databas
         ]),
       );
     };
-    const paidRows = async () =>
-      db()
-        .select({ personId: bonusRunPeople.personId, paidRunId: bonusRunPeople.paidRunId })
-        .from(bonusRunPeople)
-        .where(and(eq(bonusRunPeople.runId, bonus.id), inArray(bonusRunPeople.personId, payable)));
+    const sheetHasBonus = async (runId: string, personId: string) =>
+      (
+        await as(st, st.preparer, (s) =>
+          getPersonSheet(delegated(s, ['payroll.result.read']), { runId, personId }),
+        )
+      ).sections.some((x) => x.lines.some((l) => l.code.startsWith('oneoff.src.bonus.')));
 
-    // First pay group: its people are paid; the bonus run stays approved; the second group waits.
+    // N5: a settlement opened before the pay month's run, for an exit after the pay month, pays
+    // the bonus; the run leaves it out (one rule on both sides).
+    const exit = await as(st, st.preparer, (s) =>
+      startSettlement(s, {
+        personId: leaverA,
+        lastWorkingDay: '2027-02-15',
+        reason: 'resignation',
+        noticeServedDays: 30,
+        noticeRequiredDays: 30,
+      }),
+    );
+    const leaverRow = (
+      await db()
+        .select({ id: bonusRunPeople.id })
+        .from(bonusRunPeople)
+        .where(and(eq(bonusRunPeople.runId, bonus.id), eq(bonusRunPeople.personId, leaverA)))
+    )[0]!;
+    const stored = await withScope(db(), systemActor(t.orgId), async (s) =>
+      storedOf(s, await rowOf(exit.id)),
+    );
+    expect(stored.bonusRows).toContain(leaverRow.id);
     const runA = await as(st, st.preparer, (s) =>
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2027-01' }),
     );
     await approveThrough(runA.id);
+    expect(await sheetHasBonus(runA.id, leaverA)).toBe(false);
+    // The exit was a mistake: cancelled, the run is computed again; the person is now left out of
+    // the run (N6: a supplementary run of the month pays the bonus of someone left out).
+    await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id: exit.id, reason: 'Resignation withdrawn (test).' }),
+    );
+    await sendBack(runA.id, 'Resignation withdrawn: compute again.');
+    await as(st, st.preparer, (s) =>
+      excludePerson(s, {
+        runId: runA.id,
+        personId: leaverA,
+        reason: 'Paid in a supplementary run.',
+      }),
+    );
+    await approveThrough(runA.id);
     await lock(runA.id);
     await pay(runA.id, '2027-01-28', 'FNP-JAN-A');
-    const linesA = await bonusLines(runA.id);
-    for (const p of groupB) expect(linesA.has(p)).toBe(false);
-    for (const p of payable.filter((x) => groupA.includes(x)))
-      expect(linesA.get(p)).toBeGreaterThan(0);
-    const [statusAfterA] = await db()
-      .select({ status: bonusRuns.status })
-      .from(bonusRuns)
-      .where(eq(bonusRuns.id, bonus.id));
-    expect(statusAfterA!.status).toBe('approved');
-    for (const r of await paidRows())
-      expect(r.paidRunId).toBe(groupA.includes(r.personId) ? runA.id : null);
+    let paid = await paidBy();
+    for (const p of payable)
+      expect(paid.get(p)).toBe(groupA.includes(p) && p !== leaverA ? runA.id : null);
+    expect(await status()).toBe('approved');
 
-    // Second pay group: now everyone payable is paid and the bonus run is paid.
+    const suppA = await as(st, st.preparer, (s) =>
+      createRun(s, {
+        payGroupId: st.team.payGroupId,
+        kind: 'supplementary',
+        month: '2027-01',
+        label: 'Left out of January',
+        payDate: '2027-01-28',
+      }),
+    );
+    await approveThrough(suppA.id);
+    await lock(suppA.id);
+    await pay(suppA.id, '2027-01-28', 'FNP-JAN-A2');
+    paid = await paidBy();
+    expect(paid.get(leaverA)).toBe(suppA.id);
+    expect(await status()).toBe('approved');
+
+    // Second pay group, Asha's pay held in it (N6): her bonus waits for the release.
     const runB = await as(st, st.preparer, (s) =>
       createRun(s, { payGroupId: second.id, kind: 'regular', month: '2027-01' }),
     );
+    const hold = await as(st, st.preparer, (s) =>
+      requestHold(s, { runId: runB.id, personId: ashaId, reason: 'Bank details being checked.' }),
+    );
+    await decide(st, st.approver, 'payroll.hold', hold.id);
     await approveThrough(runB.id);
     await lock(runB.id);
     await pay(runB.id, '2027-01-28', 'FNP-JAN-B');
-    const linesB = await bonusLines(runB.id);
-    for (const p of groupA) expect(linesB.has(p)).toBe(false);
-    const [statusAfterB] = await db()
-      .select({ status: bonusRuns.status })
-      .from(bonusRuns)
-      .where(eq(bonusRuns.id, bonus.id));
-    expect(statusAfterB!.status).toBe('paid');
-    for (const r of await paidRows())
-      expect(r.paidRunId).toBe(groupA.includes(r.personId) ? runA.id : runB.id);
-    // Nobody paid twice: each payable person has bonus lines in exactly one of the two runs.
+    paid = await paidBy();
+    for (const p of groupB.filter((x) => payable.includes(x)))
+      expect(paid.get(p)).toBe(p === ashaId ? null : runB.id);
+    expect(await status()).toBe('approved');
+
+    const suppB = await as(st, st.preparer, (s) =>
+      createRun(s, {
+        payGroupId: second.id,
+        kind: 'supplementary',
+        month: '2027-01',
+        label: 'Released hold',
+        payDate: '2027-01-28',
+      }),
+    );
+    await as(st, st.preparer, (s) => selectRelease(s, { runId: suppB.id, holdId: hold.id }));
+    await approveThrough(suppB.id);
+    await lock(suppB.id);
+    await pay(suppB.id, '2027-01-28', 'FNP-JAN-B2');
+    paid = await paidBy();
+    expect(paid.get(ashaId)).toBe(suppB.id);
+    // Everyone payable is paid: now the bonus run is paid.
+    expect(await status()).toBe('paid');
+    // Nobody paid twice: each payable person's bonus lines are in exactly one run.
+    const lines = await Promise.all([runA, suppA, runB, suppB].map((r) => bonusLines(r.id)));
     for (const p of payable)
-      expect([linesA.get(p) ?? 0, linesB.get(p) ?? 0].filter((n) => n > 0)).toHaveLength(1);
+      expect(lines.map((m) => m.get(p) ?? 0).filter((n) => n > 0)).toHaveLength(1);
+  });
+
+  it('a rehire is new service: an old settlement never pays the new employment’s bonus (N5)', async () => {
+    // Chetan left on 18 Sep 2026 (paid). Invented rehire into the vacant seat from 1 Feb 2027.
+    const chetan = st.team.fx.persons.chetan;
+    const [old] = await db()
+      .select({ employmentId: settlements.employmentId })
+      .from(settlements)
+      .where(eq(settlements.id, ids.chetan!));
+    const [rehire] = await db()
+      .insert(employments)
+      .values({
+        orgId: t.orgId,
+        personId: chetan,
+        positionId: st.team.fx.seats.vacant,
+        startDate: '2027-02-01',
+      })
+      .returning({ id: employments.id });
+    const payers = await withScope(db(), systemActor(t.orgId), (s) =>
+      bonusPayerOf(s, [
+        { personId: chetan, employmentId: rehire!.id },
+        { personId: chetan, employmentId: old!.employmentId },
+      ]),
+    );
+    expect(payers).toEqual([null, ids.chetan]);
   });
 });

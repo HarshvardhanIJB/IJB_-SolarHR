@@ -96,7 +96,7 @@ export function SettlementPage({ id }: { id: string }) {
         <Stages view={s} />
         <NextUp view={s} />
         <Notices view={s} />
-        <Actions view={s} />
+        <Actions view={s} reason={reason} />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <div className="flex min-w-0 flex-col gap-6">
             {s.can.seeFigures ? (
@@ -240,7 +240,8 @@ function Notices({ view }: { view: SettlementView }) {
 
 type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
 
-function Actions({ view }: { view: SettlementView }) {
+/** `reason`: the reason given to open the figures; staff download a statement only with one. */
+function Actions({ view, reason }: { view: SettlementView; reason: string | null }) {
   const t = useTranslations('settlements.actions');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -370,7 +371,8 @@ function Actions({ view }: { view: SettlementView }) {
           key="download"
           leading={<Download />}
           loading={download.isPending}
-          onClick={() => download.mutate({ id: view.id })}
+          disabled={!reason}
+          onClick={() => reason && download.mutate({ id: view.id, reason })}
           data-testid="statement-download"
         >
           {t('download')}
@@ -469,7 +471,12 @@ function TextDialog({
   });
   const hold = trpc.settlements.settlement.hold.useMutation({ onSuccess: onDone, onError: fail });
   const cancel = trpc.settlements.settlement.cancel.useMutation({
-    onSuccess: onDone,
+    onSuccess: (r) => {
+      // The employment could not be put back: say so plainly (it is changed on the organisation screens).
+      if (r.employment.startsWith('kept_'))
+        toast({ title: t(`cancelKept.${r.employment as 'kept_seat_taken'}`), tone: 'warning' });
+      onDone();
+    },
     onError: fail,
   });
   const reopen = trpc.settlements.settlement.reopen.useMutation({
@@ -650,7 +657,8 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
   // Amounts arrive with the figures, once a reason was given.
   const figures = trpc.settlements.settlement.figures.useQuery(
     { id: view.id, reason: reason ?? '' },
-    { retry: false, enabled: !!reason },
+    // Each fetch is logged as an opening: no refetch on focus or reconnect.
+    { retry: false, enabled: !!reason, refetchOnWindowFocus: false, refetchOnReconnect: false },
   );
   const amounts = new Map(
     ((figures.data as unknown as WireFigures | undefined)?.recoveries ?? []).map((r) => [
@@ -670,7 +678,9 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
                 <span className="block text-body">{r.label}</span>
                 <span className="block text-caption text-text-2">{tt(r.type as 'asset')}</span>
               </span>
-              <span className="num">{amounts.has(r.id) ? money(amounts.get(r.id)) : '••••'}</span>
+              <span className="num">
+                {amounts.has(r.id) ? money(amounts.get(r.id)) : t('masked')}
+              </span>
               {editable && (
                 <Button
                   size="sm"
@@ -777,7 +787,11 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
   const errorText = useErrorText();
   const money = useMoney();
   const month = useMonthLabel();
-  const query = trpc.settlements.settlement.figures.useQuery({ id, reason }, { retry: false });
+  const query = trpc.settlements.settlement.figures.useQuery(
+    { id, reason },
+    // Each fetch is logged as an opening: no refetch on focus or reconnect.
+    { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
+  );
   if (query.isLoading) return <Skeleton className="h-96" rounded="card" />;
   if (query.isError) return <Banner tone="negative" title={errorText(query.error)} />;
   const data = query.data as unknown as WireFigures;

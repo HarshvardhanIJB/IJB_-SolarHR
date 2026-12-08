@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateShown,
+  bonusPayer,
   exactRupees,
   accountingYearOf,
   deadlineState,
@@ -205,5 +207,29 @@ describe('review fixes (WP-37)', () => {
     expect(exactRupees('5')).toBe('0.05');
     expect(exactRupees('-100050')).toBe('-1000.50');
     expect(exactRupees(null)).toBe('0.00');
+  });
+
+  it('decides who pays a bonus row with one rule: the settlement of the same service, else payroll', () => {
+    const old = { id: 'S-old', chain: ['E1'], lastWorkingDay: '2024-03-31' };
+    // Rehired after a gap (new employment E2): the old settlement never pays the new bonus.
+    expect(bonusPayer({ employmentId: 'E2' }, [old])).toBeNull();
+    // Leaving now from E2: that settlement pays it, in any stage but cancelled (callers pass only those).
+    const now = { id: 'S-now', chain: ['E2'], lastWorkingDay: '2026-12-15' };
+    expect(bonusPayer({ employmentId: 'E2' }, [old, now])).toBe('S-now');
+    // A seat move keeps the service: a row computed for the earlier seat is paid by the settlement.
+    const moved = { id: 'S-moved', chain: ['E3', 'E4'], lastWorkingDay: '2026-12-15' };
+    expect(bonusPayer({ employmentId: 'E3' }, [moved])).toBe('S-moved');
+    // No employment at year end (already left): the latest settlement pays it.
+    expect(bonusPayer({ employmentId: null }, [old, now])).toBe('S-now');
+    expect(bonusPayer({ employmentId: null }, [])).toBeNull();
+    // Nobody leaving: payroll pays it (whatever the pay month and last working day).
+    expect(bonusPayer({ employmentId: 'E2' }, [])).toBeNull();
+  });
+
+  it("never shows a total that is one person's figure without a reveal", () => {
+    expect(aggregateShown(1500000n, 1, false)).toBeNull();
+    expect(aggregateShown(1500000n, 1, true)).toBe('1500000');
+    expect(aggregateShown(3000000n, 2, false)).toBe('3000000');
+    expect(aggregateShown(0n, 0, false)).toBe('0');
   });
 });

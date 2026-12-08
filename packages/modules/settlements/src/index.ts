@@ -12,6 +12,7 @@ export {
   addRecovery,
   approveSettlement,
   cancelSettlement,
+  type CancelEmployment,
   getSettlement,
   getSettlementFigures,
   listSettlements,
@@ -70,4 +71,11 @@ export { exportBonusRegister } from './register-file';
 export { registerSettlementsModule };
 
 registerSettlementsModule();
-export { gratuityPaidFor, serviceOf, serviceStarts, type ServiceOf } from './service';
+export {
+  bonusPayerOf,
+  gratuityPaidFor,
+  payerSettlements,
+  serviceOf,
+  serviceStarts,
+  type ServiceOf,
+} from './service';

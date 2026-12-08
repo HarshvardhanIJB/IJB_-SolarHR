@@ -16,7 +16,7 @@ import { AUDIT, COUNTRY, SEAL } from './constants';
 import { delegated, orgToday, require_, sealJson, trustedSession, unsealJson } from './context';
 import { settlementPermissions as p } from './permissions';
 import { readSettlementPolicy, rulesBook } from './policy';
-import { monthEnd } from './pure';
+import { aggregateShown, monthEnd } from './pure';
 import { accrualsResource } from './resources';
 import { serviceStarts } from './service';
 
@@ -95,7 +95,8 @@ export async function gratuityOverview(
   revealed: boolean;
   rows: GratuityRow[];
   entities: { id: string; name: string }[];
-  totals: { liability: string; eligible: number; people: number };
+  /** `liability` is null when it is one person's figure and nothing was revealed. */
+  totals: { liability: string | null; eligible: number; people: number };
 }> {
   require_(s, p['settlements.gratuity.read']);
   const asOf = input.asOf ?? (await orgToday(s, options.now));
@@ -195,7 +196,11 @@ export async function gratuityOverview(
     revealed: reason !== null,
     rows,
     entities,
-    totals: { liability: total.toString(), eligible: eligibleCount, people: rows.length },
+    totals: {
+      liability: aggregateShown(total, rows.filter((r) => r.hasWage).length, reason !== null),
+      eligible: eligibleCount,
+      people: rows.length,
+    },
   };
 }
 
