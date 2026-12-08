@@ -197,6 +197,21 @@ export function RegisterPage() {
           label={t('table')}
           selectable={false}
           onRowOpen={(r) => router.push(`/staff/assets/${r.id}`)}
+          // The whole card is one button, so it carries no link of its own.
+          renderMobileRow={(r) => (
+            <span className="flex items-center gap-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-medium">{r.tag}</span>
+                <span className="block truncate text-callout text-text-2">
+                  {r.typeName} · {r.name}
+                </span>
+                <span className="block truncate text-callout text-text-2">
+                  {r.holderName ?? t('stock')}
+                </span>
+              </span>
+              <Badge tone={statusTone[r.status]}>{ts(r.status)}</Badge>
+            </span>
+          )}
         />
       )}
       <AssetForm open={adding} onOpenChange={setAdding} />

@@ -21,9 +21,10 @@ for (const theme of THEMES) {
       await page
         .getByRole('searchbox', { name: 'Search tag, serial, name or holder' })
         .fill(AST_TAG);
-      await page.getByRole('link', { name: `${AST_TAG}-LT-3` }).waitFor();
+      // A link in the table, plain text inside the tappable card on a phone.
+      await page.getByText(`${AST_TAG}-LT-3`, { exact: true }).filter({ visible: true }).waitFor();
       // The filter has been applied once the demo stock is gone.
-      await expect(page.getByRole('link', { name: 'DHE-LT-001' })).toHaveCount(0);
+      await expect(page.getByText('DHE-LT-001', { exact: true })).toHaveCount(0);
       await check(page, 'register', theme);
       await page.goto(`/staff/assets/${env.screens.assetId}`);
       await page.getByRole('heading', { name: 'History' }).waitFor();
