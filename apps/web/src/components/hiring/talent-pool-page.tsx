@@ -230,6 +230,8 @@ export function TalentPoolPage() {
     );
   }
   const rows = search.data?.items ?? [];
+  // The last search's rows are kept as placeholder data: they are not the answer to the new one.
+  const searching = search.isLoading || search.isPlaceholderData;
   const activeFilters = Object.values(toFilters(applied)).length > 2;
 
   return (
@@ -369,7 +371,7 @@ export function TalentPoolPage() {
           </div>
         }
         table={
-          !search.isLoading && rows.length === 0 ? (
+          !searching && rows.length === 0 ? (
             <FirstRun
               illustration="inbox"
               title={activeFilters ? t('noMatchTitle') : t('emptyTitle')}
@@ -381,7 +383,7 @@ export function TalentPoolPage() {
               data={rows}
               columns={columns}
               getRowId={(r) => r.id}
-              loading={search.isLoading}
+              loading={searching}
               exportFileName="talent-pool"
               onRowOpen={(r) => router.push(PIPELINE_PATHS.candidate(r.id))}
               bulkActions={(ids, clear) =>

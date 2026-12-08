@@ -29,11 +29,15 @@ test('keyboard: jump to grades with the palette and add a grade', async ({ page 
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  // Focus starts inside the sheet; Tab reaches the first field.
-  for (let i = 0; i < 5; i += 1) {
-    if (await dialog.getByLabel('Code').evaluate((el) => el === document.activeElement)) break;
-    await page.keyboard.press('Tab');
-  }
+  // The sheet puts focus on its Close button by itself: that alone shows no key hint.
+  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  // Tab reaches the first field; coming back to Close with the keyboard shows the hint.
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByLabel('Code')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('tooltip')).toContainText('Esc');
+  await page.keyboard.press('Tab');
   await expect(dialog.getByLabel('Code')).toBeFocused();
   await page.keyboard.type('L11');
   await page.keyboard.press('Tab');
