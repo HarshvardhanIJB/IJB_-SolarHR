@@ -56,6 +56,7 @@ async function setVersionStatus(
 // person in the approval trail and the audit entries below.
 defineApprovalEntity({
   entityType: TEMPLATE_APPROVAL_ENTITY,
+  subject: 'none',
   onApproved: async ({ session, trusted, request, comment }) => {
     const [version] = await trusted.tx
       .select()

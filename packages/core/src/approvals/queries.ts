@@ -9,6 +9,7 @@ import {
   isNull,
   ne,
   or,
+  sql,
   type SQL,
 } from '@solarhr/db/orm';
 import {
@@ -21,7 +22,8 @@ import {
 import type { ScopedSession } from '../access/scope';
 import { AccessDeniedError } from '../errors';
 import { activeDelegationsTo, orgBusinessDate } from './delegations';
-import { getVisibleRequest } from './engine';
+import { getVisibleRequest, NO_OTHER_APPROVER } from './engine';
+import { notSubjectOfRequest } from './subject';
 import { approvalRequestsResource, type ApprovalRequestRow } from './registry';
 
 /*
@@ -35,7 +37,11 @@ function requireUser(s: ScopedSession): string {
   return s.actor.userId;
 }
 
-/** Pending assignments the actor may act on now: their own and their delegators'. */
+/**
+ * Pending assignments the actor may act on now: their own and their delegators'. Never a request
+ * the actor made, submitted or is the subject of, nor one held for its subject (a delegate never
+ * acts for the person a request is about, even on an assignment made before the subject rule).
+ */
 async function inboxCondition(s: ScopedSession, at: Date): Promise<SQL> {
   const me = requireUser(s);
   const delegations = await activeDelegationsTo(s, me, await orgBusinessDate(s, at));
@@ -55,6 +61,8 @@ async function inboxCondition(s: ScopedSession, at: Date): Promise<SQL> {
     eq(approvalRequests.status, 'pending'),
     ne(approvalRequests.makerId, me),
     or(isNull(approvalRequests.submittedBy), ne(approvalRequests.submittedBy, me)),
+    notSubjectOfRequest(sql`${me}::uuid`),
+    notSubjectOfRequest(approvalAssignments.approverId),
     who,
   )!;
 }
@@ -217,6 +225,20 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
   const actionable = me
     ? (await listInbox(s, { at, limit: 500 })).filter((item) => item.requestId === request.id)
     : [];
+  const trail = await readTrail(s, request.id);
+  // The active step waits with nobody because only the subject could have taken it.
+  const active = steps.find((step) => step.round === request.round && step.status === 'active');
+  const lastForActive = active
+    ? [...trail]
+        .reverse()
+        .find((item) => item.round === request.round && item.stepOrder === active.stepOrder)
+    : undefined;
+  const noOtherApprover =
+    request.status === 'pending' &&
+    !!active &&
+    !assignments.some((a) => a.requestStepId === active.id && a.status === 'pending') &&
+    lastForActive?.action === 'step_unassigned' &&
+    (lastForActive.metadata as { reason?: string } | null)?.reason === NO_OTHER_APPROVER;
   return {
     request: { ...request, makerName: names.get(request.makerId) ?? null },
     steps,
@@ -225,7 +247,9 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
       approverName: names.get(a.approverId) ?? null,
       actedByName: a.actedBy ? (names.get(a.actedBy) ?? null) : null,
     })),
-    trail: await readTrail(s, request.id),
+    trail,
+    /** True when nobody but the request's subject could take the waiting step. */
+    noOtherApprover,
     can: {
       decide: actionable.length > 0,
       onBehalfOf: actionable.map((item) => item.onBehalfOfId).filter(Boolean) as string[],

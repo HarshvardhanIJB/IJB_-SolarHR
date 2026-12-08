@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   approvalActions,
   approvalAssignments,
@@ -26,6 +26,7 @@ import {
   type ApprovalRequestRow,
 } from './registry';
 import { resolveRule, type ApproverRule } from './resolution';
+import { notSubjectOfRequest, subjectUserIds } from './subject';
 import { findActiveWorkflow, getWorkflowSteps, type WorkflowRow } from './workflows';
 
 /*
@@ -37,7 +38,11 @@ import { findActiveWorkflow, getWorkflowSteps, type WorkflowRow } from './workfl
  * action locks the request row, appends to the approval trail and writes an audit row in the
  * caller's transaction. Maker-checker is enforced here, on the server, for every path: the maker
  * and the submitter are never assigned, and can never act — directly, through a role, through a
- * delegation, by reassignment or by escalation.
+ * delegation, by reassignment or by escalation. The same holds for the request's subject (the
+ * person it is about, see subject.ts): never assigned, never in their inbox, refused at decision,
+ * and nobody acts for them through a delegation. When the subject was the only one who could take
+ * a step, the step goes to the fallback role, then to the organisation's administrators; if
+ * nobody is left it waits, the trail says why, and the maker is told (never auto-approval).
  */
 
 export type StepRow = typeof approvalRequestSteps.$inferSelect;
@@ -52,6 +57,14 @@ export interface ActionOptions {
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
 
 const FALLBACK_STEP_NAME = 'approvals.step.fallback';
+
+/** The organisation's administrators: the last route when the subject rule leaves nobody. */
+const ORG_ADMIN_ROLE_KEY = 'admin';
+
+/** Trail metadata `reason` when the subject rule changed a step's route. */
+export const SUBJECT_EXCLUDED = 'subjectExcluded';
+/** Trail metadata `reason` on `step_unassigned` when only the subject could have taken the step. */
+export const NO_OTHER_APPROVER = 'noOtherApprover';
 
 function requireUser(s: ScopedSession): string {
   if (!s.actor.userId) throw new AccessDeniedError();
@@ -95,6 +108,8 @@ interface TrailEntry {
   metadata?: Record<string, unknown>;
   /** Request status before and after, for status-changing actions. */
   status?: { before: string; after: string };
+  /** The engine acted by itself (a route change), not the session's user. */
+  system?: boolean;
 }
 
 /** Appends to the approval trail and writes the audit row (against the module's record). */
@@ -105,7 +120,7 @@ async function record(s: ScopedSession, request: ApprovalRequestRow, entry: Trai
     round: request.round,
     stepOrder: entry.stepOrder ?? null,
     action: entry.action,
-    actorId: s.actor.userId,
+    actorId: entry.system ? null : s.actor.userId,
     onBehalfOfId: entry.onBehalfOfId ?? null,
     comment: entry.comment ?? null,
     metadata: entry.metadata ?? null,
@@ -175,7 +190,8 @@ async function assignmentsOfStep(s: ScopedSession, stepId: string): Promise<Assi
 /**
  * People who may not be assigned to (or act on) the current round: maker and submitter always;
  * unless the workflow allows repeats, everyone who already approved in this round — both the
- * approver of record and the delegate who acted for them.
+ * approver of record and the delegate who acted for them. The subject is kept apart (see
+ * subjectUserIds): callers pass both, so the subject's own exclusion can be told apart.
  */
 async function exclusionsFor(
   s: ScopedSession,
@@ -208,9 +224,13 @@ async function exclusionsFor(
   return excluded;
 }
 
+type Route = 'rule' | 'fallback' | 'admin';
+
 /**
- * Resolves `rule`, removes excluded people and, if nobody is left, tries the workflow's fallback
- * role. Inserts the assignments and returns the assigned user ids (possibly none).
+ * Resolves `rule`, removes excluded people and the subject and, if nobody is left, tries the
+ * workflow's fallback role; if still nobody is left only because the subject was removed, the
+ * organisation's administrators (subject excluded again). Inserts the assignments and returns the
+ * assigned user ids (possibly none), the route taken and whether the subject was removed.
  */
 async function assignApprovers(
   s: ScopedSession,
@@ -221,23 +241,34 @@ async function assignApprovers(
     rule: ApproverRule;
     source: 'rule' | 'escalation';
     excluded: Set<string>;
+    subject: Set<string>;
     at: Date;
   },
-): Promise<{ ids: string[]; usedFallback: boolean }> {
-  const { request, workflow, step, excluded } = input;
+): Promise<{ ids: string[]; usedFallback: boolean; route: Route; subjectExcluded: boolean }> {
+  const { request, workflow, step, excluded, subject } = input;
   const context = {
     request,
     facts: decodeFacts(request.facts),
     onDate: await orgBusinessDate(s, input.at),
   };
-  let ids = (await resolveRule(s, input.rule, context)).filter((id) => !excluded.has(id));
-  let usedFallback = false;
-  const isFallback = input.rule.kind === 'role' && input.rule.ref === workflow.fallbackRoleKey;
-  if (ids.length === 0 && !isFallback) {
-    usedFallback = true;
-    ids = (await resolveRule(s, { kind: 'role', ref: workflow.fallbackRoleKey }, context)).filter(
-      (id) => !excluded.has(id),
-    );
+  const eligible = (ids: string[]) => ids.filter((id) => !excluded.has(id) && !subject.has(id));
+  // The subject counts only when nothing else excludes them (a self-request stays as it was).
+  const hitsSubject = (ids: string[]) => ids.some((id) => subject.has(id) && !excluded.has(id));
+  const tried = new Set<string>(input.rule.kind === 'role' ? [input.rule.ref] : []);
+  let resolved = await resolveRule(s, input.rule, context);
+  let subjectExcluded = hitsSubject(resolved);
+  let ids = eligible(resolved);
+  let route: Route = 'rule';
+  if (ids.length === 0 && !tried.has(workflow.fallbackRoleKey)) {
+    route = 'fallback';
+    tried.add(workflow.fallbackRoleKey);
+    resolved = await resolveRule(s, { kind: 'role', ref: workflow.fallbackRoleKey }, context);
+    subjectExcluded ||= hitsSubject(resolved);
+    ids = eligible(resolved);
+  }
+  if (ids.length === 0 && subjectExcluded && !tried.has(ORG_ADMIN_ROLE_KEY)) {
+    route = 'admin';
+    ids = eligible(await resolveRule(s, { kind: 'role', ref: ORG_ADMIN_ROLE_KEY }, context));
   }
   if (ids.length > 0) {
     await s.tx.insert(approvalAssignments).values(
@@ -249,13 +280,73 @@ async function assignApprovers(
         source:
           input.source === 'escalation'
             ? ('escalation' as const)
-            : usedFallback
+            : route !== 'rule'
               ? ('fallback' as const)
               : ('rule' as const),
       })),
     );
   }
-  return { ids, usedFallback };
+  return { ids, usedFallback: route !== 'rule', route, subjectExcluded };
+}
+
+/**
+ * Assigns the approvers of an active step by its rule, records a route change caused by the
+ * subject rule and, when nobody is left, the waiting step (and tells the maker if only the
+ * subject could have taken it). Notifies the new approvers.
+ */
+async function assignStep(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  workflow: WorkflowRow,
+  step: StepRow,
+  at: Date,
+): Promise<string[]> {
+  const { ids, usedFallback, route, subjectExcluded } = await assignApprovers(s, {
+    request,
+    workflow,
+    step,
+    rule: { kind: step.approverKind, ref: step.approverRef },
+    source: 'rule',
+    excluded: await exclusionsFor(s, request, workflow),
+    subject: await subjectUserIds(s, request),
+    at,
+  });
+  if (usedFallback) {
+    await s.tx
+      .update(approvalRequestSteps)
+      .set({ usedFallback: true })
+      .where(eq(approvalRequestSteps.id, step.id));
+  }
+  if (ids.length === 0) {
+    // Never auto-approve: the step waits for an admin to reassign (or for escalation).
+    await record(s, request, {
+      action: 'step_unassigned',
+      at,
+      stepOrder: step.stepOrder,
+      metadata: {
+        fallbackRoleKey: workflow.fallbackRoleKey,
+        ...(subjectExcluded ? { reason: NO_OTHER_APPROVER } : {}),
+      },
+    });
+    if (subjectExcluded) {
+      await notifyAbout(s, approvalEvents.noOtherApprover, request, [
+        request.makerId,
+        request.submittedBy,
+      ]);
+    }
+    return ids;
+  }
+  if (subjectExcluded && route !== 'rule') {
+    await record(s, request, {
+      action: 'reassign',
+      at,
+      stepOrder: step.stepOrder,
+      system: true,
+      metadata: { reason: SUBJECT_EXCLUDED, route, toUserIds: ids },
+    });
+  }
+  await notifyAbout(s, approvalEvents.assigned, request, ids, { stepName: step.name });
+  return ids;
 }
 
 async function activateStep(
@@ -274,32 +365,7 @@ async function activateStep(
     .update(approvalRequests)
     .set({ currentStepOrder: step.stepOrder, updatedAt: at })
     .where(eq(approvalRequests.id, request.id));
-  const { ids, usedFallback } = await assignApprovers(s, {
-    request,
-    workflow,
-    step,
-    rule: { kind: step.approverKind, ref: step.approverRef },
-    source: 'rule',
-    excluded: await exclusionsFor(s, request, workflow),
-    at,
-  });
-  if (usedFallback) {
-    await s.tx
-      .update(approvalRequestSteps)
-      .set({ usedFallback: true })
-      .where(eq(approvalRequestSteps.id, step.id));
-  }
-  if (ids.length === 0) {
-    // Never auto-approve: the step waits for an admin to reassign (or for escalation).
-    await record(s, request, {
-      action: 'step_unassigned',
-      at,
-      stepOrder: step.stepOrder,
-      metadata: { fallbackRoleKey: workflow.fallbackRoleKey },
-    });
-    return;
-  }
-  await notifyAbout(s, approvalEvents.assigned, request, ids, { stepName: step.name });
+  await assignStep(s, request, workflow, step, at);
 }
 
 /** Copies the workflow's steps for the request's current round, evaluating conditions. */
@@ -510,6 +576,14 @@ async function lockVisibleRequest(
 
 // ── submit / resubmit ────────────────────────────────────────────────────────────────────────────
 
+/** An entity whose requests are about a person must say who: the subject rule depends on it. */
+function assertSubject(entity: ApprovalEntityDef, facts: ApprovalFacts): void {
+  if (entity.subject !== 'person') return;
+  if (typeof facts.subjectId !== 'string' || !facts.subjectId) {
+    throw new ValidationError('errors.approvals.subjectRequired');
+  }
+}
+
 export interface SubmitInput {
   entityType: string;
   entityId: string;
@@ -530,11 +604,12 @@ export async function submitForApproval(
   options: ActionOptions = {},
 ): Promise<ApprovalRequestRow> {
   const at = options.now ?? new Date();
-  getApprovalEntity(input.entityType);
+  const entity = getApprovalEntity(input.entityType);
   const title = input.title.trim();
   if (!title || title.length > 200) throw new ValidationError('errors.approvals.title');
   assertNoSensitiveText('title', title);
   const facts = input.facts ?? {};
+  assertSubject(entity, facts);
 
   const [open] = await s.tx
     .select({ id: approvalRequests.id })
@@ -598,6 +673,7 @@ export async function resubmitRequest(
   if (request.makerId !== me && request.submittedBy !== me) throw new AccessDeniedError();
   if (request.status !== 'sent_back') throw new ConflictError('errors.approvals.notSentBack');
   const facts = input.facts ?? decodeFacts(request.facts);
+  assertSubject(getApprovalEntity(request.entityType), facts);
   const title = input.title?.trim() || request.title;
   assertNoSensitiveText('title', title);
   const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
@@ -679,6 +755,9 @@ export async function decide(
   if (request.makerId === me || request.submittedBy === me) {
     throw new AccessDeniedError('errors.approvals.makerChecker');
   }
+  // Read now, from the person's current link: holds even when an assignment is stale.
+  const subject = await subjectUserIds(s, request);
+  if (subject.has(me)) throw new AccessDeniedError('errors.approvals.subjectChecker');
   const workflow = await loadWorkflow(s, request.workflowId);
   const steps = await stepsOfRound(s, request);
   const step = steps.find((row) => row.status === 'active');
@@ -691,16 +770,25 @@ export async function decide(
       .filter((d) => delegationCovers(d, request.entityType))
       .map((d) => d.delegatorId),
   );
-  const mine = pending.filter(
+  const reachable = pending.filter(
     (row) =>
       row.approverId !== request.makerId &&
       row.approverId !== request.submittedBy &&
       (row.approverId === me || delegators.has(row.approverId)),
   );
+  // Nobody acts for the subject, through a delegation or a stale assignment.
+  const mine = reachable.filter((row) => !subject.has(row.approverId));
   const chosen = input.onBehalfOf
     ? mine.find((row) => row.approverId === input.onBehalfOf)
     : (mine.find((row) => row.approverId === me) ?? mine[0]);
-  if (!chosen) throw new AccessDeniedError('errors.approvals.notAnApprover');
+  if (!chosen) {
+    const onlyForSubject = input.onBehalfOf
+      ? subject.has(input.onBehalfOf) && reachable.some((r) => r.approverId === input.onBehalfOf)
+      : reachable.length > 0;
+    throw new AccessDeniedError(
+      onlyForSubject ? 'errors.approvals.subjectChecker' : 'errors.approvals.notAnApprover',
+    );
+  }
 
   if (!workflow.allowRepeatApprover) {
     const excluded = await exclusionsFor(s, request, workflow);
@@ -857,11 +945,14 @@ export async function reassignApproval(
   if (request.makerId === me || request.submittedBy === me) {
     throw new AccessDeniedError('errors.approvals.makerChecker');
   }
+  const subject = await subjectUserIds(s, request);
+  if (subject.has(me)) throw new AccessDeniedError('errors.approvals.subjectChecker');
   const workflow = await loadWorkflow(s, request.workflowId);
   const excluded = await exclusionsFor(s, request, workflow);
   if (input.toUserId === request.makerId || input.toUserId === request.submittedBy) {
     throw new AccessDeniedError('errors.approvals.makerChecker');
   }
+  if (subject.has(input.toUserId)) throw new AccessDeniedError('errors.approvals.subjectChecker');
   if (excluded.has(input.toUserId)) throw new AccessDeniedError('errors.approvals.alreadyApproved');
   const [target] = await s.tx
     .select({ id: users.id })
@@ -933,7 +1024,7 @@ export async function remindStep(s: ScopedSession, step: StepRow, at: Date): Pro
 
 /**
  * Adds the step's escalation target (or, without one, the fallback role) as approvers. Maker,
- * submitter, earlier approvers and current assignees are excluded.
+ * submitter, subject, earlier approvers and current assignees are excluded.
  */
 export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): Promise<string[]> {
   const request = await lockRequest(s, step.requestId);
@@ -946,21 +1037,89 @@ export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): P
     step.escalationKind && step.escalationRef
       ? { kind: step.escalationKind, ref: step.escalationRef }
       : { kind: 'role', ref: workflow.fallbackRoleKey };
-  const { ids } = await assignApprovers(s, {
+  const { ids, route, subjectExcluded } = await assignApprovers(s, {
     request,
     workflow,
     step,
     rule,
     source: 'escalation',
     excluded,
+    subject: await subjectUserIds(s, request),
     at,
   });
   await record(s, request, {
     action: 'escalate',
     at,
     stepOrder: step.stepOrder,
-    metadata: { escalatedTo: ids },
+    metadata: {
+      escalatedTo: ids,
+      ...(subjectExcluded ? { reason: SUBJECT_EXCLUDED, route } : {}),
+    },
   });
   await notifyAbout(s, approvalEvents.escalated, request, ids, { stepName: step.name });
   return ids;
+}
+
+/**
+ * Pending assignments held by the subject of their request: made before the subject rule existed,
+ * or left behind when a person was linked to a login later. Read across the org (system logic).
+ */
+export async function staleSubjectAssignments(s: ScopedSession): Promise<AssignmentRow[]> {
+  const rows = await s.tx
+    .select({ assignment: approvalAssignments })
+    .from(approvalAssignments)
+    .innerJoin(approvalRequestSteps, eq(approvalRequestSteps.id, approvalAssignments.requestStepId))
+    .innerJoin(approvalRequests, eq(approvalRequests.id, approvalAssignments.requestId))
+    .where(
+      and(
+        eq(approvalAssignments.orgId, s.actor.orgId),
+        eq(approvalAssignments.status, 'pending'),
+        eq(approvalRequestSteps.status, 'active'),
+        eq(approvalRequests.status, 'pending'),
+        sql`not ${notSubjectOfRequest(approvalAssignments.approverId)}`,
+      ),
+    );
+  return rows.map((row) => row.assignment);
+}
+
+/**
+ * Takes the subject's pending assignments off their requests (status `reassigned`, trail
+ * `reassign` by the system with reason `subjectExcluded`) and, where that leaves the active step
+ * with nobody, assigns it again by its rule (fallback role, then administrators, never the
+ * subject). Run by the SLA sweep; returns the number of requests re-routed.
+ */
+export async function rerouteSubjectAssignments(s: ScopedSession, at: Date): Promise<number> {
+  const requestIds = [...new Set((await staleSubjectAssignments(s)).map((a) => a.requestId))];
+  let rerouted = 0;
+  for (const requestId of requestIds) {
+    const request = await lockRequest(s, requestId);
+    if (request.status !== 'pending') continue;
+    const step = (await stepsOfRound(s, request)).find((row) => row.status === 'active');
+    if (!step) continue;
+    const subject = await subjectUserIds(s, request);
+    const assignments = (await assignmentsOfStep(s, step.id)).filter((a) => a.status === 'pending');
+    const stale = assignments.filter((a) => subject.has(a.approverId));
+    if (stale.length === 0) continue;
+    await s.tx
+      .update(approvalAssignments)
+      .set({ status: 'reassigned', updatedAt: at })
+      .where(
+        inArray(
+          approvalAssignments.id,
+          stale.map((a) => a.id),
+        ),
+      );
+    await record(s, request, {
+      action: 'reassign',
+      at,
+      stepOrder: step.stepOrder,
+      system: true,
+      metadata: { reason: SUBJECT_EXCLUDED, fromUserIds: stale.map((a) => a.approverId) },
+    });
+    if (assignments.length === stale.length) {
+      await assignStep(s, request, await loadWorkflow(s, request.workflowId), step, at);
+    }
+    rerouted += 1;
+  }
+  return rerouted;
 }

@@ -431,6 +431,7 @@ export function registerChallanApprovals(): void {
   registerOwner();
   defineApprovalEntity({
     entityType: CHALLAN_ENTITY,
+    subject: 'none',
     readPermission: 'statutory.filing.read',
     onApproved: async ({ session, trusted, request }) => {
       const [row] = await trusted.tx

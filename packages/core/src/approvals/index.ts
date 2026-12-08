@@ -67,6 +67,7 @@ export {
   type ApprovalOutcomeContext,
   type ApprovalOutcomeHandler,
   type ApprovalRequestRow,
+  type ApprovalSubjectKind,
   type ApproverResolver,
   type ApproverResolverInput,
 } from './registry';

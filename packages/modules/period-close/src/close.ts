@@ -199,6 +199,7 @@ async function setRequest(
 export function registerCloseApprovals(): void {
   defineApprovalEntity({
     entityType: CLOSE_ENTITY,
+    subject: 'none',
     readPermission: p['period.period.read'],
     onApproved: async ({ session, trusted, request }) => {
       const row = await loadRequest(trusted, request.entityId);
@@ -247,6 +248,7 @@ export function registerCloseApprovals(): void {
 
   defineApprovalEntity({
     entityType: REOPEN_ENTITY,
+    subject: 'none',
     readPermission: p['period.period.read'],
     onApproved: async ({ session, trusted, request }) => {
       const row = await loadRequest(trusted, request.entityId);

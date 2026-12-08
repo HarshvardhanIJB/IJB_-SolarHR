@@ -354,6 +354,8 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
       kind: input.kind,
       departmentId: result.departmentId,
       ...(result.legalEntityId ? { legalEntityId: result.legalEntityId } : {}),
+      // A change to a filled seat is about its holder: they never approve it.
+      ...(current?.holder ? { subjectId: current.holder.personId } : {}),
     },
   });
   return { request: request!, approvalRequestId: approval.id };
@@ -652,6 +654,7 @@ export function registerChangeApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: ENTITY_TYPE,
+    subject: 'optional',
     readPermission: p['org.position.read'],
     onApproved: ({ trusted, request, session }) =>
       applyChangeRequest(trusted, request.entityId, session.actor.userId).then(() => undefined),

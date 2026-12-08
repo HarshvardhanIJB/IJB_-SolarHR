@@ -358,6 +358,7 @@ export function registerStageApprovals(): void {
     };
   defineApprovalEntity({
     entityType: VERIFY_ENTITY,
+    subject: 'none',
     readPermission: p['payroll.run.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);
@@ -389,6 +390,7 @@ export function registerStageApprovals(): void {
   });
   defineApprovalEntity({
     entityType: APPROVE_ENTITY,
+    subject: 'none',
     readPermission: p['payroll.run.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);

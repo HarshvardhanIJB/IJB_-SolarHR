@@ -25,6 +25,7 @@
       "immutableField": "That field cannot be changed."
     },
     "approvals": {
+      "subjectChecker": "This request is about you, so someone else has to decide it.",
       "makerChecker": "You made this change, so someone else has to approve it.",
       "notAnApprover": "It is not your turn to approve this.",
       "alreadyApproved": "You already approved this request.",

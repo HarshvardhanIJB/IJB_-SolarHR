@@ -83,7 +83,7 @@ export function RequestDetail({
       </Banner>
     );
   }
-  const { request, steps, assignments, trail, can, facts } = detail.data;
+  const { request, steps, assignments, trail, can, facts, noOtherApprover } = detail.data;
   const type = request.entityType;
   const moduleId = moduleKey(type);
   const screen = screenFor(type, request.entityId);
@@ -202,6 +202,14 @@ export function RequestDetail({
         <Banner tone="warning" title={t('sentBackTitle')}>
           {lastComment.comment}
         </Banner>
+      )}
+
+      {open && noOtherApprover && (
+        <div data-testid="no-other-approver">
+          <Banner tone="warning" title={t('noOtherApproverTitle')}>
+            {t('noOtherApproverBody')}
+          </Banner>
+        </div>
       )}
 
       {open && can.withdraw && !can.decide && (

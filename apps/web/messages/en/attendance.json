@@ -11,6 +11,7 @@
     "settings": "Policy and locations"
   },
   "errors": {
+    "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You do not have access to this.",
     "noPerson": "Your login is not linked to an employee record yet.",

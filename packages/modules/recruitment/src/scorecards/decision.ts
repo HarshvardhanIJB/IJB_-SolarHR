@@ -381,6 +381,7 @@ export function registerDecisionApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: DECISION_ENTITY,
+    subject: 'none',
     readPermission: p['recruitment.scorecard.read'],
     onApproved: (ctx) => applyOutcome(ctx, 'approved'),
     onRejected: (ctx) => applyOutcome(ctx, 'rejected'),

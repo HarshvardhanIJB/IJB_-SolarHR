@@ -51,11 +51,26 @@ export interface ApprovalOutcomeContext {
 export type ApprovalOutcomeHandler = (context: ApprovalOutcomeContext) => Promise<void>;
 
 /**
+ * Who a request of this type is about, as `facts.subjectId` (a person id, or a user id). The
+ * engine never lets the subject's user approve it (see subject.ts).
+ * - `person`: every request is about one person; submitting without a subject is refused.
+ * - `optional`: some requests are (a change to a seat that has a holder).
+ * - `none`: requests are about no one person (a rule version, a bank file, a statutory challan,
+ *   or a candidate who has no person record yet).
+ */
+export type ApprovalSubjectKind = 'person' | 'optional' | 'none';
+
+/**
  * What a module registers once per entity type. The handlers run inside the decision's
  * transaction: if one throws, the decision rolls back.
  */
 export interface ApprovalEntityDef {
   entityType: string;
+  /**
+   * Who its requests are about. Every product entity declares it (a guard test checks); left
+   * out it means `none`.
+   */
+  subject?: ApprovalSubjectKind;
   /** Extra permission whose holders (in scope of the request) may read requests of this type. */
   readPermission?: string;
   onApproved?: ApprovalOutcomeHandler;
@@ -71,6 +86,7 @@ const entities = new Map<string, ApprovalEntityDef>();
  *
  *   defineApprovalEntity({
  *     entityType: 'leave.request',
+ *     subject: 'person',
  *     onApproved: async ({ trusted, request }) => { await trusted.update(leaveResource, request.entityId, { status: 'approved' }) },
  *     onRejected: async ({ trusted, request }) => { ... },
  *   });

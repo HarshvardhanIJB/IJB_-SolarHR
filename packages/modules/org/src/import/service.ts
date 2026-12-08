@@ -780,6 +780,7 @@ export function registerImportApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: IMPORT_ENTITY_TYPE,
+    subject: 'none',
     readPermission: p['org.import.read'],
     onApproved: async ({ trusted, request, session }) => {
       await commitBatch(trusted, request.entityId, session.actor.userId);
