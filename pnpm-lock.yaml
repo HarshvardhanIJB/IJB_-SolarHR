@@ -234,14 +234,14 @@ importers:
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../../packages/modules/statutory
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       pg-boss:
         specifier: 12.38.2
         version: 12.38.2(@opentelemetry/api@1.10.0)
     devDependencies:
       '@types/pg':
-        specifier: 8.23.1
-        version: 8.23.1
-      pg:
         specifier: 8.23.1
         version: 8.23.1
       tsx:

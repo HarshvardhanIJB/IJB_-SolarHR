@@ -28,11 +28,11 @@
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
+    "pg": "8.23.1",
     "pg-boss": "12.38.2"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
-    "pg": "8.23.1",
     "tsx": "4.23.15"
   }
 }
