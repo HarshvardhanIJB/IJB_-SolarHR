@@ -56,6 +56,7 @@
     "invalidTaxHead": "Check the tax head: some values are missing.",
     "invalidInsuranceRule": "Check the rule: some values are missing.",
     "approvals": {
+      "subjectChecker": "This request is about you, so someone else has to decide it.",
       "notAnApprover": "This needs an HR administrator, the same approval as for a change on the people record.",
       "makerChecker": "You entered this, so you cannot approve it.",
       "alreadyApproved": "You have already approved a step of this.",

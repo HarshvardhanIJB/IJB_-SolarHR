@@ -199,6 +199,9 @@ async function setRequest(
 export function registerCloseApprovals(): void {
   defineApprovalEntity({
     entityType: CLOSE_ENTITY,
+    subject: 'none',
+    noSubjectReason:
+      'Closing or reopening a period covers every employee of the entity, not one person.',
     readPermission: p['period.period.read'],
     onApproved: async ({ session, trusted, request }) => {
       const row = await loadRequest(trusted, request.entityId);
@@ -247,6 +250,9 @@ export function registerCloseApprovals(): void {
 
   defineApprovalEntity({
     entityType: REOPEN_ENTITY,
+    subject: 'none',
+    noSubjectReason:
+      'Closing or reopening a period covers every employee of the entity, not one person.',
     readPermission: p['period.period.read'],
     onApproved: async ({ session, trusted, request }) => {
       const row = await loadRequest(trusted, request.entityId);

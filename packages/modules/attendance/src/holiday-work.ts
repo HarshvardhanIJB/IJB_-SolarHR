@@ -131,6 +131,7 @@ export async function raiseHolidayClaim(
 export function registerHolidayWorkApproval(): void {
   defineApprovalEntity({
     entityType: HOLIDAY_WORK_ENTITY,
+    subject: 'person',
     readPermission: p['attendance.holiday_work.read'],
     onApproved: async ({ trusted, request }) => {
       await trusted.update(claimsResource, request.entityId, {

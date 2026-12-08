@@ -805,6 +805,8 @@ async function onOutcome(
 export function registerRuleApproval(): void {
   defineApprovalEntity({
     entityType: ENTITY_TYPE,
+    subject: 'none',
+    noSubjectReason: 'A rule pack version is organisation policy, not about one person.',
     readPermission: p['rules.pack.read'],
     onApproved: async ({ session, trusted, request }) => {
       await activateVersion(trusted, {

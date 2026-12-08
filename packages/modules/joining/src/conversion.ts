@@ -729,6 +729,7 @@ async function closeConversion(
 
 defineApprovalEntity({
   entityType: CONVERSION_APPROVAL,
+  subject: 'person',
   onApproved: async (c) => {
     await runConversion(c);
   },

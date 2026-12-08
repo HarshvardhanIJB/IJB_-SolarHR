@@ -51,11 +51,34 @@ export interface ApprovalOutcomeContext {
 export type ApprovalOutcomeHandler = (context: ApprovalOutcomeContext) => Promise<void>;
 
 /**
+ * Who a request of this type is about, as `facts.subjectId` (a person id, or a user id). The
+ * engine never lets the subject's user approve it (see subject.ts).
+ * - `person`: every request is about one person; submitting without a subject is refused.
+ * - `optional`: some requests are (a change to a seat that has a holder).
+ * - `none`: requests are about no one person (a rule version, a bank file, a statutory challan,
+ *   or a candidate who has no person record yet).
+ */
+export type ApprovalSubjectKind = 'person' | 'optional' | 'none';
+
+/**
  * What a module registers once per entity type. The handlers run inside the decision's
  * transaction: if one throws, the decision rolls back.
  */
 export interface ApprovalEntityDef {
   entityType: string;
+  /**
+   * Who its requests are about. Every product entity declares it (a guard test checks); left
+   * out it means `none`. `none` must say why in `noSubjectReason` (the type requires it).
+   */
+  subject?: ApprovalSubjectKind;
+  /** Why requests of this kind are about no one person: a stated decision a reviewer reads. */
+  noSubjectReason?: string;
+  /**
+   * Who the request is about now, when that can change after submission (the holder of a seat):
+   * person or user ids, added to the stored subject at assignment, at decision and when the
+   * sweep re-routes. The inbox filter uses the stored subject only; the decision check holds.
+   */
+  currentSubjects?: (s: ScopedSession, request: ApprovalRequestRow) => Promise<readonly string[]>;
   /** Extra permission whose holders (in scope of the request) may read requests of this type. */
   readPermission?: string;
   onApproved?: ApprovalOutcomeHandler;
@@ -71,11 +94,19 @@ const entities = new Map<string, ApprovalEntityDef>();
  *
  *   defineApprovalEntity({
  *     entityType: 'leave.request',
+ *     subject: 'person',
  *     onApproved: async ({ trusted, request }) => { await trusted.update(leaveResource, request.entityId, { status: 'approved' }) },
  *     onRejected: async ({ trusted, request }) => { ... },
  *   });
  */
-export function defineApprovalEntity(def: ApprovalEntityDef): ApprovalEntityDef {
+/** A `none` declaration carries its reason; `person` and `optional` carry none. */
+export type ApprovalEntityDeclaration = ApprovalEntityDef &
+  (
+    | { subject?: 'person' | 'optional'; noSubjectReason?: undefined }
+    | { subject: 'none'; noSubjectReason: string }
+  );
+
+export function defineApprovalEntity(def: ApprovalEntityDeclaration): ApprovalEntityDef {
   if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(def.entityType)) {
     throw new Error(`Approval entity type "${def.entityType}" must look like module.record`);
   }
@@ -91,6 +122,11 @@ export function getApprovalEntity(entityType: string): ApprovalEntityDef {
 
 export function findApprovalEntity(entityType: string): ApprovalEntityDef | undefined {
   return entities.get(entityType);
+}
+
+/** Entity types whose subject can change after submission (they declare `currentSubjects`). */
+export function entityTypesWithCurrentSubjects(): string[] {
+  return [...entities.values()].filter((def) => def.currentSubjects).map((def) => def.entityType);
 }
 
 /** Input to an approver resolver. Facts are those of the request at submission/resubmission. */
