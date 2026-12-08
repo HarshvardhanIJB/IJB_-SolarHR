@@ -1,6 +1,10 @@
 {
   "name": "SolarHR",
   "tagline": "People operations for a solar EPC company",
+  "loadError": {
+    "title": "This could not be loaded",
+    "retry": "Try again"
+  },
   "home": {
     "welcome": "People operations for a solar EPC company. Choose how you would like to continue.",
     "waysIn": "Ways in",

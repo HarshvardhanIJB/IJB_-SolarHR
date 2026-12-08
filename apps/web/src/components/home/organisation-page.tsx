@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 import { useDeferredValue, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText, type OrganisationData } from './hooks';
+import { LoadError } from '../load-error';
 
 /** The organisation space (ESS-03): joiners, holidays, policies, vacancies, directory, headcount. */
 export function OrganisationPage() {
@@ -87,7 +88,12 @@ function DirectorySearch() {
       />
       {deferred.length >= 2 && (
         <ul className="mt-3 flex flex-col gap-1" data-testid="company-directory-results">
-          {(results.data ?? []).length === 0 && !results.isLoading && (
+          {results.isLoadingError && (
+            <li>
+              <LoadError query={results} />
+            </li>
+          )}
+          {!results.isLoadingError && (results.data ?? []).length === 0 && !results.isLoading && (
             <li className="px-1 py-2 text-callout text-text-2">{t('none', { query: deferred })}</li>
           )}
           {(results.data ?? []).map((p) => (

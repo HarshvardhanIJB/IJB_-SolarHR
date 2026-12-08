@@ -22,6 +22,7 @@ import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { formatDay, useAccess, useClock, useErrorText, type RosterRow } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<RosterRow>();
 const TARGETS = ['person', 'team', 'location', 'grade', 'default'] as const;
@@ -107,14 +108,14 @@ export function RosterPage() {
         above={
           <>
             <AttendanceSectionNav />
-            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            {list.isError && <LoadError query={list} title={errorText(list.error)} />}
             <Banner tone="info" title={t('precedenceTitle')} className="mb-4">
               {t('precedence')}
             </Banner>
           </>
         }
         table={
-          !list.isLoading && rows.length === 0 ? (
+          list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
             <FirstRun
               illustration="calendar"
               title={t('emptyTitle')}

@@ -55,6 +55,7 @@ import {
   type EditState,
   type FieldKey,
 } from './profile-fields';
+import { LoadError } from '../load-error';
 
 type Record_ = RouterOutputs['pipeline']['candidates']['get'];
 type TimelineRow = RouterOutputs['pipeline']['candidates']['timeline'][number];
@@ -263,7 +264,9 @@ export function CandidateRecord({ id }: { id: string }) {
         aside={
           <Card data-testid="candidate-timeline">
             <CardHeader title={t('timeline')} />
-            {timeline.isLoading ? (
+            {timeline.isLoadingError ? (
+              <LoadError query={timeline} />
+            ) : timeline.isLoading ? (
               <Skeleton className="h-40" />
             ) : timelineItems.length === 0 ? (
               <p className="text-callout text-text-2">{t('timelineEmpty')}</p>

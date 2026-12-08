@@ -29,6 +29,7 @@ import {
   useDefaultDate,
   type PolicyMatrix,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 type Row = PolicyMatrix['rows'][number];
 const helper = createDataTableColumns<Row>();
@@ -161,7 +162,9 @@ export function PolicyPage() {
         </div>
       }
       table={
-        !matrix.isLoading && rows.length === 0 && !matrix.isError ? (
+        matrix.isLoadingError ? (
+          <LoadError query={matrix} />
+        ) : !matrix.isLoading && rows.length === 0 && !matrix.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

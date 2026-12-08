@@ -15,6 +15,7 @@ import {
   useCan,
 } from './interviews-hooks';
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type When = 'upcoming' | 'past';
 
@@ -43,7 +44,9 @@ export function MyInterviewsPage() {
           ]}
         />
       </div>
-      {list.isLoading ? (
+      {list.isLoadingError ? (
+        <LoadError query={list} />
+      ) : list.isLoading ? (
         <Skeleton className="h-40" rounded="card" />
       ) : items.length === 0 ? (
         <Card>

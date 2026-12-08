@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   CollectionPage,
   DataTable,
   EmptyState,
@@ -17,6 +16,7 @@ import { trpc } from '../../trpc/client';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { VerifyRow } from './hooks';
 import { ClaimStatusBadge } from './status';
+import { LoadError } from '../load-error';
 
 const col = createDataTableColumns<VerifyRow>();
 
@@ -101,9 +101,9 @@ export function VerifyListPage() {
         subtitle: t('subtitle'),
         back: { href: '/staff/expenses', label: t('back') },
       }}
-      above={queue.isError ? <Banner tone="negative" title={errorText(queue.error)} /> : undefined}
+      above={queue.isError ? <LoadError query={queue} title={errorText(queue.error)} /> : undefined}
       table={
-        queue.isLoading ? (
+        queue.isLoadingError ? null : queue.isLoading ? (
           <Skeleton className="h-48" rounded="card" />
         ) : (
           <DataTable<VerifyRow>

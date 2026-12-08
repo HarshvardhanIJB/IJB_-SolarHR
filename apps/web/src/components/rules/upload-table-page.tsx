@@ -27,6 +27,7 @@ import { STATE_CODES, useRulesError, type ReadScope } from './hooks';
 import { IssueText } from './issues';
 import { NoAccess } from './no-access';
 import { ValueView } from './value-view';
+import { LoadError } from '../load-error';
 
 const SAME = '*';
 type Report = {
@@ -161,7 +162,9 @@ export function UploadTablePage({
           content: (
             <div className="flex flex-col gap-5">
               <h2 className="text-title-2">{t('chooseTitle')}</h2>
-              {tables.length === 0 ? (
+              {pack.isLoadingError ? (
+                <LoadError query={pack} />
+              ) : tables.length === 0 ? (
                 <Banner tone="warning" title={t('noTables')} />
               ) : (
                 <>

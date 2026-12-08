@@ -22,6 +22,7 @@ import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { ApplicationEntrySheet } from './application-entry';
 import { useCan, useHiringErrorText, type RouterOutputs } from './hooks';
+import { LoadError } from '../load-error';
 
 type Opening = RouterOutputs['hiring']['openings']['get'];
 type Application = RouterOutputs['hiring']['applications']['list'][number];
@@ -59,7 +60,9 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
             ) : undefined
           }
         />
-        {list.isLoading ? (
+        {list.isLoadingError ? (
+          <LoadError query={list} />
+        ) : list.isLoading ? (
           <div className="flex flex-col gap-2">
             {Array.from({ length: 3 }, (_, i) => (
               <Skeleton key={i} className="h-14" />

@@ -34,6 +34,7 @@ import {
 } from './interviews-hooks';
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Round = RouterOutputs['interviews']['rounds']['list'][number];
 type Template = RouterOutputs['interviews']['templates']['list']['templates'][number];
@@ -126,7 +127,9 @@ function RoundsSection() {
           />
         </Field>
       </div>
-      {rounds.isLoading ? (
+      {rounds.isLoadingError ? (
+        <LoadError query={rounds} />
+      ) : rounds.isLoading ? (
         <Skeleton className="h-24" />
       ) : (rounds.data?.length ?? 0) === 0 ? (
         <EmptyState compact title={t('emptyTitle')} description={t('emptyBody')} />
@@ -685,6 +688,8 @@ function ScreeningSection() {
       </div>
       {!openingId ? (
         <p className="text-callout text-text-2">{t('pick')}</p>
+      ) : questions.isLoadingError ? (
+        <LoadError query={questions} />
       ) : questions.isLoading ? (
         <Skeleton className="h-24" />
       ) : (

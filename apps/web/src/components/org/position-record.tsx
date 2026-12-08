@@ -35,6 +35,7 @@ import { ApprovalPanel } from './approval-panel';
 import { todayISO, useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { PositionFormSheet } from './position-form';
+import { LoadError } from '../load-error';
 
 type StatusChange = 'freeze' | 'unfreeze' | 'close';
 
@@ -368,6 +369,7 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  if (jd.isLoadingError) return <LoadError query={jd} />;
   if (jd.isLoading)
     return (
       <Card>

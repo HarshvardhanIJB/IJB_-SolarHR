@@ -35,6 +35,7 @@ import {
   type RouterOutputs,
 } from './interviews-hooks';
 import { ScheduleDialog } from './schedule-dialog';
+import { LoadError } from '../load-error';
 
 type Decision = RouterOutputs['interviews']['decision']['list'][number];
 
@@ -74,7 +75,9 @@ export function ApplicationInterviewsTab({
             ) : undefined
           }
         />
-        {list.isLoading ? (
+        {list.isLoadingError ? (
+          <LoadError query={list} />
+        ) : list.isLoading ? (
           <Skeleton className="h-20" />
         ) : items.length === 0 ? (
           <EmptyState

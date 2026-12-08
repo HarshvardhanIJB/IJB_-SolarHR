@@ -25,6 +25,7 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { useAccess, useErrorText, type CalendarRow } from './hooks';
 import { LeaveSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<CalendarRow>();
 type Scope = 'all' | 'legal_entity' | 'state' | 'location';
@@ -113,11 +114,11 @@ export function HolidaysPage() {
         above={
           <>
             <LeaveSectionNav />
-            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            {list.isError && <LoadError query={list} title={errorText(list.error)} />}
           </>
         }
         table={
-          !list.isLoading && rows.length === 0 ? (
+          list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
             <FirstRun
               illustration="calendar"
               title={t('emptyTitle')}

@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   CollectionPage,
   Combobox,
@@ -30,6 +29,7 @@ import {
 } from './hooks';
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Opening = RouterOutputs['hiring']['openings']['list'][number];
 const helper = createDataTableColumns<Opening>();
@@ -141,14 +141,14 @@ export function OpeningsPage() {
           <>
             <HiringSectionNav />
             {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-              <Banner tone="negative" title={t('loadFailed')}>
+              <LoadError query={list} title={t('loadFailed')}>
                 {errorText(list.error)}
-              </Banner>
+              </LoadError>
             )}
           </>
         }
         table={
-          empty ? (
+          list.isLoadingError ? null : empty ? (
             <FirstRun
               illustration="inbox"
               title={t('emptyTitle')}

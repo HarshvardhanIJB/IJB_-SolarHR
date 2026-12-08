@@ -15,6 +15,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { JoiningSectionNav } from './nav';
 import { JOINING_PATHS, statusTone, useT, type JoinerRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<JoinerRow>();
 type Filter = 'preparing' | 'joined' | 'all';
@@ -165,7 +166,9 @@ export function JoinersPage() {
         </div>
       }
       table={
-        !list.isLoading && rows.length === 0 && !list.isError ? (
+        list.isLoadingError ? (
+          <LoadError query={list} />
+        ) : !list.isLoading && rows.length === 0 && !list.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

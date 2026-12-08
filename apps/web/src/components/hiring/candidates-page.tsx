@@ -29,6 +29,7 @@ import {
 } from './pipeline-hooks';
 import { HiringSectionNav } from './section-nav';
 import { stageKinds } from '@solarhr/module-recruitment/client';
+import { LoadError } from '../load-error';
 
 type Row = RouterOutputs['pipeline']['candidates']['list']['items'][number];
 const helper = createDataTableColumns<Row>();
@@ -210,9 +211,9 @@ export function CandidatesPage() {
           <>
             <HiringSectionNav />
             {list.isError && (
-              <Banner tone="negative" title={t('loadFailed')}>
+              <LoadError query={list} title={t('loadFailed')}>
                 {errorText(list.error)}
-              </Banner>
+              </LoadError>
             )}
             {duplicates > 0 && (
               <Banner tone="warning" title={t('duplicatesTitle', { count: duplicates })}>
@@ -222,7 +223,7 @@ export function CandidatesPage() {
           </>
         }
         table={
-          empty ? (
+          list.isLoadingError ? null : empty ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
           ) : (
             <DataTable

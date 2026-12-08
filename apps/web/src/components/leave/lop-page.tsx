@@ -32,6 +32,7 @@ import {
   type LossOfPayRow,
 } from './hooks';
 import { LeaveSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<LossOfPayRow>();
 
@@ -145,7 +146,7 @@ export function LossOfPayPage() {
         above={
           <>
             <LeaveSectionNav />
-            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            {list.isError && <LoadError query={list} title={errorText(list.error)} />}
             <div className="mb-4 max-w-48">
               <Field label={t('month')}>
                 <Input
@@ -158,7 +159,7 @@ export function LossOfPayPage() {
           </>
         }
         table={
-          !list.isLoading && rows.length === 0 ? (
+          list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
             <FirstRun illustration="done" title={t('emptyTitle')} description={t('emptyText')} />
           ) : (
             <DataTable

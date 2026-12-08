@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   CollectionPage,
   createDataTableColumns,
@@ -17,6 +16,7 @@ import { useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import { useRulesError, type RulesOutputs } from './hooks';
 import { NoAccess } from './no-access';
+import { LoadError } from '../load-error';
 
 type Row = RulesOutputs['versions']['drafts'][number];
 const helper = createDataTableColumns<Row>();
@@ -109,13 +109,13 @@ export function ChangesPage() {
       }}
       above={
         drafts.isError ? (
-          <Banner tone="negative" title={t('loadFailed')}>
+          <LoadError query={drafts} title={t('loadFailed')}>
             {errorText(drafts.error)}
-          </Banner>
+          </LoadError>
         ) : undefined
       }
       table={
-        !drafts.isLoading && rows.length === 0 && !drafts.isError ? (
+        drafts.isLoadingError ? null : !drafts.isLoading && rows.length === 0 && !drafts.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

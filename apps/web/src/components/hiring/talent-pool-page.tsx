@@ -38,6 +38,7 @@ import type { AppRouter } from '../../server/routers/_app';
 
 type RouterInputs = inferRouterInputs<AppRouter>;
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Row = RouterOutputs['pipeline']['pool']['search']['items'][number];
 type Input_ = NonNullable<RouterInputs['pipeline']['pool']['search']>;
@@ -364,14 +365,14 @@ export function TalentPoolPage() {
               </div>
             )}
             {search.isError && (
-              <Banner tone="negative" title={t('loadFailed')}>
+              <LoadError query={search} title={t('loadFailed')}>
                 {errorText(search.error)}
-              </Banner>
+              </LoadError>
             )}
           </div>
         }
         table={
-          !searching && rows.length === 0 ? (
+          search.isLoadingError ? null : !searching && rows.length === 0 ? (
             <FirstRun
               illustration="inbox"
               title={activeFilters ? t('noMatchTitle') : t('emptyTitle')}
@@ -498,7 +499,8 @@ function InviteDialog({ ids, onClose }: { ids: string[] | null; onClose: () => v
         }
       >
         <div className="flex flex-col gap-4">
-          {live.length === 0 && !openings.isLoading && (
+          {openings.isLoadingError && <LoadError query={openings} />}
+          {live.length === 0 && !openings.isLoading && !openings.isLoadingError && (
             <Banner tone="warning" title={t('noOpenings')} />
           )}
           <Field label={t('opening')} required>

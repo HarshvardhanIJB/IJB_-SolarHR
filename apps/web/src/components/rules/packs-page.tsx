@@ -21,6 +21,7 @@ import { useCan } from '../org/hooks';
 import { downloadText, scopeQuery, useRulesError, type PackItem, type ReadScope } from './hooks';
 import { NoAccess } from './no-access';
 import { ScopeBar } from './scope-bar';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<PackItem>();
 
@@ -165,9 +166,9 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
         <div className="flex flex-col gap-4">
           <ScopeBar scope={scope} onChange={change} />
           {packs.isError && (
-            <Banner tone="negative" title={t('loadFailed')}>
+            <LoadError query={packs} title={t('loadFailed')}>
               {errorText(packs.error)}
-            </Banner>
+            </LoadError>
           )}
           {packs.data && totalUnverified > 0 && (
             <Banner tone="warning" title={t('unverifiedTitle', { count: totalUnverified, place })}>
@@ -180,7 +181,7 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
         </div>
       }
       table={
-        !packs.isLoading && rows.length === 0 && !packs.isError ? (
+        packs.isLoadingError ? null : !packs.isLoading && rows.length === 0 && !packs.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

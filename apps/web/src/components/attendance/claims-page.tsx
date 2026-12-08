@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Chip,
   CollectionPage,
@@ -27,6 +26,7 @@ import {
   type ClaimRow,
 } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<ClaimRow>();
 const TONE = {
@@ -186,7 +186,7 @@ export function ClaimsPage() {
         above={
           <>
             <AttendanceSectionNav />
-            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            {list.isError && <LoadError query={list} title={errorText(list.error)} />}
             <div className="mb-4 flex gap-2">
               <Chip selected={pendingOnly} onSelectedChange={setPendingOnly}>
                 {t('pendingOnly')}
@@ -195,7 +195,7 @@ export function ClaimsPage() {
           </>
         }
         table={
-          !list.isLoading && rows.length === 0 ? (
+          list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
             <FirstRun
               illustration="calendar"
               title={t('emptyTitle')}

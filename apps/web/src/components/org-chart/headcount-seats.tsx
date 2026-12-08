@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   CollectionPage,
   DataTable,
@@ -17,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useErrorText, useLookups, type PositionRow } from '../org/hooks';
 import { OrgSectionNav } from '../org/section-nav';
+import { LoadError } from '../load-error';
 
 type Show = 'approved' | 'filled' | 'open' | 'frozen';
 const shows: Show[] = ['approved', 'filled', 'open', 'frozen'];
@@ -161,35 +161,37 @@ export function HeadcountSeats() {
         <>
           <OrgSectionNav />
           {query.isError && (
-            <Banner tone="negative" title={t('loadFailed')}>
+            <LoadError query={query} title={t('loadFailed')}>
               {errorText(query.error)}
-            </Banner>
+            </LoadError>
           )}
         </>
       }
       table={
-        <DataTable
-          label={t('title', { figure: params ? tc(`figures.${params.show}`) : '' })}
-          data={rows}
-          columns={columns}
-          getRowId={(r) => r.positionId}
-          loading={query.isLoading || params === null}
-          selectable={false}
-          searchPlaceholder={tp('search')}
-          exportFileName="headcount-positions"
-          onRowOpen={(p) => router.push(`/staff/organisation/positions/${p.positionId}`)}
-          renderMobileRow={(p) => (
-            <span className="flex items-center gap-3">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body font-medium">{p.title}</span>
-                <span className="block truncate text-callout text-text-2">
-                  {p.departmentName} · {p.holderName || tp('noHolder')}
+        query.isLoadingError ? null : (
+          <DataTable
+            label={t('title', { figure: params ? tc(`figures.${params.show}`) : '' })}
+            data={rows}
+            columns={columns}
+            getRowId={(r) => r.positionId}
+            loading={query.isLoading || params === null}
+            selectable={false}
+            searchPlaceholder={tp('search')}
+            exportFileName="headcount-positions"
+            onRowOpen={(p) => router.push(`/staff/organisation/positions/${p.positionId}`)}
+            renderMobileRow={(p) => (
+              <span className="flex items-center gap-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium">{p.title}</span>
+                  <span className="block truncate text-callout text-text-2">
+                    {p.departmentName} · {p.holderName || tp('noHolder')}
+                  </span>
                 </span>
+                <GradePill grade={p.gradeCode} />
               </span>
-              <GradePill grade={p.gradeCode} />
-            </span>
-          )}
-        />
+            )}
+          />
+        )
       }
     />
   );

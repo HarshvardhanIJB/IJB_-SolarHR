@@ -23,6 +23,7 @@ import { trpc } from '../../trpc/client';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
 import { SECTION_PATHS, STATUS_TONE, useCan, useCompError, type StructureRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<StructureRow>();
 
@@ -115,7 +116,9 @@ export function StructuresPage() {
           </div>
         }
         table={
-          !list.isLoading && rows.length === 0 && !list.isError ? (
+          list.isLoadingError ? (
+            <LoadError query={list} />
+          ) : !list.isLoading && rows.length === 0 && !list.isError ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
           ) : (
             <DataTable

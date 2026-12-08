@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   CollectionPage,
   DataTable,
@@ -24,6 +23,7 @@ import { useCan, useErrorText, useLookups, type PositionRow } from './hooks';
 import { NoAccess } from './no-access';
 import { OrgSectionNav } from './section-nav';
 import { PositionFormSheet } from './position-form';
+import { LoadError } from '../load-error';
 
 type Occupancy = 'filled' | 'vacant' | 'frozen' | 'planned' | 'closed';
 
@@ -244,14 +244,14 @@ export function PositionsPage() {
           <>
             <OrgSectionNav />
             {positions.isError && positions.error.data?.code !== 'FORBIDDEN' && (
-              <Banner tone="negative" title={t('loadFailed')}>
+              <LoadError query={positions} title={t('loadFailed')}>
                 {errorText(positions.error)}
-              </Banner>
+              </LoadError>
             )}
           </>
         }
         table={
-          empty ? (
+          positions.isLoadingError ? null : empty ? (
             <FirstRun
               illustration="org"
               title={t('emptyTitle')}

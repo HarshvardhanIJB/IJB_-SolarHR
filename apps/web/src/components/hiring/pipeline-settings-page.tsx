@@ -37,12 +37,13 @@ import {
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
 import { usePipelineErrorText, useCan, type RouterOutputs } from './pipeline-hooks';
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Template = RouterOutputs['pipeline']['settings']['templates']['list']['templates'][number];
 
@@ -400,6 +401,7 @@ function ListEditor({
   placeholder,
   rows,
   loading,
+  failure,
   onSave,
   onActive,
   pending,
@@ -411,6 +413,8 @@ function ListEditor({
   placeholder: string;
   rows: { id: string; name: string; active: boolean }[];
   loading: boolean;
+  /** Set when the list could not be loaded: shown instead of the rows and the empty state. */
+  failure: ReactNode;
   onSave: (id: string | null, name: string) => Promise<unknown>;
   onActive: (id: string, active: boolean) => void;
   pending: boolean;
@@ -447,7 +451,9 @@ function ListEditor({
           {t('add')}
         </Button>
       </form>
-      {loading ? (
+      {failure ? (
+        failure
+      ) : loading ? (
         <Skeleton className="h-24" />
       ) : rows.length === 0 ? (
         <EmptyState illustration="inbox" title={emptyText} />
@@ -530,7 +536,8 @@ function Reasons() {
       subtitle={t('subtitle')}
       placeholder={t('placeholder')}
       rows={list.data ?? []}
-      loading={list.isLoading}
+      loading={list.isPending}
+      failure={list.isLoadingError && <LoadError query={list} />}
       pending={save.isPending}
       emptyText={t('empty')}
       testId="reasons-list"
@@ -560,7 +567,8 @@ function TagList() {
       subtitle={t('subtitle')}
       placeholder={t('placeholder')}
       rows={list.data ?? []}
-      loading={list.isLoading}
+      loading={list.isPending}
+      failure={list.isLoadingError && <LoadError query={list} />}
       pending={save.isPending}
       emptyText={t('empty')}
       testId="tags-list"

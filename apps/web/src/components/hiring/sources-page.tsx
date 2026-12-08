@@ -36,6 +36,7 @@ import { useEscapeClose } from '../org-chart/use-escape';
 import { useCan, useHiringErrorText, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Agency = RouterOutputs['hiring']['sources']['agencies']['list'][number];
 type Referral = RouterOutputs['hiring']['sources']['referrals']['list'][number];
@@ -157,7 +158,9 @@ function Agencies() {
           </Button>
         )}
       </div>
-      {!list.isLoading && (list.data?.length ?? 0) === 0 ? (
+      {list.isLoadingError ? (
+        <LoadError query={list} />
+      ) : !list.isLoading && (list.data?.length ?? 0) === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>
@@ -486,7 +489,9 @@ function Referrals() {
       <Banner tone="info" title={t('noteTitle')} className="mb-4">
         {t('note')}
       </Banner>
-      {!list.isLoading && (list.data?.length ?? 0) === 0 ? (
+      {list.isLoadingError ? (
+        <LoadError query={list} />
+      ) : !list.isLoading && (list.data?.length ?? 0) === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

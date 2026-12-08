@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Chip,
   CollectionPage,
   DataTable,
@@ -16,6 +15,7 @@ import { useDecidable } from './decision';
 import { DecisionSheet } from './decision-sheet';
 import { formatClock, formatDay, useClock, useErrorText, type RequestRow } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<RequestRow>();
 const TONE = {
@@ -102,7 +102,7 @@ export function RequestsPage() {
         above={
           <>
             <AttendanceSectionNav />
-            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            {list.isError && <LoadError query={list} title={errorText(list.error)} />}
             <div className="mb-4 flex gap-2">
               <Chip selected={pendingOnly} onSelectedChange={setPendingOnly}>
                 {t('pendingOnly')}
@@ -111,7 +111,7 @@ export function RequestsPage() {
           </>
         }
         table={
-          !list.isLoading && rows.length === 0 ? (
+          list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyText')} />
           ) : (
             <DataTable

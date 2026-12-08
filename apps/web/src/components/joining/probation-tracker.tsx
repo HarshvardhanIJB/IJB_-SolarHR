@@ -16,6 +16,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { JoiningSectionNav } from './nav';
 import { JOINING_PATHS, stateTone, useT, type ProbationItem } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<ProbationItem>();
 type Filter = 'attention' | 'all';
@@ -124,7 +125,9 @@ export function ProbationTrackerPage() {
         </div>
       }
       table={
-        !query.isLoading && rows.length === 0 && !query.isError ? (
+        query.isLoadingError ? (
+          <LoadError query={query} />
+        ) : !query.isLoading && rows.length === 0 && !query.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

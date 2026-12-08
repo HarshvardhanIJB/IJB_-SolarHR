@@ -38,6 +38,7 @@ import {
   type PayOverview,
   type Report,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 type Assignment = NonNullable<PayOverview['current']>;
 
@@ -198,7 +199,9 @@ export function PayPanel({
             </Button>
           }
         />
-        {(exceptions.data ?? []).length === 0 ? (
+        {exceptions.isLoadingError ? (
+          <LoadError query={exceptions} />
+        ) : (exceptions.data ?? []).length === 0 ? (
           <p className="text-callout text-text-2">{t('noExceptions')}</p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
