@@ -402,8 +402,8 @@ describe.skipIf(!gate.available)('movements (database)', () => {
 
   it('refuses a move to another legal entity, saying so', async () => {
     // POS-0013 is a vacant seat of the other legal entity.
-    await expect(
-      as(hrExec, (s) =>
+    const attempt = (by: Actor) =>
+      as(by, (s) =>
         proposeMovement(s, {
           personId: person('POS-0004'),
           kind: 'transfer',
@@ -412,8 +412,12 @@ describe.skipIf(!gate.available)('movements (database)', () => {
           teamHandling: 'stay',
           reason: 'To the projects company',
         }),
-      ),
-    ).rejects.toMatchObject({ code: 'errors.movements.otherEmployer' });
+      );
+    await expect(attempt(hrAdmin)).rejects.toMatchObject({
+      code: 'errors.movements.otherEmployer',
+    });
+    // The HR executive's scope is one company: a seat of the other one is simply not there.
+    await expect(attempt(hrExec)).rejects.toBeInstanceOf(NotFoundError);
     const options = await as(hrExec, (s) => movementOptions(s, { personId: person('POS-0004') }));
     expect(options.vacantSeats.map((v) => v.positionId)).not.toContain(seat('POS-0013'));
   });

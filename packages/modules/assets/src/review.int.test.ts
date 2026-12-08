@@ -65,7 +65,7 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
       )
     ).id;
   const issue = (code: string, items: { typeId: string; assetId?: string }[]) =>
-    as(hrExec, (s) => issueHandover(s, { personId: person(code), items }, deps()));
+    as(hrAdmin, (s) => issueHandover(s, { personId: person(code), items }, deps()));
   const held = (code: string) =>
     t.client.db
       .select()
@@ -167,8 +167,8 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     await t.client.db
       .update(employments)
       .set({ endDate: '2025-12-31' })
-      .where(eq(employments.personId, person('POS-0010')));
-    await expect(issue('POS-0010', [{ typeId: type('HELMET') }])).rejects.toMatchObject({
+      .where(eq(employments.personId, person('POS-0012')));
+    await expect(issue('POS-0012', [{ typeId: type('HELMET') }])).rejects.toMatchObject({
       code: 'errors.assets.hasLeft',
     });
   });
@@ -183,18 +183,18 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     await as(hrExec, (s) => returnHolding(s, { holdingId: first!.id, condition: 'good' }));
     expect(await lines()).toHaveLength(1);
 
-    await issue('POS-0006', [{ typeId: type('HELMET') }, { typeId: type('HELMET') }]);
-    const sent = await sendClearance('POS-0006');
-    const [returned] = await held('POS-0006');
+    await issue('POS-0001', [{ typeId: type('HELMET') }, { typeId: type('HELMET') }]);
+    const sent = await sendClearance('POS-0001');
+    const [returned] = await held('POS-0001');
     await as(hrExec, (s) => returnHolding(s, { holdingId: returned!.id, condition: 'good' }));
     await as(hrAdmin, (s) => approveRequest(s, sent.approvalRequestId));
-    const view = await as(hrExec, (s) => clearanceView(s, person('POS-0006')));
+    const view = await as(hrExec, (s) => clearanceView(s, person('POS-0001')));
     expect(view.clearance).toMatchObject({ status: 'draft', returnedReason: 'items_changed' });
     expect(view.clearance!.lines).toHaveLength(1);
-    expect(await held('POS-0006')).toHaveLength(1);
+    expect(await held('POS-0001')).toHaveLength(1);
     const again = await as(hrExec, (s) => submitClearance(s, sent.id));
     await as(hrAdmin, (s) => approveRequest(s, again.approvalRequestId));
-    expect(await held('POS-0006')).toHaveLength(0);
+    expect(await held('POS-0001')).toHaveLength(0);
     expect(second).toBeDefined();
     expect(id).toBeDefined();
   });
@@ -202,15 +202,16 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
   it('decides the recovery when a held thing is written off, by someone who may', async () => {
     const assetId = await laptop('RV-WO-1');
     await issue('POS-0003', [{ typeId: type('LAPTOP'), assetId }]);
-    const request = await as(hrAdmin, (s) =>
-      requestWriteOff(s, assetId, { toStatus: 'lost', reason: 'Stolen from a site office' }),
-    );
+    // A second approver on the route when the request is sent.
     const second = await addStaffUser(t, {
       name: 'Second Demo-Admin',
       role: 'hr_admin',
       scope: 'all',
       personId: null,
     });
+    const request = await as(hrAdmin, (s) =>
+      requestWriteOff(s, assetId, { toStatus: 'lost', reason: 'Stolen from a site office' }),
+    );
     const without: Actor = {
       ...second,
       grants: second.grants.filter((g) => g.permission !== 'assets.write_off.approve'),
@@ -229,9 +230,9 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
 
   it('caps a typed figure at the value of the thing', async () => {
     const assetId = await laptop('RV-CAP-1');
-    await issue('POS-0002', [{ typeId: type('LAPTOP'), assetId }]);
-    await as(hrExec, (s) => openClearance(s, { personId: person('POS-0002') }));
-    const [line] = (await as(hrExec, (s) => clearanceView(s, person('POS-0002')))).clearance!.lines;
+    await issue('POS-0004', [{ typeId: type('LAPTOP'), assetId }]);
+    await as(hrExec, (s) => openClearance(s, { personId: person('POS-0004') }));
+    const [line] = (await as(hrExec, (s) => clearanceView(s, person('POS-0004')))).clearance!.lines;
     const over = {
       lineId: line!.id,
       outcome: 'not_returned' as const,
@@ -261,8 +262,8 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
   });
 
   it('sends a reminder that failed on the next run, and stops long after it was due', async () => {
-    await issue('POS-0004', [{ typeId: type('HELMET') }]);
-    const [holding] = await held('POS-0004');
+    await issue('POS-0008', [{ typeId: type('HELMET') }]);
+    const [holding] = await held('POS-0008');
     const due = holding!.replacementDueOn!;
     const near = (days: number) =>
       new Date(Date.parse(`${due}T10:00:00+05:30`) + days * 86_400_000);

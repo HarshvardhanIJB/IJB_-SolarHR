@@ -123,11 +123,21 @@ describe.skipIf(!gate.available)('record changes: review findings (database)', (
   });
 
   it('frees the part when a request is sent back', async () => {
-    const open = await ask({ nationality: 'Indian by birth' });
+    const live = (line1: string) =>
+      as(employee, (s) =>
+        requestMyChange(s, {
+          section: 'address',
+          values: { kind: 'current', line1, city: 'Pune', stateCode: 'MH', pincode: '411045' },
+        }),
+      );
+    const open = await live('1 First Demo Street');
+    await expect(live('2 Second Demo Street')).rejects.toMatchObject({
+      code: 'errors.people.changePending',
+    });
     await as(hrAdmin, (s) =>
       sendBackRequest(s, open.approvalRequestId, { comment: 'Attach the proof' }),
     );
-    const second = await ask({ nationality: 'Nepali' });
+    const second = await live('2 Second Demo Street');
     await expect(as(employee, (s) => resubmitMyChange(s, open.id))).rejects.toMatchObject({
       code: 'errors.people.changePending',
     });

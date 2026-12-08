@@ -57,6 +57,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.assets.register.uploadRequest({ assetId: ID, typeKey: 'asset_photo', title: 'x', ...FILE }),
   'assets.register.uploadComplete': (c) =>
     c.assets.register.uploadComplete({ assetId: ID, intentId: ID }),
+  'assets.register.writeOffPreview': (c) => c.assets.register.writeOffPreview({ assetId: ID }),
   'assets.register.download': (c) => c.assets.register.download({ assetId: ID, documentId: ID }),
   'assets.types.list': (c) => c.assets.types.list(),
   'assets.types.save': (c) =>
@@ -112,6 +113,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'records.changes.request': (c) =>
     c.records.changes.request({ section: 'details', values: { bloodGroup: 'O+' } }),
   'records.changes.withdraw': (c) => c.records.changes.withdraw({ requestId: ID }),
+  'records.changes.resubmit': (c) => c.records.changes.resubmit({ requestId: ID }),
   'records.changes.uploadRequest': (c) =>
     c.records.changes.uploadRequest({ requestId: ID, title: 'x', ...FILE }),
   'records.changes.uploadComplete': (c) =>

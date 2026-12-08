@@ -45,6 +45,7 @@ describe.skipIf(!gate.available)('movements: review findings (database)', () => 
     kind: 'redesignation' as const,
     effectiveOn: today(),
     changes: { title },
+    teamHandling: 'stay' as const,
     reason: 'The role has grown this year',
     ...extra,
   });
