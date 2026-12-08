@@ -740,10 +740,14 @@ function Figures({ id, name }: { id: string; name: string }) {
       <Card padding="md" data-testid="totals">
         <CardHeader title={t('totals')} />
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Total label={t('paidNow')} value={money(r.totals.paidNow)} />
-          <Total label={t('heldSalary')} value={money(r.totals.heldSalary)} />
-          <Total label={t('payable')} value={money(r.totals.payable)} />
-          <Total label={t('recoverable')} value={money(r.totals.recoverable)} />
+          <Total testId="total-paid-now" label={t('paidNow')} value={money(r.totals.paidNow)} />
+          <Total testId="total-held" label={t('heldSalary')} value={money(r.totals.heldSalary)} />
+          <Total testId="total-payable" label={t('payable')} value={money(r.totals.payable)} />
+          <Total
+            testId="total-recoverable"
+            label={t('recoverable')}
+            value={money(r.totals.recoverable)}
+          />
           <Total
             strong
             className="sm:col-span-2"
