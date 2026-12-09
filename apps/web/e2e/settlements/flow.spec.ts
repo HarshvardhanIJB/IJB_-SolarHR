@@ -116,7 +116,7 @@ test('an approved bonus run says who pays each person not yet paid', async ({
   await expect(row(PEOPLE.bala).getByRole('link', { name: 'Open the settlement' })).toBeVisible();
   // Dev's settlement is being checked: it must be sent back or reopened first.
   await expect(row(PEOPLE.dev)).toHaveAttribute('data-action', 'reopen_settlement');
-  await expect(row(PEOPLE.dev)).toContainText('send it back or reopen it');
+  await expect(row(PEOPLE.dev)).toContainText('send it back (or reopen it if approved)');
   // People staying are paid with the bonus pay month's payroll.
   await expect(row(PEOPLE.director)).toHaveAttribute('data-action', 'pay_month_run');
   await expect(row(PEOPLE.director)).toContainText('Paid with the April 2027 payroll');

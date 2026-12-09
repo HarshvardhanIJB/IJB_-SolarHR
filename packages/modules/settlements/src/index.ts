@@ -79,5 +79,11 @@ export {
   serviceStarts,
   type ServiceOf,
 } from './service';
-export { bonusUnpaid, type BonusUnpaidRow, type UnpaidAction, type UnpaidClaim } from './unpaid';
+export {
+  bonusUnpaid,
+  type BonusUnpaidRow,
+  type UnpaidAction,
+  type UnpaidCannot,
+  type UnpaidClaim,
+} from './unpaid';
 export { claimLive, holderOf, type ClaimHolder } from './claims';

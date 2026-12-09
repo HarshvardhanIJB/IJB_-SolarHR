@@ -192,7 +192,7 @@ export async function previewPersonPay(
         session,
         sourceRun,
         [{ personId: member.personId, employmentId: member.employmentId }],
-        { skipSources: skip },
+        { purpose: 'read', skipSources: skip },
       );
       const mine = loaded.get(member.personId);
       if (mine) oneOffs = mine;

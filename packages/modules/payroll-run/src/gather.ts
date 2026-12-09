@@ -40,7 +40,11 @@ import {
   type TimeFacts,
 } from './pure';
 import { settingsOn } from './groups';
-import { listPayrollInputSources, type PayrollInputItem } from './sources';
+import {
+  listPayrollInputSources,
+  type PayrollInputItem,
+  type PayrollSourcePurpose,
+} from './sources';
 
 /*
  * Loading what a run needs, through the other modules' exported functions only, under a session that
@@ -355,7 +359,7 @@ export async function loadOneOffs(
   s: ScopedSession,
   run: RunRow,
   people: readonly { personId: string; employmentId: string }[],
-  options: { skipSources?: ReadonlySet<string> } = {},
+  options: { purpose: PayrollSourcePurpose; skipSources?: ReadonlySet<string> },
 ): Promise<Map<string, OneOffs>> {
   const out = new Map<string, OneOffs>();
   const get = (id: string): OneOffs => {
@@ -414,6 +418,7 @@ export async function loadOneOffs(
         payDate: run.payDate,
       },
       people: [...people],
+      purpose: options.purpose,
     });
     for (const [personId, items] of loaded) {
       if (items.length === 0) continue;

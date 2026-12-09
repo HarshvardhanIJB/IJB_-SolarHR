@@ -5,7 +5,7 @@ import {
   claimStep,
   runMayTake,
   sameClaim,
-  unpaidAction,
+  unpaidNext,
   type ClaimRef,
   type PayerSettlement,
 } from './index';
@@ -15,7 +15,7 @@ import {
  * events: settlements opened, computed, approved, cancelled and reopened; people held, released,
  * excluded and included; regular and supplementary runs of the pay month computed, approved,
  * locked, sent back, cancelled and paid; rehires. The machine uses the same decisions as the
- * database code (`claimStep`, `claimIsLive`, `runMayTake`, `bonusPayer`, `unpaidAction`) and models
+ * database code (`claimStep`, `claimIsLive`, `runMayTake`, `bonusPayer`, `unpaidNext`) and models
  * what the services and the lock hook refuse. After every step: no row has two claimants, a paid row
  * was paid by its claimant, no row is paid twice (counted from the payments themselves: lines paid
  * by a run, held lines paid by the run releasing them, bonus carried by a paid settlement), and an
@@ -291,9 +291,9 @@ class Model {
         row.claim = null;
     for (const r of this.runs) if (r.status === 'draft') this.dirty(r);
   }
-  reopenSettlement(s: MSettlement) {
-    if (s.status !== 'approved') refuse('notApproved');
-    if (
+  /** `reopenSettlement` refuses: a locked run pays the leaver's final month (`runLocked`). */
+  reopenRefused(s: MSettlement): boolean {
+    return (
       s.inPayMonth &&
       this.runs.some(
         (r) =>
@@ -302,8 +302,11 @@ class Model {
             (p) => p.person === s.person && p.mode === 'full' && p.state === 'included',
           ),
       )
-    )
-      refuse('runLocked');
+    );
+  }
+  reopenSettlement(s: MSettlement) {
+    if (s.status !== 'approved') refuse('notApproved');
+    if (this.reopenRefused(s)) refuse('runLocked');
     s.status = 'draft';
     this.computeSettlement(s);
   }
@@ -420,11 +423,28 @@ class Model {
         expect(row.claim, `${label}: ${row.id} paid without claim`).not.toBeNull();
       if (row.paidBy === null && !this.live(row)) {
         const should = bonusPayer({ employmentId: row.employment }, this.payers(row.person));
-        const action = unpaidAction({
-          shouldSettlementStatus: should ? this.settlement(should)!.status : null,
-          pastPayMonth: this.finalMonthLocked(row.person),
+        // Everyone in the model is employed in the pay month; the pay-month run is the regular one.
+        const s = should ? this.settlement(should)! : null;
+        const base = this.regular();
+        const mine = base?.people.find((p) => p.person === row.person && p.mode === 'full');
+        const next = unpaidNext({
+          should: s
+            ? {
+                status: s.status,
+                blocked: s.inPayMonth && this.finalMonthLocked(s.person),
+                runLocked: s.status === 'approved' && this.reopenRefused(s),
+              }
+            : null,
+          employedInPayMonth: true,
+          payMonthRun: base && mine ? { status: base.status, personState: mine.state } : null,
         });
-        expect(action, `${label}: ${row.id} has no action`).toBeTruthy();
+        // An action, or a stated reason why none can work now (never silence).
+        expect(next.action ?? next.cannot, `${label}: ${row.id} has no next step`).toBeTruthy();
+        // The action shown is one the model accepts for that person now.
+        if (next.action === 'reopen_settlement' && s?.status === 'approved')
+          expect(this.reopenRefused(s), `${label}: ${row.id} reopen refused`).toBe(false);
+        if (next.action === 'compute_settlement')
+          expect(s!.inPayMonth && this.finalMonthLocked(s!.person)).toBe(false);
       }
     }
   }

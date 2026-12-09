@@ -64,6 +64,12 @@ export type { BonusRunRow };
 
 export interface BonusPersonOutcome extends BonusOutcome {
   exGratiaCategory: string;
+  /**
+   * A leaver whose final settlement paid this year's bonus pro rata (review 4): what it paid and at
+   * which rate. The row is not payable here; the outcome beside it is the declared rate's, so the
+   * register shows any shortfall.
+   */
+  paidAtExit?: { bonus: bigint; exGratia: bigint; ratePercent: string };
 }
 
 interface BonusTotals {
@@ -254,10 +260,22 @@ async function gather(s: ScopedSession, run: BonusRunRow, book: RuleBook): Promi
         )
     : [];
   const settled = new Set<string>();
+  const atExit = new Map<string, { bonus: bigint; exGratia: bigint; ratePercent: string }>();
   for (const r of settledRows) {
     if (!r.resultEnc) continue;
-    const result = await unsealJson<{ bonus: unknown }>(s, 'settlements.result', r.resultEnc);
-    if (result.bonus) settled.add(r.personId);
+    const result = await unsealJson<{ bonus: BonusOutcome | null }>(
+      s,
+      'settlements.result',
+      r.resultEnc,
+    );
+    if (!result.bonus) continue;
+    settled.add(r.personId);
+    const had = atExit.get(r.personId);
+    atExit.set(r.personId, {
+      bonus: (had?.bonus ?? 0n) + result.bonus.bonus,
+      exGratia: (had?.exGratia ?? 0n) + result.bonus.exGratia,
+      ratePercent: result.bonus.rateApplied,
+    });
   }
   const policy = readSettlementPolicy(book, run.yearTo);
   const totals: BonusTotals = {
@@ -273,8 +291,9 @@ async function gather(s: ScopedSession, run: BonusRunRow, book: RuleBook): Promi
     const list = byPerson.get(personId)!;
     const f = seat.get(personId);
     const isSettled = settled.has(personId);
-    let outcome: BonusPersonOutcome | null = null;
-    if (!isSettled) {
+    let outcome: BonusPersonOutcome;
+    // Everyone is computed at the declared rate; a settled leaver's figure is shown, not paid.
+    {
       const warnings: string[] = [];
       const months = list.map((m) => ({
         periodFrom: m.periodFrom,
@@ -282,7 +301,8 @@ async function gather(s: ScopedSession, run: BonusRunRow, book: RuleBook): Promi
         daysWorked: m.payableDays,
         minimumWageMonthly: minimumWageOf(book, m, warnings),
       }));
-      if (warnings.length > 0) totals.minimumWageUnknown = (totals.minimumWageUnknown ?? 0) + 1;
+      if (warnings.length > 0 && !isSettled)
+        totals.minimumWageUnknown = (totals.minimumWageUnknown ?? 0) + 1;
       const o = computeBonus(book, {
         scope: { country: COUNTRY },
         date: run.yearTo,
@@ -291,6 +311,19 @@ async function gather(s: ScopedSession, run: BonusRunRow, book: RuleBook): Promi
         exGratia: run.exGratia ? policy.policy.exGratia : null,
       });
       outcome = { ...o, exGratiaCategory: policy.policy.categories.exGratia };
+      // Paid in the final settlement: shown beside the declared rate's amount, never paid here.
+      if (isSettled) {
+        outcome.paidAtExit = atExit.get(personId)!;
+        totals.people += 1;
+        people.push({
+          personId,
+          employmentId: f?.employmentId ?? null,
+          departmentId: f?.departmentId ?? null,
+          outcome,
+          settled: true,
+        });
+        continue;
+      }
       totals.bonus += o.bonus;
       totals.exGratia += o.exGratia;
       if (o.bonus > 0n) totals.eligible += 1;
@@ -338,14 +371,17 @@ export async function computeBonusRun(
       personId: person.personId,
       employmentId: person.employmentId,
       departmentId: person.departmentId,
-      outcome: !o
-        ? 'excluded'
-        : o.bonus > 0n
-          ? 'eligible'
-          : o.exGratia > 0n
-            ? 'ex_gratia'
-            : 'excluded',
-      exclusion: !o ? 'settled' : o.bonus > 0n ? null : (o.exclusion ?? 'no_wages'),
+      // A leaver paid in the final settlement is never payable here (`settledElsewhere`).
+      outcome:
+        !o || person.settled
+          ? 'excluded'
+          : o.bonus > 0n
+            ? 'eligible'
+            : o.exGratia > 0n
+              ? 'ex_gratia'
+              : 'excluded',
+      exclusion:
+        !o || person.settled ? 'settled' : o.bonus > 0n ? null : (o.exclusion ?? 'no_wages'),
       resultEnc: o ? await sealJson(s, SEAL.bonusPerson, o) : null,
       settledElsewhere: person.settled,
     });
@@ -621,6 +657,11 @@ export interface BonusRegisterRow {
   exGratiaWages: string | null;
   exGratia: string | null;
   paid: boolean;
+  /**
+   * A leaver whose final settlement paid this year's bonus: what it paid (paise as text, null while
+   * masked), at which rate, and the shortfall against the declared rate's bonus (zero when none).
+   */
+  atExit: { bonus: string | null; ratePercent: string; shortfall: string | null } | null;
 }
 
 export interface BonusRunView extends BonusRunListRow {
@@ -698,6 +739,17 @@ export async function getBonusRun(
       exGratiaWages: shown(o?.exGratiaWages),
       exGratia: shown(o?.exGratia),
       paid: person.paidRunId !== null,
+      atExit: o?.paidAtExit
+        ? {
+            bonus: shown(BigInt(o.paidAtExit.bonus)),
+            ratePercent: o.paidAtExit.ratePercent,
+            shortfall: shown(
+              BigInt(o.bonus) > BigInt(o.paidAtExit.bonus)
+                ? BigInt(o.bonus) - BigInt(o.paidAtExit.bonus)
+                : 0n,
+            ),
+          }
+        : null,
     });
   }
   register.sort((a, b) => a.name.localeCompare(b.name));

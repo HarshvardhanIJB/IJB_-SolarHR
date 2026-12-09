@@ -21,6 +21,7 @@ const row = (paise: string) => ({
   exGratiaWages: '0',
   exGratia: '-5',
   paid: false,
+  atExit: null,
 });
 
 describe('bonus register sheet', () => {
@@ -48,6 +49,41 @@ describe('bonus register sheet', () => {
     // The largest amount still comes back to the same paise.
     const big = sheet.getRow(4).getCell(6).value as number;
     expect(big.toFixed(2)).toBe(exactRupees(MAX_REGISTER_PAISE));
+  });
+
+  it('shows a leaver paid at exit beside the declared rate, with the shortfall (review 4)', async () => {
+    const book = new ExcelJS.Workbook();
+    fillRegister(book, {
+      entityName: 'Invented Entity',
+      yearFrom: '2026-04-01',
+      yearTo: '2027-03-31',
+      ratePercent: '12',
+      register: [
+        {
+          ...row('4200000'),
+          outcome: 'excluded',
+          exclusion: 'settled',
+          rateApplied: '12',
+          bonus: '504000',
+          atExit: { bonus: '349860', ratePercent: '8.33', shortfall: '154140' },
+        },
+        row('8400012'),
+      ],
+    });
+    const again = new ExcelJS.Workbook();
+    await again.xlsx.load(await book.xlsx.writeBuffer());
+    const sheet = again.getWorksheet('Bonus register')!;
+    expect(sheet.getRow(2).getCell(12).value).toBe('Paid at exit (₹)');
+    expect(sheet.getRow(2).getCell(14).value).toBe('Shortfall at declared rate (₹)');
+    const leaver = sheet.getRow(3);
+    expect(leaver.getCell(3).value).toBe('Paid in the final settlement');
+    expect(leaver.getCell(8).value).toBe(5040);
+    expect(leaver.getCell(12).value).toBe(3498.6);
+    expect(leaver.getCell(13).value).toBe(8.33);
+    expect(leaver.getCell(14).value).toBe(1541.4);
+    expect(leaver.getCell(14).numFmt).toBe(RUPEE_FORMAT);
+    // Someone not settled has the exit columns empty.
+    expect(sheet.getRow(4).getCell(12).value).toBeNull();
   });
 
   it('never writes an amount a double cannot hold exactly', () => {

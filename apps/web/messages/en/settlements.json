@@ -394,7 +394,8 @@
       "days": "Days worked",
       "wages": "Bonus wages",
       "bonus": "Bonus",
-      "exGratia": "Ex-gratia"
+      "exGratia": "Ex-gratia",
+      "atExit": "Paid at exit: {bonus} at {rate}%. At this run's rate the bonus is the amount shown; shortfall {shortfall}."
     },
     "outcome": {
       "eligible": "Eligible",
@@ -402,21 +403,29 @@
       "excluded": "Not eligible"
     },
     "unpaid": {
-      "title": "Not yet paid",
-      "text": "Everyone this run pays who has not been paid yet, and who will pay them.",
+      "title": "Not yet paid ({count})",
+      "text": "Everyone this run pays who has not been paid yet, and who will pay them. The run stays approved, not paid, until everyone here is paid.",
       "claim": {
         "settlement": "Paid with their final settlement ({status}).",
         "regular": "Paid with the {month} payroll.",
         "supplementary": "Paid in a supplementary run for {month}.",
-        "held": "In the {month} payroll, held: paid when the hold is released."
+        "held": "In the {month} payroll, held: paid when the hold is released.",
+        "elsewhere": "Claimed by a payroll run or a final settlement you cannot open."
       },
       "action": {
         "compute_settlement": "Their final settlement pays it: compute the settlement again.",
-        "reopen_settlement": "Their final settlement pays it: send it back or reopen it, and compute it again.",
+        "reopen_settlement": "Their final settlement pays it: send it back (or reopen it if approved) and compute it again.",
         "pay_month_run": "Paid with the {month} payroll when it is computed.",
-        "supplementary_run": "Not in any payroll yet: add them to a supplementary run for one-off payments; the bonus comes with them."
+        "supplementary_run": "Not in any payroll yet: add them to a supplementary run for one-off payments; the bonus comes with them.",
+        "include_in_pay_month_run": "Left out of the {month} payroll: send that run back if it has gone on, put them back in it and compute it again."
       },
-      "openSettlement": "Open the settlement"
+      "openSettlement": "Open the settlement",
+      "cannot": {
+        "settlement_blocked": "Their final settlement is blocked by a problem and takes no bonus while it is: resolve the problem and compute it again, or cancel the settlement.",
+        "settlement_run_locked": "A locked payroll run pays their final settlement without this bonus, so it cannot be reopened. Once that run is paid, the bonus falls to payroll.",
+        "former_employee": "Former employee: cannot be paid through payroll yet. They had no employment in {month}, so no payroll run of that month can include them.",
+        "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it."
+      }
     }
   },
   "bonusStatus": {

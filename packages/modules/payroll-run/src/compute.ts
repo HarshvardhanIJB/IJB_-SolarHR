@@ -306,6 +306,7 @@ export async function buildRows(
     s,
     run,
     todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+    { purpose: 'compute' },
   );
   const earlier = await loadEarlier(
     s,
@@ -652,10 +653,12 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+  // A read: the fingerprint is asked by the run page, the checks and the lock (never commits).
   const oneOffs = await loadOneOffs(
     s,
     run,
     todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+    { purpose: 'read' },
   );
   const orgId = s.actor.orgId;
   const built: BuiltRow[] = [];

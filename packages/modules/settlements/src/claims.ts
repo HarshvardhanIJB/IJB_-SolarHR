@@ -1,6 +1,8 @@
-import { and, eq, inArray, isNull, ne, notInArray, or } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, ne, notInArray, or, type SQL } from '@solarhr/db/orm';
 import { bonusRunPeople, bonusRuns, payrollRunPeople, payrollRuns, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { now as clockNow } from './clock';
+import { AUDIT } from './constants';
 import { bonusPayer, claimIsLive, claimStep, type ClaimRef } from './pure';
 import { payerSettlements } from './service';
 
@@ -88,16 +90,73 @@ export async function lockDueRows(
   }));
 }
 
-async function setClaim(t: ScopedSession, rowId: string, holder: ClaimHolder | null) {
+/**
+ * Why a claim changed hands, recorded with it. Every take, release and payment is audited on the
+ * bonus row (old and new claimant, why; never an amount), under the session that caused it.
+ */
+export type ClaimWhy =
+  | 'run_computed'
+  | 'settlement_computed'
+  | 'holder_ended'
+  | 'settlement_cancelled'
+  | 'settlement_not_carrying'
+  | 'settlement_not_ok'
+  | 'settlement_compute_failed'
+  | 'person_excluded'
+  | 'paid';
+
+export interface ClaimAudit {
+  /** The session the audit names (the person computing, cancelling, locking or paying). */
+  by: ScopedSession;
+  why: ClaimWhy;
+}
+
+const asClaimant = (holder: ClaimHolder | null) =>
+  holder
+    ? holder.kind === 'run'
+      ? { kind: 'run', runPersonId: holder.runPersonId }
+      : { kind: 'settlement', settlementId: holder.settlementId }
+    : null;
+
+async function auditClaim(
+  row: Pick<BonusRow, 'id' | 'runId' | 'personId'>,
+  action: 'taken' | 'released' | 'paid',
+  from: ClaimHolder | null,
+  to: ClaimHolder | null,
+  audit: ClaimAudit,
+  extra: Record<string, unknown> = {},
+) {
+  await audit.by.audit({
+    action: `settlements.bonus_claim.${action}`,
+    entityType: AUDIT.bonusRow,
+    entityId: row.id,
+    metadata: {
+      bonusRunId: row.runId,
+      personId: row.personId,
+      from: asClaimant(from),
+      to: asClaimant(to),
+      why: audit.why,
+      ...extra,
+    },
+  });
+}
+
+async function setClaim(
+  t: ScopedSession,
+  row: BonusRow,
+  holder: ClaimHolder | null,
+  audit: ClaimAudit,
+): Promise<BonusRow> {
   const [updated] = await t.tx
     .update(bonusRunPeople)
     .set({
       claimRunPersonId: holder?.kind === 'run' ? holder.runPersonId : null,
       claimSettlementId: holder?.kind === 'settlement' ? holder.settlementId : null,
-      claimedAt: holder ? new Date() : null,
+      claimedAt: holder ? clockNow() : null,
     })
-    .where(eq(bonusRunPeople.id, rowId))
+    .where(eq(bonusRunPeople.id, row.id))
     .returning();
+  await auditClaim(row, holder ? 'taken' : 'released', holderOf(row), holder, audit);
   return updated!;
 }
 
@@ -110,7 +169,9 @@ export async function claimRows(
   t: ScopedSession,
   rows: readonly BonusRow[],
   holder: ClaimHolder,
-  options: { take: boolean; payrollMayTake?: (row: BonusRow) => boolean },
+  options:
+    | { take: false; payrollMayTake?: (row: BonusRow) => boolean }
+    | { take: true; audit: ClaimAudit; payrollMayTake?: (row: BonusRow) => boolean },
 ): Promise<BonusRow[]> {
   if (rows.length === 0) return [];
   const payers = await payerSettlements(
@@ -141,67 +202,79 @@ export async function claimRows(
       continue;
     }
     // A holder that has ended is released first (the database refuses a takeover).
-    if (step === 'release_and_take') await setClaim(t, row.id, null);
-    out.push(await setClaim(t, row.id, holder));
+    const free =
+      step === 'release_and_take'
+        ? await setClaim(t, row, null, { by: options.audit.by, why: 'holder_ended' })
+        : row;
+    out.push(await setClaim(t, free, holder, options.audit));
   }
   return out;
+}
+
+/**
+ * The unpaid rows matching `where`, locked in id order: every path locks bonus rows by id, after
+ * any settlement or payroll run it locks (the one lock order, docs/handoffs/WP-37.md).
+ */
+async function lockClaimed(t: ScopedSession, where: SQL): Promise<BonusRow[]> {
+  return t.tx
+    .select()
+    .from(bonusRunPeople)
+    .where(and(eq(bonusRunPeople.orgId, t.actor.orgId), isNull(bonusRunPeople.paidRunId), where))
+    .orderBy(bonusRunPeople.id)
+    .for('update');
 }
 
 /** Ends a settlement's claims, except on the rows it still carries. */
 export async function releaseSettlementClaims(
   t: ScopedSession,
   settlementId: string,
-  keep: readonly string[] = [],
+  keep: readonly string[],
+  audit: ClaimAudit,
 ): Promise<void> {
-  await t.tx
-    .update(bonusRunPeople)
-    .set({ claimSettlementId: null, claimedAt: null })
-    .where(
-      and(
-        eq(bonusRunPeople.claimSettlementId, settlementId),
-        isNull(bonusRunPeople.paidRunId),
-        ...(keep.length ? [notInArray(bonusRunPeople.id, [...keep])] : []),
-      ),
-    );
+  const rows = await lockClaimed(
+    t,
+    and(
+      eq(bonusRunPeople.claimSettlementId, settlementId),
+      ...(keep.length ? [notInArray(bonusRunPeople.id, [...keep])] : []),
+    )!,
+  );
+  for (const row of rows) await setClaim(t, row, null, audit);
 }
 
 /** Ends the claims of run person rows that no longer carry a bonus (excluded from the run). */
 export async function releaseRunClaims(
   t: ScopedSession,
   runPersonIds: readonly string[],
+  audit: ClaimAudit,
 ): Promise<void> {
   if (runPersonIds.length === 0) return;
-  await t.tx
-    .update(bonusRunPeople)
-    .set({ claimRunPersonId: null, claimedAt: null })
-    .where(
-      and(
-        inArray(bonusRunPeople.claimRunPersonId, [...runPersonIds]),
-        isNull(bonusRunPeople.paidRunId),
-      ),
-    );
+  const rows = await lockClaimed(t, inArray(bonusRunPeople.claimRunPersonId, [...runPersonIds]));
+  for (const row of rows) await setClaim(t, row, null, audit);
 }
 
 /** Marks rows paid by a payment of their claimant (the database checks the claimant paid it). */
 export async function markClaimsPaid(
   t: ScopedSession,
   input: { runId: string; runPersonIds?: readonly string[]; settlementIds?: readonly string[] },
+  by: ScopedSession,
 ): Promise<string[]> {
   const people = input.runPersonIds ?? [];
   const settled = input.settlementIds ?? [];
   if (people.length === 0 && settled.length === 0) return [];
-  const marked = await t.tx
-    .update(bonusRunPeople)
-    .set({ paidRunId: input.runId })
-    .where(
-      and(
-        isNull(bonusRunPeople.paidRunId),
-        or(
-          ...(people.length ? [inArray(bonusRunPeople.claimRunPersonId, [...people])] : []),
-          ...(settled.length ? [inArray(bonusRunPeople.claimSettlementId, [...settled])] : []),
-        ),
-      ),
-    )
-    .returning({ runId: bonusRunPeople.runId });
-  return [...new Set(marked.map((m) => m.runId))];
+  const rows = await lockClaimed(
+    t,
+    or(
+      ...(people.length ? [inArray(bonusRunPeople.claimRunPersonId, [...people])] : []),
+      ...(settled.length ? [inArray(bonusRunPeople.claimSettlementId, [...settled])] : []),
+    )!,
+  );
+  for (const row of rows) {
+    await t.tx
+      .update(bonusRunPeople)
+      .set({ paidRunId: input.runId })
+      .where(eq(bonusRunPeople.id, row.id));
+    const holder = holderOf(row);
+    await auditClaim(row, 'paid', holder, holder, { by, why: 'paid' }, { paidRunId: input.runId });
+  }
+  return [...new Set(rows.map((r) => r.runId))];
 }

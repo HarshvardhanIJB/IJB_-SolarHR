@@ -70,17 +70,63 @@ export function runMayTake(input: {
   return input.runKind === 'supplementary' && input.mode === 'one_off';
 }
 
+/**
+ * What gets an unclaimed row paid, only when the code accepts it for that person now:
+ * compute_settlement: their draft settlement takes it when computed again;
+ * reopen_settlement: send the settlement back (verifying, verified) or reopen it (approved), compute;
+ * include_in_pay_month_run: they are excluded from the pay month's regular run: put them back
+ *   (send the run back first if it has gone on) and compute it;
+ * pay_month_run: the pay month's regular run takes it when it computes them;
+ * supplementary_run: the pay month's regular run is locked: add them to a supplementary run.
+ */
 export type UnpaidActionCode =
-  'compute_settlement' | 'reopen_settlement' | 'pay_month_run' | 'supplementary_run';
+  | 'compute_settlement'
+  | 'reopen_settlement'
+  | 'include_in_pay_month_run'
+  | 'pay_month_run'
+  | 'supplementary_run';
 
-/** The one action that gets an unclaimed row paid. */
-export function unpaidAction(input: {
-  /** The stage of the settlement that should take it, or null when payroll should. */
-  shouldSettlementStatus: string | null;
-  /** The pay month's regular run is locked or paid with the person in it. */
-  pastPayMonth: boolean;
-}): UnpaidActionCode {
-  if (input.shouldSettlementStatus !== null)
-    return input.shouldSettlementStatus === 'draft' ? 'compute_settlement' : 'reopen_settlement';
-  return input.pastPayMonth ? 'supplementary_run' : 'pay_month_run';
+/**
+ * Why nothing the user can do now gets it paid:
+ * settlement_blocked: their draft settlement is blocked by a problem and takes no bonus while it is;
+ * settlement_run_locked: a locked run pays their approved settlement without it; it cannot reopen;
+ * former_employee: no employment in the pay month, so no payroll run of that month can include
+ *   them (paying former employees through payroll is not built yet).
+ */
+export type UnpaidCannotCode = 'settlement_blocked' | 'settlement_run_locked' | 'former_employee';
+
+export type UnpaidNext =
+  { action: UnpaidActionCode; cannot: null } | { action: null; cannot: UnpaidCannotCode };
+
+const act = (action: UnpaidActionCode): UnpaidNext => ({ action, cannot: null });
+const cannot = (code: UnpaidCannotCode): UnpaidNext => ({ action: null, cannot: code });
+
+/** The one thing that gets an unclaimed row paid, or why nothing can now (review 4, F3). */
+export function unpaidNext(input: {
+  /** The settlement `bonusPayer` gives the row to, or null when payroll should take it. */
+  should: null | {
+    status: string;
+    /** Its stored problems block it (it takes no claim while they do). */
+    blocked: boolean;
+    /** Approved and carried by a locked run (`reopenSettlement` refuses `runLocked`). */
+    runLocked: boolean;
+  };
+  /** Employed in the bonus run's legal entity at some point of its pay month. */
+  employedInPayMonth: boolean;
+  /** Their row in the pay month's regular run, if any. */
+  payMonthRun: null | { status: string; personState: string };
+}): UnpaidNext {
+  const s = input.should;
+  if (s) {
+    if (s.status === 'draft')
+      return s.blocked ? cannot('settlement_blocked') : act('compute_settlement');
+    if (s.status === 'approved' && s.runLocked) return cannot('settlement_run_locked');
+    return act('reopen_settlement');
+  }
+  if (!input.employedInPayMonth) return cannot('former_employee');
+  const run = input.payMonthRun;
+  if (run && (run.status === 'locked' || run.status === 'paid')) return act('supplementary_run');
+  if (run && run.status !== 'cancelled' && run.personState === 'excluded')
+    return act('include_in_pay_month_run');
+  return act('pay_month_run');
 }

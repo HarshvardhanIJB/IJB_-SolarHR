@@ -1,14 +1,23 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { payrollRunPeople, payrollRuns, settlements, type bonusRuns } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { employmentFactsList } from '@solarhr/module-compensation';
+import { runsResource } from '@solarhr/module-payroll-run';
 import { claimLive, holderOf, type BonusRow } from './claims';
-import { trustedSession } from './context';
-import { bonusPayer, unpaidAction, type UnpaidActionCode } from './pure';
+import { can, delegated, trustedSession, unsealJson } from './context';
+import { settlementPermissions as p } from './permissions';
+import { SEAL } from './constants';
+import { bonusPayer, unpaidNext, type UnpaidActionCode, type UnpaidCannotCode } from './pure';
+import { settlementsResource } from './resources';
 import { payerSettlements } from './service';
+import { carriedByLockedRun, type StoredInput } from './settlements';
 
 /*
- * "Not yet paid" on an approved bonus run (review 3 of WP-37): each payable row still unpaid, with
- * who has claimed it, or, when nobody has, the one action that gets it paid. Reads only.
+ * "Not yet paid" on an approved bonus run (reviews 3 and 4 of WP-37): each payable row still unpaid,
+ * with who has claimed it, or, when nobody has, the one action the code accepts for that person now,
+ * or why nothing can (a blocked settlement, a locked run, a former employee). Claim details name a
+ * settlement's stage or a payroll run: shown only to someone who may read that settlement or run,
+ * otherwise "claimed elsewhere". Reads only.
  */
 
 export type UnpaidClaim =
@@ -21,24 +30,30 @@ export type UnpaidClaim =
       runStatus: string;
       /** The pay is held in that run: paid when the hold is released. */
       held: boolean;
-    };
+    }
+  /** Claimed by a settlement or run the viewer may not read. */
+  | { kind: 'elsewhere' };
 
-/**
- * compute_settlement: the person's draft settlement takes it when computed again;
- * reopen_settlement: send the settlement back or reopen it, and compute again;
- * pay_month_run: the regular run of the pay month takes it when it computes the person;
- * supplementary_run: add the person to a supplementary run for one-off payments.
- */
 export type UnpaidAction = UnpaidActionCode;
+/** settlement_elsewhere: a settlement the viewer may not read is to pay it. */
+export type UnpaidCannot = UnpaidCannotCode | 'settlement_elsewhere';
 
 export interface BonusUnpaidRow {
   personId: string;
   name: string;
   claim: UnpaidClaim | null;
   action: UnpaidAction | null;
-  /** The settlement the action is on, when it is a settlement's. */
+  cannot: UnpaidCannot | null;
+  /** The settlement concerned, only when the viewer may read it. */
   settlementId: string | null;
 }
+
+/** The last day of the month that starts on `month` (YYYY-MM-01). */
+const monthEnd = (month: string): string => {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${month.slice(0, 8)}${String(last).padStart(2, '0')}`;
+};
 
 export async function bonusUnpaid(
   s: ScopedSession,
@@ -52,13 +67,45 @@ export async function bonusUnpaid(
     (r) => r.outcome !== 'excluded' && !r.settledElsewhere && r.paidRunId === null,
   );
   if (open.length === 0) return [];
-  const payers = await payerSettlements(
-    t,
-    open.map((r) => r.personId),
+  const personIds = open.map((r) => r.personId);
+  const payers = await payerSettlements(t, personIds);
+
+  // Who may see a settlement or a run (its stage, a hold) named on this page.
+  const mayReadSettlement = async (row: typeof settlements.$inferSelect) =>
+    can(s, p['settlements.settlement.read']) &&
+    (await s.allows(settlementsResource, p['settlements.settlement.read'], row));
+  const mayReadRun = async (row: typeof payrollRuns.$inferSelect) =>
+    await s.allows(runsResource, 'payroll.run.read', row);
+
+  // Employed in the run's legal entity during the pay month: the only people a payroll run of that
+  // month (regular or supplementary) can include.
+  const to = monthEnd(run.payMonth);
+  const facts = await employmentFactsList(
+    delegated(t, ['compensation.payroll_input.read']),
+    to,
+    'compensation.payroll_input.read',
+    sql`e.person_id in (${sql.join(
+      personIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`,
   );
-  // People the regular run of the pay month has already locked in full: that run will not take it.
-  const locked = await t.tx
-    .select({ personId: payrollRunPeople.personId })
+  const employed = new Set(
+    facts
+      .filter(
+        (f) =>
+          f.legalEntityId === run.legalEntityId &&
+          f.startDate <= to &&
+          (f.endDate === null || f.endDate >= run.payMonth),
+      )
+      .map((f) => f.personId),
+  );
+  // Their rows in the pay month's regular run(s) of this legal entity.
+  const regular = await t.tx
+    .select({
+      personId: payrollRunPeople.personId,
+      state: payrollRunPeople.state,
+      status: payrollRuns.status,
+    })
     .from(payrollRunPeople)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
     .where(
@@ -67,14 +114,14 @@ export async function bonusUnpaid(
         eq(payrollRuns.legalEntityId, run.legalEntityId),
         eq(payrollRuns.kind, 'regular'),
         eq(payrollRuns.periodFrom, run.payMonth),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        inArray(
-          payrollRunPeople.personId,
-          open.map((r) => r.personId),
-        ),
+        inArray(payrollRunPeople.personId, personIds),
       ),
     );
-  const pastPayMonth = new Set(locked.map((l) => l.personId));
+  const payMonthRun = new Map<string, { status: string; personState: string }>();
+  for (const r of regular)
+    if (r.status !== 'cancelled' || !payMonthRun.has(r.personId))
+      payMonthRun.set(r.personId, { status: r.status, personState: r.state });
+
   const out: BonusUnpaidRow[] = [];
   for (const row of open) {
     const base = { personId: row.personId, name: names.get(row.personId) ?? '' };
@@ -82,14 +129,18 @@ export async function bonusUnpaid(
     if (holder && (await claimLive(t, row))) {
       if (holder.kind === 'settlement') {
         const [st] = await t.tx
-          .select({ status: settlements.status })
+          .select()
           .from(settlements)
           .where(eq(settlements.id, holder.settlementId));
+        const visible = await mayReadSettlement(st!);
         out.push({
           ...base,
-          claim: { kind: 'settlement', settlementId: holder.settlementId, status: st!.status },
+          claim: visible
+            ? { kind: 'settlement', settlementId: st!.id, status: st!.status }
+            : { kind: 'elsewhere' },
           action: null,
-          settlementId: holder.settlementId,
+          cannot: null,
+          settlementId: visible ? st!.id : null,
         });
       } else {
         const [rp] = await t.tx
@@ -99,31 +150,50 @@ export async function bonusUnpaid(
           .where(eq(payrollRunPeople.id, holder.runPersonId));
         out.push({
           ...base,
-          claim: {
-            kind: 'run',
-            runId: rp!.run.id,
-            runKind: rp!.run.kind,
-            month: rp!.run.periodFrom,
-            runStatus: rp!.run.status,
-            held: rp!.person.state === 'held',
-          },
+          claim: (await mayReadRun(rp!.run))
+            ? {
+                kind: 'run',
+                runId: rp!.run.id,
+                runKind: rp!.run.kind,
+                month: rp!.run.periodFrom,
+                runStatus: rp!.run.status,
+                held: rp!.person.state === 'held',
+              }
+            : { kind: 'elsewhere' },
           action: null,
+          cannot: null,
           settlementId: null,
         });
       }
       continue;
     }
-    const should = bonusPayer(row, payers.get(row.personId) ?? []);
+    const shouldId = bonusPayer(row, payers.get(row.personId) ?? []);
+    let should: Parameters<typeof unpaidNext>[0]['should'] = null;
+    let visible = true;
+    if (shouldId) {
+      const [st] = await t.tx.select().from(settlements).where(eq(settlements.id, shouldId));
+      visible = await mayReadSettlement(st!);
+      const problems = st!.inputEnc
+        ? (await unsealJson<StoredInput>(t, SEAL.input, st!.inputEnc)).problems
+        : [];
+      should = {
+        status: st!.status,
+        blocked: problems.length > 0,
+        runLocked: st!.status === 'approved' && (await carriedByLockedRun(t, st!)),
+      };
+    }
+    const next = unpaidNext({
+      should,
+      employedInPayMonth: employed.has(row.personId),
+      payMonthRun: payMonthRun.get(row.personId) ?? null,
+    });
     out.push({
       ...base,
       claim: null,
-      action: unpaidAction({
-        shouldSettlementStatus: should
-          ? payers.get(row.personId)!.find((x) => x.id === should)!.status
-          : null,
-        pastPayMonth: pastPayMonth.has(row.personId),
-      }),
-      settlementId: should,
+      ...(shouldId && !visible
+        ? { action: null, cannot: 'settlement_elsewhere' as const }
+        : { action: next.action, cannot: next.cannot }),
+      settlementId: shouldId && visible ? shouldId : null,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

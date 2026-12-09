@@ -14,6 +14,8 @@ export const AUDIT = {
   recovery: 'settlements.recovery',
   statement: 'settlements.statement',
   bonusRun: 'settlements.bonus_run',
+  /** One person's row of a bonus run: claims taken, released and paid. */
+  bonusRow: 'settlements.bonus_run_person',
   gratuity: 'settlements.gratuity_accrual',
 } as const;
 

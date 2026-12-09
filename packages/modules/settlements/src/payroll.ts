@@ -1,7 +1,8 @@
-import { and, eq, gte, inArray, isNull, lte } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
+  employments,
   payrollRunPeople,
   settlements,
   type SettlementRow,
@@ -82,6 +83,30 @@ async function carried(
   return options.lock ? q.for('update') : q;
 }
 
+/** The employments of these people that overlap the run's period. */
+async function employedIn(
+  t: ScopedSession,
+  run: { periodFrom: string; periodTo: string },
+  people: readonly { employmentId: string }[],
+): Promise<Set<string>> {
+  if (people.length === 0) return new Set();
+  const rows = await t.tx
+    .select({ id: employments.id })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, t.actor.orgId),
+        inArray(
+          employments.id,
+          people.map((p) => p.employmentId),
+        ),
+        lte(employments.startDate, run.periodTo),
+        or(isNull(employments.endDate), gte(employments.endDate, run.periodFrom)),
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
+}
+
 const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
@@ -127,7 +152,7 @@ export function registerSettlementPayroll(): void {
   registerPayrollInputSource({
     key: BONUS_SOURCE,
     label: BONUS_SOURCE_LABEL,
-    async load(s, { run, people }) {
+    async load(s, { run, people, purpose }) {
       const out = new Map<string, PayrollInputItem[]>();
       if (run.kind === 'off_cycle' || people.length === 0) return out;
       const t = trustedSession(s);
@@ -141,10 +166,19 @@ export function registerSettlementPayroll(): void {
         .from(payrollRunPeople)
         .where(eq(payrollRunPeople.runId, run.id));
       const rowOf = new Map(here.map((h) => [h.personId, h]));
-      const wanted = new Set(people.map((p) => p.personId));
+      // Only people the run will compute: an employment that overlaps the period (the run refuses
+      // anyone else, so they must not take a claim either).
+      const employed = await employedIn(t, run, people);
+      const wanted = new Set(
+        people.filter((p) => employed.has(p.employmentId)).map((p) => p.personId),
+      );
+      // A compute commits: it locks the rows and takes their claims. A read (the fingerprint, the
+      // checks, the pay preview) answers what a compute would carry now, and locks and writes nothing.
+      const compute = purpose === 'compute';
       const due = await lockDueRows(t, {
         personIds: here.filter((h) => wanted.has(h.personId)).map((h) => h.personId),
         legalEntityId: run.legalEntityId,
+        lock: compute,
       });
       // Which rows a person in this run may take: the regular run and people the regular run left
       // out (full here) take the pay month's rows; someone added for one-off payments to a
@@ -164,7 +198,7 @@ export function registerSettlementPayroll(): void {
           t,
           mine.map((d) => d.row),
           { kind: 'run', runPersonId: claimant.id },
-          { take: true },
+          compute ? { take: true, audit: { by: s, why: 'run_computed' } } : { take: false },
         );
         const items: PayrollInputItem[] = [];
         for (const row of carriedRows) {
@@ -278,6 +312,7 @@ export function registerSettlementPayroll(): void {
     await releaseRunClaims(
       t,
       rowsHere.filter((r) => r.state === 'excluded').map((r) => r.id),
+      { by: s, why: 'person_excluded' },
     );
     const idOf = new Map(rowsHere.map((r) => [r.personId, r.id]));
     for (const p of runPeople.filter(hasBonus)) {
@@ -328,11 +363,11 @@ export function registerSettlementPayroll(): void {
       ...rowsHere.filter((r) => r.state === 'included').map((r) => r.id),
       ...rowsHere.map((r) => r.releasesRowId).filter((x): x is string => x !== null),
     ];
-    for (const runId of await markClaimsPaid(t, {
-      runId: event.runId,
-      runPersonIds,
-      settlementIds: paidSettlements,
-    }))
+    for (const runId of await markClaimsPaid(
+      t,
+      { runId: event.runId, runPersonIds, settlementIds: paidSettlements },
+      s,
+    ))
       touchedBonusRuns.add(runId);
     // A bonus run is paid once every payable person in it is paid (review 2, 3).
     for (const runId of touchedBonusRuns) {

@@ -10,6 +10,7 @@ import {
   monthsBetween,
   nextAction,
   refuseActor,
+  unpaidNext,
   rupees,
   staleReasons,
   statementBody,
@@ -265,5 +266,52 @@ describe('review fixes (WP-37)', () => {
       [0, 2, 1],
     ])
       expect(fingerprintMonths(order.map((i) => months[i]!))).toEqual(expected);
+  });
+});
+
+describe('unpaidNext: only an action the code accepts now, else why not (review 4, F3)', () => {
+  const none = { employedInPayMonth: true, payMonthRun: null };
+  const settlement = (status: string, blocked = false, runLocked = false) => ({
+    ...none,
+    should: { status, blocked, runLocked },
+  });
+  it('sends a draft settlement to be computed, unless a problem blocks it', () => {
+    expect(unpaidNext(settlement('draft'))).toEqual({ action: 'compute_settlement', cannot: null });
+    expect(unpaidNext(settlement('draft', true))).toEqual({
+      action: null,
+      cannot: 'settlement_blocked',
+    });
+  });
+  it('sends a settlement back or reopens it, unless a locked run pays it', () => {
+    for (const status of ['verifying', 'verified', 'approved'])
+      expect(unpaidNext(settlement(status)).action).toBe('reopen_settlement');
+    expect(unpaidNext(settlement('approved', false, true))).toEqual({
+      action: null,
+      cannot: 'settlement_run_locked',
+    });
+  });
+  it('says a former employee cannot be paid through payroll yet', () => {
+    expect(
+      unpaidNext({
+        should: null,
+        employedInPayMonth: false,
+        payMonthRun: { status: 'locked', personState: 'included' },
+      }),
+    ).toEqual({ action: null, cannot: 'former_employee' });
+  });
+  it('points payroll rows at the pay-month run, putting back someone excluded, or a supplementary run', () => {
+    const at = (status: string | null, personState = 'included') =>
+      unpaidNext({
+        should: null,
+        employedInPayMonth: true,
+        payMonthRun: status ? { status, personState } : null,
+      }).action;
+    expect(at(null)).toBe('pay_month_run');
+    expect(at('draft')).toBe('pay_month_run');
+    expect(at('draft', 'excluded')).toBe('include_in_pay_month_run');
+    expect(at('approved', 'excluded')).toBe('include_in_pay_month_run');
+    expect(at('locked')).toBe('supplementary_run');
+    expect(at('paid', 'excluded')).toBe('supplementary_run');
+    expect(at('cancelled', 'excluded')).toBe('pay_month_run');
   });
 });

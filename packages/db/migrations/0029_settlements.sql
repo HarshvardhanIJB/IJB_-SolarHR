@@ -406,6 +406,31 @@ REVOKE UPDATE, DELETE, TRUNCATE ON settlement_events FROM solarhr_app;
 CREATE FUNCTION bonus_run_people_claim_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.claim_run_person_id IS NOT NULL OR NEW.claim_settlement_id IS NOT NULL
+       OR NEW.claimed_at IS NOT NULL OR NEW.paid_run_id IS NOT NULL THEN
+      RAISE EXCEPTION 'A bonus row starts unclaimed and unpaid' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.claim_settlement_id IS NOT NULL
+     AND NEW.claim_settlement_id IS DISTINCT FROM OLD.claim_settlement_id
+     AND NOT EXISTS (
+       SELECT 1 FROM settlements s
+        WHERE s.id = NEW.claim_settlement_id AND s.org_id = NEW.org_id
+          AND s.person_id = NEW.person_id) THEN
+    RAISE EXCEPTION 'A bonus row is claimed only by a settlement of the same person'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.claim_run_person_id IS NOT NULL
+     AND NEW.claim_run_person_id IS DISTINCT FROM OLD.claim_run_person_id
+     AND NOT EXISTS (
+       SELECT 1 FROM payroll_run_people p
+        WHERE p.id = NEW.claim_run_person_id AND p.org_id = NEW.org_id
+          AND p.person_id = NEW.person_id) THEN
+    RAISE EXCEPTION 'A bonus row is claimed only by the same person in a payroll run'
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF (OLD.claim_run_person_id IS NOT NULL OR OLD.claim_settlement_id IS NOT NULL)
      AND (NEW.claim_run_person_id IS NOT NULL OR NEW.claim_settlement_id IS NOT NULL)
      AND (NEW.claim_run_person_id IS DISTINCT FROM OLD.claim_run_person_id
@@ -438,5 +463,5 @@ END
 $$;
 --> statement-breakpoint
 CREATE TRIGGER bonus_run_people_claim_ck
-  BEFORE UPDATE ON bonus_run_people
+  BEFORE INSERT OR UPDATE ON bonus_run_people
   FOR EACH ROW EXECUTE FUNCTION bonus_run_people_claim_guard();

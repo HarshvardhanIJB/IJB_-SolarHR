@@ -42,7 +42,7 @@ import { as, pinAllClocks } from './testing';
  * rehires. After every step: no row has two claimants, no row is paid twice across all runs and
  * settlements (counted from what was paid, not from the claim columns), a row marked paid was paid
  * once, and every payable row is paid, claimed, or listed as not yet paid with the action that
- * pays it. CLAIMS_STEPS and CLAIMS_SEED change the length and the sequence.
+ * pays it (or why none can now). CLAIMS_STEPS and CLAIMS_SEED change the length and the sequence.
  */
 
 const gate = await databaseTestGate();
@@ -338,12 +338,20 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
           n === 1,
         );
       }
-      // Every payable row is paid, claimed, or listed with the action that pays it.
+      // Every payable row is paid, claimed, or listed with the action that pays it, or with why no
+      // action can now (review 4): here only a blocked settlement or one a locked run pays (everyone
+      // is employed in the pay month and the preparer reads every settlement and run).
       const view = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
       for (const r of rows.filter((x) => x.paidRunId === null)) {
         const u = view.unpaid.find((x) => x.personId === r.personId);
         expect(u, `${label}: ${keyOf.get(r.personId)} not listed`).toBeTruthy();
-        expect(u!.claim !== null || u!.action !== null, label).toBe(true);
+        expect(
+          u!.claim !== null || u!.action !== null || u!.cannot !== null,
+          `${label}: ${keyOf.get(r.personId)} has no next step`,
+        ).toBe(true);
+        if (u!.cannot !== null)
+          expect(['settlement_blocked', 'settlement_run_locked'], label).toContain(u!.cannot);
+        expect(u!.claim?.kind, label).not.toBe('elsewhere');
       }
       const [bonus] = await db.select().from(bonusRuns).where(eq(bonusRuns.id, k.bonusRunId));
       expect(bonus!.status === 'paid', label).toBe(rows.every((r) => r.paidRunId !== null));

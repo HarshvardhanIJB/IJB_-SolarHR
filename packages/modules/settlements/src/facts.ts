@@ -192,13 +192,14 @@ export async function gatherFacts(
     t,
     due.map((d) => d.row),
     { kind: 'settlement', settlementId: row.id },
-    { take: !!options.claim },
+    options.claim ? { take: true, audit: { by: s, why: 'settlement_computed' } } : { take: false },
   );
   if (options.claim)
     await releaseSettlementClaims(
       t,
       row.id,
       carriedRows.map((r) => r.id),
+      { by: s, why: 'settlement_not_carrying' },
     );
   const earlierBonus: EarlierBonus[] = [];
   const bonusRows: string[] = [];

@@ -1,0 +1,344 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { and, asc, eq, like } from '@solarhr/db/orm';
+import { auditLog, bonusRunPeople, settlements } from '@solarhr/db';
+import { databaseTestGate } from '@solarhr/core/testing';
+import type * as Payroll from '@solarhr/payroll';
+import { excludePerson, getRun, includePerson, runChecks } from '@solarhr/module-payroll-run';
+import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
+import {
+  addRecovery,
+  approveBonusRun,
+  getBonusRun,
+  recomputeSettlement,
+  reopenSettlement,
+} from './index';
+import { as, pinAllClocks } from './testing';
+
+/*
+ * Review 4 of WP-37, on one invented story (the claims kit: September and October 2026 paid, the
+ * 2026 bonus run approved and paid in January 2027):
+ *  F1 reading a draft run (its page, its checks, the staleness fingerprint) takes no claim, writes
+ *     no bonus row and holds no row lock; only a compute takes claims;
+ *  F2 locking the pay month's run races a settlement's recompute and reopen with no deadlock;
+ *  F3 "Not yet paid" shows only actions the code accepts: a former employee, someone excluded;
+ *  F4 a settlement whose compute fails, or whose result is not ok, gives up the claims it took;
+ *  F5 every claim taken, released and paid is audited (who, why; no amount);
+ *  and the database refuses a claim by someone else's settlement or run row, or an insert that is
+ *  already claimed or paid.
+ */
+
+// F4: the engine's "blocked" result, without inventing a broken policy: the real result, its
+// status forced when the flag is set.
+const engine = vi.hoisted(() => ({ blocked: false }));
+vi.mock('@solarhr/payroll', async (importOriginal) => {
+  const real = await importOriginal<typeof Payroll>();
+  return {
+    ...real,
+    computeSettlement: (...args: Parameters<typeof real.computeSettlement>) => {
+      const result = real.computeSettlement(...args);
+      return engine.blocked ? { ...result, status: 'blocked' as const } : result;
+    },
+  };
+});
+
+const gate = await databaseTestGate();
+const refusal = async (promise: PromiseLike<unknown>) => {
+  try {
+    await promise;
+    return 'NOT REFUSED';
+  } catch (error) {
+    const e = error as {
+      code?: string;
+      message: string;
+      cause?: { message?: string; code?: string };
+    };
+    return `${e.code ?? ''} ${e.cause?.code ?? ''} ${e.message} ${e.cause?.message ?? ''}`;
+  }
+};
+const json = (v: unknown) =>
+  JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? x.toString() : x));
+const AUDIT_KEYS = ['bonusRunId', 'from', 'paidRunId', 'personId', 'to', 'why'];
+
+describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
+  let k: Kit;
+  let jan = '';
+  const opened: Partial<Record<TeamKey, string>> = {};
+  const db = () => k.t.client.db;
+  const unpaidOf = async (key: TeamKey) =>
+    (await as(k.st, k.st.preparer, (s) => getBonusRun(s, { runId: k.bonusRunId }))).unpaid.find(
+      (u) => u.personId === k.person(key),
+    );
+  const bonusRows = async () =>
+    json(
+      await db()
+        .select()
+        .from(bonusRunPeople)
+        .where(eq(bonusRunPeople.runId, k.bonusRunId))
+        .orderBy(asc(bonusRunPeople.id)),
+    );
+  const claimAudits = async () =>
+    db()
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.orgId, k.t.orgId), like(auditLog.action, 'settlements.bonus_claim.%')))
+      .orderBy(asc(auditLog.occurredAt));
+  /** Another connection can lock every row of the bonus run at once: nobody holds one. */
+  const nobodyLocks = async () => {
+    const { rows } = await k.t.client.pool.query(
+      `select id from bonus_run_people where run_id = $1 for update nowait`,
+      [k.bonusRunId],
+    );
+    return rows.length;
+  };
+
+  beforeAll(async () => {
+    k = await startClaimsStory('FND');
+    await as(k.st, k.st.approver, (s) => approveBonusRun(s, { runId: k.bonusRunId }));
+    // Bala leaves on 8 January: his approved settlement takes his row and the January run pays it.
+    opened.bala = await k.open('bala', '2027-01-08');
+    await k.approveSettlement(opened.bala);
+    // Lata leaves on 15 February: her draft settlement holds her row.
+    opened.lead = await k.open('lead', '2027-02-15');
+    k.setClock('2027-01-28');
+    await k.closeMonth('2026-12-26', '2027-01-25');
+  }, 900_000);
+
+  afterAll(async () => {
+    pinAllClocks(null);
+    await k?.t.drop();
+  });
+
+  it('F3: a former employee cannot be paid through payroll yet; an excluded person is put back', async () => {
+    // Dev's employment ended on 15 December, never settled through the system (invented).
+    await k.t.client.pool.query(
+      `update employments set end_date = '2026-12-15' where person_id = $1`,
+      [k.person('dev')],
+    );
+    expect(await unpaidOf('dev')).toMatchObject({
+      claim: null,
+      action: null,
+      cannot: 'former_employee',
+    });
+    jan = await k.regularRun('2027-01');
+    expect(await unpaidOf('head')).toMatchObject({ action: 'pay_month_run', cannot: null });
+    await as(k.st, k.st.preparer, (s) =>
+      excludePerson(s, { runId: jan, personId: k.person('head'), reason: 'Left out (test).' }),
+    );
+    expect(await unpaidOf('head')).toMatchObject({ action: 'include_in_pay_month_run' });
+    await as(k.st, k.st.preparer, (s) =>
+      includePerson(s, { runId: jan, personId: k.person('head') }),
+    );
+    expect(await unpaidOf('head')).toMatchObject({ action: 'pay_month_run' });
+    // Bala's approved settlement holds his row (no run locks it): named with its stage.
+    expect(await unpaidOf('bala')).toMatchObject({
+      claim: { kind: 'settlement', settlementId: opened.bala, status: 'approved' },
+    });
+  });
+
+  it('F1: reading a draft run takes no claim and holds no lock; computing it does (F5 audited)', async () => {
+    const before = await bonusRows();
+    const auditsBefore = (await claimAudits()).length;
+    const read = () =>
+      as(k.st, k.st.preparer, async (s) => {
+        await getRun(s, { runId: jan });
+        await runChecks(s, { runId: jan });
+        // Inside the reading transaction: another connection still locks every row at once.
+        expect(await nobodyLocks()).toBeGreaterThan(0);
+      });
+    await read();
+    expect(await bonusRows()).toBe(before);
+    expect((await claimAudits()).length).toBe(auditsBefore);
+    // The compute commits: the pay month's people take their rows, each take audited.
+    await k.compute(jan);
+    expect(await k.bonusRow('head')).toMatchObject({ claim: 'run', runId: jan });
+    const taken = (await claimAudits()).slice(auditsBefore);
+    expect(taken.length).toBeGreaterThan(0);
+    for (const a of taken) {
+      expect(a.action).toBe('settlements.bonus_claim.taken');
+      expect(a.metadata).toMatchObject({ why: 'run_computed', from: null, to: { kind: 'run' } });
+      for (const key of Object.keys(a.metadata as object)) expect(AUDIT_KEYS).toContain(key);
+    }
+    // A computed draft: the staleness fingerprint runs on the page; still nothing changes.
+    const after = await bonusRows();
+    await read();
+    expect(await bonusRows()).toBe(after);
+  });
+
+  it('F4: a failed compute and a result that is not ok give up the claims they took', async () => {
+    expect(await k.bonusRow('lead')).toMatchObject({
+      claim: 'settlement',
+      settlementId: opened.lead,
+    });
+    // A later step fails after the claim was taken (an unreadable recovery amount).
+    await as(k.st, k.st.preparer, (s) =>
+      addRecovery(s, {
+        id: opened.lead!,
+        label: 'Invented advance',
+        amountPaise: 100_000n,
+        type: 'advance',
+      }),
+    );
+    await k.t.client.pool.query(
+      `update settlement_recoveries set amount_enc = 'not a sealed value' where settlement_id = $1`,
+      [opened.lead],
+    );
+    const failed = await as(k.st, k.st.preparer, (s) =>
+      recomputeSettlement(s, { id: opened.lead! }),
+    );
+    expect(failed.resultStatus).toBe('failed');
+    expect((await k.bonusRow('lead')).claim).toBe('none');
+    const released = (await claimAudits()).at(-1)!;
+    expect(released.action).toBe('settlements.bonus_claim.released');
+    expect(released.metadata).toMatchObject({
+      why: 'settlement_compute_failed',
+      from: { kind: 'settlement', settlementId: opened.lead },
+      to: null,
+    });
+    await k.t.client.pool.query(`delete from settlement_recoveries where settlement_id = $1`, [
+      opened.lead,
+    ]);
+    await as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: opened.lead! }));
+    expect(await k.bonusRow('lead')).toMatchObject({ claim: 'settlement' });
+    // The engine blocks the result: the claim ends in the same transaction.
+    engine.blocked = true;
+    try {
+      const blocked = await as(k.st, k.st.preparer, (s) =>
+        recomputeSettlement(s, { id: opened.lead! }),
+      );
+      expect(blocked.resultStatus).toBe('blocked');
+    } finally {
+      engine.blocked = false;
+    }
+    expect((await k.bonusRow('lead')).claim).toBe('none');
+    expect((await claimAudits()).at(-1)!.metadata).toMatchObject({ why: 'settlement_not_ok' });
+    await as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: opened.lead! }));
+    expect(await k.bonusRow('lead')).toMatchObject({ claim: 'settlement' });
+  });
+
+  it('F2: locking the run races a recompute and a reopen of a leaver it pays, with no deadlock', async () => {
+    await k.approveThrough(jan);
+    expect(await k.bonusRow('bala')).toMatchObject({
+      claim: 'settlement',
+      settlementId: opened.bala,
+    });
+    const deadlocks: string[] = [];
+    const watch = (results: PromiseSettledResult<unknown>[]) => {
+      for (const r of results)
+        if (r.status === 'rejected') {
+          const text = `${String((r.reason as Error).message)} ${String((r.reason as { cause?: Error }).cause?.message ?? '')}`;
+          if (/deadlock/i.test(text)) deadlocks.push(text);
+        }
+    };
+    // Recompute: the settlement is a draft, so the lock is refused every time; it never deadlocks.
+    await as(k.st, k.st.preparer, (s) =>
+      reopenSettlement(s, { id: opened.bala!, reason: 'Race test (invented).' }),
+    );
+    for (let i = 0; i < 15; i += 1)
+      watch(
+        await Promise.allSettled([
+          k.lock(jan),
+          as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: opened.bala! })),
+        ]),
+      );
+    expect(deadlocks).toEqual([]);
+    // Reopen: the settlement approved and the run fresh before each race; whichever wins, the other
+    // is refused (reopen with runLocked once the lock commits), never a deadlock.
+    let locked = false;
+    for (let i = 0; i < 8 && !locked; i += 1) {
+      const [settlement] = await db()
+        .select()
+        .from(settlements)
+        .where(eq(settlements.id, opened.bala!));
+      if (settlement!.status === 'draft') await k.approveSettlement(opened.bala!);
+      await k.sendBack(jan, 'Fresh for the race test.');
+      await k.approveThrough(jan);
+      const results = await Promise.allSettled([
+        k.lock(jan),
+        as(k.st, k.st.preparer, (s) =>
+          reopenSettlement(s, { id: opened.bala!, reason: 'Race test (invented).' }),
+        ),
+      ]);
+      watch(results);
+      locked = results[0].status === 'fulfilled';
+      if (locked) {
+        expect(results[1].status).toBe('rejected');
+        expect(await refusal(Promise.reject((results[1] as PromiseRejectedResult).reason))).toMatch(
+          /runLocked/,
+        );
+      }
+    }
+    expect(deadlocks).toEqual([]);
+    if (!locked) {
+      await k.approveSettlement(opened.bala!);
+      await k.sendBack(jan, 'Fresh for the lock.');
+      await k.approveThrough(jan);
+      await k.lock(jan);
+    }
+    // Lock order held: the settlement and its bonus claim are intact for the payment.
+    expect(await k.bonusRow('bala')).toMatchObject({
+      claim: 'settlement',
+      settlementId: opened.bala,
+    });
+  });
+
+  it('F5: payment marks each row by its claimant, audited without amounts', async () => {
+    const auditsBefore = (await claimAudits()).length;
+    await k.pay(jan, '2027-01-28', 'FND-JAN');
+    const paid = (await claimAudits()).slice(auditsBefore);
+    expect(paid.length).toBeGreaterThan(0);
+    for (const a of paid) {
+      expect(a.action).toBe('settlements.bonus_claim.paid');
+      expect(a.metadata).toMatchObject({ why: 'paid', paidRunId: jan });
+      for (const key of Object.keys(a.metadata as object)) expect(AUDIT_KEYS).toContain(key);
+    }
+    const balaRow = await k.bonusRow('bala');
+    expect(paid.find((a) => a.entityId === balaRow.id)?.metadata).toMatchObject({
+      from: { kind: 'settlement', settlementId: opened.bala },
+    });
+    expect(await k.bonusRow('bala')).toMatchObject({ paidRunId: jan, claim: 'settlement' });
+    expect(await k.bonusRow('head')).toMatchObject({ paidRunId: jan, claim: 'run' });
+  });
+
+  it('the database refuses a claim by another person’s settlement or run row, and a claimed insert', async () => {
+    const lead = await k.bonusRow('lead');
+    const head = await k.bonusRow('head');
+    // Lata's row may not be claimed by Bala's settlement.
+    await k.t.client.pool.query(
+      `update bonus_run_people set claim_settlement_id = null, claimed_at = null where id = $1`,
+      [lead.id],
+    );
+    expect(
+      await refusal(
+        k.t.client.pool.query(
+          `update bonus_run_people set claim_settlement_id = $2, claimed_at = now() where id = $1`,
+          [lead.id, opened.bala],
+        ),
+      ),
+    ).toMatch(/same person/);
+    // Nor by Head's row in the January run.
+    const [rp] = (
+      await k.t.client.pool.query<{ id: string }>(
+        `select id from payroll_run_people where run_id = $1 and person_id = $2`,
+        [jan, k.person('head')],
+      )
+    ).rows;
+    expect(
+      await refusal(
+        k.t.client.pool.query(
+          `update bonus_run_people set claim_run_person_id = $2, claimed_at = now() where id = $1`,
+          [lead.id, rp!.id],
+        ),
+      ),
+    ).toMatch(/same person/);
+    // A row never starts claimed or paid.
+    expect(
+      await refusal(
+        k.t.client.pool.query(
+          `insert into bonus_run_people (org_id, run_id, person_id, outcome, settled_elsewhere, paid_run_id)
+           select org_id, run_id, $2, outcome, false, paid_run_id from bonus_run_people where id = $1`,
+          [head.id, k.person('chetan')],
+        ),
+      ),
+    ).toMatch(/starts unclaimed and unpaid/);
+  });
+});

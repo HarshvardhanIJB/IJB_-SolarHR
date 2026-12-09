@@ -425,7 +425,7 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
   const month = useMonthLabel();
   return (
     <Card padding="md" data-testid="bonus-unpaid">
-      <CardHeader title={t('title')} subtitle={t('text')} />
+      <CardHeader title={t('title', { count: run.unpaid.length })} subtitle={t('text')} />
       <ul className="flex flex-col divide-y divide-border">
         {run.unpaid.map((u) => (
           <li
@@ -434,6 +434,7 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
             data-testid="unpaid-row"
             data-claim={u.claim?.kind ?? 'none'}
             data-action={u.action ?? ''}
+            data-cannot={u.cannot ?? ''}
           >
             <span className="text-body">{u.name}</span>
             <span className="text-callout text-text-2">
@@ -448,9 +449,13 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
                           month: month(u.claim.month, true),
                         },
                       )
-                  : u.action
-                    ? t(`action.${u.action}`, { month: month(run.payMonth, true) })
-                    : null}
+                  : u.claim?.kind === 'elsewhere'
+                    ? t('claim.elsewhere')
+                    : u.action
+                      ? t(`action.${u.action}`, { month: month(run.payMonth, true) })
+                      : u.cannot
+                        ? t(`cannot.${u.cannot}`, { month: month(run.payMonth, true) })
+                        : null}
             </span>
             {u.settlementId && (
               <Link
@@ -579,6 +584,16 @@ function Register({ run }: { run: BonusRunView }) {
                   {row.exclusion && (
                     <span className="block text-caption text-text-2">
                       {tx.has(row.exclusion as never) ? tx(row.exclusion as never) : tx('no_wages')}
+                    </span>
+                  )}
+                  {row.atExit && (
+                    // Paid pro rata at exit; this row's figures are at the run's declared rate.
+                    <span className="block text-caption text-text-2" data-testid="register-at-exit">
+                      {t('atExit', {
+                        bonus: shown(row.atExit.bonus),
+                        rate: row.atExit.ratePercent,
+                        shortfall: shown(row.atExit.shortfall),
+                      })}
                     </span>
                   )}
                 </td>

@@ -379,7 +379,7 @@ export async function settlementCandidates(
 // ---------------------------------------------------------------------------------------------
 // Computing
 
-interface StoredInput {
+export interface StoredInput {
   format: 'solarhr.settlement-input/1';
   input: SettlementInput | null;
   problems: string[];
@@ -415,6 +415,11 @@ async function computeRow(
           ? 'ACCESS_DENIED'
           : 'FACTS_FAILED';
     if (process.env.SETTLEMENTS_DEBUG) console.error(error);
+    // Claims taken before the failure end here: a settlement that failed cannot pay them (F4).
+    await releaseSettlementClaims(trustedSession(s), row.id, [], {
+      by: s,
+      why: 'settlement_compute_failed',
+    });
     const updated = await update(s, row, {
       resultStatus: 'failed',
       resultEnc: null,
@@ -441,6 +446,14 @@ async function computeRow(
     gathered.input && gathered.problems.length === 0
       ? computeSettlement(book, gathered.input)
       : null;
+  const status = result ? result.status : 'blocked';
+  // A result that is not ok cannot be sent, approved or paid: it gives up every claim it took (F4).
+  const carries = status === 'ok';
+  if (!carries)
+    await releaseSettlementClaims(trustedSession(s), row.id, [], {
+      by: s,
+      why: 'settlement_not_ok',
+    });
   const stored: StoredInput = {
     format: 'solarhr.settlement-input/1',
     input: gathered.input,
@@ -453,10 +466,9 @@ async function computeRow(
       runId: h.runId,
       periodFrom: h.periodFrom,
     })),
-    bonusRows: gathered.bonusRows,
+    bonusRows: carries ? gathered.bonusRows : [],
     warnings: gathered.warnings,
   };
-  const status = result ? result.status : 'blocked';
   const updated = await update(s, row, {
     inputEnc: await sealJson(s, SEAL.input, stored),
     resultEnc: result ? await sealJson(s, SEAL.result, result) : null,
@@ -664,7 +676,10 @@ export async function cancelSettlement(
     endedEmployment: false,
   });
   // Its bonus claims end with it: payroll (or another settlement) takes those rows (review 3).
-  await releaseSettlementClaims(trustedSession(s), row.id);
+  await releaseSettlementClaims(trustedSession(s), row.id, [], {
+    by: s,
+    why: 'settlement_cancelled',
+  });
   await event(s, row, 'cancelled', { from: 'draft', to: 'cancelled', comment: reason });
   // The employment could not be put back: a trail entry of its own says so (the audit has why).
   if (employment.startsWith('kept_')) await event(s, row, 'employment_kept', {});
@@ -1219,7 +1234,7 @@ export async function storedOf(
  * sent back, so this clears only when that run is paid (the settlement is then paid with it); figures
  * found wrong after that are corrected in a later run.
  */
-async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
+export async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
   const t = trustedSession(s);
   const [hit] = await t.tx
     .select({ id: payrollRunPeople.id })

@@ -57,6 +57,9 @@ export function fillRegister(book: ExcelJS.Workbook, run: RegisterRun): ExcelJS.
     'Ex-gratia wages (₹)',
     'Ex-gratia (₹)',
     'Paid',
+    'Paid at exit (₹)',
+    'Rate at exit (%)',
+    'Shortfall at declared rate (₹)',
   ]);
   for (const r of run.register) {
     const row = sheet.addRow([
@@ -71,8 +74,11 @@ export function fillRegister(book: ExcelJS.Workbook, run: RegisterRun): ExcelJS.
       registerAmount(r.exGratiaWages),
       registerAmount(r.exGratia),
       r.paid ? 'Yes' : 'No',
+      r.atExit ? registerAmount(r.atExit.bonus) : null,
+      r.atExit ? Number(r.atExit.ratePercent) : null,
+      r.atExit ? registerAmount(r.atExit.shortfall) : null,
     ]);
-    for (const c of [6, 8, 9, 10]) {
+    for (const c of r.atExit ? [6, 8, 9, 10, 12, 14] : [6, 8, 9, 10]) {
       row.getCell(c).numFmt = RUPEE_FORMAT;
       row.getCell(c).alignment = { horizontal: 'right' };
     }
