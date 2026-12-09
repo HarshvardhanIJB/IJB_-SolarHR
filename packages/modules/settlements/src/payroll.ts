@@ -29,6 +29,7 @@ import {
 import { delegated, trustedSession, unsealJson } from './context';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
 import { claimRows, lockDueRows, markClaimsPaid, releaseRunClaims } from './claims';
+import { serviceSince } from './employed';
 import { digestOf, moveSettlement, resultOf, storedOf } from './settlements';
 
 /*
@@ -102,9 +103,7 @@ async function employedIn(
           people.map((p) => p.employmentId),
         ),
         // Counting earlier seats: someone who moved after the period was employed in it (WP-55).
-        sql`coalesce((select min(h.start_date) from employments h
-                       where h.continued_by_employment_id = ${employments.id}),
-                     ${employments.startDate}) <= ${run.periodTo}::date`,
+        sql`${serviceSince(employments)} <= ${run.periodTo}::date`,
         or(isNull(employments.endDate), gte(employments.endDate, run.periodFrom)),
       ),
     );

@@ -15,6 +15,12 @@ export interface EmploymentSpan {
   end: string | null;
   /** WP-55's link to the row that continues this one, when that column exists. */
   continuedBy?: string | null;
+  /**
+   * The row's own start (in this seat since), when `start` was taken back to the first seat of the
+   * same employment by a seat move. A recorded date of joining is accepted up to it, as it was
+   * before the seats were folded together; without a move it equals `start`.
+   */
+  seatStart?: string;
 }
 
 export interface ServiceStart {
@@ -45,8 +51,10 @@ export function continuousServiceStart(
     head = before;
   }
   const chainStart = head.start;
+  // The date of joining's own bound: the anchor's seat start, not its (folded) service start.
+  const upTo = anchor.seatStart ?? anchor.start;
   const start =
-    dateOfJoining && dateOfJoining >= chainStart && dateOfJoining <= anchor.start
+    dateOfJoining && dateOfJoining >= chainStart && dateOfJoining <= upTo
       ? dateOfJoining
       : chainStart;
   return { start, chain: chain.map((r) => r.id) };

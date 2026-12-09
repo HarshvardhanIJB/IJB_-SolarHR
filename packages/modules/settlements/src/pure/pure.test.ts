@@ -156,6 +156,35 @@ describe('review fixes (WP-37)', () => {
     expect(continuousServiceStart(rows, 'd', '2026-11-30', null)).toBeNull();
   });
 
+  it('keeps a date of joining inside the chain for a mover whose seats are folded (WP-55 follow-up)', async () => {
+    const { continuousServiceStart } = await import('./index');
+    // A mover after the fold: one span from the first seat, its own seat since the move.
+    const mover = [{ id: 'live', start: '2020-01-01', end: null, seatStart: '2026-04-01' }];
+    // The recorded date of joining between the first seat and the move wins, as before the fold.
+    expect(continuousServiceStart(mover, 'live', '2026-11-30', '2020-03-01')?.start).toBe(
+      '2020-03-01',
+    );
+    // Before the first seat, or after the move, it does not.
+    expect(continuousServiceStart(mover, 'live', '2026-11-30', '2019-12-01')?.start).toBe(
+      '2020-01-01',
+    );
+    expect(continuousServiceStart(mover, 'live', '2026-11-30', '2026-05-01')?.start).toBe(
+      '2020-01-01',
+    );
+    // Someone who never moved is unaffected: the bound is their own start, as it always was.
+    const stayer = [{ id: 's', start: '2020-01-01', end: null, seatStart: '2020-01-01' }];
+    expect(continuousServiceStart(stayer, 's', '2026-11-30', '2020-03-01')?.start).toBe(
+      '2020-01-01',
+    );
+    expect(continuousServiceStart(stayer, 's', '2026-11-30', '2020-01-01')?.start).toBe(
+      '2020-01-01',
+    );
+    const unfolded = [{ id: 's', start: '2020-01-01', end: null }];
+    expect(continuousServiceStart(unfolded, 's', '2026-11-30', '2020-03-01')?.start).toBe(
+      '2020-01-01',
+    );
+  });
+
   it('gives a free recovery code after one was removed', async () => {
     const { nextRecoveryCode } = await import('./index');
     expect(nextRecoveryCode([])).toBe('r1');

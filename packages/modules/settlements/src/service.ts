@@ -64,6 +64,8 @@ export async function serviceStarts(
       id: r.id,
       start: since.get(r.id) ?? r.start,
       end: r.end,
+      // The seat held since: the date of joining stays accepted up to it, as before a move.
+      seatStart: r.start,
     }));
     const doj = mine.find((r) => r.id === anchor.employmentId)?.doj ?? null;
     const found = continuousServiceStart(spans, anchor.employmentId, asOf, doj);

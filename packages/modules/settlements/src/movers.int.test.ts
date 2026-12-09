@@ -3,6 +3,7 @@ import { and, eq } from '@solarhr/db/orm';
 import { employments, gratuityAccruals, settlements } from '@solarhr/db';
 import { systemActor, withScope } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
+import { addDays } from '@solarhr/rules';
 import { employmentFactsList } from '@solarhr/module-compensation';
 import { continuousServiceStarts, moveSeat } from '@solarhr/module-org';
 import { createRun, excludePerson } from '@solarhr/module-payroll-run';
@@ -72,6 +73,10 @@ describe.skipIf(!gate.available)(
     let k: Kit;
     let live = '';
     let joined = '';
+    /** Lata's recorded date of joining: a month after her first seat began, before the move. */
+    let doj = '';
+    /** "Since when has she served" right after the move, before a date of joining is recorded. */
+    let serviceBefore: string | undefined;
     const accrualPeople = async (month: string) => {
       const [row] = await k.t.client.db
         .select()
@@ -90,8 +95,8 @@ describe.skipIf(!gate.available)(
     let octoberBefore: string[] = [];
 
     beforeAll(async () => {
+      // The story's own clock (5 January 2027) throughout: nothing here runs it backwards.
       k = await startClaimsStory('FNM');
-      k.setClock('2026-11-20');
       // October's provision before anybody moved: Lata is in it.
       await as(k.st, k.st.preparer, (s) =>
         computeAccrual(s, {
@@ -104,6 +109,18 @@ describe.skipIf(!gate.available)(
       // Lata is promoted to another seat on 16 November 2026.
       live = await move(k, 'lead', '2026-11-16');
       joined = await joinedOn(k, live);
+      serviceBefore = (
+        await withScope(k.t.client.db, systemActor(k.t.orgId), (s) =>
+          serviceOf(s, { personId: k.person('lead'), employmentId: live }, '2027-01-05'),
+        )
+      )?.start;
+      // Her recorded date of joining differs from the first seat's start (review: it must still win).
+      doj = addDays(joined, 31);
+      const updated = await k.t.client.pool.query(
+        `update employment_details set date_of_joining = $2 where employment_id = $1`,
+        [live, doj],
+      );
+      expect(updated.rowCount).toBe(1);
     }, 900_000);
 
     afterAll(async () => {
@@ -112,6 +129,7 @@ describe.skipIf(!gate.available)(
     });
 
     it('counts the mover in a gratuity accrual and the overview for a date before the move, once', async () => {
+      // Setup check: before the move she is in October's provision (she has a wage as at October).
       expect(octoberBefore.filter((p) => p === k.person('lead'))).toHaveLength(1);
       await as(k.st, k.st.preparer, (s) =>
         computeAccrual(s, {
@@ -120,19 +138,23 @@ describe.skipIf(!gate.available)(
           correction: { reason: 'Mover test: after the move.' },
         }),
       );
+      // Depends on the fix: after the move, October (a month before it) still lists her, once.
       const after = await accrualPeople('2026-10-01');
       expect(after.filter((p) => p === k.person('lead'))).toHaveLength(1);
       expect([...after].sort()).toEqual([...octoberBefore].sort());
       const overview = await as(k.st, k.st.preparer, (s) =>
         gratuityOverview(s, { asOf: '2026-11-01', legalEntityId: k.st.team.fx.entityId }),
       );
+      // Depends on the fix: the overview for 1 November (before the move) lists her, once.
       const lata = overview.rows.filter((r) => r.personId === k.person('lead'));
       expect(lata).toHaveLength(1);
-      expect(lata[0]!.joiningDate).toBe(joined);
+      // Gratuity counts from the recorded date of joining, which lies inside her service.
+      expect(lata[0]!.joiningDate).toBe(doj);
     });
 
-    it('settles the mover once on the live row, service from joining, seat facts as at exit', async () => {
-      // A last working day before the move is no exit: refused with the reason.
+    it('settles the mover once on the live row, from her date of joining, with the seat held at exit', async () => {
+      // Depends on the fix: a last working day before the move is refused with its reason (before
+      // it, the live-row filter found no employment).
       expect(
         await refusal(
           as(k.st, k.st.preparer, (s) =>
@@ -155,17 +177,21 @@ describe.skipIf(!gate.available)(
           noticeRequiredDays: 30,
         }),
       );
+      // Regression guards (they passed before the fix too): the live row, once, computed.
       expect(opened.employmentId).toBe(live);
       expect(opened.resultStatus).toBe('ok');
       expect(await settlementsOf(k, 'lead')).toHaveLength(1);
-      // One answer to "since when has she served": this module's rule and org's helper agree.
+      // Regression guard: without a recorded date of joining, this module and org's helper agree on
+      // the first seat's start.
+      const helper = await continuousServiceStarts(k.t.client.db, k.t.orgId, [live]);
+      expect(serviceBefore).toBe(joined);
+      expect(helper.get(live)).toBe(joined);
+      // Depends on the fix (review: the date of joining's bound is the seat start, not the folded
+      // start): the recorded date of joining wins for her service and her settlement's service.
       const service = await withScope(k.t.client.db, systemActor(k.t.orgId), (s) =>
         serviceOf(s, { personId: k.person('lead'), employmentId: live }, '2027-02-15'),
       );
-      const helper = await continuousServiceStarts(k.t.client.db, k.t.orgId, [live]);
-      expect(service?.start).toBe(joined);
-      expect(helper.get(live)).toBe(joined);
-      // Gratuity's service counts from joining; the facts are those of the seat held at exit.
+      expect(service?.start).toBe(doj);
       const [row] = await k.t.client.db
         .select()
         .from(settlements)
@@ -173,7 +199,8 @@ describe.skipIf(!gate.available)(
       const result = await withScope(k.t.client.db, systemActor(k.t.orgId), (s) =>
         resultOf(s, row!),
       );
-      expect(result?.service.from).toBe(joined);
+      expect(result?.service.from).toBe(doj);
+      // Regression guard: the facts at exit are those of the seat she holds then.
       const facts = await withScope(k.t.client.db, systemActor(k.t.orgId), (s) =>
         employmentFactsList(s, '2027-02-15', 'compensation.payroll_input.read', undefined),
       );
@@ -238,7 +265,7 @@ describe.skipIf(!gate.available)(
 );
 
 describe.skipIf(!gate.available)(
-  'a bonus run spanning a move (database)',
+  'regression guard: a bonus run spanning a move (database)',
   { timeout: 300_000 },
   () => {
     let k: Kit;
@@ -261,8 +288,9 @@ describe.skipIf(!gate.available)(
     it('keeps the mover one row, eligible once, not pro-rated for the move', async () => {
       const before = (await registerOf()).filter((r) => r.personId === k.person('director'));
       expect(before).toHaveLength(1);
-      // The director is moved on 16 November 2026, inside the bonus year; the run is computed again.
-      k.setClock('2026-11-20');
+      // Regression guard (the bonus gather reads compensation's facts list, which already followed
+      // the move): the director moved on 16 November 2026, inside the bonus year, at the story's
+      // own clock; the run is computed again.
       await move(k, 'director', '2026-11-16');
       await as(k.st, k.st.approver, (s) =>
         sendBackBonusRun(s, { runId: k.bonusRunId, comment: 'Compute after the move.' }),
