@@ -31,6 +31,7 @@ import {
   approveBonusRun,
   cancelSettlement,
   getBonusRun,
+  addRecovery,
   recomputeSettlement,
   reopenSettlement,
   sendBackSettlement,
@@ -467,6 +468,55 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
           (r) => [r.id, r.status],
         ),
       ]);
+    // A blocker that is cleared before the drain (review 6), so the recompute path is taken: a
+    // leaver in the pay month whose compute failed (an unreadable recovery amount), the cause then
+    // removed by hand. The drain must recompute it, approve it and get it paid.
+    const recomputedOk = new Set<string>();
+    let probe: string | null = null;
+    for (const key of PEOPLE) {
+      if (probe) break;
+      const hasOpen = (await settlementsIn(['draft', 'verifying', 'verified', 'approved'])).some(
+        (s) => s.personId === P(key),
+      );
+      if (hasOpen) continue;
+      // Only someone whose bonus row is unpaid and unclaimed: their row then waits on this draft.
+      const [mine] = await db
+        .select()
+        .from(bonusRunPeople)
+        .where(and(eq(bonusRunPeople.runId, k.bonusRunId), eq(bonusRunPeople.personId, P(key))));
+      if (!mine || mine.paidRunId || mine.claimRunPersonId || mine.claimSettlementId) continue;
+      let id: string | null = null;
+      await attempt(async () => {
+        id = await k.open(key, '2027-01-20');
+      });
+      if (!id) continue;
+      const opened = id as string;
+      const [row] = await db.select().from(settlements).where(eq(settlements.id, opened));
+      if (row!.resultStatus !== 'ok') {
+        await attempt(() =>
+          prep((x) => cancelSettlement(x, { id: opened, reason: 'Drain: probe not ok.' })),
+        );
+        continue;
+      }
+      await prep((x) =>
+        addRecovery(x, {
+          id: opened,
+          label: 'Invented advance',
+          amountPaise: 100_000n,
+          type: 'advance',
+        }),
+      );
+      await k.t.client.pool.query(
+        `update settlement_recoveries set amount_enc = 'not a sealed value' where settlement_id = $1`,
+        [opened],
+      );
+      const failed = await prep((x) => recomputeSettlement(x, { id: opened }));
+      expect(failed.resultStatus).toBe('failed');
+      await k.t.client.pool.query(`delete from settlement_recoveries where settlement_id = $1`, [
+        opened,
+      ]);
+      probe = opened;
+    }
     let last = '';
     for (let round = 0; round < 15; round += 1) {
       const view = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
@@ -485,8 +535,17 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
               ),
             );
         }
-        if (u.cannot === 'settlement_blocked' && id)
-          await attempt(() => prep((x) => cancelSettlement(x, { id, reason: 'Drain: blocked.' })));
+        // Blocked: open it and compute again (its blocker may have been cleared); cancel it only
+        // if it is still not ok (review 6).
+        if (u.cannot === 'settlement_blocked' && id) {
+          await attempt(() => prep((x) => recomputeSettlement(x, { id })));
+          const [st] = await db.select().from(settlements).where(eq(settlements.id, id));
+          if (st!.resultStatus === 'ok') recomputedOk.add(id);
+          else
+            await attempt(() =>
+              prep((x) => cancelSettlement(x, { id, reason: 'Drain: still blocked.' })),
+            );
+        }
         if (u.action === 'include_in_pay_month_run') {
           const [regular] = await runsOf('regular', ['draft', 'approved']);
           if (regular?.status === 'approved')
@@ -537,6 +596,12 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
       const releasable = await prep((x) =>
         releasableHolds(x, { payGroupId: k.st.team.payGroupId }),
       );
+      // An approved settlement after the regular run is locked: a supplementary run carries it.
+      if (
+        (await settlementsIn(['approved'])).length > 0 &&
+        (await runsOf('regular', ['locked', 'paid'])).length > 0
+      )
+        await attempt(() => supplementary());
       if (releasable.length > 0 && (await runsOf('regular', ['locked', 'paid'])).length > 0) {
         const runId = await supplementary();
         for (const h of releasable)
@@ -558,6 +623,18 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
       const now = await signature();
       if (now === last) break;
       last = now;
+    }
+    // The recompute path was taken and paid (the probe at least, when one could be opened).
+    const paidAfterRecompute = (await settlementsIn(['paid'])).filter((s) =>
+      recomputedOk.has(s.id),
+    ).length;
+    console.info(
+      `[claims-random] seed ${SEED}: probe ${probe ? 'opened' : 'not possible'}, ` +
+        `${recomputedOk.size} blocked drafts ok after recompute, ${paidAfterRecompute} of them paid`,
+    );
+    if (probe) {
+      expect(recomputedOk.has(probe), `seed ${SEED}: probe recomputed`).toBe(true);
+      expect(paidAfterRecompute, `seed ${SEED}: paid after a recompute`).toBeGreaterThan(0);
     }
     const finalView = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
     const stuck = finalView.unpaid.filter((u) => u.cannot !== 'former_employee');

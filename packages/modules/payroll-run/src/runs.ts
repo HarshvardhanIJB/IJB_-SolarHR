@@ -577,9 +577,10 @@ export async function payGroupMembers(
 }
 
 /**
- * For other modules (additive, WP-37 review 5): the pay groups of a legal entity whose runs for a
- * period would include each of these people (the same membership rule a run uses). The caller has
- * already checked its own permission; reads only.
+ * For other modules (additive, WP-37 reviews 5 and 6): the pay groups of a legal entity whose runs
+ * for a period would include each of these people: groups a run can be created for (active, with a
+ * settings version for the period's last day, as `createRun` requires) and the same membership rule
+ * a run uses. The caller has already checked its own permission; reads only.
  */
 export async function payGroupsOfPeople(
   s: ScopedSession,
@@ -600,10 +601,12 @@ export async function payGroupsOfPeople(
       and(
         eq(payrollPayGroups.orgId, s.actor.orgId),
         eq(payrollPayGroups.legalEntityId, input.legalEntityId),
+        eq(payrollPayGroups.active, true),
       ),
     )
     .orderBy(payrollPayGroups.id);
   for (const group of groups) {
+    if (!(await settingsOn(s, group.id, input.periodTo))) continue;
     const members = await loadMembers(s, {
       legalEntityId: input.legalEntityId,
       payGroupId: group.id,

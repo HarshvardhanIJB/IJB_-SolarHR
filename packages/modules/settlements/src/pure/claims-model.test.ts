@@ -87,7 +87,11 @@ class Model {
   payments = new Map<string, number>();
   private n = 0;
 
-  constructor() {
+  /** People no pay group can run for (review 6: inactive, or no settings for the month). */
+  noGroup: Set<string>;
+
+  constructor(noGroup: readonly string[] = []) {
+    this.noGroup = new Set(noGroup);
     for (const p of PEOPLE) this.employment.set(p, `E-${p}`);
     this.rows = PEOPLE.map((p) => ({
       id: `B-${p}`,
@@ -154,7 +158,7 @@ class Model {
 
   computeSettlement(s: MSettlement) {
     if (s.status !== 'draft') refuse('not draft');
-    const blocked = s.inPayMonth && this.finalMonthLocked(s.person);
+    const blocked = this.settlementBlocked(s);
     s.carries = blocked ? [] : this.claimFor({ kind: 'settlement', id: s.id }, s.person, false);
     for (const row of this.rows)
       if (
@@ -281,7 +285,13 @@ class Model {
   }
   approveSettlement(s: MSettlement) {
     this.computeSettlement(s);
+    // A compute that is not ok cannot be sent (the settlement waits as a blocked draft).
+    if (this.settlementBlocked(s)) refuse('notOk');
     s.status = 'approved';
+  }
+  /** Its compute is not ok: the final month already paid by a locked run, or no pay group. */
+  settlementBlocked(s: MSettlement): boolean {
+    return (s.inPayMonth && this.finalMonthLocked(s.person)) || this.noGroup.has(s.person);
   }
   cancelSettlement(s: MSettlement) {
     if (s.status !== 'draft') refuse('notDraft');
@@ -317,7 +327,7 @@ class Model {
       kind: 'regular',
       status: 'draft',
       computed: false,
-      people: PEOPLE.map((p) => ({
+      people: PEOPLE.filter((p) => !this.noGroup.has(p)).map((p) => ({
         id: this.next('RP'),
         person: p,
         mode: 'full',
@@ -342,7 +352,7 @@ class Model {
       kind: 'supplementary',
       status: 'draft',
       computed: false,
-      people: PEOPLE.filter((p) => !paidBefore.has(p)).map((p) => ({
+      people: PEOPLE.filter((p) => !paidBefore.has(p) && !this.noGroup.has(p)).map((p) => ({
         id: this.next('RP'),
         person: p,
         mode: 'full',
@@ -363,6 +373,7 @@ class Model {
   }
   oneOff(run: MRun, person: string) {
     if (run.kind !== 'supplementary' || run.status !== 'draft') refuse('notSupplementary');
+    if (this.noGroup.has(person)) refuse('notMember');
     if (run.people.some((p) => p.person === person && p.mode !== 'release')) refuse('present');
     run.people.push({
       id: this.next('RP'),
@@ -422,37 +433,48 @@ class Model {
       if (row.paidBy !== null)
         expect(row.claim, `${label}: ${row.id} paid without claim`).not.toBeNull();
       if (row.paidBy === null && !this.live(row)) {
-        const should = bonusPayer({ employmentId: row.employment }, this.payers(row.person));
-        // Everyone in the model is employed in the pay month; the pay-month run is the regular one.
-        const s = should ? this.settlement(should)! : null;
-        const base = this.regular();
-        const mine = base?.people.find((p) => p.person === row.person && p.mode === 'full');
-        const next = unpaidNext({
-          should: s
-            ? {
-                status: s.status,
-                blocked: s.inPayMonth && this.finalMonthLocked(s.person),
-                runLocked: s.status === 'approved' && this.reopenRefused(s),
-              }
-            : null,
-          employedInPayMonth: true,
-          inPayGroup: true,
-          payMonthRun: base && mine ? { status: base.status, personState: mine.state } : null,
-        });
+        const s = this.shouldOf(row);
+        const next = this.nextFor(row);
         // An action, or a stated reason why none can work now (never silence).
         expect(next.action ?? next.cannot, `${label}: ${row.id} has no next step`).toBeTruthy();
         // The action shown is one the model accepts for that person now.
         if (next.action === 'reopen_settlement' && s?.status === 'approved')
           expect(this.reopenRefused(s), `${label}: ${row.id} reopen refused`).toBe(false);
-        if (next.action === 'compute_settlement')
-          expect(s!.inPayMonth && this.finalMonthLocked(s!.person)).toBe(false);
+        if (next.action === 'compute_settlement') expect(this.settlementBlocked(s!)).toBe(false);
+        if (next.cannot === 'no_pay_group') expect(this.noGroup.has(row.person), label).toBe(true);
+        if (next.cannot === 'settlement_blocked')
+          expect(this.settlementBlocked(s!), label).toBe(true);
       }
     }
   }
+
+  shouldOf(row: MRow): MSettlement | null {
+    const should = bonusPayer({ employmentId: row.employment }, this.payers(row.person));
+    return should ? this.settlement(should)! : null;
+  }
+
+  /** What "Not yet paid" shows for an unclaimed row (everyone is employed in the pay month). */
+  nextFor(row: MRow) {
+    const s = this.shouldOf(row);
+    const base = this.regular();
+    const mine = base?.people.find((p) => p.person === row.person && p.mode === 'full');
+    return unpaidNext({
+      should: s
+        ? {
+            status: s.status,
+            blocked: s.status === 'draft' && this.settlementBlocked(s),
+            runLocked: s.status === 'approved' && this.reopenRefused(s),
+          }
+        : null,
+      employedInPayMonth: true,
+      inPayGroup: !this.noGroup.has(row.person),
+      payMonthRun: base ? { status: base.status, personState: mine?.state ?? 'absent' } : null,
+    });
+  }
 }
 
-function runSequence(seed: number, steps: number) {
-  const m = new Model();
+function runSequence(seed: number, steps: number, noGroup: readonly string[] = []) {
+  const m = new Model(noGroup);
   const random = generator(seed);
   const pick = <T>(list: readonly T[]): T | undefined =>
     list.length ? list[Math.floor(random() * list.length)] : undefined;
@@ -563,7 +585,7 @@ function complete(m: Model, seed: number) {
     for (const s of m.settlements.filter((x) => x.status === 'approved'))
       attempt(() => m.reopenSettlement(s));
     for (const s of m.settlements.filter((x) => x.status === 'draft')) {
-      if (!s.inPayMonth || m.finalMonthLocked(s.person)) m.cancelSettlement(s);
+      if (!s.inPayMonth || m.settlementBlocked(s)) m.cancelSettlement(s);
       else m.approveSettlement(s);
     }
     // The pay month's regular run, or a supplementary run for whatever is still unpaid.
@@ -583,6 +605,14 @@ function complete(m: Model, seed: number) {
     m.check(`seed ${seed} completion ${round}`);
   }
   for (const row of m.rows) {
+    if (m.noGroup.has(row.person) && row.paidBy === null) {
+      // Terminal by design until they join a pay group: stated, never offered an action.
+      expect(m.nextFor(row), `seed ${seed}: ${row.id}`).toEqual({
+        action: null,
+        cannot: 'no_pay_group',
+      });
+      continue;
+    }
     expect(row.paidBy, `seed ${seed}: ${row.id} never paid`).not.toBeNull();
     expect(m.payments.get(row.id), `seed ${seed}: ${row.id}`).toBe(1);
   }
@@ -592,7 +622,8 @@ describe('bonus claims as a state machine', () => {
   it('keeps every row paid at most once, claimed or actionable, over random sequences', () => {
     let total = 0;
     for (let seed = 1; seed <= 200; seed += 1) {
-      const { m, done } = runSequence(seed, 300);
+      // Every fourth story has someone no pay group can run for (review 6).
+      const { m, done } = runSequence(seed, 300, seed % 4 === 0 ? ['p6'] : []);
       total += done;
       complete(m, seed);
     }

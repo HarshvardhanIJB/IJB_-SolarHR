@@ -425,9 +425,10 @@
         "settlement_run_locked": "A locked payroll run pays their final settlement without this bonus, so it cannot be reopened. Once that run is paid, the bonus falls to payroll.",
         "former_employee": "Former employee: cannot be paid through payroll yet. They had no employment in {month}, so no payroll run of that month can include them.",
         "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it.",
-        "no_pay_group": "Employed in {month}, but no pay group of this legal entity includes them, so no payroll run of that month will: add them to a pay group first."
+        "no_pay_group": "Employed in {month}, but no pay group that can run that month includes them (none includes them, or it is inactive or has no settings for the month): fix the pay group first."
       },
-      "blockedEngine": "The calculation stopped on a blocking issue: open the settlement to see it."
+      "blockedEngine": "The calculation stopped on a blocking issue: open the settlement to see it.",
+      "openToFix": "Open the settlement to fix what blocks it"
     }
   },
   "bonusStatus": {
@@ -539,7 +540,8 @@
     "revealReason": "Say why you need the figures (3 to 200 characters).",
     "runLocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
     "amountTooLarge": "An amount is too large to write exactly in the register file.",
-    "bonusClaimLost": "A bonus this run or settlement pays is no longer claimed by it. Send the run back and compute it again, or reopen the settlement and compute it again."
+    "bonusClaimLost": "A bonus this run or settlement pays is no longer claimed by it. Send the run back and compute it again, or reopen the settlement and compute it again.",
+    "tryAgain": "Someone else is changing the same records right now: try again in a moment."
   },
   "reveal": {
     "title": "Figures are hidden",

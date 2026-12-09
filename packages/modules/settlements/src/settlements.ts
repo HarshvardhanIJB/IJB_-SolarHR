@@ -180,6 +180,22 @@ export function isMissingRule(error: unknown): boolean {
   return error instanceof PolicyMissingError || error instanceof RulesError;
 }
 
+/** Deadlock, lock not available, serialization failure: contention that passes, not a fault. */
+const CONTENTION = new Set(['40P01', '55P03', '40001']);
+
+/**
+ * Whether an error (or the database error it wraps, as the query builder does) is transient
+ * contention. Such an error is never stored as a failed compute: the caller tries again (review 6).
+ */
+export function isContention(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && depth < 5; depth += 1) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string' && CONTENTION.has(code)) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 export interface OpenSettlementInput {
   personId: string;
   employmentId: string;
@@ -413,6 +429,9 @@ async function computeRow(
     await s.tx.execute(sql`release savepoint settlement_gather`);
   } catch (error) {
     await s.tx.execute(sql`rollback to savepoint settlement_gather`);
+    // Contention passes: nothing is stored, the caller (or the user) tries again.
+    if (isContention(error))
+      throw Object.assign(new ConflictError('errors.settlements.tryAgain'), { cause: error });
     const code =
       error instanceof PolicyMissingError
         ? 'POLICY_MISSING'

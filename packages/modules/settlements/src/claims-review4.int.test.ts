@@ -123,6 +123,33 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
       action: null,
       cannot: 'former_employee',
     });
+    // Review 6: a pay group no run can be created for that month (inactive, or without settings
+    // for it) offers no run: stated as no_pay_group, never "paid with the payroll".
+    expect(await unpaidOf('head')).toMatchObject({ action: 'pay_month_run', cannot: null });
+    const pool = k.t.client.pool;
+    const group = k.st.team.payGroupId;
+    try {
+      await pool.query(`update payroll_pay_groups set active = false where id = $1`, [group]);
+      expect(await unpaidOf('head')).toMatchObject({ action: null, cannot: 'no_pay_group' });
+    } finally {
+      await pool.query(`update payroll_pay_groups set active = true where id = $1`, [group]);
+    }
+    const open = await pool.query<{ id: string }>(
+      `select id from payroll_pay_group_versions where pay_group_id = $1 and effective_to is null`,
+      [group],
+    );
+    try {
+      await pool.query(
+        `update payroll_pay_group_versions set effective_to = '2026-12-31' where id = any($1::uuid[])`,
+        [open.rows.map((r) => r.id)],
+      );
+      expect(await unpaidOf('head')).toMatchObject({ action: null, cannot: 'no_pay_group' });
+    } finally {
+      await pool.query(
+        `update payroll_pay_group_versions set effective_to = null where id = any($1::uuid[])`,
+        [open.rows.map((r) => r.id)],
+      );
+    }
     jan = await k.regularRun('2027-01');
     expect(await unpaidOf('head')).toMatchObject({ action: 'pay_month_run', cannot: null });
     await as(k.st, k.st.preparer, (s) =>
@@ -191,11 +218,20 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
       ([claimed[0]!, claimed.at(-1)!] as const);
     // The table is also stored in descending id order (clustered once on a temporary index), so a
     // plain or bitmap scan meets the higher row first too.
-    await k.t.client.pool.query(`create index review5_id_desc on bonus_run_people (id desc)`);
-    await k.t.client.pool.query(`cluster bonus_run_people using review5_id_desc`);
-    await k.t.client.pool.query(`drop index review5_id_desc`);
-    await k.t.client.pool.query(`analyze bonus_run_people`);
+    // On one connection with a lock timeout, so a busy table fails the test instead of hanging it.
+    const setup = await k.t.client.pool.connect();
+    try {
+      await setup.query(`set lock_timeout = '5s'`);
+      await setup.query(`create index review5_id_desc on bonus_run_people (id desc)`);
+      await setup.query(`cluster bonus_run_people using review5_id_desc`);
+      await setup.query(`drop index review5_id_desc`);
+      await setup.query(`analyze bonus_run_people`);
+    } finally {
+      await setup.query(`reset lock_timeout`).catch(() => undefined);
+      setup.release();
+    }
     const other = await k.t.client.pool.connect();
+    let committed = false;
     try {
       await other.query('begin');
       await other.query(`set local lock_timeout = '5s'`);
@@ -218,9 +254,12 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
           (error: Error) => error.message,
         );
       await other.query('commit');
+      committed = true;
       expect(second).toBe('locked');
       expect(await releasing).toBeInstanceOf(Rollback);
     } finally {
+      // A failed assertion never leaves this transaction open.
+      if (!committed) await other.query('rollback').catch(() => undefined);
       other.release();
     }
     // Rolled back: both claims stand.
@@ -310,6 +349,36 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
     } finally {
       await k.t.client.pool.query(`drop trigger review5_refuse_claim on bonus_run_people`);
       await k.t.client.pool.query(`drop function review5_refuse_claim()`);
+    }
+    // Review 6: contention (a lock not available, 55P03) is never stored as a failure: the compute
+    // is refused with "try again" and the settlement stays exactly as it was.
+    await k.t.client.pool.query(`
+      create function review6_lock_busy() returns trigger language plpgsql as $$
+      begin
+        if new.id = '${leadRow.id}'::uuid and new.claim_settlement_id is not null then
+          raise exception 'review 6: lock not available' using errcode = 'lock_not_available';
+        end if;
+        return new;
+      end $$`);
+    await k.t.client.pool.query(
+      `create trigger review6_lock_busy before update on bonus_run_people
+         for each row execute function review6_lock_busy()`,
+    );
+    try {
+      const [before] = await db()
+        .select()
+        .from(settlements)
+        .where(eq(settlements.id, opened.lead!));
+      expect(
+        await refusal(as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: opened.lead! }))),
+      ).toMatch(/tryAgain/);
+      const [after] = await db().select().from(settlements).where(eq(settlements.id, opened.lead!));
+      expect(after!.resultStatus).toBe(before!.resultStatus);
+      expect(after!.computedAt).toEqual(before!.computedAt);
+      expect((await k.bonusRow('lead')).claim).toBe('none');
+    } finally {
+      await k.t.client.pool.query(`drop trigger review6_lock_busy on bonus_run_people`);
+      await k.t.client.pool.query(`drop function review6_lock_busy()`);
     }
     await as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: opened.lead! }));
     expect(await k.bonusRow('lead')).toMatchObject({ claim: 'settlement' });

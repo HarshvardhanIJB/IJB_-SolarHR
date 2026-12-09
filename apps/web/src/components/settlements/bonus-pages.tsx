@@ -480,7 +480,8 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
                 href={`/staff/payroll/settlements/${u.settlementId}`}
                 className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
               >
-                {t('openSettlement')}
+                {/* Blocked: the way forward is on the settlement (fix the cause, compute again). */}
+                {t(u.cannot === 'settlement_blocked' ? 'openToFix' : 'openSettlement')}
               </Link>
             )}
           </li>
