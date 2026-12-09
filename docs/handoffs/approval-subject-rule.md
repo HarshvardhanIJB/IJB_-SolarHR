@@ -2,6 +2,10 @@
 
 Branch `claude/sleepy-hopper-bc2b0e`. The person a request is about can never approve it. The approval engine now enforces this itself, for every kind of approval.
 
+**Nobody else can approve (branch `claude/approval-self-request`).** One state covers every step that someone could have taken but a separate-user rule removed them all: the maker, the submitter, an earlier approver of the round (unless the workflow allows repeats) or the subject, in any combination, including a request made by its own subject. Such a step goes to the workflow's fallback role, then to the organisation's administrators who may read the request and hold `approvals.request.manage` (never the maker, submitter, earlier approvers or subject). If none is left it waits, never auto-approved: `step_unassigned` with `reason: 'noOtherApprover'`, the `approvals.request.no_other_approver` notice to maker and submitter, and `noOtherApprover: true` on the detail (the banner). The same holds on resubmit, escalation, behind a delegation and when `currentSubjects` names the subject. A step whose rule resolves to nobody at all (no exclusion involved) is a configuration gap: it waits without the reason, as before, for an administrator's reassignment.
+
+**Module authors: write no local "nobody assigned" logic; the engine routes, records and tells the maker.**
+
 ## The rule (engine, `packages/core/src/approvals/`)
 
 - **Who the subject is.** `facts.subjectId` (stored in `approval_requests.subject_id`) can be a person id or a user id. `subjectUserIds` (`subject.ts`) returns that id plus `people.user_id` of the person. It reads the link each time the check runs, so it is never stale.
@@ -24,19 +28,20 @@ Branch `claude/sleepy-hopper-bc2b0e`. The person a request is about can never ap
 ## When nobody is left (exactly what happens)
 
 1. **Others hold the step's role:** the subject is skipped. The route is unchanged and the trail gets no entry.
-2. **Only the subject (after maker, submitter and earlier approvers are excluded) holds the step's role:** the step goes to the workflow's fallback role, still excluding the subject. Assignments get source `fallback` and the step is marked `used_fallback`. The trail gets a system entry: `reassign` with `{ reason: 'subjectExcluded', route: 'fallback', toUserIds }`.
-3. **The fallback role is empty too, or is the same role, and the subject was a candidate:** the step goes to the organisation's `admin` role.
-   - Only administrators who may read this kind of request are assigned: the entity's `readPermission` (or, without one, `approvals.request.read`) in a scope that covers the request. This is the permission the approval detail needs to show it. The subject is still excluded.
+2. **Only the subject, the maker, the submitter or earlier approvers hold the step's role:** the step goes to the workflow's fallback role, still excluding the subject. Assignments get source `fallback` and the step is marked `used_fallback`. The trail gets a system entry: `reassign` with `{ reason: 'subjectExcluded', route: 'fallback', toUserIds }`.
+3. **The fallback role is empty too, or is the same role, and a separate-user rule removed someone:** the step goes to the organisation's `admin` role.
+   - Only administrators who may both read this kind of request (the entity's `readPermission`, or without one `approvals.request.read`) and manage approvals (`approvals.request.manage`), both in a scope covering the request, are assigned (`mayTakeOver`). A holder of manage could already route such a step by reassigning it, so the automatic route gives nobody a power they lacked; an administrator who may only read gets nothing. On `claude/approval-self-request` this also tightens the subject case merged in 640fe79, which checked read only. The seeded `admin` role holds `approvals.*`, so it passes. If no administrator passes, the step waits as in 4.
    - The trail entry is the same with `route: 'admin'`.
-   - This route is reached only when the subject's own exclusion emptied a stage. A stage is tried only when the one before came out empty, and the subject must be an otherwise eligible candidate there. Maker, submitter or earlier-approver exclusions alone never get here (tested).
+   - The trail entry is a system `reassign` with `{ reason, route: 'admin', toUserIds }`; `reason` is `subjectExcluded` when the subject was removed (a self-request included), else `separateUser`. A fallback reached through the maker rule alone is the workflow's configured route and gets no entry (only `used_fallback`), as before.
+   - This route is reached only when a separate-user rule emptied a stage (a stage is tried only when the one before came out empty). A rule that resolves to nobody at all does not reach it.
 4. **Even that is empty** (for example a one-admin organisation and the request is about that admin):
    - The step waits; it is never auto-approved. The trail records `step_unassigned` with `{ fallbackRoleKey, reason: 'noOtherApprover' }`.
    - The maker and submitter get `approvals.request.no_other_approver` (in-app mandatory, email by default).
    - `getRequestDetail` returns `noOtherApprover: true` while the active step has nobody pending and its latest `step_unassigned` carries that reason. Later reminders or escalations do not clear it. The inbox sheet then shows a warning banner: "No one else can approve this…".
    - When nobody is assigned, the SLA sweep sends no reminder and writes no `remind` entry.
    - Another holder of `approvals.request.manage` can still reassign the step; the subject cannot. The maker can take the request back.
-5. **Escalation** works the same way, with the subject excluded. The `escalate` entry gets `reason`/`route` when the subject was dropped.
-6. **Self-requests** (maker = subject) are unchanged. The maker exclusion already removes them, and the subject never widens the route. Only a subject who would otherwise have been eligible counts towards steps 2–4.
+5. **Escalation** works the same way, with the subject excluded. Current assignees are skipped, not counted as removed (so an escalation target who is already assigned never triggers the administrator route). Administrators are reached by escalation only when the step has no pending assignee at all: while someone is assigned, "nobody else can approve" is false, they are only slow. If such an escalation finds nobody to add (targets already assigned, or removed by a separate-user rule), the `escalate` entry is `{ escalatedTo: [], reason: 'noEligibleTarget' }`; escalation runs once per step (`escalated_at`), so it is written once. Otherwise the `escalate` entry gets `reason`/`route` when the subject was dropped or the administrators were reached.
+6. **Self-requests** (maker = subject) follow steps 1–4 like any other request. Until `claude/approval-self-request` they did not: the maker exclusion hid the subject, so a self-request whose maker held the role alone waited silently with no notice and no banner.
 7. **An `all`-mode step with a stale row held by the subject:**
    - Decided after the change: the others' approvals complete it.
    - Re-routed by the sweep first: the remaining approvers complete it, and it is not re-assigned.
@@ -117,6 +122,7 @@ All subjects passed today are **person ids**; none is a user id. "Local check" m
   - `assets.write_off` (`subjectId: held.personId`, only when the asset is held) → `subject: 'optional'`
   - What happens to WP-55's local checks:
     - `keepSubjectFromDeciding` (`people/src/own-decision.ts`) becomes a no-op: the engine never assigns the subject, so there is nothing for it to supersede. Before this change it could supersede the only assignee and leave the step with nobody and no trail entry; the engine now routes such a step to the fallback role or administrators instead.
+    - `nobodyAssigned` (`people/src/waiting.ts`) is unnecessary after `claude/approval-self-request`: the engine's `noOtherApprover` is now true for a self-request too. It differs only for a configuration gap (nobody holds the role), which it would also flag; switching to `noOtherApprover` drops that.
     - `refuseOwnDecision` now repeats what the engine enforces. Its "approved at an earlier step" case can only arise from an approval made before this change. Keep both helpers: the brief says local checks stay.
 - Until both branches declare their subjects, `apps/web/src/components/approvals/subjects.test.ts` fails on them. That failure is intended.
 
@@ -128,13 +134,13 @@ All subjects passed today are **person ids**; none is a user id. "Local check" m
   - A `person` entity without a subject is refused.
   - Delegation in both directions.
   - Nobody left: fallback, administrators, and the one-admin case with its notice and banner state.
-  - Self-requests unchanged.
+  - Self-requests: with another holder unchanged; as the only holder, to the administrators (branch `claude/approval-self-request`).
   - A request assigned to its subject before the change: refused, then re-routed by the sweep.
   - A stale assignment next to a valid one.
   - Escalation that excludes the subject.
   - Added after review (`review fixes`):
     - "all of" decided first, swept first, and approved under the old engine;
-    - other exclusions alone never widen to administrators;
+    - the maker rule alone goes to the administrators (changed on `claude/approval-self-request`; it used to wait silently);
     - a sealed entity whose only administrator lacks its read permission;
     - the state survives reminders and escalations, and nobody is reminded;
     - refused attempts are audited and survive the rollback;
@@ -143,6 +149,7 @@ All subjects passed today are **person ids**; none is a user id. "Local check" m
     - a person linked to a login after the request was made;
     - the subject an entity names now (a seat holder changed);
     - escalation whose only target is the subject.
+  - `nobody else can approve, whichever rule emptied the step` (branch `claude/approval-self-request`): self-request with the maker as the only administrator, and on a kind no administrator may read; behind a delegation, with and without an eligible administrator; resubmitted to the administrators and to nobody; escalated past the maker; `currentSubjects` naming the maker; the maker rule alone with no eligible administrator; an earlier approver holding the next step alone (and refused on it); repeats allowed keep the earlier approver; the submitter rule alone; an escalation of a step that still has assignees (to nobody, recorded once) and one whose target is already assigned; repeated sweeps write one `step_unassigned` and one notice per round; an administrator who may read but not manage is never routed to (maker and subject cases); a delegate never reaches a row held by the maker-subject; a rule that resolves to nobody keeps the old state.
 - `apps/web/src/server/routers/approvals.int.test.ts`: bulk approve refuses a request the viewer is the subject of. Home's own bulk path refuses anything not in the viewer's inbox, and the subject's never is.
 - `packages/core/src/approvals/subject.test.ts` (pure): the `person` declaration refuses a request without a subject before touching the database.
 - Guard, `apps/web/src/components/approvals/subjects.test.ts`:
@@ -158,9 +165,13 @@ Earlier head 56efef8 (before the review fixes):
 - `VITEST_MAX_WORKERS=3 TEST_REQUIRE_DB=true TEST_REQUIRE_STORAGE=true pnpm check` on a freshly migrated `solarhr_approvals`: typecheck and lint clean; 216 files, 2,460 tests passed (including `apps/worker/src/quiet.int.test.ts`). No existing test was changed.
 - Playwright: not run (not allowed in this slot).
 
-After the review fixes: typecheck, lint and pure tests only. The new and changed database tests have not run yet.
+After the review fixes: the orchestrator ran the full check before merging (640fe79).
+
+`claude/approval-self-request` at 004067a: approval database tests (5 files, 88 tests) and the full `pnpm check` on a freshly migrated `solarhr_approvals` (216 files, 2,487 tests) passed. After the review fixes (read and manage gate, escalation with assignees, five more tests): typecheck, lint and pure tests only; `subject.int.test.ts` has not run again.
 
 ## Open items
+
+- Requests already stuck before `claude/approval-self-request` (an active step with no pending assignment and a `step_unassigned` without a reason): none in seed or demo data (every seeded request is decided by the seed itself) and no production database exists, so no re-route was built. Should one exist, re-running `assignStep` on such a step is the fix; it is not in the sweep because a configuration-gap step would be recorded again every 5 minutes.
 
 - Candidate entities (`recruitment.hiring_decision`, `offers.offer_version`, `offers.offer_withdrawal`) are `none` with the reason "candidates are not people records until conversion; internal applicants are an open item".
 - Internal-move applications are not linked to the applicant's person record. Hiring decisions and offers therefore cannot name their subject: an employee who applies internally and holds an approving role is not barred by the engine. Recruitment needs an application → person link; then pass it and declare `optional`.
