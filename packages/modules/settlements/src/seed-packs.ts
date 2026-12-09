@@ -44,7 +44,9 @@ export async function ensureSettlementPacks(
       .from(ruleVersions)
       .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.packKey, POLICY_PACK)));
     if (existing.length > 0) return;
-    await repo.saveVersion(demoSettlementPolicy());
+    // Marked as seeded, like every module's demo policy: a reset to the seed (the rules browser
+    // tests do one) keeps it, and an administrator's own versions stay apart from it.
+    await repo.saveVersionRow(demoSettlementPolicy(), { origin: 'seed' });
     summary.versionsAdded += 1;
   });
   return summary;

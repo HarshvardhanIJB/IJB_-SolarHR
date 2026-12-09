@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   approveRequest,
   findOrgIdBySlug,
@@ -61,6 +62,34 @@ function database() {
   client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
+/**
+ * Restores permissions, workflows and the policies this story needs (the payroll, attendance and
+ * settlement policies among them): other packages' browser tests can reset the rules to the seed
+ * (the rules tests delete every version not seeded), and this package's projects run late in the
+ * chain. Each package seed is idempotent; as in the payroll tests, a refusal to overlap a demo cycle
+ * with another package's legal entity is not an error.
+ */
+export function restoreFnfSeed(): void {
+  for (const pkg of [
+    '@solarhr/module-attendance',
+    '@solarhr/module-period-close',
+    '@solarhr/module-compensation',
+    '@solarhr/module-payroll-run',
+    '@solarhr/module-payroll-outputs',
+    '@solarhr/module-settlements',
+  ]) {
+    try {
+      execFileSync('pnpm', ['--filter', pkg, 'seed'], {
+        cwd: join(import.meta.dirname, '../../../..'),
+        env: { ...process.env },
+        stdio: 'pipe',
+      });
+    } catch (error) {
+      if (!String(error).includes('already has cycle settings')) throw error;
+    }
+  }
+}
+
 export async function closeFnfDb(): Promise<void> {
   await client?.close();
   client = undefined;

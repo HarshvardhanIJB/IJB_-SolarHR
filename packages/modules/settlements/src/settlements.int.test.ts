@@ -154,6 +154,16 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     await t?.drop();
   });
 
+  it('seeds the demo settlement policy as seeded data, so a reset to the seed keeps it', async () => {
+    // The rules browser tests reset rule versions to the seed (`origin <> 'seed'` deleted): a demo
+    // policy saved as an ordinary edit vanished and every later settlement had no policy.
+    const { rows } = await t.client.pool.query<{ origin: string }>(
+      `select origin from rule_versions where org_id = $1 and pack_key = 'settlement_policy'`,
+      [t.orgId],
+    );
+    expect(rows.map((r) => r.origin)).toEqual(['seed']);
+  });
+
   it('opens a settlement: ends the employment, sets the deadline from the pack and computes it', async () => {
     const row = await as(st, st.preparer, (s) =>
       startSettlement(

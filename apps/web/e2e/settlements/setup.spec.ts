@@ -6,7 +6,13 @@ import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
 import { APPROVER_STATE, CHETAN_STATE, IDS_FILE, LOGINS, MAKER_STATE, VERIFIER_STATE } from './env';
-import { closeFnfDb, createFnfStory, pinServerClock, removeFnfData } from './support';
+import {
+  closeFnfDb,
+  createFnfStory,
+  pinServerClock,
+  removeFnfData,
+  restoreFnfSeed,
+} from './support';
 
 /**
  * Starts the settlement browser tests from nothing of this package's: removes what an earlier run made
@@ -23,6 +29,7 @@ setup('remove earlier data, make the story and sign in', async ({ browser, baseU
   setup.setTimeout(900_000);
   mkdirSync(dirname(MAKER_STATE), { recursive: true });
   pinServerClock(PAYROLL_CLOCK_FILE);
+  restoreFnfSeed();
   await removeFnfData();
   const staff: Record<string, { id: string }> = {};
   for (const [state, name, role, key] of [

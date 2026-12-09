@@ -150,3 +150,34 @@ describe('settlements messages', () => {
     }
   });
 });
+
+/*
+ * Every page carries the whole message catalogue in its serialized data, and the offer screens'
+ * guard refuses an engine key (`payroll.line.tds`, an identifier right after `payroll.`) anywhere in
+ * the page text. No message value may contain one; a sentence ending in the word "payroll." may.
+ */
+describe('the message catalogue and the engine-key guard', () => {
+  const catalogue = join(import.meta.dirname, '../../../messages/en');
+  const ENGINE_KEY = /\bpayroll\.[a-z_]/;
+  const texts = (value: unknown, path: string, out: [string, string][]) => {
+    if (typeof value === 'string') out.push([path, value]);
+    else if (value && typeof value === 'object')
+      for (const [k, v] of Object.entries(value)) texts(v, path ? `${path}.${k}` : k, out);
+    return out;
+  };
+
+  it('has no message value containing an engine key', () => {
+    const found: string[] = [];
+    for (const file of readdirSync(catalogue).filter((f) => f.endsWith('.json'))) {
+      const all = texts(JSON.parse(readFileSync(join(catalogue, file), 'utf8')), '', []);
+      for (const [path, text] of all) if (ENGINE_KEY.test(text)) found.push(`${file}: ${path}`);
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('tells a key from a sentence that ends with the word', () => {
+    expect(ENGINE_KEY.test('payroll.line.tds')).toBe(true);
+    expect(ENGINE_KEY.test('cannot be paid through payroll.')).toBe(false);
+    expect(ENGINE_KEY.test('Paid with the April payroll.","held"')).toBe(false);
+  });
+});

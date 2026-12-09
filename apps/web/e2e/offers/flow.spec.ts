@@ -120,7 +120,8 @@ test('HR builds, a second person approves, the letter is made and sent, the cand
   await expect(letter.getByText('Annexure A: Salary breakdown')).toBeVisible();
   // The annexure names every line; no engine key is printed.
   const letterText = (await letter.locator('body').textContent()) ?? '';
-  expect(letterText).not.toMatch(/payroll\./);
+  // An engine key has an identifier after the dot; the word "payroll." ending a sentence is fine.
+  expect(letterText).not.toMatch(/\bpayroll\.[a-z_]/);
   expect(letterText).toContain('PF (employee)');
   expect(letterText).toContain('Professional tax');
   await page.getByRole('tab', { name: 'Comparison' }).click();
@@ -200,7 +201,7 @@ test('HR builds, a second person approves, the letter is made and sent, the cand
   await page.getByTestId('reveal-confirm').click();
   const revealed = page.getByTestId('revealed-breakdown');
   await expect(revealed).toContainText('PF (employee)');
-  expect((await page.locator('body').textContent()) ?? '').not.toMatch(/payroll\./);
+  expect((await page.locator('body').textContent()) ?? '').not.toMatch(/\bpayroll\.[a-z_]/);
   await page.keyboard.press('Escape');
   const hrActor = await actorByEmail('hradmin@demo.solarhr.test');
   const terms = await as(hrActor, (s) => offerTermsFor(s, appId));
