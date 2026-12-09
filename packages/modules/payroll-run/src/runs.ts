@@ -25,6 +25,7 @@ import {
 } from './compute';
 import { attendancePeriodOf, loadMembers, loadRun, type RunRow } from './gather';
 import { settingsOn } from './groups';
+import { guardRelease } from './release-check';
 import { payrollRunPermissions as p } from './permissions';
 import { runPeopleResource, runsResource } from './resources';
 import {
@@ -235,17 +236,22 @@ export async function excludePerson(
     .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, input.personId)));
   if (!row) throw new NotFoundError();
   if (row.state !== 'included') throw new ConflictError('errors.payrollRun.personNotIncluded');
-  if (row.mode === 'release') throw new ConflictError('errors.payrollRun.releaseNotExcluded');
+  // A row that releases held pay (a release row, or a person's own row the release was added to)
+  // is not left out: the lock would mark the hold released while nothing pays it (WP-37 review 7).
+  if (row.mode === 'release' || row.releasesRowId !== null)
+    throw new ConflictError('errors.payrollRun.releaseNotExcluded');
   const [open] = await s.tx
     .execute<{ n: number }>(
       sql`select count(*)::int as n from payroll_holds where run_id = ${run.id}::uuid and person_id = ${input.personId}::uuid and status in ('pending', 'approved')`,
     )
     .then((r) => r.rows);
   if ((open?.n ?? 0) > 0) throw new ConflictError('errors.payrollRun.holdOpen');
-  await s.tx
-    .update(payrollRunPeople)
-    .set({ state: 'excluded', reason })
-    .where(eq(payrollRunPeople.id, row.id));
+  await guardRelease(() =>
+    s.tx
+      .update(payrollRunPeople)
+      .set({ state: 'excluded', reason })
+      .where(eq(payrollRunPeople.id, row.id)),
+  );
   await s.audit({
     action: 'payroll.run.person_excluded',
     entityType: AUDIT.person,
@@ -574,6 +580,49 @@ export async function payGroupMembers(
     personName: m.personName,
     employeeCode: m.employeeCode,
   }));
+}
+
+/**
+ * For other modules (additive, WP-37 reviews 5 and 6): the pay groups of a legal entity whose runs
+ * for a period would include each of these people: groups a run can be created for (active, with a
+ * settings version for the period's last day, as `createRun` requires) and the same membership rule
+ * a run uses. The caller has already checked its own permission; reads only.
+ */
+export async function payGroupsOfPeople(
+  s: ScopedSession,
+  input: {
+    legalEntityId: string;
+    periodFrom: string;
+    periodTo: string;
+    personIds: readonly string[];
+  },
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (input.personIds.length === 0) return out;
+  const wanted = new Set(input.personIds);
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.legalEntityId, input.legalEntityId),
+        eq(payrollPayGroups.active, true),
+      ),
+    )
+    .orderBy(payrollPayGroups.id);
+  for (const group of groups) {
+    if (!(await settingsOn(s, group.id, input.periodTo))) continue;
+    const members = await loadMembers(s, {
+      legalEntityId: input.legalEntityId,
+      payGroupId: group.id,
+      periodFrom: input.periodFrom,
+      periodTo: input.periodTo,
+    });
+    for (const m of members)
+      if (wanted.has(m.personId)) out.set(m.personId, [...(out.get(m.personId) ?? []), group.id]);
+  }
+  return out;
 }
 
 /** The runs (not cancelled) that read an attendance period, for the link from a closed period to its run. Needs `payroll.run.read`. */

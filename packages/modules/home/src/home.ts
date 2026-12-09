@@ -3,6 +3,7 @@ import { approvalRequestSteps, users } from '@solarhr/db';
 import { hasPermission, listInbox, listMyRequests, type ScopedSession } from '@solarhr/core';
 import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
+import { settlementWork } from '@solarhr/module-settlements';
 import {
   balancesFor,
   holidaysOfPerson,
@@ -29,6 +30,7 @@ import {
   acknowledgementRows,
   groupNeeds,
   expenseRows,
+  settlementRows,
   onboardingRows,
   orderNeeds,
   filingRows,
@@ -242,6 +244,10 @@ async function expenseNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return expenseRows(await expenseWork(s));
 }
 
+async function settlementNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
+  return settlementRows(await settlementWork(s, { now }));
+}
+
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
@@ -391,6 +397,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     verification,
     probation,
     expenses,
+    settlementsDue,
     latest,
   ] = await Promise.all([
     settle(() => punchPart(s, day.now)),
@@ -408,6 +415,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     settle(() => verificationNeeds(s, day.today, day.now)),
     settle(() => probationNeeds(s, day.today)),
     settle(() => expenseNeeds(s)),
+    settle(() => settlementNeeds(s, day.now)),
     person ? settle(() => myLatestPayslip(s)) : Promise.resolve(null),
   ]);
   // The card shows the month, that the slip is ready and the pay date, never the amount.
@@ -425,6 +433,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(verification ?? []),
     ...(probation ?? []),
     ...(expenses ?? []),
+    ...(settlementsDue ?? []),
   ];
   return {
     today: day.today,

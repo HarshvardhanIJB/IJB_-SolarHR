@@ -25,9 +25,15 @@ function volatile(page: Page): Locator[] {
   ];
 }
 
-/** No engine key (`payroll.line.…`) is on the page, hidden parts included. */
+/**
+ * No engine key (`payroll.line.…`) is on the page, hidden parts included. A key has an identifier
+ * right after the dot; a sentence that ends with the word "payroll." (the page carries the message
+ * catalogue) is not one.
+ */
 async function noEngineKeys(page: Page) {
-  expect(await page.evaluate(() => document.body.textContent ?? '')).not.toMatch(/payroll\./);
+  expect(await page.evaluate(() => document.body.textContent ?? '')).not.toMatch(
+    /\bpayroll\.[a-z_]/,
+  );
 }
 
 async function check(page: Page, name: string, theme: string) {

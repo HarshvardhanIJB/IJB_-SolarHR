@@ -29,8 +29,13 @@ import { professionalTaxPack, professionalTaxVersions } from './professional-tax
 import type { ProvenanceIndex } from './provenance';
 import { regimeSelectorVersions } from './regimes';
 import type { Seeded } from './seed';
+import { separationTaxPack, separationTaxVersions } from './separation-tax';
 import { wagePaymentPack, wagePaymentVersions } from './wage-payment';
-import { wagesDefinitionPack, wagesDefinitionVersions } from './wages-definition';
+import {
+  wagesDefinitionPack,
+  wagesDefinitionPackBeforeWp37,
+  wagesDefinitionVersions,
+} from './wages-definition';
 import {
   leaveStatutoryPack,
   leaveStatutoryVersions,
@@ -52,11 +57,11 @@ export {
   type SeededState,
   type SeedInput,
 } from './seed';
-export { WAGE_CATEGORY_VARIABLES } from './wages-definition';
+export { TERMINAL_BENEFITS_CATEGORY, WAGE_CATEGORY_VARIABLES } from './wages-definition';
 export { CODE_TEXT_PACKS, REGIME_AWARE_PACKS, STATE_GOVERNED_PACKS } from './regimes';
 export { ENGINE_GAPS, OPEN_QUESTIONS, renderSignoff, payrollBlockers } from './signoff';
 
-/** The fifteen statutory packs, in catalogue order. */
+/** The sixteen statutory packs, in catalogue order (WP-37 added `separation_tax`). */
 export const STATUTORY_PACKS: readonly PackDefinition[] = [
   wagesDefinitionPack,
   pfPack,
@@ -73,6 +78,7 @@ export const STATUTORY_PACKS: readonly PackDefinition[] = [
   tdsCalendarPack,
   statutoryCalendarPack,
   wagePaymentPack,
+  separationTaxPack,
 ];
 
 export const STATUTORY_SEEDS: readonly Seeded[] = [
@@ -91,6 +97,7 @@ export const STATUTORY_SEEDS: readonly Seeded[] = [
   ...tdsCalendarVersions,
   ...statutoryCalendarVersions,
   ...wagePaymentVersions,
+  ...separationTaxVersions,
   ...regimeSelectorVersions,
 ];
 
@@ -99,6 +106,14 @@ export const STATUTORY_VERSIONS: readonly RuleVersion[] = STATUTORY_SEEDS.map((s
 export const STATUTORY_PROVENANCE: ProvenanceIndex = Object.fromEntries(
   STATUTORY_SEEDS.map((s) => [s.version.id, s.provenance]),
 );
+
+/**
+ * Earlier shipped definitions of a pack, by key: a stored definition still identical to one of them
+ * may be upgraded to the current one by the rules seed (anything else is left alone).
+ */
+export const SUPERSEDED_PACK_DEFINITIONS: Readonly<Record<string, readonly PackDefinition[]>> = {
+  wages_definition: [wagesDefinitionPackBeforeWp37],
+};
 
 /** Live book of the seeded statutory packs (validates everything; throws on any problem). */
 export function statutoryBook(): RuleBook {

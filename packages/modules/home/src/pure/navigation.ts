@@ -246,6 +246,26 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['statutory.calendar.read'],
     matchPrefix: true,
   },
+  {
+    id: 'settlements',
+    group: 'pay',
+    href: '/staff/payroll/settlements',
+    anyOf: ['settlements.settlement.read'],
+    matchPrefix: true,
+  },
+  {
+    id: 'bonus',
+    group: 'pay',
+    href: '/staff/payroll/bonus',
+    anyOf: ['settlements.bonus.read'],
+    matchPrefix: true,
+  },
+  {
+    id: 'gratuity',
+    group: 'pay',
+    href: '/staff/payroll/gratuity',
+    anyOf: ['settlements.gratuity.read'],
+  },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },

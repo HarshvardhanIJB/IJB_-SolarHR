@@ -30,13 +30,22 @@ export const WAGE_CATEGORY_VARIABLES = [
   'special_expenses',
   'other_excluded',
   'other_allowances',
+  'terminal_benefits',
 ] as const;
+
+/**
+ * Payments on leaving that the Code keeps outside wages and outside the 50 % proviso: s.2(y)(j)
+ * gratuity and (k) retirement benefits / ex-gratia on termination (WP-37). No `bases` formula reads
+ * it, so an amount here counts in no wage base and in no remuneration total. For settlement,
+ * bonus-run and gratuity lines only: a salary structure may not use it (compensation refuses it).
+ */
+export const TERMINAL_BENEFITS_CATEGORY = 'terminal_benefits' as const;
 
 export const wagesDefinitionPack: PackDefinition = {
   key: 'wages_definition',
   label: 'Wage definition and wage bases',
   description:
-    'Wage base for PF, ESI, bonus, gratuity and overtime. Variables are the month’s pay by legal category: basic, da, retaining_allowance; Code exclusions (a)–(i): statutory_bonus (a), other_excluded (b, g: house accommodation, award amounts), employer_contributions (c), conveyance (d), special_expenses (e), hra (f), overtime (h), commission (i); other_allowances = every other allowance (e.g. special allowance).',
+    'Wage base for PF, ESI, bonus, gratuity and overtime. Variables are the month’s pay by legal category: basic, da, retaining_allowance; Code exclusions (a)–(i): statutory_bonus (a), other_excluded (b, g: house accommodation, award amounts), employer_contributions (c), conveyance (d), special_expenses (e), hra (f), overtime (h), commission (i); other_allowances = every other allowance (e.g. special allowance); terminal_benefits = (j) gratuity and (k) retirement benefits or ex-gratia on termination, counted in no base and no total (settlement lines only, never a salary component).',
   regimeAware: true,
   fields: [
     {
@@ -56,6 +65,22 @@ export const wagesDefinitionPack: PackDefinition = {
       variables: WAGE_CATEGORY_VARIABLES.map((name) => ({ name, type: money })),
     },
   ],
+};
+
+/**
+ * The definition shipped before WP-37 added `terminal_benefits` (same fields, one variable fewer,
+ * the earlier description). The rules seed upgrades a stored definition that is still exactly this
+ * one; anything an administrator changed is left alone.
+ */
+export const wagesDefinitionPackBeforeWp37: PackDefinition = {
+  ...wagesDefinitionPack,
+  description:
+    'Wage base for PF, ESI, bonus, gratuity and overtime. Variables are the month’s pay by legal category: basic, da, retaining_allowance; Code exclusions (a)–(i): statutory_bonus (a), other_excluded (b, g: house accommodation, award amounts), employer_contributions (c), conveyance (d), special_expenses (e), hra (f), overtime (h), commission (i); other_allowances = every other allowance (e.g. special allowance).',
+  fields: wagesDefinitionPack.fields.map((f) =>
+    f.kind === 'components'
+      ? { ...f, variables: f.variables.filter((v) => v.name !== TERMINAL_BENEFITS_CATEGORY) }
+      : f,
+  ),
 };
 
 const COMMON_HEAD = [

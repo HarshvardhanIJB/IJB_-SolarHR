@@ -36,6 +36,8 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   probation: <Hourglass />,
   expense_verify: <Receipt />,
   expense_pay: <Wallet />,
+  settlement_prepare: <ListChecks />,
+  settlement_pay: <Wallet />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

@@ -1,0 +1,57 @@
+import type { ScopedSession } from '@solarhr/core';
+import { requestDownload, storeDocument, type DocumentDeps } from '@solarhr/core/documents';
+import { AUDIT, BONUS_REGISTER_DOC_TYPE, REGISTER_FILE_ACCESS } from './constants';
+import { delegated } from './context';
+import { getBonusRun } from './bonus';
+import { fillRegister } from './register-sheet';
+
+/*
+ * The bonus register as an Excel file (STAT-05): one row per person of the run with the outcome,
+ * the reason for an exclusion, months and days worked, bonus wages, the rate, the statutory bonus,
+ * ex-gratia on its own columns and whether it was paid. Stored as a restricted core document and
+ * handed out as a short-lived link; the export is audited (counts and the reason). The sheet itself
+ * is built in `register-sheet.ts`.
+ */
+
+export async function exportBonusRegister(
+  s: ScopedSession,
+  input: { runId: string; reason: string },
+  deps: DocumentDeps = {},
+): Promise<{ url: string; fileName: string }> {
+  // The file holds every person's figures: the same reveal rule as the screen.
+  const run = await getBonusRun(s, { runId: input.runId, reveal: { reason: input.reason } });
+  const { default: ExcelJS } = await import('exceljs');
+  const book = new ExcelJS.Workbook();
+  fillRegister(book, run);
+  const bytes = Buffer.from(await book.xlsx.writeBuffer());
+  const fileName = `bonus-register-${run.yearFrom.slice(0, 4)}-${run.yearTo.slice(2, 4)}.xlsx`;
+  const stored = await storeDocument(
+    delegated(s, [REGISTER_FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
+    {
+      typeKey: BONUS_REGISTER_DOC_TYPE,
+      ownerEntityType: AUDIT.bonusRun,
+      ownerEntityId: run.id,
+      subjectUserId: null,
+      legalEntityId: run.legalEntityId,
+      title: `Bonus register ${run.yearFrom.slice(0, 4)}-${run.yearTo.slice(2, 4)}`,
+      fileName,
+      mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      bytes,
+      source: 'generated',
+    },
+    deps,
+  );
+  const link = await requestDownload(
+    delegated(s, [REGISTER_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),
+    stored.document.id,
+    {},
+    deps,
+  );
+  await s.audit({
+    action: 'settlements.bonus_run.register_exported',
+    entityType: AUDIT.bonusRun,
+    entityId: run.id,
+    metadata: { people: run.register.length, reason: input.reason.trim() },
+  });
+  return { url: link.url, fileName };
+}

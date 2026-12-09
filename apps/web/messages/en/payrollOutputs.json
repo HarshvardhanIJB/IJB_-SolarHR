@@ -361,7 +361,9 @@
     "tableLabel": "Journal lines",
     "ledger": "Ledger",
     "department": "Department",
-    "costCentre": "Cost centre"
+    "costCentre": "Cost centre",
+    "skippedTitle": "{count, plural, one {# extra line is left out} other {# extra lines are left out}}",
+    "skippedText": "These lines have no ledger mapped, so this journal does not include them. Map them and export again to include them."
   },
   "reports": {
     "title": "Cost reports",

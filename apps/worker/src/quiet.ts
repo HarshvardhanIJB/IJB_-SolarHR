@@ -26,6 +26,7 @@ export interface ActivityGateOptions {
 export interface ActivityGate {
   /** Someone is here. Starts the runtime if it is stopped and pushes the stop time back. */
   touch(reason?: string): Promise<'started' | 'extended'>;
+  /** 'stopped' only once the last runtime has finished stopping. */
   state(): 'running' | 'stopped';
   /** Stops the runtime now (process shutdown). */
   shutdown(): Promise<void>;
@@ -44,6 +45,8 @@ export function createActivityGate(options: ActivityGateOptions): ActivityGate {
   const clearTimer = options.clearTimer ?? ((handle: unknown) => clearTimeout(handle as never));
 
   let handle: RuntimeHandle | undefined;
+  // A runtime still stopping holds its connections, so it is not "stopped" yet.
+  let stoppingNow = false;
   let lastTouch = 0;
   let timer: unknown;
   // Start and stop never overlap: each waits for the one before it.
@@ -59,6 +62,18 @@ export function createActivityGate(options: ActivityGateOptions): ActivityGate {
     timer = setTimer(() => void enqueue(check), options.idleMs);
   }
 
+  async function stopCurrent(): Promise<void> {
+    const current = handle;
+    if (!current) return;
+    handle = undefined;
+    stoppingNow = true;
+    try {
+      await current.stop();
+    } finally {
+      stoppingNow = false;
+    }
+  }
+
   async function check(): Promise<void> {
     timer = undefined;
     if (!handle) return;
@@ -67,10 +82,8 @@ export function createActivityGate(options: ActivityGateOptions): ActivityGate {
       timer = setTimer(() => void enqueue(check), options.idleMs - idleFor);
       return;
     }
-    const stopping = handle;
-    handle = undefined;
     try {
-      await stopping.stop();
+      await stopCurrent();
       log(
         `[worker] quiet: no activity for ${Math.round(options.idleMs / 60_000)} min; polling stopped and database connections closed (the worker and the database can sleep)`,
       );
@@ -90,15 +103,11 @@ export function createActivityGate(options: ActivityGateOptions): ActivityGate {
         return 'started' as const;
       });
     },
-    state: () => (handle ? 'running' : 'stopped'),
+    state: () => (handle || stoppingNow ? 'running' : 'stopped'),
     async shutdown() {
       if (timer !== undefined) clearTimer(timer);
       timer = undefined;
-      await enqueue(async () => {
-        const stopping = handle;
-        handle = undefined;
-        await stopping?.stop();
-      });
+      await enqueue(stopCurrent);
     },
   };
 }

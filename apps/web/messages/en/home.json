@@ -56,7 +56,10 @@
       "cost-reports": "Cost reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "settlements": "Final settlements",
+      "bonus": "Bonus",
+      "gratuity": "Gratuity"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -78,7 +81,25 @@
     "approvals_selfDelegation": "You cannot delegate to yourself.",
     "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
     "approvals_subjectRequired": "This request does not say who it is about, so it cannot be sent for approval.",
-    "core_notFound": "This could not be found."
+    "core_notFound": "This could not be found.",
+    "payrollRun_holdOnRelease": "This person's row in the run is set to pay out pay held in an earlier run, so the hold cannot be approved as it stands. Ask the person preparing the run to take the release off that row, or reject this hold.",
+    "payrollRun_releaseChanged": "Someone changed this person in the run at the same moment. Open the request again and retry; if it happens again, ask the person preparing the run.",
+    "payrollRun_flaggedNotReviewed": "Some people in this run still need a look: mark each of them as looked at in the run before verifying it.",
+    "payrollRun_notVerifying": "This run is no longer waiting to be verified.",
+    "payrollRun_notApproving": "This run is no longer waiting for approval.",
+    "payrollRun_stage_verifierIsPreparer": "You prepared this run, so another person verifies it.",
+    "payrollRun_stage_approverActedBefore": "You prepared or verified this run, so another person approves it.",
+    "payrollRun_stage_lockerIsApprover": "You approved this run, so another person locks it.",
+    "payrollRun_stage_payerIsLocker": "You locked this run, so another person records its payment.",
+    "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
+    "settlements_notVerified": "This final settlement has not been checked yet, so it cannot be approved.",
+    "settlements_notComputed": "This final settlement has no figures without problems yet: ask the person preparing it to compute it again.",
+    "settlements_notFound": "This final settlement no longer exists, or you may not see it.",
+    "settlements_ownSettlement": "This is your own final settlement, so someone else decides it.",
+    "settlements_verifierIsPreparer": "You prepared this final settlement, so a second person checks it.",
+    "settlements_approverActedBefore": "You prepared or checked this final settlement, so another person approves it.",
+    "settlements_notApproving": "This bonus run is no longer waiting for approval.",
+    "settlements_ownBonusRun": "You prepared this bonus run, so another person approves it."
   },
   "me": {
     "greeting": "Hello, {name}",
@@ -158,7 +179,9 @@
     "probation_decision": "{count, plural, one {# probation to decide} other {# probations to decide}}",
     "approvals": "{count} to decide",
     "expense_verify": "{count, plural, one {# expense claim waiting to be verified} other {# expense claims waiting to be verified}}",
-    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}"
+    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}",
+    "settlement_prepare": "{count, plural, one {# final settlement to prepare} other {# final settlements to prepare}}",
+    "settlement_pay": "{count, plural, one {# approved final settlement to pay with payroll} other {# approved final settlements to pay with payroll}}"
   },
   "team": {
     "title": "Team",
@@ -543,6 +566,18 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "settlements_settlement_verification": {
+        "name": "Final settlement check",
+        "needs": "{count, plural, one {# final settlement} other {# final settlements}} to check"
+      },
+      "settlements_settlement_approval": {
+        "name": "Final settlement approval",
+        "needs": "{count, plural, one {# final settlement} other {# final settlements}} to approve"
+      },
+      "settlements_bonus_run_approval": {
+        "name": "Statutory bonus run",
+        "needs": "{count, plural, one {# bonus run} other {# bonus runs}} to approve"
       }
     },
     "delegations": {
