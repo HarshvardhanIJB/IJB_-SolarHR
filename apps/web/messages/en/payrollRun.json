@@ -709,7 +709,7 @@
     "holdOnRelease": "This person's row releases held pay from an earlier run: take the release off this row first, then decide the hold.",
     "releaseNotPaid": "Someone whose row releases held pay is left out of or held in this run, so the release would not be paid: put them back or take the release off, then lock.",
     "releaseChanged": "Someone else changed this person in the run at the same moment: open the run again and retry.",
-    "releaseNotHeld": "A person whose held pay is released in this run cannot be held in it.",
+    "releaseNotHeld": "This person's row releases held pay from an earlier run, so they cannot be held in this run: take the release off the row first, then hold them.",
     "notPending": "That is no longer waiting for approval.",
     "noResult": "This person has not been calculated yet.",
     "badTypeKey": "Use lowercase letters, digits and _ for the code.",

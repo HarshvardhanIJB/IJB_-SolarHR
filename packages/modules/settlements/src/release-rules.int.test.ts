@@ -70,6 +70,21 @@ describe.skipIf(!gate.available)('a release is always paid in its run (database)
         .from(payrollRunPeople)
         .where(and(eq(payrollRunPeople.runId, runId), eq(payrollRunPeople.personId, dev())))
     )[0]!;
+  /** Until a statement of this database waits on a row lock of `payroll_run_people` (15 s at most). */
+  async function waitForRowLockWait(): Promise<void> {
+    const until = Date.now() + 15_000;
+    for (;;) {
+      const { rows } = await k.t.client.pool.query<{ n: number }>(
+        `select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+            and query ilike 'update "payroll_run_people"%'`,
+      );
+      if (rows[0]!.n > 0) return;
+      if (Date.now() > until)
+        throw new Error('The exclusion never waited on the row lock: the race was not set up.');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
   /** No row anywhere carries a release without being paid in its run. */
   const neverUnpaidRelease = async () =>
     db()
@@ -140,6 +155,14 @@ describe.skipIf(!gate.available)('a release is always paid in its run (database)
       /holdOnRelease/,
     );
     expect(await devRow(runId)).toMatchObject({ state: 'included', releasesRowId: august.id });
+    // The refused decision rolled back: the hold and its approval request still wait (review 9).
+    const pending = await k.t.client.pool.query<{ hold: string; request: string }>(
+      `select h.status as hold, r.status as request from payroll_holds h
+         join approval_requests r on r.entity_id = h.id and r.entity_type = 'payroll.hold'
+        where h.id = $1`,
+      [hold.id],
+    );
+    expect(pending.rows).toEqual([{ hold: 'pending', request: 'pending' }]);
     await k.t.client.pool.query(
       `update payroll_run_people set releases_row_id = null where id = $1`,
       [(await devRow(runId)).id],
@@ -170,7 +193,9 @@ describe.skipIf(!gate.available)('a release is always paid in its run (database)
       const excluding = code(
         prep((s) => excludePerson(s, { runId, personId: dev(), reason: 'Left out (race test).' })),
       );
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // Commit only once the exclusion's write is really waiting on this row lock (review 9): a
+      // fixed pause let a loaded machine commit first, and the test then saw the plain refusal.
+      await waitForRowLockWait();
       await other.query('commit');
       open = false;
       // The exclusion read the row before the release committed; its write met the constraint.

@@ -36529,6 +36529,10 @@
         "payroll_rp_reason_ck": {
           "name": "payroll_rp_reason_ck",
           "value": "\"payroll_run_people\".\"state\" = 'included' or (\"payroll_run_people\".\"reason\" is not null and length(btrim(\"payroll_run_people\".\"reason\")) >= 5)"
+        },
+        "payroll_rp_release_included_ck": {
+          "name": "payroll_rp_release_included_ck",
+          "value": "\"payroll_run_people\".\"releases_row_id\" is null or \"payroll_run_people\".\"state\" = 'included'"
         }
       },
       "isRLSEnabled": false
