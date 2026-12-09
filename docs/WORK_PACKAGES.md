@@ -56,7 +56,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 36 | Statutory filings and calendar | S+R | 34 | STAT-01..04, 07, 08 | ECR and ESI files validate against format; reminders fire | done |
 | 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | done |
 | 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | ready |
-| 39 | Payments to former employees | S+R | 33, 37 | A bonus or other amount that falls due after exit is paid outside the monthly run, with tax and a payment record. Until then the bonus run stays `approved` and the screen says so | A post-exit bonus reaches `paid` for a leaver, by a separate approver | ready |
+| 39 | Payments to former employees | O | 33, 33h, 37 | A bonus or other amount that falls due after exit is paid outside the monthly run, with tax and a payment record. Until then the bonus run stays `approved` and the screen says so | A post-exit bonus reaches `paid` for a leaver, by a separate approver | ready |
 | 33h | Payroll run: one release per hold under concurrency | O | 37 | Hardening found while verifying WP-37: two draft runs can choose the same held pay; the release-row insert surfaces a raw unique error; `lockRun` does not lock the run row; expenses reads releases with its own filter | Two runs racing for one hold: exactly one wins, the other gets a clear refusal (tested) | ready |
 
 ## Phase 4 — Requests and rewards
@@ -78,8 +78,8 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 51 | Recognition, surveys, announcements | S | 24 | PRF-05; ENG-01..03 | Pulse survey with anonymous results; policy acknowledgement tracked | ready |
 | 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | ready |
 | 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | ready |
-| 54 | Offboarding | S | 37 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | ready |
-| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | running |
+| 54 | Offboarding | S | 37, 55 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | ready |
+| 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | done |
 
 ## Phase 6 — Insight and extend
 
@@ -100,7 +100,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 4. WP-10 → WP-11 and WP-12 in parallel → WP-30 (needed by offers) → WP-13 → 14 → 15 → 16 → 17 → 18.
 5. WP-31 and WP-32 start as soon as WP-05 is done; they need no screens.
 
-Count (52 packages): 32 Sonnet, 10 Sonnet + Opus review, 10 Opus.
+Count (52 packages): 32 Sonnet, 9 Sonnet + Opus review, 11 Opus.
 
 ## Brief template (the orchestrator fills this per package)
 
