@@ -182,13 +182,19 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
       )
       .orderBy(asc(bonusRunPeople.id));
     expect(claimed.length).toBeGreaterThanOrEqual(2);
-    const low = claimed[0]!;
-    const high = claimed.at(-1)!;
-    // The lower id is stored after the higher one: a scan without ORDER BY meets the higher first.
-    await k.t.client.pool.query(
-      `update bonus_run_people set claimed_at = claimed_at where id = $1`,
-      [low.id],
-    );
+    // A pair whose claimants sort the other way round from the rows' ids: a scan of the claimant
+    // index then meets the higher row first. (With random ids one exists unless the two orders
+    // happen to agree for every row.)
+    const pairs = claimed.flatMap((a, i) => claimed.slice(i + 1).map((b) => [a, b] as const));
+    const [low, high] =
+      pairs.find(([a, b]) => a.claimRunPersonId! > b.claimRunPersonId!) ??
+      ([claimed[0]!, claimed.at(-1)!] as const);
+    // The table is also stored in descending id order (clustered once on a temporary index), so a
+    // plain or bitmap scan meets the higher row first too.
+    await k.t.client.pool.query(`create index review5_id_desc on bonus_run_people (id desc)`);
+    await k.t.client.pool.query(`cluster bonus_run_people using review5_id_desc`);
+    await k.t.client.pool.query(`drop index review5_id_desc`);
+    await k.t.client.pool.query(`analyze bonus_run_people`);
     const other = await k.t.client.pool.connect();
     try {
       await other.query('begin');
