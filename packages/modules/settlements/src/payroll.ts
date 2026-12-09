@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
@@ -101,7 +101,10 @@ async function employedIn(
           employments.id,
           people.map((p) => p.employmentId),
         ),
-        lte(employments.startDate, run.periodTo),
+        // Counting earlier seats: someone who moved after the period was employed in it (WP-55).
+        sql`coalesce((select min(h.start_date) from employments h
+                       where h.continued_by_employment_id = ${employments.id}),
+                     ${employments.startDate}) <= ${run.periodTo}::date`,
         or(isNull(employments.endDate), gte(employments.endDate, run.periodFrom)),
       ),
     );

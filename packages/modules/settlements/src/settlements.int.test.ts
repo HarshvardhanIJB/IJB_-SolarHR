@@ -364,7 +364,15 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     expect(assigned.length).toBeGreaterThan(0);
     expect(assigned.map((a) => a.approver_id)).not.toContain(leaverUser);
-    expect((await view()).noOtherApprover).toBe(false);
+    // The page reads the engine's own detail for the waiting stage's request (WP-55 follow-up).
+    const stateOf = async () => {
+      const id = (await view()).approvalRequestId;
+      return id
+        ? (await as(st, st.preparer, (s) => getRequestDetail(s, id))).noOtherApprover
+        : null;
+    };
+    expect((await view()).approvalRequestId).toBe(first.id);
+    expect(await stateOf()).toBe(false);
 
     // A request sent back from the inbox before the subject rule existed has no subject: sending
     // the settlement again (the resubmit path) gives it the leaver.
@@ -396,9 +404,8 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         where r.id = $1`,
       [again.id, JSON.stringify({ fallbackRoleKey: null, reason: 'noOtherApprover' })],
     );
-    const stuck = await view();
-    expect(stuck.noOtherApprover).toBe(true);
-    // The same answer as the engine's own request detail.
+    // The preparer on the settlement page sees the engine's state, as an administrator does.
+    expect(await stateOf()).toBe(true);
     const detail = await as(st, st.approver, (s) => getRequestDetail(s, again.id));
     expect(detail.noOtherApprover).toBe(true);
     // What the banner tells the user to do clears it: someone who manages approvals reassigns it.
@@ -412,7 +419,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     await as(st, st.approver, (s) =>
       reassignApproval(s, { requestId: again.id, toUserId: st.verifier.userId! }),
     );
-    expect((await view()).noOtherApprover).toBe(false);
+    expect(await stateOf()).toBe(false);
     // Back to draft for the next test, which goes through the stages from the start.
     await as(st, st.verifier, (s) =>
       sendBackSettlement(s, { id: settlementId, comment: 'Start the stages again.' }),

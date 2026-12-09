@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm'
 import {
   approvalRequests,
   employmentDetails,
+  employments,
   payrollPayGroups,
   payrollRunPeople,
   payrollRuns,
@@ -58,7 +59,7 @@ import {
 } from './context';
 import { deadlineOf, gatherFacts } from './facts';
 import { releaseSettlementClaims } from './claims';
-import { noOtherApprover } from './waiting';
+import { employedOn } from './employed';
 import { settlementPermissions as p } from './permissions';
 import { PolicyMissingError, rulesBook } from './policy';
 import {
@@ -236,6 +237,14 @@ export async function openSettlement(
   if (!facts || facts.personId !== input.personId) throw new NotFoundError();
   if (input.lastWorkingDay < facts.startDate)
     throw new ValidationError('errors.settlements.beforeJoining');
+  // After a seat move the live row starts on the move date (WP-55): a last working day before it
+  // is no exit (the person moved after it), and ending the row there would end it before it began.
+  const [seat] = await trustedSession(s)
+    .tx.select({ since: employments.startDate })
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, input.employmentId)));
+  if (seat && input.lastWorkingDay < seat.since)
+    throw new ValidationError('errors.settlements.beforeSeatMove');
   if (facts.endDate && facts.endDate !== input.lastWorkingDay)
     throw new ConflictError('errors.settlements.employmentEndsOtherDay');
   if (!facts.legalEntityId) throw new ConflictError('errors.settlements.noLegalEntity');
@@ -355,7 +364,7 @@ export async function startSettlement(
     s,
     input.lastWorkingDay,
     p['settlements.settlement.open'],
-    sql`e.person_id = ${input.personId}::uuid and e.start_date <= ${input.lastWorkingDay}::date and (e.end_date is null or e.end_date >= ${input.lastWorkingDay}::date)`,
+    sql`e.person_id = ${input.personId}::uuid and ${employedOn(input.lastWorkingDay)}`,
   );
   const job = list[0];
   if (!job) throw new ConflictError('errors.settlements.noEmployment');
@@ -374,7 +383,7 @@ export async function settlementCandidates(
     s,
     input.asOf,
     p['settlements.settlement.open'],
-    sql`e.start_date <= ${input.asOf}::date and (e.end_date is null or e.end_date >= ${input.asOf}::date)`,
+    employedOn(input.asOf),
   );
   const open = await trustedSession(s)
     .tx.select({ employmentId: settlements.employmentId })
@@ -1046,10 +1055,11 @@ export interface SettlementView extends SettlementListRow {
    */
   reopenBlocked: 'run_locked' | null;
   /**
-   * The open stage waits with nobody: only the leaver could have taken it, and the engine never
-   * assigns the person a request is about. Someone who manages approvals must reassign it.
+   * The approval request of the stage now waiting (verification or approval), or null. The page
+   * reads the engine's own request detail for it, "no one else can approve this" included: this
+   * module keeps no second reading of that state (WP-55 follow-up).
    */
-  noOtherApprover: boolean;
+  approvalRequestId: string | null;
   /** Why the caller cannot act on the waiting stage, when they hold the permission. */
   refusal: string | null;
   recoveries: { id: string; label: string; type: string }[] | null;
@@ -1109,10 +1119,23 @@ export async function getSettlement(
   );
   const waiting = nextAction(status, row.onHold);
   const runLocked = status === 'approved' && (await carriedByLockedRun(s, row));
-  const stuck =
+  const [waitingRequest] =
     status === 'verifying' || status === 'verified'
-      ? await noOtherApprover(t, status === 'verifying' ? VERIFY_ENTITY : APPROVE_ENTITY, row.id)
-      : false;
+      ? await t.tx
+          .select({ id: approvalRequests.id })
+          .from(approvalRequests)
+          .where(
+            and(
+              eq(approvalRequests.orgId, s.actor.orgId),
+              eq(
+                approvalRequests.entityType,
+                status === 'verifying' ? VERIFY_ENTITY : APPROVE_ENTITY,
+              ),
+              eq(approvalRequests.entityId, row.id),
+              eq(approvalRequests.status, 'pending'),
+            ),
+          )
+      : [];
   const refusal =
     waiting && waiting.action !== 'pay' && can(s, waiting.permission) && me
       ? refuseActor(waiting.action, me, who)
@@ -1178,7 +1201,7 @@ export async function getSettlement(
       seeFigures,
     },
     reopenBlocked: runLocked ? 'run_locked' : null,
-    noOtherApprover: stuck,
+    approvalRequestId: waitingRequest?.id ?? null,
     refusal,
     recoveries,
     recoveredOn: row.recoveredOn,
