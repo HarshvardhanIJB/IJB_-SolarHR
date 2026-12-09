@@ -270,7 +270,7 @@ describe('review fixes (WP-37)', () => {
 });
 
 describe('unpaidNext: only an action the code accepts now, else why not (review 4, F3)', () => {
-  const none = { employedInPayMonth: true, payMonthRun: null };
+  const none = { employedInPayMonth: true, inPayGroup: true, payMonthRun: null };
   const settlement = (status: string, blocked = false, runLocked = false) => ({
     ...none,
     should: { status, blocked, runLocked },
@@ -295,15 +295,22 @@ describe('unpaidNext: only an action the code accepts now, else why not (review 
       unpaidNext({
         should: null,
         employedInPayMonth: false,
+        inPayGroup: false,
         payMonthRun: { status: 'locked', personState: 'included' },
       }),
     ).toEqual({ action: null, cannot: 'former_employee' });
+  });
+  it('says so when no pay group of the legal entity includes them (no run would)', () => {
+    expect(
+      unpaidNext({ should: null, employedInPayMonth: true, inPayGroup: false, payMonthRun: null }),
+    ).toEqual({ action: null, cannot: 'no_pay_group' });
   });
   it('points payroll rows at the pay-month run, putting back someone excluded, or a supplementary run', () => {
     const at = (status: string | null, personState = 'included') =>
       unpaidNext({
         should: null,
         employedInPayMonth: true,
+        inPayGroup: true,
         payMonthRun: status ? { status, personState } : null,
       }).action;
     expect(at(null)).toBe('pay_month_run');
@@ -312,6 +319,7 @@ describe('unpaidNext: only an action the code accepts now, else why not (review 
     expect(at('approved', 'excluded')).toBe('include_in_pay_month_run');
     expect(at('locked')).toBe('supplementary_run');
     expect(at('paid', 'excluded')).toBe('supplementary_run');
-    expect(at('cancelled', 'excluded')).toBe('pay_month_run');
+    expect(at('draft', 'absent')).toBe('pay_month_run');
+    expect(at('locked', 'absent')).toBe('supplementary_run');
   });
 });

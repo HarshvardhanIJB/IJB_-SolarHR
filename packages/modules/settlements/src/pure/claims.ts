@@ -88,12 +88,16 @@ export type UnpaidActionCode =
 
 /**
  * Why nothing the user can do now gets it paid:
- * settlement_blocked: their draft settlement is blocked by a problem and takes no bonus while it is;
+ * settlement_blocked: their draft settlement's last compute was not ok (a problem, or a result the
+ *   engine blocked): it takes no bonus while it is;
  * settlement_run_locked: a locked run pays their approved settlement without it; it cannot reopen;
  * former_employee: no employment in the pay month, so no payroll run of that month can include
- *   them (paying former employees through payroll is not built yet).
+ *   them (paying former employees through payroll is not built yet);
+ * no_pay_group: employed in the pay month, but no pay group of the legal entity includes them, so
+ *   no run of that month will (add them to a pay group, or change its narrowing).
  */
-export type UnpaidCannotCode = 'settlement_blocked' | 'settlement_run_locked' | 'former_employee';
+export type UnpaidCannotCode =
+  'settlement_blocked' | 'settlement_run_locked' | 'former_employee' | 'no_pay_group';
 
 export type UnpaidNext =
   { action: UnpaidActionCode; cannot: null } | { action: null; cannot: UnpaidCannotCode };
@@ -106,14 +110,19 @@ export function unpaidNext(input: {
   /** The settlement `bonusPayer` gives the row to, or null when payroll should take it. */
   should: null | {
     status: string;
-    /** Its stored problems block it (it takes no claim while they do). */
+    /** A draft whose last compute was not ok (problems, a failure, or a blocked result). */
     blocked: boolean;
     /** Approved and carried by a locked run (`reopenSettlement` refuses `runLocked`). */
     runLocked: boolean;
   };
   /** Employed in the bonus run's legal entity at some point of its pay month. */
   employedInPayMonth: boolean;
-  /** Their row in the pay month's regular run, if any. */
+  /** A pay group of that legal entity includes them in the pay month (a run of it would). */
+  inPayGroup: boolean;
+  /**
+   * The pay month's regular run of their pay group, if created (not cancelled): its status and
+   * their state in it (`absent` when it has no row for them yet).
+   */
   payMonthRun: null | { status: string; personState: string };
 }): UnpaidNext {
   const s = input.should;
@@ -124,6 +133,7 @@ export function unpaidNext(input: {
     return act('reopen_settlement');
   }
   if (!input.employedInPayMonth) return cannot('former_employee');
+  if (!input.inPayGroup) return cannot('no_pay_group');
   const run = input.payMonthRun;
   if (run && (run.status === 'locked' || run.status === 'paid')) return act('supplementary_run');
   if (run && run.status !== 'cancelled' && run.personState === 'excluded')

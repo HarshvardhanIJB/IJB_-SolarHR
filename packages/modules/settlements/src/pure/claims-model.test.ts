@@ -436,6 +436,7 @@ class Model {
               }
             : null,
           employedInPayMonth: true,
+          inPayGroup: true,
           payMonthRun: base && mine ? { status: base.status, personState: mine.state } : null,
         });
         // An action, or a stated reason why none can work now (never silence).

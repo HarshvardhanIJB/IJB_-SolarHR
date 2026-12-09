@@ -421,11 +421,13 @@
       },
       "openSettlement": "Open the settlement",
       "cannot": {
-        "settlement_blocked": "Their final settlement is blocked by a problem and takes no bonus while it is: resolve the problem and compute it again, or cancel the settlement.",
+        "settlement_blocked": "Their final settlement cannot go on as it stands, so it takes no bonus: fix what blocks it (below) and compute it again, or cancel the settlement.",
         "settlement_run_locked": "A locked payroll run pays their final settlement without this bonus, so it cannot be reopened. Once that run is paid, the bonus falls to payroll.",
         "former_employee": "Former employee: cannot be paid through payroll yet. They had no employment in {month}, so no payroll run of that month can include them.",
-        "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it."
-      }
+        "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it.",
+        "no_pay_group": "Employed in {month}, but no pay group of this legal entity includes them, so no payroll run of that month will: add them to a pay group first."
+      },
+      "blockedEngine": "The calculation stopped on a blocking issue: open the settlement to see it."
     }
   },
   "bonusStatus": {

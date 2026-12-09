@@ -32,6 +32,7 @@ export {
   includePerson,
   listRuns,
   payGroupMembers,
+  payGroupsOfPeople,
   runsForPeriod,
   type CreateRunInput,
   type RunDetail,

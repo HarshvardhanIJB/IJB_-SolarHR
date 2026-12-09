@@ -318,6 +318,14 @@ BEGIN
       RAISE EXCEPTION 'A bonus run cannot move from % to %', OLD.status, NEW.status
         USING ERRCODE = 'check_violation';
     END IF;
+    -- Paid only when every payable person in it is paid (or was paid in a final settlement).
+    IF NEW.status = 'paid' AND EXISTS (
+         SELECT 1 FROM bonus_run_people p
+          WHERE p.run_id = NEW.id AND p.outcome <> 'excluded'
+            AND NOT p.settled_elsewhere AND p.paid_run_id IS NULL) THEN
+      RAISE EXCEPTION 'A bonus run is paid only when every payable person in it is paid'
+        USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   IF OLD.status <> 'draft' AND (
        NEW.totals_enc IS DISTINCT FROM OLD.totals_enc

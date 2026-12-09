@@ -576,6 +576,46 @@ export async function payGroupMembers(
   }));
 }
 
+/**
+ * For other modules (additive, WP-37 review 5): the pay groups of a legal entity whose runs for a
+ * period would include each of these people (the same membership rule a run uses). The caller has
+ * already checked its own permission; reads only.
+ */
+export async function payGroupsOfPeople(
+  s: ScopedSession,
+  input: {
+    legalEntityId: string;
+    periodFrom: string;
+    periodTo: string;
+    personIds: readonly string[];
+  },
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (input.personIds.length === 0) return out;
+  const wanted = new Set(input.personIds);
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.legalEntityId, input.legalEntityId),
+      ),
+    )
+    .orderBy(payrollPayGroups.id);
+  for (const group of groups) {
+    const members = await loadMembers(s, {
+      legalEntityId: input.legalEntityId,
+      payGroupId: group.id,
+      periodFrom: input.periodFrom,
+      periodTo: input.periodTo,
+    });
+    for (const m of members)
+      if (wanted.has(m.personId)) out.set(m.personId, [...(out.get(m.personId) ?? []), group.id]);
+  }
+  return out;
+}
+
 /** The runs (not cancelled) that read an attendance period, for the link from a closed period to its run. Needs `payroll.run.read`. */
 export async function runsForPeriod(
   s: ScopedSession,

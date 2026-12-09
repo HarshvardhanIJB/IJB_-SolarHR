@@ -24,7 +24,7 @@ import { addDays, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE, recoverySeal } from './constants';
 import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
 import { gratuityPaidFor, serviceOf } from './service';
-import { claimRows, lockDueRows, releaseSettlementClaims } from './claims';
+import { claimRows, lockDueRows, lockForSettlement, releaseSettlementClaims } from './claims';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
 
@@ -184,6 +184,8 @@ export async function gatherFacts(
   // A settlement that cannot go on (a problem blocks it, such as its final month already paid by a
   // locked run) takes no claim and gives up those it held: it could never pay them.
   const t = trustedSession(s);
+  // Computing: every row this compute may take or give up, locked at once in id order.
+  if (options.claim) await lockForSettlement(t, { settlementId: row.id, personId: row.personId });
   const blocked = problems.length > 0;
   const due = blocked
     ? []

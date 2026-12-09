@@ -141,6 +141,38 @@ async function auditClaim(
   });
 }
 
+/**
+ * Locks, in one statement and in id order, every bonus row a settlement's compute may touch: the
+ * person's payable unpaid rows of approved runs and the rows the settlement claims now (it may give
+ * those up). Later statements in the compute lock only rows this one already holds (review 5).
+ */
+export async function lockForSettlement(
+  t: ScopedSession,
+  input: { settlementId: string; personId: string },
+): Promise<void> {
+  await t.tx
+    .select({ id: bonusRunPeople.id })
+    .from(bonusRunPeople)
+    .innerJoin(bonusRuns, eq(bonusRuns.id, bonusRunPeople.runId))
+    .where(
+      and(
+        eq(bonusRunPeople.orgId, t.actor.orgId),
+        isNull(bonusRunPeople.paidRunId),
+        or(
+          and(
+            eq(bonusRunPeople.personId, input.personId),
+            eq(bonusRuns.status, 'approved'),
+            eq(bonusRunPeople.settledElsewhere, false),
+            ne(bonusRunPeople.outcome, 'excluded'),
+          ),
+          eq(bonusRunPeople.claimSettlementId, input.settlementId),
+        ),
+      ),
+    )
+    .orderBy(bonusRunPeople.id)
+    .for('update', { of: bonusRunPeople });
+}
+
 async function setClaim(
   t: ScopedSession,
   row: BonusRow,

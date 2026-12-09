@@ -422,6 +422,14 @@ export function BonusRunPage({ runId }: { runId: string }) {
 function NotYetPaid({ run }: { run: BonusRunView }) {
   const t = useTranslations('settlements.bonus.unpaid');
   const ts = useTranslations('settlements.status');
+  const tp = useTranslations('settlements.problem');
+  // What blocks a draft settlement: a gather problem by its words, an engine issue generically.
+  const blocker = (code: string) =>
+    code.startsWith('ENGINE:')
+      ? t('blockedEngine')
+      : tp.has(code as never)
+        ? tp(code as never)
+        : tp('other');
   const month = useMonthLabel();
   return (
     <Card padding="md" data-testid="bonus-unpaid">
@@ -457,6 +465,16 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
                         ? t(`cannot.${u.cannot}`, { month: month(run.payMonth, true) })
                         : null}
             </span>
+            {u.blockedBy.length > 0 && (
+              <ul
+                className="list-disc pl-5 text-callout text-text-2"
+                data-testid="unpaid-blocked-by"
+              >
+                {u.blockedBy.map((code) => (
+                  <li key={code}>{blocker(code)}</li>
+                ))}
+              </ul>
+            )}
             {u.settlementId && (
               <Link
                 href={`/staff/payroll/settlements/${u.settlementId}`}

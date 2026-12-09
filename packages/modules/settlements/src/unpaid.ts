@@ -1,8 +1,9 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, ne, sql } from '@solarhr/db/orm';
 import { payrollRunPeople, payrollRuns, settlements, type bonusRuns } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { employmentFactsList } from '@solarhr/module-compensation';
-import { runsResource } from '@solarhr/module-payroll-run';
+import { payGroupsOfPeople, runsResource } from '@solarhr/module-payroll-run';
+import type { SettlementResult } from '@solarhr/payroll';
 import { claimLive, holderOf, type BonusRow } from './claims';
 import { can, delegated, trustedSession, unsealJson } from './context';
 import { settlementPermissions as p } from './permissions';
@@ -46,6 +47,28 @@ export interface BonusUnpaidRow {
   cannot: UnpaidCannot | null;
   /** The settlement concerned, only when the viewer may read it. */
   settlementId: string | null;
+  /**
+   * settlement_blocked: what blocks its last compute, as codes (`problem.*` keys for gather
+   * problems; `ENGINE:<code>` for a blocking issue of the engine's result). Empty otherwise.
+   */
+  blockedBy: string[];
+}
+
+/** The codes that block a draft settlement's last compute (problems, then engine issues). */
+async function blockersOf(
+  t: ScopedSession,
+  st: typeof settlements.$inferSelect,
+): Promise<string[]> {
+  const problems = st.inputEnc
+    ? (await unsealJson<StoredInput>(t, SEAL.input, st.inputEnc)).problems
+    : [];
+  const issues = st.resultEnc
+    ? (await unsealJson<SettlementResult>(t, SEAL.result, st.resultEnc)).issues
+        .filter((i) => i.severity === 'blocking')
+        .map((i) => `ENGINE:${i.code}`)
+    : [];
+  const all = [...new Set([...problems, ...issues])];
+  return all.length > 0 ? all : ['other'];
 }
 
 /** The last day of the month that starts on `month` (YYYY-MM-01). */
@@ -99,28 +122,60 @@ export async function bonusUnpaid(
       )
       .map((f) => f.personId),
   );
-  // Their rows in the pay month's regular run(s) of this legal entity.
-  const regular = await t.tx
-    .select({
-      personId: payrollRunPeople.personId,
-      state: payrollRunPeople.state,
-      status: payrollRuns.status,
-    })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRuns.orgId, s.actor.orgId),
-        eq(payrollRuns.legalEntityId, run.legalEntityId),
-        eq(payrollRuns.kind, 'regular'),
-        eq(payrollRuns.periodFrom, run.payMonth),
-        inArray(payrollRunPeople.personId, personIds),
-      ),
-    );
-  const payMonthRun = new Map<string, { status: string; personState: string }>();
-  for (const r of regular)
-    if (r.status !== 'cancelled' || !payMonthRun.has(r.personId))
-      payMonthRun.set(r.personId, { status: r.status, personState: r.state });
+  // The pay groups whose runs of the pay month would include them (the run's own membership rule),
+  // and each group's regular run of that month (not cancelled), with their state in it.
+  const groupsOf = await payGroupsOfPeople(delegated(t, ['payroll.run.read']), {
+    legalEntityId: run.legalEntityId,
+    periodFrom: run.payMonth,
+    periodTo: to,
+    personIds: [...employed],
+  });
+  const groupIds = [...new Set([...groupsOf.values()].flat())];
+  const regularRuns = groupIds.length
+    ? await t.tx
+        .select({
+          id: payrollRuns.id,
+          payGroupId: payrollRuns.payGroupId,
+          status: payrollRuns.status,
+        })
+        .from(payrollRuns)
+        .where(
+          and(
+            eq(payrollRuns.orgId, s.actor.orgId),
+            eq(payrollRuns.kind, 'regular'),
+            eq(payrollRuns.periodFrom, run.payMonth),
+            inArray(payrollRuns.payGroupId, groupIds),
+            ne(payrollRuns.status, 'cancelled'),
+          ),
+        )
+    : [];
+  const statesIn = regularRuns.length
+    ? await t.tx
+        .select({
+          runId: payrollRunPeople.runId,
+          personId: payrollRunPeople.personId,
+          state: payrollRunPeople.state,
+        })
+        .from(payrollRunPeople)
+        .where(
+          and(
+            inArray(
+              payrollRunPeople.runId,
+              regularRuns.map((r) => r.id),
+            ),
+            inArray(payrollRunPeople.personId, personIds),
+          ),
+        )
+    : [];
+  const payMonthRunOf = (personId: string): { status: string; personState: string } | null => {
+    for (const groupId of groupsOf.get(personId) ?? []) {
+      const r = regularRuns.find((x) => x.payGroupId === groupId);
+      if (!r) continue;
+      const mine = statesIn.find((x) => x.runId === r.id && x.personId === personId);
+      return { status: r.status, personState: mine?.state ?? 'absent' };
+    }
+    return null;
+  };
 
   const out: BonusUnpaidRow[] = [];
   for (const row of open) {
@@ -141,6 +196,7 @@ export async function bonusUnpaid(
           action: null,
           cannot: null,
           settlementId: visible ? st!.id : null,
+          blockedBy: [],
         });
       } else {
         const [rp] = await t.tx
@@ -163,6 +219,7 @@ export async function bonusUnpaid(
           action: null,
           cannot: null,
           settlementId: null,
+          blockedBy: [],
         });
       }
       continue;
@@ -170,22 +227,25 @@ export async function bonusUnpaid(
     const shouldId = bonusPayer(row, payers.get(row.personId) ?? []);
     let should: Parameters<typeof unpaidNext>[0]['should'] = null;
     let visible = true;
+    let blockedBy: string[] = [];
     if (shouldId) {
       const [st] = await t.tx.select().from(settlements).where(eq(settlements.id, shouldId));
       visible = await mayReadSettlement(st!);
-      const problems = st!.inputEnc
-        ? (await unsealJson<StoredInput>(t, SEAL.input, st!.inputEnc)).problems
-        : [];
+      // A draft whose last compute was not ok takes no claim: a gather problem, a failure or a
+      // result the engine blocked (review 5). What blocks it is named, never an amount.
+      const blocked = st!.status === 'draft' && st!.resultStatus !== 'ok';
+      if (blocked) blockedBy = await blockersOf(t, st!);
       should = {
         status: st!.status,
-        blocked: problems.length > 0,
+        blocked,
         runLocked: st!.status === 'approved' && (await carriedByLockedRun(t, st!)),
       };
     }
     const next = unpaidNext({
       should,
       employedInPayMonth: employed.has(row.personId),
-      payMonthRun: payMonthRun.get(row.personId) ?? null,
+      inPayGroup: (groupsOf.get(row.personId) ?? []).length > 0,
+      payMonthRun: payMonthRunOf(row.personId),
     });
     out.push({
       ...base,
@@ -194,6 +254,7 @@ export async function bonusUnpaid(
         ? { action: null, cannot: 'settlement_elsewhere' as const }
         : { action: next.action, cannot: next.cannot }),
       settlementId: shouldId && visible ? shouldId : null,
+      blockedBy: visible && next.cannot === 'settlement_blocked' ? blockedBy : [],
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

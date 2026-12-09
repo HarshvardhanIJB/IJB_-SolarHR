@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { and, asc, eq, like } from '@solarhr/db/orm';
+import { and, asc, eq, isNotNull, isNull, like } from '@solarhr/db/orm';
 import { auditLog, bonusRunPeople, settlements } from '@solarhr/db';
+import { systemActor, withScope } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import type * as Payroll from '@solarhr/payroll';
 import { excludePerson, getRun, includePerson, runChecks } from '@solarhr/module-payroll-run';
+import { releaseRunClaims } from './claims';
 import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
 import {
   addRecovery,
@@ -40,6 +42,8 @@ vi.mock('@solarhr/payroll', async (importOriginal) => {
     },
   };
 });
+
+class Rollback extends Error {}
 
 const gate = await databaseTestGate();
 const refusal = async (promise: PromiseLike<unknown>) => {
@@ -164,6 +168,59 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
     expect(await bonusRows()).toBe(after);
   });
 
+  it('review 5: a release locks bonus rows in id order (a fixed interleaving that deadlocks otherwise)', async () => {
+    // Rows claimed by the January run's compute (Head, the director and others), unpaid.
+    const claimed = await db()
+      .select()
+      .from(bonusRunPeople)
+      .where(
+        and(
+          eq(bonusRunPeople.runId, k.bonusRunId),
+          isNotNull(bonusRunPeople.claimRunPersonId),
+          isNull(bonusRunPeople.paidRunId),
+        ),
+      )
+      .orderBy(asc(bonusRunPeople.id));
+    expect(claimed.length).toBeGreaterThanOrEqual(2);
+    const low = claimed[0]!;
+    const high = claimed.at(-1)!;
+    // The lower id is stored after the higher one: a scan without ORDER BY meets the higher first.
+    await k.t.client.pool.query(
+      `update bonus_run_people set claimed_at = claimed_at where id = $1`,
+      [low.id],
+    );
+    const other = await k.t.client.pool.connect();
+    try {
+      await other.query('begin');
+      await other.query(`set local lock_timeout = '5s'`);
+      // Another transaction holds the lowest row first.
+      await other.query(`select id from bonus_run_people where id = $1 for update`, [low.id]);
+      // The release (rolled back at the end) now waits on the lowest row, holding nothing else.
+      const releasing = withScope(db(), systemActor(k.t.orgId), async (s) => {
+        await releaseRunClaims(s, [low.claimRunPersonId!, high.claimRunPersonId!], {
+          by: s,
+          why: 'person_excluded',
+        });
+        throw new Rollback();
+      }).catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      // So the other transaction gets the highest row at once; out of order it would deadlock.
+      const second = await other
+        .query(`select id from bonus_run_people where id = $1 for update`, [high.id])
+        .then(
+          () => 'locked',
+          (error: Error) => error.message,
+        );
+      await other.query('commit');
+      expect(second).toBe('locked');
+      expect(await releasing).toBeInstanceOf(Rollback);
+    } finally {
+      other.release();
+    }
+    // Rolled back: both claims stand.
+    expect((await k.bonusRow('head')).claim).toBe('run');
+  });
+
   it('F4: a failed compute and a result that is not ok give up the claims they took', async () => {
     expect(await k.bonusRow('lead')).toMatchObject({
       claim: 'settlement',
@@ -187,6 +244,14 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
     );
     expect(failed.resultStatus).toBe('failed');
     expect((await k.bonusRow('lead')).claim).toBe('none');
+    // Review 5: "Not yet paid" does not offer a compute that would give the row up again.
+    expect(await unpaidOf('lead')).toMatchObject({
+      claim: null,
+      action: null,
+      cannot: 'settlement_blocked',
+      blockedBy: ['FACTS_FAILED'],
+      settlementId: opened.lead,
+    });
     const released = (await claimAudits()).at(-1)!;
     expect(released.action).toBe('settlements.bonus_claim.released');
     expect(released.metadata).toMatchObject({
@@ -211,6 +276,35 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
     }
     expect((await k.bonusRow('lead')).claim).toBe('none');
     expect((await claimAudits()).at(-1)!.metadata).toMatchObject({ why: 'settlement_not_ok' });
+    // Blocked by the engine with no gather problem: still blocked, never "compute it again".
+    const shown = await unpaidOf('lead');
+    expect(shown).toMatchObject({ action: null, cannot: 'settlement_blocked' });
+    expect(shown!.blockedBy.length).toBeGreaterThan(0);
+    // Review 5: the database refuses the claim inside the gather (a test trigger stands in for the
+    // guard): the savepoint keeps the transaction alive, the compute is recorded as failed.
+    const leadRow = await k.bonusRow('lead');
+    await k.t.client.pool.query(`
+      create function review5_refuse_claim() returns trigger language plpgsql as $$
+      begin
+        if new.id = '${leadRow.id}'::uuid and new.claim_settlement_id is not null then
+          raise exception 'review 5: claim refused' using errcode = 'check_violation';
+        end if;
+        return new;
+      end $$`);
+    await k.t.client.pool.query(
+      `create trigger review5_refuse_claim before update on bonus_run_people
+         for each row execute function review5_refuse_claim()`,
+    );
+    try {
+      const refused = await as(k.st, k.st.preparer, (s) =>
+        recomputeSettlement(s, { id: opened.lead! }),
+      );
+      expect(refused.resultStatus).toBe('failed');
+      expect((await k.bonusRow('lead')).claim).toBe('none');
+    } finally {
+      await k.t.client.pool.query(`drop trigger review5_refuse_claim on bonus_run_people`);
+      await k.t.client.pool.query(`drop function review5_refuse_claim()`);
+    }
     await as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: opened.lead! }));
     expect(await k.bonusRow('lead')).toMatchObject({ claim: 'settlement' });
   });
@@ -340,5 +434,13 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', () => {
         ),
       ),
     ).toMatch(/starts unclaimed and unpaid/);
+    // Review 5: the bonus run is paid only when every payable person is (Dev and Lata are not).
+    expect(
+      await refusal(
+        k.t.client.pool.query(`update bonus_runs set status = 'paid' where id = $1`, [
+          k.bonusRunId,
+        ]),
+      ),
+    ).toMatch(/every payable person in it is paid/);
   });
 });

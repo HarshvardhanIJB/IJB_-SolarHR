@@ -405,9 +405,14 @@ async function computeRow(
   if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
   const book = await rulesBook(s);
   let gathered;
+  // In a savepoint (review 5): a database error inside the gather (the claim guard refusing, say)
+  // aborts only the savepoint, so the failure is still recorded and the claims released below.
+  await s.tx.execute(sql`savepoint settlement_gather`);
   try {
     gathered = await gatherFacts(s, row, book, { claim: true });
+    await s.tx.execute(sql`release savepoint settlement_gather`);
   } catch (error) {
+    await s.tx.execute(sql`rollback to savepoint settlement_gather`);
     const code =
       error instanceof PolicyMissingError
         ? 'POLICY_MISSING'

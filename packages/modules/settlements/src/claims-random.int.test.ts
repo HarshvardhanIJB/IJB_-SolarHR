@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, inArray, ne } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
   employments,
   payrollHolds,
+  payrollRunPeople,
   payrollRuns,
   settlements,
 } from '@solarhr/db';
@@ -23,6 +24,7 @@ import {
   selectRelease,
   type LockedPerson,
 } from '@solarhr/module-payroll-run';
+import type { BonusUnpaidRow } from './unpaid';
 import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
 import { delegated } from './context';
 import {
@@ -31,6 +33,7 @@ import {
   getBonusRun,
   recomputeSettlement,
   reopenSettlement,
+  sendBackSettlement,
 } from './index';
 import { resultOf } from './settlements';
 import { as, pinAllClocks } from './testing';
@@ -305,17 +308,68 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
       return count;
     }
 
-    let done = 0;
-    let refused = 0;
-    for (let step = 1; step <= STEPS; step += 1) {
-      const name = pick(names)!;
-      try {
-        await events[name]!();
-        done += 1;
-      } catch {
-        refused += 1;
+    /** Whether the reason a row is not paid is true of the data, not only named (review 5). */
+    async function reasonHolds(u: BonusUnpaidRow, label: string) {
+      const who = `${label}: ${keyOf.get(u.personId)} ${u.cannot ?? u.action}`;
+      const [st] = u.settlementId
+        ? await db.select().from(settlements).where(eq(settlements.id, u.settlementId))
+        : [];
+      if (u.cannot === 'settlement_blocked') {
+        expect(st?.status, who).toBe('draft');
+        expect(st?.resultStatus, who).not.toBe('ok');
+        expect(u.blockedBy.length, who).toBeGreaterThan(0);
       }
-      const label = `step ${step} (${name})`;
+      if (u.action === 'compute_settlement') expect(st?.status, who).toBe('draft');
+      if (u.action === 'reopen_settlement')
+        expect(['verifying', 'verified', 'approved'], who).toContain(st?.status);
+      if (
+        u.cannot === 'settlement_run_locked' ||
+        (u.action === 'reopen_settlement' && st?.status === 'approved')
+      ) {
+        const carriers = await db
+          .select({ id: payrollRunPeople.id })
+          .from(payrollRunPeople)
+          .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+          .where(
+            and(
+              eq(payrollRuns.status, 'locked'),
+              eq(payrollRunPeople.personId, u.personId),
+              eq(payrollRunPeople.mode, 'full'),
+              eq(payrollRunPeople.state, 'included'),
+              lte(payrollRuns.periodFrom, st!.lastWorkingDay),
+              gte(payrollRuns.periodTo, st!.lastWorkingDay),
+            ),
+          );
+        expect(carriers.length > 0, who).toBe(u.cannot === 'settlement_run_locked');
+      }
+      if (u.action === 'include_in_pay_month_run' || u.action === 'supplementary_run') {
+        const [regular] = await runsOf('regular', [
+          'draft',
+          'verifying',
+          'approving',
+          'approved',
+          'locked',
+          'paid',
+        ]);
+        expect(regular, who).toBeTruthy();
+        if (u.action === 'supplementary_run')
+          expect(['locked', 'paid'], who).toContain(regular!.status);
+        else {
+          const [mine] = await db
+            .select({ state: payrollRunPeople.state })
+            .from(payrollRunPeople)
+            .where(
+              and(
+                eq(payrollRunPeople.runId, regular!.id),
+                eq(payrollRunPeople.personId, u.personId),
+              ),
+            );
+          expect(mine?.state, who).toBe('excluded');
+        }
+      }
+    }
+
+    async function check(label: string) {
       const rows = await db
         .select()
         .from(bonusRunPeople)
@@ -352,10 +406,166 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
         if (u!.cannot !== null)
           expect(['settlement_blocked', 'settlement_run_locked'], label).toContain(u!.cannot);
         expect(u!.claim?.kind, label).not.toBe('elsewhere');
+        await reasonHolds(u!, label);
       }
       const [bonus] = await db.select().from(bonusRuns).where(eq(bonusRuns.id, k.bonusRunId));
       expect(bonus!.status === 'paid', label).toBe(rows.every((r) => r.paidRunId !== null));
     }
+
+    let done = 0;
+    let refused = 0;
+    for (let step = 1; step <= STEPS; step += 1) {
+      const name = pick(names)!;
+      try {
+        await events[name]!();
+        done += 1;
+      } catch {
+        refused += 1;
+      }
+      await check(`step ${step} (${name})`);
+    }
+    // Drain (review 5): follow what "Not yet paid" shows, and carry every claim to its payment,
+    // until nothing changes. Settlements leaving after the pay month are cancelled: their payout
+    // month is outside this story. Then every payable row is paid, or its reason is terminal by
+    // design (a former employee; none arise here).
+    const attempt = async (work: () => Promise<unknown>) => {
+      try {
+        await work();
+      } catch {
+        // A refusal: the next round sees the new state.
+      }
+    };
+    const liveRuns = async (statuses: string[]) => [
+      ...(await runsOf('regular', statuses)),
+      ...(await runsOf('supplementary', statuses)),
+    ];
+    const supplementary = async () => {
+      const [draft] = await runsOf('supplementary', ['draft']);
+      if (draft) return draft.id;
+      const run = await prep((x) =>
+        createRun(x, {
+          payGroupId: k.st.team.payGroupId,
+          kind: 'supplementary',
+          month: '2027-01',
+          label: `Drain ${++ref}`,
+          payDate: '2027-01-28',
+        }),
+      );
+      return run.id;
+    };
+    const signature = async () =>
+      JSON.stringify([
+        (await db.select().from(bonusRunPeople).where(eq(bonusRunPeople.runId, k.bonusRunId))).map(
+          (r) => [r.id, r.claimRunPersonId, r.claimSettlementId, r.paidRunId],
+        ),
+        (await settlementsIn(['draft', 'verifying', 'verified', 'approved', 'paid'])).map((s) => [
+          s.id,
+          s.status,
+          s.resultStatus,
+        ]),
+        (await liveRuns(['draft', 'verifying', 'approving', 'approved', 'locked', 'paid'])).map(
+          (r) => [r.id, r.status],
+        ),
+      ]);
+    let last = '';
+    for (let round = 0; round < 15; round += 1) {
+      const view = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
+      for (const u of view.unpaid) {
+        const id = u.settlementId;
+        if (u.action === 'compute_settlement' && id)
+          await attempt(() => prep((x) => recomputeSettlement(x, { id })));
+        if (u.action === 'reopen_settlement' && id) {
+          const [st] = await db.select().from(settlements).where(eq(settlements.id, id));
+          if (st!.status === 'approved')
+            await attempt(() => prep((x) => reopenSettlement(x, { id, reason: 'Drain step.' })));
+          else
+            await attempt(() =>
+              as(k.st, st!.status === 'verifying' ? k.st.verifier : k.st.approver, (x) =>
+                sendBackSettlement(x, { id, comment: 'Drain step.' }),
+              ),
+            );
+        }
+        if (u.cannot === 'settlement_blocked' && id)
+          await attempt(() => prep((x) => cancelSettlement(x, { id, reason: 'Drain: blocked.' })));
+        if (u.action === 'include_in_pay_month_run') {
+          const [regular] = await runsOf('regular', ['draft', 'approved']);
+          if (regular?.status === 'approved')
+            await attempt(() => k.sendBack(regular.id, 'Drain: put a person back.'));
+          if (regular)
+            await attempt(() =>
+              prep((x) => includePerson(x, { runId: regular.id, personId: u.personId })),
+            );
+        }
+        if (u.action === 'supplementary_run') {
+          const runId = await supplementary();
+          await attempt(() => prep((x) => addOneOffPeople(x, { runId, personIds: [u.personId] })));
+        }
+        // pay_month_run, settlement_run_locked and claims: the runs below carry them.
+      }
+      // Claims by settlements reach payment: drafts leaving in the pay month are approved, later
+      // leavers cancelled (an approved later leaver is reopened first).
+      for (const s of await settlementsIn(['approved']))
+        if (s.lastWorkingDay > '2027-01-31')
+          await attempt(() =>
+            prep((x) => reopenSettlement(x, { id: s.id, reason: 'Drain step.' })),
+          );
+      for (const s of await settlementsIn(['draft']))
+        await attempt(() =>
+          s.lastWorkingDay > '2027-01-31'
+            ? prep((x) => cancelSettlement(x, { id: s.id, reason: 'Drain: later leaver.' }))
+            : k.approveSettlement(s.id),
+        );
+      // Runs: holds in a draft regular run lifted; the regular run created; held pay released in
+      // a supplementary run once the regular run is locked; everything approved, locked, paid.
+      for (const run of await runsOf('regular', ['draft'])) {
+        const holds = await db
+          .select()
+          .from(payrollHolds)
+          .where(
+            and(
+              eq(payrollHolds.runId, run.id),
+              inArray(payrollHolds.status, ['pending', 'approved']),
+            ),
+          );
+        for (const h of holds) await attempt(() => prep((x) => liftHold(x, h.id)));
+      }
+      if (
+        (await runsOf('regular', ['draft', 'verifying', 'approving', 'approved', 'locked', 'paid']))
+          .length === 0
+      )
+        await attempt(() => k.regularRun('2027-01'));
+      const releasable = await prep((x) =>
+        releasableHolds(x, { payGroupId: k.st.team.payGroupId }),
+      );
+      if (releasable.length > 0 && (await runsOf('regular', ['locked', 'paid'])).length > 0) {
+        const runId = await supplementary();
+        for (const h of releasable)
+          await attempt(() => prep((x) => selectRelease(x, { runId, holdId: h.id })));
+      }
+      for (const run of await liveRuns(['draft'])) await attempt(() => k.approveThrough(run.id));
+      for (const run of await liveRuns(['approved'])) {
+        let locked = true;
+        await attempt(async () => {
+          locked = false;
+          await k.lock(run.id);
+          locked = true;
+        });
+        if (!locked) await attempt(() => k.sendBack(run.id, 'Drain: lock refused.'));
+      }
+      for (const run of await liveRuns(['locked']))
+        await attempt(() => k.pay(run.id, '2027-01-28', `FNR-${++ref}`));
+      await check(`drain ${round}`);
+      const now = await signature();
+      if (now === last) break;
+      last = now;
+    }
+    const finalView = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
+    const stuck = finalView.unpaid.filter((u) => u.cannot !== 'former_employee');
+    expect(
+      stuck.map((u) => `${keyOf.get(u.personId)}: ${u.claim?.kind ?? u.cannot ?? u.action}`),
+      `seed ${SEED}: rows left unpaid after the drain`,
+    ).toEqual([]);
+
     // The sequence did real work, not only refusals.
     const end = await db
       .select()
