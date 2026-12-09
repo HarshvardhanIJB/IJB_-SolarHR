@@ -344,7 +344,7 @@
       "sentBackTitle": "Sent back with a comment",
       "makerCannotApprove": "You asked for this, so someone else decides it.",
       "noOtherApproverTitle": "No one else can approve this",
-      "noOtherApproverBody": "Only the person this request is about could take this step, and they cannot approve their own request. Take it back, or ask an administrator to add an approver.",
+      "noOtherApproverBody": "Everyone who could take this step made this request, is the person it is about or has already approved it, and nobody else can take it. Take it back, or ask an administrator to add an approver.",
       "waiting": "Waiting for someone else to decide.",
       "decideInTitle": "This one is decided in {module}",
       "decideInBody": "Its details and checks are there, so it is not decided from the inbox.",

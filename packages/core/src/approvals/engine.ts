@@ -58,12 +58,24 @@ export interface ActionOptions {
 
 const FALLBACK_STEP_NAME = 'approvals.step.fallback';
 
-/** The organisation's administrators: the last route when the subject rule leaves nobody. */
+/**
+ * The organisation's administrators: the last route when the separate-user rules (maker,
+ * submitter, earlier approvers, subject) leave nobody.
+ */
 const ORG_ADMIN_ROLE_KEY = 'admin';
 
 /** Trail metadata `reason` when the subject rule changed a step's route. */
 export const SUBJECT_EXCLUDED = 'subjectExcluded';
-/** Trail metadata `reason` on `step_unassigned` when only the subject could have taken the step. */
+/**
+ * Trail metadata `reason` when the other separate-user rules (maker, submitter, earlier
+ * approvers) sent a step to the administrators.
+ */
+export const SEPARATE_USER = 'separateUser';
+/**
+ * Trail metadata `reason` on `step_unassigned` when someone could have taken the step but a
+ * separate-user rule (maker, submitter, earlier approver or subject) removed them, and nobody else
+ * was left.
+ */
 export const NO_OTHER_APPROVER = 'noOtherApprover';
 const SUBJECT_CHECKER = 'errors.approvals.subjectChecker';
 
@@ -253,10 +265,12 @@ async function mayReadRequest(
 }
 
 /**
- * Resolves `rule`, removes excluded people and the subject and, if nobody is left, tries the
- * workflow's fallback role; if still nobody is left only because the subject was removed, the
- * organisation's administrators (subject excluded again). Inserts the assignments and returns the
- * assigned user ids (possibly none), the route taken and whether the subject was removed.
+ * Resolves `rule`, removes excluded people (maker, submitter, earlier approvers), the subject and
+ * anyone in `skip` (current assignees on escalation) and, if nobody is left, tries the workflow's
+ * fallback role; if still nobody is left because a separate-user rule removed someone, the
+ * organisation's administrators who may read the request (the same people removed again).
+ * Inserts the assignments and returns the assigned user ids (possibly none), the route taken,
+ * whether the subject was removed and whether a separate-user rule emptied a stage.
  */
 async function assignApprovers(
   s: ScopedSession,
@@ -268,22 +282,35 @@ async function assignApprovers(
     source: 'rule' | 'escalation';
     excluded: Set<string>;
     subject: Set<string>;
+    skip?: Set<string>;
     at: Date;
   },
-): Promise<{ ids: string[]; usedFallback: boolean; route: Route; subjectExcluded: boolean }> {
+): Promise<{
+  ids: string[];
+  usedFallback: boolean;
+  route: Route;
+  subjectExcluded: boolean;
+  separated: boolean;
+}> {
   const { request, workflow, step, excluded, subject } = input;
+  const skip = input.skip ?? new Set<string>();
   const context = {
     request,
     facts: decodeFacts(request.facts),
     onDate: await orgBusinessDate(s, input.at),
   };
-  const eligible = (ids: string[]) => ids.filter((id) => !excluded.has(id) && !subject.has(id));
-  // The subject counts only when nothing else excludes them (a self-request stays as it was).
-  const hitsSubject = (ids: string[]) => ids.some((id) => subject.has(id) && !excluded.has(id));
+  const isSeparated = (id: string) => excluded.has(id) || subject.has(id);
+  const eligible = (ids: string[]) => ids.filter((id) => !isSeparated(id) && !skip.has(id));
+  // The subject counts whether or not another rule removes them too: a request made by its own
+  // subject is handled exactly as a request made about someone else.
+  const hitsSubject = (ids: string[]) => ids.some((id) => subject.has(id) && !skip.has(id));
+  const hitsSeparated = (ids: string[]) => ids.some((id) => isSeparated(id) && !skip.has(id));
   const tried = new Set<string>(input.rule.kind === 'role' ? [input.rule.ref] : []);
   let resolved = await resolveRule(s, input.rule, context);
   let subjectExcluded = hitsSubject(resolved);
   let ids = eligible(resolved);
+  // A separate-user rule emptied a stage: it removed someone and nobody else was left.
+  let separated = ids.length === 0 && hitsSeparated(resolved);
   let route: Route = 'rule';
   if (ids.length === 0 && !tried.has(workflow.fallbackRoleKey)) {
     route = 'fallback';
@@ -291,12 +318,12 @@ async function assignApprovers(
     resolved = await resolveRule(s, { kind: 'role', ref: workflow.fallbackRoleKey }, context);
     subjectExcluded ||= hitsSubject(resolved);
     ids = eligible(resolved);
+    separated ||= ids.length === 0 && hitsSeparated(resolved);
   }
-  // Each stage above is tried only when the one before came out empty, and `subjectExcluded`
-  // says the subject was an otherwise eligible candidate at a stage that came out empty: so the
-  // subject's exclusion is what emptied the step. Maker, submitter or earlier-approver exclusions
-  // alone never get here.
-  if (ids.length === 0 && subjectExcluded && !tried.has(ORG_ADMIN_ROLE_KEY)) {
+  // Each stage above is tried only when the one before came out empty. When a separate-user rule
+  // is what emptied one, the administrators are the last route; a step that is empty only because
+  // nobody holds the role (a configuration gap) waits for an administrator's reassignment.
+  if (ids.length === 0 && separated && !tried.has(ORG_ADMIN_ROLE_KEY)) {
     route = 'admin';
     ids = await mayReadRequest(
       s,
@@ -320,13 +347,19 @@ async function assignApprovers(
       })),
     );
   }
-  return { ids, usedFallback: route !== 'rule', route, subjectExcluded };
+  return { ids, usedFallback: route !== 'rule', route, subjectExcluded, separated };
+}
+
+/** Trail reason for a route a separate-user rule changed: the subject's, when they were removed. */
+function routeReason(subjectExcluded: boolean): string {
+  return subjectExcluded ? SUBJECT_EXCLUDED : SEPARATE_USER;
 }
 
 /**
  * Assigns the approvers of an active step by its rule, records a route change caused by the
- * subject rule and, when nobody is left, the waiting step (and tells the maker if only the
- * subject could have taken it). Notifies the new approvers.
+ * subject rule or the administrator route and, when nobody is left, the waiting step (and, when a
+ * separate-user rule left nobody, why, with a notice to the maker and submitter). Notifies the new
+ * approvers.
  */
 async function assignStep(
   s: ScopedSession,
@@ -335,7 +368,7 @@ async function assignStep(
   step: StepRow,
   at: Date,
 ): Promise<string[]> {
-  const { ids, usedFallback, route, subjectExcluded } = await assignApprovers(s, {
+  const { ids, usedFallback, route, subjectExcluded, separated } = await assignApprovers(s, {
     request,
     workflow,
     step,
@@ -359,10 +392,10 @@ async function assignStep(
       stepOrder: step.stepOrder,
       metadata: {
         fallbackRoleKey: workflow.fallbackRoleKey,
-        ...(subjectExcluded ? { reason: NO_OTHER_APPROVER } : {}),
+        ...(separated ? { reason: NO_OTHER_APPROVER } : {}),
       },
     });
-    if (subjectExcluded) {
+    if (separated) {
       await notifyAbout(s, approvalEvents.noOtherApprover, request, [
         request.makerId,
         request.submittedBy,
@@ -370,13 +403,15 @@ async function assignStep(
     }
     return ids;
   }
-  if (subjectExcluded && route !== 'rule') {
+  // A fallback reached through the maker rule alone is the workflow's configured route (marked on
+  // the step); the subject rule's routes and the administrator route are recorded.
+  if ((subjectExcluded && route !== 'rule') || route === 'admin') {
     await record(s, request, {
       action: 'reassign',
       at,
       stepOrder: step.stepOrder,
       system: true,
-      metadata: { reason: SUBJECT_EXCLUDED, route, toUserIds: ids },
+      metadata: { reason: routeReason(subjectExcluded), route, toUserIds: ids },
     });
   }
   await notifyAbout(s, approvalEvents.assigned, request, ids, { stepName: step.name });
@@ -1106,8 +1141,10 @@ export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): P
   const request = await lockRequest(s, step.requestId);
   const workflow = await loadWorkflow(s, request.workflowId);
   const excluded = await exclusionsFor(s, request, workflow);
+  // Current assignees are skipped (they already have it), not removed by a separate-user rule.
+  const skip = new Set<string>();
   for (const assignment of await assignmentsOfStep(s, step.id)) {
-    if (assignment.status === 'pending') excluded.add(assignment.approverId);
+    if (assignment.status === 'pending') skip.add(assignment.approverId);
   }
   const rule: ApproverRule =
     step.escalationKind && step.escalationRef
@@ -1121,6 +1158,7 @@ export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): P
     source: 'escalation',
     excluded,
     subject: await subjectUserIds(s, request),
+    skip,
     at,
   });
   await record(s, request, {
@@ -1129,7 +1167,9 @@ export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): P
     stepOrder: step.stepOrder,
     metadata: {
       escalatedTo: ids,
-      ...(subjectExcluded ? { reason: SUBJECT_EXCLUDED, route } : {}),
+      ...(subjectExcluded || route === 'admin'
+        ? { reason: routeReason(subjectExcluded), route }
+        : {}),
     },
   });
   await notifyAbout(s, approvalEvents.escalated, request, ids, { stepName: step.name });
