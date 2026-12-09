@@ -37,8 +37,9 @@ for (const theme of THEMES) {
       await setTheme(page, theme);
     });
 
-    test('register, asset, kits and reports', async ({ page }) => {
-      const env = readEnv();
+    // One test per screen: a test that takes several screens in turn used half of its minute on an
+    // idle machine and went over it under the load of the whole chain.
+    test('register', async ({ page }) => {
       await page.goto('/staff/assets');
       await page
         .getByRole('searchbox', { name: 'Search tag, serial, name or holder' })
@@ -53,7 +54,10 @@ for (const theme of THEMES) {
       for (const fact of ['Mobile phone', 'Demo Phone A5', 'In stock', 'Company stock'])
         await expect(free).toContainText(fact);
       await check(page, 'register', theme);
+    });
 
+    test('one asset', async ({ page }) => {
+      const env = readEnv();
       await page.goto(`/staff/assets/${env.screens.assetId}`);
       await page.getByRole('heading', { name: 'History' }).waitFor();
       const main = page.getByRole('main');
@@ -69,13 +73,18 @@ for (const theme of THEMES) {
       ])
         await expect(main).toContainText(fact);
       await check(page, 'asset', theme);
+    });
 
+    test('kits', async ({ page }) => {
       await page.goto('/staff/assets/kits');
       await page.getByText(AST_KIT).waitFor();
       for (const fact of ['L6', 'Laptop', 'Mobile phone', 'Safety helmet'])
         await expect(item(page, AST_KIT)).toContainText(fact);
       await check(page, 'kits', theme);
+    });
 
+    test('reports', async ({ page }) => {
+      const env = readEnv();
       await page.goto('/staff/assets/reports');
       await page.getByText(AST_PEOPLE.screens).waitFor();
       for (const fact of [
@@ -88,14 +97,17 @@ for (const theme of THEMES) {
       await check(page, 'reports', theme);
     });
 
-    test('handovers, new handover and exit clearance', async ({ page }) => {
+    test('handovers', async ({ page }) => {
       const env = readEnv();
       await page.goto('/staff/assets/handovers');
       const handover = page.getByTestId('handover').filter({ hasText: AST_PEOPLE.screens });
       for (const fact of [`Issued ${dayFirst(env.today)}`, 'Signed', 'Safety helmet'])
         await expect(handover).toContainText(fact);
       await check(page, 'handovers', theme);
+    });
 
+    test('new handover', async ({ page }) => {
+      const env = readEnv();
       await page.goto(`/staff/assets/handovers/new?person=${env.persons.keyboard}`);
       await expect(page.getByTestId('handover-line')).toHaveCount(3);
       // The kit takes the first free equipment by tag: LT-3 is already out.
@@ -105,7 +117,10 @@ for (const theme of THEMES) {
       await expect(lines.nth(2)).toContainText('Safety helmet');
       await expect(page.getByRole('main')).toContainText(AST_PEOPLE.keyboard);
       await check(page, 'new-handover', theme);
+    });
 
+    test('exit clearance, not started', async ({ page }) => {
+      const env = readEnv();
       await page.goto(`/staff/assets/clearance/${env.persons.screens}`);
       await page.getByRole('heading', { name: 'Still held' }).waitFor();
       const main = page.getByRole('main');
@@ -122,8 +137,7 @@ for (const theme of THEMES) {
       await check(page, 'clearance-start', theme);
     });
 
-    test('record changes: the queue and one review', async ({ browser, baseURL, viewport }) => {
-      const env = readEnv();
+    test('record changes: the queue', async ({ browser, baseURL, viewport }) => {
       const { context, page } = await sessionOf(
         browser,
         baseURL!,
@@ -135,7 +149,18 @@ for (const theme of THEMES) {
       const asked = page.getByTestId('change-request').filter({ hasText: AST_PEOPLE.screens });
       for (const fact of ['Address', 'Waiting for HR']) await expect(asked).toContainText(fact);
       await check(page, 'change-queue', theme);
+      await context.close();
+    });
 
+    test('record changes: one review', async ({ browser, baseURL, viewport }) => {
+      const env = readEnv();
+      const { context, page } = await sessionOf(
+        browser,
+        baseURL!,
+        viewport!,
+        theme,
+        AST_APPROVER_STATE,
+      );
       await page.goto(`/staff/people/changes/${env.screens.changeId}`);
       await page.getByTestId('approve').waitFor();
       const table = page.getByTestId('before-after');
@@ -147,7 +172,7 @@ for (const theme of THEMES) {
       await context.close();
     });
 
-    test('what an employee sees of their own things', async ({ browser, baseURL, viewport }) => {
+    test('an employee: their assets', async ({ browser, baseURL, viewport }) => {
       const env = readEnv();
       const { context, page } = await sessionOf(
         browser,
@@ -163,17 +188,31 @@ for (const theme of THEMES) {
       await expect(laptop).toContainText('Reported');
       await expect(page.getByTestId('to-sign')).toHaveCount(0);
       await check(page, 'my-assets', theme);
+      await context.close();
+    });
 
+    test('an employee: their change requests', async ({ browser, baseURL, viewport }) => {
+      const env = readEnv();
+      const { context, page } = await sessionOf(
+        browser,
+        baseURL!,
+        viewport!,
+        theme,
+        AST_SCREENS_STATE,
+      );
       await page.goto('/staff/me/changes');
       const mine = page.getByTestId('my-change');
-      for (const fact of ['Address', 'Waiting for HR', `Asked on ${dayFirst(env.today)}`])
+      for (const fact of [
+        'Address',
+        'Waiting for HR',
+        `Asked on ${dayFirst(env.screens.changeAskedOn)}`,
+      ])
         await expect(mine).toContainText(fact);
       await check(page, 'my-changes', theme);
       await context.close();
     });
 
-    test('empty and refused pages', async ({ browser, baseURL, viewport }) => {
-      const env = readEnv();
+    test('an employee with nothing: empty pages', async ({ browser, baseURL, viewport }) => {
       const { context, page } = await sessionOf(
         browser,
         baseURL!,
@@ -196,7 +235,18 @@ for (const theme of THEMES) {
       await expect(page.getByText('No requests yet')).toBeVisible();
       await page.goto('/staff/me/moves');
       await expect(page.getByText('No moves yet')).toBeVisible();
+      await context.close();
+    });
 
+    test('an employee with nothing: refused pages', async ({ browser, baseURL, viewport }) => {
+      const env = readEnv();
+      const { context, page } = await sessionOf(
+        browser,
+        baseURL!,
+        viewport!,
+        theme,
+        AST_HOLDER_STATE,
+      );
       // An employee has no business in the register, a colleague's clearance or the HR queue.
       for (const path of [
         '/staff/assets',

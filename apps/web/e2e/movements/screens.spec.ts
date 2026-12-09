@@ -40,12 +40,7 @@ for (const theme of THEMES) {
       await check(page, 'new-move', theme);
     });
 
-    test('a move: the list, its proposer and its approver', async ({
-      page,
-      browser,
-      baseURL,
-      viewport,
-    }) => {
+    test('a move: the list', async ({ page }) => {
       const env = readEnv();
       await page.goto('/staff/people/moves');
       const row = page
@@ -55,6 +50,10 @@ for (const theme of THEMES) {
       for (const fact of ['Redesignation', 'Waiting for approval', `From ${dayFirst(env.today)}`])
         await expect(row).toContainText(fact);
       await check(page, 'moves', theme);
+    });
+
+    test('a move: its proposer and its approver', async ({ page, browser, baseURL, viewport }) => {
+      const env = readEnv();
       // Whoever proposed a move is offered no decision on it.
       await page.goto(`/staff/people/moves/${env.screens.moveId}`);
       await expect(page.getByTestId('before-after')).toContainText('Quality Lead');
@@ -100,7 +99,34 @@ for (const theme of THEMES) {
       await expect(
         page.getByRole('switch', { name: 'Keep my birthday private' }),
       ).not.toBeChecked();
-      await check(page, 'celebrations', theme, [page.getByRole('main').locator('ul, p')]);
+      // The lists also hold everyone else in the organisation with a birthday, an anniversary or a
+      // join date near today, which depends on the day and on what ran before. For the picture only
+      // this package's one person of each list stays (hidden, not removed), so it always has one row
+      // per list and the same height. The rows are in the picture; only the day and month of a
+      // birthday (a different length every day) are printed as one fixed date.
+      const kept: Record<string, string> = {
+        Birthdays: AST_PEOPLE.screens,
+        'Work anniversaries': AST_PEOPLE.keyboard,
+        'New joiners': AST_PEOPLE.approver,
+      };
+      await page.getByTestId('celebration').first().waitFor();
+      await page.evaluate((keep) => {
+        for (const row of document.querySelectorAll<HTMLElement>('[data-testid="celebration"]')) {
+          const card = row.closest('ul')!.parentElement!;
+          const title = card.innerText.split('\n')[0]!.trim();
+          const name = row.querySelector('p')!.textContent!.trim();
+          if (keep[title] !== name) row.style.display = 'none';
+        }
+      }, kept);
+      await expect(page.locator('[data-testid="celebration"]:visible')).toHaveCount(3);
+      const dayAndMonth = MONTH_NAMES.join('|');
+      await check(
+        page,
+        'celebrations',
+        theme,
+        [],
+        [{ pattern: new RegExp(`\\b\\d{1,2} (?:${dayAndMonth})\\b`), to: '28 September' }],
+      );
     });
   });
 }

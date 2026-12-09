@@ -41,6 +41,11 @@ export interface AstRunEnv {
     assetId: string;
     changeId: string;
     moveId: string;
+    /**
+     * The day the change request was asked, as the screens print it. The database stamps it with its
+     * own clock, which a pinned test date (`E2E_PIN_NOW`) does not move, so it is read, not assumed.
+     */
+    changeAskedOn: string;
   };
 }
 

@@ -193,10 +193,20 @@ setup('make the people, the equipment and the sign-ins', async ({ browser, baseU
       reason: 'Leads the site checks now',
     }),
   );
+  const [asked] = await query<{ day: string }>(
+    `select (r.created_at at time zone o.timezone)::date::text as day
+       from person_change_requests r join orgs o on o.id = r.org_id where r.id = $1`,
+    [change.id],
+  );
   writeEnv({
     today: today(),
     persons,
-    screens: { assetId: made[`${AST_TAG}-LT-3`]!, changeId: change.id, moveId: move.id },
+    screens: {
+      assetId: made[`${AST_TAG}-LT-3`]!,
+      changeId: change.id,
+      moveId: move.id,
+      changeAskedOn: asked!.day,
+    },
   });
   await closeAstDb();
   await closeOrgDb();
