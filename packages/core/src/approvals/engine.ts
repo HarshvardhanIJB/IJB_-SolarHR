@@ -77,6 +77,12 @@ export const SEPARATE_USER = 'separateUser';
  * was left.
  */
 export const NO_OTHER_APPROVER = 'noOtherApprover';
+/**
+ * Trail metadata `reason` on `escalate` when the step still has pending assignees and the
+ * escalation found nobody else to add (targets already assigned or removed by a separate-user
+ * rule). Administrators are not reached then: someone can approve, they are only slow.
+ */
+export const NO_ELIGIBLE_TARGET = 'noEligibleTarget';
 const SUBJECT_CHECKER = 'errors.approvals.subjectChecker';
 
 function requireUser(s: ScopedSession): string {
@@ -241,25 +247,33 @@ async function exclusionsFor(
 type Route = 'rule' | 'fallback' | 'admin';
 
 /**
- * Of `ids`, those who may read the request: the entity's read permission (or, without one,
- * approvals.request.read) in a scope covering it — what the approval detail needs to show it.
- * Used for administrators, who are reached only through the subject rule and are not otherwise
- * chosen for this kind of request (a bank or identifier change, pay).
+ * Of `ids` (administrators), those the engine may route a step to on its own: they may read the
+ * request (the entity's read permission or, without one, approvals.request.read) AND manage
+ * approvals (approvals.request.manage), both in a scope covering it. A holder of manage could
+ * already route such a step by reassigning it, so the automatic route gives nobody a power they
+ * lacked; an administrator who may only read gets nothing. Administrators are reached only when a
+ * separate-user rule (maker, submitter, earlier approver, subject) emptied the step.
  */
-async function mayReadRequest(
+async function mayTakeOver(
   s: ScopedSession,
   request: ApprovalRequestRow,
   ids: string[],
 ): Promise<string[]> {
-  const permission =
+  const read =
     findApprovalEntity(request.entityType)?.readPermission ??
     approvalPermissions['approvals.request.read'];
+  const manage = approvalPermissions['approvals.request.manage'];
   const row = request as unknown as Record<string, unknown>;
   const allowed: string[] = [];
   for (const userId of ids) {
     const actor = await loadActor(s.tx, { orgId: s.actor.orgId, userId });
     const theirs = new ScopedSession(s.tx, actor, getFieldCipher());
-    if (await theirs.allows(approvalRequestsResource, permission, row)) allowed.push(userId);
+    if (
+      (await theirs.allows(approvalRequestsResource, read, row)) &&
+      (await theirs.allows(approvalRequestsResource, manage, row))
+    ) {
+      allowed.push(userId);
+    }
   }
   return allowed;
 }
@@ -268,7 +282,8 @@ async function mayReadRequest(
  * Resolves `rule`, removes excluded people (maker, submitter, earlier approvers), the subject and
  * anyone in `skip` (current assignees on escalation) and, if nobody is left, tries the workflow's
  * fallback role; if still nobody is left because a separate-user rule removed someone, the
- * organisation's administrators who may read the request (the same people removed again).
+ * organisation's administrators who may read the request and manage approvals (`mayTakeOver`;
+ * the same people removed again), unless `adminRoute` is false.
  * Inserts the assignments and returns the assigned user ids (possibly none), the route taken,
  * whether the subject was removed and whether a separate-user rule emptied a stage.
  */
@@ -283,6 +298,8 @@ async function assignApprovers(
     excluded: Set<string>;
     subject: Set<string>;
     skip?: Set<string>;
+    /** False when the step still has pending assignees: nobody is missing, only slow. */
+    adminRoute?: boolean;
     at: Date;
   },
 ): Promise<{
@@ -323,9 +340,14 @@ async function assignApprovers(
   // Each stage above is tried only when the one before came out empty. When a separate-user rule
   // is what emptied one, the administrators are the last route; a step that is empty only because
   // nobody holds the role (a configuration gap) waits for an administrator's reassignment.
-  if (ids.length === 0 && separated && !tried.has(ORG_ADMIN_ROLE_KEY)) {
+  if (
+    ids.length === 0 &&
+    separated &&
+    input.adminRoute !== false &&
+    !tried.has(ORG_ADMIN_ROLE_KEY)
+  ) {
     route = 'admin';
-    ids = await mayReadRequest(
+    ids = await mayTakeOver(
       s,
       request,
       eligible(await resolveRule(s, { kind: 'role', ref: ORG_ADMIN_ROLE_KEY }, context)),
@@ -1135,7 +1157,9 @@ export async function remindStep(s: ScopedSession, step: StepRow, at: Date): Pro
 
 /**
  * Adds the step's escalation target (or, without one, the fallback role) as approvers. Maker,
- * submitter, subject, earlier approvers and current assignees are excluded.
+ * submitter, subject, earlier approvers and current assignees are excluded. Administrators are
+ * reached only when the step has no pending assignee; otherwise an empty escalation is recorded
+ * with reason `noEligibleTarget`.
  */
 export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): Promise<string[]> {
   const request = await lockRequest(s, step.requestId);
@@ -1159,18 +1183,22 @@ export async function escalateStep(s: ScopedSession, step: StepRow, at: Date): P
     excluded,
     subject: await subjectUserIds(s, request),
     skip,
+    // Someone is still assigned: "nobody else can approve" is false, so no administrator route.
+    adminRoute: skip.size === 0,
     at,
   });
+  // Escalation runs once per step (`escalated_at`), so this entry is written once.
+  const reason =
+    ids.length === 0 && skip.size > 0
+      ? { reason: NO_ELIGIBLE_TARGET }
+      : subjectExcluded || route === 'admin'
+        ? { reason: routeReason(subjectExcluded), route }
+        : {};
   await record(s, request, {
     action: 'escalate',
     at,
     stepOrder: step.stepOrder,
-    metadata: {
-      escalatedTo: ids,
-      ...(subjectExcluded || route === 'admin'
-        ? { reason: routeReason(subjectExcluded), route }
-        : {}),
-    },
+    metadata: { escalatedTo: ids, ...reason },
   });
   await notifyAbout(s, approvalEvents.escalated, request, ids, { stepName: step.name });
   return ids;

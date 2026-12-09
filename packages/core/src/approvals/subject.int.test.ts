@@ -10,6 +10,8 @@ import {
   notifications,
   people,
   roleAssignments,
+  rolePermissions,
+  roles,
   type Database,
 } from '@solarhr/db';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
@@ -890,6 +892,43 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
           readPermission: 'test.sealed.read',
         },
       );
+      await entity('test.escalate_assigned', 'hr_admin', 'hr_admin', 'person', {
+        steps: [
+          {
+            name: 'Decide',
+            approver: { kind: 'role', ref: 'hr_admin' },
+            slaHours: 1,
+            escalateAfterHours: 1,
+            escalateTo: { kind: 'role', ref: 'hr_admin' },
+          },
+        ],
+      });
+      await entity('test.repeat_allowed', 'payroll', 'payroll', 'person', {
+        allowRepeatApprover: true,
+        steps: [
+          { name: 'Check', approver: { kind: 'role', ref: 'payroll' } },
+          { name: 'Confirm', approver: { kind: 'role', ref: 'payroll' } },
+        ],
+      });
+      await entity('test.submitter_only', 'payroll', 'payroll');
+      await entity('test.read_only_admin', 'payroll', 'payroll');
+      await entity(
+        'test.sweep_nobody',
+        'director',
+        'director',
+        'person',
+        {
+          steps: [
+            {
+              name: 'Decide',
+              approver: { kind: 'role', ref: 'director' },
+              slaHours: 1,
+              escalateAfterHours: 1,
+            },
+          ],
+        },
+        { readPermission: 'test.sealed.read' },
+      );
       await entity('test.earlier_approver', 'payroll', 'payroll', 'person', {
         steps: [
           { name: 'Check', approver: { kind: 'role', ref: 'payroll' } },
@@ -950,6 +989,16 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
       expect(await inboxIds('hrexec')).not.toContain(request.id);
       // Nothing is assigned to the maker, so the delegate has nothing to act on.
       await refusedAll('hrexec', request.id, 'errors.approvals.notAnApprover', uid('payroll'));
+      // Even a row that reaches the delegator (as the old engine could have made) is never
+      // reachable through the delegation: it is held by the maker and subject.
+      await db.execute(sql`
+        insert into approval_assignments (org_id, request_id, request_step_id, approver_id, source)
+        select org_id, request_id, request_step_id, ${uid('payroll')}::uuid, 'rule'
+          from approval_assignments where request_id = ${request.id}::uuid limit 1`);
+      expect(await pendingApprovers(request.id)).toEqual([uid('admin'), uid('payroll')].sort());
+      expect(await inboxIds('hrexec')).not.toContain(request.id);
+      await refusedAll('hrexec', request.id, 'errors.approvals.notAnApprover', uid('payroll'));
+      await refusedAll('hrexec', request.id, 'errors.approvals.notAnApprover');
       expect((await r.as('admin', (s) => approveRequest(s, request.id))).status).toBe('approved');
     });
 
@@ -1018,23 +1067,40 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
       );
     });
 
-    it('escalates a self-request past its maker to the administrators', async () => {
+    it('never escalates a step that still has assignees to the administrators; records it once', async () => {
       // hr_admin holds the step; escalation goes to payroll, whose only holder is the maker and
-      // subject (and is the fallback role too).
+      // subject (and is the fallback role too). Someone is assigned, so nobody is missing.
       const t0 = new Date('2026-09-01T04:00:00Z');
       const request = await submit('payroll', 'test.self_escalate', person.get('payroll')!, {
         now: t0,
       });
       expect(await pendingApprovers(request.id)).toEqual([uid('hradmin'), uid('hrexec')].sort());
+      for (const hours of [2, 4, 6, 8]) {
+        await runSlaSweep(db, { now: new Date(t0.getTime() + hours * HOUR) });
+      }
+      const escalations = (await trailOf(request.id)).filter((row) => row.action === 'escalate');
+      expect(escalations.map((row) => row.metadata)).toEqual([
+        { escalatedTo: [], reason: 'noEligibleTarget' },
+      ]);
+      expect(await pendingApprovers(request.id)).toEqual([uid('hradmin'), uid('hrexec')].sort());
+      expect(await assignedEver(request.id)).not.toContain(uid('admin'));
+      expect(await assignedEver(request.id)).not.toContain(uid('payroll'));
+      expect(await eventsFor(request.id, 'approvals.request.no_other_approver')).toEqual([]);
+    });
+
+    it('never widens an escalation whose target is already assigned to the administrators', async () => {
+      const t0 = new Date('2026-09-02T04:00:00Z');
+      const request = await submit('employee', 'test.escalate_assigned', person.get('director')!, {
+        now: t0,
+      });
+      expect(await pendingApprovers(request.id)).toEqual([uid('hradmin'), uid('hrexec')].sort());
       await runSlaSweep(db, { now: new Date(t0.getTime() + 2 * HOUR) });
       await runSlaSweep(db, { now: new Date(t0.getTime() + 4 * HOUR) });
-      const escalate = (await trailOf(request.id)).find((row) => row.action === 'escalate');
-      expect(escalate?.metadata).toEqual({
-        escalatedTo: [uid('admin')],
-        reason: 'subjectExcluded',
-        route: 'admin',
-      });
-      expect(await assignedEver(request.id)).not.toContain(uid('payroll'));
+      const escalations = (await trailOf(request.id)).filter((row) => row.action === 'escalate');
+      expect(escalations.map((row) => row.metadata)).toEqual([
+        { escalatedTo: [], reason: 'noEligibleTarget' },
+      ]);
+      expect(await assignedEver(request.id)).not.toContain(uid('admin'));
     });
 
     it('treats the subject the entity names now (currentSubjects) as the subject when it is the maker', async () => {
@@ -1075,7 +1141,103 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
         route: 'admin',
         toUserIds: [uid('admin')],
       });
+      // The earlier approver cannot take the second step.
+      await refusedAll('payroll', request.id, 'errors.approvals.notAnApprover');
       expect((await r.as('admin', (s) => approveRequest(s, request.id))).status).toBe('approved');
+    });
+
+    it('keeps the earlier approver on the next step when the workflow allows repeats', async () => {
+      const request = await submit('employee', 'test.repeat_allowed', person.get('director')!);
+      await r.as('payroll', (s) => approveRequest(s, request.id));
+      expect(await pendingApprovers(request.id)).toEqual([uid('payroll')]);
+      expect((await trailOf(request.id)).map((row) => row.action)).not.toContain('reassign');
+      expect((await r.as('payroll', (s) => approveRequest(s, request.id))).status).toBe('approved');
+    });
+
+    it('the submitter rule alone sends the step to the administrators', async () => {
+      // The payroll officer (the only payroll holder) submits for the employee, about the director.
+      const request = await r.as('payroll', (s) =>
+        submitForApproval(s, {
+          entityType: 'test.submitter_only',
+          entityId: randomUUID(),
+          makerId: uid('employee'),
+          title: 'Request about a person',
+          facts: { legalEntityId: t.id('entity:DHE'), subjectId: person.get('director')! },
+        }),
+      );
+      expect(request.submittedBy).toBe(uid('payroll'));
+      expect(await pendingApprovers(request.id)).toEqual([uid('admin')]);
+      expect((await trailOf(request.id)).at(-1)?.metadata).toEqual({
+        reason: 'separateUser',
+        route: 'admin',
+        toUserIds: [uid('admin')],
+      });
+      const error = await errorOf(r.as('payroll', (s) => approveRequest(s, request.id)));
+      expect(codeOf(error)).toBe('errors.approvals.makerChecker');
+      expect((await r.as('admin', (s) => approveRequest(s, request.id))).status).toBe('approved');
+    });
+
+    it('writes one "nobody assigned" entry and one notice per round, however many sweeps run', async () => {
+      const t0 = new Date('2026-09-03T04:00:00Z');
+      const request = await submit('director', 'test.sweep_nobody', person.get('director')!, {
+        now: t0,
+      });
+      for (const hours of [2, 4, 6, 8]) {
+        await runSlaSweep(db, { now: new Date(t0.getTime() + hours * HOUR) });
+      }
+      expect(await unassignedOf(request.id)).toHaveLength(1);
+      expect(await eventsFor(request.id, 'approvals.request.no_other_approver')).toEqual([
+        uid('director'),
+      ]);
+      expect((await trailOf(request.id)).filter((row) => row.action === 'escalate')).toHaveLength(
+        1,
+      );
+      expect((await r.as('director', (s) => getRequestDetail(s, request.id))).noOtherApprover).toBe(
+        true,
+      );
+    });
+
+    it('never routes to an administrator who may read but not manage approvals (maker and subject cases)', async () => {
+      const [adminRole] = await db
+        .select({ id: roles.id })
+        .from(roles)
+        .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'admin')));
+      const swap = async (from: string, to: string) => {
+        await db
+          .delete(rolePermissions)
+          .where(
+            and(eq(rolePermissions.roleId, adminRole!.id), eq(rolePermissions.permission, from)),
+          );
+        await db
+          .insert(rolePermissions)
+          .values({ orgId: t.orgId, roleId: adminRole!.id, permission: to });
+      };
+      // The administrator keeps reading approvals but loses manage.
+      await swap('approvals.*', 'approvals.request.read');
+      try {
+        // Maker rule: the payroll officer holds the step alone.
+        const byMaker = await submit('payroll', 'test.read_only_admin', person.get('director')!);
+        // Subject rule: the director holds the step and fallback alone and is the subject.
+        const bySubject = await submit('employee', 'test.subject_admin', person.get('director')!);
+        for (const [request, fallbackRoleKey, maker] of [
+          [byMaker, 'payroll', 'payroll'],
+          [bySubject, 'director', 'employee'],
+        ] as const) {
+          expect(await assignedEver(request.id)).toEqual([]);
+          expect((await unassignedOf(request.id)).at(-1)?.metadata).toEqual({
+            fallbackRoleKey,
+            reason: 'noOtherApprover',
+          });
+          expect(await eventsFor(request.id, 'approvals.request.no_other_approver')).toEqual([
+            uid(maker),
+          ]);
+          expect((await r.as(maker, (s) => getRequestDetail(s, request.id))).noOtherApprover).toBe(
+            true,
+          );
+        }
+      } finally {
+        await swap('approvals.request.read', 'approvals.*');
+      }
     });
 
     it('leaves a step nobody holds at all (a configuration gap) waiting without the reason', async () => {
