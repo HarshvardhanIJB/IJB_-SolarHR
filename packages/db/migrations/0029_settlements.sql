@@ -473,3 +473,9 @@ $$;
 CREATE TRIGGER bonus_run_people_claim_ck
   BEFORE INSERT OR UPDATE ON bonus_run_people
   FOR EACH ROW EXECUTE FUNCTION bonus_run_people_claim_guard();
+--> statement-breakpoint
+-- A row that releases held pay is always paid in its run (WP-37 reviews 7 and 8): never excluded or
+-- held. Every writer refuses first with its own message; under READ COMMITTED a racing update is
+-- re-checked against the committed row, so the race cannot leave such a row either.
+ALTER TABLE "payroll_run_people" ADD CONSTRAINT "payroll_rp_release_included_ck"
+  CHECK ("releases_row_id" IS NULL OR "state" = 'included');

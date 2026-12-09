@@ -9,6 +9,7 @@ import {
 } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
+  paidReleases,
   registerPayrollInputSource,
   registerRunLockedHook,
   registerRunPaidHook,
@@ -243,9 +244,8 @@ export function registerSettlementPayroll(): void {
     const runPeople = await lockedPeople(s, event.runId);
     const full = runPeople.filter((p) => p.mode === 'full');
     const byPerson = new Map(full.map((p) => [p.personId, p]));
-    const releases = new Set(
-      runPeople.map((p) => p.releasesRowId).filter((x): x is string => x !== null),
-    );
+    // One definition with payroll-run's lock and the paid hook: a release paid by an included row.
+    const releases = new Set(paidReleases(runPeople));
     // Every settlement not yet paid whose leaver this run computes in full for the leaving month,
     // locked until the lock commits (a reopen waits, then sees the run locked).
     const pending = await carried(
@@ -362,10 +362,7 @@ export function registerSettlementPayroll(): void {
     // Only rows this run pays: a release counts when its row is included (review 7).
     const runPersonIds = [
       ...rowsHere.filter((r) => r.state === 'included').map((r) => r.id),
-      ...rowsHere
-        .filter((r) => r.state === 'included')
-        .map((r) => r.releasesRowId)
-        .filter((x): x is string => x !== null),
+      ...paidReleases(rowsHere),
     ];
     for (const runId of await markClaimsPaid(
       t,

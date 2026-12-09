@@ -25,6 +25,7 @@ import {
 } from './compute';
 import { attendancePeriodOf, loadMembers, loadRun, type RunRow } from './gather';
 import { settingsOn } from './groups';
+import { guardRelease } from './release-check';
 import { payrollRunPermissions as p } from './permissions';
 import { runPeopleResource, runsResource } from './resources';
 import {
@@ -245,10 +246,12 @@ export async function excludePerson(
     )
     .then((r) => r.rows);
   if ((open?.n ?? 0) > 0) throw new ConflictError('errors.payrollRun.holdOpen');
-  await s.tx
-    .update(payrollRunPeople)
-    .set({ state: 'excluded', reason })
-    .where(eq(payrollRunPeople.id, row.id));
+  await guardRelease(() =>
+    s.tx
+      .update(payrollRunPeople)
+      .set({ state: 'excluded', reason })
+      .where(eq(payrollRunPeople.id, row.id)),
+  );
   await s.audit({
     action: 'payroll.run.person_excluded',
     entityType: AUDIT.person,

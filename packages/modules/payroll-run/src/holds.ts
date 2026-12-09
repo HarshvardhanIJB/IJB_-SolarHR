@@ -12,6 +12,7 @@ import {
 import { AUDIT, HOLD_ENTITY } from './constants';
 import { namesOf, require_, trustedSession, userNames } from './context';
 import { payrollRunPermissions as p } from './permissions';
+import { guardRelease } from './release-check';
 import { runsResource } from './resources';
 
 /*
@@ -311,14 +312,29 @@ export async function selectRelease(
     .select()
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, hold.h.personId)));
+  // Not while the person has a hold in this run, pending or approved: once approved the row would
+  // be held and the release with it (WP-37 review 8).
+  const [open] = await t.tx
+    .select({ id: payrollHolds.id })
+    .from(payrollHolds)
+    .where(
+      and(
+        eq(payrollHolds.runId, run.id),
+        eq(payrollHolds.personId, hold.h.personId),
+        inArray(payrollHolds.status, ['pending', 'approved']),
+      ),
+    );
+  if (open) throw new ConflictError('errors.payrollRun.releaseHoldOpen');
   if (mine) {
     // Added to the person's own row only while it is paid in this run: an excluded or held row would
     // let the lock mark the hold released while nothing pays it (WP-37 review 7).
-    if (mine.state !== 'included') throw new ConflictError('errors.payrollRun.personNotIncluded');
-    await t.tx
-      .update(payrollRunPeople)
-      .set({ releasesRowId: heldRow.id })
-      .where(eq(payrollRunPeople.id, mine.id));
+    if (mine.state !== 'included') throw new ConflictError('errors.payrollRun.releaseNotIncluded');
+    await guardRelease(() =>
+      t.tx
+        .update(payrollRunPeople)
+        .set({ releasesRowId: heldRow.id })
+        .where(eq(payrollRunPeople.id, mine.id)),
+    );
   } else {
     await t.tx.insert(payrollRunPeople).values({
       orgId: s.actor.orgId,
@@ -379,15 +395,29 @@ export function registerHoldApproval(): void {
         .returning();
       if (!hold) throw new NotFoundError();
       if (status === 'approved') {
-        await trusted.tx
-          .update(payrollRunPeople)
-          .set({ state: 'held', reason: hold.reason })
+        // A row that releases held pay is paid in this run, never held (WP-37 review 8): the
+        // release is taken off the row first.
+        const [row] = await trusted.tx
+          .select({ releasesRowId: payrollRunPeople.releasesRowId })
+          .from(payrollRunPeople)
           .where(
             and(
               eq(payrollRunPeople.runId, hold.runId),
               eq(payrollRunPeople.personId, hold.personId),
             ),
           );
+        if (row?.releasesRowId) throw new ConflictError('errors.payrollRun.holdOnRelease');
+        await guardRelease(() =>
+          trusted.tx
+            .update(payrollRunPeople)
+            .set({ state: 'held', reason: hold.reason })
+            .where(
+              and(
+                eq(payrollRunPeople.runId, hold.runId),
+                eq(payrollRunPeople.personId, hold.personId),
+              ),
+            ),
+        );
       }
       await trusted.audit({
         action: `payroll.hold.${status}`,

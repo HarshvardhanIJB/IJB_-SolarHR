@@ -742,6 +742,26 @@ async function runStory(
       await liveRuns(['draft', 'verifying', 'approving', 'approved', 'locked', 'paid', 'cancelled'])
     ).map((r) => `${r.kind} ${r.status}`),
   ];
+  // What each person was paid, in paise, by every paid run (net, and the bonus lines) and by every
+  // paid settlement: a divergence in money alone shows here (review 8).
+  const money: string[] = [];
+  for (const run of await liveRuns(['paid']))
+    for (const p of await locked(run.id))
+      money.push(
+        `${keyOf.get(p.personId) ?? 'other'} ${run.kind} ${p.mode} ${p.state} net ${p.totals.net} bonus ` +
+          p.lines
+            .filter((l) => l.code.startsWith('oneoff.src.bonus.'))
+            .map((l) => `${l.code.replace(/^oneoff\.src\./, '')}=${String(l.amount)}`)
+            .join(','),
+      );
+  for (const s of await settlementsIn(['paid'])) {
+    const result = await withScope(db, systemActor(k.t.orgId), (x) => resultOf(x, s));
+    money.push(
+      `${keyOf.get(s.personId)} settlement net ${String(result?.engine.totals.net ?? '')}`,
+    );
+  }
+  // Sorted: a run returns its people in no fixed order; the amounts are what is compared.
+  final.push(...money.sort());
   return { log, final };
 }
 

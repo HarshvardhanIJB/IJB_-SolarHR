@@ -114,3 +114,4 @@ export {
   type PersonPayPreview,
   type WageMonth,
 } from './preview';
+export { isReleaseConstraint, paidReleases, RELEASE_INCLUDED_CONSTRAINT } from './release-check';
