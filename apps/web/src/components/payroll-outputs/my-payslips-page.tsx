@@ -16,6 +16,7 @@ import { Download, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
+import { MyStatements } from '../settlements/my-statements';
 import { saveLink, useDayLabel, useErrorText, useMonthLabel, useOutputsAccess } from './hooks';
 
 /** The signed-in person's own payslips, newest month first: open one, or download it. Never anyone else's. */
@@ -33,6 +34,7 @@ export function MyPayslipsPage() {
   return (
     <Page width="content">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      <MyStatements />
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
       {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
       {access.ready && !access.own && <Banner tone="info" title={t('noRight')} />}

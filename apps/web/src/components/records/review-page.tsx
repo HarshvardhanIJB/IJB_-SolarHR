@@ -119,11 +119,7 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         meta={<Badge tone={changeTone[request.status]}>{tst(request.status)}</Badge>}
       />
       {request.status === 'pending' && request.approvalRequestId && (
-        <NoOtherApprover
-          requestId={request.approvalRequestId}
-          unassigned={request.noApprover}
-          takeBack
-        />
+        <NoOtherApprover requestId={request.approvalRequestId} takeBack />
       )}
       {request.changedSince && (
         <Banner tone="warning" title={t('changedTitle')} className="mb-4">

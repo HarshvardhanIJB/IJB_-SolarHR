@@ -1,3 +1,4 @@
+import { TERMINAL_BENEFITS_CATEGORY } from '@solarhr/rules/packs';
 import type { StructureComponentSnapshot } from '@solarhr/db';
 import {
   computeEmployee,
@@ -146,6 +147,26 @@ export function wageCategories(book: RuleBook): string[] {
   const pack = book.pack('wages_definition');
   const bases = pack.fields.find((f) => f.name === 'bases');
   return bases && bases.kind === 'components' ? bases.variables.map((v) => v.name) : [];
+}
+
+/**
+ * Why a salary component may not use a category: unknown to the wage definition (when the pack lists
+ * any), or the category of payments on leaving. Null when it may.
+ */
+export function componentCategoryProblem(
+  categories: readonly string[],
+  category: string,
+): 'errors.compensation.unknownCategory' | 'errors.compensation.terminalBenefitsCategory' | null {
+  if (category === TERMINAL_BENEFITS_CATEGORY)
+    return 'errors.compensation.terminalBenefitsCategory';
+  if (categories.length > 0 && !categories.includes(category))
+    return 'errors.compensation.unknownCategory';
+  return null;
+}
+
+/** The categories a salary component may use: every wage category except payments on leaving. */
+export function salaryCategories(book: RuleBook): string[] {
+  return wageCategories(book).filter((c) => c !== TERMINAL_BENEFITS_CATEGORY);
 }
 
 function toDiagnostic(d: FormulaDiagnostic): ReportDiagnostic {
@@ -384,6 +405,15 @@ export function validateStructure(book: RuleBook, input: ValidateInput): Structu
   if (report.diagnostics.length > 0) {
     report.ok = false;
     return report;
+  }
+  // Payments on leaving (gratuity, retirement benefits) are outside wages; a salary component may
+  // not use that category to escape the 50 % add-back (WP-37).
+  for (const c of input.components.filter((x) => x.category === TERMINAL_BENEFITS_CATEGORY)) {
+    report.engineProblems.push({
+      code: 'TERMINAL_BENEFITS_CATEGORY',
+      params: { component: c.code },
+    });
+    report.ok = false;
   }
 
   const categories = wageCategories(book);

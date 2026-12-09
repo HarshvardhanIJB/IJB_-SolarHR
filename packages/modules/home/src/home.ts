@@ -4,6 +4,7 @@ import { hasPermission, listInbox, listMyRequests, type ScopedSession } from '@s
 import { listReports, myUnsignedHandovers } from '@solarhr/module-assets';
 import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
+import { settlementWork } from '@solarhr/module-settlements';
 import {
   balancesFor,
   holidaysOfPerson,
@@ -32,6 +33,7 @@ import {
   acknowledgementRows,
   groupNeeds,
   expenseRows,
+  settlementRows,
   onboardingRows,
   orderNeeds,
   filingRows,
@@ -253,6 +255,10 @@ async function expenseNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return expenseRows(await expenseWork(s));
 }
 
+async function settlementNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
+  return settlementRows(await settlementWork(s, { now }));
+}
+
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
@@ -450,6 +456,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     verification,
     probation,
     expenses,
+    settlementsDue,
     latest,
     celebrationRows,
     assetMoves,
@@ -469,6 +476,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     settle(() => verificationNeeds(s, day.today, day.now)),
     settle(() => probationNeeds(s, day.today)),
     settle(() => expenseNeeds(s)),
+    settle(() => settlementNeeds(s, day.now)),
     person ? settle(() => myLatestPayslip(s)) : Promise.resolve(null),
     settle(() => celebrationsPart(s, day.today)),
     settle(() => assetAndMoveNeeds(s)),
@@ -489,6 +497,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(probation ?? []),
     ...(expenses ?? []),
     ...(assetMoves ?? []),
+    ...(settlementsDue ?? []),
   ];
   return {
     today: day.today,

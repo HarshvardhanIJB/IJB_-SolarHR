@@ -1066,6 +1066,21 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       // Everyone was in August's run: nobody is "missed", so the run starts empty.
       expect(await rowsOf(suppId)).toEqual([]);
       await as(preparer, (s) => selectRelease(s, { runId: suppId, holdId: devHoldId }));
+      // A row that releases held pay is never left out: the lock would mark the hold released while
+      // nothing paid it (WP-37 review 7; the same holds when the release is added to a person's own row).
+      expect(
+        (
+          await rejection(
+            as(preparer, (s) =>
+              excludePerson(s, {
+                runId: suppId,
+                personId: team.fx.persons.dev,
+                reason: 'Leave the release out.',
+              }),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.payrollRun.releaseNotExcluded');
       expect(await addOneOff(supp.id)).toBe(1);
       const rows = await rowsOf(suppId);
       expect(rows.map((r) => [r.personName, r.mode]).sort()).toEqual(

@@ -32,6 +32,7 @@ export {
   includePerson,
   listRuns,
   payGroupMembers,
+  payGroupsOfPeople,
   runsForPeriod,
   type CreateRunInput,
   type RunDetail,
@@ -105,3 +106,12 @@ export { today as payrollRunToday } from './context';
 export { registerPayrollRunModule };
 
 registerPayrollRunModule();
+export {
+  heldPayOf,
+  previewPersonPay,
+  wageHistory,
+  type HeldPay,
+  type PersonPayPreview,
+  type WageMonth,
+} from './preview';
+export { isReleaseConstraint, paidReleases, RELEASE_INCLUDED_CONSTRAINT } from './release-check';

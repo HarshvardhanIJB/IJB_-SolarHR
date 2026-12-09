@@ -27,7 +27,6 @@ import {
   hasPermission,
   maskSensitive,
   NotFoundError,
-  getRequestDetail,
   resubmitRequest,
   ScopedSession,
   submitForApproval,
@@ -59,7 +58,6 @@ import { today } from './scope';
 import { SECTION_NAMES, settleChangeRequest } from './settle';
 import { loadSummaries } from './summary';
 import { uniqueAs } from './unique';
-import { nobodyAssigned } from './waiting';
 import {
   addressInput,
   assertNomineeShares,
@@ -708,16 +706,6 @@ async function access(s: ScopedSession, requestId: string) {
   return { row, person: person!, own, approvalRequestId, trusted: t };
 }
 
-/** False too for a reader the engine shows no detail to. */
-async function waitsForNobody(s: ScopedSession, approvalRequestId: string): Promise<boolean> {
-  try {
-    return nobodyAssigned(await getRequestDetail(s, approvalRequestId));
-  } catch (error) {
-    if (error instanceof NotFoundError || error instanceof AccessDeniedError) return false;
-    throw error;
-  }
-}
-
 export async function getChangeRequest(s: ScopedSession, requestId: string) {
   const found = await access(s, requestId);
   const { row, person, own, approvalRequestId } = found;
@@ -748,11 +736,6 @@ export async function getChangeRequest(s: ScopedSession, requestId: string) {
     sealedRecordId: row.sealedRecordId,
     decidedBy: decider?.name ?? null,
     approvalRequestId,
-    /** Waiting, with nobody assigned to decide it. */
-    noApprover:
-      row.status === 'pending' && approvalRequestId
-        ? await waitsForNobody(s, approvalRequestId)
-        : false,
     documents: documents.map((d) => ({ id: d.document.id, title: d.document.title })),
     own,
     can: {

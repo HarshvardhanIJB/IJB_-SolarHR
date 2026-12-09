@@ -39,6 +39,8 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   asset_acknowledgement: <FileSignature />,
   move_letter: <FileSignature />,
   asset_report: <ListChecks />,
+  settlement_prepare: <ListChecks />,
+  settlement_pay: <Wallet />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

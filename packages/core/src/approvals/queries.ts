@@ -267,7 +267,8 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
     ? (await listInbox(s, { at, limit: 500 })).filter((item) => item.requestId === request.id)
     : [];
   const trail = await readTrail(s, request.id);
-  // The active step waits with nobody because only the subject could have taken it.
+  // The active step waits with nobody because a separate-user rule ruled out everyone who could
+  // have taken it (maker, submitter, subject or an earlier approver).
   const active = steps.find((step) => step.round === request.round && step.status === 'active');
   // The latest "nobody assigned" of the active step, whatever came after it (a reminder, an
   // escalation that found nobody): the state lasts until someone is assigned.
@@ -295,7 +296,7 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
       actedByName: a.actedBy ? (names.get(a.actedBy) ?? null) : null,
     })),
     trail,
-    /** True when nobody but the request's subject could take the waiting step. */
+    /** True when a separate-user rule (maker, submitter, subject, earlier approver) left nobody. */
     noOtherApprover,
     can: {
       decide: actionable.length > 0,

@@ -35,7 +35,7 @@ export interface RequestDetailView {
     occurredOn: string;
   }[];
   can: { decide: boolean; onBehalfOf: string[]; withdraw: boolean; resubmit: boolean };
-  /** Nobody but the person the request is about could take the waiting step. */
+  /** Nobody but people a separate-user rule rules out (maker, subject, …) could take the waiting step. */
   noOtherApprover: boolean;
   facts: FactsAnswer;
 }

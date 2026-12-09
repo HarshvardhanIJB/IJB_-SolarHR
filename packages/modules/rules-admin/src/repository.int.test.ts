@@ -69,6 +69,7 @@ describe.skipIf(!gate.available)('rules repository and change workflow (database
       provenanceAdded: 0,
       versionsDiffering: [],
       packsDiffering: [],
+      packsUpgraded: [],
     });
     const db = t.client.db;
     const [versions] = await db.select({ n: sql<number>`count(*)::int` }).from(ruleVersions);

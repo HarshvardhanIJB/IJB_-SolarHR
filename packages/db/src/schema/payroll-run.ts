@@ -266,6 +266,12 @@ export const payrollRunPeople = pgTable(
       'payroll_rp_reason_ck',
       sql`${t.state} = 'included' or (${t.reason} is not null and length(btrim(${t.reason})) >= 5)`,
     ),
+    // A row that releases held pay is always paid in its run: never excluded or held (WP-37 reviews
+    // 7 and 8; created in migration 0029).
+    check(
+      'payroll_rp_release_included_ck',
+      sql`${t.releasesRowId} is null or ${t.state} = 'included'`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

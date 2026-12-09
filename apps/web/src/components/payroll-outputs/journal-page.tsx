@@ -70,6 +70,20 @@ function Journal({ runId }: { runId: string }) {
           </ul>
         </Banner>
       )}
+      {j.skipped.length > 0 && (
+        // Extra lines (the gratuity provision) whose ledger is not mapped are left out of this
+        // journal rather than blocking it: say so, so the journal is not read as complete.
+        <div data-testid="skipped-extras">
+          <Banner tone="info" title={t('skippedTitle', { count: j.skipped.length })}>
+            <p>{t('skippedText')}</p>
+            <ul className="mt-2 list-disc pl-5">
+              {j.skipped.map((u) => (
+                <li key={u.key}>{u.label}</li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button
           leading={<FileSpreadsheet />}

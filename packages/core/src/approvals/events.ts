@@ -50,7 +50,10 @@ export const approvalEvents = {
     ...external,
     english: { title: 'Rejected: {{title}}', body: '{{actorName}} rejected {{title}}.' },
   }),
-  /** A step that only the request's subject could take: the maker has to act (take it back). */
+  /**
+   * A step that only people ruled out by a separate-user rule could take (the maker, the
+   * submitter, the subject, an earlier approver): the maker has to act (take it back).
+   */
   noOtherApprover: defineNotificationEvent({
     key: 'approvals.request.no_other_approver',
     variables,
@@ -58,7 +61,7 @@ export const approvalEvents = {
     mandatory: ['in_app'],
     english: {
       title: 'No one else can approve: {{title}}',
-      body: 'Only the person {{title}} is about could approve it, and they cannot approve their own request. Take it back, or ask an administrator to add an approver.',
+      body: 'Everyone who could approve {{title}} made it, is the person it is about or has already approved it, and nobody else can take that step. Take it back, or ask an administrator to add an approver.',
     },
   }),
   sentBack: defineNotificationEvent({

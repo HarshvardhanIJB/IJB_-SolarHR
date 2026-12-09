@@ -3,6 +3,7 @@ import { and, eq, inArray, ne } from '@solarhr/db/orm';
 import { documentConsents, personDetails, roleAssignments, roles } from '@solarhr/db';
 import {
   approveRequest,
+  getRequestDetail,
   rejectRequest,
   sendBackRequest,
   withScope,
@@ -191,8 +192,10 @@ describe.skipIf(!gate.available)('record changes: review findings (database)', (
         }),
       );
     const view = (id: string) => as(employee, (s) => getChangeRequest(s, id));
+    const flagged = (approvalRequestId: string) =>
+      as(employee, (s) => getRequestDetail(s, approvalRequestId)).then((d) => d.noOtherApprover);
     const usual = await emergency('Dev Demo-Patil');
-    expect((await view(usual.id)).noApprover).toBe(false);
+    expect(await flagged(usual.approvalRequestId)).toBe(false);
 
     const approving = await t.client.db
       .select({ id: roles.id, key: roles.key })
@@ -215,8 +218,9 @@ describe.skipIf(!gate.available)('record changes: review findings (database)', (
       effectiveFrom: '2024-04-01',
     });
     const alone = await emergency('Om Demo-Patil');
-    expect(await view(alone.id)).toMatchObject({ status: 'pending', noApprover: true });
+    expect(await view(alone.id)).toMatchObject({ status: 'pending' });
+    expect(await flagged(alone.approvalRequestId)).toBe(true);
     await as(employee, (s) => withdrawMyChange(s, alone.id));
-    expect(await view(alone.id)).toMatchObject({ status: 'withdrawn', noApprover: false });
+    expect(await view(alone.id)).toMatchObject({ status: 'withdrawn' });
   });
 });

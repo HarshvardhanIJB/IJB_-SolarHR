@@ -284,7 +284,6 @@
     "sendBackTitle": "What needs changing?",
     "comment": "Comment",
     "decided": "Decision recorded",
-    "takeBack": "Take it back",
-    "nobodyBody": "Nobody else is set up to approve this. Take it back, or ask an administrator to add an approver."
+    "takeBack": "Take it back"
   }
 }

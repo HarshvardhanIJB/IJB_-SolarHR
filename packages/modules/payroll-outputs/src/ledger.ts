@@ -1,3 +1,4 @@
+import { journalExtrasFor } from './journal-extras';
 import { and, asc, desc, eq, isNull, lte, or, sql } from '@solarhr/db/orm';
 import { payrollLedgerMappings, payrollOutputFiles } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
@@ -158,6 +159,8 @@ export interface JournalView {
   run: { id: string; periodFrom: string; payDate: string; kind: string; status: string };
   /** Keys with no ledger on the pay date; while any, no journal is made. */
   unmapped: { key: string; label: string; side: 'debit' | 'credit' }[];
+  /** Entries another module adds (gratuity provision) left out because their ledger is not mapped. */
+  skipped: { key: string; label: string; side: 'debit' | 'credit' }[];
   lines: {
     ledger: string;
     side: 'debit' | 'credit';
@@ -175,16 +178,25 @@ async function build(s: ScopedSession, runId: string) {
   const people = await loadRegisterPeople(s, runId);
   if (people.length === 0) throw new ConflictError('errors.payrollOutputs.notReady');
   const mapping = await mappingOn(s, run.payDate);
-  const built = buildJournal(people, mapping);
+  const runRow = await s.get(runsResource, runId);
+  const extras = await journalExtrasFor(s, {
+    id: run.id,
+    kind: run.kind,
+    legalEntityId: runRow.legalEntityId,
+    periodFrom: run.periodFrom,
+    payDate: run.payDate,
+  });
+  const built = buildJournal(people, mapping, extras);
   return { run, people, ...built };
 }
 
 export async function getJournal(s: ScopedSession, input: { runId: string }): Promise<JournalView> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
-  const { run, journal, unmapped } = await build(s, input.runId);
+  const { run, journal, unmapped, unmappedExtras } = await build(s, input.runId);
   const names = await unitNames(s);
   return {
+    skipped: unmappedExtras.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     run: {
       id: run.id,
       periodFrom: run.periodFrom,
@@ -239,6 +251,9 @@ async function journalBytes(s: ScopedSession, view: JournalView): Promise<Buffer
     debit: BigInt(view.totals!.debit),
     credit: BigInt(view.totals!.credit),
   });
+  // Extra lines left out for want of a ledger are named in the file, so it is not read as complete.
+  for (const u of view.skipped)
+    rows.push({ ledger: `Not included (no ledger mapped): ${u.label} (${u.side})` });
   const spec: ImportSpec = {
     key: 'payroll.journal',
     version: 1,
@@ -280,7 +295,11 @@ export async function exportJournal(
       company: input.company ?? run.entityName,
       voucherNumber: `PAY/${month}/${run.id.slice(0, 4)}`,
       date: run.payDate,
-      narration: `Salary ${monthLabel(run.periodFrom)}${run.kind === 'regular' ? '' : ` (${run.kind.replace('_', '-')})`}`,
+      narration: `Salary ${monthLabel(run.periodFrom)}${run.kind === 'regular' ? '' : ` (${run.kind.replace('_', '-')})`}${
+        view.skipped.length
+          ? `; not included (no ledger mapped): ${view.skipped.map((u) => u.label).join(', ')}`
+          : ''
+      }`,
       costName: (d, c) => {
         const parts = [
           d ? names.departments.get(d) : null,

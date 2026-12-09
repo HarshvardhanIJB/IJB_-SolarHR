@@ -28,6 +28,7 @@ import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
 import { rules } from './rules';
+import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
 import { templates } from './templates';
@@ -60,6 +61,7 @@ export const appRouter = router({
   payrollOutputs,
   statutory,
   expenses,
+  settlements,
   demo,
   home,
   assets: assetsRouter,

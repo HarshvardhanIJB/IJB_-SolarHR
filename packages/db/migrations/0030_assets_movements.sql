@@ -465,7 +465,8 @@ CREATE POLICY "org_isolation" ON "movement_letters" AS PERMISSIVE FOR ALL TO "so
 CREATE POLICY "org_isolation" ON "movement_pay_markers" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("movement_pay_markers"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("movement_pay_markers"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "movements" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("movements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("movements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "person_celebration_preferences" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("person_celebration_preferences"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("person_celebration_preferences"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "person_change_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("person_change_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("person_change_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "person_change_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("person_change_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("person_change_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 -- Guards of WP-55. History is insert-only, a closed or decided row never changes, and the
 -- application hard-deletes nothing except the lines of a kit being edited.
 CREATE FUNCTION asset_holdings_guard() RETURNS trigger
