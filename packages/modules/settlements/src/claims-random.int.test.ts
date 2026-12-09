@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
@@ -70,7 +71,11 @@ function generator(seed: number) {
  * One story: `steps` random events on the kit (after each, the checks), then the drain. With no
  * random steps every bonus row is still open, so the cleared-blocker probe always runs (review 6).
  */
-async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
+async function runStory(
+  k: Kit,
+  steps: number,
+  seed: number,
+): Promise<{ log: string[]; final: string[] }> {
   const db = k.t.client.db;
   const random = generator(seed);
   const pick = <T>(list: readonly T[]): T | undefined =>
@@ -89,7 +94,10 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
           eq(payrollRuns.kind, kind),
           inArray(payrollRuns.status, statuses),
         ),
-      );
+      )
+      // Review 7: every list the seeded generator picks from has a fixed order (creation, one row
+      // per transaction), never the order the database happens to return rows in.
+      .orderBy(asc(payrollRuns.createdAt), asc(payrollRuns.id));
   const settlementsIn = (statuses: string[]) =>
     db
       .select()
@@ -102,7 +110,24 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
             PEOPLE.map((key) => P(key)),
           ),
         ),
-      );
+      )
+      .orderBy(asc(settlements.createdAt), asc(settlements.id));
+  /** Releasable holds in a fixed order: the service orders by month only (holds share a month). */
+  const stableHolds = async () => {
+    const holds = await prep((x) => releasableHolds(x, { payGroupId: k.st.team.payGroupId }));
+    const runs = await db
+      .select({ id: payrollRuns.id, createdAt: payrollRuns.createdAt })
+      .from(payrollRuns)
+      .where(eq(payrollRuns.payGroupId, k.st.team.payGroupId));
+    const made = new Map(runs.map((r) => [r.id, r.createdAt.getTime()]));
+    const rank = (personId: string) => PEOPLE.indexOf(keyOf.get(personId)!);
+    return [...holds].sort(
+      (a, b) =>
+        a.periodFrom.localeCompare(b.periodFrom) ||
+        (made.get(a.runId) ?? 0) - (made.get(b.runId) ?? 0) ||
+        rank(a.personId) - rank(b.personId),
+    );
+  };
   const rehired = new Set<string>();
   let ref = 0;
 
@@ -171,7 +196,8 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
             ),
             inArray(payrollHolds.status, ['pending', 'approved']),
           ),
-        );
+        )
+        .orderBy(asc(payrollHolds.createdAt), asc(payrollHolds.id));
       const h = pick(holds);
       if (h) await prep((x) => liftHold(x, h.id));
     },
@@ -200,7 +226,7 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
     release: async () => {
       const run = pick(await runsOf('supplementary', ['draft']));
       if (!run) return;
-      const h = pick(await prep((x) => releasableHolds(x, { payGroupId: k.st.team.payGroupId })));
+      const h = pick(await stableHolds());
       if (h) await prep((x) => selectRelease(x, { runId: run.id, holdId: h.id }));
     },
     compute: async () => {
@@ -354,6 +380,15 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
   }
 
   async function check(label: string) {
+    try {
+      await checkNow(label);
+    } catch (error) {
+      console.info(`[claims-random] seed ${seed} trace at ${label}:\n${log.join('\n')}`);
+      throw error;
+    }
+  }
+
+  async function checkNow(label: string) {
     const rows = await db
       .select()
       .from(bonusRunPeople)
@@ -395,13 +430,22 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
 
   let done = 0;
   let refused = 0;
+  /** What happened, step by step: the same seed must give the same log (review 7). */
+  const log: string[] = [];
+  // Codes and messages without ids (two databases give the same story different ids).
+  const reason = (error: unknown) =>
+    String((error as { code?: string }).code ?? (error as Error).message ?? error)
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>')
+      .slice(0, 80);
   for (let step = 1; step <= steps; step += 1) {
     const name = pick(names)!;
     try {
       await events[name]!();
       done += 1;
-    } catch {
+      log.push(`${step} ${name} ok`);
+    } catch (error) {
       refused += 1;
+      log.push(`${step} ${name} refused ${reason(error)}`);
     }
     await check(`step ${step} (${name})`);
   }
@@ -409,11 +453,12 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
   // until nothing changes. Settlements leaving after the pay month are cancelled: their payout
   // month is outside this story. Then every payable row is paid, or its reason is terminal by
   // design (a former employee; none arise here).
-  const attempt = async (work: () => Promise<unknown>) => {
+  const attempt = async (work: () => Promise<unknown>, label = '') => {
     try {
       await work();
-    } catch {
-      // A refusal: the next round sees the new state.
+    } catch (error) {
+      // A refusal: the next round sees the new state (recorded in the trace).
+      log.push(`  refused ${label}: ${reason(error)}`);
     }
   };
   const liveRuns = async (statuses: string[]) => [
@@ -501,6 +546,24 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
   let last = '';
   for (let round = 0; round < 15; round += 1) {
     const view = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
+    log.push(
+      `drain ${round}: ` +
+        view.unpaid
+          .map(
+            (u) =>
+              `${keyOf.get(u.personId)}=` +
+              (u.claim?.kind === 'run'
+                ? `run(${u.claim.runKind} ${u.claim.runStatus}${u.claim.held ? ' held' : ''})`
+                : u.claim
+                  ? `settlement(${u.claim.kind === 'settlement' ? u.claim.status : '?'})`
+                  : (u.action ?? u.cannot)),
+          )
+          .join(' ') +
+        ' | runs ' +
+        (await liveRuns(['draft', 'verifying', 'approving', 'approved', 'locked']))
+          .map((r) => `${r.kind}:${r.status}`)
+          .join(' '),
+    );
     for (const u of view.unpaid) {
       const id = u.settlementId;
       if (u.action === 'compute_settlement' && id)
@@ -572,7 +635,7 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
         .length === 0
     )
       await attempt(() => k.regularRun('2027-01'));
-    const releasable = await prep((x) => releasableHolds(x, { payGroupId: k.st.team.payGroupId }));
+    const releasable = await stableHolds();
     // An approved settlement after the regular run is locked: a supplementary run carries it.
     if (
       (await settlementsIn(['approved'])).length > 0 &&
@@ -584,18 +647,31 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
       for (const h of releasable)
         await attempt(() => prep((x) => selectRelease(x, { runId, holdId: h.id })));
     }
-    for (const run of await liveRuns(['draft'])) await attempt(() => k.approveThrough(run.id));
+    for (const run of await liveRuns(['draft']))
+      await attempt(() => k.approveThrough(run.id), `approve ${run.kind}`);
+    // A refused lock is followed by what its message says (review 7): the run goes back, and when
+    // it refused `releaseHeldPay` the held pay is chosen for release in that same run; every other
+    // refusal is cleared by the steps above in the next round (holds lifted, settlements approved,
+    // the run computed again).
     for (const run of await liveRuns(['approved'])) {
-      let locked = true;
-      await attempt(async () => {
-        locked = false;
+      let refusal: string | null = null;
+      try {
         await k.lock(run.id);
-        locked = true;
-      });
-      if (!locked) await attempt(() => k.sendBack(run.id, 'Drain: lock refused.'));
+      } catch (error) {
+        refusal = reason(error);
+        log.push(`  refused lock ${run.kind}: ${refusal}`);
+      }
+      if (refusal === null) continue;
+      await attempt(() => k.sendBack(run.id, 'Drain: lock refused.'), `send back ${run.kind}`);
+      if (refusal.includes('releaseHeldPay'))
+        for (const h of await stableHolds())
+          await attempt(
+            () => prep((x) => selectRelease(x, { runId: run.id, holdId: h.id })),
+            `release into ${run.kind}`,
+          );
     }
     for (const run of await liveRuns(['locked']))
-      await attempt(() => k.pay(run.id, '2027-01-28', `FNR-${++ref}`));
+      await attempt(() => k.pay(run.id, '2027-01-28', `FNR-${++ref}`), `pay ${run.kind}`);
     await check(`drain ${round}`);
     const now = await signature();
     if (now === last) break;
@@ -615,6 +691,13 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
   }
   const finalView = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
   const stuck = finalView.unpaid.filter((u) => u.cannot !== 'former_employee');
+  const storyOnly = log.filter((l) => /^\d/.test(l));
+  console.info(
+    `[claims-random] seed ${seed} story ${createHash('sha256').update(storyOnly.join('\n')).digest('hex').slice(0, 12)} ` +
+      `trace ${createHash('sha256').update(log.join('\n')).digest('hex').slice(0, 12)}`,
+  );
+  if (process.env.CLAIMS_LOG || stuck.length > 0)
+    console.info(`[claims-random] seed ${seed} trace:\n${log.join('\n')}`);
   expect(
     stuck.map((u) => `${keyOf.get(u.personId)}: ${u.claim?.kind ?? u.cannot ?? u.action}`),
     `seed ${seed}: rows left unpaid after the drain`,
@@ -643,6 +726,23 @@ async function runStory(k: Kit, steps: number, seed: number): Promise<void> {
   );
   if (steps > 0) expect(done).toBeGreaterThan(steps / 4);
   else expect(probe, 'the probe runs in a story with no random steps').not.toBeNull();
+  // The end state by person and kind, never by id (ids differ between two databases).
+  const final = [
+    ...end
+      .map(
+        (r) =>
+          `${keyOf.get(r.personId) ?? 'other'} ${r.paidRunId ? 'paid' : 'unpaid'} ` +
+          (r.claimRunPersonId ? 'run' : r.claimSettlementId ? 'settlement' : 'none'),
+      )
+      .sort(),
+    ...(
+      await settlementsIn(['draft', 'verifying', 'verified', 'approved', 'paid', 'cancelled'])
+    ).map((s) => `${keyOf.get(s.personId)} ${s.lastWorkingDay} ${s.status}`),
+    ...(
+      await liveRuns(['draft', 'verifying', 'approving', 'approved', 'locked', 'paid', 'cancelled'])
+    ).map((r) => `${r.kind} ${r.status}`),
+  ];
+  return { log, final };
 }
 
 async function openStory(prefix: string): Promise<Kit> {
@@ -667,6 +767,30 @@ describe.skipIf(!gate.available)('bonus claims under a random sequence (database
 
   it(`keeps every bonus row paid at most once and never lost (${STEPS} steps, seed ${SEED})`, async () => {
     await runStory(k, STEPS, SEED);
+  }, 3_600_000);
+});
+
+// Review 7: the seed alone decides the story. Two fresh databases, the same seed: the same steps
+// with the same outcomes, the same drain trace and the same end state.
+describe.skipIf(!gate.available)('the same seed tells the same story (database)', () => {
+  const kits: Kit[] = [];
+
+  beforeAll(async () => {
+    kits.push(await openStory('FNS'));
+    kits.push(await openStory('FNT'));
+  }, 1_800_000);
+
+  afterAll(async () => {
+    pinAllClocks(null);
+    for (const k of kits) await k.t.drop();
+  });
+
+  it('runs one seed twice and compares the logs and the end state', async () => {
+    const steps = Number(process.env.CLAIMS_TWICE_STEPS ?? 120);
+    const first = await runStory(kits[0]!, steps, SEED);
+    const second = await runStory(kits[1]!, steps, SEED);
+    expect(second.log).toEqual(first.log);
+    expect(second.final).toEqual(first.final);
   }, 3_600_000);
 });
 

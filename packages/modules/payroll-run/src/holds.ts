@@ -54,6 +54,8 @@ export async function requestHold(
     );
   if (!row) throw new NotFoundError();
   if (row.state !== 'included') throw new ConflictError('errors.payrollRun.personNotIncluded');
+  // A row that releases held pay is paid in this run, never held again (WP-37 review 7).
+  if (row.releasesRowId !== null) throw new ConflictError('errors.payrollRun.releaseNotHeld');
   const [open] = await s.tx
     .select({ id: payrollHolds.id })
     .from(payrollHolds)
@@ -310,6 +312,9 @@ export async function selectRelease(
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, hold.h.personId)));
   if (mine) {
+    // Added to the person's own row only while it is paid in this run: an excluded or held row would
+    // let the lock mark the hold released while nothing pays it (WP-37 review 7).
+    if (mine.state !== 'included') throw new ConflictError('errors.payrollRun.personNotIncluded');
     await t.tx
       .update(payrollRunPeople)
       .set({ releasesRowId: heldRow.id })

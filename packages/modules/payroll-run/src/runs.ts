@@ -235,7 +235,10 @@ export async function excludePerson(
     .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.personId, input.personId)));
   if (!row) throw new NotFoundError();
   if (row.state !== 'included') throw new ConflictError('errors.payrollRun.personNotIncluded');
-  if (row.mode === 'release') throw new ConflictError('errors.payrollRun.releaseNotExcluded');
+  // A row that releases held pay (a release row, or a person's own row the release was added to)
+  // is not left out: the lock would mark the hold released while nothing pays it (WP-37 review 7).
+  if (row.mode === 'release' || row.releasesRowId !== null)
+    throw new ConflictError('errors.payrollRun.releaseNotExcluded');
   const [open] = await s.tx
     .execute<{ n: number }>(
       sql`select count(*)::int as n from payroll_holds where run_id = ${run.id}::uuid and person_id = ${input.personId}::uuid and status in ('pending', 'approved')`,

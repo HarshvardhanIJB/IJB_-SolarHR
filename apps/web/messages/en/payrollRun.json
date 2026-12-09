@@ -704,6 +704,7 @@
     "offCycleNoRelease": "An off-cycle run does not release held pay.",
     "releaseTakesNoAdjustment": "Held pay being released takes no one-off.",
     "releaseNotExcluded": "A person whose held pay is released cannot be left out.",
+    "releaseNotHeld": "A person whose held pay is released in this run cannot be held in it.",
     "notPending": "That is no longer waiting for approval.",
     "noResult": "This person has not been calculated yet.",
     "badTypeKey": "Use lowercase letters, digits and _ for the code.",

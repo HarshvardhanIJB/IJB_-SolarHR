@@ -359,9 +359,13 @@ export function registerSettlementPayroll(): void {
       })
       .from(payrollRunPeople)
       .where(eq(payrollRunPeople.runId, event.runId));
+    // Only rows this run pays: a release counts when its row is included (review 7).
     const runPersonIds = [
       ...rowsHere.filter((r) => r.state === 'included').map((r) => r.id),
-      ...rowsHere.map((r) => r.releasesRowId).filter((x): x is string => x !== null),
+      ...rowsHere
+        .filter((r) => r.state === 'included')
+        .map((r) => r.releasesRowId)
+        .filter((x): x is string => x !== null),
     ];
     for (const runId of await markClaimsPaid(
       t,
