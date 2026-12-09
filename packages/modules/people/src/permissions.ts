@@ -24,6 +24,8 @@ export const peoplePermissions = definePermissions({
   'people.import.manage':
     'Import and bulk-update employee master data, identifiers and bank details',
   'people.export.read': 'Export employee master data (sensitive columns stay masked)',
+  'people.celebrations.read':
+    'See birthdays (day and month only), work anniversaries and new joiners in scope',
 });
 export type PeoplePermission = keyof typeof peoplePermissions;
 

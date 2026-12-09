@@ -36,6 +36,9 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   probation: <Hourglass />,
   expense_verify: <Receipt />,
   expense_pay: <Wallet />,
+  asset_acknowledgement: <FileSignature />,
+  move_letter: <FileSignature />,
+  asset_report: <ListChecks />,
   settlement_prepare: <ListChecks />,
   settlement_pay: <Wallet />,
 };

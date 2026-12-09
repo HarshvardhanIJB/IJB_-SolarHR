@@ -1,3 +1,4 @@
+import { registerProfileChangeApproval } from './change-requests';
 import { registerSealedApprovals } from './sealed';
 
 export * from './permissions';
@@ -23,6 +24,11 @@ export * from './directory';
 export * from './documents';
 export * from './joiner';
 export * from './activity';
+export * from './change-requests';
+export * from './celebrations';
+export * from './own-decision';
+export * from './unique';
+export * from './celebrations-logic';
 export { employeeImportSpec, statutoryImportSpec } from './imports';
 export type { EmployeeImportSummary, StatutoryImportSummary } from './imports';
 export * from './validation';
@@ -30,6 +36,7 @@ export * from './validation';
 /** Declares the approval entities of this module with the engine (idempotent). */
 export function registerPeopleModule(): void {
   registerSealedApprovals();
+  registerProfileChangeApproval();
 }
 
 registerPeopleModule();

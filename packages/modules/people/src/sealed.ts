@@ -36,6 +36,7 @@ import {
 } from './scope';
 import { loadSummaries } from './summary';
 import { bankInput, dayBefore, isoDate, parseInput, type BankInput } from './validation';
+import { settleChangeRequest } from './settle';
 
 /*
  * Statutory identifiers and bank accounts (PPL-02). The number is stored only as the sealed triple
@@ -674,10 +675,14 @@ async function onIdentifierApproved({ session, trusted, request }: ApprovalOutco
   });
 }
 
-async function settleIdentifier(
-  { session, trusted, request }: ApprovalOutcomeContext,
-  status: 'rejected' | 'withdrawn',
-) {
+async function identifierApproved(context: ApprovalOutcomeContext) {
+  await onIdentifierApproved(context);
+  await settleChangeRequest(context, { sealedRecordId: context.request.entityId }, 'approved');
+}
+
+async function settleIdentifier(context: ApprovalOutcomeContext, status: 'rejected' | 'withdrawn') {
+  const { session, trusted, request } = context;
+  await settleChangeRequest(context, { sealedRecordId: request.entityId }, status);
   const [row] = await trusted.tx
     .update(personIdentifiers)
     .set({ status, decidedAt: new Date(), updatedBy: session.actor.userId })
@@ -732,10 +737,14 @@ async function onBankApproved({ session, trusted, request }: ApprovalOutcomeCont
   });
 }
 
-async function settleBank(
-  { session, trusted, request }: ApprovalOutcomeContext,
-  status: 'rejected' | 'withdrawn',
-) {
+async function bankApproved(context: ApprovalOutcomeContext) {
+  await onBankApproved(context);
+  await settleChangeRequest(context, { sealedRecordId: context.request.entityId }, 'approved');
+}
+
+async function settleBank(context: ApprovalOutcomeContext, status: 'rejected' | 'withdrawn') {
+  const { session, trusted, request } = context;
+  await settleChangeRequest(context, { sealedRecordId: request.entityId }, status);
   const [row] = await trusted.tx
     .update(personBankAccounts)
     .set({ status, decidedAt: new Date(), updatedBy: session.actor.userId })
@@ -766,17 +775,21 @@ export function registerSealedApprovals(): void {
     entityType: IDENTIFIER_CHANGE,
     subject: 'person',
     readPermission: p['people.identifier.read'],
-    onApproved: onIdentifierApproved,
+    onApproved: identifierApproved,
     onRejected: (context) => settleIdentifier(context, 'rejected'),
     onWithdrawn: (context) => settleIdentifier(context, 'withdrawn'),
     // A sent-back change stays pending: the maker corrects the request and resubmits it.
+    onSentBack: (context) =>
+      settleChangeRequest(context, { sealedRecordId: context.request.entityId }, 'sent_back'),
   });
   defineApprovalEntity({
     entityType: BANK_CHANGE,
     subject: 'person',
     readPermission: p['people.bank.read'],
-    onApproved: onBankApproved,
+    onApproved: bankApproved,
     onRejected: (context) => settleBank(context, 'rejected'),
     onWithdrawn: (context) => settleBank(context, 'withdrawn'),
+    onSentBack: (context) =>
+      settleChangeRequest(context, { sealedRecordId: context.request.entityId }, 'sent_back'),
   });
 }

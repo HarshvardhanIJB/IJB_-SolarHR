@@ -1,6 +1,7 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { approvalRequestSteps, users } from '@solarhr/db';
 import { hasPermission, listInbox, listMyRequests, type ScopedSession } from '@solarhr/core';
+import { listReports, myUnsignedHandovers } from '@solarhr/module-assets';
 import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
@@ -21,7 +22,9 @@ import {
 } from '@solarhr/module-joining';
 import { myTeam, recentPeriods } from '@solarhr/module-period-close';
 import { listCases } from '@solarhr/module-onboarding';
+import { myMovements } from '@solarhr/module-movements';
 import { headcountAsOf } from '@solarhr/module-org';
+import { celebrations } from '@solarhr/module-people';
 import { myLatestPayslip } from '@solarhr/module-payroll-outputs';
 import { myFilingsDue } from '@solarhr/module-statutory';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
@@ -109,7 +112,15 @@ export interface HomeData {
   organisation: { approved: number; filled: number; open: number; onLeaveToday: number } | null;
   /** The latest payslip (month, pay date, link; never the amount), or null when the person has none. */
   payslip: { month: string; payDate: string; link: string } | null;
+  /** The nearest birthdays, anniversaries and new joiners the person may see (never a birth year). */
+  celebrations: HomeCelebration[] | null;
 }
+
+export type HomeCelebration = { personId: string; name: string; department: string } & (
+  | { kind: 'birthday'; month: number; day: number; inDays: number }
+  | { kind: 'anniversary'; years: number; on: string; inDays: number }
+  | { kind: 'joiner'; joinedOn: string }
+);
 
 const UPCOMING_HOLIDAYS = 4;
 const MY_REQUESTS = 6;
@@ -267,6 +278,54 @@ async function filingNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return filingRows(await myFilingsDue(s));
 }
 
+const CELEBRATION_ROWS = 5;
+
+async function celebrationsPart(s: ScopedSession, today: string): Promise<HomeCelebration[]> {
+  const all = await celebrations(s, { asOf: today });
+  const who = (p: { personId: string; name: string; department: string }) => ({
+    personId: p.personId,
+    name: p.name,
+    department: p.department,
+  });
+  const upcoming: (HomeCelebration & { inDays: number })[] = [
+    ...all.birthdays.map((p) => ({
+      ...who(p),
+      kind: 'birthday' as const,
+      month: p.month,
+      day: p.day,
+      inDays: p.inDays,
+    })),
+    ...all.anniversaries.map((p) => ({
+      ...who(p),
+      kind: 'anniversary' as const,
+      years: p.years,
+      on: p.on,
+      inDays: p.inDays,
+    })),
+  ].sort((a, b) => a.inDays - b.inDays || a.name.localeCompare(b.name));
+  const joiners: HomeCelebration[] = all.joiners.map((p) => ({
+    ...who(p),
+    kind: 'joiner' as const,
+    joinedOn: p.joinedOn,
+  }));
+  return [...upcoming, ...joiners].slice(0, CELEBRATION_ROWS);
+}
+
+/** What waits on the person from assets and moves: signatures, and reports for asset staff. */
+async function assetAndMoveNeeds(s: ScopedSession): Promise<NeedRow[]> {
+  const [handovers, moves] = await Promise.all([myUnsignedHandovers(s), myMovements(s)]);
+  const reports = hasPermission(s.actor, 'assets.register.manage')
+    ? await listReports(s, { status: 'open' })
+    : [];
+  const row = (kind: NeedRow['kind'], count: number, href: string): NeedRow[] =>
+    count > 0 ? [{ id: `${kind}:mine`, kind, count, href }] : [];
+  return [
+    ...row('asset_acknowledgement', handovers.length, '/staff/me/assets'),
+    ...row('move_letter', moves.filter((m) => m.letter === 'ready').length, '/staff/me/moves'),
+    ...row('asset_report', reports.length, '/staff/assets/reports'),
+  ];
+}
+
 async function leavePart(
   s: ScopedSession,
   personId: string,
@@ -399,6 +458,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     expenses,
     settlementsDue,
     latest,
+    celebrationRows,
+    assetMoves,
   ] = await Promise.all([
     settle(() => punchPart(s, day.now)),
     settle(() => approvalNeeds(s, day.now)),
@@ -417,6 +478,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     settle(() => expenseNeeds(s)),
     settle(() => settlementNeeds(s, day.now)),
     person ? settle(() => myLatestPayslip(s)) : Promise.resolve(null),
+    settle(() => celebrationsPart(s, day.today)),
+    settle(() => assetAndMoveNeeds(s)),
   ]);
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
@@ -433,6 +496,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(verification ?? []),
     ...(probation ?? []),
     ...(expenses ?? []),
+    ...(assetMoves ?? []),
     ...(settlementsDue ?? []),
   ];
   return {
@@ -457,5 +521,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
         : null,
     organisation,
     payslip,
+    celebrations: celebrationRows,
   };
 }

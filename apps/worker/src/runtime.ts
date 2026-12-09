@@ -103,6 +103,7 @@ export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHand
       onboardingFormPollMs: 5_000,
       joiningPollMs: 5_000,
       payrollRunPollMs: 3_000,
+      movementLetterPollMs: 5_000,
     });
     if (quiet) {
       const queues = await catchUp(boss);

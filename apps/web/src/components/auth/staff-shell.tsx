@@ -3,8 +3,10 @@
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
 import { navigationFromIds, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
 import {
+  ArrowLeftRight,
   Briefcase,
   Building2,
+  Cake,
   CalendarCheck,
   CalendarClock,
   CalendarRange,
@@ -15,7 +17,9 @@ import {
   Gauge,
   Home,
   Landmark,
+  Laptop,
   MessageSquareText,
+  Package,
   Receipt,
   Scale,
   ShieldCheck,
@@ -47,6 +51,11 @@ const ICONS: Record<string, ReactNode> = {
   'my-attendance': <Clock />,
   'my-leave': <CalendarCheck />,
   'my-record': <UserRound />,
+  'my-assets': <Laptop />,
+  assets: <Package />,
+  celebrations: <Cake />,
+  moves: <ArrowLeftRight />,
+  'record-changes': <FileClock />,
   'my-payslips': <Wallet />,
   'my-claims': <Receipt />,
   expenses: <Receipt />,

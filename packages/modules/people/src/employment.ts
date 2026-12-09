@@ -223,6 +223,7 @@ export async function issueMissingEmployeeCodes(s: ScopedSession): Promise<BulkI
      where e.org_id = ${s.actor.orgId}::uuid
        and (ed.employee_code is null)
        and (e.end_date is null or e.end_date >= ${asOf}::date)
+       and e.continued_by_employment_id is null
        and ${condition}
      order by coalesce(ed.date_of_joining, e.start_date), e.start_date, lower(people.full_name), e.id`);
   const out: BulkIssueResult = { issued: [], skipped: [] };
@@ -242,4 +243,44 @@ export async function issueMissingEmployeeCodes(s: ScopedSession): Promise<BulkI
     }
   }
   return out;
+}
+
+/**
+ * Records the date of joining of an employment that has none yet, before something would otherwise
+ * read the wrong day for it (a seat move changes the live row's start). Never changes a date that
+ * is there.
+ */
+export async function ensureDateOfJoining(
+  s: ScopedSession,
+  employmentId: string,
+  date: string,
+): Promise<void> {
+  const orgId = s.actor.orgId;
+  const [row] = await s.tx
+    .select({ personId: employments.personId, details: employmentDetails })
+    .from(employments)
+    .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
+    .where(and(eq(employments.orgId, orgId), eq(employments.id, employmentId)));
+  if (!row) throw new NotFoundError();
+  if (row.details?.dateOfJoining) return;
+  if (row.details) {
+    await s.tx
+      .update(employmentDetails)
+      .set({ dateOfJoining: date, updatedBy: s.actor.userId })
+      .where(eq(employmentDetails.id, row.details.id));
+  } else {
+    await s.tx.insert(employmentDetails).values({
+      orgId,
+      employmentId,
+      dateOfJoining: date,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    });
+  }
+  await s.audit({
+    action: 'people.employment.joining_date',
+    entityType: PERSON_AUDIT,
+    entityId: row.personId,
+    after: { employmentId, dateOfJoining: date },
+  });
 }
