@@ -64,9 +64,13 @@ test('schedule, confirm, two scorecards, consolidated view, decision, approval, 
   await page.getByRole('option', { name: 'Technical interview' }).click();
   // Three days after the organisation's date (the picker opens on the current month).
   const day = await orgDate(3);
-  const label = new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeZone: 'UTC' }).format(
-    new Date(`${day}T00:00:00Z`),
-  );
+  const label = new Intl.DateTimeFormat('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
   await dialog.getByRole('button', { name: /Date/ }).click();
   const dayButton = page.getByRole('button', { name: label });
   if (!(await dayButton.isVisible()))

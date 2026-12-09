@@ -67,7 +67,6 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-versions',
-    picker: true,
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await page.getByRole('tab', { name: /Versions/ }).click();
@@ -76,7 +75,6 @@ const screens: Screen[] = [
   },
   {
     name: 'pack-changes',
-    picker: true,
     path: () => `/staff/settings/rules/professional_tax?asOf=2026-06-15&state=MH`,
     prepare: async (page) => {
       await page.getByRole('tab', { name: 'Log' }).click();
