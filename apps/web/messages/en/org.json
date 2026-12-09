@@ -753,6 +753,7 @@
       "failed": "Could not prepare the draft",
       "none": "Not set",
       "left": "Previous holder left on {date}",
+      "moved": "Previous holder moved to another seat on {date}",
       "vacantSeat": "vacant",
       "kind": {
         "new_seat": "New seat",

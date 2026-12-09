@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   Combobox,
@@ -37,6 +36,7 @@ import {
   type SettlementListRow,
 } from './hooks';
 import { SettlementsSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 /**
  * Final settlements with the deadline tracker: every settlement the person may see, nearest pay-by
@@ -79,7 +79,7 @@ export function SettlementsPage() {
       />
       <SettlementsSectionNav />
       {list.isLoading && <Skeleton className="h-64" rounded="card" />}
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && (
         <>
           <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="tracker">

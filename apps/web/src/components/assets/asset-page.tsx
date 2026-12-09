@@ -33,6 +33,7 @@ import {
 import { NoOtherApprover } from '../records/no-other-approver';
 import { AssetForm } from './asset-form';
 import { statusTone } from './register-page';
+import { LoadError } from '../load-error';
 
 /** One piece of equipment: facts, history, photos and papers, and what can be done with it. */
 export function AssetPage({ assetId }: { assetId: string }) {
@@ -63,7 +64,7 @@ export function AssetPage({ assetId }: { assetId: string }) {
   if (query.isError)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('history')} />;
@@ -167,7 +168,8 @@ export function AssetPage({ assetId }: { assetId: string }) {
           </Card>
           <Card>
             <CardHeader title={t('documents')} />
-            {(documents.data ?? []).length === 0 && (
+            {documents.isLoadingError && <LoadError query={documents} />}
+            {!documents.isLoadingError && (documents.data ?? []).length === 0 && (
               <p className="mb-4 text-callout text-text-2">{t('noDocuments')}</p>
             )}
             <ul className="mb-4 flex flex-col gap-2">

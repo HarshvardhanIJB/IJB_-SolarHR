@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -21,6 +20,7 @@ import { ReasonDialog } from '../joining/reason-dialog';
 import { useCan } from '../org/hooks';
 import { day, Row, useErrorText, useFail, useNs } from '../records/shared';
 import { moveTone } from './shared';
+import { LoadError } from '../load-error';
 
 export function MovesPage() {
   const t = useNs('movements.list');
@@ -66,7 +66,7 @@ export function MovesPage() {
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : query.data!.rows.length === 0 ? (
         <Card>
           <EmptyState illustration="org" title={t('emptyTitle')} description={t('emptyBody')} />

@@ -17,6 +17,7 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { RequestForm } from './request-form';
 import { day, Row, useFail, useNs } from './shared';
+import { LoadError } from '../load-error';
 
 export const changeTone = {
   pending: 'warning',
@@ -61,7 +62,9 @@ export function MyChangesPage() {
           )
         }
       />
-      {(query.data ?? []).length === 0 ? (
+      {query.isError ? (
+        <LoadError query={query} />
+      ) : (query.data ?? []).length === 0 ? (
         <Card>
           <EmptyState
             illustration="documents"

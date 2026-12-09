@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   DataTable,
@@ -24,6 +23,7 @@ import { day, useErrorText, useFail, useNs } from '../records/shared';
 import { AssetForm } from './asset-form';
 import { AssetsNav } from './nav';
 import { ASSET_STATUSES, type AssetStatus } from '@solarhr/module-assets/pure';
+import { LoadError } from '../load-error';
 
 export const statusTone = {
   in_stock: 'positive',
@@ -186,7 +186,7 @@ export function RegisterPage() {
       {query.isLoading ? (
         <Skeleton className="h-64 w-full" rounded="card" />
       ) : query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="search" title={t('emptyTitle')} description={t('emptyBody')} />

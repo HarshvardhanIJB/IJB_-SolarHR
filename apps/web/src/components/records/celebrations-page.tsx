@@ -2,7 +2,6 @@
 
 import {
   Avatar,
-  Banner,
   Card,
   CardHeader,
   Page,
@@ -14,6 +13,7 @@ import {
 import type { ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { day, useErrorText, useFail, useNs } from './shared';
+import { LoadError } from '../load-error';
 
 /** Day and month only: a birthday carries no year here or anywhere. */
 const dayMonth = (month: number, date: number) =>
@@ -65,7 +65,7 @@ export function CelebrationsPage() {
   if (query.isError)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="dashboard" label={t('title')} />;

@@ -24,6 +24,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { Row, useFail, useNs, useReturnFocus } from '../records/shared';
 import { AssetsNav } from './nav';
+import { LoadError } from '../load-error';
 
 const ANY = 'any';
 
@@ -91,6 +92,8 @@ export function KitsPage() {
       <AssetsNav />
       {kits.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
+      ) : kits.isLoadingError ? (
+        <LoadError query={kits} />
       ) : (kits.data ?? []).length === 0 ? (
         <Card>
           <EmptyState

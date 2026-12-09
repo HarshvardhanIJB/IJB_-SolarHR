@@ -21,6 +21,7 @@ import {
 } from '../index';
 import { headcountAsOf, orgChartAsOf, requisitionDraftFromPosition } from './service';
 import { buildTree, wouldLoop } from './tree';
+import { moveSeat } from '../people';
 
 registerOrgModule();
 const gate = await databaseTestGate();
@@ -169,6 +170,7 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
         title: vacant.title,
         kind: 'new_seat',
         previousHolderLeftOn: null,
+        previousHolderMovedOn: null,
         department: { id: vacant.departmentId },
         grade: { id: vacant.gradeId },
         jobDescription: { summary: 'Designs the string layouts.', version: 1 },
@@ -189,6 +191,7 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
       const draft = await as('hradmin', (s) => requisitionDraftFromPosition(s, iyer, '2025-07-15'));
       expect(draft.kind).toBe('replacement');
       expect(draft.previousHolderLeftOn).toBe('2025-06-30');
+      expect(draft.previousHolderMovedOn).toBeNull();
       // Nothing about the person who left.
       expect(JSON.stringify(draft)).not.toContain('Rohan');
     });
@@ -234,5 +237,35 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
     const mine = await as('manager', (s) => headcountAsOf(s, { asOf }));
     expect(mine.departments.map((d) => d.id)).toEqual([t.id('department:ENG')]);
     expect(mine.plan.total.approved).toBe(4);
+  });
+
+  // Last: it moves a holder, which the tests above would see.
+  it('says a holder moved, not left, when they went to another seat', async () => {
+    const seats = await as('hradmin', (s) => positionsAsOf(s, { asOf: '2025-01-01' }));
+    const holder = seats.find((n) => n.code === 'POS-0004')!;
+    const target = seats.find(
+      (n) =>
+        n.vacant &&
+        n.status === 'active' &&
+        n.legalEntityId === holder.legalEntityId &&
+        n.code !== 'POS-0003',
+    )!;
+    const [emp] = await t.client.db.query.employments.findMany({
+      where: (e, { eq }) => eq(e.positionId, holder.positionId),
+    });
+    await as('hradmin', (s) =>
+      moveSeat(s, {
+        employmentId: emp!.id,
+        toPositionId: target.positionId,
+        onDate: '2025-08-01',
+        reason: 'Promoted',
+      }),
+    );
+    const draft = await as('hradmin', (s) =>
+      requisitionDraftFromPosition(s, holder.positionId, '2025-08-15'),
+    );
+    expect(draft.kind).toBe('replacement');
+    expect(draft.previousHolderMovedOn).toBe('2025-08-01');
+    expect(draft.previousHolderLeftOn).toBeNull();
   });
 });

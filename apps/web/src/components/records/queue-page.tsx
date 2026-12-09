@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   EmptyState,
@@ -16,6 +15,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { changeTone } from './my-changes-page';
 import { day, Row, useErrorText, useNs } from './shared';
+import { LoadError } from '../load-error';
 
 export function ChangeQueuePage() {
   const t = useNs('records.queue');
@@ -41,7 +41,7 @@ export function ChangeQueuePage() {
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />

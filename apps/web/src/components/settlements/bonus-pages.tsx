@@ -40,6 +40,7 @@ import {
 } from './hooks';
 import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const rateOk = (v: string) => /^\d{1,2}(\.\d{1,2})?$/.test(v);
 const nextMonth = (date: string) => {
@@ -76,7 +77,7 @@ export function BonusRunsPage() {
       />
       <SettlementsSectionNav />
       {runs.isLoading && <Skeleton className="h-48" rounded="card" />}
-      {runs.isError && <Banner tone="negative" title={errorText(runs.error)} />}
+      {runs.isError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.data && runs.data.length === 0 && (
         <EmptyState illustration="chart" title={t('emptyTitle')} description={t('emptyText')} />
       )}

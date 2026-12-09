@@ -1,22 +1,13 @@
 'use client';
 
-import {
-  Badge,
-  Banner,
-  Button,
-  Card,
-  EmptyState,
-  Page,
-  PageHeader,
-  Skeleton,
-  toast,
-} from '@solarhr/ui';
+import { Badge, Button, Card, EmptyState, Page, PageHeader, Skeleton, toast } from '@solarhr/ui';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { day, openLink, Row, useErrorText, useFail, useNs } from '../records/shared';
 import { AssetsNav } from './nav';
+import { LoadError } from '../load-error';
 
 function Photos({ reportId }: { reportId: string }) {
   const t = useNs('assets.reports');
@@ -57,7 +48,7 @@ export function ReportsPage() {
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />

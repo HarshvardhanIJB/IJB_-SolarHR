@@ -184,9 +184,12 @@ export interface RequisitionDraft {
     JobDescriptionVersion,
     'summary' | 'responsibilities' | 'requirements' | 'version'
   > | null;
-  /** `new_seat`: nobody has held it. `replacement`: a previous holder left. */
+  /** `new_seat`: nobody has held it. `replacement`: a previous holder is no longer in it. */
   kind: 'new_seat' | 'replacement';
+  /** Set when the previous holder left the company (the last day in the seat). */
   previousHolderLeftOn: string | null;
+  /** Set instead when they moved to another seat: the day the move took effect. Not a departure. */
+  previousHolderMovedOn: string | null;
 }
 
 /**
@@ -271,7 +274,7 @@ export async function requisitionDraftFromPosition(
   const acting = managerOfNode(index, node.positionId).manager;
 
   const [left] = await s.tx
-    .select({ endDate: employments.endDate })
+    .select({ endDate: employments.endDate, continuedBy: employments.continuedByEmploymentId })
     .from(employments)
     .where(
       and(
@@ -282,6 +285,16 @@ export async function requisitionDraftFromPosition(
     )
     .orderBy(desc(employments.endDate))
     .limit(1);
+
+  // A closed row that names a live one is a person who moved on from this seat (WP-55), not one who left.
+  const movedOn = left?.continuedBy
+    ? ((
+        await s.tx
+          .select({ startDate: employments.startDate })
+          .from(employments)
+          .where(and(eq(employments.orgId, orgId), eq(employments.id, left.continuedBy)))
+      )[0]?.startDate ?? null)
+    : null;
 
   const { current } = await getJobDescription(s, positionId);
   return {
@@ -306,7 +319,8 @@ export async function requisitionDraftFromPosition(
         }
       : null,
     kind: left?.endDate ? 'replacement' : 'new_seat',
-    previousHolderLeftOn: left?.endDate ?? null,
+    previousHolderLeftOn: left?.endDate && !left.continuedBy ? left.endDate : null,
+    previousHolderMovedOn: left?.continuedBy ? movedOn : null,
   };
 }
 
