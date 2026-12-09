@@ -48,7 +48,7 @@ const refusal = async (promise: PromiseLike<unknown>) => {
 };
 const PAYABLE: TeamKey[] = ['director', 'head', 'lead', 'asha', 'bala', 'dev'];
 
-describe.skipIf(!gate.available)('bonus claims (database)', () => {
+describe.skipIf(!gate.available)('bonus claims (database)', { timeout: 180_000 }, () => {
   let k: Kit;
   const runs: { jan?: string; supp?: string; feb?: string } = {};
   const opened: Partial<Record<TeamKey, string>> = {};
