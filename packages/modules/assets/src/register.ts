@@ -346,6 +346,10 @@ export const writeOffInput = z.object({
   recoveryReason: z.string().trim().max(300).nullish(),
 });
 
+/** What the register holds a thing at (what was paid for it), for the trail; null if unrecorded. */
+const valueOf = (asset: { purchaseValuePaise: bigint | null }) =>
+  asset.purchaseValuePaise?.toString() ?? null;
+
 export async function requestWriteOff(
   s: ScopedSession,
   assetId: string,
@@ -388,6 +392,7 @@ export async function requestWriteOff(
     metadata: {
       assetId,
       toStatus: input.toStatus,
+      assetValuePaise: valueOf(row),
       ...(held
         ? {
             holderPersonId: held.personId,
@@ -474,6 +479,7 @@ async function applyWriteOff(context: ApprovalOutcomeContext) {
     const trail = {
       writeOffId: requestId,
       holderPersonId: holding.personId,
+      assetValuePaise: valueOf(asset),
       proposedBy: request.createdBy,
       approvedBy: by,
     };
@@ -519,7 +525,12 @@ async function applyWriteOff(context: ApprovalOutcomeContext) {
     entityId: asset.id,
     before: { status: asset.status },
     after: { status: request.toStatus },
-    metadata: { writeOffId: requestId, proposedBy: request.createdBy, approvedBy: by },
+    metadata: {
+      writeOffId: requestId,
+      proposedBy: request.createdBy,
+      approvedBy: by,
+      assetValuePaise: valueOf(asset),
+    },
   });
 }
 
@@ -528,10 +539,24 @@ async function closeWriteOff(
   requestId: string,
   status: 'rejected' | 'withdrawn',
 ) {
-  await trusted.tx
+  const [closed] = await trusted.tx
     .update(assetWriteOffs)
     .set({ status, decidedAt: new Date() })
-    .where(and(eq(assetWriteOffs.id, requestId), eq(assetWriteOffs.status, 'pending')));
+    .where(and(eq(assetWriteOffs.id, requestId), eq(assetWriteOffs.status, 'pending')))
+    .returning({ assetId: assetWriteOffs.assetId });
+  if (!closed) return;
+  const [asset] = await trusted.tx
+    .select({ purchaseValuePaise: assets.purchaseValuePaise })
+    .from(assets)
+    .where(and(eq(assets.orgId, trusted.actor.orgId), eq(assets.id, closed.assetId)));
+  await trusted.audit({
+    action: `assets.write_off.${status}`,
+    entityType: AUDIT.writeOff,
+    entityId: requestId,
+    before: { status: 'pending' },
+    after: { status },
+    metadata: { assetId: closed.assetId, assetValuePaise: valueOf(asset!) },
+  });
 }
 
 export function registerWriteOffApproval(): void {
@@ -671,6 +696,7 @@ export async function getAsset(s: ScopedSession, assetId: string) {
         .from(approvalRequests)
         .where(
           and(
+            eq(approvalRequests.orgId, s.actor.orgId),
             eq(approvalRequests.entityType, WRITE_OFF_ENTITY),
             eq(approvalRequests.entityId, writeOff.id),
           ),

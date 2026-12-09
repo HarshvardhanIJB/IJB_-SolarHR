@@ -534,6 +534,23 @@ CREATE TRIGGER asset_clearances_guard_ck
   BEFORE UPDATE ON asset_clearances
   FOR EACH ROW EXECUTE FUNCTION asset_clearances_guard();
 --> statement-breakpoint
+-- A decided write-off is history; only who may see it follows the person.
+CREATE FUNCTION asset_write_offs_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status <> 'pending'
+     AND (to_jsonb(NEW) - ARRAY['legal_entity_id', 'department_id', 'updated_at'])
+         IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['legal_entity_id', 'department_id', 'updated_at']) THEN
+    RAISE EXCEPTION 'a decided write-off cannot be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER asset_write_offs_guard_ck
+  BEFORE UPDATE ON asset_write_offs
+  FOR EACH ROW EXECUTE FUNCTION asset_write_offs_guard();
+--> statement-breakpoint
 -- A finished movement is history.
 CREATE FUNCTION movements_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$

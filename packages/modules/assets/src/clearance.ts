@@ -573,6 +573,8 @@ export async function approveClearance(
   s: ScopedSession,
   clearanceId: string,
 ): Promise<{ outcome: 'approved' | 'returned' }> {
+  // Rights first, and a clearance outside them answers like one that does not exist.
+  if (!hasPermission(s.actor, p['assets.recovery.approve'])) throw new AccessDeniedError();
   const t = trustedSession(s);
   const [clearance] = await t.tx
     .select()
@@ -580,6 +582,7 @@ export async function approveClearance(
     .where(and(eq(assetClearances.orgId, s.actor.orgId), eq(assetClearances.id, clearanceId)))
     .for('update');
   if (!clearance) throw new NotFoundError();
+  await readableSeat(s, clearance.personId);
   const [request] = await t.tx
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
@@ -719,6 +722,7 @@ export async function clearanceView(s: ScopedSession, personId: string): Promise
       .from(approvalRequests)
       .where(
         and(
+          eq(approvalRequests.orgId, s.actor.orgId),
           eq(approvalRequests.entityType, RECOVERY_ENTITY),
           eq(approvalRequests.entityId, current.id),
         ),

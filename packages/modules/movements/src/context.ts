@@ -70,7 +70,11 @@ export async function jobOn(s: ScopedSession, personId: string, asOf: string): P
            e.continued_by_employment_id is not null as earlier_seat,
            e.start_date::text as start_date, e.position_id, v.legal_entity_id, v.department_id,
            v.grade_id, v.designation_id, v.location_id, v.title, v.reports_to_position_id,
-           ed.employee_code, coalesce(ed.exit_date, e.end_date)::text as exit_date
+           ed.employee_code,
+           -- A seat period closed by a move ends the seat, not the employment.
+           coalesce(ed.exit_date,
+                    case when e.continued_by_employment_id is null then e.end_date end)::text
+             as exit_date
       from people p
       join employments e on e.person_id = p.id and e.org_id = p.org_id
        and e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)

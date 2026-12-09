@@ -117,14 +117,21 @@ export async function getMovement(s: ScopedSession, movementId: string) {
   const [approval] = await t.tx
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
-    .where(and(eq(approvalRequests.entityType, MOVE_ENTITY), eq(approvalRequests.entityId, row.id)))
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, MOVE_ENTITY),
+        eq(approvalRequests.entityId, row.id),
+      ),
+    )
     .orderBy(desc(approvalRequests.createdAt))
     .limit(1);
   const assigned = approval
     ? (
         await t.tx.execute<{ ok: boolean }>(
           sql`select exists (select 1 from approval_assignments a
-               where a.request_id = ${approval.id}::uuid
+               where a.org_id = ${s.actor.orgId}::uuid
+                 and a.request_id = ${approval.id}::uuid
                  and a.approver_id = ${s.actor.userId}::uuid) as ok`,
         )
       ).rows[0]!.ok

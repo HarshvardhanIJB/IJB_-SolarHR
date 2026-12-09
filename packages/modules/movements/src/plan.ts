@@ -6,6 +6,7 @@ import { indexNodes, loadNodes, type PositionNode } from '@solarhr/module-org';
 import { MOVEMENT_KINDS, TEAM_HANDLING } from './client';
 import { jobOn, orgToday, type CurrentJob } from './context';
 import { wouldLoop } from './tree';
+import { seatHeldFrom } from './seat';
 
 /*
  * Turning what was asked into what will be written, and refusing what cannot be. Run when a move is
@@ -93,17 +94,12 @@ export async function planMove(
   if (seatChange) {
     if (input.effectiveOn <= job.employmentStart)
       throw new ValidationError('errors.movements.beforeStart');
-    const [holder] = await s.tx
-      .select({ id: employments.id })
+    const stays = await s.tx
+      .select({ endDate: employments.endDate })
       .from(employments)
-      .where(
-        and(
-          eq(employments.orgId, orgId),
-          eq(employments.positionId, target.positionId),
-          sql`coalesce(${employments.endDate}, 'infinity'::date) >= ${input.effectiveOn}::date`,
-        ),
-      );
-    if (holder) throw new ConflictError('errors.movements.seatHeld');
+      .where(and(eq(employments.orgId, orgId), eq(employments.positionId, target.positionId)));
+    if (seatHeldFrom(stays, input.effectiveOn))
+      throw new ConflictError('errors.movements.seatHeld');
   }
 
   const changes: MovementChanges = {};

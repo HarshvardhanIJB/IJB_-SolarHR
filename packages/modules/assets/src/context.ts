@@ -146,10 +146,10 @@ export async function seatOfPerson(
   asOf: string,
 ): Promise<PersonSeat> {
   const result = await s.tx.execute<Record<string, string | null>>(sql`
-    select p.id, p.full_name, p.user_id, e.id as employment_id, e.position_id, v.title,
+    select p.id, p.full_name, p.user_id, live.id as employment_id, e.position_id, v.title,
            v.designation_id, v.grade_id, v.department_id, d.name as department_name,
            v.legal_entity_id, ed.employee_code,
-           coalesce(ed.exit_date, e.end_date)::text as exit_date
+           coalesce(ed.exit_date, live.end_date)::text as exit_date
       from people p
       left join lateral (
         select * from employments x
@@ -161,7 +161,11 @@ export async function seatOfPerson(
          order by (y.effective_from <= greatest(e.start_date, least(coalesce(e.end_date, ${asOf}::date), ${asOf}::date))) desc,
                   y.effective_from desc limit 1) v on true
       left join departments d on d.id = v.department_id
-      left join employment_details ed on ed.employment_id = e.id
+      -- A seat period closed by a move is not an exit: the employment carries on in the row that
+      -- continued it, which also holds the code and the exit date.
+      left join employments live
+        on live.id = coalesce(e.continued_by_employment_id, e.id) and live.org_id = p.org_id
+      left join employment_details ed on ed.employment_id = live.id
      where p.org_id = ${s.actor.orgId}::uuid and p.id = ${personId}::uuid`);
   const row = result.rows[0];
   if (!row) throw new NotFoundError();

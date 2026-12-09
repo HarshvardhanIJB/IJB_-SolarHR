@@ -19,6 +19,7 @@ import {
   withScope,
   type Actor,
   type ScopedSession,
+  withdrawRequest,
 } from '@solarhr/core';
 import { createSeededTestDatabase, databaseTestGate } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
@@ -338,6 +339,22 @@ describe.skipIf(!gate.available)('movements (database)', () => {
     }
     const directory = await as(hrAdmin, (s) => celebrations(s));
     expect(directory.joiners.map((j) => j.personId)).not.toContain(person('POS-0005'));
+  });
+
+  it('counts a vacated seat as held up to the day it was left', async () => {
+    const into = (effectiveOn: string): MovementInput => ({
+      personId: person('POS-0009'),
+      kind: 'transfer',
+      effectiveOn,
+      toPositionId: seat('POS-0005'),
+      reason: 'Taking over the seat just left',
+    });
+    // The holder moved out today, so yesterday it was still theirs.
+    await expect(as(hrExec, (s) => proposeMovement(s, into(inDays(-1))))).rejects.toMatchObject({
+      code: 'errors.movements.seatHeld',
+    });
+    const free = await as(hrExec, (s) => proposeMovement(s, into(today())));
+    await as(hrExec, (s) => withdrawRequest(s, free.approvalRequestId));
   });
 
   it('keeps one holder to a seat, and lets the vacated seat be filled', async () => {

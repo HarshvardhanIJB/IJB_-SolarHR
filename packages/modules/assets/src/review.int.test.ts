@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, ne, sql } from '@solarhr/db/orm';
 import {
   assetClearanceLines,
   assetClearances,
@@ -6,6 +6,7 @@ import {
   assetHandovers,
   assetHoldings,
   assetReports,
+  assetWriteOffs,
   employments,
   notifications,
   roleAssignments,
@@ -43,6 +44,7 @@ import {
   setClearanceLine,
   submitClearance,
 } from './index';
+import { seatOfPerson } from './context';
 import { demoAssetId, seedAssetsForTest } from './testing';
 
 /* One test per finding of the code review of the assets. */
@@ -296,6 +298,7 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
       computedPaise: amount,
       recoveryPaise: amount,
       overridden: false,
+      assetValuePaise: '6000000',
     });
     expect(find('assets.holding.write_off')).toMatchObject({
       before: { outcome: 'held' },
@@ -398,6 +401,76 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     // Sixty days (the demo pack) after it was due, nothing is sent for it any more.
     await t.client.db.execute(sql.raw('delete from asset_reminders'));
     expect((await runAssetReminders(t.client.db, { now: near(400) })).replacement).toBe(0);
+  });
+
+  it('records what a thing nobody holds was worth, and never edits a decided write-off', async () => {
+    const assetId = await laptop('RV-WO-2');
+    const other = await addStaffUser(t, {
+      name: 'Deciding Demo-Admin',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: null,
+    });
+    const request = await as(hrAdmin, (s) =>
+      requestWriteOff(s, assetId, { toStatus: 'retired', reason: 'Beyond repair' }),
+    );
+    await as(other, (s) =>
+      rejectRequest(s, request.approvalRequestId, { comment: 'Try a repair first' }),
+    );
+    const trail = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, request.id));
+    for (const action of ['assets.write_off.request', 'assets.write_off.rejected'])
+      expect(trail.find((row) => row.action === action)?.metadata).toMatchObject({
+        assetValuePaise: '6000000',
+      });
+
+    const decided = (values: { reason?: string; departmentId?: string }) =>
+      t.client.db.update(assetWriteOffs).set(values).where(eq(assetWriteOffs.id, request.id));
+    await expect(decided({ reason: 'Written differently' })).rejects.toThrow();
+    // Who may see it still follows a move.
+    await expect(decided({ departmentId: t.id('department:SALES') })).resolves.toBeDefined();
+  });
+
+  it('does not take a seat period closed by a move for leaving', async () => {
+    const personId = person('POS-0002');
+    const [live] = await t.client.db
+      .select()
+      .from(employments)
+      .where(and(eq(employments.personId, personId), isNull(employments.endDate)));
+    // As a move on 1 July 2025 leaves it: the live row starts then, the earlier time is closed.
+    await t.client.db
+      .update(employments)
+      .set({ startDate: '2025-07-01' })
+      .where(eq(employments.id, live!.id));
+    await t.client.db.insert(employments).values({
+      orgId: t.orgId,
+      personId,
+      positionId: live!.positionId,
+      startDate: live!.startDate,
+      endDate: '2025-06-30',
+      source: live!.source,
+      continuedByEmploymentId: live!.id,
+    });
+    const seat = await as(hrAdmin, (s) => seatOfPerson(s, personId, '2025-03-01'));
+    expect(seat).toMatchObject({ employmentId: live!.id, exitDate: null });
+  });
+
+  it('answers a clearance outside the approver’s scope like one that does not exist', async () => {
+    const elsewhere = await addStaffUser(t, {
+      name: 'Sales Demo-Approver',
+      role: 'hr_admin',
+      scope: 'department',
+      ref: t.id('department:SALES'),
+      personId: null,
+    });
+    await issue('POS-0004', [{ typeId: type('HELMET') }]);
+    const { id } = await as(hrExec, (s) => openClearance(s, { personId: person('POS-0004') }));
+    for (const clearanceId of [id, '00000000-0000-4000-8000-00000000dead'])
+      await expect(as(elsewhere, (s) => approveClearance(s, clearanceId))).rejects.toMatchObject({
+        code: 'errors.core.notFound',
+      });
   });
 
   // Last: it takes the approving roles away from everyone but the person concerned.

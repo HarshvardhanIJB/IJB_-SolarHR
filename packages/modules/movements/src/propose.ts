@@ -201,6 +201,7 @@ export async function resubmitMovement(s: ScopedSession, movementId: string): Pr
       .from(approvalRequests)
       .where(
         and(
+          eq(approvalRequests.orgId, s.actor.orgId),
           eq(approvalRequests.entityType, MOVE_ENTITY),
           eq(approvalRequests.entityId, movementId),
           eq(approvalRequests.status, 'sent_back'),

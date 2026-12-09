@@ -27,6 +27,7 @@ import {
   hasPermission,
   maskSensitive,
   NotFoundError,
+  getRequestDetail,
   resubmitRequest,
   ScopedSession,
   submitForApproval,
@@ -58,6 +59,7 @@ import { today } from './scope';
 import { SECTION_NAMES, settleChangeRequest } from './settle';
 import { loadSummaries } from './summary';
 import { uniqueAs } from './unique';
+import { nobodyAssigned } from './waiting';
 import {
   addressInput,
   assertNomineeShares,
@@ -696,13 +698,24 @@ async function access(s: ScopedSession, requestId: string) {
     ? (
         await t.tx.execute<{ ok: boolean }>(
           sql`select exists (select 1 from approval_assignments a
-              where a.request_id = ${approvalRequestId}::uuid
+              where a.org_id = ${s.actor.orgId}::uuid
+                and a.request_id = ${approvalRequestId}::uuid
                 and a.approver_id = ${s.actor.userId}::uuid) as ok`,
         )
       ).rows[0]!.ok
     : false;
   if (!own && !(inScope && sealedOk) && !assigned) throw new NotFoundError();
   return { row, person: person!, own, approvalRequestId, trusted: t };
+}
+
+/** False too for a reader the engine shows no detail to. */
+async function waitsForNobody(s: ScopedSession, approvalRequestId: string): Promise<boolean> {
+  try {
+    return nobodyAssigned(await getRequestDetail(s, approvalRequestId));
+  } catch (error) {
+    if (error instanceof NotFoundError || error instanceof AccessDeniedError) return false;
+    throw error;
+  }
 }
 
 export async function getChangeRequest(s: ScopedSession, requestId: string) {
@@ -735,6 +748,11 @@ export async function getChangeRequest(s: ScopedSession, requestId: string) {
     sealedRecordId: row.sealedRecordId,
     decidedBy: decider?.name ?? null,
     approvalRequestId,
+    /** Waiting, with nobody assigned to decide it. */
+    noApprover:
+      row.status === 'pending' && approvalRequestId
+        ? await waitsForNobody(s, approvalRequestId)
+        : false,
     documents: documents.map((d) => ({ id: d.document.id, title: d.document.title })),
     own,
     can: {

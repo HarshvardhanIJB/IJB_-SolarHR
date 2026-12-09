@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { eq } from '@solarhr/db/orm';
-import { documentConsents, personDetails } from '@solarhr/db';
+import { and, eq, inArray, ne } from '@solarhr/db/orm';
+import { documentConsents, personDetails, roleAssignments, roles } from '@solarhr/db';
 import {
   approveRequest,
   rejectRequest,
@@ -19,6 +19,7 @@ import {
   requestMyChange,
   resubmitMyChange,
   updateDetails,
+  withdrawMyChange,
 } from './index';
 import { seedPeopleRequests } from './seed';
 import { addStaffUser, createSeededTestDatabase, type SeededTestDatabase } from './testing';
@@ -178,5 +179,44 @@ describe.skipIf(!gate.available)('record changes: review findings (database)', (
     expect(consent!.textSha256).toBe(
       createHash('sha256').update(AADHAAR_CONSENT_TEXT).digest('hex'),
     );
+  });
+
+  // Last: it leaves the person asking as the only one who could approve.
+  it('says when nobody but the person asking could approve, so it can be taken back', async () => {
+    const emergency = (fullName: string) =>
+      as(employee, (s) =>
+        requestMyChange(s, {
+          section: 'emergency',
+          values: { fullName, relation: 'Uncle', phone: '9000033333' },
+        }),
+      );
+    const view = (id: string) => as(employee, (s) => getChangeRequest(s, id));
+    const usual = await emergency('Dev Demo-Patil');
+    expect((await view(usual.id)).noApprover).toBe(false);
+
+    const approving = await t.client.db
+      .select({ id: roles.id, key: roles.key })
+      .from(roles)
+      .where(inArray(roles.key, ['hr_admin', 'admin']));
+    await t.client.db.delete(roleAssignments).where(
+      and(
+        inArray(
+          roleAssignments.roleId,
+          approving.map((r) => r.id),
+        ),
+        ne(roleAssignments.userId, employee.userId!),
+      ),
+    );
+    await t.client.db.insert(roleAssignments).values({
+      orgId: t.orgId,
+      userId: employee.userId!,
+      roleId: approving.find((r) => r.key === 'hr_admin')!.id,
+      scopeType: 'all',
+      effectiveFrom: '2024-04-01',
+    });
+    const alone = await emergency('Om Demo-Patil');
+    expect(await view(alone.id)).toMatchObject({ status: 'pending', noApprover: true });
+    await as(employee, (s) => withdrawMyChange(s, alone.id));
+    expect(await view(alone.id)).toMatchObject({ status: 'withdrawn', noApprover: false });
   });
 });

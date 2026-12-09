@@ -15,6 +15,7 @@ import { trpc } from '../../trpc/client';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { useCan } from '../org/hooks';
 import { ApprovalActions } from './approval-actions';
+import { NoOtherApprover } from './no-other-approver';
 import { changeTone } from './my-changes-page';
 import { day, openLink, useErrorText, useFail, useNs, type T } from './shared';
 
@@ -117,6 +118,13 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         subtitle={t('effective', { date: day(request.effectiveFrom) })}
         meta={<Badge tone={changeTone[request.status]}>{tst(request.status)}</Badge>}
       />
+      {request.status === 'pending' && request.approvalRequestId && (
+        <NoOtherApprover
+          requestId={request.approvalRequestId}
+          unassigned={request.noApprover}
+          takeBack
+        />
+      )}
       {request.changedSince && (
         <Banner tone="warning" title={t('changedTitle')} className="mb-4">
           {t('changedBody')}
