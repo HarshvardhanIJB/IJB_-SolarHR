@@ -465,9 +465,12 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
       ref: t.id('department:SALES'),
       personId: null,
     });
-    await issue('POS-0004', [{ typeId: type('HELMET') }]);
-    const { id } = await as(hrExec, (s) => openClearance(s, { personId: person('POS-0004') }));
-    for (const clearanceId of [id, '00000000-0000-4000-8000-00000000dead'])
+    // One an earlier test left open, for someone in Engineering.
+    const [open] = await t.client.db
+      .select({ id: assetClearances.id })
+      .from(assetClearances)
+      .where(eq(assetClearances.personId, person('POS-0005')));
+    for (const clearanceId of [open!.id, '00000000-0000-4000-8000-00000000dead'])
       await expect(as(elsewhere, (s) => approveClearance(s, clearanceId))).rejects.toMatchObject({
         code: 'errors.core.notFound',
       });

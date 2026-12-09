@@ -484,7 +484,8 @@ describe.skipIf(!gate.available)('movements (database)', () => {
     await expect(
       as(sales, (s) => movementOptions(s, { personId: person('POS-0007') })),
     ).rejects.toBeInstanceOf(NotFoundError);
-    expect((await as(hrAdmin, (s) => listMovements(s))).rows).toHaveLength(3);
+    // Three applied above, and the one withdrawn from the vacated seat.
+    expect((await as(hrAdmin, (s) => listMovements(s))).rows).toHaveLength(4);
   });
 
   it('lets a manager propose for their line only, and nobody move themselves', async () => {
