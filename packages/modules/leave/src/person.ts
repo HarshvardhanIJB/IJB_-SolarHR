@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, sql, isNull } from '@solarhr/db/orm';
 import { employmentDetails, employments, people, personDetails } from '@solarhr/db';
 import {
   NotFoundError,
@@ -89,14 +89,22 @@ export async function personFacts(
     s.tx
       .select({
         personId: employments.personId,
-        start: employments.startDate,
+        // The start of continuous service: a seat move keeps the employment and its history rows.
+        start: sql<string>`coalesce((select min(h.start_date) from employments h
+          where h.continued_by_employment_id = "employments"."id"), "employments"."start_date")::text`,
         end: employments.endDate,
         joined: employmentDetails.dateOfJoining,
         type: employmentDetails.employmentType,
       })
       .from(employments)
       .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
-      .where(and(eq(employments.orgId, s.actor.orgId), inArray(employments.personId, ids)))
+      .where(
+        and(
+          eq(employments.orgId, s.actor.orgId),
+          inArray(employments.personId, ids),
+          isNull(employments.continuedByEmploymentId),
+        ),
+      )
       .orderBy(sql`${employments.startDate} desc`),
     s.tx
       .select({ personId: personDetails.personId, gender: personDetails.gender })

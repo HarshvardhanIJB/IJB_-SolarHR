@@ -53,6 +53,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../../packages/modules/assets
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
@@ -74,6 +77,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../../packages/modules/movements
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
@@ -101,6 +107,9 @@ importers:
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../../packages/modules/settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../../packages/modules/statutory
@@ -189,6 +198,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../../packages/modules/assets
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../../packages/modules/attendance
@@ -201,6 +213,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../../packages/modules/movements
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
@@ -219,17 +234,20 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../../packages/modules/settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../../packages/modules/statutory
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       pg-boss:
         specifier: 12.38.2
         version: 12.38.2(@opentelemetry/api@1.10.0)
     devDependencies:
       '@types/pg':
-        specifier: 8.23.1
-        version: 8.23.1
-      pg:
         specifier: 8.23.1
         version: 8.23.1
       tsx:
@@ -297,6 +315,40 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/modules/assets:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-joining':
+        specifier: workspace:*
+        version: link:../joining
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/modules/attendance:
     dependencies:
@@ -439,6 +491,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../assets
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../attendance
@@ -454,6 +509,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../movements
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../offers
@@ -478,6 +536,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../statutory
@@ -562,6 +623,52 @@ importers:
       exceljs:
         specifier: 4.4.0
         version: 4.4.0
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/movements:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-joining':
+        specifier: workspace:*
+        version: link:../joining
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-payroll-outputs':
+        specifier: workspace:*
+        version: link:../payroll-outputs
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -764,6 +871,10 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/modules/period-close:
     dependencies:
@@ -842,6 +953,61 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/settlements:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-payroll-outputs':
+        specifier: workspace:*
+        version: link:../payroll-outputs
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../payroll
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-expenses':
+        specifier: workspace:*
+        version: link:../expenses
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
       tsx:
         specifier: 4.23.15
         version: 4.23.15

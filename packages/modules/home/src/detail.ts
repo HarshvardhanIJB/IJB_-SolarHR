@@ -35,6 +35,8 @@ export interface RequestDetailView {
     occurredOn: string;
   }[];
   can: { decide: boolean; onBehalfOf: string[]; withdraw: boolean; resubmit: boolean };
+  /** Nobody but people a separate-user rule rules out (maker, subject, …) could take the waiting step. */
+  noOtherApprover: boolean;
   facts: FactsAnswer;
 }
 
@@ -77,6 +79,7 @@ export async function requestDetailView(
       occurredOn: on(item.occurredAt),
     })),
     can: detail.can,
+    noOtherApprover: detail.noOtherApprover,
     facts: await requestFacts(s, request, { today: day.today, timeZone: day.timeZone }),
   };
 }

@@ -394,6 +394,7 @@ export function registerOvertimeApproval(): void {
   };
   defineApprovalEntity({
     entityType: OVERTIME_ENTITY,
+    subject: 'person',
     readPermission: p['period.overtime.read'],
     onApproved: ({ trusted, request }) => settle(trusted, request.entityId, 'approved'),
     onRejected: ({ trusted, request }) => settle(trusted, request.entityId, 'rejected'),

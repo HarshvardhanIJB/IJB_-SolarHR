@@ -8,7 +8,9 @@ import {
   inArray,
   isNull,
   ne,
+  not,
   or,
+  sql,
   type SQL,
 } from '@solarhr/db/orm';
 import {
@@ -21,8 +23,13 @@ import {
 import type { ScopedSession } from '../access/scope';
 import { AccessDeniedError } from '../errors';
 import { activeDelegationsTo, orgBusinessDate } from './delegations';
-import { getVisibleRequest } from './engine';
-import { approvalRequestsResource, type ApprovalRequestRow } from './registry';
+import { getVisibleRequest, NO_OTHER_APPROVER } from './engine';
+import { notSubjectOfRequest, subjectUserIds } from './subject';
+import {
+  approvalRequestsResource,
+  entityTypesWithCurrentSubjects,
+  type ApprovalRequestRow,
+} from './registry';
 
 /*
  * Read side of the engine: the inbox (pending approvals of the actor, including those they hold
@@ -35,7 +42,11 @@ function requireUser(s: ScopedSession): string {
   return s.actor.userId;
 }
 
-/** Pending assignments the actor may act on now: their own and their delegators'. */
+/**
+ * Pending assignments the actor may act on now: their own and their delegators'. Never a request
+ * the actor made, submitted or is the subject of, nor one held for its subject (a delegate never
+ * acts for the person a request is about, even on an assignment made before the subject rule).
+ */
 async function inboxCondition(s: ScopedSession, at: Date): Promise<SQL> {
   const me = requireUser(s);
   const delegations = await activeDelegationsTo(s, me, await orgBusinessDate(s, at));
@@ -48,15 +59,53 @@ async function inboxCondition(s: ScopedSession, at: Date): Promise<SQL> {
       ),
     ),
   );
-  return and(
+  const stored = and(
     eq(approvalAssignments.orgId, s.actor.orgId),
     eq(approvalAssignments.status, 'pending'),
     eq(approvalRequestSteps.status, 'active'),
     eq(approvalRequests.status, 'pending'),
     ne(approvalRequests.makerId, me),
     or(isNull(approvalRequests.submittedBy), ne(approvalRequests.submittedBy, me)),
+    notSubjectOfRequest(sql`${me}::uuid`),
+    notSubjectOfRequest(approvalAssignments.approverId),
     who,
   )!;
+  return and(stored, await notCurrentSubject(s, me, stored))!;
+}
+
+/**
+ * For entities whose subject can change after submission (`currentSubjects`, e.g. the holder of a
+ * seat), the same check the decision makes: rows where the actor, or the approver they would act
+ * for, is the subject now are left out. Only those entities' rows are loaded, so it stays cheap.
+ */
+async function notCurrentSubject(
+  s: ScopedSession,
+  me: string,
+  stored: SQL,
+): Promise<SQL | undefined> {
+  const types = entityTypesWithCurrentSubjects();
+  if (types.length === 0) return undefined;
+  const rows = await s.tx
+    .select({ request: approvalRequests, approverId: approvalAssignments.approverId })
+    .from(approvalAssignments)
+    .innerJoin(approvalRequestSteps, eq(approvalRequestSteps.id, approvalAssignments.requestStepId))
+    .innerJoin(approvalRequests, eq(approvalRequests.id, approvalAssignments.requestId))
+    .where(and(stored, inArray(approvalRequests.entityType, types)));
+  const subjects = new Map<string, Set<string>>();
+  const hidden: SQL[] = [];
+  for (const { request, approverId } of rows) {
+    let subject = subjects.get(request.id);
+    if (!subject) {
+      subject = await subjectUserIds(s, request);
+      subjects.set(request.id, subject);
+    }
+    if (subject.has(me) || subject.has(approverId)) {
+      hidden.push(
+        and(eq(approvalRequests.id, request.id), eq(approvalAssignments.approverId, approverId))!,
+      );
+    }
+  }
+  return hidden.length > 0 ? not(or(...hidden)!) : undefined;
 }
 
 export interface InboxCounts {
@@ -217,6 +266,27 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
   const actionable = me
     ? (await listInbox(s, { at, limit: 500 })).filter((item) => item.requestId === request.id)
     : [];
+  const trail = await readTrail(s, request.id);
+  // The active step waits with nobody because a separate-user rule ruled out everyone who could
+  // have taken it (maker, submitter, subject or an earlier approver).
+  const active = steps.find((step) => step.round === request.round && step.status === 'active');
+  // The latest "nobody assigned" of the active step, whatever came after it (a reminder, an
+  // escalation that found nobody): the state lasts until someone is assigned.
+  const unassigned = active
+    ? [...trail]
+        .reverse()
+        .find(
+          (item) =>
+            item.round === request.round &&
+            item.stepOrder === active.stepOrder &&
+            item.action === 'step_unassigned',
+        )
+    : undefined;
+  const noOtherApprover =
+    request.status === 'pending' &&
+    !!active &&
+    !assignments.some((a) => a.requestStepId === active.id && a.status === 'pending') &&
+    (unassigned?.metadata as { reason?: string } | null | undefined)?.reason === NO_OTHER_APPROVER;
   return {
     request: { ...request, makerName: names.get(request.makerId) ?? null },
     steps,
@@ -225,7 +295,9 @@ export async function getRequestDetail(s: ScopedSession, id: string, at: Date = 
       approverName: names.get(a.approverId) ?? null,
       actedByName: a.actedBy ? (names.get(a.actedBy) ?? null) : null,
     })),
-    trail: await readTrail(s, request.id),
+    trail,
+    /** True when a separate-user rule (maker, submitter, subject, earlier approver) left nobody. */
+    noOtherApprover,
     can: {
       decide: actionable.length > 0,
       onBehalfOf: actionable.map((item) => item.onBehalfOfId).filter(Boolean) as string[],

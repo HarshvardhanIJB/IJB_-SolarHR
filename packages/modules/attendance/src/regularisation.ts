@@ -208,6 +208,7 @@ export async function listRegularisations(
 export function registerRegularisationApproval(): void {
   defineApprovalEntity({
     entityType: REGULARISATION_ENTITY,
+    subject: 'person',
     readPermission: p['attendance.regularisation.read'],
     onApproved: async ({ session, trusted, request }) => {
       const [row] = await trusted.tx

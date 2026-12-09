@@ -32,6 +32,13 @@ export interface PayrollSourceRun {
   payDate: string;
 }
 
+/**
+ * Why the run asks. `compute`: the run stores what it gets (a compute); a source may commit to the
+ * items here (take a claim, lock rows). `read`: the staleness fingerprint, the run checks and the pay
+ * preview; the answer must be what a compute would get now, and the source must not lock or write.
+ */
+export type PayrollSourcePurpose = 'compute' | 'read';
+
 export interface PayrollInputSource {
   /** Stable key, lowercase letters, digits and `_`. Part of every item's line code. */
   key: string;
@@ -44,7 +51,11 @@ export interface PayrollInputSource {
    */
   load(
     s: ScopedSession,
-    input: { run: PayrollSourceRun; people: { personId: string; employmentId: string }[] },
+    input: {
+      run: PayrollSourceRun;
+      people: { personId: string; employmentId: string }[];
+      purpose: PayrollSourcePurpose;
+    },
   ): Promise<ReadonlyMap<string, readonly PayrollInputItem[]>>;
 }
 

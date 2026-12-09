@@ -204,6 +204,20 @@
       "when": 1795619964629,
       "tag": "0028_statutory",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796739511834,
+      "tag": "0029_settlements",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796818809549,
+      "tag": "0030_assets_movements",
+      "breakpoints": true
     }
   ]
 }

@@ -202,13 +202,26 @@ export const employments = pgTable(
     endDate: date('end_date'),
     endReason: text('end_reason'),
     source: text('source').notNull().default('manual'),
+    /**
+     * Set on the closed row of a seat a person has left by moving (WP-55): it names the live
+     * employment, whose id, pay, job facts and probation carry on. The live row's `start_date`
+     * then means "in this seat since"; the start of service is the earliest along the chain.
+     */
+    continuedByEmploymentId: uuid('continued_by_employment_id').references(
+      (): AnyPgColumn => employments.id,
+    ),
     ...makers(),
     ...timestamps(),
   },
   (t) => [
     index('employments_position_idx').on(t.positionId, t.startDate),
     index('employments_person_idx').on(t.personId, t.startDate),
+    index('employments_continued_by_idx').on(t.continuedByEmploymentId),
     check('employments_dates_ck', sql`${t.endDate} is null or ${t.endDate} >= ${t.startDate}`),
+    check(
+      'employments_continued_closed_ck',
+      sql`${t.continuedByEmploymentId} is null or ${t.endDate} is not null`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

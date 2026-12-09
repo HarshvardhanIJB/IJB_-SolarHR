@@ -30,6 +30,7 @@ export function useErrorText() {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
       const key = message.replace(/^errors\.attendance\./, '').replace(/^errors\./, '');
       if (key && key !== message && t.has(key as never)) return t(key as never);
+      if (message === 'errors.approvals.subjectChecker') return t('approvals_subjectChecker');
       if (message === 'errors.core.accessDenied') return t('accessDenied');
       return t('generic');
     },

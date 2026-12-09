@@ -119,6 +119,7 @@ describe('activity gate (quiet when idle)', () => {
     });
     await gate.touch();
     await time.advance(2 * MIN); // idle: the stop begins and waits
+    expect(gate.state()).toBe('running'); // not stopped until the stop has finished
     const late = gate.touch('late');
     releaseStop();
     await late;

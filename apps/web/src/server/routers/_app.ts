@@ -1,5 +1,6 @@
 import { router } from '../trpc';
 import { approvals } from './approvals';
+import { assetsRouter } from './assets';
 import { attendance } from './attendance';
 import { audit } from './audit';
 import { careers } from './careers';
@@ -14,6 +15,7 @@ import { imports } from './imports';
 import { interviews } from './interviews';
 import { leave } from './leave';
 import { me } from './me';
+import { movementsRouter } from './movements';
 import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
@@ -24,7 +26,9 @@ import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
+import { recordsRouter } from './records';
 import { rules } from './rules';
+import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
 import { templates } from './templates';
@@ -57,8 +61,12 @@ export const appRouter = router({
   payrollOutputs,
   statutory,
   expenses,
+  settlements,
   demo,
   home,
+  assets: assetsRouter,
+  movements: movementsRouter,
+  records: recordsRouter,
 });
 
 export type AppRouter = typeof appRouter;

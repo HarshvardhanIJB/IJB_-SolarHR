@@ -728,6 +728,7 @@ async function closeReview(
 
 defineApprovalEntity({
   entityType: PROBATION_APPROVAL,
+  subject: 'person',
   onApproved: applyDecision,
   onRejected: (c) => closeReview(c, 'declined'),
   onSentBack: (c) => closeReview(c, 'declined'),

@@ -7,9 +7,16 @@ import {
   type Executor,
 } from '@solarhr/db';
 import { systemActor, writeAudit } from '@solarhr/core';
-import { parseBundle, RuleBook, stableStringify, type FieldValue } from '@solarhr/rules';
+import {
+  parseBundle,
+  RuleBook,
+  serializeBundle,
+  stableStringify,
+  type FieldValue,
+} from '@solarhr/rules';
 import {
   STATUTORY_PROVENANCE,
+  SUPERSEDED_PACK_DEFINITIONS,
   statutoryBundleJson,
   type FieldProvenance,
 } from '@solarhr/rules/packs';
@@ -35,10 +42,18 @@ export interface SeedSummary {
   versionsDiffering: string[];
   /** Stored packs whose definition in code differs from what is stored (left unchanged). */
   packsDiffering: string[];
+  /** Stored packs still identical to an earlier shipped definition, upgraded to the current one. */
+  packsUpgraded: string[];
   provenanceAdded: number;
 }
 
 const BATCH = 40;
+
+/** Earlier shipped definitions of a pack, in the stored (bundle) form. */
+function superseded(key: string) {
+  const list = SUPERSEDED_PACK_DEFINITIONS[key] ?? [];
+  return list.length ? parseBundle(serializeBundle([...list], [])).packs : [];
+}
 
 const defaultProvenance: FieldProvenance = {
   sources: [],
@@ -57,6 +72,7 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
     versionsKept: 0,
     versionsDiffering: [],
     packsDiffering: [],
+    packsUpgraded: [],
     provenanceAdded: 0,
   };
 
@@ -66,8 +82,24 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
   for (const pack of bundle.packs) {
     const stored = storedPacks.get(pack.key);
     if (stored) {
-      if (stableStringify(stored.definition) !== stableStringify(pack))
-        summary.packsDiffering.push(pack.key);
+      if (stableStringify(stored.definition) === stableStringify(pack)) continue;
+      // Still exactly an earlier shipped default (nobody changed it): upgrade to the current one.
+      const earlier = superseded(pack.key);
+      if (earlier.some((d) => stableStringify(d) === stableStringify(stored.definition))) {
+        await tx
+          .update(rulePacks)
+          .set({ definition: pack, label: pack.label, description: pack.description ?? null })
+          .where(and(eq(rulePacks.orgId, orgId), eq(rulePacks.key, pack.key)));
+        await writeAudit(tx, systemActor(orgId), {
+          action: 'rules.pack.upgraded',
+          entityType: 'rules.pack',
+          entityId: pack.key,
+          metadata: { reason: 'stored definition was the earlier shipped default' },
+        });
+        summary.packsUpgraded.push(pack.key);
+        continue;
+      }
+      summary.packsDiffering.push(pack.key);
       continue;
     }
     await tx.insert(rulePacks).values({
@@ -155,7 +187,7 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
   }
   summary.provenanceAdded = rows.length;
 
-  if (summary.versionsAdded > 0 || summary.packsAdded > 0) {
+  if (summary.versionsAdded > 0 || summary.packsAdded > 0 || summary.packsUpgraded.length > 0) {
     await tx
       .insert(ruleRevisions)
       .values({ orgId, revision: 1 })

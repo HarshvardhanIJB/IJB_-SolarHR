@@ -39,6 +39,7 @@ export function useErrorText() {
       if (att !== message && ta.has(att as never)) return ta(att as never);
       const lea = message.replace(/^errors\.leave\./, '');
       if (lea !== message && tl.has(lea as never)) return tl(lea as never);
+      if (message === 'errors.approvals.subjectChecker') return ta('approvals_subjectChecker');
       if (message === 'errors.core.accessDenied') return t('accessDenied');
       if (message === 'errors.core.notFound') return t('notFound');
       return t('generic');

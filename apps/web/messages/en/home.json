@@ -56,7 +56,15 @@
       "cost-reports": "Cost reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "my-assets": "My assets",
+      "assets": "Assets",
+      "celebrations": "Celebrations",
+      "moves": "Moves",
+      "record-changes": "Record changes",
+      "settlements": "Final settlements",
+      "bonus": "Bonus",
+      "gratuity": "Gratuity"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -76,7 +84,27 @@
     "approvals_notPending": "This request is no longer waiting for a decision.",
     "approvals_notSentBack": "This request was not sent back.",
     "approvals_selfDelegation": "You cannot delegate to yourself.",
-    "core_notFound": "This could not be found."
+    "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
+    "approvals_subjectRequired": "This request does not say who it is about, so it cannot be sent for approval.",
+    "core_notFound": "This could not be found.",
+    "payrollRun_holdOnRelease": "This person's row in the run is set to pay out pay held in an earlier run, so the hold cannot be approved as it stands. Ask the person preparing the run to take the release off that row, or reject this hold.",
+    "payrollRun_releaseChanged": "Someone changed this person in the run at the same moment. Open the request again and retry; if it happens again, ask the person preparing the run.",
+    "payrollRun_flaggedNotReviewed": "Some people in this run still need a look: mark each of them as looked at in the run before verifying it.",
+    "payrollRun_notVerifying": "This run is no longer waiting to be verified.",
+    "payrollRun_notApproving": "This run is no longer waiting for approval.",
+    "payrollRun_stage_verifierIsPreparer": "You prepared this run, so another person verifies it.",
+    "payrollRun_stage_approverActedBefore": "You prepared or verified this run, so another person approves it.",
+    "payrollRun_stage_lockerIsApprover": "You approved this run, so another person locks it.",
+    "payrollRun_stage_payerIsLocker": "You locked this run, so another person records its payment.",
+    "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
+    "settlements_notVerified": "This final settlement has not been checked yet, so it cannot be approved.",
+    "settlements_notComputed": "This final settlement has no figures without problems yet: ask the person preparing it to compute it again.",
+    "settlements_notFound": "This final settlement no longer exists, or you may not see it.",
+    "settlements_ownSettlement": "This is your own final settlement, so someone else decides it.",
+    "settlements_verifierIsPreparer": "You prepared this final settlement, so a second person checks it.",
+    "settlements_approverActedBefore": "You prepared or checked this final settlement, so another person approves it.",
+    "settlements_notApproving": "This bonus run is no longer waiting for approval.",
+    "settlements_ownBonusRun": "You prepared this bonus run, so another person approves it."
   },
   "me": {
     "greeting": "Hello, {name}",
@@ -119,6 +147,15 @@
       "ready": "{month} payslip is ready",
       "paidOn": "Paid on {date}",
       "open": "Open"
+    },
+    "celebrations": {
+      "title": "Celebrations",
+      "all": "See all",
+      "birthday": "Birthday",
+      "anniversary": "{years, plural, one {# year with us} other {# years with us}}",
+      "joiner": "Joined {date}",
+      "today": "Today",
+      "none": "Nothing coming up in the next two weeks."
     }
   },
   "punch": {
@@ -156,7 +193,12 @@
     "probation_decision": "{count, plural, one {# probation to decide} other {# probations to decide}}",
     "approvals": "{count} to decide",
     "expense_verify": "{count, plural, one {# expense claim waiting to be verified} other {# expense claims waiting to be verified}}",
-    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}"
+    "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}",
+    "asset_acknowledgement": "{count, plural, one {# handover to sign for} other {# handovers to sign for}}",
+    "move_letter": "{count, plural, one {# letter to sign} other {# letters to sign}}",
+    "asset_report": "{count, plural, one {# loss or damage report to handle} other {# loss or damage reports to handle}}",
+    "settlement_prepare": "{count, plural, one {# final settlement to prepare} other {# final settlements to prepare}}",
+    "settlement_pay": "{count, plural, one {# approved final settlement to pay with payroll} other {# approved final settlements to pay with payroll}}"
   },
   "team": {
     "title": "Team",
@@ -341,6 +383,8 @@
       },
       "sentBackTitle": "Sent back with a comment",
       "makerCannotApprove": "You asked for this, so someone else decides it.",
+      "noOtherApproverTitle": "No one else can approve this",
+      "noOtherApproverBody": "Everyone who could take this step made this request, is the person it is about or has already approved it, and nobody else can take it. Take it back, or ask an administrator to add an approver.",
       "waiting": "Waiting for someone else to decide.",
       "decideInTitle": "This one is decided in {module}",
       "decideInBody": "Its details and checks are there, so it is not decided from the inbox.",
@@ -393,7 +437,9 @@
       "compensation": "Compensation",
       "rules": "Rules",
       "templates": "Templates",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "assets": "Assets",
+      "movements": "Moves"
     },
     "kinds": {
       "leave_request": {
@@ -539,6 +585,34 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "people_profile_change": {
+        "name": "Record change",
+        "needs": "{count, plural, one {# record change} other {# record changes}} to decide"
+      },
+      "movements_move": {
+        "name": "Transfer or promotion",
+        "needs": "{count, plural, one {# move} other {# moves}} to decide"
+      },
+      "assets_recovery": {
+        "name": "Asset recovery",
+        "needs": "{count, plural, one {# asset recovery} other {# asset recoveries}} to decide"
+      },
+      "assets_write_off": {
+        "name": "Asset write-off",
+        "needs": "{count, plural, one {# asset write-off} other {# asset write-offs}} to decide"
+      },
+      "settlements_settlement_verification": {
+        "name": "Final settlement check",
+        "needs": "{count, plural, one {# final settlement} other {# final settlements}} to check"
+      },
+      "settlements_settlement_approval": {
+        "name": "Final settlement approval",
+        "needs": "{count, plural, one {# final settlement} other {# final settlements}} to approve"
+      },
+      "settlements_bonus_run_approval": {
+        "name": "Statutory bonus run",
+        "needs": "{count, plural, one {# bonus run} other {# bonus runs}} to approve"
       }
     },
     "delegations": {

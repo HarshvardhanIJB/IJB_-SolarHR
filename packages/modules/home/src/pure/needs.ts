@@ -19,6 +19,11 @@ export const NEED_KINDS = [
   'probation',
   'expense_verify',
   'expense_pay',
+  'asset_acknowledgement',
+  'move_letter',
+  'asset_report',
+  'settlement_prepare',
+  'settlement_pay',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 

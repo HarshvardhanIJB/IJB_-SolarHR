@@ -1,0 +1,1065 @@
+'use client';
+
+import {
+  AnimatePresence,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  DatePicker,
+  DescriptionList,
+  Dialog,
+  DialogContent,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  Stepper,
+  Textarea,
+  Timeline,
+  cn,
+  m,
+  toast,
+  usePreset,
+} from '@solarhr/ui';
+import { ChevronDown, ChevronUp, Download, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useState, type ReactNode } from 'react';
+import { blockWords, lineWords } from '@solarhr/module-payroll-run/client';
+import { trpc } from '../../trpc/client';
+import { saveLink } from '../payroll-outputs/hooks';
+import {
+  DATE_LOCALE,
+  DEADLINE_TONE,
+  STATUS_TONE,
+  rupeesToPaise,
+  useDayLabel,
+  useErrorText,
+  useMoney,
+  useMonthLabel,
+  type SettlementView,
+  type WireBlock,
+  type WireFigures,
+  type WireLine,
+  type WireResult,
+} from './hooks';
+import { RevealGate } from './reveal';
+
+const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
+
+/**
+ * One final settlement: where it stands (stage bar, who acts next and why the person looking cannot),
+ * what changed since it was computed, its figures line by line with the working behind each, the
+ * recoveries typed on it, the actions of the stage and its trail.
+ */
+export function SettlementPage({ id }: { id: string }) {
+  const t = useTranslations('settlements.detail');
+  const ts = useTranslations('settlements.status');
+  const tr = useTranslations('settlements.reason');
+  const td = useTranslations('settlements.deadline');
+  const errorText = useErrorText();
+  const day = useDayLabel();
+  const view = trpc.settlements.settlement.get.useQuery({ id }, { retry: false });
+  // The figures open only with a reason (logged with the opening); kept for this page view.
+  const [reason, setReason] = useState<string | null>(null);
+  if (view.isLoading)
+    return (
+      <Page>
+        <Skeleton className="h-96" rounded="card" />
+      </Page>
+    );
+  if (view.isError || !view.data)
+    return (
+      <Page>
+        <Banner tone="negative" title={errorText(view.error)} />
+      </Page>
+    );
+  const s = view.data;
+  return (
+    <Page>
+      <PageHeader
+        title={s.personName}
+        subtitle={`${s.reference} · ${tr(s.reason as 'resignation')} · ${t('lastDay', { date: day(s.lastWorkingDay) })}`}
+        back={{ href: '/staff/payroll/settlements', label: t('back') }}
+        meta={
+          <span className="flex flex-wrap gap-2">
+            <Badge tone={STATUS_TONE[s.status]}>{ts(s.status)}</Badge>
+            <Badge tone={DEADLINE_TONE[s.deadline]}>{td(s.deadline)}</Badge>
+            {s.onHold && <Badge tone="warning">{t('onHold')}</Badge>}
+          </span>
+        }
+      />
+      <div className="flex flex-col gap-6">
+        <Stages view={s} />
+        <NextUp view={s} />
+        <Notices view={s} />
+        <Actions view={s} reason={reason} />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {s.can.seeFigures ? (
+              reason ? (
+                <Figures id={s.id} name={s.personName} reason={reason} />
+              ) : (
+                <RevealGate testId="reveal-figures" onReveal={setReason} />
+              )
+            ) : (
+              <Banner tone="info" title={t('noFigures')} />
+            )}
+          </div>
+          <div className="flex min-w-0 flex-col gap-6">
+            <Facts view={s} />
+            {s.recoveries && <Recoveries view={s} reason={reason} />}
+            <Trail view={s} />
+          </div>
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+function Stages({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.stage');
+  const who: (string | null)[] = [
+    view.actors.preparedBy,
+    view.actors.verifiedBy,
+    view.actors.approvedBy,
+    null,
+  ];
+  const steps = (['draft', 'verify', 'approve', 'pay'] as const).map((id, i) => {
+    const name = who[i];
+    return name ? { id, label: t(id), description: t('by', { name }) } : { id, label: t(id) };
+  });
+  return (
+    <Card padding="md" data-testid="stage-bar" data-stage={view.stage} data-status={view.status}>
+      <Stepper steps={steps} current={Math.min(view.stage, 4)} label={t('label')} />
+    </Card>
+  );
+}
+
+function NextUp({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.next');
+  const te = useTranslations('settlements.errors');
+  if (view.status === 'cancelled' || view.status === 'paid') return null;
+  const refusal = view.refusal ? view.refusal.replace(/^errors\.settlements\./, '') : null;
+  return (
+    <div data-testid="next-action" data-action={view.nextAction ?? ''}>
+      <Banner
+        tone="info"
+        title={view.onHold ? t('held') : view.nextAction ? t(view.nextAction) : t('none')}
+      >
+        {refusal && te.has(refusal as never) ? (
+          <span data-testid="refusal">{te(refusal as never)}</span>
+        ) : null}
+      </Banner>
+    </div>
+  );
+}
+
+function Notices({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.detail');
+  const tst = useTranslations('settlements.stale');
+  const tp = useTranslations('settlements.problem');
+  const tw = useTranslations('settlements.warning');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const recompute = trpc.settlements.settlement.recompute.useMutation({
+    onSuccess: () => {
+      toast({ title: t('recomputed'), tone: 'positive' });
+      void utils.settlements.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <>
+      {view.stale.length > 0 && (
+        <div data-testid="stale">
+          <Banner
+            tone="warning"
+            title={t('staleTitle')}
+            action={
+              view.can.compute ? (
+                <Button
+                  size="sm"
+                  loading={recompute.isPending}
+                  onClick={() => recompute.mutate({ id: view.id })}
+                >
+                  {t('recompute')}
+                </Button>
+              ) : undefined
+            }
+          >
+            <ul className="list-disc pl-5">
+              {view.stale.map((r) => (
+                <li key={r}>{tst(r)}</li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
+      {view.noOtherApprover && (
+        // The engine's state: only the leaver could take this stage, and they never decide it.
+        <div data-testid="no-other-approver">
+          <Banner tone="warning" title={t('noOtherApproverTitle')}>
+            {t(view.status === 'verified' ? 'noOtherApproverApprove' : 'noOtherApproverVerify')}
+          </Banner>
+        </div>
+      )}
+      {view.reopenBlocked && (
+        // A locked run pays these figures: the settlement cannot be reopened; corrections go later.
+        <div data-testid="reopen-blocked">
+          <Banner tone="info" title={t('reopenBlocked')} />
+        </div>
+      )}
+      {view.warnings.length > 0 && (
+        <div data-testid="warnings">
+          <Banner tone="warning" title={t('warningsTitle')}>
+            <ul className="list-disc pl-5">
+              {view.warnings.map((w) => (
+                <li key={w}>{tw.has(w as never) ? tw(w as never) : tw('other')}</li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
+      {view.problems.length > 0 && (
+        <div data-testid="problems">
+          <Banner tone="negative" title={t('problemsTitle')}>
+            <ul className="list-disc pl-5">
+              {view.problems.map((p) => (
+                <li key={p}>{tp.has(p as never) ? tp(p as never) : tp('other')}</li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
+      {view.status === 'draft' && view.sentBackComment && (
+        <Banner tone="warning" title={t('sentBack')}>
+          {view.sentBackComment}
+        </Banner>
+      )}
+      {view.onHold && view.holdReason && (
+        <Banner tone="warning" title={t('heldTitle')}>
+          {view.holdReason}
+        </Banner>
+      )}
+      {view.attendanceClosed === false && view.status === 'draft' && (
+        <Banner tone="info" title={t('attendanceOpen')} />
+      )}
+    </>
+  );
+}
+
+type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
+
+/** `reason`: the reason given to open the figures; staff download a statement only with one. */
+function Actions({ view, reason }: { view: SettlementView; reason: string | null }) {
+  const t = useTranslations('settlements.actions');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [pending, setPending] = useState<Pending>(null);
+  const done = (message: string) => () => {
+    toast({ title: message, tone: 'positive' });
+    setPending(null);
+    void utils.settlements.invalidate();
+  };
+  const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  const recompute = trpc.settlements.settlement.recompute.useMutation({
+    onSuccess: done(t('recomputed')),
+    onError: fail,
+  });
+  const send = trpc.settlements.settlement.send.useMutation({
+    onSuccess: done(t('sent')),
+    onError: fail,
+  });
+  const verify = trpc.settlements.settlement.verify.useMutation({
+    onSuccess: done(t('verified')),
+    onError: fail,
+  });
+  const approve = trpc.settlements.settlement.approve.useMutation({
+    onSuccess: done(t('approved')),
+    onError: fail,
+  });
+  const hold = trpc.settlements.settlement.hold.useMutation({
+    onSuccess: done(t('holdSaved')),
+    onError: fail,
+  });
+  const request = trpc.settlements.settlement.requestStatement.useMutation({
+    onSuccess: done(t('statementQueued')),
+    onError: fail,
+  });
+  const download = trpc.settlements.statement.download.useMutation({
+    onSuccess: (link) => saveLink(link.url, link.fileName),
+    onError: fail,
+  });
+  const buttons: ReactNode[] = [];
+  if (view.can.compute)
+    buttons.push(
+      <Button
+        key="recompute"
+        loading={recompute.isPending}
+        onClick={() => recompute.mutate({ id: view.id })}
+        data-testid="recompute"
+      >
+        {t('recompute')}
+      </Button>,
+    );
+  if (view.status === 'draft' && view.can.compute)
+    buttons.push(
+      <Button
+        key="send"
+        variant="primary"
+        disabled={!view.can.send}
+        loading={send.isPending}
+        onClick={() => send.mutate({ id: view.id })}
+        data-testid="send"
+      >
+        {t('send')}
+      </Button>,
+    );
+  if (view.can.verify)
+    buttons.push(
+      <Button
+        key="verify"
+        variant="primary"
+        loading={verify.isPending}
+        onClick={() => verify.mutate({ id: view.id })}
+        data-testid="verify"
+      >
+        {t('verify')}
+      </Button>,
+    );
+  if (view.can.approve)
+    buttons.push(
+      <Button
+        key="approve"
+        variant="primary"
+        loading={approve.isPending}
+        onClick={() => approve.mutate({ id: view.id })}
+        data-testid="approve"
+      >
+        {t('approve')}
+      </Button>,
+    );
+  if (view.can.sendBack)
+    buttons.push(
+      <Button key="back" onClick={() => setPending('sendBack')} data-testid="send-back">
+        {t('sendBack')}
+      </Button>,
+    );
+  if (view.can.hold)
+    buttons.push(
+      view.onHold ? (
+        <Button
+          key="release"
+          loading={hold.isPending}
+          onClick={() => hold.mutate({ id: view.id, onHold: false })}
+          data-testid="release-hold"
+        >
+          {t('releaseHold')}
+        </Button>
+      ) : (
+        <Button key="hold" onClick={() => setPending('hold')} data-testid="hold">
+          {t('hold')}
+        </Button>
+      ),
+    );
+  if (view.can.reopen)
+    buttons.push(
+      <Button key="reopen" onClick={() => setPending('reopen')} data-testid="reopen">
+        {t('reopen')}
+      </Button>,
+    );
+  if (view.can.recordRecovery)
+    buttons.push(
+      <Button key="recovered" onClick={() => setPending('recovered')} data-testid="record-recovery">
+        {t('recordRecovery')}
+      </Button>,
+    );
+  if (view.can.seeFigures && (view.status === 'approved' || view.status === 'paid'))
+    buttons.push(
+      view.statementState === 'ready' ? (
+        <Button
+          key="download"
+          leading={<Download />}
+          loading={download.isPending}
+          disabled={!reason}
+          onClick={() => reason && download.mutate({ id: view.id, reason })}
+          data-testid="statement-download"
+        >
+          {t('download')}
+        </Button>
+      ) : (
+        <Button
+          key="request"
+          loading={request.isPending}
+          disabled={view.statementState === 'queued'}
+          onClick={() => request.mutate({ id: view.id })}
+          data-testid="statement-request"
+        >
+          {view.statementState === 'queued' ? t('statementWaiting') : t('requestStatement')}
+        </Button>
+      ),
+    );
+  if (view.can.cancel)
+    buttons.push(
+      <Button
+        key="cancel"
+        variant="ghost"
+        onClick={() => setPending('cancel')}
+        data-testid="cancel"
+      >
+        {t('cancel')}
+      </Button>,
+    );
+  if (buttons.length === 0) return null;
+  return (
+    <>
+      <div className="flex flex-wrap gap-2" data-testid="actions">
+        {buttons}
+      </div>
+      {pending === 'sendBack' && (
+        <TextDialog
+          kind="sendBack"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('sentBack'))}
+        />
+      )}
+      {pending === 'reopen' && (
+        <TextDialog
+          kind="reopen"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('reopened'))}
+        />
+      )}
+      {pending === 'hold' && (
+        <TextDialog
+          kind="hold"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('holdSaved'))}
+        />
+      )}
+      {pending === 'cancel' && (
+        <TextDialog
+          kind="cancel"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('cancelled'))}
+        />
+      )}
+      {pending === 'recovered' && (
+        <RecoveredDialog
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('recoveryRecorded'))}
+        />
+      )}
+    </>
+  );
+}
+
+/** A comment or a reason the action needs (send back, hold, cancel). */
+function TextDialog({
+  kind,
+  id,
+  onClose,
+  onDone,
+}: {
+  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen';
+  id: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('settlements.dialog');
+  const errorText = useErrorText();
+  const [text, setText] = useState('');
+  const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  const sendBack = trpc.settlements.settlement.sendBack.useMutation({
+    onSuccess: onDone,
+    onError: fail,
+  });
+  const hold = trpc.settlements.settlement.hold.useMutation({ onSuccess: onDone, onError: fail });
+  const cancel = trpc.settlements.settlement.cancel.useMutation({
+    onSuccess: (r) => {
+      // The employment could not be put back: say so plainly (it is changed on the organisation screens).
+      if (r.employment.startsWith('kept_'))
+        toast({ title: t(`cancelKept.${r.employment as 'kept_seat_taken'}`), tone: 'warning' });
+      onDone();
+    },
+    onError: fail,
+  });
+  const reopen = trpc.settlements.settlement.reopen.useMutation({
+    onSuccess: onDone,
+    onError: fail,
+  });
+  const busy = sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending;
+  const submit = () => {
+    const value = text.trim();
+    if (kind === 'sendBack') sendBack.mutate({ id, comment: value });
+    else if (kind === 'hold') hold.mutate({ id, onHold: true, reason: value });
+    else if (kind === 'reopen') reopen.mutate({ id, reason: value });
+    else cancel.mutate({ id, reason: value });
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title={t(`${kind}.title`)}
+        description={t(`${kind}.text`)}
+        size="sm"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('close')}</Button>
+            <Button
+              variant="primary"
+              disabled={text.trim().length < 3}
+              loading={busy}
+              onClick={submit}
+              data-testid="dialog-confirm"
+            >
+              {t(`${kind}.action`)}
+            </Button>
+          </>
+        }
+      >
+        <Field label={t(`${kind}.label`)}>
+          <Textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={200}
+            rows={3}
+            data-testid="dialog-text"
+          />
+        </Field>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RecoveredDialog({
+  id,
+  onClose,
+  onDone,
+}: {
+  id: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('settlements.dialog.recovered');
+  const tc = useTranslations('settlements.dialog');
+  const errorText = useErrorText();
+  const today = trpc.settlements.settlement.today.useQuery(undefined, { retry: false });
+  const [on, setOn] = useState<string | null>(null);
+  const [reference, setReference] = useState('');
+  const record = trpc.settlements.settlement.recordRecovery.useMutation({
+    onSuccess: onDone,
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const date = on ?? today.data ?? null;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title={t('title')}
+        description={t('text')}
+        size="sm"
+        footer={
+          <>
+            <Button onClick={onClose}>{tc('close')}</Button>
+            <Button
+              variant="primary"
+              disabled={!date || reference.trim().length < 3}
+              loading={record.isPending}
+              onClick={() =>
+                date && record.mutate({ id, receivedOn: date, reference: reference.trim() })
+              }
+            >
+              {t('action')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('date')}>
+            <DatePicker
+              value={date}
+              onValueChange={setOn}
+              {...(today.data ? { today: today.data, max: today.data } : {})}
+            />
+          </Field>
+          <Field label={t('reference')}>
+            <Input
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              maxLength={60}
+            />
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Facts({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.facts');
+  const day = useDayLabel();
+  const tr = useTranslations('settlements.rule');
+  return (
+    <Card padding="md" data-testid="facts">
+      <CardHeader title={t('title')} />
+      <DescriptionList
+        items={[
+          { label: t('lastDay'), value: day(view.lastWorkingDay) },
+          {
+            label: t('dueOn'),
+            value: view.dueOn
+              ? `${day(view.dueOn)}${view.dueRule ? ` · ${tr(view.dueRule as 'wage_payment')}` : ''}`
+              : t('noDue'),
+          },
+          {
+            label: t('notice'),
+            value: t('noticeValue', {
+              served: view.noticeServedDays,
+              required: view.noticeRequiredDays,
+            }),
+          },
+          { label: t('employment'), value: view.fixedTerm ? t('fixedTerm') : t('permanent') },
+          ...(view.paidOn ? [{ label: t('paidOn'), value: day(view.paidOn) }] : []),
+          ...(view.recoveredOn
+            ? [
+                {
+                  label: t('recoveredOn'),
+                  value: `${day(view.recoveredOn)} · ${view.recoveryReference ?? ''}`,
+                },
+              ]
+            : []),
+        ]}
+      />
+    </Card>
+  );
+}
+
+function Recoveries({ view, reason }: { view: SettlementView; reason: string | null }) {
+  const t = useTranslations('settlements.recoveries');
+  const tt = useTranslations('settlements.recoveryType');
+  const errorText = useErrorText();
+  const money = useMoney();
+  const utils = trpc.useUtils();
+  const [label, setLabel] = useState('');
+  const [amount, setAmount] = useState('');
+  const [type, setType] = useState<(typeof RECOVERY_TYPES)[number]>('asset');
+  const editable = view.status === 'draft' && view.can.compute;
+  const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  const add = trpc.settlements.settlement.addRecovery.useMutation({
+    onSuccess: () => {
+      setLabel('');
+      setAmount('');
+      toast({ title: t('added'), tone: 'positive' });
+      void utils.settlements.invalidate();
+    },
+    onError: fail,
+  });
+  const remove = trpc.settlements.settlement.removeRecovery.useMutation({
+    onSuccess: () => void utils.settlements.invalidate(),
+    onError: fail,
+  });
+  const paise = rupeesToPaise(amount);
+  const list = view.recoveries ?? [];
+  // Amounts arrive with the figures, once a reason was given.
+  const figures = trpc.settlements.settlement.figures.useQuery(
+    { id: view.id, reason: reason ?? '' },
+    // Each fetch is logged as an opening: no refetch on focus or reconnect.
+    { retry: false, enabled: !!reason, refetchOnWindowFocus: false, refetchOnReconnect: false },
+  );
+  const amounts = new Map(
+    ((figures.data as unknown as WireFigures | undefined)?.recoveries ?? []).map((r) => [
+      r.id,
+      r.amount,
+    ]),
+  );
+  if (!editable && list.length === 0) return null;
+  return (
+    <Card padding="md" data-testid="recoveries">
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {list.length > 0 && (
+        <ul className="mb-4 flex flex-col divide-y divide-border">
+          {list.map((r) => (
+            <li key={r.id} className="flex items-center gap-3 py-2" data-testid="recovery-row">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body">{r.label}</span>
+                <span className="block text-caption text-text-2">{tt(r.type as 'asset')}</span>
+              </span>
+              <span className="num">
+                {amounts.has(r.id) ? money(amounts.get(r.id)) : t('masked')}
+              </span>
+              {editable && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  leading={<Trash2 />}
+                  aria-label={t('remove', { what: r.label })}
+                  loading={remove.isPending && remove.variables?.recoveryId === r.id}
+                  onClick={() => remove.mutate({ id: view.id, recoveryId: r.id })}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && (
+        <div className="flex flex-col gap-3">
+          <Field label={t('label')}>
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              maxLength={80}
+              data-testid="recovery-label"
+            />
+          </Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t('amount')} hint={t('amountHint')}>
+              <Input
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                data-testid="recovery-amount"
+              />
+            </Field>
+            <Field label={t('type')}>
+              <Select
+                value={type}
+                onValueChange={(v) => setType(v as (typeof RECOVERY_TYPES)[number])}
+                options={RECOVERY_TYPES.map((x) => ({ value: x, label: tt(x) }))}
+                aria-label={t('type')}
+              />
+            </Field>
+          </div>
+          <div>
+            <Button
+              disabled={label.trim().length < 2 || !paise}
+              loading={add.isPending}
+              onClick={() =>
+                paise && add.mutate({ id: view.id, label: label.trim(), amount: paise, type })
+              }
+              data-testid="recovery-add"
+            >
+              {t('add')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Trail({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.trail');
+  const locale = DATE_LOCALE;
+  const when = (iso: string) =>
+    new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    }).format(new Date(iso));
+  return (
+    <Card padding="md" data-testid="trail">
+      <CardHeader title={t('title')} />
+      <Timeline
+        items={view.trail.map((e, i) => ({
+          id: `${i}`,
+          title: t.has(e.action as never) ? t(e.action as never) : t('other'),
+          time: when(e.at),
+          dateTime: e.at,
+          ...(e.actor ? { actor: e.actor } : {}),
+          ...(e.comment ? { body: e.comment } : {}),
+        }))}
+      />
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Figures
+
+type Group = 'final' | 'settlement' | 'inputs' | 'statutory' | 'recoveries' | 'employer';
+
+function groupOf(line: WireLine): Group {
+  if (line.effect === 'employer') return 'employer';
+  if (line.code.startsWith('oneoff.src.settlement.')) return 'settlement';
+  if (line.code.startsWith('recovery.') || line.section === 'recoveries') return 'recoveries';
+  if (line.effect === 'deduction') return 'statutory';
+  if (line.code.startsWith('oneoff.src.')) return 'inputs';
+  return 'final';
+}
+
+function Figures({ id, name, reason }: { id: string; name: string; reason: string }) {
+  const t = useTranslations('settlements.figures');
+  const errorText = useErrorText();
+  const money = useMoney();
+  const month = useMonthLabel();
+  const query = trpc.settlements.settlement.figures.useQuery(
+    { id, reason },
+    // Each fetch is logged as an opening: no refetch on focus or reconnect.
+    { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
+  );
+  if (query.isLoading) return <Skeleton className="h-96" rounded="card" />;
+  if (query.isError) return <Banner tone="negative" title={errorText(query.error)} />;
+  const data = query.data as unknown as WireFigures;
+  const r = data.result;
+  if (!r) return <Banner tone="info" title={t('notComputed')} />;
+  const groups: Group[] = ['final', 'settlement', 'inputs', 'statutory', 'recoveries', 'employer'];
+  const net = BigInt(r.totals.net);
+  return (
+    <div className="flex flex-col gap-6" data-testid="figures">
+      <Card padding="md" data-testid="totals">
+        <CardHeader title={t('totals')} />
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Total testId="total-paid-now" label={t('paidNow')} value={money(r.totals.paidNow)} />
+          <Total testId="total-held" label={t('heldSalary')} value={money(r.totals.heldSalary)} />
+          <Total testId="total-payable" label={t('payable')} value={money(r.totals.payable)} />
+          <Total
+            testId="total-recoverable"
+            label={t('recoverable')}
+            value={money(r.totals.recoverable)}
+          />
+          <Total
+            strong
+            className="sm:col-span-2"
+            testId="net"
+            negative={net < 0n}
+            label={net < 0n ? t('owes', { name }) : t('net')}
+            value={money((net < 0n ? -net : net).toString())}
+          />
+        </dl>
+      </Card>
+      <Parts result={r} />
+      {groups.map((g) => {
+        const lines = r.lines.filter((l) => groupOf(l) === g && l.amount !== '0');
+        if (lines.length === 0) return null;
+        return (
+          <Card key={g} padding="none" data-testid={`group-${g}`}>
+            <div className="px-4 pt-4">
+              <CardHeader title={t(`group.${g}`)} />
+            </div>
+            <ul className="divide-y divide-border">
+              {lines.map((l) => (
+                <LineRow key={l.code} line={l} />
+              ))}
+            </ul>
+          </Card>
+        );
+      })}
+      {r.heldSalary.length > 0 && (
+        <Card padding="none" data-testid="group-held">
+          <div className="px-4 pt-4">
+            <CardHeader title={t('group.held')} subtitle={t('heldText')} />
+          </div>
+          <ul className="divide-y divide-border">
+            {r.heldSalary.map((h) => (
+              <li key={h.periodFrom} className="flex items-center gap-4 px-4 py-3">
+                <span className="flex-1">
+                  {t('heldMonth', { month: month(h.periodFrom, true) })}
+                </span>
+                <span className="num font-medium">{money(h.net)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function Total({
+  label,
+  value,
+  strong,
+  className,
+  testId,
+  negative,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+  className?: string;
+  testId?: string;
+  negative?: boolean;
+}) {
+  return (
+    <div
+      className={cn('flex items-baseline justify-between gap-3', className)}
+      {...(testId ? { 'data-testid': testId } : {})}
+      {...(negative !== undefined ? { 'data-negative': negative } : {})}
+    >
+      <dt className={cn('text-callout text-text-2', strong && 'text-body font-semibold text-text')}>
+        {label}
+      </dt>
+      <dd className={cn('num', strong ? 'text-title-3' : 'text-body')}>{value}</dd>
+    </div>
+  );
+}
+
+function Parts({ result }: { result: WireResult }) {
+  const t = useTranslations('settlements.parts');
+  const money = useMoney();
+  const tn = useTranslations('settlements.noticeTreatment');
+  const g = result.gratuity;
+  const b = result.bonus;
+  const s = result.service;
+  return (
+    <Card padding="md" data-testid="parts">
+      <CardHeader title={t('title')} />
+      <DescriptionList
+        columns={2}
+        items={[
+          {
+            label: t('service'),
+            value: t('serviceValue', {
+              years: s.completedYears,
+              months: s.extraMonths,
+              days: s.extraDays,
+            }),
+          },
+          {
+            label: t('notice'),
+            value: `${t('noticeValue', { served: result.notice.servedDays, required: result.notice.requiredDays })} · ${tn(result.notice.treatment)}`,
+          },
+          {
+            label: t('gratuity'),
+            value: !g
+              ? t('gratuityNone')
+              : g.eligible
+                ? `${money(g.amount)} · ${t('years', { years: g.countableYears })}${g.ceilingReached ? ` · ${t('ceiling')}` : ''}`
+                : t('gratuityNotEligible', { years: g.serviceYears }),
+          },
+          {
+            label: t('bonus'),
+            value: !b
+              ? t('bonusNone')
+              : b.eligible
+                ? `${money(b.bonus)} · ${t('rate', { rate: b.rateApplied })}`
+                : t(`exclusion.${(b.exclusion ?? 'no_wages') as 'no_wages'}`),
+          },
+          ...(b && b.exGratia !== '0' ? [{ label: t('exGratia'), value: money(b.exGratia) }] : []),
+          ...result.encashment
+            .filter((e) => e.days !== '0')
+            .map((e) => ({
+              label: t('encashment', { leave: e.label }),
+              value: `${money(e.amount)} · ${t('days', { days: e.days })}`,
+            })),
+        ]}
+      />
+    </Card>
+  );
+}
+
+function useLineWords() {
+  const ti = useTranslations('settlements.item');
+  const tp = useTranslations('settlements.part');
+  const month = useMonthLabel();
+  return (line: WireLine): string => {
+    if (line.labelKey.startsWith('settlement.item.')) {
+      const key = line.labelKey.slice('settlement.item.'.length);
+      const q = { ...(line.labelParams ?? {}) };
+      const part = q['part'] && q['part'] !== 'all' ? tp(q['part'] as 'exempt') : '';
+      const words = ti.has(key as never)
+        ? (ti as unknown as (k: string, v: Record<string, string>) => string)(key, q)
+        : line.labelKey;
+      return part ? `${words} ${part}` : words;
+    }
+    return lineWords(
+      { code: line.code, labelKey: line.labelKey, labelParams: line.labelParams ?? {} },
+      (d) => month(d, true),
+    );
+  };
+}
+
+function useBlockTitle() {
+  const t = useTranslations('settlements.explain');
+  return (block: WireBlock): string => {
+    if (block.title.startsWith('settlement.explain.')) {
+      const key = block.title.slice('settlement.explain.'.length);
+      return t.has(key as never) ? t(key as never) : t('other');
+    }
+    if (block.title.startsWith('policy:')) return t('policy');
+    if (block.title.startsWith('components:separation_tax')) return t('exemption');
+    if (block.title.startsWith('components:gratuity')) return t('gratuity');
+    if (block.title.startsWith('components:bonus') || block.title.startsWith('formula:bonus')) {
+      const monthParam = block.params?.month;
+      return monthParam ? t('bonusMonth', { month: monthParam }) : t('bonus');
+    }
+    return blockWords(block.title);
+  };
+}
+
+function LineRow({ line }: { line: WireLine }) {
+  const t = useTranslations('settlements.line');
+  const money = useMoney();
+  const words = useLineWords();
+  const title = useBlockTitle();
+  const smooth = usePreset('smooth');
+  const [open, setOpen] = useState(false);
+  const detail = line.explain.some((b) => b.steps.length > 0);
+  return (
+    <li data-testid="line">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+        <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <span className="block text-body">{words(line)}</span>
+          {line.requested && line.requested !== line.amount && (
+            <span className="block text-caption text-text-2">
+              {t('was', { amount: money(line.requested), paid: money(line.amount) })}
+            </span>
+          )}
+        </span>
+        <span className="num text-body font-medium">{money(line.amount)}</span>
+        {detail && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={open}
+            leading={open ? <ChevronUp /> : <ChevronDown />}
+            onClick={() => setOpen((v) => !v)}
+            className="ml-auto sm:ml-0"
+            data-testid="line-toggle"
+          >
+            {open ? t('hide') : t('show')}
+          </Button>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <m.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={smooth}
+            className="border-t border-border bg-surface-2 px-4 py-3"
+            data-testid="line-detail"
+          >
+            {line.explain.map((block, i) => (
+              <div key={i} className="mb-2 last:mb-0">
+                <p className="text-caption font-medium text-text-2">{title(block)}</p>
+                <ol className="mt-1 min-w-0 break-words font-mono text-caption">
+                  {block.steps.map((step, j) => (
+                    <li
+                      key={j}
+                      style={{ paddingLeft: `${Math.min(step.depth, 6) * 12}px` }}
+                      className="text-text-2"
+                    >
+                      <span className="text-text">{step.text}</span> ={' '}
+                      <span className="num text-text">{step.value}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </m.div>
+        )}
+      </AnimatePresence>
+    </li>
+  );
+}

@@ -462,6 +462,7 @@ export { decorate as decorateWithApproval };
 export function registerAdjustmentApproval(): void {
   defineApprovalEntity({
     entityType: ADJUSTMENT_ENTITY,
+    subject: 'person',
     readPermission: p['leave.adjustment.read'],
     onApproved: async ({ session, trusted, request }) => {
       const [row] = await trusted.tx

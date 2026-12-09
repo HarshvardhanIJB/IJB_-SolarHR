@@ -34,6 +34,12 @@ import {
   MAKER_STATE as STAT_MAKER_STATE,
   DIRECTOR_STATE as STAT_DIRECTOR_STATE,
 } from './e2e/statutory/env';
+import {
+  APPROVER_STATE as FNF_APPROVER_STATE,
+  MAKER_STATE as FNF_MAKER_STATE,
+  VERIFIER_STATE as FNF_VERIFIER_STATE,
+} from './e2e/settlements/env';
+import { AST_HR_STATE } from './e2e/assets/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -1324,6 +1330,141 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Full and final settlement, statutory bonus and gratuity (WP-37). `fnf-setup` makes its own legal
+    // entity, team, locked August, a September run that pays one leaver's approved settlement (the run locks
+    // only because it matches the approved figures), two more leavers (a draft and one being checked), the
+    // September gratuity provision and a 2026-27 bonus run, and signs in a payroll maker, a second payroll
+    // person, an HR administrator and the paid leaver. The screens run first (1440 and 360 px, light and
+    // dark), then the main flow, then the keyboard-only check, one after another. `fnf-cleanup` (teardown)
+    // removes everything it made. E2E_FNF_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'fnf-setup',
+      testMatch: /settlements\/setup\.spec\.ts/,
+      teardown: 'fnf-cleanup',
+      dependencies: process.env.E2E_FNF_ONLY ? [] : ['stat-keyboard'],
+    },
+    { name: 'fnf-cleanup', testMatch: /settlements\/cleanup\.spec\.ts/ },
+    {
+      name: 'fnf',
+      testMatch: /settlements\/screens\.spec\.ts/,
+      dependencies: ['fnf-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: FNF_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'fnf-phone',
+      testMatch: /settlements\/screens\.spec\.ts/,
+      dependencies: ['fnf-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: FNF_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so each is its own project: they run one after another.
+    {
+      name: 'fnf-flow',
+      testMatch: /settlements\/flow\.spec\.ts/,
+      dependencies: ['fnf', 'fnf-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: FNF_VERIFIER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'fnf-keyboard',
+      testMatch: /settlements\/keyboard\.spec\.ts/,
+      dependencies: ['fnf-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: FNF_APPROVER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Assets, record changes, moves and celebrations (WP-55; AST-01, PPL-06, PPL-07, PPL-10). Need the
+    // database and MinIO. `ast-setup` makes five invented people on seats of their own (AST-*), their own
+    // equipment and kit, and signs in two HR people and one employee; the screens run first (1440 and 360 px,
+    // light and dark), then the story (kit signed on a phone, address change, promotion with its letter, exit
+    // recovery), then the keyboard check. `ast-cleanup` (teardown) removes only this package's rows.
+    // E2E_AST_ONLY=true skips the projects before it (it uses none of their data).
+    {
+      name: 'ast-setup',
+      testMatch: /assets\/setup\.spec\.ts/,
+      teardown: 'ast-cleanup',
+      dependencies: process.env.E2E_AST_ONLY ? [] : ['fnf-keyboard'],
+    },
+    { name: 'ast-cleanup', testMatch: /assets\/cleanup\.spec\.ts/ },
+    {
+      name: 'ast',
+      testMatch: /(assets|movements)\/screens\.spec\.ts/,
+      dependencies: ['ast-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        storageState: AST_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'ast-phone',
+      testMatch: /(assets|movements)\/screens\.spec\.ts/,
+      dependencies: ['ast-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        storageState: AST_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'ast-flow',
+      testMatch: /assets\/flow\.spec\.ts/,
+      dependencies: ['ast', 'ast-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'ast-keyboard',
+      testMatch: /assets\/keyboard\.spec\.ts/,
+      dependencies: ['ast-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        storageState: AST_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1331,7 +1472,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['stat-keyboard'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['ast-keyboard'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

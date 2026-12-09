@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
   approvalRequests,
   costCentres,
   departments,
   designations,
+  employments,
   grades,
   legalEntities,
   locations,
@@ -21,6 +22,7 @@ import {
   nextNumber,
   submitForApproval,
   ValidationError,
+  type ApprovalRequestRow,
   type ScopedSession,
 } from '@solarhr/core';
 import { orgPermissions as p } from './permissions';
@@ -248,6 +250,41 @@ function labelOf(input: ChangeInput, current: PositionNode | null): string {
   return base;
 }
 
+/** The record of one proposed change, with the scope columns of its result. */
+async function insertRequest(
+  s: ScopedSession,
+  input: ChangeInput,
+  current: PositionNode | null,
+  result: VersionValues,
+  makerId: string | null,
+) {
+  const payload: Record<string, unknown> =
+    input.kind === 'create' ||
+    input.kind === 'update' ||
+    input.kind === 'move' ||
+    input.kind === 'reporting_line'
+      ? { values: input.values }
+      : {};
+  const [request] = await s.tx
+    .insert(positionChangeRequests)
+    .values({
+      orgId: s.actor.orgId,
+      kind: input.kind,
+      status: 'pending',
+      positionId: current?.positionId ?? null,
+      payload,
+      effectiveFrom: input.effectiveFrom,
+      reason: input.reason ?? null,
+      label: labelOf(input, current),
+      departmentId: result.departmentId,
+      legalEntityId: result.legalEntityId,
+      createdBy: makerId,
+      updatedBy: makerId,
+    })
+    .returning();
+  return request!;
+}
+
 const VERB: Record<ChangeInput['kind'], string> = {
   create: 'New position',
   update: 'Change position',
@@ -309,35 +346,12 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
     throw new AccessDeniedError();
   await validateResult(s.tx, orgId, input, result, current, nodes);
 
-  const label = labelOf(input, current);
-  const payload: Record<string, unknown> =
-    input.kind === 'create' ||
-    input.kind === 'update' ||
-    input.kind === 'move' ||
-    input.kind === 'reporting_line'
-      ? { values: input.values }
-      : {};
-  const [request] = await s.tx
-    .insert(positionChangeRequests)
-    .values({
-      orgId,
-      kind: input.kind,
-      status: 'pending',
-      positionId: current?.positionId ?? null,
-      payload,
-      effectiveFrom: input.effectiveFrom,
-      reason: input.reason ?? null,
-      label,
-      departmentId: result.departmentId,
-      legalEntityId: result.legalEntityId,
-      createdBy: s.actor.userId,
-      updatedBy: s.actor.userId,
-    })
-    .returning();
+  const request = await insertRequest(s, input, current, result, s.actor.userId);
+  const label = request.label;
   await s.audit({
     action: 'org.position.change.propose',
     entityType: 'org.position_change',
-    entityId: request!.id,
+    entityId: request.id,
     after: {
       kind: input.kind,
       positionId: current?.positionId ?? null,
@@ -347,13 +361,15 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
   });
   const approval = await submitForApproval(s, {
     entityType: ENTITY_TYPE,
-    entityId: request!.id,
+    entityId: request.id,
     makerId: s.actor.userId!,
     title: `${VERB[input.kind]}: ${label}`.slice(0, 200),
     facts: {
       kind: input.kind,
       departmentId: result.departmentId,
       ...(result.legalEntityId ? { legalEntityId: result.legalEntityId } : {}),
+      // A change to a filled seat is about its holder: they never approve it.
+      ...(current?.holder ? { subjectId: current.holder.personId } : {}),
     },
   });
   return { request: request!, approvalRequestId: approval.id };
@@ -629,6 +645,35 @@ export async function applyChangeRequest(
   return { positionId: positionId!, versionId: written.versionId };
 }
 
+/**
+ * Records a change that another approval has already decided (an employee movement, WP-55) and
+ * applies it through the same path as a position change: the request is kept as approved, the
+ * checks and the version are `applyChangeRequest`'s. The session needs no permission of its own,
+ * so the caller must have checked who may propose and approve.
+ */
+export async function applyDecidedChange(
+  trusted: ScopedSession,
+  rawInput: Extract<ChangeInput, { kind: 'update' | 'move' | 'reporting_line' }>,
+  decided: { proposedBy: string | null; approvedBy: string | null },
+): Promise<{ changeRequestId: string }> {
+  const input = changeInputSchema.parse(rawInput) as typeof rawInput;
+  assertDate(input.effectiveFrom);
+  const orgId = trusted.actor.orgId;
+  const asOf = await orgToday(trusted.tx, orgId);
+  const probeDate = input.effectiveFrom > asOf ? input.effectiveFrom : asOf;
+  const [current] = await loadNodes(
+    trusted.tx,
+    orgId,
+    probeDate,
+    eq(positions.id, input.positionId),
+  );
+  if (!current) throw new NotFoundError();
+  const result = resultOf(input, current);
+  const request = await insertRequest(trusted, input, current, result, decided.proposedBy);
+  await applyChangeRequest(trusted, request.id, decided.approvedBy);
+  return { changeRequestId: request.id };
+}
+
 async function setRequestStatus(
   trusted: ScopedSession,
   requestId: string,
@@ -645,6 +690,34 @@ async function setRequestStatus(
     );
 }
 
+/**
+ * Whoever holds the changed seat today (person ids): the holder may change between proposal and
+ * decision, and the one in the seat at decision time must not approve a change to it.
+ */
+async function currentHolders(s: ScopedSession, request: ApprovalRequestRow): Promise<string[]> {
+  const orgId = s.actor.orgId;
+  const [change] = await s.tx
+    .select({ positionId: positionChangeRequests.positionId })
+    .from(positionChangeRequests)
+    .where(
+      and(eq(positionChangeRequests.orgId, orgId), eq(positionChangeRequests.id, request.entityId)),
+    );
+  if (!change?.positionId) return [];
+  const today = await orgToday(s.tx, orgId);
+  const rows = await s.tx
+    .select({ personId: employments.personId })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, orgId),
+        eq(employments.positionId, change.positionId),
+        lte(employments.startDate, today),
+        or(isNull(employments.endDate), gte(employments.endDate, today)),
+      ),
+    );
+  return rows.map((row) => row.personId);
+}
+
 let registered = false;
 /** Registers the approval entity for position changes (idempotent). */
 export function registerChangeApproval(): void {
@@ -652,6 +725,8 @@ export function registerChangeApproval(): void {
   registered = true;
   defineApprovalEntity({
     entityType: ENTITY_TYPE,
+    subject: 'optional',
+    currentSubjects: currentHolders,
     readPermission: p['org.position.read'],
     onApproved: ({ trusted, request, session }) =>
       applyChangeRequest(trusted, request.entityId, session.actor.userId).then(() => undefined),

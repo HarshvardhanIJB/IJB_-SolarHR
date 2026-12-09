@@ -144,7 +144,9 @@ export async function expectScreen(page: Page, name: string, options: ScreenOpti
     [
       HIDE_CHROME_ID,
       // The dev server's own issue badge (a server warning shows it) is no part of the product either.
-      '[data-sh-chrome] { visibility: hidden !important; } nextjs-portal { display: none !important; }',
+      // Content that changes with the day and with what other tests left behind (the home's
+      // celebrations card) is marked and left out, so it cannot move the rest of the picture.
+      '[data-sh-chrome] { visibility: hidden !important; } nextjs-portal, [data-e2e-volatile] { display: none !important; }',
     ],
   );
   try {

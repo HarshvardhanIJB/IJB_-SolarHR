@@ -43,6 +43,7 @@ import {
   type RunRow,
 } from './gather';
 import { fireRunLocked, fireRunPaid } from './hooks';
+import { paidReleases } from './release-check';
 import { runVarianceView } from './variance-service';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
@@ -358,6 +359,8 @@ export function registerStageApprovals(): void {
     };
   defineApprovalEntity({
     entityType: VERIFY_ENTITY,
+    subject: 'none',
+    noSubjectReason: 'A payroll run covers every employee of the entity, not one person.',
     readPermission: p['payroll.run.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);
@@ -389,6 +392,8 @@ export function registerStageApprovals(): void {
   });
   defineApprovalEntity({
     entityType: APPROVE_ENTITY,
+    subject: 'none',
+    noSubjectReason: 'A payroll run covers every employee of the entity, not one person.',
     readPermission: p['payroll.run.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);
@@ -554,6 +559,10 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
   if (rows.some((r) => r.state === 'included' && r.mode !== 'release' && r.resultStatus !== 'ok'))
     throw new ConflictError('errors.payrollRun.blockedPeople');
+  // Money becomes final here: a release on a row this run does not pay is refused, never marked
+  // released (WP-37 review 8; the database refuses such a row too).
+  if (rows.some((r) => r.releasesRowId !== null && r.state !== 'included'))
+    throw new ConflictError('errors.payrollRun.releaseNotPaid');
   const replay = await replayStoredRun(s, run);
   if (!replay.identical) throw new ConflictError('errors.payrollRun.replayDiffers');
   const digest = await digestOfRun(s, run.id);
@@ -579,7 +588,8 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
     });
   }
   // Holds released by this run.
-  const releasing = rows.filter((r) => r.releasesRowId);
+  const paid = new Set(paidReleases(rows));
+  const releasing = rows.filter((r) => r.releasesRowId !== null && paid.has(r.releasesRowId));
   for (const r of releasing) {
     const [held] = await t.tx
       .select()

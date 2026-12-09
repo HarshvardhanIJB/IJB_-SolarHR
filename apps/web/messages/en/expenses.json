@@ -18,6 +18,7 @@
     "notFound": "That claim, bill or record was not found.",
     "document": "The bill file could not be accepted. Use a photo (JPEG, PNG) or a PDF of up to 8 MB.",
     "makerChecker": "The person who made this cannot decide it.",
+    "subjectChecker": "This claim is for you, so someone else has to decide it.",
     "noPerson": "Your login is not linked to an employee record, so you cannot file claims yet.",
     "noSeat": "There is no position on record for this person today, so a claim cannot be made.",
     "purposeLength": "Say what the claim is for in 3 to 200 characters.",

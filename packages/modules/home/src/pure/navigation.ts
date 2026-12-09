@@ -70,7 +70,8 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['leave.balance.read'],
     matchPrefix: false,
   },
-  { id: 'my-record', group: 'my_space', href: '/staff/me', needsPerson: true },
+  { id: 'my-record', group: 'my_space', href: '/staff/me', needsPerson: true, matchPrefix: false },
+  { id: 'my-assets', group: 'my_space', href: '/staff/me/assets', needsPerson: true },
   {
     id: 'my-payslips',
     group: 'my_space',
@@ -101,7 +102,7 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['period.verify.team'],
   },
   // Organisation
-  { id: 'company', group: 'organisation', href: '/staff/company' },
+  { id: 'company', group: 'organisation', href: '/staff/company', matchPrefix: false },
   {
     id: 'org-chart',
     group: 'organisation',
@@ -120,6 +121,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/organisation',
     anyOf: ['org.position.read'],
     matchPrefix: false,
+  },
+  {
+    id: 'assets',
+    group: 'organisation',
+    href: '/staff/assets',
+    wideAnyOf: ['assets.register.read'],
+  },
+  {
+    id: 'celebrations',
+    group: 'organisation',
+    href: '/staff/company/celebrations',
+    anyOf: ['people.celebrations.read'],
   },
   // Hiring
   {
@@ -180,6 +193,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'people',
     href: '/staff/people/probation',
     anyOf: ['joining.probation.read'],
+  },
+  { id: 'moves', group: 'people', href: '/staff/people/moves', anyOf: ['movements.move.read'] },
+  {
+    id: 'record-changes',
+    group: 'people',
+    href: '/staff/people/changes',
+    wideAnyOf: ['people.profile.manage'],
   },
   {
     id: 'compensation',
@@ -245,6 +265,26 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/compliance',
     anyOf: ['statutory.calendar.read'],
     matchPrefix: true,
+  },
+  {
+    id: 'settlements',
+    group: 'pay',
+    href: '/staff/payroll/settlements',
+    anyOf: ['settlements.settlement.read'],
+    matchPrefix: true,
+  },
+  {
+    id: 'bonus',
+    group: 'pay',
+    href: '/staff/payroll/bonus',
+    anyOf: ['settlements.bonus.read'],
+    matchPrefix: true,
+  },
+  {
+    id: 'gratuity',
+    group: 'pay',
+    href: '/staff/payroll/gratuity',
+    anyOf: ['settlements.gratuity.read'],
   },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },

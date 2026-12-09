@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
-import { orgs } from '@solarhr/db';
+import { approvalAssignments, orgs, people } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -136,6 +137,35 @@ describe.skipIf(!gate.available)('approvals and notifications tRPC (database)', 
       { id: two.request.id, ok: true, status: 'approved' },
       { id: own.request.id, ok: false, error: 'errors.approvals.makerChecker' },
       { id: missing, ok: false, error: 'errors.core.notFound' },
+    ]);
+  });
+
+  it('bulk approve refuses a request the viewer is the subject of', async () => {
+    const db = t.client.db;
+    const [manager] = await db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.orgId, t.orgId), eq(people.userId, t.userId('manager'))));
+    // About the hiring manager, who holds the first step's role: assigned to someone else, so an
+    // assignment from before the subject rule is simulated for one of them.
+    const stale = await r.submitClaim('employee', { amountPaise: 100n, subjectId: manager!.id });
+    await db
+      .update(approvalAssignments)
+      .set({ approverId: t.userId('manager') })
+      .where(
+        and(
+          eq(approvalAssignments.requestId, stale.request.id),
+          eq(approvalAssignments.status, 'pending'),
+        ),
+      );
+    const fresh = await r.submitClaim('employee', { amountPaise: 100n, subjectId: manager!.id });
+    const results = await as('manager').approvals.bulkApprove({
+      ids: [stale.request.id, fresh.request.id],
+    });
+    expect(results).toEqual([
+      { id: stale.request.id, ok: false, error: 'errors.approvals.subjectChecker' },
+      // Never assigned and not a reader of approvals: the request does not exist for them.
+      { id: fresh.request.id, ok: false, error: 'errors.core.notFound' },
     ]);
   });
 

@@ -306,3 +306,36 @@ export function expenseRows(work: ExpenseWorkFact): NeedRow[] {
   }
   return rows;
 }
+
+export interface SettlementWorkFact {
+  prepare: { count: number; earliestDue: string | null; overdue: boolean } | null;
+  pay: { count: number; earliestDue: string | null; overdue: boolean } | null;
+}
+
+/**
+ * Final settlements waiting for this person: drafts to prepare (never their own) and approved ones
+ * to pay with the payroll run. One row each, the count and the nearest pay-by date; overdue when
+ * any is past its statutory deadline. Verification and approval arrive as approvals.
+ */
+export function settlementRows(work: SettlementWorkFact): NeedRow[] {
+  const rows: NeedRow[] = [];
+  if (work.prepare && work.prepare.count > 0)
+    rows.push({
+      id: 'settlement_prepare:desk',
+      kind: 'settlement_prepare',
+      count: work.prepare.count,
+      href: '/staff/payroll/settlements',
+      dueOn: work.prepare.earliestDue,
+      overdue: work.prepare.overdue,
+    });
+  if (work.pay && work.pay.count > 0)
+    rows.push({
+      id: 'settlement_pay:payroll',
+      kind: 'settlement_pay',
+      count: work.pay.count,
+      href: '/staff/payroll/settlements',
+      dueOn: work.pay.earliestDue,
+      overdue: work.pay.overdue,
+    });
+  return rows;
+}
