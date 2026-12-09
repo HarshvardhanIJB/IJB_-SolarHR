@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import type { RouterOutputs } from '../org/hooks';
 import { ApprovalActions } from '../records/approval-actions';
+import { NoOtherApprover } from '../records/no-other-approver';
 import { DateField, day, money, Row, useErrorText, useFail, useNs } from '../records/shared';
 
 type View = RouterOutputs['assets']['clearance']['get'];
@@ -136,6 +137,9 @@ export function ClearancePage({ personId }: { personId: string }) {
         <Banner tone="positive" title={t('approvedTitle')} className="mb-6">
           {t('approvedBody')}
         </Banner>
+      )}
+      {clearance?.status === 'pending' && clearance.approvalRequestId && (
+        <NoOtherApprover requestId={clearance.approvalRequestId} takeBack />
       )}
       {clearance?.returnedReason && (
         <Banner tone="warning" title={t('returnedTitle')} className="mb-6">

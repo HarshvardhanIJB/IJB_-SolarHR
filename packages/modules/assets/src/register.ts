@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { and, asc, desc, eq, ilike, or, sql } from '@solarhr/db/orm';
 import {
+  approvalRequests,
   assetEvents as assetHistory,
   assetHoldings,
   assets,
@@ -664,6 +665,19 @@ export async function getAsset(s: ScopedSession, assetId: string) {
     })
     .from(assetWriteOffs)
     .where(and(eq(assetWriteOffs.assetId, assetId), eq(assetWriteOffs.status, 'pending')));
+  const [approval] = writeOff
+    ? await s.tx
+        .select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.entityType, WRITE_OFF_ENTITY),
+            eq(approvalRequests.entityId, writeOff.id),
+          ),
+        )
+        .orderBy(desc(approvalRequests.createdAt))
+        .limit(1)
+    : [];
   const [holding] = await s.tx
     .select({ id: assetHoldings.id, issuedOn: assetHoldings.issuedOn })
     .from(assetHoldings)
@@ -676,7 +690,11 @@ export async function getAsset(s: ScopedSession, assetId: string) {
     note: asset!.note,
     holding: holding ?? null,
     writeOff: writeOff
-      ? { ...writeOff, recoveryPaise: writeOff.recoveryPaise?.toString() ?? null }
+      ? {
+          ...writeOff,
+          recoveryPaise: writeOff.recoveryPaise?.toString() ?? null,
+          approvalRequestId: approval?.id ?? null,
+        }
       : null,
     history,
     can: {

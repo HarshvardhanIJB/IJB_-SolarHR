@@ -1,6 +1,9 @@
-import { eq, sql } from '@solarhr/db/orm';
-import { movements, notifications } from '@solarhr/db';
+import { and, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import { movements, notifications, roleAssignments, roles } from '@solarhr/db';
 import {
+  withdrawRequest,
+  sendBackRequest,
+  getRequestDetail,
   approveRequest,
   listInbox,
   NotFoundError,
@@ -52,6 +55,35 @@ describe.skipIf(!gate.available)('movements: review findings (database)', () => 
   });
   const statusOf = async (id: string) =>
     (await t.client.db.select().from(movements).where(eq(movements.id, id)))[0]!;
+
+  /** Leaves `userId` as the only holder of the roles that could approve. */
+  const onlyApprover = async (userId: string) => {
+    const approving = await t.client.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(inArray(roles.key, ['hr_admin', 'admin']));
+    await t.client.db.delete(roleAssignments).where(
+      and(
+        inArray(
+          roleAssignments.roleId,
+          approving.map((r) => r.id),
+        ),
+        ne(roleAssignments.userId, userId),
+      ),
+    );
+  };
+  const noticesOfNoApprover = async (userId: string) =>
+    (
+      await t.client.db
+        .select()
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, userId),
+            eq(notifications.eventKey, 'approvals.request.no_other_approver'),
+          ),
+        )
+    ).length;
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -225,5 +257,46 @@ describe.skipIf(!gate.available)('movements: review findings (database)', () => 
       payRevision: true,
       payMarker: 'pending',
     });
+  });
+
+  // Last: it takes the approving roles away from everyone but the person the move is about.
+  it('says no one else can approve a move only its subject could, and lets it be taken back', async () => {
+    const subject = await addStaffUser(t, {
+      name: 'Only Demo-Approver',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: person('POS-0011'),
+    });
+    // The HR executive of the demo covers one company only.
+    const maker = await addStaffUser(t, {
+      name: 'Maker Demo-Exec',
+      role: 'hr_executive',
+      scope: 'all',
+      personId: null,
+    });
+    // Others who are not the subject may send it back or reject it: no refusal of ours stops them.
+    const first = await as(maker, (s) => proposeMovement(s, rename('POS-0011', 'First Lead')));
+    await as(hrAdmin, (s) =>
+      sendBackRequest(s, first.approvalRequestId, { comment: 'Another title, please' }),
+    );
+    await as(maker, (s) => resubmitMovement(s, first.id));
+    await as(hrAdmin, (s) =>
+      rejectRequest(s, first.approvalRequestId, { comment: 'Not this year' }),
+    );
+    expect((await statusOf(first.id)).status).toBe('rejected');
+
+    await onlyApprover(subject.userId!);
+    const proposed = await as(maker, (s) => proposeMovement(s, rename('POS-0011', 'Only Lead')));
+    const detail = await as(maker, (s) => getRequestDetail(s, proposed.approvalRequestId));
+    expect(detail.noOtherApprover).toBe(true);
+    expect(detail.can.withdraw).toBe(true);
+    expect(detail.assignments).toEqual([]);
+    expect(await noticesOfNoApprover(maker.userId!)).toBe(1);
+    await expect(
+      as(subject, (s) => approveRequest(s, proposed.approvalRequestId)),
+    ).rejects.toMatchObject({ code: 'errors.approvals.subjectChecker' });
+    expect((await statusOf(proposed.id)).status).toBe('pending');
+    await as(maker, (s) => withdrawRequest(s, proposed.approvalRequestId));
+    expect((await statusOf(proposed.id)).status).toBe('withdrawn');
   });
 });

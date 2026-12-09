@@ -174,6 +174,25 @@ test('at exit the recovery is approved and ready for the settlement', async ({
   await expect(hr.getByText('Sent for approval')).toBeVisible();
   await expect(hr.getByTestId('approve')).toHaveCount(0);
 
+  // If only the person concerned could approve it, the screen says so and offers the way out. The
+  // demo has other approvers, so the engine's answer is altered on its way to the screen (that the
+  // engine gives this answer is a database test).
+  const warning = hr.getByTestId('no-other-approver');
+  await expect(warning).toHaveCount(0);
+  const detail = (url: URL) => url.pathname.includes('approvals.request.get');
+  await hr.route(detail, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    await route.fulfill({
+      response,
+      body: body.replace('"noOtherApprover":false', '"noOtherApprover":true'),
+    });
+  });
+  await hr.reload();
+  await expect(warning).toContainText('No one else can approve this');
+  await expect(warning.getByRole('button', { name: 'Take it back' })).toBeVisible();
+  await hr.unroute(detail);
+
   const approver = await open(browser, baseURL!, AST_APPROVER_STATE);
   await approver.goto(`/staff/assets/clearance/${env.persons.story}`);
   await approver.getByTestId('approve').click();

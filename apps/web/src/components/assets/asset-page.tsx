@@ -30,6 +30,7 @@ import {
   useFail,
   useNs,
 } from '../records/shared';
+import { NoOtherApprover } from '../records/no-other-approver';
 import { AssetForm } from './asset-form';
 import { statusTone } from './register-page';
 
@@ -124,6 +125,9 @@ export function AssetPage({ assetId }: { assetId: string }) {
         >
           {t('reasonGiven', { reason: asset.writeOff.reason })}
         </Banner>
+      )}
+      {asset.writeOff?.approvalRequestId && (
+        <NoOtherApprover requestId={asset.writeOff.approvalRequestId} takeBack />
       )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">

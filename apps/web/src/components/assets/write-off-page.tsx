@@ -4,6 +4,7 @@ import { Banner, Button, Card, Page, PageHeader, PageSkeleton } from '@solarhr/u
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { ApprovalActions } from '../records/approval-actions';
+import { NoOtherApprover } from '../records/no-other-approver';
 import { money, useErrorText, useNs } from '../records/shared';
 
 /** Where a second person decides a retire or write-off request. */
@@ -28,6 +29,9 @@ export function WriteOffPage({ writeOffId }: { writeOffId: string }) {
   return (
     <Page width="reading">
       <PageHeader title={`${asset.data.name} (${asset.data.tag})`} />
+      {asset.data.writeOff?.approvalRequestId && (
+        <NoOtherApprover requestId={asset.data.writeOff.approvalRequestId} takeBack />
+      )}
       <Card padding="lg">
         {asset.data.writeOff ? (
           <>

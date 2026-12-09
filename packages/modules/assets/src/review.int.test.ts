@@ -1,4 +1,4 @@
-import { and, eq, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, ne, sql } from '@solarhr/db/orm';
 import {
   assetClearanceLines,
   assetClearances,
@@ -8,11 +8,16 @@ import {
   assetReports,
   employments,
   notifications,
+  roleAssignments,
+  roles,
 } from '@solarhr/db';
 import {
   approveRequest,
   getRequestDetail,
   listInbox,
+  rejectRequest,
+  sendBackRequest,
+  withdrawRequest,
   withScope,
   type Actor,
   type ScopedSession,
@@ -27,6 +32,7 @@ import {
   CHANGED_HOLDINGS_COMMENT,
   clearanceView,
   createAsset,
+  getAsset,
   issueHandover,
   openClearance,
   reportProblem,
@@ -77,14 +83,43 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
       .from(assetHoldings)
       .where(and(eq(assetHoldings.personId, person(code)), eq(assetHoldings.outcome, 'held')));
   /** Opens a clearance, marks everything not returned and sends it. */
-  const sendClearance = async (code: string) => {
-    const { id } = await as(hrExec, (s) => openClearance(s, { personId: person(code) }));
-    const view = await as(hrExec, (s) => clearanceView(s, person(code)));
+  const sendClearance = async (code: string, maker = hrExec) => {
+    const { id } = await as(maker, (s) => openClearance(s, { personId: person(code) }));
+    const view = await as(maker, (s) => clearanceView(s, person(code)));
     for (const line of view.clearance!.lines)
-      await as(hrExec, (s) => setClearanceLine(s, { lineId: line.id, outcome: 'not_returned' }));
-    const sent = await as(hrExec, (s) => submitClearance(s, id));
+      await as(maker, (s) => setClearanceLine(s, { lineId: line.id, outcome: 'not_returned' }));
+    const sent = await as(maker, (s) => submitClearance(s, id));
     return { id, ...sent };
   };
+
+  /** Leaves `userId` as the only holder of the roles that could approve. */
+  const onlyApprover = async (userId: string) => {
+    const approving = await t.client.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(inArray(roles.key, ['hr_admin', 'admin']));
+    await t.client.db.delete(roleAssignments).where(
+      and(
+        inArray(
+          roleAssignments.roleId,
+          approving.map((r) => r.id),
+        ),
+        ne(roleAssignments.userId, userId),
+      ),
+    );
+  };
+  const noticesOfNoApprover = async (userId: string) =>
+    (
+      await t.client.db
+        .select()
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, userId),
+            eq(notifications.eventKey, 'approvals.request.no_other_approver'),
+          ),
+        )
+    ).length;
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -114,6 +149,10 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     await expect(as(subject, (s) => approveRequest(s, approvalRequestId))).rejects.toMatchObject({
       code: 'errors.approvals.subjectChecker',
     });
+    // Anyone else decides it: no refusal of ours stands in their way.
+    await as(hrAdmin, (s) => sendBackRequest(s, approvalRequestId, { comment: 'Check again' }));
+    const view = await as(hrExec, (s) => clearanceView(s, person('POS-0007')));
+    expect(view.clearance!.status).toBe('draft');
   });
 
   it('moves the papers about a person along with them, decided clearances included', async () => {
@@ -359,5 +398,65 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
     // Sixty days (the demo pack) after it was due, nothing is sent for it any more.
     await t.client.db.execute(sql.raw('delete from asset_reminders'));
     expect((await runAssetReminders(t.client.db, { now: near(400) })).replacement).toBe(0);
+  });
+
+  // Last: it takes the approving roles away from everyone but the person concerned.
+  it('says no one else can approve a write-off or recovery only its subject could', async () => {
+    const subject = await addStaffUser(t, {
+      name: 'Only Demo-Holder',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: person('POS-0011'),
+    });
+    const assetId = await laptop('RV-ONLY-1');
+    await issue('POS-0011', [{ typeId: type('LAPTOP'), assetId }]);
+    const lost = () =>
+      as(hrAdmin, (s) =>
+        requestWriteOff(s, assetId, { toStatus: 'lost', reason: 'Not found at the site' }),
+      );
+    // Someone else who is not the subject rejects the first: nothing of ours stops them.
+    const other = await addStaffUser(t, {
+      name: 'Other Demo-Admin',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: null,
+    });
+    const first = await lost();
+    await as(other, (s) =>
+      rejectRequest(s, first.approvalRequestId, { comment: 'Look once more' }),
+    );
+
+    await onlyApprover(subject.userId!);
+    const check = async (maker: Actor, requestId: string) => {
+      const detail = await as(maker, (s) => getRequestDetail(s, requestId));
+      expect(detail.noOtherApprover).toBe(true);
+      expect(detail.can.withdraw).toBe(true);
+      expect(detail.assignments).toEqual([]);
+      await expect(as(subject, (s) => approveRequest(s, requestId))).rejects.toMatchObject({
+        code: 'errors.approvals.subjectChecker',
+      });
+      await as(maker, (s) => withdrawRequest(s, requestId));
+    };
+
+    const writeOff = await lost();
+    expect((await as(hrAdmin, (s) => getAsset(s, assetId))).writeOff).toMatchObject({
+      approvalRequestId: writeOff.approvalRequestId,
+    });
+    await check(hrAdmin, writeOff.approvalRequestId);
+    expect(await noticesOfNoApprover(hrAdmin.userId!)).toBe(1);
+    expect((await as(hrAdmin, (s) => getAsset(s, assetId))).writeOff).toBeNull();
+
+    // The demo's HR executive covers one company only.
+    const maker = await addStaffUser(t, {
+      name: 'Maker Demo-Exec',
+      role: 'hr_executive',
+      scope: 'all',
+      personId: null,
+    });
+    const clearance = await sendClearance('POS-0011', maker);
+    await check(maker, clearance.approvalRequestId);
+    expect(await noticesOfNoApprover(maker.userId!)).toBe(1);
+    const view = await as(maker, (s) => clearanceView(s, person('POS-0011')));
+    expect(view.clearance).toMatchObject({ status: 'draft', returnedReason: null });
   });
 });

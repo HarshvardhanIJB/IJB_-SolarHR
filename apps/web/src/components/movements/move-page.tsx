@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { ApprovalActions } from '../records/approval-actions';
+import { NoOtherApprover } from '../records/no-other-approver';
 import { day, useErrorText, useFail, useNs } from '../records/shared';
 import { BeforeAfter, moveTone } from './shared';
 
@@ -68,6 +69,9 @@ export function MovePage({ movementId }: { movementId: string }) {
         <Banner tone="negative" title={t('failure')} className="mb-6">
           {te.has(failure) ? te(failure, failureDate ? { date: day(failureDate) } : {}) : ''}
         </Banner>
+      )}
+      {move.status === 'pending' && move.approvalRequestId && (
+        <NoOtherApprover requestId={move.approvalRequestId} />
       )}
       <Card>
         <BeforeAfter before={move.before} after={move.after} />

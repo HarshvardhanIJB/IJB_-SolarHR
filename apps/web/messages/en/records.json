@@ -283,6 +283,7 @@
     "rejectTitle": "Why is it rejected?",
     "sendBackTitle": "What needs changing?",
     "comment": "Comment",
-    "decided": "Decision recorded"
+    "decided": "Decision recorded",
+    "takeBack": "Take it back"
   }
 }
