@@ -141,7 +141,6 @@ const screens: Screen[] = [
   },
   {
     name: 'shift-edit',
-    picker: true,
     state: HR_STATE,
     path: () => '/staff/attendance/shifts',
     prepare: async (page) => {
