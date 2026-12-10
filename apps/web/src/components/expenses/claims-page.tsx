@@ -1,10 +1,11 @@
 'use client';
 
-import { Banner, CollectionPage, EmptyState, Skeleton } from '@solarhr/ui';
+import { CollectionPage, EmptyState, Skeleton } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { ClaimsTable } from './claims-table';
 import { useErrorText } from './hooks';
+import { LoadError } from '../load-error';
 
 /** Every claim the signed-in person may read (their team's, or everyone's), with status and where it waits. */
 export function ClaimsPage() {
@@ -14,9 +15,9 @@ export function ClaimsPage() {
   return (
     <CollectionPage
       header={{ title: t('title'), subtitle: t('subtitle') }}
-      above={list.isError ? <Banner tone="negative" title={errorText(list.error)} /> : undefined}
+      above={list.isError ? <LoadError query={list} title={errorText(list.error)} /> : undefined}
       table={
-        list.isLoading ? (
+        list.isLoadingError ? null : list.isLoading ? (
           <Skeleton className="h-48" rounded="card" />
         ) : (
           <ClaimsTable

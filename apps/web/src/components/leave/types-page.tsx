@@ -25,6 +25,7 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { useAccess, useErrorText, type LeaveTypeRow } from './hooks';
 import { LeaveSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<LeaveTypeRow>();
 const EMPLOYMENT_TYPES = ['permanent', 'fixed_term', 'probation', 'trainee', 'consultant'] as const;
@@ -124,11 +125,11 @@ export function TypesPage() {
         above={
           <>
             <LeaveSectionNav />
-            {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+            {list.isError && <LoadError query={list} title={errorText(list.error)} />}
           </>
         }
         table={
-          !list.isLoading && rows.length === 0 ? (
+          list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
             <FirstRun
               illustration="documents"
               title={t('emptyTitle')}

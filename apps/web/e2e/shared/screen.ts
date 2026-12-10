@@ -29,10 +29,9 @@ export interface FixedText {
   to: string;
 }
 
-/** The two notations of a date the screens print: "6 Dec 2026" and "Dec 6, 2026". */
+/** A date as the screens print it, day first: "6 Dec 2026" (September is "Sept"). */
 export const DATE_TEXT: FixedText[] = [
-  { pattern: /\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/, to: '28 Mar 2026' },
-  { pattern: /\b[A-Z][a-z]{2} \d{1,2}, \d{4}\b/, to: 'Mar 28, 2026' },
+  { pattern: /\b\d{1,2} [A-Z][a-z]{2,3} \d{4}\b/, to: '28 Mar 2026' },
 ];
 
 export interface ScreenOptions {
@@ -68,6 +67,53 @@ async function fixText(page: Page, rules: FixedText[]) {
   );
 }
 
+/** "Oct 28" or "October 28": a month before its day. "28 Oct 2 days" is not one. */
+const MONTH_FIRST = /(?<!\d )\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}\b/;
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sept',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/**
+ * The words behind a picture, which nobody reads by eye: no date on the page is written month first,
+ * and every date picker shows its chosen day as "28 Oct 2026".
+ */
+export async function expectDayFirst(page: Page, name: string) {
+  const shown = await page.locator('body').innerText();
+  expect(shown.match(MONTH_FIRST)?.[0], `${name}: a date written month first`).toBeUndefined();
+  const pickers = await page
+    .locator('[data-date-value]')
+    .evaluateAll((els) =>
+      els.map((el) => [el.getAttribute('data-date-value')!, el.textContent!] as const),
+    );
+  for (const [iso, text] of pickers) {
+    const [year, month, day] = iso.split('-').map(Number) as [number, number, number];
+    expect(text, `${name}: date picker`).toBe(`${day} ${MONTHS[month - 1]} ${year}`);
+  }
+}
+
+/**
+ * For a screen whose picture shows a date picker with a chosen day: the picker is there and says that
+ * day first. With a dialog or side sheet open, the picker meant is the one inside it.
+ */
+export async function expectPickedDate(page: Page) {
+  const dialog = page.locator('[role="dialog"]');
+  const scope = (await dialog.count()) > 0 ? dialog : page.locator('body');
+  await expect(scope.locator('[data-date-value]').first()).toHaveText(
+    /^\d{1,2} [A-Z][a-z]{2,3} \d{4}$/,
+  );
+}
+
 export async function expectScreen(page: Page, name: string, options: ScreenOptions = {}) {
   const {
     mask = [],
@@ -82,6 +128,7 @@ export async function expectScreen(page: Page, name: string, options: ScreenOpti
   await page.evaluate(() => window.scrollTo(0, 0));
   const main = page.locator('main#main');
   const region = scope === 'main' && (await main.count()) > 0;
+  await expectDayFirst(page, name);
   if (fixedText.length > 0) await fixText(page, fixedText);
   if (!region) {
     await check(page).toHaveScreenshot(name, { fullPage, mask, ...limit });

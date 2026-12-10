@@ -21,6 +21,7 @@ import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { useDayLabel, useErrorText, useMoney, useStatutoryAccess, type ChallanRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const PROOF_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
 const PROOF_MAX = 25 * 1024 * 1024;
@@ -127,7 +128,10 @@ export function ChallanPanel({
         </div>
       )}
       <h3 className="text-headline">{t('trail')}</h3>
-      {rows.length === 0 && <p className="text-callout text-text-2">{t('noTrail')}</p>}
+      {list.isLoadingError && <LoadError query={list} />}
+      {!list.isLoadingError && rows.length === 0 && (
+        <p className="text-callout text-text-2">{t('noTrail')}</p>
+      )}
       <ul className="flex flex-col gap-3" data-testid="challan-trail">
         {rows.map((r) => (
           <Card key={r.id} as="li" padding="md" data-testid="challan-row" data-status={r.status}>

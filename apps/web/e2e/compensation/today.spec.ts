@@ -21,9 +21,9 @@ const day = (iso: string, shift: number) => {
   return d.toISOString().slice(0, 10);
 };
 const shown = (iso: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    month: 'short',
+  new Intl.DateTimeFormat('en-IN', {
     day: 'numeric',
+    month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
   }).format(new Date(`${iso}T00:00:00Z`));

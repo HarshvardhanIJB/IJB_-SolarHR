@@ -18,6 +18,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { HiringSectionNav } from '../hiring/section-nav';
 import { caseTone, ONBOARDING_PATHS, useT, type QueueRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<QueueRow>();
 
@@ -153,7 +154,9 @@ export function DeskQueuePage() {
         </div>
       }
       table={
-        !list.isLoading && rows.length === 0 && !list.isError ? (
+        list.isLoadingError ? (
+          <LoadError query={list} />
+        ) : !list.isLoading && rows.length === 0 && !list.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

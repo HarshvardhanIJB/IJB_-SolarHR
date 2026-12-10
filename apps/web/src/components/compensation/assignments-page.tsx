@@ -21,6 +21,7 @@ import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
 import { PayPanel } from './pay-panel';
 import type { AssignmentRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<AssignmentRow>();
 
@@ -136,7 +137,9 @@ export function AssignmentsPage() {
           </div>
         }
         table={
-          !list.isLoading && rows.length === 0 && !list.isError ? (
+          list.isLoadingError ? (
+            <LoadError query={list} />
+          ) : !list.isLoading && rows.length === 0 && !list.isError ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
           ) : (
             <DataTable

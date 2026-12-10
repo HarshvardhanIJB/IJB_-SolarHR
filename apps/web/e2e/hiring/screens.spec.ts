@@ -6,7 +6,7 @@ import { signInCandidate } from './candidate';
 import { query, closeHiringDb } from './support';
 import { closeWithEscape } from '../org-chart/helpers';
 import { ready } from './session';
-import { expectScreen } from '../shared/screen';
+import { expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Every new staff and public screen: WCAG 2.2 AA (axe) with no violations and a visual baseline,
@@ -141,6 +141,7 @@ for (const theme of THEMES) {
 
       await page.goto(`/staff/hiring/openings/${await openingId()}`);
       await expect(page.getByTestId('opening-status')).toHaveText('Published');
+      await expectPickedDate(page);
       await check(page, 'opening-content', theme);
       for (const [tab, name] of [
         ['Preview', 'opening-preview'],

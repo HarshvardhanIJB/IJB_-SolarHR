@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -26,6 +25,7 @@ import { trpc } from '../../trpc/client';
 import { useErrorText, useMoney, useMonthLabel, useSettlementAccess } from './hooks';
 import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const ALL = 'all';
 const previousMonth = (date: string) => {
@@ -86,7 +86,7 @@ export function GratuityPage() {
         </Field>
       </div>
       {(overview.isLoading || today.isLoading) && <Skeleton className="h-64" rounded="card" />}
-      {overview.isError && <Banner tone="negative" title={errorText(overview.error)} />}
+      {overview.isError && <LoadError query={overview} title={errorText(overview.error)} />}
       {overview.data && (
         <div className="flex flex-col gap-6">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" data-testid="gratuity-totals">
@@ -299,7 +299,7 @@ function Accruals({
           </DialogContent>
         </Dialog>
       )}
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <p className="text-callout text-text-2">{t('none')}</p>
       )}

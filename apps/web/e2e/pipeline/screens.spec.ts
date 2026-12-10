@@ -3,7 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { closeWithEscape } from '../org-chart/helpers';
 import { ready } from '../hiring/session';
 import { applicationIdOf, closePipelineDb, DEMO, demoOpeningId, query } from './support';
-import { expectScreen } from '../shared/screen';
+import { expectDayFirst, expectScreen } from '../shared/screen';
 
 /*
  * Every pipeline screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -55,6 +55,7 @@ for (const theme of THEMES) {
       await expect(dialog).toBeVisible();
       await ready(page);
       await expectNoAxeViolations(page, `reject dialog ${theme}`);
+      await expectDayFirst(page, `reject-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`reject-dialog-${theme}.png`);
       await closeWithEscape(page, dialog);
     });
@@ -93,6 +94,7 @@ for (const theme of THEMES) {
       await expect(dialog.getByTestId('message-preview')).toContainText('Dear Chitra,');
       await ready(page);
       await expectNoAxeViolations(page, `message dialog ${theme}`);
+      await expectDayFirst(page, `message-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`message-dialog-${theme}.png`);
       await closeWithEscape(page, dialog);
     });
@@ -132,6 +134,73 @@ for (const theme of THEMES) {
       answer();
       await expect(anita).toBeVisible();
       await expect(page.locator('main .sh-skeleton')).toHaveCount(0);
+    });
+
+    test('settings: a list that could not be loaded says so and loads on a retry', async ({
+      page,
+    }) => {
+      await page.goto('/staff/hiring/pipeline-settings');
+      await expect(page.getByTestId('stage-set').first()).toBeVisible();
+      for (const [tab, procedure, list, emptyText] of [
+        ['Rejection reasons', 'reasons', 'reasons-list', 'No reasons yet'],
+        ['Tags', 'tags', 'tags-list', 'No tags yet'],
+      ] as const) {
+        const requests = new RegExp(`pipeline\\.settings\\.${procedure}\\.list`);
+        await page.route(requests, (route) => route.abort());
+        await page.getByRole('tab', { name: tab }).click();
+        const failed = page.getByRole('alert').filter({ hasText: 'This could not be loaded' });
+        await expect(failed).toBeVisible();
+        await expect(page.getByText(emptyText)).toHaveCount(0);
+        await ready(page);
+        await expectNoAxeViolations(page, `${tab} not loaded ${theme}`);
+
+        await page.unroute(requests);
+        await failed.getByRole('button', { name: 'Try again' }).click();
+        await expect(page.getByTestId(list)).toBeVisible();
+        await expect(failed).toHaveCount(0);
+      }
+    });
+
+    test('settings: candidate status never offers defaults to save when the saved labels did not load', async ({
+      page,
+    }) => {
+      await page.goto('/staff/hiring/pipeline-settings');
+      await expect(page.getByTestId('stage-set').first()).toBeVisible();
+      const requests = /pipeline\.settings\.statusMap\.get/;
+      await page.route(requests, (route) => route.abort());
+      await page.getByRole('tab', { name: 'Candidate status' }).click();
+      const panel = page.getByRole('tabpanel');
+      const failed = panel.getByRole('alert').filter({ hasText: 'This could not be loaded' });
+      await expect(failed).toBeVisible();
+      // No labels shown as if they were saved, and nothing to save.
+      await expect(page.getByTestId('status-map')).toHaveCount(0);
+      const save = panel.getByRole('button', { name: 'Save', exact: true });
+      await expect(save).toBeDisabled();
+      await ready(page);
+      await expectNoAxeViolations(page, `candidate status not loaded ${theme}`);
+
+      // The retry gets the organisation's labels: the server's real answer with one label that is not
+      // the default, so the form is seen to show what was saved rather than its own defaults.
+      await page.unroute(requests);
+      await page.route(requests, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as { result: { data: Record<string, string> } }[];
+        const procedures = new URL(route.request().url()).pathname
+          .replace(/^.*\/api\/trpc\//, '')
+          .split(',');
+        body[procedures.indexOf('pipeline.settings.statusMap.get')]!.result.data.on_hold =
+          'inReview';
+        await route.fulfill({ response, json: body });
+      });
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await expect(page.getByTestId('status-map')).toBeVisible();
+      await expect(failed).toHaveCount(0);
+      await expect(panel.getByRole('combobox', { name: 'Show On hold as' })).toHaveText(
+        'In review',
+      );
+      await expect(panel.getByRole('combobox', { name: 'Show New as' })).toHaveText('Received');
+      await expect(save).toBeEnabled();
+      await page.unroute(requests);
     });
 
     test('settings: stage sets, reasons, messages, candidate status, resume reading', async ({

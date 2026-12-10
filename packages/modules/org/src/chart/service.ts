@@ -16,7 +16,7 @@ import { getJobDescription, type JobDescriptionVersion } from '../job-descriptio
 import { orgPermissions as p } from '../permissions';
 import { changeRequestsResource, positionsResource } from '../resources';
 import { loadNodes, managerOfNode, indexNodes, type PositionNode } from '../structure';
-import { orgToday } from '../util';
+import { dayAfter, orgToday } from '../util';
 import { aggregateHeadcount, type HeadcountPlan } from './headcount';
 import { trimToScope, type ChartNode, type PendingLine } from './tree';
 
@@ -184,9 +184,12 @@ export interface RequisitionDraft {
     JobDescriptionVersion,
     'summary' | 'responsibilities' | 'requirements' | 'version'
   > | null;
-  /** `new_seat`: nobody has held it. `replacement`: a previous holder left. */
+  /** `new_seat`: nobody has held it. `replacement`: a previous holder is no longer in it. */
   kind: 'new_seat' | 'replacement';
+  /** Set when the previous holder left the company (the last day in the seat). */
   previousHolderLeftOn: string | null;
+  /** Set instead when they moved to another seat: the day the move took effect. Not a departure. */
+  previousHolderMovedOn: string | null;
 }
 
 /**
@@ -271,7 +274,7 @@ export async function requisitionDraftFromPosition(
   const acting = managerOfNode(index, node.positionId).manager;
 
   const [left] = await s.tx
-    .select({ endDate: employments.endDate })
+    .select({ endDate: employments.endDate, continuedBy: employments.continuedByEmploymentId })
     .from(employments)
     .where(
       and(
@@ -282,6 +285,12 @@ export async function requisitionDraftFromPosition(
     )
     .orderBy(desc(employments.endDate))
     .limit(1);
+
+  // A closed row that names a live one is a person who moved on from this seat (WP-55), not one who
+  // left. `moveSeat` ends it the day before the move, so the move took effect the day after its end.
+  // (The live row's own start is the person's latest move, which may be a later seat.)
+  const endedOn = left?.endDate ?? null;
+  const moved = endedOn !== null && left?.continuedBy != null;
 
   const { current } = await getJobDescription(s, positionId);
   return {
@@ -305,8 +314,10 @@ export async function requisitionDraftFromPosition(
           version: current.version,
         }
       : null,
-    kind: left?.endDate ? 'replacement' : 'new_seat',
-    previousHolderLeftOn: left?.endDate ?? null,
+    kind: endedOn ? 'replacement' : 'new_seat',
+    // A replacement always carries exactly one of the two dates.
+    previousHolderLeftOn: endedOn && !moved ? endedOn : null,
+    previousHolderMovedOn: endedOn && moved ? dayAfter(endedOn) : null,
   };
 }
 

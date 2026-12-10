@@ -35,6 +35,7 @@ import {
   useOrgToday,
   type Report,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 /** One structure: its versions (draft, pending, approved), the grades it is the default of, and a new version. */
 export function StructurePage({ structureId }: { structureId: string }) {
@@ -179,7 +180,9 @@ export function StructurePage({ structureId }: { structureId: string }) {
 
         <Card>
           <CardHeader title={t('gradesTitle')} subtitle={t('gradesBody')} />
-          {mine.length === 0 ? (
+          {maps.isLoadingError ? (
+            <LoadError query={maps} />
+          ) : mine.length === 0 ? (
             <p className="mb-4 text-callout text-text-2">{t('noMaps')}</p>
           ) : (
             <ul className="mb-4 flex flex-col divide-y divide-border" data-testid="grade-maps">

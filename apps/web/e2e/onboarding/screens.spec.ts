@@ -3,7 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { ready } from '../hiring/session';
 import { CANDIDATES, onbCandidateState } from './env';
 import { readEnv } from './support';
-import { DATE_TEXT, expectScreen } from '../shared/screen';
+import { DATE_TEXT, expectDayFirst, expectScreen } from '../shared/screen';
 
 /*
  * Every onboarding screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and dark,
@@ -14,7 +14,7 @@ import { DATE_TEXT, expectScreen } from '../shared/screen';
  */
 
 const THEMES = ['light', 'dark'] as const;
-const DATE = /\b(\d{1,2} [A-Z][a-z]{2} \d{4}|[A-Z][a-z]{2} \d{1,2}, \d{4})\b/;
+const DATE = /\b\d{1,2} [A-Z][a-z]{2,3} \d{4}\b/;
 
 /** What changes from run to run: the dates (the days to joining stay the same). */
 function volatile(page: Page): Locator[] {
@@ -331,6 +331,7 @@ for (const theme of THEMES) {
       await expect(dialog.getByTestId('reject-confirm')).toBeDisabled();
       await ready(page);
       await expectNoAxeViolations(page, `reject dialog ${theme}`);
+      await expectDayFirst(page, `reject-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`reject-dialog-${theme}.png`);
     });
 

@@ -34,6 +34,8 @@ import {
 } from './interviews-hooks';
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
+import { referencesAfterSave, referencesOrganisation } from './settings-forms';
+import { LoadError } from '../load-error';
 
 type Round = RouterOutputs['interviews']['rounds']['list'][number];
 type Template = RouterOutputs['interviews']['templates']['list']['templates'][number];
@@ -126,7 +128,9 @@ function RoundsSection() {
           />
         </Field>
       </div>
-      {rounds.isLoading ? (
+      {rounds.isLoadingError ? (
+        <LoadError query={rounds} />
+      ) : rounds.isLoading ? (
         <Skeleton className="h-24" />
       ) : (rounds.data?.length ?? 0) === 0 ? (
         <EmptyState compact title={t('emptyTitle')} description={t('emptyBody')} />
@@ -685,6 +689,8 @@ function ScreeningSection() {
       </div>
       {!openingId ? (
         <p className="text-callout text-text-2">{t('pick')}</p>
+      ) : questions.isLoadingError ? (
+        <LoadError query={questions} />
       ) : questions.isLoading ? (
         <Skeleton className="h-24" />
       ) : (
@@ -849,14 +855,19 @@ function ReferencesSection() {
   const utils = trpc.useUtils();
   const settings = trpc.interviews.checks.settings.get.useQuery(undefined, { retry: false });
   const openings = trpc.hiring.openings.list.useQuery(undefined, { retry: false });
-  const [org, setOrg] = useState('0');
+  // The person's change only; the saved count shows until then, never a default in its place.
+  const [orgEdit, setOrg] = useState<string | null>(null);
+  const org = referencesOrganisation(settings.data, orgEdit);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [count, setCount] = useState('1');
-  useEffect(() => {
-    if (settings.data) setOrg(String(settings.data.organisation));
-  }, [settings.data]);
   const set = trpc.interviews.checks.settings.set.useMutation({
-    onSuccess: () => {
+    onSuccess: (_result, written) => {
+      // The saved count goes into the cache before the edit is cleared (same render), so the field
+      // never shows the count from before this save while the refetch is on its way.
+      utils.interviews.checks.settings.get.setData(undefined, (settings) =>
+        referencesAfterSave(settings, written),
+      );
+      setOrg(null);
       toast({ title: t('saved'), tone: 'positive' });
       void utils.interviews.checks.settings.invalidate();
     },
@@ -869,46 +880,59 @@ function ReferencesSection() {
   return (
     <Card data-testid="reference-settings">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
-      <div className="flex max-w-md flex-col gap-4">
-        <Field label={t('organisation')} hint={t('organisationHint')}>
-          <div className="flex gap-2">
-            <Select
-              aria-label={t('organisation')}
-              value={org}
-              onValueChange={setOrg}
-              options={numbers}
-              className="flex-1"
-            />
-            <Button
-              variant="primary"
-              loading={set.isPending}
-              onClick={() => set.mutate({ openingId: null, referencesRequired: Number(org) })}
-            >
-              {t('save')}
-            </Button>
+      {settings.isLoadingError ? (
+        <LoadError query={settings} />
+      ) : !settings.data ? (
+        <Skeleton className="h-24" />
+      ) : (
+        <>
+          <div className="flex max-w-md flex-col gap-4">
+            <Field label={t('organisation')} hint={t('organisationHint')}>
+              <div className="flex gap-2">
+                <Select
+                  aria-label={t('organisation')}
+                  value={org ?? ''}
+                  onValueChange={setOrg}
+                  options={numbers}
+                  className="flex-1"
+                />
+                <Button
+                  variant="primary"
+                  loading={set.isPending}
+                  disabled={org === null}
+                  onClick={() => {
+                    // Never from a form whose saved count did not load: that would write a default over it.
+                    if (org === null) return;
+                    set.mutate({ openingId: null, referencesRequired: Number(org) });
+                  }}
+                >
+                  {t('save')}
+                </Button>
+              </div>
+            </Field>
           </div>
-        </Field>
-      </div>
-      <h3 className="mb-2 mt-6 text-headline">{t('perOpening')}</h3>
-      <ul className="mb-4 flex flex-col divide-y divide-border">
-        {(settings.data?.openings ?? []).map((o) => (
-          <li key={o.openingId} className="flex flex-wrap items-center gap-3 py-2.5">
-            <span className="min-w-0 flex-1 truncate">{o.title}</span>
-            <Badge tone="neutral" icon={false}>
-              {t('count', { count: o.referencesRequired })}
-            </Badge>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                set.mutate({ openingId: o.openingId, referencesRequired: 0, clear: true })
-              }
-            >
-              {t('useDefault')}
-            </Button>
-          </li>
-        ))}
-      </ul>
+          <h3 className="mb-2 mt-6 text-headline">{t('perOpening')}</h3>
+          <ul className="mb-4 flex flex-col divide-y divide-border">
+            {(settings.data?.openings ?? []).map((o) => (
+              <li key={o.openingId} className="flex flex-wrap items-center gap-3 py-2.5">
+                <span className="min-w-0 flex-1 truncate">{o.title}</span>
+                <Badge tone="neutral" icon={false}>
+                  {t('count', { count: o.referencesRequired })}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    set.mutate({ openingId: o.openingId, referencesRequired: 0, clear: true })
+                  }
+                >
+                  {t('useDefault')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <div className="flex max-w-xl flex-wrap items-end gap-3">
         <Field label={t('opening')} className="min-w-56 flex-1">
           <Combobox

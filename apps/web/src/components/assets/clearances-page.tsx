@@ -1,21 +1,13 @@
 'use client';
 
-import {
-  Badge,
-  Banner,
-  Card,
-  CardHeader,
-  EmptyState,
-  Page,
-  PageHeader,
-  Skeleton,
-} from '@solarhr/ui';
+import { Badge, Card, CardHeader, EmptyState, Page, PageHeader, Skeleton } from '@solarhr/ui';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { day, money, PersonPicker, Row, useErrorText, useNs } from '../records/shared';
 import { AssetsNav } from './nav';
+import { LoadError } from '../load-error';
 
 const tone = {
   none: 'warning',
@@ -43,7 +35,7 @@ export function ClearancesPage() {
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />
@@ -113,7 +105,7 @@ export function ClearanceRequestRedirect({ clearanceId }: { clearanceId: string 
   return (
     <Page>
       {query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : (
         <Skeleton className="h-48 w-full" rounded="card" />
       )}

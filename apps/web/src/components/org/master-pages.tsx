@@ -52,6 +52,7 @@ export function GradesPage() {
       id="grades"
       rows={list.data}
       loading={list.isLoading}
+      onRetry={list.refetch}
       error={list.error}
       forbidden={forbidden(list.error)}
       canManage={can('org.grade.manage')}
@@ -130,6 +131,7 @@ export function DesignationsPage() {
       id="designations"
       rows={list.data}
       loading={list.isLoading}
+      onRetry={list.refetch}
       error={list.error}
       forbidden={forbidden(list.error)}
       canManage={can('org.designation.manage')}
@@ -181,6 +183,7 @@ export function CostCentresPage() {
       id="costCentres"
       rows={list.data}
       loading={list.isLoading}
+      onRetry={list.refetch}
       error={list.error}
       forbidden={forbidden(list.error)}
       canManage={can('org.cost_centre.manage')}
@@ -242,6 +245,7 @@ export function DepartmentsPage() {
       id="departments"
       rows={list.data}
       loading={list.isLoading}
+      onRetry={list.refetch}
       error={list.error}
       forbidden={forbidden(list.error)}
       canManage={can('core.department.manage')}

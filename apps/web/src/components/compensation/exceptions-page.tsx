@@ -21,6 +21,7 @@ import { ExceptionSheet } from './exception-sheet';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
 import { STATUS_TONE, rupees, useCan, useCompError, type ExceptionRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<ExceptionRow>();
 
@@ -124,7 +125,9 @@ export function ExceptionsPage() {
         }}
         above={<CompensationSectionNav />}
         table={
-          !list.isLoading && rows.length === 0 && !list.isError ? (
+          list.isLoadingError ? (
+            <LoadError query={list} />
+          ) : !list.isLoading && rows.length === 0 && !list.isError ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
           ) : (
             <DataTable

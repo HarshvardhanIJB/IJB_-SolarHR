@@ -3,7 +3,7 @@ import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures'
 import { ready } from '../hiring/session';
 import { CANDIDATES, OFFERS_CANDIDATE_STATE } from './env';
 import { readEnv } from './support';
-import { expectScreen } from '../shared/screen';
+import { expectDayFirst, expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Every offers screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and dark,
@@ -14,7 +14,7 @@ import { expectScreen } from '../shared/screen';
  */
 
 const THEMES = ['light', 'dark'] as const;
-const DATE = /\b(\d{1,2} [A-Z][a-z]{2} \d{4}|[A-Z][a-z]{2} \d{1,2}, \d{4})\b/;
+const DATE = /\b\d{1,2} [A-Z][a-z]{2,3} \d{4}\b/;
 
 /** What changes from run to run: the days and the application numbers (the seat, its band and the pay are this package's own). */
 function volatile(page: Page): Locator[] {
@@ -114,6 +114,7 @@ for (const theme of THEMES) {
       await expect(lines).toContainText('PF (employee)');
       await expect(lines).toContainText('Professional tax');
       await noEngineKeys(page);
+      await expectPickedDate(page);
       await check(page, 'builder', theme);
     });
 
@@ -145,6 +146,7 @@ for (const theme of THEMES) {
       await expect(dialog.getByTestId('reveal-reason')).toBeVisible();
       await ready(page);
       await expectNoAxeViolations(page, `reveal dialog ${theme}`);
+      await expectDayFirst(page, `reveal-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`reveal-dialog-${theme}.png`);
     });
 
@@ -177,6 +179,7 @@ for (const theme of THEMES) {
       await expect(dialog.getByTestId('confirm-accept')).toBeDisabled();
       await ready(page);
       await expectNoAxeViolations(page, `sign dialog ${theme}`);
+      await expectDayFirst(page, `sign-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`sign-dialog-${theme}.png`);
       await context.close();
     });

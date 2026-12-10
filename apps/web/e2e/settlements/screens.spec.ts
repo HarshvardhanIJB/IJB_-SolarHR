@@ -8,7 +8,7 @@ import {
   test,
   type Page,
 } from '../auth/fixtures';
-import { DATE_TEXT, expectScreen } from '../shared/screen';
+import { DATE_TEXT, expectPickedDate, expectScreen } from '../shared/screen';
 import { CHETAN_STATE, IDS_FILE, MAKER_STATE, PEOPLE, VERIFIER_STATE } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import type { FnfIds } from './support';
@@ -27,6 +27,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 interface Screen {
   name: string;
+  /** The picture shows a date picker with a chosen day. */
+  picker?: boolean;
   state: string;
   path: () => string;
   prepare: (page: Page) => Promise<void>;
@@ -245,6 +247,7 @@ const screens: Screen[] = [
   },
   {
     name: 'start-settlement',
+    picker: true,
     state: MAKER_STATE,
     path: () => '/staff/payroll/settlements',
     prepare: async (page) => {
@@ -252,8 +255,7 @@ const screens: Screen[] = [
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
       // The last working day starts at the server's date (28 Oct 2026), never the browser's.
-      // (The design system's date picker prints in the app locale; either order is the same date.)
-      await expect(dialog).toContainText(/28 Oct 2026|Oct 28, 2026/);
+      await expect(dialog).toContainText('28 Oct 2026');
       for (const label of ['Last working day', 'Person', 'Why the employment ends'])
         await expect(dialog).toContainText(label);
     },
@@ -312,6 +314,7 @@ const screens: Screen[] = [
   },
   {
     name: 'gratuity',
+    picker: true,
     state: MAKER_STATE,
     path: () => '/staff/payroll/gratuity',
     prepare: async (page) => {
@@ -371,6 +374,7 @@ for (const theme of ['light', 'dark'] as const) {
             () => !document.querySelector('p.truncate.text-headline[aria-hidden="true"]'),
           );
         }
+        if (screen.picker) await expectPickedDate(page);
         await expectScreen(page, `${screen.name}-${theme}.png`, {
           ...(screen.mask ? { mask: screen.mask(page) } : {}),
           fixedText: DATE_TEXT,

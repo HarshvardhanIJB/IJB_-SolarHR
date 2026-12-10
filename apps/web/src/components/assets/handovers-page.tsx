@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   Dialog,
@@ -33,6 +32,7 @@ import {
   useReturnFocus,
 } from '../records/shared';
 import { AssetsNav } from './nav';
+import { LoadError } from '../load-error';
 
 /** Who was given what; take things back and chase signatures. */
 export function HandoversPage() {
@@ -92,7 +92,7 @@ export function HandoversPage() {
       {query.isLoading ? (
         <Skeleton className="h-64 w-full" rounded="card" />
       ) : query.isError ? (
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       ) : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />

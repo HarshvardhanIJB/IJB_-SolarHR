@@ -97,6 +97,11 @@ export function RequisitionDraftSheet({
                   {t('left', { date: formatDate(d.previousHolderLeftOn) })}
                 </span>
               )}
+              {d.kind === 'replacement' && d.previousHolderMovedOn && (
+                <span className="text-callout text-text-2">
+                  {t('moved', { date: formatDate(d.previousHolderMovedOn) })}
+                </span>
+              )}
             </div>
             <DescriptionList
               columns={2}

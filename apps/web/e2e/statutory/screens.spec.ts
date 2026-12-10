@@ -10,7 +10,7 @@ import {
 } from '../auth/fixtures';
 import { DIRECTOR_STATE, IDS_FILE, MAKER_STATE, PEOPLE } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
-import { expectScreen } from '../shared/screen';
+import { expectDayFirst, expectScreen } from '../shared/screen';
 
 /*
  * Every compliance screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA with no
@@ -227,6 +227,7 @@ for (const theme of ['light', 'dark'] as const) {
           );
         }
         if (screen.shot) {
+          await expectDayFirst(page, `${screen.name}-${theme}.png`);
           await expect(screen.shot(page)).toHaveScreenshot(`${screen.name}-${theme}.png`);
         } else {
           await expectScreen(page, `${screen.name}-${theme}.png`, {

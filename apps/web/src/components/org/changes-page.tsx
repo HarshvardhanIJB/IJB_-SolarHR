@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   CollectionPage,
   DataTable,
   FirstRun,
@@ -19,6 +18,7 @@ import { ApprovalPanel } from './approval-panel';
 import { useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { OrgSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Change = RouterOutputs['org']['positions']['changes'][number];
 
@@ -120,14 +120,14 @@ export function ChangesPage() {
         <>
           <OrgSectionNav />
           {changes.isError && (
-            <Banner tone="negative" title={t('loadFailed')}>
+            <LoadError query={changes} title={t('loadFailed')}>
               {errorText(changes.error)}
-            </Banner>
+            </LoadError>
           )}
         </>
       }
       table={
-        !changes.isLoading && rows.length === 0 ? (
+        changes.isLoadingError ? null : !changes.isLoading && rows.length === 0 ? (
           <FirstRun illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

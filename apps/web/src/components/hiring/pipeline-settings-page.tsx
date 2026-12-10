@@ -26,7 +26,6 @@ import {
 } from '@solarhr/ui';
 import {
   candidateStatusKeys,
-  defaultCandidateStatus,
   mergeFields,
   messageChannels,
   messagePurposes,
@@ -37,12 +36,19 @@ import {
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
 import { usePipelineErrorText, useCan, type RouterOutputs } from './pipeline-hooks';
 import { HiringSectionNav } from './section-nav';
+import {
+  candidateStatusForm,
+  isFirstStageSet,
+  statusAfterSave,
+  type StatusLabels,
+} from './settings-forms';
+import { LoadError } from '../load-error';
 
 type Template = RouterOutputs['pipeline']['settings']['templates']['list']['templates'][number];
 
@@ -137,6 +143,7 @@ function StageSets() {
         </Button>
       </div>
       {list.isLoading && <Skeleton className="h-40" rounded="card" />}
+      {list.isLoadingError && <LoadError query={list} />}
       {(list.data?.templates ?? []).map((tpl) => (
         <Card key={tpl.id} data-testid="stage-set">
           <CardHeader
@@ -174,7 +181,7 @@ function StageSets() {
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
         grades={grades}
-        isFirst={(list.data?.templates.length ?? 0) === 0}
+        isFirst={isFirstStageSet(list.data)}
       />
     </div>
   );
@@ -400,6 +407,7 @@ function ListEditor({
   placeholder,
   rows,
   loading,
+  failure,
   onSave,
   onActive,
   pending,
@@ -411,6 +419,8 @@ function ListEditor({
   placeholder: string;
   rows: { id: string; name: string; active: boolean }[];
   loading: boolean;
+  /** Set when the list could not be loaded: shown instead of the rows and the empty state. */
+  failure: ReactNode;
   onSave: (id: string | null, name: string) => Promise<unknown>;
   onActive: (id: string, active: boolean) => void;
   pending: boolean;
@@ -447,7 +457,9 @@ function ListEditor({
           {t('add')}
         </Button>
       </form>
-      {loading ? (
+      {failure ? (
+        failure
+      ) : loading ? (
         <Skeleton className="h-24" />
       ) : rows.length === 0 ? (
         <EmptyState illustration="inbox" title={emptyText} />
@@ -530,7 +542,8 @@ function Reasons() {
       subtitle={t('subtitle')}
       placeholder={t('placeholder')}
       rows={list.data ?? []}
-      loading={list.isLoading}
+      loading={list.isPending}
+      failure={list.isLoadingError && <LoadError query={list} />}
       pending={save.isPending}
       emptyText={t('empty')}
       testId="reasons-list"
@@ -560,7 +573,8 @@ function TagList() {
       subtitle={t('subtitle')}
       placeholder={t('placeholder')}
       rows={list.data ?? []}
-      loading={list.isLoading}
+      loading={list.isPending}
+      failure={list.isLoadingError && <LoadError query={list} />}
       pending={save.isPending}
       emptyText={t('empty')}
       testId="tags-list"
@@ -771,13 +785,18 @@ function StatusMap() {
   const errorText = usePipelineErrorText();
   const utils = trpc.useUtils();
   const query = trpc.pipeline.settings.statusMap.get.useQuery(undefined, { retry: false });
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (query.data) setDraft(query.data as Record<string, string>);
-  }, [query.data]);
+  // Only what the person changed; shown on top of the saved labels, never on top of defaults.
+  const [edits, setEdits] = useState<Partial<StatusLabels>>({});
+  const values = candidateStatusForm(query.data, edits);
   const save = trpc.pipeline.settings.statusMap.set.useMutation({
-    onSuccess: () => {
+    onSuccess: (_result, written) => {
       toast({ title: t('saved'), tone: 'positive' });
+      // What was written goes into the cache before the edits are cleared (same render), so the form
+      // never falls back to the labels from before this save while the refetch is on its way.
+      utils.pipeline.settings.statusMap.get.setData(undefined, (saved) =>
+        statusAfterSave(saved, written),
+      );
+      setEdits({});
       void utils.pipeline.settings.statusMap.get.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
@@ -785,7 +804,9 @@ function StatusMap() {
   return (
     <Card>
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
-      {query.isLoading ? (
+      {query.isLoadingError ? (
+        <LoadError query={query} />
+      ) : !values ? (
         <Skeleton className="h-48" />
       ) : (
         <ul className="flex flex-col divide-y divide-border" data-testid="status-map">
@@ -795,8 +816,8 @@ function StatusMap() {
               <div className="w-56">
                 <Select
                   aria-label={t('showAs', { kind: tk(kind) })}
-                  value={draft[kind] ?? defaultCandidateStatus[kind]}
-                  onValueChange={(v) => setDraft((d) => ({ ...d, [kind]: v }))}
+                  value={values[kind]}
+                  onValueChange={(v) => setEdits((d) => ({ ...d, [kind]: v }))}
                   options={candidateStatusKeys.map((k) => ({ value: k, label: tcs(k) }))}
                 />
               </div>
@@ -808,13 +829,12 @@ function StatusMap() {
         <Button
           variant="primary"
           loading={save.isPending}
-          onClick={() =>
-            save.mutate(
-              Object.fromEntries(
-                stageKinds.map((k) => [k, draft[k] ?? defaultCandidateStatus[k]]),
-              ) as Record<StageKind, never>,
-            )
-          }
+          disabled={!values}
+          onClick={() => {
+            // Never from a form whose saved labels did not load: that would write defaults over them.
+            if (!values) return;
+            save.mutate(values as Record<StageKind, never>);
+          }}
         >
           {t('save')}
         </Button>

@@ -138,7 +138,7 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     await employee.getByTestId('balance-EL').click();
     const ledger = employee.getByTestId('ledger');
     await expect(
-      ledger.getByText(/Leave policy by grade and leave type, in force since Jan 1, 2026/).first(),
+      ledger.getByText(/Leave policy by grade and leave type, in force since 1 Jan 2026/).first(),
     ).toBeVisible();
     await expect(ledger.getByText('Earned').first())
       .not.toBeVisible()
@@ -217,11 +217,9 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     await open(employee, '/staff/leave');
     const tile = employee.getByTestId('balance-CO');
     await expect(tile).toContainText('1');
-    await expect(tile).toContainText('May 13, 2030');
+    await expect(tile).toContainText('13 May 2030');
     await tile.click();
-    await expect(
-      employee.getByTestId('ledger').getByText(/Valid until May 13, 2030/),
-    ).toBeVisible();
+    await expect(employee.getByTestId('ledger').getByText(/Valid until 13 May 2030/)).toBeVisible();
     await closeSheet(employee);
   });
 

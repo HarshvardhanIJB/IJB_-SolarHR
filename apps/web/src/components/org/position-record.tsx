@@ -35,6 +35,7 @@ import { ApprovalPanel } from './approval-panel';
 import { todayISO, useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { PositionFormSheet } from './position-form';
+import { LoadError } from '../load-error';
 
 type StatusChange = 'freeze' | 'unfreeze' | 'close';
 
@@ -283,23 +284,24 @@ export function PositionRecord({ id }: { id: string }) {
                   },
                   {
                     label: t('reports'),
-                    value:
-                      (reports.data ?? []).length > 0 ? (
-                        <ul className="flex flex-col gap-1">
-                          {(reports.data ?? []).map((r) => (
-                            <li key={r.positionId}>
-                              <Link
-                                className="text-accent-ink hover:underline"
-                                href={`/staff/organisation/positions/${r.positionId}`}
-                              >
-                                {r.title}
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        '—'
-                      ),
+                    value: reports.isLoadingError ? (
+                      <LoadError query={reports} />
+                    ) : (reports.data ?? []).length > 0 ? (
+                      <ul className="flex flex-col gap-1">
+                        {(reports.data ?? []).map((r) => (
+                          <li key={r.positionId}>
+                            <Link
+                              className="text-accent-ink hover:underline"
+                              href={`/staff/organisation/positions/${r.positionId}`}
+                            >
+                              {r.title}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      '—'
+                    ),
                   },
                 ]}
               />
@@ -368,6 +370,7 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  if (jd.isLoadingError) return <LoadError query={jd} />;
   if (jd.isLoading)
     return (
       <Card>

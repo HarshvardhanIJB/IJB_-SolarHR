@@ -22,6 +22,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useErrorText } from './hooks';
 import { NoAccess } from './no-access';
 import { OrgSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 /*
  * Collection + Form for one reference table (departments, grades, designations, cost centres).
@@ -51,6 +52,7 @@ export interface MasterPageProps<R extends MasterRow> {
   rows: R[] | undefined;
   loading: boolean;
   error?: unknown;
+  onRetry: () => unknown;
   forbidden?: boolean;
   canManage: boolean;
   fields: MasterField[];
@@ -74,6 +76,7 @@ export function MasterPage<R extends MasterRow>({
   rows,
   loading,
   error,
+  onRetry,
   forbidden,
   canManage,
   fields,
@@ -167,14 +170,14 @@ export function MasterPage<R extends MasterRow>({
           <>
             <OrgSectionNav />
             {Boolean(error) && !forbidden && (
-              <Banner tone="negative" title={tc('loadFailed')}>
+              <LoadError query={{ refetch: onRetry }} title={tc('loadFailed')}>
                 {errorText(error)}
-              </Banner>
+              </LoadError>
             )}
           </>
         }
         table={
-          !loading && (rows ?? []).length === 0 ? (
+          error && !rows ? null : !loading && (rows ?? []).length === 0 ? (
             <FirstRun
               illustration="org"
               title={t('emptyTitle')}

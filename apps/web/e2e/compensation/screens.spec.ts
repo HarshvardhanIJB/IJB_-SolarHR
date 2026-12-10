@@ -8,7 +8,7 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { closeCompDb, personIdBySeat, query } from './db';
-import { expectScreen } from '../shared/screen';
+import { expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Every compensation screen in light and dark, at the project's width (1440 and 360): WCAG 2.2 AA
@@ -25,6 +25,8 @@ const FIXED_TIME = new Date('2026-11-20T10:00:00+05:30');
 
 interface Screen {
   name: string;
+  /** The picture shows a date picker with a chosen day. */
+  picker?: boolean;
   path: () => Promise<string>;
   prepare: (page: Page) => Promise<void>;
 }
@@ -58,11 +60,13 @@ const screens: Screen[] = [
   },
   {
     name: 'structure-detail',
+    picker: true,
     path: async () => `/staff/compensation/structures/${await structureId('STD')}`,
     prepare: heading('Staff standard'),
   },
   {
     name: 'designer-approved',
+    picker: true,
     path: async () =>
       `/staff/compensation/structures/${await structureId('STD')}/versions/${await versionId('STD', 1)}`,
     prepare: async (page) => {
@@ -72,6 +76,7 @@ const screens: Screen[] = [
   },
   {
     name: 'designer-invalid',
+    picker: true,
     path: async () =>
       `/staff/compensation/structures/${await structureId('HEAVY')}/versions/${await versionId('HEAVY', 1)}`,
     prepare: async (page) => {
@@ -98,6 +103,7 @@ const screens: Screen[] = [
   },
   {
     name: 'policy',
+    picker: true,
     path: async () => '/staff/compensation/policy',
     prepare: async (page) => {
       await expect(shown(page, 'L4')).toBeVisible();
@@ -130,6 +136,7 @@ const screens: Screen[] = [
   },
   {
     name: 'pay-propose',
+    picker: true,
     path: async () => `/staff/people/${await personIdBySeat('POS-0012')}`,
     prepare: async (page) => {
       await page.getByRole('tab', { name: 'Pay', exact: true }).click();
@@ -144,6 +151,7 @@ const screens: Screen[] = [
   },
   {
     name: 'exception-request',
+    picker: true,
     path: async () => '/staff/compensation/exceptions',
     prepare: async (page) => {
       await page.getByRole('button', { name: 'Request exception' }).click();
@@ -164,6 +172,7 @@ for (const theme of ['light', 'dark'] as const) {
       await screen.prepare(page);
       await settle(page);
       await expectNoAxeViolations(page, `${screen.name} ${theme} ${info.project.name}`);
+      if (screen.picker) await expectPickedDate(page);
       // The organisation's date comes from the server and moves every day: the date fields and the
       // sentence naming the month are masked so the baselines do not depend on the day.
       await expectScreen(page, `${screen.name}-${theme}.png`, {

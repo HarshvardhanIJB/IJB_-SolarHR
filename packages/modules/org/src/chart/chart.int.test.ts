@@ -21,6 +21,7 @@ import {
 } from '../index';
 import { headcountAsOf, orgChartAsOf, requisitionDraftFromPosition } from './service';
 import { buildTree, wouldLoop } from './tree';
+import { moveSeat } from '../people';
 
 registerOrgModule();
 const gate = await databaseTestGate();
@@ -169,6 +170,7 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
         title: vacant.title,
         kind: 'new_seat',
         previousHolderLeftOn: null,
+        previousHolderMovedOn: null,
         department: { id: vacant.departmentId },
         grade: { id: vacant.gradeId },
         jobDescription: { summary: 'Designs the string layouts.', version: 1 },
@@ -189,6 +191,7 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
       const draft = await as('hradmin', (s) => requisitionDraftFromPosition(s, iyer, '2025-07-15'));
       expect(draft.kind).toBe('replacement');
       expect(draft.previousHolderLeftOn).toBe('2025-06-30');
+      expect(draft.previousHolderMovedOn).toBeNull();
       // Nothing about the person who left.
       expect(JSON.stringify(draft)).not.toContain('Rohan');
     });
@@ -234,5 +237,56 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
     const mine = await as('manager', (s) => headcountAsOf(s, { asOf }));
     expect(mine.departments.map((d) => d.id)).toEqual([t.id('department:ENG')]);
     expect(mine.plan.total.approved).toBe(4);
+  });
+
+  // Last: it moves a holder twice, which the tests above would see.
+  it('says a holder moved, not left, on the day they left each seat, after two moves', async () => {
+    const seats = await as('hradmin', (s) => positionsAsOf(s, { asOf: '2025-01-01' }));
+    const first = seats.find((n) => n.code === 'POS-0004')!;
+    const vacant = seats.filter(
+      (n) =>
+        n.vacant &&
+        n.status === 'active' &&
+        n.legalEntityId === first.legalEntityId &&
+        n.code !== 'POS-0003',
+    );
+    const second = vacant[0];
+    expect(second).toBeDefined();
+    const [emp] = await t.client.db.query.employments.findMany({
+      where: (e, { eq }) => eq(e.positionId, first.positionId),
+    });
+    const move = (toPositionId: string, onDate: string) =>
+      as('hradmin', (s) =>
+        moveSeat(s, { employmentId: emp!.id, toPositionId, onDate, reason: 'Promoted' }),
+      );
+    await move(second!.positionId, '2025-08-01');
+    // The next seat: any active seat of the same employer that is empty just before the second move.
+    const third = (await as('hradmin', (s) => positionsAsOf(s, { asOf: '2026-02-28' }))).find(
+      (n) =>
+        n.vacant &&
+        n.status === 'active' &&
+        n.legalEntityId === first.legalEntityId &&
+        n.positionId !== first.positionId &&
+        n.positionId !== second!.positionId,
+    );
+    expect(third).toBeDefined();
+    await move(third!.positionId, '2026-03-01');
+    // The live row now starts on the second move; the first seat still says the first move.
+    const draftFirst = await as('hradmin', (s) =>
+      requisitionDraftFromPosition(s, first.positionId, '2026-03-15'),
+    );
+    expect(draftFirst).toMatchObject({
+      kind: 'replacement',
+      previousHolderMovedOn: '2025-08-01',
+      previousHolderLeftOn: null,
+    });
+    const draftSecond = await as('hradmin', (s) =>
+      requisitionDraftFromPosition(s, second!.positionId, '2026-03-15'),
+    );
+    expect(draftSecond).toMatchObject({
+      kind: 'replacement',
+      previousHolderMovedOn: '2026-03-01',
+      previousHolderLeftOn: null,
+    });
   });
 });

@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { useDeferredValue, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText, type HomeOutputs } from '../home/hooks';
+import { LoadError } from '../load-error';
 
 type Delegation = HomeOutputs['delegations']['list']['delegations'][number];
 
@@ -207,9 +208,16 @@ function DelegationDialog({
                     className="mt-2 flex max-h-48 flex-col overflow-y-auto"
                     data-testid="delegate-results"
                   >
-                    {(found.data ?? []).length === 0 && !found.isLoading && (
-                      <li className="px-1 py-2 text-callout text-text-2">{t('noMatch')}</li>
+                    {found.isLoadingError && (
+                      <li>
+                        <LoadError query={found} />
+                      </li>
                     )}
+                    {!found.isLoadingError &&
+                      (found.data ?? []).length === 0 &&
+                      !found.isLoading && (
+                        <li className="px-1 py-2 text-callout text-text-2">{t('noMatch')}</li>
+                      )}
                     {(found.data ?? []).map((p) => (
                       <li key={p.userId}>
                         <button

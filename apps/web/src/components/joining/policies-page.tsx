@@ -26,6 +26,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { JoiningSectionNav } from './nav';
 import { useCan, useJoiningError, useT, type LibraryRow, type TrackerRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<TrackerRow>();
 type View = 'tracker' | 'library';
@@ -124,7 +125,9 @@ function Tracker() {
           { value: 'all', label: t('filterAll') },
         ]}
       />
-      {!query.isLoading && rows.length === 0 ? (
+      {query.isLoadingError ? (
+        <LoadError query={query} />
+      ) : !query.isLoading && rows.length === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

@@ -16,6 +16,7 @@ import { trpc } from '../../trpc/client';
 import { HiringSectionNav } from '../hiring/section-nav';
 import { NoAccess } from '../hiring/no-access';
 import { loose, OFFER_PATHS, stateTone, type OfferListRow } from './hooks';
+import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<OfferListRow>();
 
@@ -99,7 +100,9 @@ export function OffersPage() {
       header={{ title: t('title'), subtitle: t('subtitle') }}
       above={<HiringSectionNav />}
       table={
-        !list.isLoading && rows.length === 0 && !list.isError ? (
+        list.isLoadingError ? (
+          <LoadError query={list} />
+        ) : !list.isLoading && rows.length === 0 && !list.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

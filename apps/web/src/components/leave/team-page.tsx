@@ -35,6 +35,7 @@ import {
 } from './hooks';
 import { RequestSheet } from './request-sheet';
 import { LeaveSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 /**
  * The team calendar and "who is out" (Calendar pattern): approved leave of the people the caller may
@@ -108,8 +109,8 @@ export function TeamPage() {
                 onChange={(e) => e.target.value && setPicked(e.target.value)}
               />
             </Field>
-            {out.isError && <Banner tone="negative" title={errorText(out.error)} />}
-            {out.isLoading ? (
+            {out.isError && <LoadError query={out} title={errorText(out.error)} />}
+            {out.isLoadingError ? null : out.isLoading ? (
               <Skeleton className="h-24 w-full" />
             ) : (out.data?.out ?? []).length === 0 ? (
               <Card padding="md">

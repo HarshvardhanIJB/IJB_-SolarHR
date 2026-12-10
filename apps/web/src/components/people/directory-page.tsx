@@ -3,7 +3,6 @@
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
   Card,
   CardGrid,
@@ -29,6 +28,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../org/no-access';
 import { useCan, useErrorText, useLookups, type DirectoryRow } from './hooks';
 import { PeopleSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Completeness = 'complete' | 'incomplete' | 'unknown';
 
@@ -254,9 +254,9 @@ export function DirectoryPage() {
         <>
           <PeopleSectionNav />
           {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-            <Banner tone="negative" title={t('loadFailed')}>
+            <LoadError query={list} title={t('loadFailed')}>
               {errorText(list.error)}
-            </Banner>
+            </LoadError>
           )}
         </>
       }
@@ -268,7 +268,7 @@ export function DirectoryPage() {
         </CardGrid>
       }
       table={
-        empty ? (
+        list.isLoadingError ? null : empty ? (
           <FirstRun
             illustration="org"
             title={t('emptyTitle')}

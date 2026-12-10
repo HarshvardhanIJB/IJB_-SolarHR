@@ -28,6 +28,7 @@ import {
   useFocusReturn,
   type RequestRow,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 const SUPPORTING_TYPE: DocumentTypeInfo = {
   key: 'leave_supporting_document',
@@ -212,7 +213,9 @@ export function RequestSheet({
             <h3 id="request-docs" className="mb-2 text-headline">
               {t('documents')}
             </h3>
-            {(docs.data ?? []).length === 0 ? (
+            {docs.isLoadingError ? (
+              <LoadError query={docs} />
+            ) : (docs.data ?? []).length === 0 ? (
               <p className="text-callout text-text-2">{t('noDocuments')}</p>
             ) : (
               <ul className="flex flex-col gap-2">

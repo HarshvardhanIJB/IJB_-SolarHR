@@ -35,6 +35,7 @@ import {
 } from './hooks';
 import { RequestSheet } from './request-sheet';
 import { LeaveSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 const tintClass: Record<number, string> = {
   1: 'bg-tint-1',
@@ -117,13 +118,13 @@ export function MyLeave() {
         />
       ) : (
         <div className="flex flex-col gap-8">
-          {balances.isError && <Banner tone="negative" title={errorText(balances.error)} />}
+          {balances.isError && <LoadError query={balances} title={errorText(balances.error)} />}
 
           <section aria-labelledby="my-balances" className="flex flex-col gap-3">
             <h2 id="my-balances" className="text-title-2">
               {t('balances')}
             </h2>
-            {balances.isLoading ? (
+            {balances.isLoadingError ? null : balances.isLoading ? (
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
                 {Array.from({ length: 4 }, (_, i) => (
                   <Skeleton key={i} className="h-32 w-full" />
@@ -184,7 +185,9 @@ export function MyLeave() {
             <h2 id="my-requests" className="text-title-2">
               {t('requests')}
             </h2>
-            {requests.isLoading ? (
+            {requests.isLoadingError ? (
+              <LoadError query={requests} />
+            ) : requests.isLoading ? (
               <SkeletonText lines={4} />
             ) : rows.length === 0 ? (
               <EmptyState
@@ -226,7 +229,9 @@ export function MyLeave() {
             <h2 id="my-holidays" className="text-title-2">
               {t('holidays', { year: asOf.slice(0, 4) })}
             </h2>
-            {holidays.isLoading ? (
+            {holidays.isLoadingError ? (
+              <LoadError query={holidays} />
+            ) : holidays.isLoading ? (
               <SkeletonText lines={3} />
             ) : (holidays.data ?? []).length === 0 ? (
               <p className="text-callout text-text-2">{t('noHolidays')}</p>

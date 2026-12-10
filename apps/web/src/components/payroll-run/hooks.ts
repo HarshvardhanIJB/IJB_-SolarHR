@@ -1,7 +1,7 @@
 'use client';
 
 import { TRPCClientError } from '@trpc/client';
-import { formatMoney } from '@solarhr/ui';
+import { dateLocale, formatMoney } from '@solarhr/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
@@ -119,7 +119,7 @@ export function usePeriodLabel() {
   return useCallback(
     (from: string, to: string): string => {
       const part = (date: string, withYear: boolean) =>
-        new Intl.DateTimeFormat(locale, {
+        new Intl.DateTimeFormat(dateLocale(locale), {
           day: 'numeric',
           month: 'short',
           ...(withYear ? { year: 'numeric' } : {}),
@@ -135,7 +135,7 @@ export function useDayLabel() {
   const locale = useLocale();
   return useCallback(
     (date: string): string =>
-      new Intl.DateTimeFormat(locale, {
+      new Intl.DateTimeFormat(dateLocale(locale), {
         day: 'numeric',
         month: 'short',
         year: 'numeric',

@@ -14,7 +14,7 @@ import {
   PERSONS,
 } from './env';
 import { applicationIdOf, closeInterviewDb, query } from './support';
-import { expectScreen } from '../shared/screen';
+import { expectDayFirst, expectScreen } from '../shared/screen';
 
 /*
  * Every interview screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -125,6 +125,7 @@ for (const theme of THEMES) {
       await ready(page);
       await expectNoAxeViolations(page, `interview sheet ${theme}`);
       // The history shows the days the changes were made; those change every run, so they are masked.
+      await expectDayFirst(page, `interview-sheet-${theme}.png`);
       await expect(sheet).toHaveScreenshot(`interview-sheet-${theme}.png`, {
         mask: [sheet.getByRole('list', { name: 'History' })],
       });
@@ -135,6 +136,7 @@ for (const theme of THEMES) {
       await expect(dialog).toBeVisible();
       await ready(page);
       await expectNoAxeViolations(page, `schedule dialog ${theme}`);
+      await expectDayFirst(page, `schedule-dialog-${theme}.png`);
       await expect(dialog).toHaveScreenshot(`schedule-dialog-${theme}.png`);
       await closeWithEscape(page, dialog);
     });

@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   CollectionPage,
   DataTable,
@@ -28,6 +27,7 @@ import { useEscapeClose } from '../org-chart/use-escape';
 import { useCan, useHiringErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type Template = RouterOutputs['hiring']['jd']['list'][number];
 const helper = createDataTableColumns<Template>();
@@ -132,14 +132,14 @@ export function JobDescriptionsPage() {
           <>
             <HiringSectionNav />
             {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-              <Banner tone="negative" title={t('loadFailed')}>
+              <LoadError query={list} title={t('loadFailed')}>
                 {errorText(list.error)}
-              </Banner>
+              </LoadError>
             )}
           </>
         }
         table={
-          empty ? (
+          list.isLoadingError ? null : empty ? (
             <FirstRun
               illustration="inbox"
               title={t('emptyTitle')}

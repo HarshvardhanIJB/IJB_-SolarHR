@@ -1,12 +1,13 @@
 'use client';
 
-import { Banner, Button, CollectionPage, EmptyState, Skeleton } from '@solarhr/ui';
+import { Button, CollectionPage, EmptyState, Skeleton } from '@solarhr/ui';
 import { Plus, Siren } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { ClaimsTable } from './claims-table';
 import { useErrorText, useExpenseAccess } from './hooks';
+import { LoadError } from '../load-error';
 
 /** The signed-in person's own claims (and the emergency claims they raised for others), newest first. */
 export function MyClaimsPage() {
@@ -34,9 +35,9 @@ export function MyClaimsPage() {
           </>
         ),
       }}
-      above={list.isError ? <Banner tone="negative" title={errorText(list.error)} /> : undefined}
+      above={list.isError ? <LoadError query={list} title={errorText(list.error)} /> : undefined}
       table={
-        list.isLoading ? (
+        list.isLoadingError ? null : list.isLoading ? (
           <Skeleton className="h-48" rounded="card" />
         ) : (
           <ClaimsTable

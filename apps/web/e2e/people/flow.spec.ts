@@ -178,7 +178,7 @@ test('HR completes an employee record, a second person approves, and the reveal 
   await dialog.getByLabel('Expires on').click();
   const picker = page.getByRole('dialog', { name: 'Pick a date' });
   for (let i = 0; i < 3; i += 1) await picker.getByRole('button', { name: 'Next month' }).click();
-  await picker.getByRole('button', { name: / 15, \d{4}$/ }).click();
+  await picker.getByRole('button', { name: / 15 [A-Za-z]+ \d{4}$/ }).click();
   await expect(picker).toHaveCount(0);
   await expect(dialog.getByText('This kind of document needs an expiry date.')).toHaveCount(0);
   await dialog

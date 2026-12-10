@@ -39,6 +39,7 @@ import {
   type Overview,
 } from './hooks';
 import { LeaveSectionNav } from './section-nav';
+import { LoadError } from '../load-error';
 
 type OverviewRow = Overview['rows'][number];
 
@@ -97,8 +98,8 @@ function OverviewTab() {
   if (overview.isLoading) return <Skeleton className="mt-6 h-48 w-full" />;
   return (
     <div className="mt-6 flex flex-col gap-4">
-      {overview.isError && <Banner tone="negative" title={errorText(overview.error)} />}
-      {data && data.rows.length === 0 ? (
+      {overview.isError && <LoadError query={overview} title={errorText(overview.error)} />}
+      {overview.isLoadingError ? null : data && data.rows.length === 0 ? (
         <FirstRun illustration="people" title={t('emptyTitle')} description={t('emptyText')} />
       ) : (
         <DataTable
@@ -195,7 +196,7 @@ function AdjustmentsTab() {
   void td;
   return (
     <div className="mt-6 flex flex-col gap-4">
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       <div className="flex justify-end">
         {access.adjustmentRequest && (
           <Button
@@ -208,7 +209,7 @@ function AdjustmentsTab() {
           </Button>
         )}
       </div>
-      {!list.isLoading && (list.data ?? []).length === 0 ? (
+      {list.isLoadingError ? null : !list.isLoading && (list.data ?? []).length === 0 ? (
         <FirstRun illustration="done" title={t('emptyTitle')} description={t('emptyText')} />
       ) : (
         <DataTable

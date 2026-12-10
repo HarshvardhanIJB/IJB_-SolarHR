@@ -17,6 +17,7 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { RequestForm } from './request-form';
 import { day, Row, useFail, useNs } from './shared';
+import { LoadError } from '../load-error';
 
 export const changeTone = {
   pending: 'warning',
@@ -40,7 +41,8 @@ export function MyChangesPage() {
   const resubmit = trpc.records.changes.resubmit.useMutation();
   const [adding, setAdding] = useState(false);
   const personId = person.data?.personId;
-  if (!query.data && !query.isError) return <PageSkeleton kind="record" label={t('title')} />;
+  // The first load shows its loading state; a failed first load its error, never the empty state.
+  if (query.isPending) return <PageSkeleton kind="record" label={t('title')} />;
 
   return (
     <Page width="reading">
@@ -61,7 +63,9 @@ export function MyChangesPage() {
           )
         }
       />
-      {(query.data ?? []).length === 0 ? (
+      {query.isLoadingError ? (
+        <LoadError query={query} />
+      ) : (query.data ?? []).length === 0 ? (
         <Card>
           <EmptyState
             illustration="documents"

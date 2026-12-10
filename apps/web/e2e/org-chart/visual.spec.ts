@@ -1,6 +1,6 @@
 import { expect, setTheme, test } from '../auth/fixtures';
 import { openChart, ready } from './helpers';
-import { expectScreen } from '../shared/screen';
+import { expectPickedDate, expectScreen } from '../shared/screen';
 
 /*
  * Visual baselines of the chart, its outline and the headcount page: both themes, at 1440 (project
@@ -14,6 +14,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`chart (${theme})`, async ({ page }) => {
     await setTheme(page, theme);
     await openChart(page, { view: 'chart', asOf: AS_OF });
+    await expectPickedDate(page);
     await expectScreen(page, `chart-${theme}.png`);
   });
 
@@ -24,12 +25,14 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await expect(page.getByRole('treeitem')).toHaveCount(0);
     await ready(page);
+    await expectPickedDate(page);
     await expectScreen(page, `chart-zoomed-out-${theme}.png`);
   });
 
   test(`outline (${theme})`, async ({ page }) => {
     await setTheme(page, theme);
     await openChart(page, { view: 'outline', asOf: AS_OF });
+    await expectPickedDate(page);
     await expectScreen(page, `outline-${theme}.png`);
   });
 
@@ -38,6 +41,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto(`/staff/organisation/headcount?asOf=${AS_OF}`);
     await page.getByTestId('headcount-plan').waitFor();
     await ready(page);
+    await expectPickedDate(page);
     await expectScreen(page, `headcount-${theme}.png`);
   });
 }

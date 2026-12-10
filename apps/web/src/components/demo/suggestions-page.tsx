@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   CollectionPage,
@@ -20,6 +19,7 @@ import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { roleDisplayName } from '@solarhr/module-demo/labels';
 import { useDemoErrorText } from './suggest-button';
+import { LoadError } from '../load-error';
 
 interface Row {
   id: string;
@@ -144,7 +144,7 @@ export function SuggestionsPage() {
       }}
       above={
         <div className="flex flex-col gap-4">
-          {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+          {list.isError && <LoadError query={list} title={errorText(list.error)} />}
           <div className="flex flex-wrap items-center gap-3">
             <Select
               aria-label={t('filterPage')}
@@ -174,7 +174,7 @@ export function SuggestionsPage() {
         </div>
       }
       table={
-        !list.isLoading && rows.length === 0 ? (
+        list.isLoadingError ? null : !list.isLoading && rows.length === 0 ? (
           <Card>
             <EmptyState
               illustration="inbox"

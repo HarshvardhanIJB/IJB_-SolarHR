@@ -32,6 +32,7 @@ import { trpc } from '../../trpc/client';
 import { ClaimsTable } from './claims-table';
 import { saveText, useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 import type { ClaimSummary } from './hooks';
+import { LoadError } from '../load-error';
 
 const col = createDataTableColumns<ClaimSummary>();
 const MODES = ['bank_transfer', 'upi', 'cheque', 'cash'] as const;
@@ -200,8 +201,8 @@ export function PaymentsPage() {
         ]}
       >
         <TabPanel value="ready">
-          {queue.isError && <Banner tone="negative" title={errorText(queue.error)} />}
-          {queue.isLoading ? (
+          {queue.isError && <LoadError query={queue} title={errorText(queue.error)} />}
+          {queue.isLoadingError ? null : queue.isLoading ? (
             <Skeleton className="h-48" rounded="card" />
           ) : phone ? (
             <PhoneList

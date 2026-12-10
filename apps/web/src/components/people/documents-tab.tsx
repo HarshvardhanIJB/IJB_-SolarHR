@@ -1,6 +1,6 @@
 'use client';
 
-import { Banner, Button, Sheet, SheetContent } from '@solarhr/ui';
+import { Button, Sheet, SheetContent } from '@solarhr/ui';
 import { Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import {
   type DocumentUploadAdapter,
 } from '../documents';
 import { useErrorText } from './hooks';
+import { LoadError } from '../load-error';
 
 /**
  * Documents of one person, on the reusable pieces in `components/documents`: this screen only
@@ -77,9 +78,9 @@ export function DocumentsTab({ personId, canUpload }: { personId: string; canUpl
   return (
     <div className="flex flex-col gap-4">
       {list.isError && (
-        <Banner tone="negative" title={t('loadFailed')}>
+        <LoadError query={list} title={t('loadFailed')}>
           {errorText(list.error)}
-        </Banner>
+        </LoadError>
       )}
       <div className="flex justify-end">
         {canUpload && (
@@ -88,18 +89,20 @@ export function DocumentsTab({ personId, canUpload }: { personId: string; canUpl
           </Button>
         )}
       </div>
-      <DocumentList
-        documents={(list.data ?? []) as DocumentSummary[]}
-        loading={list.isLoading}
-        onOpen={setViewing}
-        emptyAction={
-          canUpload ? (
-            <Button variant="primary" leading={<Upload />} onClick={() => setUploading(true)}>
-              {t('upload')}
-            </Button>
-          ) : undefined
-        }
-      />
+      {!list.isLoadingError && (
+        <DocumentList
+          documents={(list.data ?? []) as DocumentSummary[]}
+          loading={list.isLoading}
+          onOpen={setViewing}
+          emptyAction={
+            canUpload ? (
+              <Button variant="primary" leading={<Upload />} onClick={() => setUploading(true)}>
+                {t('upload')}
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
       <DocumentViewerPanel
         document={viewing}
         adapter={readAdapter}
