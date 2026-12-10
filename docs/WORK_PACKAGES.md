@@ -92,6 +92,17 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 64 | Data migration and backup | S | 12, 33 | INT-01, 02 | Real data imported in a dry run; restore test passes | ready |
 | 65 | Security and privacy hardening | O | all | Permission audit, encryption review, DPDP items | Findings fixed or listed with owners | todo |
 
+## Fix batches
+
+Small changes that are not a package of their own. Each has a handoff in `docs/handoffs/`.
+
+| Batch | Scope | Handoff | Status |
+|---|---|---|---|
+| Small fixes 1 | Defects found by the date-proofing run | `small-product-fixes.md` | done |
+| Small fixes 2 | Day-first dates in the shared date picker and text helpers; failed lists show an error with a retry; hiring settings forms cannot save defaults over saved values; org chart says a moved holder moved | `small-product-fixes-2.md` | done |
+| Settlements and seat moves | A person who moved seats stays in bonus claims and gratuity accruals; one definition of continuous service | `WP-37.md` (WP-55 follow-up) | done |
+| Small fixes 3 | About 33 native date and month inputs still print the browser's own format (move them to the shared date picker); attendance shift and pattern sheets start with an empty "Effective from"; a replacement requisition says a moved holder "left"; older pages hide a loaded list when a background refresh fails; lists with no error state or retry; an untitled load error cannot tell "no access" from a failure; calendar day names west of UTC; "Sep" and "Sept" | `small-product-fixes-2.md`, open items | ready |
+
 ## Dispatch order
 
 1. WP-00 alone.
