@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
@@ -29,6 +29,7 @@ import {
 import { delegated, trustedSession, unsealJson } from './context';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
 import { claimRows, lockDueRows, markClaimsPaid, releaseRunClaims } from './claims';
+import { serviceSince } from './employed';
 import { digestOf, moveSettlement, resultOf, storedOf } from './settlements';
 
 /*
@@ -101,7 +102,8 @@ async function employedIn(
           employments.id,
           people.map((p) => p.employmentId),
         ),
-        lte(employments.startDate, run.periodTo),
+        // Counting earlier seats: someone who moved after the period was employed in it (WP-55).
+        sql`${serviceSince(employments)} <= ${run.periodTo}::date`,
         or(isNull(employments.endDate), gte(employments.endDate, run.periodFrom)),
       ),
     );

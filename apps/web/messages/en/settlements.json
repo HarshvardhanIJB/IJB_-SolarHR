@@ -99,10 +99,7 @@
     "heldTitle": "Payment on hold",
     "attendanceOpen": "The leaving month's attendance is not closed yet: loss of pay can still change the final pay.",
     "warningsTitle": "Worth a look",
-    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
-    "noOtherApproverTitle": "No one else can act on this stage",
-    "noOtherApproverVerify": "The only person who could verify this settlement is the leaver, and nobody decides on their own settlement. Someone who manages approvals can assign the verification to another person from the approvals inbox, or give the verifier role to someone else.",
-    "noOtherApproverApprove": "The only person who could approve this settlement is the leaver, and nobody decides on their own settlement. Someone who manages approvals can assign the approval to another person from the approvals inbox, or give the approver role to someone else."
+    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -507,6 +504,7 @@
     "badReference": "Enter a reference of 3 to 60 characters.",
     "badType": "Choose the kind of recovery.",
     "beforeJoining": "The last working day is before the person joined.",
+    "beforeSeatMove": "The person moved to another seat after this day, so it cannot be their last working day: choose a day on or after the move.",
     "bonusRunExists": "A bonus run for this legal entity and year already exists.",
     "cannotSendBack": "Only a settlement being checked or approved can be sent back.",
     "closed": "A paid or cancelled settlement cannot change.",

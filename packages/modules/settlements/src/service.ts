@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray, ne } from '@solarhr/db/orm';
 import { employmentDetails, employments, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { continuousServiceStarts } from '@solarhr/module-org';
 import { trustedSession, unsealJson } from './context';
 import { SEAL } from './constants';
 import {
@@ -13,10 +14,13 @@ import {
 /*
  * The first day of a person's continuous service, for gratuity, bonus and settlement service, and
  * whether gratuity was already paid for it. An employment row's start date is not that: after a seat
- * move the live row starts in the new seat (WP-55), and a rehire after a gap starts new service.
- * Service runs from the first row of the unbroken chain ending in the anchor employment
- * (`pure/service.ts`); the people module's date of joining wins when it lies inside that chain. One
- * function, to swap for WP-55's helper when it lands. Read as trusted code after the caller's checks.
+ * move the live row starts in the new seat, and a rehire after a gap starts new service.
+ * One answer for a mover: the seats of one employment are folded together by org's
+ * `continuousServiceStarts` (WP-55: the closed rows a move leaves name the live row in
+ * `continued_by_employment_id`), so the live row counts from its first seat; this module's rule
+ * (`pure/service.ts`) then joins a rehire that starts the day after an earlier employment ended.
+ * The people module's date of joining wins when it lies inside that chain. Read as trusted code
+ * after the caller's checks.
  */
 
 export interface ServiceOf {
@@ -34,21 +38,35 @@ export async function serviceStarts(
   const personIds = [...new Set(anchors.map((a) => a.personId))];
   if (personIds.length === 0) return out;
   const t = trustedSession(s);
-  const rows = await t.tx
+  const all = await t.tx
     .select({
       id: employments.id,
       personId: employments.personId,
       start: employments.startDate,
       end: employments.endDate,
+      continuedBy: employments.continuedByEmploymentId,
       doj: employmentDetails.dateOfJoining,
     })
     .from(employments)
     .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
     .where(and(eq(employments.orgId, s.actor.orgId), inArray(employments.personId, personIds)))
     .orderBy(asc(employments.startDate));
+  // One row per employment: the seats a move closed fold into the live row, from its first seat.
+  const rows = all.filter((r) => r.continuedBy === null);
+  const since = await continuousServiceStarts(
+    t.tx,
+    s.actor.orgId,
+    rows.map((r) => r.id),
+  );
   for (const anchor of anchors) {
     const mine = rows.filter((r) => r.personId === anchor.personId);
-    const spans: EmploymentSpan[] = mine.map((r) => ({ id: r.id, start: r.start, end: r.end }));
+    const spans: EmploymentSpan[] = mine.map((r) => ({
+      id: r.id,
+      start: since.get(r.id) ?? r.start,
+      end: r.end,
+      // The seat held since: the date of joining stays accepted up to it, as before a move.
+      seatStart: r.start,
+    }));
     const doj = mine.find((r) => r.id === anchor.employmentId)?.doj ?? null;
     const found = continuousServiceStart(spans, anchor.employmentId, asOf, doj);
     if (found) out.set(anchor.personId, found);

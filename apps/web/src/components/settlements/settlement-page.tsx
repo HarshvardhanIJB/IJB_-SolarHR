@@ -47,6 +47,7 @@ import {
   type WireResult,
 } from './hooks';
 import { RevealGate } from './reveal';
+import { NoOtherApprover } from '../records/no-other-approver';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
 
@@ -199,13 +200,10 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
-      {view.noOtherApprover && (
-        // The engine's state: only the leaver could take this stage, and they never decide it.
-        <div data-testid="no-other-approver">
-          <Banner tone="warning" title={t('noOtherApproverTitle')}>
-            {t(view.status === 'verified' ? 'noOtherApproverApprove' : 'noOtherApproverVerify')}
-          </Banner>
-        </div>
+      {view.approvalRequestId && (
+        // The engine's own state for the waiting stage (only the leaver could take it, and they never
+        // decide it): the shared banner, read from the request detail.
+        <NoOtherApprover requestId={view.approvalRequestId} />
       )}
       {view.reopenBlocked && (
         // A locked run pays these figures: the settlement cannot be reopened; corrections go later.

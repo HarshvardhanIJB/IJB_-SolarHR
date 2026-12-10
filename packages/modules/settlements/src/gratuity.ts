@@ -1,3 +1,4 @@
+import { employedOn } from './employed';
 import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import { employmentDetails, gratuityAccruals, legalEntities, payrollRuns } from '@solarhr/db';
 import {
@@ -109,7 +110,8 @@ export async function gratuityOverview(
       s,
       asOf,
       p['settlements.gratuity.read'],
-      sql`e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)`,
+      // In service on the date counting earlier seats: a mover is listed for a date before the move.
+      employedOn(asOf),
     )
   )
     // One row per person: the live employment (a person never counts twice).
@@ -275,7 +277,7 @@ export async function computeAccrual(
       delegated(s, ['compensation.payroll_input.read']),
       end,
       'compensation.payroll_input.read',
-      sql`e.start_date <= ${end}::date and (e.end_date is null or e.end_date >= ${end}::date)`,
+      employedOn(end),
     )
   )
     .filter((f) => f.legalEntityId === input.legalEntityId)
