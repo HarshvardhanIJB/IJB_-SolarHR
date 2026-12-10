@@ -250,8 +250,8 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
         n.legalEntityId === first.legalEntityId &&
         n.code !== 'POS-0003',
     );
-    const [second, third] = vacant;
-    expect(third).toBeDefined();
+    const second = vacant[0];
+    expect(second).toBeDefined();
     const [emp] = await t.client.db.query.employments.findMany({
       where: (e, { eq }) => eq(e.positionId, first.positionId),
     });
@@ -260,6 +260,16 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
         moveSeat(s, { employmentId: emp!.id, toPositionId, onDate, reason: 'Promoted' }),
       );
     await move(second!.positionId, '2025-08-01');
+    // The next seat: any active seat of the same employer that is empty just before the second move.
+    const third = (await as('hradmin', (s) => positionsAsOf(s, { asOf: '2026-02-28' }))).find(
+      (n) =>
+        n.vacant &&
+        n.status === 'active' &&
+        n.legalEntityId === first.legalEntityId &&
+        n.positionId !== first.positionId &&
+        n.positionId !== second!.positionId,
+    );
+    expect(third).toBeDefined();
     await move(third!.positionId, '2026-03-01');
     // The live row now starts on the second move; the first seat still says the first move.
     const draftFirst = await as('hradmin', (s) =>
