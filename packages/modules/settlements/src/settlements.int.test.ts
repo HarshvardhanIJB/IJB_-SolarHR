@@ -407,17 +407,16 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     // The preparer on the settlement page sees the engine's state, as an administrator does.
     expect(await stateOf()).toBe(true);
     // A reader with no tie to the request (a payroll person who neither made, submitted nor holds
-    // it, and has no approvals right) still sees the stage waiting; the request detail the banner
-    // reads is refused to them, so the page shows no banner and no error (WP-55 follow-up).
+    // it) sees the stage waiting and the same engine state: the engine shows a request to anyone
+    // holding its entity's read permission, and both settlement stages declare
+    // `settlements.settlement.read`. Every reader of the settlement sees the banner, as before.
     const reader = await (
       await createCompStaff(t, { name: 'Rita Reader Fnf', roleKey: 'payroll' })
     ).actor();
     const seen = await as(st, reader, (s) => getSettlement(s, { id: settlementId }));
     expect(seen).toMatchObject({ status: 'verifying', nextAction: 'verify' });
     expect(seen.approvalRequestId).toBe(again.id);
-    expect(await refusal(as(st, reader, (s) => getRequestDetail(s, again.id)))).not.toBe(
-      'NOT REFUSED',
-    );
+    expect((await as(st, reader, (s) => getRequestDetail(s, again.id))).noOtherApprover).toBe(true);
     const detail = await as(st, st.approver, (s) => getRequestDetail(s, again.id));
     expect(detail.noOtherApprover).toBe(true);
     // What the banner tells the user to do clears it: someone who manages approvals reassigns it.
