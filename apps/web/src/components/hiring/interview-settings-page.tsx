@@ -34,7 +34,7 @@ import {
 } from './interviews-hooks';
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
-import { referencesOrganisation } from './settings-forms';
+import { referencesAfterSave, referencesOrganisation } from './settings-forms';
 import { LoadError } from '../load-error';
 
 type Round = RouterOutputs['interviews']['rounds']['list'][number];
@@ -861,7 +861,12 @@ function ReferencesSection() {
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [count, setCount] = useState('1');
   const set = trpc.interviews.checks.settings.set.useMutation({
-    onSuccess: () => {
+    onSuccess: (_result, written) => {
+      // The saved count goes into the cache before the edit is cleared (same render), so the field
+      // never shows the count from before this save while the refetch is on its way.
+      utils.interviews.checks.settings.get.setData(undefined, (settings) =>
+        referencesAfterSave(settings, written),
+      );
       setOrg(null);
       toast({ title: t('saved'), tone: 'positive' });
       void utils.interviews.checks.settings.invalidate();

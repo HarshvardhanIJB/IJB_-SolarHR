@@ -42,7 +42,12 @@ import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
 import { usePipelineErrorText, useCan, type RouterOutputs } from './pipeline-hooks';
 import { HiringSectionNav } from './section-nav';
-import { candidateStatusForm, isFirstStageSet, type StatusLabels } from './settings-forms';
+import {
+  candidateStatusForm,
+  isFirstStageSet,
+  statusAfterSave,
+  type StatusLabels,
+} from './settings-forms';
 import { LoadError } from '../load-error';
 
 type Template = RouterOutputs['pipeline']['settings']['templates']['list']['templates'][number];
@@ -784,8 +789,13 @@ function StatusMap() {
   const [edits, setEdits] = useState<Partial<StatusLabels>>({});
   const values = candidateStatusForm(query.data, edits);
   const save = trpc.pipeline.settings.statusMap.set.useMutation({
-    onSuccess: () => {
+    onSuccess: (_result, written) => {
       toast({ title: t('saved'), tone: 'positive' });
+      // What was written goes into the cache before the edits are cleared (same render), so the form
+      // never falls back to the labels from before this save while the refetch is on its way.
+      utils.pipeline.settings.statusMap.get.setData(undefined, (saved) =>
+        statusAfterSave(saved, written),
+      );
       setEdits({});
       void utils.pipeline.settings.statusMap.get.invalidate();
     },

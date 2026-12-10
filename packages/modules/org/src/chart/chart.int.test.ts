@@ -239,33 +239,44 @@ describe.skipIf(!gate.available)('org chart services (database)', () => {
     expect(mine.plan.total.approved).toBe(4);
   });
 
-  // Last: it moves a holder, which the tests above would see.
-  it('says a holder moved, not left, when they went to another seat', async () => {
+  // Last: it moves a holder twice, which the tests above would see.
+  it('says a holder moved, not left, on the day they left each seat, after two moves', async () => {
     const seats = await as('hradmin', (s) => positionsAsOf(s, { asOf: '2025-01-01' }));
-    const holder = seats.find((n) => n.code === 'POS-0004')!;
-    const target = seats.find(
+    const first = seats.find((n) => n.code === 'POS-0004')!;
+    const vacant = seats.filter(
       (n) =>
         n.vacant &&
         n.status === 'active' &&
-        n.legalEntityId === holder.legalEntityId &&
+        n.legalEntityId === first.legalEntityId &&
         n.code !== 'POS-0003',
-    )!;
+    );
+    const [second, third] = vacant;
+    expect(third).toBeDefined();
     const [emp] = await t.client.db.query.employments.findMany({
-      where: (e, { eq }) => eq(e.positionId, holder.positionId),
+      where: (e, { eq }) => eq(e.positionId, first.positionId),
     });
-    await as('hradmin', (s) =>
-      moveSeat(s, {
-        employmentId: emp!.id,
-        toPositionId: target.positionId,
-        onDate: '2025-08-01',
-        reason: 'Promoted',
-      }),
+    const move = (toPositionId: string, onDate: string) =>
+      as('hradmin', (s) =>
+        moveSeat(s, { employmentId: emp!.id, toPositionId, onDate, reason: 'Promoted' }),
+      );
+    await move(second!.positionId, '2025-08-01');
+    await move(third!.positionId, '2026-03-01');
+    // The live row now starts on the second move; the first seat still says the first move.
+    const draftFirst = await as('hradmin', (s) =>
+      requisitionDraftFromPosition(s, first.positionId, '2026-03-15'),
     );
-    const draft = await as('hradmin', (s) =>
-      requisitionDraftFromPosition(s, holder.positionId, '2025-08-15'),
+    expect(draftFirst).toMatchObject({
+      kind: 'replacement',
+      previousHolderMovedOn: '2025-08-01',
+      previousHolderLeftOn: null,
+    });
+    const draftSecond = await as('hradmin', (s) =>
+      requisitionDraftFromPosition(s, second!.positionId, '2026-03-15'),
     );
-    expect(draft.kind).toBe('replacement');
-    expect(draft.previousHolderMovedOn).toBe('2025-08-01');
-    expect(draft.previousHolderLeftOn).toBeNull();
+    expect(draftSecond).toMatchObject({
+      kind: 'replacement',
+      previousHolderMovedOn: '2026-03-01',
+      previousHolderLeftOn: null,
+    });
   });
 });

@@ -16,7 +16,7 @@ import { getJobDescription, type JobDescriptionVersion } from '../job-descriptio
 import { orgPermissions as p } from '../permissions';
 import { changeRequestsResource, positionsResource } from '../resources';
 import { loadNodes, managerOfNode, indexNodes, type PositionNode } from '../structure';
-import { orgToday } from '../util';
+import { dayAfter, orgToday } from '../util';
 import { aggregateHeadcount, type HeadcountPlan } from './headcount';
 import { trimToScope, type ChartNode, type PendingLine } from './tree';
 
@@ -286,15 +286,11 @@ export async function requisitionDraftFromPosition(
     .orderBy(desc(employments.endDate))
     .limit(1);
 
-  // A closed row that names a live one is a person who moved on from this seat (WP-55), not one who left.
-  const movedOn = left?.continuedBy
-    ? ((
-        await s.tx
-          .select({ startDate: employments.startDate })
-          .from(employments)
-          .where(and(eq(employments.orgId, orgId), eq(employments.id, left.continuedBy)))
-      )[0]?.startDate ?? null)
-    : null;
+  // A closed row that names a live one is a person who moved on from this seat (WP-55), not one who
+  // left. `moveSeat` ends it the day before the move, so the move took effect the day after its end.
+  // (The live row's own start is the person's latest move, which may be a later seat.)
+  const endedOn = left?.endDate ?? null;
+  const moved = endedOn !== null && left?.continuedBy != null;
 
   const { current } = await getJobDescription(s, positionId);
   return {
@@ -318,9 +314,10 @@ export async function requisitionDraftFromPosition(
           version: current.version,
         }
       : null,
-    kind: left?.endDate ? 'replacement' : 'new_seat',
-    previousHolderLeftOn: left?.endDate && !left.continuedBy ? left.endDate : null,
-    previousHolderMovedOn: left?.continuedBy ? movedOn : null,
+    kind: endedOn ? 'replacement' : 'new_seat',
+    // A replacement always carries exactly one of the two dates.
+    previousHolderLeftOn: endedOn && !moved ? endedOn : null,
+    previousHolderMovedOn: endedOn && moved ? dayAfter(endedOn) : null,
   };
 }
 

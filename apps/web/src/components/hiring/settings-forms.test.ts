@@ -1,6 +1,12 @@
 import { defaultCandidateStatus, stageKinds } from '@solarhr/module-recruitment/client';
 import { describe, expect, it } from 'vitest';
-import { candidateStatusForm, isFirstStageSet, referencesOrganisation } from './settings-forms';
+import {
+  candidateStatusForm,
+  isFirstStageSet,
+  referencesAfterSave,
+  referencesOrganisation,
+  statusAfterSave,
+} from './settings-forms';
 
 /*
  * A settings form prefilled from the server must never show or save defaults in place of the
@@ -31,5 +37,26 @@ describe('hiring settings forms before their values have loaded', () => {
     expect(referencesOrganisation(undefined, null)).toBeNull();
     expect(referencesOrganisation({ organisation: 2 }, null)).toBe('2');
     expect(referencesOrganisation({ organisation: 2 }, '3')).toBe('3');
+  });
+
+  it('candidate status: a second edit made before the refetch keeps the first save', () => {
+    const first = candidateStatusForm(saved, { offer: 'interviewing' })!;
+    // The page puts what was written into the cache, then clears the edits.
+    const cached = statusAfterSave(saved, first);
+    const second = candidateStatusForm(cached, { hired: 'offer' })!;
+    expect(second).toEqual({ ...first, hired: 'offer' });
+    // Without the cache write the second save would revert the first.
+    expect(candidateStatusForm(saved, { hired: 'offer' })!.offer).not.toBe('interviewing');
+  });
+
+  it('references: the saved count stays after a save until the refetch', () => {
+    const before = { organisation: 2, openings: [] as unknown[] };
+    const cached = referencesAfterSave(before, { openingId: null, referencesRequired: 4 });
+    expect(referencesOrganisation(cached, null)).toBe('4');
+    // A per-opening write or a clear leaves the organisation count alone.
+    expect(referencesAfterSave(before, { openingId: 'x', referencesRequired: 1 })).toBe(before);
+    expect(
+      referencesAfterSave(before, { openingId: 'x', referencesRequired: 0, clear: true }),
+    ).toBe(before);
   });
 });

@@ -12,7 +12,7 @@ import {
   Tabs,
   Timeline,
   cn,
-  dateLocale,
+  formatDate,
   formatMoney,
 } from '@solarhr/ui';
 import { CheckCircle2, Clock, Lock } from 'lucide-react';
@@ -308,10 +308,9 @@ function History({ run }: { run: RunDetail }) {
   const locale = useLocale();
   const events = [...run.events].reverse();
   if (events.length === 0) return null;
+  // The date day first (the one date rule); the time of day as the app locale writes it ("2:30 PM").
   const when = (iso: string) =>
-    new Intl.DateTimeFormat(dateLocale(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(
-      new Date(iso),
-    );
+    `${formatDate(iso, locale)}, ${new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(new Date(iso))}`;
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
       <h2 id="history-heading" className="text-title-3">

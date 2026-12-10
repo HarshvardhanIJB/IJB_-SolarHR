@@ -34,6 +34,13 @@ export function dayBefore(date: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** The calendar day after an ISO date (zone-free). */
+export function dayAfter(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 /** Holds `permission` with the "all" scope (organisation-wide work). */
 export function holdsOrgWide(s: ScopedSession, permission: string): boolean {
   return grantsFor(s.actor, permission).some((grant) => grant.scopeType === 'all');

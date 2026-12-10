@@ -41,4 +41,20 @@ describe('dates are written day first', () => {
   it('leaves another locale as it is', () => {
     expect(dateLocale('hi-IN')).toBe('hi-IN');
   });
+
+  it.each(['America/Los_Angeles', 'Asia/Kolkata', 'Pacific/Kiritimati'])(
+    'a calendar date is the same day in %s',
+    (zone) => {
+      const before = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        expect(formatDate('2026-10-05', 'en')).toBe('5 Oct 2026');
+        expect(formatDate('2026-10-05', 'en', 'long')).toBe('Monday, 5 October 2026');
+        expect(text(<DatePicker value="2026-10-05" onValueChange={() => {}} />)).toBe('5 Oct 2026');
+      } finally {
+        if (before === undefined) delete process.env.TZ;
+        else process.env.TZ = before;
+      }
+    },
+  );
 });

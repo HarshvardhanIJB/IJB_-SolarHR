@@ -36,3 +36,24 @@ export function referencesOrganisation(
   if (!settings) return null;
   return edit ?? String(settings.organisation);
 }
+
+/**
+ * The saved labels once a save has succeeded: what was written, over what was saved. The page puts
+ * this into the query cache in the same step that clears the edits, so a second edit made before the
+ * refetch lands builds on the first save instead of on the labels from before it.
+ */
+export function statusAfterSave(
+  saved: StatusLabels | undefined,
+  written: Partial<StatusLabels>,
+): StatusLabels | undefined {
+  return saved ? { ...saved, ...written } : saved;
+}
+
+/** The references settings once the organisation-wide count was saved (a per-opening write leaves it). */
+export function referencesAfterSave<S extends { organisation: number }>(
+  settings: S | undefined,
+  written: { openingId: string | null; referencesRequired: number; clear?: boolean | undefined },
+): S | undefined {
+  if (!settings || written.openingId !== null || written.clear) return settings;
+  return { ...settings, organisation: written.referencesRequired };
+}

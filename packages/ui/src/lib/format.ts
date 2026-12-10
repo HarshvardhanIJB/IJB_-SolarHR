@@ -89,7 +89,12 @@ export function dateLocale(locale: string): string {
   return locale === 'en' ? 'en-IN' : locale;
 }
 
-/** 19 Nov 2026 */
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 19 Nov 2026. A calendar date ("2026-11-19") has no time zone: it is read as UTC midnight and
+ * written in UTC, so it is the same day in every zone. Instants are written in the viewer's zone.
+ */
 export function formatDate(
   date: Date | string,
   locale = 'en-IN',
@@ -102,7 +107,11 @@ export function formatDate(
       : style === 'long'
         ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
         : { day: 'numeric', month: 'short', year: 'numeric' };
-  return new Intl.DateTimeFormat(dateLocale(locale), opts).format(d);
+  const calendarDate = typeof date === 'string' && CALENDAR_DATE.test(date);
+  return new Intl.DateTimeFormat(dateLocale(locale), {
+    ...opts,
+    ...(calendarDate ? { timeZone: 'UTC' } : {}),
+  }).format(d);
 }
 
 /** Initials for avatars: "Aarav Mehta" → "AM". */
