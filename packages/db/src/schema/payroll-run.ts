@@ -272,6 +272,11 @@ export const payrollRunPeople = pgTable(
       'payroll_rp_release_included_ck',
       sql`${t.releasesRowId} is null or ${t.state} = 'included'`,
     ),
+    // A held row is released by one run at most (payroll release races; migration 0031). Cancelling a
+    // run takes its releases off, so a cancelled run never blocks the hold.
+    uniqueIndex('payroll_rp_release_once_uq')
+      .on(t.releasesRowId)
+      .where(sql`${t.releasesRowId} is not null`),
     orgIsolation(t.orgId),
   ],
 );

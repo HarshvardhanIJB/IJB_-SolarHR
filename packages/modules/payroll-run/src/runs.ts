@@ -25,7 +25,7 @@ import {
 } from './compute';
 import { attendancePeriodOf, loadMembers, loadRun, type RunRow } from './gather';
 import { settingsOn } from './groups';
-import { guardRelease } from './release-check';
+import { guardRelease, lockRunRow } from './release-check';
 import { payrollRunPermissions as p } from './permissions';
 import { runPeopleResource, runsResource } from './resources';
 import {
@@ -201,8 +201,10 @@ export async function addOneOffPeople(
   input: { runId: string; personIds: string[] },
 ): Promise<number> {
   require_(s, p['payroll.run.prepare']);
-  const run = await s.get(runsResource, input.runId);
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState === 'running' || run.computeState === 'queued')
+    throw new ConflictError('errors.payrollRun.computing');
   if (run.kind !== 'supplementary') throw new ConflictError('errors.payrollRun.notSupplementary');
   const members = await loadMembers(s, run);
   const have = await s.tx
@@ -213,7 +215,7 @@ export async function addOneOffPeople(
   const chosen = members.filter(
     (m) => input.personIds.includes(m.personId) && !haveIds.has(m.personId),
   );
-  await trustedInsert(s, run, chosen, 'one_off');
+  await guardRelease(() => trustedInsert(s, run, chosen, 'one_off'));
   return chosen.length;
 }
 
@@ -223,7 +225,7 @@ export async function excludePerson(
   input: { runId: string; personId: string; reason: string },
 ): Promise<void> {
   require_(s, p['payroll.run.prepare']);
-  const run = await s.get(runsResource, input.runId);
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
   if (run.computeState === 'running' || run.computeState === 'queued')
     throw new ConflictError('errors.payrollRun.computing');
@@ -266,8 +268,10 @@ export async function includePerson(
   input: { runId: string; personId: string },
 ): Promise<void> {
   require_(s, p['payroll.run.prepare']);
-  const run = await s.get(runsResource, input.runId);
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState === 'running' || run.computeState === 'queued')
+    throw new ConflictError('errors.payrollRun.computing');
   const [row] = await s.tx
     .select()
     .from(payrollRunPeople)
@@ -285,12 +289,48 @@ export async function includePerson(
   });
 }
 
-/** Cancels a draft run that was opened by mistake (it keeps its history). */
+/**
+ * Cancels a draft run that was opened by mistake (it keeps its history). The holds it had chosen to
+ * release are given back first, in the same transaction and before the status change: a held row is
+ * released by one run at most (`payroll_rp_release_once_uq`), so a cancelled run must not keep it.
+ * Each give-back is audited on the hold, naming the cancelled run.
+ */
 export async function cancelRun(s: ScopedSession, input: { runId: string }): Promise<void> {
   require_(s, p['payroll.run.prepare']);
-  const run = await s.get(runsResource, input.runId);
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
   if (run.computeState === 'running') throw new ConflictError('errors.payrollRun.computing');
+  // The holds this run chose to release (each held row's approved hold), given back before the run
+  // is cancelled.
+  const chosen = await s.tx.execute<{ row_id: string; hold_id: string | null }>(
+    sql`select p.id as row_id, h.id as hold_id
+          from payroll_run_people p
+          join payroll_run_people held on held.id = p.releases_row_id
+          left join payroll_holds h
+            on h.run_id = held.run_id and h.person_id = held.person_id and h.status = 'approved'
+         where p.org_id = ${s.actor.orgId}::uuid and p.run_id = ${run.id}::uuid
+         order by p.id
+           for update of p`,
+  );
+  if (chosen.rows.length > 0) {
+    await s.tx
+      .update(payrollRunPeople)
+      .set({ releasesRowId: null })
+      .where(
+        inArray(
+          payrollRunPeople.id,
+          chosen.rows.map((c) => c.row_id),
+        ),
+      );
+    for (const c of chosen.rows)
+      await s.audit({
+        action: 'payroll.hold.release_given_back',
+        entityType: c.hold_id ? AUDIT.hold : AUDIT.person,
+        entityId: c.hold_id ?? c.row_id,
+        before: { inRunId: run.id },
+        after: { reason: 'run_cancelled' },
+      });
+  }
   await s.tx.update(payrollRuns).set({ status: 'cancelled' }).where(eq(payrollRuns.id, run.id));
   await event(s, run.id, 'cancelled', { from: 'draft', to: 'cancelled' });
   await s.audit({

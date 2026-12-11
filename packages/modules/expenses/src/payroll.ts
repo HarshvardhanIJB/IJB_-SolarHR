@@ -9,6 +9,7 @@ import {
 } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
+  paidReleaseWhere,
   registerPayrollInputSource,
   registerRunPaidHook,
   type PayrollInputItem,
@@ -173,7 +174,14 @@ export function registerExpensePayrollSource(): void {
       .select({ heldRunId: heldRow.runId, personId: heldRow.personId })
       .from(payrollRunPeople)
       .innerJoin(heldRow, eq(heldRow.id, payrollRunPeople.releasesRowId))
-      .where(and(eq(payrollRunPeople.orgId, orgId), eq(payrollRunPeople.runId, event.runId)));
+      .where(
+        and(
+          eq(payrollRunPeople.orgId, orgId),
+          eq(payrollRunPeople.runId, event.runId),
+          // Only a release this run paid (payroll-run's one definition, as its lock uses).
+          paidReleaseWhere(payrollRunPeople),
+        ),
+      );
     for (const row of released) {
       const waiting = await t.tx
         .select({ claim: expenseClaims })

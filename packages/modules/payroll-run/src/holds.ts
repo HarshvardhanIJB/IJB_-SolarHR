@@ -12,7 +12,7 @@ import {
 import { AUDIT, HOLD_ENTITY } from './constants';
 import { namesOf, require_, trustedSession, userNames } from './context';
 import { payrollRunPermissions as p } from './permissions';
-import { guardRelease } from './release-check';
+import { guardRelease, lockRunRow } from './release-check';
 import { runsResource } from './resources';
 
 /*
@@ -25,8 +25,9 @@ import { runsResource } from './resources';
 
 export type HoldRow = typeof payrollHolds.$inferSelect;
 
+/** Locks the run row first (the lock order in `release-check.ts`), then checks it on what is there now. */
 async function draftRun(s: ScopedSession, runId: string) {
-  const run = await s.get(runsResource, runId);
+  const run = await lockRunRow(s, runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
   if (run.computeState === 'running' || run.computeState === 'queued')
     throw new ConflictError('errors.payrollRun.computing');
@@ -106,9 +107,15 @@ export async function liftHold(s: ScopedSession, holdId: string): Promise<void> 
     .from(payrollHolds)
     .where(and(eq(payrollHolds.orgId, s.actor.orgId), eq(payrollHolds.id, holdId)));
   if (!hold) throw new NotFoundError();
-  const run = await draftRun(s, hold.runId);
   const t = trustedSession(s);
   if (hold.status === 'pending') {
+    // Withdrawing goes through the engine, which locks its request and then (for an approval) the
+    // run: the run is not locked here first, or the two orders could meet. Withdrawing changes no row
+    // of the run.
+    const current = await s.get(runsResource, hold.runId);
+    if (current.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+    if (current.computeState === 'running' || current.computeState === 'queued')
+      throw new ConflictError('errors.payrollRun.computing');
     const [request] = await s.tx
       .select({ id: approvalRequests.id })
       .from(approvalRequests)
@@ -123,7 +130,14 @@ export async function liftHold(s: ScopedSession, holdId: string): Promise<void> 
     if (request) await withdrawRequest(s, request.id, { comment: null });
     return;
   }
-  if (hold.status !== 'approved') throw new ConflictError('errors.payrollRun.notPending');
+  const run = await draftRun(s, hold.runId);
+  // The hold as it is now, under the run's lock: an approval or a lift may have committed meanwhile.
+  const [now] = await t.tx
+    .select({ status: payrollHolds.status })
+    .from(payrollHolds)
+    .where(eq(payrollHolds.id, hold.id))
+    .for('update');
+  if (now?.status !== 'approved') throw new ConflictError('errors.payrollRun.notPending');
   await t.tx
     .update(payrollHolds)
     .set({ status: 'withdrawn', decidedAt: new Date() })
@@ -282,7 +296,14 @@ export async function selectRelease(
     .where(and(eq(payrollHolds.orgId, s.actor.orgId), eq(payrollHolds.id, input.holdId)));
   if (!hold) throw new NotFoundError();
   await s.get(runsResource, hold.r.id);
-  if (hold.h.status !== 'approved' || !['locked', 'paid'].includes(hold.r.status))
+  // The hold's lock, after the run's: two runs choosing it at once wait here, and the second then
+  // sees the first's choice (payroll release races, item 1). The unique index is the backstop.
+  const [lockedHold] = await s.tx
+    .select({ status: payrollHolds.status })
+    .from(payrollHolds)
+    .where(eq(payrollHolds.id, hold.h.id))
+    .for('update');
+  if (lockedHold?.status !== 'approved' || !['locked', 'paid'].includes(hold.r.status))
     throw new ConflictError('errors.payrollRun.holdNotReleasable');
   if (hold.r.payGroupId !== run.payGroupId)
     throw new ConflictError('errors.payrollRun.holdOtherGroup');
@@ -336,16 +357,20 @@ export async function selectRelease(
         .where(eq(payrollRunPeople.id, mine.id)),
     );
   } else {
-    await t.tx.insert(payrollRunPeople).values({
-      orgId: s.actor.orgId,
-      runId: run.id,
-      personId: heldRow.personId,
-      employmentId: heldRow.employmentId,
-      legalEntityId: heldRow.legalEntityId,
-      state: 'included',
-      mode: 'release',
-      releasesRowId: heldRow.id,
-    });
+    // A writer that does not take the run's lock may add the person at the same moment: the run's
+    // one-row-per-person key then refuses with a message, never raw (item 2).
+    await guardRelease(() =>
+      t.tx.insert(payrollRunPeople).values({
+        orgId: s.actor.orgId,
+        runId: run.id,
+        personId: heldRow.personId,
+        employmentId: heldRow.employmentId,
+        legalEntityId: heldRow.legalEntityId,
+        state: 'included',
+        mode: 'release',
+        releasesRowId: heldRow.id,
+      }),
+    );
   }
   await s.audit({
     action: 'payroll.hold.release_chosen',
@@ -375,6 +400,28 @@ export async function unselectRelease(
       .update(payrollRunPeople)
       .set({ releasesRowId: null })
       .where(eq(payrollRunPeople.id, row.id));
+  const [held] = await t.tx
+    .select({ runId: payrollRunPeople.runId, personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(eq(payrollRunPeople.id, row.releasesRowId));
+  const [hold] = held
+    ? await t.tx
+        .select({ id: payrollHolds.id })
+        .from(payrollHolds)
+        .where(
+          and(
+            eq(payrollHolds.runId, held.runId),
+            eq(payrollHolds.personId, held.personId),
+            eq(payrollHolds.status, 'approved'),
+          ),
+        )
+    : [];
+  await s.audit({
+    action: 'payroll.hold.release_unchosen',
+    entityType: AUDIT.hold,
+    entityId: hold?.id ?? row.id,
+    before: { inRunId: run.id },
+  });
 }
 
 let registered = false;
@@ -386,6 +433,20 @@ export function registerHoldApproval(): void {
   const decide =
     (status: 'approved' | 'rejected' | 'withdrawn') =>
     async ({ trusted, request }: { trusted: ScopedSession; request: { entityId: string } }) => {
+      if (status === 'approved') {
+        // Approving holds the person's row: the run's lock first (after the engine's request lock),
+        // then the hold, then the row. A run sent on meanwhile is not changed under its verifier.
+        const [asked] = await trusted.tx
+          .select({ runId: payrollHolds.runId })
+          .from(payrollHolds)
+          .where(
+            and(eq(payrollHolds.orgId, trusted.actor.orgId), eq(payrollHolds.id, request.entityId)),
+          );
+        if (!asked) throw new NotFoundError();
+        const run = await lockRunRow(trusted, asked.runId);
+        if (run.status !== 'draft' && run.status !== 'cancelled')
+          throw new ConflictError('errors.payrollRun.holdRunMovedOn');
+      }
       const [hold] = await trusted.tx
         .update(payrollHolds)
         .set({ status, decidedAt: new Date() })

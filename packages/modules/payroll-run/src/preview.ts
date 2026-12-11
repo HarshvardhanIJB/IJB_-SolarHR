@@ -35,6 +35,7 @@ import {
 } from './gather';
 import { settingsOn } from './groups';
 import { payrollRunPermissions as p } from './permissions';
+import { paidReleaseWhere } from './release-check';
 import {
   assembleInput,
   fullMonthInput,
@@ -394,6 +395,7 @@ export async function heldPayOf(s: ScopedSession, input: { personId: string }): 
       .where(
         and(
           eq(payrollRunPeople.releasesRowId, row.id),
+          paidReleaseWhere(payrollRunPeople),
           inArray(payrollRuns.status, ['locked', 'paid']),
         ),
       )

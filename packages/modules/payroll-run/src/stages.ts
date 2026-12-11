@@ -43,7 +43,7 @@ import {
   type RunRow,
 } from './gather';
 import { fireRunLocked, fireRunPaid } from './hooks';
-import { paidReleases } from './release-check';
+import { lockRunRow, paysRelease } from './release-check';
 import { runVarianceView } from './variance-service';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
@@ -178,11 +178,14 @@ async function move(
   action: string,
   comment?: string | null,
 ): Promise<RunRow> {
+  // Only from the status the caller read: a run another transaction moved meanwhile (locked, sent
+  // back, cancelled) is refused with a message, never met by the database's stage guard.
   const [updated] = await trustedSession(s)
     .tx.update(payrollRuns)
     .set({ status: to, ...patch })
-    .where(eq(payrollRuns.id, run.id))
+    .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.status, run.status)))
     .returning();
+  if (!updated) throw new ConflictError('errors.payrollRun.runChanged');
   await event(s, run.id, action, { from: run.status, to, comment: comment ?? null });
   await s.audit({
     action: `payroll.run.${action}`,
@@ -200,7 +203,8 @@ export async function sendForVerification(
   input: { runId: string },
 ): Promise<RunRow> {
   require_(s, p['payroll.run.prepare']);
-  const run = await s.get(runsResource, input.runId);
+  // The run's lock: a compute queued or a person changed meanwhile is seen here, not after the send.
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
   if (run.computeState !== 'done') throw new ConflictError('errors.payrollRun.notComputed');
   await assertNoBlocking(s, run.id);
@@ -544,7 +548,11 @@ export async function digestOfRun(s: ScopedSession, runId: string): Promise<stri
  */
 export async function lockRun(s: ScopedSession, input: { runId: string }): Promise<RunRow> {
   require_(s, p['payroll.run.lock']);
-  const run = await s.get(runsResource, input.runId);
+  // The run's lock before anything is read (payroll release races, item 3): every writer of its
+  // people, releases, holds and exclusions takes it first and checks the status after, so none can
+  // change a row between this read and the commit. A compute never meets it: it needs a draft, and
+  // reaching `approved` needs a send, which needs the compute done (both under this lock).
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'approved') throw new ConflictError('errors.payrollRun.notApproved');
   refuse('lock', s.actor.userId, run);
   const now = new Date();
@@ -588,15 +596,14 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
     });
   }
   // Holds released by this run.
-  const paid = new Set(paidReleases(rows));
-  const releasing = rows.filter((r) => r.releasesRowId !== null && paid.has(r.releasesRowId));
+  const releasing = rows.filter(paysRelease);
   for (const r of releasing) {
     const [held] = await t.tx
       .select()
       .from(payrollRunPeople)
-      .where(eq(payrollRunPeople.id, r.releasesRowId!));
-    if (!held) continue;
-    await t.tx
+      .where(eq(payrollRunPeople.id, r.releasesRowId));
+    if (!held) throw new ConflictError('errors.payrollRun.holdReleasedElsewhere');
+    const released = await t.tx
       .update(payrollHolds)
       .set({
         status: 'released',
@@ -610,7 +617,11 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
           eq(payrollHolds.personId, held.personId),
           eq(payrollHolds.status, 'approved'),
         ),
-      );
+      )
+      .returning({ id: payrollHolds.id });
+    // Nothing to release: another run already paid this hold. Paying it again here would pay the held
+    // net twice; the run is refused and stays approved (send it back and take the release off).
+    if (released.length !== 1) throw new ConflictError('errors.payrollRun.holdReleasedElsewhere');
   }
   const locked = await move(
     s,
