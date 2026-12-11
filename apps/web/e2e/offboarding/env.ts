@@ -14,6 +14,12 @@ export const OFF_IT_STATE = auth('off-it.json');
 export const OFF_OFFICE_STATE = auth('off-office.json');
 export const OFF_PAYROLL_STATE = auth('off-payroll.json');
 export const OFF_ENV_FILE = auth('off-env.json');
+/**
+ * The payroll clock as the projects before this one left it (the settlement projects pin it on their
+ * story's day). Saved by off-setup, which unpins it so the settlements this package opens read the
+ * same date as everything else; put back by off-cleanup.
+ */
+export const OFF_PAYROLL_CLOCK_SAVED = auth('off-payroll-clock-saved.txt');
 
 /** Invented people of this package. */
 export const OFF_PEOPLE = {

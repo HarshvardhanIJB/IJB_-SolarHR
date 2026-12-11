@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   businessDate,
@@ -12,7 +12,14 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { getObjectStore } from '@solarhr/core/storage';
 import { createDb } from '@solarhr/db';
 import { runExitLetters, runOffboardingDaily } from '@solarhr/module-offboarding';
-import { OFF_ENV_FILE, OFF_IMPORT_REF, addDays, type OffRunEnv } from './env';
+import { PAYROLL_CLOCK_FILE } from '../payroll/env';
+import {
+  OFF_ENV_FILE,
+  OFF_IMPORT_REF,
+  OFF_PAYROLL_CLOCK_SAVED,
+  addDays,
+  type OffRunEnv,
+} from './env';
 
 /*
  * Database helpers of the offboarding browser tests (the e2e database only): people and seats of this
@@ -218,4 +225,27 @@ export async function restoreOffData(): Promise<void> {
   } finally {
     c.release();
   }
+}
+
+/**
+ * The payroll clock: the web server reads "now" for payroll and settlements from this file. Unpinned
+ * for this package's projects (the real date, or the run's pinned one, applies), the earlier pin
+ * kept aside; `restorePayrollClock` puts it back.
+ */
+export function unpinPayrollClock(): void {
+  if (existsSync(OFF_PAYROLL_CLOCK_SAVED)) return;
+  mkdirSync(dirname(OFF_PAYROLL_CLOCK_SAVED), { recursive: true });
+  writeFileSync(
+    OFF_PAYROLL_CLOCK_SAVED,
+    existsSync(PAYROLL_CLOCK_FILE) ? readFileSync(PAYROLL_CLOCK_FILE, 'utf8') : '',
+  );
+  rmSync(PAYROLL_CLOCK_FILE, { force: true });
+}
+
+export function restorePayrollClock(): void {
+  if (!existsSync(OFF_PAYROLL_CLOCK_SAVED)) return;
+  const saved = readFileSync(OFF_PAYROLL_CLOCK_SAVED, 'utf8');
+  if (saved) writeFileSync(PAYROLL_CLOCK_FILE, saved);
+  else rmSync(PAYROLL_CLOCK_FILE, { force: true });
+  rmSync(OFF_PAYROLL_CLOCK_SAVED, { force: true });
 }

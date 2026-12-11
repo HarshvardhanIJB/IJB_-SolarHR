@@ -19,10 +19,11 @@ import { noticeEnds } from '@solarhr/module-offboarding/pure';
 import type { MyExit } from '@solarhr/module-offboarding';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
-import { DateField, openLink, Row, useNs } from '../records/shared';
+import { openLink, Row, useNs } from '../records/shared';
 import { InterviewForm } from './interview-form';
-import { blockText, day, itemTone, stageTone, useExitError, useExitFail } from './shared';
+import { blockText, day, ExitDate, itemTone, stageTone, useExitError, useExitFail } from './shared';
 
 /**
  * The person's own exit: resign, follow where it stands, withdraw or ask for a new last day, answer
@@ -37,7 +38,7 @@ export function MyExitPage() {
   if (query.isError)
     return (
       <Page width="reading">
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('title')} />;
@@ -106,7 +107,14 @@ function Resign({ today, noticeDays }: { today: string; noticeDays: number }) {
       />
       <div className="flex flex-col gap-4">
         <Field label={t('lastDay')} hint={t('lastDayHint')}>
-          <DateField value={lastDay} onChange={setLastDay} min={today} testId="resign-last-day" />
+          <ExitDate
+            value={lastDay}
+            onChange={setLastDay}
+            today={today}
+            min={today}
+            label={t('lastDay')}
+            testId="resign-last-day"
+          />
         </Field>
         {early && (
           <Field label={t('earlyReason')} hint={t('earlyHint')}>
@@ -269,6 +277,7 @@ function Exit({ data }: { data: Data }) {
           </ul>
         </Card>
       )}
+      {exit.can.answerInterview && interview.isError && <LoadError query={interview} />}
       {exit.can.answerInterview && interview.data && (
         <Card data-testid="my-interview">
           <CardHeader title={t('interview')} subtitle={t('interviewHint')} />
@@ -318,7 +327,14 @@ function Exit({ data }: { data: Data }) {
         extra={
           asking === 'change_date' ? (
             <Field label={t('newLastDay')} hint={early ? t('earlyHint') : undefined}>
-              <DateField value={newLastDay} onChange={setNewLastDay} min={data.today} />
+              <ExitDate
+                value={newLastDay}
+                onChange={setNewLastDay}
+                today={data.today}
+                min={data.today}
+                label={t('newLastDay')}
+                testId="change-last-day"
+              />
             </Field>
           ) : undefined
         }

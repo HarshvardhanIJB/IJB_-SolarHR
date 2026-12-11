@@ -29,6 +29,7 @@ import {
   query,
   restoreOffData,
   today,
+  unpinPayrollClock,
   writeEnv,
 } from './support';
 
@@ -46,6 +47,7 @@ const own = (baseURL: string) => {
 
 setup('make the people, the seats and the sign-ins', async ({ browser, baseURL }) => {
   setup.setTimeout(600_000);
+  unpinPayrollClock();
   await restoreOffData();
 
   const roles: Record<keyof typeof OFF_PEOPLE, string[]> = {

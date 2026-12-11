@@ -8,7 +8,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { accessTo } from '@solarhr/module-people';
-import { deadlineState, type DeadlineState } from '@solarhr/module-settlements';
+import { deadlineState, employedOn, type DeadlineState } from '@solarhr/module-settlements';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { letterBlocks } from './letters';
@@ -680,7 +680,7 @@ export async function exitCandidates(
        and (p.user_id is null or p.user_id <> ${s.actor.userId}::uuid)
        and exists (select 1 from employments e where e.person_id = p.id
                     and e.continued_by_employment_id is null and e.end_date is null
-                    and e.start_date <= ${today}::date)
+                    and ${employedOn(today)})
      order by p.full_name limit 20`);
   const out: { personId: string; name: string; title: string }[] = [];
   for (const { id } of found.rows) {

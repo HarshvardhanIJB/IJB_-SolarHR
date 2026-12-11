@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
 import { totpCode } from '../auth/totp';
+import { pickDate } from '../rules/helpers';
 import {
   OFF_APPROVER_STATE,
   OFF_HR_STATE,
@@ -117,7 +118,11 @@ test('HR approves with the last working day', async ({ browser, baseURL }) => {
   const page = await open(browser, baseURL!, OFF_APPROVER_STATE);
   await page.goto(`/staff/people/exits/${id}`);
   await expect(page.getByTestId('decide')).toContainText('HR approves');
-  await page.getByTestId('approve-last-day').fill(yesterday());
+  await pickDate(
+    page,
+    page.getByTestId('approve-last-day').getByRole('button').first(),
+    yesterday(),
+  );
   // Ten days into her notice: the rest is released at her request, with a reason.
   if (await page.getByRole('combobox', { name: 'Why the notice is shorter' }).isVisible()) {
     await choose(page, 'Why the notice is shorter', 'Early release at the person’s request');
@@ -333,7 +338,7 @@ test('a termination: its person sees nothing before approval; its raiser and its
   await hr.getByRole('searchbox', { name: 'Find a person by name' }).fill('Tarun Demo-Ex');
   await hr.getByTestId('person-option').filter({ hasText: OFF_PEOPLE.target }).click();
   await choose(hr, 'Kind of exit', 'Termination');
-  await hr.getByTestId('last-day').fill(addDays(today(), 90));
+  await pickDate(hr, hr.getByTestId('last-day').getByRole('button').first(), addDays(today(), 90));
   await hr.getByTestId('exit-note').fill('Repeated breach of the site safety rules (invented).');
   await hr.getByTestId('raise-exit').click();
   await expect(hr).toHaveURL(/\/staff\/people\/exits\/[0-9a-f-]+$/);

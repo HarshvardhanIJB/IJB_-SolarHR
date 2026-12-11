@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDate, toast } from '@solarhr/ui';
+import { DatePicker, formatDate, toast } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useCallback } from 'react';
 import { useErrorText, useNs, type T } from '../records/shared';
@@ -60,4 +60,36 @@ export function blockText(t: T, code: string | null): string | null {
   if (!code) return null;
   const key = code.replace(/^errors\.\w+\./, '');
   return t.has(key) ? t(key) : t('generic');
+}
+
+/**
+ * A date field of the offboarding screens: the design system's picker (day first), with "today"
+ * the organisation's date the server sent, never the browser's.
+ */
+export function ExitDate({
+  value,
+  onChange,
+  today,
+  min,
+  label,
+  testId,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  today: string;
+  min?: string | undefined;
+  label: string;
+  testId?: string;
+}) {
+  return (
+    <div data-testid={testId}>
+      <DatePicker
+        value={value || null}
+        onValueChange={(v) => onChange(v ?? '')}
+        today={today}
+        aria-label={label}
+        {...(min ? { min } : {})}
+      />
+    </div>
+  );
 }

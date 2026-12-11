@@ -9,6 +9,7 @@ import {
   type ExitCaseRow,
 } from '@solarhr/db';
 import { NotFoundError, type ScopedSession } from '@solarhr/core';
+import { employedOn } from '@solarhr/module-settlements';
 import {
   employmentFactsList,
   gradePolicyFor,
@@ -26,8 +27,9 @@ export async function liveJob(
     delegated(s, ['compensation.payroll_input.read']),
     asOf,
     'compensation.payroll_input.read',
+    // A closed seat period of a mover is no exit; service counts from the first seat (WP-55).
     sql`e.person_id = ${personId}::uuid and e.continued_by_employment_id is null
-        and e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)`,
+        and ${employedOn(asOf)}`,
   );
   const job = facts.sort((a, b) => (a.startDate < b.startDate ? 1 : -1))[0];
   if (!job) throw new NotFoundError('errors.offboarding.noEmployment');

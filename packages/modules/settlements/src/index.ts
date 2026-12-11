@@ -87,3 +87,5 @@ export {
   type UnpaidClaim,
 } from './unpaid';
 export { claimLive, holderOf, type ClaimHolder } from './claims';
+/** Employed on a date across seat moves (WP-55): for other modules' raw queries over `employments e`. */
+export { employedOn, serviceSince, SERVICE_SINCE } from './employed';

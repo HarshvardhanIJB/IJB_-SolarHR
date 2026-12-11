@@ -20,14 +20,16 @@ import type { ExitView } from '@solarhr/module-offboarding';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { SignBox } from '../joining/sign-box';
 import { NoOtherApprover } from '../records/no-other-approver';
-import { DateField, openLink, Row, useNs } from '../records/shared';
+import { openLink, Row, useNs } from '../records/shared';
 import { InterviewForm } from './interview-form';
 import {
   blockText,
   day,
+  ExitDate,
   deadlineTone,
   itemTone,
   stageTone,
@@ -47,7 +49,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
   if (query.isError)
     return (
       <Page width="reading">
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('back')} />;
@@ -136,7 +138,13 @@ function Decide({ view }: { view: View }) {
         {view.can.setLastDay && (
           <>
             <Field label={t('lastDay')} hint={t('lastDayHint', { date: day(view.notice.ends) })}>
-              <DateField value={lastDay} onChange={setLastDay} testId="approve-last-day" />
+              <ExitDate
+                value={lastDay}
+                onChange={setLastDay}
+                today={view.today}
+                label={t('lastDay')}
+                testId="approve-last-day"
+              />
             </Field>
             {short && (
               <>
@@ -573,7 +581,9 @@ function Letters({ view }: { view: View }) {
       )}
       {missing.length > 0 && view.can.prepareLetters && (
         <div className="mt-4 flex flex-col gap-3">
-          {blocked ? (
+          {signers.isError ? (
+            <LoadError query={signers} />
+          ) : blocked ? (
             <p className="text-callout text-text-2" data-testid="letters-blocked">
               {blockText(te, blocked)}
             </p>
@@ -634,6 +644,7 @@ function Interview({ view }: { view: View }) {
       {view.interview!.answered && view.can.readInterview && !reading && (
         <Button onClick={() => setReading(true)}>{t('read')}</Button>
       )}
+      {query.isError && <LoadError query={query} />}
       {reading && query.data?.answers && (
         <dl className="flex flex-col" data-testid="interview-answers">
           {query.data.onBehalf && <p className="mb-2 text-callout text-text-2">{t('onBehalf')}</p>}
@@ -762,7 +773,14 @@ function Change({ view }: { view: View }) {
           {kind === 'change_date' && (
             <>
               <Field label={t('newLastDay')}>
-                <DateField value={newLastDay} onChange={setNewLastDay} min={view.today} />
+                <ExitDate
+                  value={newLastDay}
+                  onChange={setNewLastDay}
+                  today={view.today}
+                  min={view.today}
+                  label={t('newLastDay')}
+                  testId="change-last-day"
+                />
               </Field>
               {short && (
                 <>

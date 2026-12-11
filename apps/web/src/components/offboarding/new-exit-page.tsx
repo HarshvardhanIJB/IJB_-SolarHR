@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -18,8 +17,9 @@ import { HR_REASONS, noticeEnds } from '@solarhr/module-offboarding/pure';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { DateField, PersonPicker, useNs } from '../records/shared';
-import { day, useExitError, useExitFail } from './shared';
+import { LoadError } from '../load-error';
+import { PersonPicker, useNs } from '../records/shared';
+import { day, ExitDate, useExitError, useExitFail } from './shared';
 
 type HrReason = (typeof HR_REASONS)[number];
 type Release = 'none' | 'early_release' | 'waiver';
@@ -118,15 +118,17 @@ export function NewExitPage({
             <PersonPicker
               label={t('searchPerson')}
               empty={t('noPeople')}
-              people={search.trim().length > 1 ? people.data : undefined}
+              people={search.trim().length > 1 && !people.isError ? people.data : undefined}
               query={search}
               onQuery={setSearch}
               onPick={setPersonId}
             />
-          ) : options.isLoading ? (
+          ) : null}
+          {!personId && people.isError && <LoadError query={people} />}
+          {!personId ? null : options.isLoading ? (
             <Skeleton className="h-10 w-full" />
           ) : options.isError ? (
-            <Banner tone="negative" title={errorText(options.error)} />
+            <LoadError query={options} title={errorText(options.error)} />
           ) : (
             <p className="text-body" data-testid="exit-person">
               {data!.personName} · {data!.title}
@@ -150,11 +152,23 @@ export function NewExitPage({
                   label={t('noticeStart')}
                   hint={t('noticeHint', { days: required, date: ends ? day(ends) : '—' })}
                 >
-                  <DateField value={start} onChange={setNoticeStart} testId="notice-start" />
+                  <ExitDate
+                    value={start}
+                    onChange={setNoticeStart}
+                    today={data.today}
+                    label={t('noticeStart')}
+                    testId="notice-start"
+                  />
                 </Field>
               )}
               <Field label={noNotice ? t('lastDayNoNotice') : t('lastDay')}>
-                <DateField value={last} onChange={setLastDay} testId="last-day" />
+                <ExitDate
+                  value={last}
+                  onChange={setLastDay}
+                  today={data.today}
+                  label={noNotice ? t('lastDayNoNotice') : t('lastDay')}
+                  testId="last-day"
+                />
               </Field>
               {short && (
                 <>
