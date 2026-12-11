@@ -1,6 +1,7 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { assetRecoveriesFor } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import {
@@ -54,7 +55,23 @@ export interface Gathered {
   bonusRows: string[];
   /** Facts that did not stop the calculation but a reader must know (e.g. MINIMUM_WAGE_UNKNOWN). */
   warnings: string[];
+  /** Recoveries taken from the asset register's approved exit clearance (no amount here). */
+  assetRecoveries: AssetRecoveryRef[];
 }
+
+/**
+ * A recovery the asset register decided (WP-54): it carries its clearance line, is never typed or
+ * removed on the settlement, and its amount travels only inside the sealed input.
+ */
+export interface AssetRecoveryRef {
+  code: string;
+  label: string;
+  clearanceId: string;
+  lineId: string;
+}
+
+/** The recovery code of the n-th register line (lowercase letters, digits and `_`). */
+export const assetRecoveryCode = (index: number): string => `asset_${index + 1}`;
 
 const milliText = (milli: number): string => {
   const neg = milli < 0;
@@ -241,6 +258,26 @@ export async function gatherFacts(
       type: r.recoveryType,
     });
 
+  // Approved recoveries of the asset register's exit clearance: read through a grant of their own,
+  // never typed here (WP-54). A clearance approved after this compute makes the settlement stale.
+  const assetLines = await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), {
+    personId: row.personId,
+  });
+  const assetRecoveries: AssetRecoveryRef[] = assetLines.map((a, index) => ({
+    code: assetRecoveryCode(index),
+    label: a.description,
+    clearanceId: a.clearanceId,
+    lineId: a.lineId,
+  }));
+  assetLines.forEach((a, index) =>
+    recoveryList.push({
+      code: assetRecoveryCode(index),
+      label: a.description.slice(0, 80),
+      amount: a.amountPaise,
+      type: 'asset',
+    }),
+  );
+
   const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
     ? (row.reason as SettlementInput['reason'])
     : 'resignation';
@@ -270,6 +307,13 @@ export async function gatherFacts(
     policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
     held: keyedHash(orgId, held),
     bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),
+    assets:
+      assetLines.length > 0
+        ? keyedHash(
+            orgId,
+            assetLines.map((a) => [a.clearanceId, a.lineId, a.amountPaise]),
+          )
+        : undefined,
   };
   const input: SettlementInput | null = preview.input
     ? {
@@ -288,7 +332,17 @@ export async function gatherFacts(
         earlierBonus,
       }
     : null;
-  return { preview, input, problems, fingerprint, policy, held, bonusRows, warnings };
+  return {
+    preview,
+    input,
+    problems,
+    fingerprint,
+    policy,
+    held,
+    bonusRows,
+    warnings,
+    assetRecoveries,
+  };
 }
 
 /**

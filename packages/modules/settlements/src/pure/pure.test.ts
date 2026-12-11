@@ -58,6 +58,16 @@ describe('settlement stages', () => {
     ]);
     expect(staleReasons(null, fp)).toEqual([]);
   });
+  it('is stale when the asset register’s approved recoveries change (WP-54)', () => {
+    const fp = { v: 1 as const, pay: 'a', leave: 'b', policy: 'c', held: 'd', bonus: 'e' };
+    // A fingerprint stored before the part existed matches a person with nothing to recover.
+    expect(staleReasons(fp, { ...fp, assets: undefined })).toEqual([]);
+    expect(staleReasons(fp, { ...fp, assets: 'h1' })).toEqual(['assets_changed']);
+    expect(staleReasons({ ...fp, assets: 'h1' }, { ...fp, assets: 'h2' })).toEqual([
+      'assets_changed',
+    ]);
+    expect(staleReasons({ ...fp, assets: 'h1' }, { ...fp, assets: 'h1' })).toEqual([]);
+  });
 });
 
 describe('dates', () => {

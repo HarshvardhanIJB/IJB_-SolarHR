@@ -57,7 +57,7 @@ import {
   unsealText,
   userNames,
 } from './context';
-import { deadlineOf, gatherFacts } from './facts';
+import { deadlineOf, gatherFacts, type AssetRecoveryRef } from './facts';
 import { releaseSettlementClaims } from './claims';
 import { employedOn } from './employed';
 import { settlementPermissions as p } from './permissions';
@@ -419,6 +419,8 @@ export interface StoredInput {
   /** Bonus-run rows paid by this settlement. */
   bonusRows?: string[];
   warnings?: string[];
+  /** Recoveries taken from the asset register (WP-54); their amounts are in `input.recoveries`. */
+  assetRecoveries?: AssetRecoveryRef[];
   payDate: string;
 }
 
@@ -501,6 +503,7 @@ async function computeRow(
     })),
     bonusRows: carries ? gathered.bonusRows : [],
     warnings: gathered.warnings,
+    assetRecoveries: gathered.assetRecoveries,
   };
   const updated = await update(s, row, {
     inputEnc: await sealJson(s, SEAL.input, stored),
@@ -1062,7 +1065,10 @@ export interface SettlementView extends SettlementListRow {
   approvalRequestId: string | null;
   /** Why the caller cannot act on the waiting stage, when they hold the permission. */
   refusal: string | null;
+  /** Typed on the settlement (removable in a draft). */
   recoveries: { id: string; label: string; type: string }[] | null;
+  /** From the asset register's approved exit clearance: never typed or removed here (WP-54). */
+  assetRecoveries: { id: string; label: string; clearanceId: string }[] | null;
   warnings: string[];
   recoveredOn: string | null;
   recoveryReference: string | null;
@@ -1204,6 +1210,13 @@ export async function getSettlement(
     approvalRequestId: waitingRequest?.id ?? null,
     refusal,
     recoveries,
+    assetRecoveries: recoveries
+      ? (stored?.assetRecoveries ?? []).map((a) => ({
+          id: a.lineId,
+          label: a.label,
+          clearanceId: a.clearanceId,
+        }))
+      : null,
     recoveredOn: row.recoveredOn,
     recoveryReference: row.recoveryReference,
     sentBackComment: row.sentBackComment,
@@ -1233,6 +1246,8 @@ export async function getSettlementFigures(
   sources: StoredInput['sources'];
   problems: string[];
   recoveries: { id: string; label: string; type: string; amount: string }[];
+  /** The asset register's lines, keyed by clearance line id (WP-54). */
+  assetRecoveries: { id: string; label: string; amount: string }[];
 }> {
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 200)
@@ -1260,7 +1275,18 @@ export async function getSettlementFigures(
       type: r.recoveryType,
       amount: await unsealText(s, recoverySeal(r.id), r.amountEnc),
     });
-  return { result, sources: stored?.sources ?? [], problems: stored?.problems ?? [], recoveries };
+  const assetRecoveries = (stored?.assetRecoveries ?? []).map((a) => ({
+    id: a.lineId,
+    label: a.label,
+    amount: String(stored?.input?.recoveries.find((r) => r.code === a.code)?.amount ?? 0n),
+  }));
+  return {
+    result,
+    sources: stored?.sources ?? [],
+    problems: stored?.problems ?? [],
+    recoveries,
+    assetRecoveries,
+  };
 }
 
 /** The stored facts of a settlement (held rows, bonus rows), read as trusted code by the payroll seams. */
