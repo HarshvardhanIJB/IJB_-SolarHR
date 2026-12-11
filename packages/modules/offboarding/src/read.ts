@@ -1,0 +1,712 @@
+import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import {
+
+  exitCases,
+  exitEvents,
+  exitLetters,
+  people,
+  users,
+  type ExitCaseRow,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  getRequestDetail,
+  hasPermission,
+  NotFoundError,
+  type ScopedSession,
+} from '@solarhr/core';
+import { accessTo } from '@solarhr/module-people';
+import { deadlineState, type DeadlineState } from '@solarhr/module-settlements';
+import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
+import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
+import { letterBlocks } from './letters';
+import { caseRow, gradeNoticeDays, jobOf, liveJob, pendingChangeOf, settlementOf } from './load';
+import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
+import { noticeSummary, type Release } from './pure/notice';
+import { changeBlock, shownToPerson, visibilityOf } from './pure/stages';
+import { waitingOnClearance } from './pure/clearance';
+import { lettersOffered } from './pure/letters';
+
+/*
+ * Reading exits. Three ways in: HR with `offboarding.case.read` in scope sees everything but the
+ * interview answers and (without its own permission) rehire eligibility; a manager with
+ * `offboarding.resignation.review` sees the resignations of their reports, nothing else; a holder of
+ * a clearance permission sees the checklist of the people they clear, with "leaving on" and no kind
+ * of exit. The person follows their own exit in self-service (`myExit`) and never sees an exit HR
+ * raised before it is approved, even if their role could read exits.
+ */
+
+export type ExitLevel = 'full' | 'review' | 'clearance';
+
+const covers = (s: ScopedSession, row: ExitCaseRow, permission: string) =>
+  hasPermission(s.actor, permission)
+    ? s.allows(casesResource, permission, {
+        orgId: s.actor.orgId,
+        legalEntityId: row.legalEntityId,
+        departmentId: row.departmentId,
+        personId: row.personId,
+      })
+    : Promise.resolve(false);
+
+/** How much of a case the actor may see (null: nothing). */
+export async function levelOf(s: ScopedSession, row: ExitCaseRow): Promise<ExitLevel | null> {
+  if (!s.actor.userId) return null;
+  const self = (await myPersonId(s)) === row.personId;
+  // The person's own case is self-service only, and an HR-raised one only once approved.
+  if (self && !shownToPerson(row)) return null;
+  if (self) return null;
+  if (await covers(s, row, p['offboarding.case.read'])) return 'full';
+  if (row.reason === 'resignation' && (await covers(s, row, p['offboarding.resignation.review'])))
+    return 'review';
+  for (const permission of CLEARANCE_PERMISSIONS)
+    if (await covers(s, row, permission)) {
+      const items = await clearanceOf(s, row);
+      if (items.items.some((i) => i.permission === permission)) return 'clearance';
+    }
+  return null;
+}
+
+async function names(s: ScopedSession, ids: readonly (string | null)[]) {
+  const list = [...new Set(ids.filter((x): x is string => !!x))];
+  if (list.length === 0) return new Map<string, string>();
+  const rows = await trustedSession(s)
+    .tx.select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(eq(users.orgId, s.actor.orgId), inArray(users.id, list)));
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+export interface ExitListRow {
+  id: string;
+  personId: string;
+  personName: string;
+  title: string;
+  department: string | null;
+  /** Null when the reader may not see the kind of exit. */
+  reason: string | null;
+  stage: string;
+  lastDay: string;
+  settlement: { status: string; deadline: DeadlineState; dueOn: string | null } | null;
+  clearancePending: number | null;
+}
+
+const ORDER = ['proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed'];
+
+/** Exit cases the actor may see (no interview answers, no notes, no rehire in any list). */
+export async function listExits(
+  s: ScopedSession,
+  input: { show?: 'open' | 'all' } = {},
+): Promise<{ today: string; rows: ExitListRow[]; can: { raise: boolean } }> {
+  requireUser(s);
+  const readable = [p['offboarding.case.read'], p['offboarding.resignation.review']];
+  if (!readable.some((x) => hasPermission(s.actor, x))) throw new AccessDeniedError();
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const stages =
+    input.show === 'all' ? ORDER : ['proposed', 'pending', 'sent_back', 'approved', 'left'];
+  const rows = await trustedSession(s)
+    .tx.select({ row: exitCases, name: people.fullName })
+    .from(exitCases)
+    .innerJoin(people, eq(people.id, exitCases.personId))
+    .where(and(eq(exitCases.orgId, s.actor.orgId), inArray(exitCases.stage, stages)))
+    .orderBy(desc(exitCases.raisedOn), asc(people.fullName));
+  const out: ExitListRow[] = [];
+  for (const { row, name } of rows) {
+    // A case that left long ago drops off the open list once its settlement is paid.
+    const level = await levelOf(s, row);
+    if (level !== 'full' && level !== 'review') continue;
+    const settlement = level === 'full' ? await settlementOf(s, row.settlementId) : null;
+    const job = await jobOf(s, row.employmentId, row.approvedLastDay ?? row.proposedLastDay).catch(
+      () => null,
+    );
+    const clearance = level === 'full' && ['approved', 'left'].includes(row.stage) ? await clearanceOf(s, row) : null;
+    out.push({
+      id: row.id,
+      personId: row.personId,
+      personName: name,
+      title: job?.title ?? '',
+      department: job ? await departmentName(s, job.departmentId) : null,
+      reason: row.reason,
+      stage: row.stage,
+      lastDay: row.approvedLastDay ?? row.proposedLastDay,
+      settlement: settlement
+        ? {
+            status: settlement.status,
+            dueOn: settlement.dueOn,
+            deadline: deadlineState(
+              { status: settlement.status as never, dueOn: settlement.dueOn, paidOn: settlement.paidOn },
+              today,
+            ),
+          }
+        : null,
+      clearancePending: clearance ? clearance.state.pending + clearance.state.notCleared : null,
+    });
+  }
+  out.sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage) || (a.lastDay < b.lastDay ? -1 : 1));
+  return { today, rows: out, can: { raise: hasPermission(s.actor, p['offboarding.case.raise']) } };
+}
+
+async function departmentName(s: ScopedSession, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const r = await trustedSession(s).tx.execute<{ name: string }>(
+    sql`select name from departments where id = ${id}::uuid`,
+  );
+  return r.rows[0]?.name ?? null;
+}
+
+export interface ExitView {
+  today: string;
+  level: ExitLevel;
+  id: string;
+  person: { id: string; name: string; code: string | null; title: string; department: string | null };
+  reason: string | null;
+  origin: string;
+  stage: string;
+  raisedOn: string;
+  raisedBy: string | null;
+  note: string | null;
+  notice: {
+    start: string;
+    requiredDays: number;
+    ends: string;
+    lastDay: string;
+    approved: boolean;
+    servedDays: number;
+    shortfallDays: number;
+  };
+  release: { kind: Release; reason: string | null } | null;
+  approvalRequestId: string | null;
+  noOtherApprover: boolean;
+  /** The approval step waiting, by its workflow name. */
+  waitingOn: string | null;
+  settlement: {
+    id: string | null;
+    status: string | null;
+    dueOn: string | null;
+    deadline: DeadlineState;
+    problem: string | null;
+    waitingOnClearance: boolean;
+  } | null;
+  clearance: {
+    complete: boolean;
+    pending: number;
+    notCleared: number;
+    assets: { cleared: boolean; outstanding: number; clearanceStatus: string | null };
+    items: {
+      id: string;
+      department: string;
+      label: string;
+      status: string;
+      note: string | null;
+      decidedBy: string | null;
+      canSignOff: boolean;
+    }[];
+    override: { reason: string; by: string | null } | null;
+  } | null;
+  letters: {
+    offered: string[];
+    blocks: Record<string, string | null>;
+    list: { id: string; kind: string; status: string; signer: string | null; canSign: boolean }[];
+  } | null;
+  interview: { answered: boolean } | null;
+  rehire: { status: string | null; reason: string | null } | null;
+  change: {
+    id: string;
+    kind: string;
+    newLastDay: string | null;
+    reason: string;
+    approvalRequestId: string | null;
+  } | null;
+  changeBlock: string | null;
+  trail: { action: string; at: string; actor: string | null; comment: string | null }[];
+  can: {
+    decide: boolean;
+    setLastDay: boolean;
+    withdraw: boolean;
+    resubmit: boolean;
+    requestChange: boolean;
+    override: boolean;
+    prepareLetters: boolean;
+    recordInterview: boolean;
+    readInterview: boolean;
+    rehire: boolean;
+    openSettlement: boolean;
+    dismiss: boolean;
+    raiseProposal: boolean;
+  };
+}
+
+/** One case, as much as the reader may see. */
+export async function getExit(s: ScopedSession, caseId: string): Promise<ExitView> {
+  const userId = requireUser(s);
+  const row = await caseRow(s, caseId);
+  const level = await levelOf(s, row);
+  if (!level) throw new NotFoundError();
+  const full = level === 'full';
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const lastDay = row.approvedLastDay ?? row.proposedLastDay;
+  const job = await jobOf(s, row.employmentId, lastDay).catch(() => null);
+  const [person] = await trustedSession(s)
+    .tx.select({ name: people.fullName })
+    .from(people)
+    .where(eq(people.id, row.personId));
+  const notice = noticeSummary({
+    reason: row.reason,
+    noticeStart: row.noticeStart,
+    requiredDays: row.noticeRequiredDays,
+    lastDay,
+    release: row.release as Release,
+  });
+  let detail: Awaited<ReturnType<typeof getRequestDetail>> | null = null;
+  if (row.approvalRequestId && level !== 'clearance')
+    detail = await getRequestDetail(s, row.approvalRequestId).catch(() => null);
+  const approvedish = ['approved', 'left'].includes(row.stage);
+  const clearance = approvedish && level !== 'review' ? await clearanceOf(s, row) : null;
+  const overridden = row.clearanceOverrideAt !== null;
+  const settlement = full ? await settlementOf(s, row.settlementId) : null;
+  const change = full || level === 'review' ? await pendingChangeOf(s, row.id) : null;
+  const letters = full && approvedish
+    ? await trustedSession(s)
+        .tx.select()
+        .from(exitLetters)
+        .where(eq(exitLetters.caseId, row.id))
+        .orderBy(asc(exitLetters.kind))
+    : [];
+  const events = await trustedSession(s)
+    .tx.select()
+    .from(exitEvents)
+    .where(eq(exitEvents.caseId, row.id))
+    .orderBy(asc(exitEvents.createdAt));
+  const who = await names(s, [
+    row.raisedBy,
+    row.clearanceOverrideBy,
+    ...events.map((e) => e.actorId),
+    ...(clearance?.items.map((i) => i.decidedBy) ?? []),
+    ...letters.map((l) => l.signerUserId),
+  ]);
+  const visibleEvents =
+    level === 'clearance'
+      ? events.filter((e) => e.action.startsWith('item_'))
+      : events.filter((e) => full || !e.restricted);
+  const isRaiser = row.raisedBy === userId;
+  const items =
+    clearance &&
+    (await Promise.all(
+      clearance.items.map(async (i) => ({
+        id: i.id,
+        department: i.department,
+        label: i.label,
+        status: i.status,
+        note: i.note,
+        decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
+        canSignOff: await maySignOff(s, i, row.personUserId),
+      })),
+    ));
+  const changeProblem =
+    full || level === 'review'
+      ? changeBlock({
+          stage: row.stage,
+          today,
+          lastDay: row.approvedLastDay,
+          settlementStatus: settlement?.status ?? null,
+          pendingChange: change !== null,
+        })
+      : null;
+  const decide = detail?.can.decide ?? false;
+  return {
+    today,
+    level,
+    id: row.id,
+    person: {
+      id: row.personId,
+      name: person?.name ?? '',
+      code: job?.employeeCode ?? null,
+      title: job?.title ?? '',
+      department: job ? await departmentName(s, job.departmentId) : null,
+    },
+    reason: level === 'clearance' ? null : row.reason,
+    origin: row.origin,
+    stage: row.stage,
+    raisedOn: row.raisedOn,
+    raisedBy: row.raisedBy ? (who.get(row.raisedBy) ?? null) : null,
+    note: level === 'clearance' ? null : row.note,
+    notice: {
+      start: row.noticeStart,
+      requiredDays: row.noticeRequiredDays,
+      ends: notice.noticeEnds,
+      lastDay,
+      approved: row.approvedLastDay !== null && approvedish,
+      servedDays: notice.servedDays,
+      shortfallDays: notice.shortfallDays,
+    },
+    release:
+      level === 'clearance' || row.release === 'none'
+        ? null
+        : { kind: row.release as Release, reason: full ? row.releaseReason : null },
+    approvalRequestId: level === 'clearance' ? null : row.approvalRequestId,
+    noOtherApprover: detail?.noOtherApprover ?? false,
+    waitingOn:
+      row.stage === 'pending' && detail
+        ? (detail.steps.find((st) => st.status === 'active')?.name ?? null)
+        : null,
+    settlement:
+      full && approvedish
+        ? {
+            id: settlement?.id ?? null,
+            status: settlement?.status ?? null,
+            dueOn: settlement?.dueOn ?? null,
+            deadline: settlement
+              ? deadlineState(
+                  { status: settlement.status as never, dueOn: settlement.dueOn, paidOn: settlement.paidOn },
+                  today,
+                )
+              : 'none',
+            problem: row.settlementProblem,
+            waitingOnClearance: clearance ? waitingOnClearance(clearance.state, overridden) : false,
+          }
+        : null,
+    clearance:
+      clearance && items
+        ? {
+            complete: clearance.state.complete,
+            pending: clearance.state.pending,
+            notCleared: clearance.state.notCleared,
+            assets: {
+              cleared: clearance.assets.outstanding === 0 && clearance.assets.clearanceStatus !== 'pending',
+              outstanding: clearance.assets.outstanding,
+              clearanceStatus: clearance.assets.clearanceStatus,
+            },
+            items,
+            override:
+              overridden && full
+                ? {
+                    reason: row.clearanceOverrideReason ?? '',
+                    by: row.clearanceOverrideBy ? (who.get(row.clearanceOverrideBy) ?? null) : null,
+                  }
+                : overridden
+                  ? { reason: '', by: null }
+                  : null,
+          }
+        : null,
+    letters:
+      full && approvedish
+        ? {
+            offered: lettersOffered(row.reason),
+            blocks: await letterBlocks(s, row),
+            list: letters.map((l) => ({
+              id: l.id,
+              kind: l.kind,
+              status: l.status,
+              signer: who.get(l.signerUserId) ?? null,
+              canSign: l.signerUserId === userId && l.status === 'ready',
+            })),
+          }
+        : null,
+    interview: full && approvedish ? { answered: await interviewAnswered(s, row.id) } : null,
+    rehire:
+      full &&
+      ((await covers(s, row, p['offboarding.rehire.read'])) ||
+        (await covers(s, row, p['offboarding.rehire.manage'])))
+        ? { status: row.rehireStatus, reason: row.rehireReason }
+        : null,
+    change: change
+      ? {
+          id: change.id,
+          kind: change.kind,
+          newLastDay: change.newLastDay,
+          reason: change.reason,
+          approvalRequestId: change.approvalRequestId,
+        }
+      : null,
+    changeBlock: changeProblem,
+    trail: visibleEvents.map((e) => ({
+      action: e.action,
+      at: e.createdAt.toISOString(),
+      actor: e.actorId ? (who.get(e.actorId) ?? null) : null,
+      comment: level === 'clearance' || (e.restricted && !full) ? null : e.comment,
+    })),
+    can: {
+      decide,
+      setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
+      withdraw: isRaiser && ['pending', 'sent_back'].includes(row.stage),
+      resubmit: isRaiser && row.stage === 'sent_back',
+      requestChange: full && changeProblem === null && (await covers(s, row, p['offboarding.case.raise'])),
+      override:
+        approvedish &&
+        !overridden &&
+        !!clearance &&
+        !clearance.state.complete &&
+        (await covers(s, row, p['offboarding.clearance.override'])),
+      prepareLetters: approvedish && (await covers(s, row, p['offboarding.letter.issue'])),
+      recordInterview: approvedish && (await covers(s, row, p['offboarding.interview.record'])),
+      readInterview: approvedish && (await covers(s, row, p['offboarding.interview.read'])),
+      rehire: approvedish && (await covers(s, row, p['offboarding.rehire.manage'])),
+      openSettlement:
+        full && approvedish && !row.settlementId && (await covers(s, row, p['offboarding.case.raise'])),
+      dismiss: row.stage === 'proposed' && (await covers(s, row, p['offboarding.case.raise'])),
+      raiseProposal: row.stage === 'proposed' && (await covers(s, row, p['offboarding.case.raise'])),
+    },
+  };
+}
+
+async function interviewAnswered(s: ScopedSession, caseId: string): Promise<boolean> {
+  const r = await trustedSession(s).tx.execute<{ n: number }>(
+    sql`select count(*)::int as n from exit_interviews where case_id = ${caseId}::uuid`,
+  );
+  return (r.rows[0]?.n ?? 0) > 0;
+}
+
+export interface MyExit {
+  today: string;
+  /** Whether the person may resign now (no exit open, employed). */
+  canResign: boolean;
+  /** The notice the grade policy asks for, shown on the resignation form. */
+  noticeDays: number | null;
+  exit: {
+    id: string;
+    reason: string;
+    stage: string;
+    raisedOn: string;
+    noticeStart: string;
+    noticeEnds: string;
+    lastDay: string;
+    approved: boolean;
+    shortfallDays: number;
+    release: Release;
+    waitingOn: string | null;
+    approvalRequestId: string | null;
+    change: { id: string; kind: string; newLastDay: string | null } | null;
+    changeBlock: string | null;
+    clearance: { department: string; label: string; status: string }[];
+    assetsCleared: boolean | null;
+    interview: boolean;
+    letters: { id: string; kind: string; status: string }[];
+    can: { withdraw: boolean; requestChange: boolean; answerInterview: boolean };
+  } | null;
+  history: { id: string; reason: string; stage: string; lastDay: string }[];
+}
+
+/** The signed-in person's own exit (and earlier ones), as self-service shows it. */
+export async function myExit(s: ScopedSession): Promise<MyExit> {
+  const userId = requireUser(s);
+  if (!can(s, p['offboarding.exit.own'])) throw new AccessDeniedError();
+  const personId = await myPersonId(s);
+  const today = await orgToday(s.tx, s.actor.orgId);
+  if (!personId) return { today, canResign: false, noticeDays: null, exit: null, history: [] };
+  const rows = (
+    await trustedSession(s)
+      .tx.select()
+      .from(exitCases)
+      .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.personId, personId)))
+      .orderBy(desc(exitCases.createdAt))
+  ).filter(shownToPerson);
+  const current = rows.find((r) => ['pending', 'sent_back', 'approved', 'left'].includes(r.stage));
+  const job = await liveJob(s, personId, today).catch(() => null);
+  let noticeDays: number | null = null;
+  if (job && !current) {
+    noticeDays = await gradeNoticeDays(s, job.gradeCode, today);
+  }
+  let exit: MyExit['exit'] = null;
+  if (current) {
+    const lastDay = current.approvedLastDay ?? current.proposedLastDay;
+    const notice = noticeSummary({
+      reason: current.reason,
+      noticeStart: current.noticeStart,
+      requiredDays: current.noticeRequiredDays,
+      lastDay,
+      release: current.release as Release,
+    });
+    const approvedish = ['approved', 'left'].includes(current.stage);
+    const clearance = approvedish ? await clearanceOf(s, current) : null;
+    const settlement = await settlementOf(s, current.settlementId);
+    const change = await pendingChangeOf(s, current.id);
+    const block = changeBlock({
+      stage: current.stage,
+      today,
+      lastDay: current.approvedLastDay,
+      settlementStatus: settlement?.status ?? null,
+      pendingChange: change !== null,
+    });
+    let waitingOn: string | null = null;
+    if (current.stage === 'pending' && current.approvalRequestId) {
+      const detail = await getRequestDetail(s, current.approvalRequestId).catch(() => null);
+      waitingOn = detail?.steps.find((st) => st.status === 'active')?.name ?? null;
+    }
+    const letters = approvedish
+      ? await trustedSession(s)
+          .tx.select({ id: exitLetters.id, kind: exitLetters.kind, status: exitLetters.status })
+          .from(exitLetters)
+          .where(eq(exitLetters.caseId, current.id))
+          .orderBy(asc(exitLetters.kind))
+      : [];
+    const answered = await interviewAnswered(s, current.id);
+    exit = {
+      id: current.id,
+      reason: current.reason,
+      stage: current.stage,
+      raisedOn: current.raisedOn,
+      noticeStart: current.noticeStart,
+      noticeEnds: notice.noticeEnds,
+      lastDay,
+      approved: approvedish,
+      shortfallDays: notice.shortfallDays,
+      release: current.release as Release,
+      waitingOn,
+      approvalRequestId: current.raisedBy === userId ? current.approvalRequestId : null,
+      change: change && change.requestedBy === userId
+        ? { id: change.id, kind: change.kind, newLastDay: change.newLastDay }
+        : null,
+      changeBlock: current.reason === 'resignation' ? block : 'notOwn',
+      clearance: (clearance?.items ?? []).map((i) => ({
+        department: i.department,
+        label: i.label,
+        status: i.status,
+      })),
+      assetsCleared: clearance
+        ? clearance.assets.outstanding === 0 && clearance.assets.clearanceStatus !== 'pending'
+        : null,
+      interview: answered,
+      // Only signed letters are the person's to download.
+      letters: letters.filter((l) => l.status === 'signed'),
+      can: {
+        withdraw: current.raisedBy === userId && ['pending', 'sent_back'].includes(current.stage),
+        requestChange: current.reason === 'resignation' && block === null,
+        answerInterview: approvedish && !answered,
+      },
+    };
+  }
+  return {
+    today,
+    canResign: !!job && !job.endDate && !current,
+    noticeDays,
+    exit,
+    history: rows
+      .filter((r) => r !== current)
+      .map((r) => ({
+        id: r.id,
+        reason: r.reason,
+        stage: r.stage,
+        lastDay: r.approvedLastDay ?? r.proposedLastDay,
+      })),
+  };
+}
+
+/**
+ * The exit shown on a person's job tab: the case for those who may read it, "leaving on" with the
+ * date for anyone else who may see the person. Rows that only carry a typed exit date (before this
+ * package) are shown by the job tab as they are, without a case.
+ */
+export async function exitOfPerson(
+  s: ScopedSession,
+  personId: string,
+): Promise<{
+  visibility: 'full' | 'date_only';
+  caseId: string | null;
+  reason: string | null;
+  stage: string;
+  lastDay: string;
+} | null> {
+  requireUser(s);
+  const access = await accessTo(s, personId);
+  if (!access.level && !access.self) throw new NotFoundError();
+  const [row] = await trustedSession(s)
+    .tx.select()
+    .from(exitCases)
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.personId, personId),
+        inArray(exitCases.stage, ['pending', 'sent_back', 'approved', 'left']),
+      ),
+    )
+    .orderBy(desc(exitCases.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const level = await levelOf(s, row);
+  const self = access.self;
+  if (self && !shownToPerson(row)) return null;
+  const visibility = visibilityOf({ canReadCase: level === 'full', isSelf: self });
+  // Before approval nobody but case readers learns an exit is coming.
+  if (visibility === 'date_only' && !['approved', 'left'].includes(row.stage)) return null;
+  return {
+    visibility,
+    caseId: level === 'full' ? row.id : null,
+    reason: visibility === 'full' ? row.reason : null,
+    stage: visibility === 'full' ? row.stage : 'approved',
+    lastDay: row.approvedLastDay ?? row.proposedLastDay,
+  };
+}
+
+/** People HR may record an exit for, by name (a live employment, no exit open, not oneself). */
+export async function exitCandidates(
+  s: ScopedSession,
+  q: string,
+): Promise<{ personId: string; name: string; title: string }[]> {
+  requireUser(s);
+  if (!can(s, p['offboarding.case.raise'])) throw new AccessDeniedError();
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const like = `%${q.trim().replace(/[\\%_]/g, '\\$&')}%`;
+  const found = await trustedSession(s).tx.execute<{ id: string }>(sql`
+    select p.id from people p
+     where p.org_id = ${s.actor.orgId}::uuid and p.full_name ilike ${like}
+       and (p.user_id is null or p.user_id <> ${s.actor.userId}::uuid)
+       and exists (select 1 from employments e where e.person_id = p.id
+                    and e.continued_by_employment_id is null and e.end_date is null
+                    and e.start_date <= ${today}::date)
+     order by p.full_name limit 20`);
+  const out: { personId: string; name: string; title: string }[] = [];
+  for (const { id } of found.rows) {
+    const job = await liveJob(s, id, today).catch(() => null);
+    if (!job) continue;
+    const allowed = await s.allows(casesResource, p['offboarding.case.raise'], {
+      orgId: s.actor.orgId,
+      legalEntityId: job.legalEntityId,
+      departmentId: job.departmentId,
+      personId: id,
+    });
+    if (allowed) out.push({ personId: id, name: job.personName, title: job.title });
+  }
+  return out;
+}
+
+/** What waits on the signed-in person, for the home "needs" list. */
+export async function exitWork(s: ScopedSession): Promise<{
+  decide: number;
+  proposals: number;
+  clearance: number;
+  waitingOnClearance: number;
+  interview: { caseId: string } | null;
+  letters: number;
+}> {
+  const userId = requireUser(s);
+  const t = trustedSession(s);
+  const out = { decide: 0, proposals: 0, clearance: 0, waitingOnClearance: 0, interview: null as { caseId: string } | null, letters: 0 };
+  if (hasPermission(s.actor, p['offboarding.case.raise'])) {
+    const proposed = await t.tx.select().from(exitCases).where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'proposed')));
+    for (const row of proposed) if (await covers(s, row, p['offboarding.case.raise'])) out.proposals += 1;
+  }
+  if (CLEARANCE_PERMISSIONS.some((x) => hasPermission(s.actor, x))) {
+    out.clearance = (await clearanceQueue(s)).filter((r) => r.status === 'pending').length;
+  }
+  if (hasPermission(s.actor, p['offboarding.case.read'])) {
+    const open = await t.tx.select().from(exitCases).where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'approved'), ne(exitCases.personUserId, userId)));
+    for (const row of open) {
+      if (!row.settlementId || row.clearanceOverrideAt) continue;
+      if (!(await covers(s, row, p['offboarding.case.read']))) continue;
+      const { state } = await clearanceOf(s, row);
+      if (!state.complete) out.waitingOnClearance += 1;
+    }
+  }
+  const signing = await t.tx.select({ id: exitLetters.id }).from(exitLetters).where(and(eq(exitLetters.orgId, s.actor.orgId), eq(exitLetters.signerUserId, userId), eq(exitLetters.status, 'ready')));
+  out.letters = signing.length;
+  const personId = await myPersonId(s);
+  if (personId && hasPermission(s.actor, p['offboarding.exit.own'])) {
+    const [mine] = await t.tx
+      .select({ id: exitCases.id })
+      .from(exitCases)
+      .where(and(eq(exitCases.personId, personId), eq(exitCases.stage, 'approved')));
+    if (mine && !(await interviewAnswered(s, mine.id))) out.interview = { caseId: mine.id };
+  }
+  return out;
+}
+
+

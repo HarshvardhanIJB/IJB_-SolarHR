@@ -1,0 +1,59 @@
+import { registerOffboardingModule } from './register';
+
+export * from './constants';
+export * from './permissions';
+export { offboardingPolicyPack, demoOffboardingPolicy, readPolicy, type OffboardingPolicy } from './policy';
+export {
+  decideExit,
+  decideInput,
+  dismissProposal,
+  raiseExit,
+  raiseInput,
+  resign,
+  resignInput,
+  resubmitExit,
+  withdrawExit,
+} from './cases';
+export { caseOfChange, changeInput, requestChange, withdrawChange } from './changes';
+export {
+  clearanceQueue,
+  overrideClearance,
+  signOffInput,
+  signOffItem,
+  type QueueRow,
+} from './clearance';
+export {
+  letterLink,
+  prepareInput,
+  prepareLetters,
+  runExitLetters,
+  signatories,
+  signInput,
+  signLetter,
+  type LetterDeps,
+} from './letters';
+export {
+  answerInput,
+  interviewFor,
+  rehireEligibility,
+  rehireInput,
+  setRehire,
+  submitInterview,
+  type InterviewView,
+} from './interview';
+export { leaveOne, runOffboardingDaily, type DailyResult } from './access';
+export {
+  exitCandidates,
+  exitOfPerson,
+  exitWork,
+  getExit,
+  listExits,
+  myExit,
+  type ExitListRow,
+  type ExitView,
+  type MyExit,
+} from './read';
+export { reopenSettlementFor } from './settle';
+export { registerOffboardingModule };
+
+registerOffboardingModule();

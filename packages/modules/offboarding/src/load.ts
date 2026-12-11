@@ -1,0 +1,165 @@
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  employments,
+  exitCaseChanges,
+  exitCases,
+  exitEvents,
+  people,
+  settlements,
+  type ExitCaseRow,
+} from '@solarhr/db';
+import { NotFoundError, type ScopedSession } from '@solarhr/core';
+import { employmentFactsList, gradePolicyFor, type EmploymentFacts } from '@solarhr/module-compensation';
+import { delegated, trustedSession } from './context';
+
+/** The live employment of a person on a date (a closed seat period of a mover is never it). */
+export async function liveJob(
+  s: ScopedSession,
+  personId: string,
+  asOf: string,
+): Promise<EmploymentFacts> {
+  const facts = await employmentFactsList(
+    delegated(s, ['compensation.payroll_input.read']),
+    asOf,
+    'compensation.payroll_input.read',
+    sql`e.person_id = ${personId}::uuid and e.continued_by_employment_id is null
+        and e.start_date <= ${asOf}::date and (e.end_date is null or e.end_date >= ${asOf}::date)`,
+  );
+  const job = facts.sort((a, b) => (a.startDate < b.startDate ? 1 : -1))[0];
+  if (!job) throw new NotFoundError('errors.offboarding.noEmployment');
+  return job;
+}
+
+/** The facts of one employment on a date. */
+export async function jobOf(
+  s: ScopedSession,
+  employmentId: string,
+  asOf: string,
+): Promise<EmploymentFacts> {
+  const [job] = await employmentFactsList(
+    delegated(s, ['compensation.payroll_input.read']),
+    asOf,
+    'compensation.payroll_input.read',
+    sql`e.id = ${employmentId}::uuid`,
+  );
+  if (!job) throw new NotFoundError();
+  return job;
+}
+
+/** Days of notice the grade policy requires (the same source `openSettlement` uses). */
+export async function gradeNoticeDays(
+  s: ScopedSession,
+  gradeCode: string,
+  asOf: string,
+): Promise<number> {
+  try {
+    const policy = await gradePolicyFor(delegated(s, ['compensation.policy.read']), gradeCode, asOf);
+    const days = Math.trunc(Number(policy.noticeDays ?? 0));
+    return Number.isFinite(days) && days >= 0 && days <= 365 ? days : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** A case by id as trusted code (the caller checks who may see it). */
+export async function caseRow(
+  s: ScopedSession,
+  caseId: string,
+  options: { lock?: boolean } = {},
+): Promise<ExitCaseRow> {
+  const q = trustedSession(s)
+    .tx.select()
+    .from(exitCases)
+    .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.id, caseId)));
+  const [row] = options.lock ? await q.for('update') : await q;
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+/** The person's current login (read live: a login linked after the case was raised counts). */
+export async function personUser(s: ScopedSession, personId: string): Promise<string | null> {
+  const [row] = await trustedSession(s)
+    .tx.select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, personId)));
+  return row?.userId ?? null;
+}
+
+export async function settlementOf(
+  s: ScopedSession,
+  settlementId: string | null,
+): Promise<{ id: string; status: string; dueOn: string | null; paidOn: string | null } | null> {
+  if (!settlementId) return null;
+  const [row] = await trustedSession(s)
+    .tx.select({
+      id: settlements.id,
+      status: settlements.status,
+      dueOn: settlements.dueOn,
+      paidOn: settlements.paidOn,
+    })
+    .from(settlements)
+    .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, settlementId)));
+  return row ?? null;
+}
+
+export async function pendingChangeOf(s: ScopedSession, caseId: string) {
+  const [row] = await trustedSession(s)
+    .tx.select()
+    .from(exitCaseChanges)
+    .where(and(eq(exitCaseChanges.caseId, caseId), eq(exitCaseChanges.status, 'pending')));
+  return row ?? null;
+}
+
+/** Writes one trail entry (append-only), as the caller. */
+export async function event(
+  s: ScopedSession,
+  row: Pick<ExitCaseRow, 'id' | 'personId'>,
+  action: string,
+  extra: { comment?: string | null; restricted?: boolean } = {},
+): Promise<void> {
+  await trustedSession(s)
+    .tx.insert(exitEvents)
+    .values({
+      orgId: s.actor.orgId,
+      caseId: row.id,
+      personId: row.personId,
+      action,
+      actorId: s.actor.userId,
+      restricted: extra.restricted ?? false,
+      comment: extra.comment ?? null,
+    });
+}
+
+export async function updateCase(
+  s: ScopedSession,
+  row: Pick<ExitCaseRow, 'id'>,
+  patch: Partial<typeof exitCases.$inferInsert>,
+): Promise<ExitCaseRow> {
+  const [out] = await trustedSession(s)
+    .tx.update(exitCases)
+    .set({ ...patch, updatedBy: s.actor.userId })
+    .where(eq(exitCases.id, row.id))
+    .returning();
+  return out!;
+}
+
+/** The employment row as it stands (end date and reason). */
+export async function employmentRow(s: ScopedSession, employmentId: string) {
+  const [row] = await trustedSession(s)
+    .tx.select()
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, employmentId)));
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+export const LIVE = ['proposed', 'pending', 'sent_back', 'approved', 'left'] as const;
+
+/** The standing case of an employment, if any. */
+export async function liveCaseOf(s: ScopedSession, employmentId: string) {
+  const [row] = await trustedSession(s)
+    .tx.select({ id: exitCases.id, stage: exitCases.stage })
+    .from(exitCases)
+    .where(and(eq(exitCases.employmentId, employmentId), inArray(exitCases.stage, [...LIVE])));
+  return row ?? null;
+}

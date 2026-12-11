@@ -1,0 +1,494 @@
+import { z } from 'zod';
+import { and, eq } from '@solarhr/db/orm';
+import { exitCases, type ExitCaseRow } from '@solarhr/db';
+import {
+  AccessDeniedError,
+  approveRequest,
+  ConflictError,
+  defineApprovalEntity,
+  getFieldCipher,
+  hasPermission,
+  NotFoundError,
+  rejectRequest,
+  resubmitRequest,
+  ScopedSession,
+  sendBackRequest,
+  submitForApproval,
+  ValidationError,
+  withdrawRequest,
+  type ApprovalOutcomeContext,
+} from '@solarhr/core';
+import { refuseOwnDecision } from '@solarhr/module-people';
+import { SEPARATION_REASONS } from '@solarhr/payroll';
+import { createChecklist, endFor, settleFor } from './apply';
+import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY } from './constants';
+import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
+import {
+  caseRow,
+  event,
+  gradeNoticeDays,
+  liveCaseOf,
+  liveJob,
+  personUser,
+  updateCase,
+} from './load';
+import { exitEvents, notifyQuietly } from './notify';
+import { offboardingPermissions as p } from './permissions';
+import { isIsoDate } from './pure/dates';
+import { NO_NOTICE_REASONS, noticeEnds, releaseProblem, type Release } from './pure/notice';
+import { HR_REASONS } from './pure/stages';
+
+/*
+ * Raising and deciding an exit (OFF-01). A resignation is raised by the employee, accepted by their
+ * reporting manager and approved by HR (the route is data: workflow `offboarding.resignation`). An
+ * exit HR records (termination, retrenchment, dismissal, contract end, retirement, death,
+ * disablement) is approved by someone else holding `offboarding.case.approve` (workflow
+ * `offboarding.separation`). The engine keeps the person, and whoever raised it, off every step.
+ */
+
+const release = z.enum(['none', 'early_release', 'waiver']);
+const date = z.string().refine(isIsoDate);
+const text = (max: number) => z.string().trim().max(max);
+
+export const resignInput = z.object({
+  /** Asked-for last day; the notice end when omitted. */
+  lastDay: date.optional(),
+  note: text(1000).optional(),
+  /** An earlier day than the notice end needs a reason (early release at the person's request). */
+  releaseReason: text(300).optional(),
+});
+
+export const raiseInput = z.object({
+  personId: z.uuid(),
+  reason: z.enum(HR_REASONS),
+  noticeStart: date,
+  lastDay: date,
+  release: release.default('none'),
+  releaseReason: text(300).nullish(),
+  note: text(1000).nullish(),
+  /** A case the worker proposed (contract end, retirement) that this raises. */
+  proposalId: z.uuid().nullish(),
+});
+
+export const decideInput = z.object({
+  caseId: z.uuid(),
+  action: z.enum(['approve', 'reject', 'send_back']),
+  comment: text(1000).nullish(),
+  /** The approver's last working day (HR's step); the asked-for one when omitted. */
+  lastDay: date.nullish(),
+  release: release.nullish(),
+  releaseReason: text(300).nullish(),
+});
+
+const reasonOk = (r: string) => (SEPARATION_REASONS as readonly string[]).includes(r);
+
+async function submit(
+  s: ScopedSession,
+  entityType: string,
+  row: ExitCaseRow,
+  title: string,
+): Promise<string> {
+  const request = await s.tx.transaction((inner) =>
+    submitForApproval(new ScopedSession(inner, s.actor, getFieldCipher()), {
+      entityType,
+      entityId: row.id,
+      makerId: s.actor.userId!,
+      title,
+      facts: {
+        subjectId: row.personId,
+        legalEntityId: row.legalEntityId,
+        departmentId: row.departmentId,
+      },
+    }),
+  );
+  return request.id;
+}
+
+function checkRelease(input: Parameters<typeof releaseProblem>[0]): void {
+  const problem = releaseProblem(input);
+  if (problem) throw new ValidationError(`errors.offboarding.${problem}`);
+}
+
+/** The employee resigns: notice from today, the grade policy's days, last day the notice end. */
+export async function resign(
+  s: ScopedSession,
+  raw: z.input<typeof resignInput>,
+): Promise<{ id: string }> {
+  const input = resignInput.parse(raw);
+  const userId = requireUser(s);
+  if (!can(s, p['offboarding.exit.own'])) throw new AccessDeniedError();
+  const personId = await myPersonId(s);
+  if (!personId) throw new NotFoundError('errors.offboarding.noEmployment');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const job = await liveJob(s, personId, today);
+  if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
+  if (await liveCaseOf(s, job.employmentId)) throw new ConflictError('errors.offboarding.caseOpen');
+  const required = await gradeNoticeDays(s, job.gradeCode, today);
+  const lastDay = input.lastDay ?? noticeEnds(today, required);
+  const early = lastDay < noticeEnds(today, required) && required > 0;
+  const releaseKind: Release = early ? 'early_release' : 'none';
+  checkRelease({
+    reason: 'resignation',
+    noticeStart: today,
+    requiredDays: required,
+    lastDay,
+    release: releaseKind,
+    releaseReason: input.releaseReason ?? null,
+  });
+  const [row] = await trustedSession(s)
+    .tx.insert(exitCases)
+    .values({
+      orgId: s.actor.orgId,
+      personId,
+      employmentId: job.employmentId,
+      personUserId: userId,
+      reason: 'resignation',
+      origin: 'employee',
+      stage: 'pending',
+      raisedOn: today,
+      raisedBy: userId,
+      noticeRequiredDays: required,
+      noticeStart: today,
+      proposedLastDay: lastDay,
+      release: releaseKind,
+      releaseReason: early ? input.releaseReason!.trim() : null,
+      note: input.note?.trim() || null,
+      legalEntityId: job.legalEntityId,
+      departmentId: job.departmentId,
+      createdBy: userId,
+      updatedBy: userId,
+    })
+    .returning();
+  const requestId = await submit(s, RESIGNATION_ENTITY, row!, `Resignation: ${job.personName}`);
+  await updateCase(s, row!, { approvalRequestId: requestId });
+  await event(s, row!, 'raised');
+  await s.audit({
+    action: 'offboarding.exit.raised',
+    entityType: AUDIT.case,
+    entityId: row!.id,
+    after: { reason: 'resignation', stage: 'pending', lastDay },
+  });
+  return { id: row!.id };
+}
+
+/** HR records an exit (or raises one the worker proposed). The person sees nothing until approved. */
+export async function raiseExit(
+  s: ScopedSession,
+  raw: z.input<typeof raiseInput>,
+): Promise<{ id: string }> {
+  const input = raiseInput.parse(raw);
+  const userId = requireUser(s);
+  if (!can(s, p['offboarding.case.raise'])) throw new AccessDeniedError();
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const job = await liveJob(s, input.personId, input.noticeStart < today ? input.noticeStart : today);
+  const allowed = await s.allows(casesResource, p['offboarding.case.raise'], {
+    orgId: s.actor.orgId,
+    legalEntityId: job.legalEntityId,
+    departmentId: job.departmentId,
+    personId: input.personId,
+  });
+  if (!allowed) throw new NotFoundError();
+  const subjectUser = await personUser(s, input.personId);
+  if (subjectUser === userId) throw new ConflictError('errors.offboarding.ownExit');
+  if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
+  const noNotice = (NO_NOTICE_REASONS as readonly string[]).includes(input.reason);
+  const required = noNotice ? 0 : await gradeNoticeDays(s, job.gradeCode, input.noticeStart);
+  checkRelease({
+    reason: input.reason,
+    noticeStart: input.noticeStart,
+    requiredDays: required,
+    lastDay: input.lastDay,
+    release: input.release,
+    releaseReason: input.releaseReason ?? null,
+  });
+  if (noNotice && input.lastDay < job.startDate) throw new ValidationError('errors.offboarding.beforeSeat');
+  const values = {
+    reason: input.reason,
+    stage: 'pending',
+    raisedOn: today,
+    raisedBy: userId,
+    personUserId: subjectUser,
+    noticeRequiredDays: required,
+    noticeStart: noNotice ? input.lastDay : input.noticeStart,
+    proposedLastDay: input.lastDay,
+    release: input.release,
+    releaseReason: input.release === 'none' ? null : input.releaseReason!.trim(),
+    note: input.note?.trim() || null,
+    legalEntityId: job.legalEntityId,
+    departmentId: job.departmentId,
+    updatedBy: userId,
+  } as const;
+  let row: ExitCaseRow;
+  if (input.proposalId) {
+    const proposal = await caseRow(s, input.proposalId, { lock: true });
+    if (proposal.stage !== 'proposed' || proposal.employmentId !== job.employmentId)
+      throw new ConflictError('errors.offboarding.notProposed');
+    row = await updateCase(s, proposal, { ...values, origin: 'proposed' });
+  } else {
+    if (await liveCaseOf(s, job.employmentId)) throw new ConflictError('errors.offboarding.caseOpen');
+    [row] = (await trustedSession(s)
+      .tx.insert(exitCases)
+      .values({
+        ...values,
+        orgId: s.actor.orgId,
+        personId: input.personId,
+        employmentId: job.employmentId,
+        origin: 'hr',
+        createdBy: userId,
+      })
+      .returning()) as [ExitCaseRow];
+  }
+  const requestId = await submit(s, SEPARATION_ENTITY, row, `Exit: ${job.personName}`);
+  await updateCase(s, row, { approvalRequestId: requestId });
+  await event(s, row, 'raised', { comment: values.note, restricted: true });
+  await s.audit({
+    action: 'offboarding.exit.raised',
+    entityType: AUDIT.case,
+    entityId: row.id,
+    after: { reason: input.reason, stage: 'pending', lastDay: input.lastDay },
+  });
+  return { id: row.id };
+}
+
+/** Who raised a case, as the engine sees it (the maker of its request). */
+const raiserOf = (row: ExitCaseRow) => row.raisedBy;
+
+/** Sends a case back after "send back", with a new last working day if wanted. */
+export async function resubmitExit(
+  s: ScopedSession,
+  raw: { caseId: string; lastDay?: string | null; releaseReason?: string | null; note?: string | null },
+): Promise<void> {
+  const userId = requireUser(s);
+  const row = await caseRow(s, raw.caseId, { lock: true });
+  if (raiserOf(row) !== userId) throw new NotFoundError();
+  if (row.stage !== 'sent_back' || !row.approvalRequestId)
+    throw new ConflictError('errors.offboarding.notSentBack');
+  const lastDay = raw.lastDay ?? row.proposedLastDay;
+  if (!isIsoDate(lastDay)) throw new ValidationError('errors.offboarding.badDate');
+  const early =
+    row.noticeRequiredDays > 0 && lastDay < noticeEnds(row.noticeStart, row.noticeRequiredDays);
+  const releaseKind: Release = row.reason === 'resignation' ? (early ? 'early_release' : 'none') : row.release as Release;
+  const releaseReason = raw.releaseReason ?? row.releaseReason;
+  checkRelease({
+    reason: row.reason,
+    noticeStart: row.noticeStart,
+    requiredDays: row.noticeRequiredDays,
+    lastDay,
+    release: releaseKind,
+    releaseReason,
+  });
+  await updateCase(s, row, {
+    stage: 'pending',
+    proposedLastDay: lastDay,
+    release: releaseKind,
+    releaseReason: releaseKind === 'none' ? null : releaseReason,
+    note: raw.note === undefined ? row.note : raw.note?.trim() || null,
+  });
+  await resubmitRequest(s, row.approvalRequestId, {
+    facts: { subjectId: row.personId, legalEntityId: row.legalEntityId, departmentId: row.departmentId },
+  });
+  await event(s, row, 'resubmitted');
+}
+
+/** The raiser takes back an exit not yet approved (a resignation is withdrawn freely). */
+export async function withdrawExit(s: ScopedSession, caseId: string): Promise<void> {
+  const userId = requireUser(s);
+  const row = await caseRow(s, caseId);
+  if (raiserOf(row) !== userId) throw new NotFoundError();
+  if (!['pending', 'sent_back'].includes(row.stage) || !row.approvalRequestId)
+    throw new ConflictError('errors.offboarding.notWithdrawable');
+  await withdrawRequest(s, row.approvalRequestId);
+}
+
+/** HR dismisses a case the worker proposed (the contract is renewed, the date is wrong). */
+export async function dismissProposal(
+  s: ScopedSession,
+  input: { caseId: string; reason: string },
+): Promise<void> {
+  requireUser(s);
+  if (!can(s, p['offboarding.case.raise'])) throw new AccessDeniedError();
+  const row = await caseRow(s, input.caseId, { lock: true });
+  await requireInScope(s, row, p['offboarding.case.raise']);
+  if (row.stage !== 'proposed') throw new ConflictError('errors.offboarding.notProposed');
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 300)
+    throw new ValidationError('errors.offboarding.reasonRequired');
+  await updateCase(s, row, { stage: 'dismissed' });
+  await event(s, row, 'dismissed', { comment: reason });
+  await s.audit({
+    action: 'offboarding.exit.dismissed',
+    entityType: AUDIT.case,
+    entityId: row.id,
+    before: { stage: 'proposed' },
+    after: { stage: 'dismissed' },
+  });
+}
+
+export async function requireInScope(
+  s: ScopedSession,
+  row: ExitCaseRow,
+  permission: string,
+): Promise<void> {
+  const ok =
+    can(s, permission) &&
+    (await s.allows(casesResource, permission, {
+      orgId: s.actor.orgId,
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+      personId: row.personId,
+    }));
+  if (!ok) throw new NotFoundError();
+}
+
+/**
+ * The approver decides on the case's screen. HR's step may set the agreed last working day (and a
+ * release with its reason) as part of what it approves; a manager accepting a resignation passes
+ * none. The engine refuses the person, whoever raised it, and anyone not assigned.
+ */
+export async function decideExit(
+  s: ScopedSession,
+  raw: z.input<typeof decideInput>,
+): Promise<void> {
+  const input = decideInput.parse(raw);
+  requireUser(s);
+  const row = await caseRow(s, input.caseId, { lock: true });
+  if (row.stage !== 'pending' || !row.approvalRequestId)
+    throw new ConflictError('errors.offboarding.notPending');
+  const comment = input.comment?.trim() || null;
+  if (input.action === 'reject') {
+    await rejectRequest(s, row.approvalRequestId, { comment });
+    return;
+  }
+  if (input.action === 'send_back') {
+    if (!comment) throw new ValidationError('errors.offboarding.commentRequired');
+    await sendBackRequest(s, row.approvalRequestId, { comment });
+    return;
+  }
+  if (input.lastDay) {
+    if (!hasPermission(s.actor, p['offboarding.case.approve']))
+      throw new AccessDeniedError('errors.offboarding.notApprover');
+    const releaseKind = (input.release ?? 'none') as Release;
+    checkRelease({
+      reason: row.reason,
+      noticeStart: row.noticeStart,
+      requiredDays: row.noticeRequiredDays,
+      lastDay: input.lastDay,
+      release: releaseKind,
+      releaseReason: input.releaseReason ?? null,
+    });
+    await updateCase(s, row, {
+      approvedLastDay: input.lastDay,
+      release: releaseKind,
+      releaseReason: releaseKind === 'none' ? null : input.releaseReason!.trim(),
+    });
+  }
+  await approveRequest(s, row.approvalRequestId, { comment });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Approval handlers
+
+async function refuseSubject(context: ApprovalOutcomeContext): Promise<ExitCaseRow> {
+  const row = await caseRow(context.trusted, context.request.entityId, { lock: true });
+  await refuseOwnDecision(context, row.personId, 'errors.offboarding.ownDecision');
+  return row;
+}
+
+/**
+ * The exit is approved: the employment ends on the agreed last working day (the seat is vacant
+ * from the next day), the checklist is copied from the policy, the settlement is opened with what
+ * the case knows, and the person is told.
+ */
+async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
+  const { session } = context;
+  const row = await refuseSubject(context);
+  if (!hasPermission(session.actor, p['offboarding.case.approve']))
+    throw new AccessDeniedError('errors.offboarding.notApprover');
+  if (row.stage !== 'pending') throw new ConflictError('errors.offboarding.notPending');
+  if (!reasonOk(row.reason)) throw new ConflictError('errors.offboarding.badReason');
+  const lastDay = row.approvedLastDay ?? row.proposedLastDay;
+  const ended = await endFor(session, row, lastDay);
+  let approved = await updateCase(session, row, {
+    stage: 'approved',
+    approvedLastDay: lastDay,
+    approvedBy: session.actor.userId,
+    decidedAt: new Date(),
+    employmentEnded: ended,
+  });
+  await createChecklist(session, approved, await orgToday(session.tx, session.actor.orgId));
+  approved = await settleFor(session, approved, lastDay, approved.release as Release);
+  await event(session, approved, 'approved', { comment: context.comment });
+  await session.audit({
+    action: 'offboarding.exit.approved',
+    entityType: AUDIT.case,
+    entityId: row.id,
+    before: { stage: 'pending' },
+    after: {
+      stage: 'approved',
+      lastDay,
+      employmentEnded: ended,
+      settlementOpened: approved.settlementId !== null,
+    },
+  });
+  await notifyQuietly(
+    session,
+    exitEvents.approved,
+    [await personUser(session, row.personId)],
+    { lastDay },
+    '/staff/me/exit',
+  );
+}
+
+const settle =
+  (stage: 'rejected' | 'sent_back' | 'withdrawn') =>
+  async (context: ApprovalOutcomeContext): Promise<void> => {
+    const { session, trusted, request } = context;
+    const row =
+      stage === 'withdrawn'
+        ? await caseRow(trusted, request.entityId, { lock: true })
+        : await refuseSubject(context);
+    if (!['pending', 'sent_back'].includes(row.stage)) return;
+    await updateCase(trusted, row, { stage, decidedAt: stage === 'sent_back' ? null : new Date() });
+    await event(session, row, stage, { comment: context.comment, restricted: row.reason !== 'resignation' });
+    await session.audit({
+      action: `offboarding.exit.${stage}`,
+      entityType: AUDIT.case,
+      entityId: row.id,
+      before: { stage: row.stage },
+      after: { stage },
+    });
+    if (row.reason === 'resignation' && stage !== 'withdrawn')
+      await notifyQuietly(
+        session,
+        exitEvents.decided,
+        [await personUser(session, row.personId)],
+        { outcome: stage === 'rejected' ? 'not accepted' : 'sent back' },
+        '/staff/me/exit',
+      );
+  };
+
+let registered = false;
+export function registerExitApprovals(): void {
+  if (registered) return;
+  registered = true;
+  for (const entityType of [RESIGNATION_ENTITY, SEPARATION_ENTITY])
+    defineApprovalEntity({
+      entityType,
+      subject: 'person',
+      readPermission: p['offboarding.case.read'],
+      onApproved,
+      onRejected: settle('rejected'),
+      onSentBack: settle('sent_back'),
+      onWithdrawn: settle('withdrawn'),
+    });
+}
+
+/** A case by its approval request (the inbox knows only the record). */
+export async function caseOfRequest(s: ScopedSession, entityId: string): Promise<string> {
+  const [row] = await trustedSession(s)
+    .tx.select({ id: exitCases.id })
+    .from(exitCases)
+    .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.id, entityId)));
+  if (!row) throw new NotFoundError();
+  return row.id;
+}

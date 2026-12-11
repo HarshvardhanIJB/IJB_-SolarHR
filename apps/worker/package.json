@@ -30,7 +30,8 @@
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
     "pg": "8.23.1",
-    "pg-boss": "12.38.2"
+    "pg-boss": "12.38.2",
+    "@solarhr/module-offboarding": "workspace:*"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
