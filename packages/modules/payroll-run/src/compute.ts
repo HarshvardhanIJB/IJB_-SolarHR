@@ -262,7 +262,7 @@ export async function runComputeSweep(
   const queued = await db
     .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
     .from(payrollRuns)
-    .where(eq(payrollRuns.computeState, 'queued'))
+    .where(and(eq(payrollRuns.computeState, 'queued'), eq(payrollRuns.status, 'draft')))
     .orderBy(asc(payrollRuns.updatedAt));
   let computed = 0;
   let failed = 0;
@@ -270,7 +270,13 @@ export async function runComputeSweep(
     const claimed = await db
       .update(payrollRuns)
       .set({ computeState: 'running' })
-      .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'queued')))
+      .where(
+        and(
+          eq(payrollRuns.id, run.id),
+          eq(payrollRuns.computeState, 'queued'),
+          eq(payrollRuns.status, 'draft'),
+        ),
+      )
       .returning({ id: payrollRuns.id });
     if (claimed.length === 0) continue;
     try {
@@ -622,10 +628,11 @@ async function computeInTransaction(
 
 /**
  * The net of a held row of an earlier run (decrypts: the caller has checked permission), counted only
- * while its hold is approved (not yet released) and no other live run releases it: a release that is
- * no longer this run's to pay carries nothing, and the lock refuses it (`holdReleasedElsewhere`).
+ * while its hold is approved, not yet released: a release that is no longer this run's to pay carries
+ * nothing, and the lock refuses it (`holdReleasedElsewhere`). Another live run cannot release the same
+ * row: `payroll_rp_release_once_uq` forbids it.
  */
-async function heldNet(s: ScopedSession, runId: string, rowId: string): Promise<bigint> {
+async function heldNet(s: ScopedSession, rowId: string): Promise<bigint> {
   const [row] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, rowId));
   if (!row?.resultEnc) return 0n;
   const [hold] = await s.tx
@@ -639,18 +646,6 @@ async function heldNet(s: ScopedSession, runId: string, rowId: string): Promise<
       ),
     );
   if (!hold) return 0n;
-  const [elsewhere] = await s.tx
-    .select({ id: payrollRunPeople.id })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.releasesRowId, rowId),
-        sql`${payrollRunPeople.runId} <> ${runId}::uuid`,
-        sql`${payrollRuns.status} <> 'cancelled'`,
-      ),
-    );
-  if (elsewhere) return 0n;
   const result = fromJson<EmployeeResult>(
     await getFieldCipher().decrypt(row.resultEnc, { orgId: s.actor.orgId, purpose: SEAL.result }),
   );
@@ -662,8 +657,7 @@ async function releaseNets(
   rows: readonly (typeof payrollRunPeople.$inferSelect)[],
 ): Promise<Map<string, bigint>> {
   const out = new Map<string, bigint>();
-  for (const r of rows)
-    if (paysRelease(r)) out.set(r.id, await heldNet(s, r.runId, r.releasesRowId));
+  for (const r of rows) if (paysRelease(r)) out.set(r.id, await heldNet(s, r.releasesRowId));
   return out;
 }
 

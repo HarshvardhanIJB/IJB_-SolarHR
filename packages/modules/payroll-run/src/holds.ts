@@ -418,7 +418,7 @@ export async function unselectRelease(
     : [];
   await s.audit({
     action: 'payroll.hold.release_unchosen',
-    entityType: AUDIT.hold,
+    entityType: hold ? AUDIT.hold : AUDIT.person,
     entityId: hold?.id ?? row.id,
     before: { inRunId: run.id },
   });
@@ -446,6 +446,10 @@ export function registerHoldApproval(): void {
         const run = await lockRunRow(trusted, asked.runId);
         if (run.status !== 'draft' && run.status !== 'cancelled')
           throw new ConflictError('errors.payrollRun.holdRunMovedOn');
+        // A compute holds its people's rows and takes the run row last: waiting here for the
+        // person's row while holding the run's lock would deadlock with it (review of 6374923).
+        if (run.computeState === 'running' || run.computeState === 'queued')
+          throw new ConflictError('errors.payrollRun.holdComputing');
       }
       const [hold] = await trusted.tx
         .update(payrollHolds)

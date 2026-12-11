@@ -5,7 +5,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import type { ScopedSession } from '@solarhr/core';
+import { approveRequest, type ScopedSession } from '@solarhr/core';
 import {
   addOneOffPeople,
   approveRun,
@@ -18,6 +18,7 @@ import {
   markReviewed,
   queueCompute,
   releasableHolds,
+  requestHold,
   runComputeSweep,
   runPeopleLocked,
   selectRelease,
@@ -46,6 +47,10 @@ import {
  *  3. a writer that read the run as a draft changing a release while the run is being locked: the
  *     lock and the writer exclude each other through the run row's lock.
  *  4. outputs show held pay as released only where the run paid it (a row the CHECK forbids, forced).
+ * From the review of 6374923: a hold approved beside a running compute is refused, never a deadlock;
+ * a run whose compute is queued cannot be cancelled, and the sweep claims draft runs only.
+ * Order: test 4 locks a run that releases Dev's August hold for good, so it is last. Every other test
+ * needs that hold open and says so (`needsOpenHold`) if it is not; any test can also run alone (-t).
  * Every overlap is made, not hoped for: a participant is held at a known statement and the next one
  * starts only once the database shows it waiting on a lock (`pg_stat_activity`), or finished. Every
  * test asserts its invariant by querying the tables afterwards.
@@ -62,8 +67,9 @@ const code = async (promise: PromiseLike<unknown>): Promise<string> => {
     await promise;
     return 'ok';
   } catch (error) {
-    const e = error as { code?: string; message?: string };
-    return e.code ?? e.message ?? String(error);
+    // A refusal's code, or the SQLSTATE of a raw database error the query builder wraps.
+    const e = error as { code?: string; message?: string; cause?: { code?: string } };
+    return e.code ?? (e.cause?.code ? `sqlstate ${e.cause.code}` : (e.message ?? String(error)));
   }
 };
 
@@ -106,12 +112,12 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
    * A participant: its own transaction, as the preparer, with bounded waits (a real hang fails with
    * 55P03 or 57014 naming the statement). `pid` is its backend, known before its work starts.
    */
-  function participant(work: (s: ScopedSession) => Promise<unknown>) {
+  function participant(work: (s: ScopedSession) => Promise<unknown>, actor = st.preparer) {
     let pid = 0;
     const started = deferred();
     let settled = false;
     const done = code(
-      prep(async (s) => {
+      as(st, actor, async (s) => {
         await s.tx.execute(sql`set local lock_timeout = '10s'`);
         await s.tx.execute(sql`set local statement_timeout = '20s'`);
         const { rows } = await s.tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
@@ -183,6 +189,21 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
         [augustRow],
       )
     ).rows.map((r) => r.run_id);
+
+  /** Dev's August hold approved and chosen by no live run: what every test but the last needs. */
+  async function needsOpenHold(): Promise<void> {
+    const [hold] = (
+      await pool().query<{ status: string }>(`select status from payroll_holds where id = $1`, [
+        devHold,
+      ])
+    ).rows;
+    const live = await liveReleases();
+    if (hold?.status !== 'approved' || live.length > 0)
+      throw new Error(
+        `Dev's August hold is not open (${hold?.status}, chosen by ${live.length} live run(s)): ` +
+          'test 4 locks it for good and must run last; run the file in order or this test alone.',
+      );
+  }
 
   /**
    * Money is final only as the tables agree: every release a locked or paid run pays has its hold
@@ -258,6 +279,7 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
   });
 
   it(`1: two runs choosing the same held pay at once: one release, ${ROUNDS} rounds`, async () => {
+    await needsOpenHold();
     const outcomes: Record<string, number> = {};
     for (let i = 0; i < ROUNDS; i += 1) {
       const a = await supplementary(true);
@@ -281,7 +303,8 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
       // The invariant, from the table: the held row is chosen by exactly one live run, the first.
       expect(await liveReleases()).toEqual([first]);
       expect(result).toBe('errors.payrollRun.holdAlreadyChosen');
-      // The second really overlapped: it waited for the first.
+      // The second really overlapped: it waited for the first. Both defences are on here (the hold's
+      // row lock and the unique index); the next test takes each away in turn.
       expect(state).toBe('blocked');
 
       // Cancelling gives the release back (audited), and the hold can be chosen again.
@@ -300,7 +323,82 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
     console.info(`[release-races] item 1 outcomes: ${JSON.stringify(outcomes)}`);
   }, 1_800_000);
 
+  it(`1: each defence alone keeps one release: the hold's lock, then the unique index, ${ROUNDS} rounds each`, async () => {
+    await needsOpenHold();
+    const outcomes: Record<string, number> = {};
+    // (a) The hold's row lock alone: the index is taken away (this throwaway database only).
+    await pool().query(`drop index payroll_rp_release_once_uq`);
+    try {
+      for (let i = 0; i < ROUNDS; i += 1) {
+        const a = await supplementary(true);
+        const b = await supplementary(true);
+        const chosen = deferred();
+        const hold = deferred();
+        const one = participant(async (s) => {
+          await selectRelease(s, { runId: a, holdId: devHold });
+          chosen.resolve();
+          await hold.promise;
+        });
+        await Promise.race([chosen.promise, one.done]);
+        const two = participant((s) => selectRelease(s, { runId: b, holdId: devHold }));
+        const state = await blockedOrDone(two);
+        hold.resolve();
+        expect(await one.done).toBe('ok');
+        const result = await two.done;
+        outcomes[`lock-only:${state}:${result}`] =
+          (outcomes[`lock-only:${state}:${result}`] ?? 0) + 1;
+        expect(await liveReleases()).toEqual([a]);
+        expect([state, result]).toEqual(['blocked', 'errors.payrollRun.holdAlreadyChosen']);
+        await prep((s) => cancelRun(s, { runId: a }));
+        await prep((s) => cancelRun(s, { runId: b }));
+      }
+    } finally {
+      await pool().query(
+        `create unique index if not exists payroll_rp_release_once_uq on payroll_run_people
+         using btree (releases_row_id) where releases_row_id is not null`,
+      );
+    }
+    // (b) The unique index alone: a writer that takes neither the run's nor the hold's lock puts the
+    // release on another run and holds its transaction; the service passes its own checks (it cannot
+    // see the uncommitted row), then meets the index, and is refused by name.
+    for (let i = 0; i < ROUNDS; i += 1) {
+      const a = await supplementary(true);
+      const b = await supplementary(false);
+      const [august] = (
+        await pool().query<{ employment_id: string; legal_entity_id: string; org_id: string }>(
+          `select employment_id, legal_entity_id, org_id from payroll_run_people where id = $1`,
+          [augustRow],
+        )
+      ).rows;
+      const other = await raw();
+      let open = true;
+      try {
+        await other.query(
+          `insert into payroll_run_people (org_id, run_id, person_id, employment_id, legal_entity_id,
+             state, mode, releases_row_id)
+           values ($1, $2, $3, $4, $5, 'included', 'release', $6)`,
+          [august!.org_id, b, dev(), august!.employment_id, august!.legal_entity_id, augustRow],
+        );
+        const two = participant((s) => selectRelease(s, { runId: a, holdId: devHold }));
+        const state = await blockedOrDone(two);
+        await end(other, 'commit');
+        open = false;
+        const result = await two.done;
+        outcomes[`index-only:${state}:${result}`] =
+          (outcomes[`index-only:${state}:${result}`] ?? 0) + 1;
+        expect(await liveReleases()).toEqual([b]);
+        expect([state, result]).toEqual(['blocked', 'errors.payrollRun.holdAlreadyChosen']);
+      } finally {
+        if (open) await end(other, 'rollback').catch(() => undefined);
+      }
+      await prep((s) => cancelRun(s, { runId: a }));
+      await prep((s) => cancelRun(s, { runId: b }));
+    }
+    console.info(`[release-races] item 1 defences: ${JSON.stringify(outcomes)}`);
+  }, 1_800_000);
+
   it(`2: a release row and the same person added at once: never a raw error, ${ROUNDS} rounds`, async () => {
+    await needsOpenHold();
     const outcomes: Record<string, number> = {};
     const [august] = (
       await pool().query<{ employment_id: string; legal_entity_id: string; org_id: string }>(
@@ -368,6 +466,7 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
   }, 1_800_000);
 
   it(`3: a release added or taken off while the run is locked: lock and writer exclude each other, ${ROUNDS} rounds`, async () => {
+    await needsOpenHold();
     const outcomes: Record<string, number> = {};
     for (let i = 0; i < ROUNDS; i += 1) {
       const mode = i % 2 === 0 ? 'add' : 'remove';
@@ -421,7 +520,6 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
           await close(rowLock, 'commit');
           expect(await writer.done).toBe('ok');
           path += `:${await send.done}`;
-          expect(await code(k.lock(a))).toBe('errors.payrollRun.notApproved');
         }
       } finally {
         for (const c of [...open]) await close(c, 'rollback').catch(() => undefined);
@@ -430,13 +528,129 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
       // The invariant, from the tables: every release a locked run pays was released by it, and
       // every released hold is paid by its run.
       expect(await brokenReleases()).toEqual([]);
-      expect(await statusOf(a)).not.toBe('locked');
+      // The path: the send waited for the writer, then refused because the writer's change made the
+      // computed run stale; the change is there and the run is still a draft.
+      expect(path).toBe(`${mode}:send-waited:errors.payrollRun.blockingChecks`);
+      const [after] = (
+        await pool().query<{ releases_row_id: string | null }>(
+          `select releases_row_id from payroll_run_people where run_id = $1 and person_id = $2`,
+          [a, dev()],
+        )
+      ).rows;
+      expect(after?.releases_row_id ?? null).toBe(mode === 'add' ? augustRow : null);
+      expect(await statusOf(a)).toBe('draft');
       await prep((s) => cancelRun(s, { runId: a }));
     }
     console.info(`[release-races] item 3 outcomes: ${JSON.stringify(outcomes)}`);
   }, 1_800_000);
 
+  it(`review: a hold approved beside a running compute is refused, never a deadlock, ${ROUNDS} rounds`, async () => {
+    await needsOpenHold();
+    const outcomes: Record<string, number> = {};
+    for (let i = 0; i < ROUNDS; i += 1) {
+      const a = await supplementary(true);
+      const hold = await prep((s) =>
+        requestHold(s, { runId: a, personId: dev(), reason: 'Race hold beside a compute.' }),
+      );
+      const [request] = (
+        await pool().query<{ id: string }>(
+          `select id from approval_requests where entity_type = 'payroll.hold' and entity_id = $1
+            and status = 'pending'`,
+          [hold.id],
+        )
+      ).rows;
+      // A compute's lock pattern, held open: the sweep's claim (`running`), then the person's row in
+      // the compute's transaction; its last statement is the run row's update.
+      await pool().query(`update payroll_runs set compute_state = 'running' where id = $1`, [a]);
+      const compute = await raw();
+      let open = true;
+      try {
+        await compute.query(
+          `update payroll_run_people set computed_at = now() where run_id = $1 and person_id = $2`,
+          [a, dev()],
+        );
+        const approving = participant(
+          (s) => approveRequest(s, request!.id, { comment: null }, { now: st.clock }),
+          st.approver,
+        );
+        const state = await blockedOrDone(approving);
+        // The compute's last statement: before the fix the approval held the run row and waited on
+        // the person's row, so this met it in a deadlock (40P01) and one side was aborted.
+        const finalUpdate = await code(
+          compute.query(`update payroll_runs set compute_done = compute_done where id = $1`, [a]),
+        );
+        await end(compute, finalUpdate === 'ok' ? 'commit' : 'rollback');
+        open = false;
+        const result = await approving.done;
+        outcomes[`${state}:${result}:${finalUpdate}`] =
+          (outcomes[`${state}:${result}:${finalUpdate}`] ?? 0) + 1;
+        expect(finalUpdate).toBe('ok');
+        expect(result).toBe('errors.payrollRun.holdComputing');
+      } finally {
+        if (open) await end(compute, 'rollback').catch(() => undefined);
+      }
+      // The hold still waits; the compute then really runs to the end, and the approval goes through.
+      expect(
+        (await pool().query(`select status from payroll_holds where id = $1`, [hold.id])).rows,
+      ).toEqual([{ status: 'pending' }]);
+      // The claim is given up (as a failed compute would leave it), then the compute is queued and
+      // run to the end by the job.
+      await pool().query(`update payroll_runs set compute_state = 'idle' where id = $1`, [a]);
+      await k.compute(a);
+      expect(
+        (await pool().query(`select compute_state from payroll_runs where id = $1`, [a])).rows,
+      ).toEqual([{ compute_state: 'done' }]);
+      expect(
+        await code(
+          as(st, st.approver, (s) =>
+            approveRequest(s, request!.id, { comment: null }, { now: st.clock }),
+          ),
+        ),
+      ).toBe('ok');
+      expect(
+        (
+          await pool().query(
+            `select state from payroll_run_people where run_id = $1 and person_id = $2`,
+            [a, dev()],
+          )
+        ).rows,
+      ).toEqual([{ state: 'held' }]);
+      await prep((s) => cancelRun(s, { runId: a }));
+    }
+    console.info(`[release-races] hold beside compute: ${JSON.stringify(outcomes)}`);
+  }, 1_800_000);
+
+  it('review: a run whose compute is queued is not cancelled, and the sweep claims draft runs only', async () => {
+    await needsOpenHold();
+    const a = await supplementary(true);
+    await prep((s) => queueCompute(s, { runId: a }, { now: st.clock }));
+    expect(await code(prep((s) => cancelRun(s, { runId: a })))).toBe('errors.payrollRun.computing');
+    expect(await statusOf(a)).toBe('draft');
+    // A cancelled run left queued by older code (written directly): the sweep leaves it alone and
+    // still computes the draft.
+    const b = await supplementary(true);
+    await prep((s) => cancelRun(s, { runId: b }));
+    const fix = await raw();
+    await fix.query(`set local session_replication_role = replica`);
+    await fix.query(`update payroll_runs set compute_state = 'queued' where id = $1`, [b]);
+    await end(fix, 'commit');
+    const swept = await runComputeSweep(t.client.db, { now: st.clock });
+    expect(swept).toEqual({ computed: 1, failed: 0 });
+    const states = await pool().query<{ id: string; status: string; compute_state: string }>(
+      `select id, status, compute_state from payroll_runs where id = any($1::uuid[]) order by id`,
+      [[a, b]],
+    );
+    expect(
+      Object.fromEntries(states.rows.map((r) => [r.id, `${r.status}:${r.compute_state}`])),
+    ).toEqual({
+      [a]: 'draft:done',
+      [b]: 'cancelled:queued',
+    });
+    await prep((s) => cancelRun(s, { runId: a }));
+  });
+
   it('1: the lock refuses a hold already released elsewhere, and the compute counts nothing for it', async () => {
+    await needsOpenHold();
     const a = await supplementary(true);
     await prep((s) => selectRelease(s, { runId: a, holdId: devHold }));
     // The state the race used to leave: the same hold released by another run, here September (written directly).

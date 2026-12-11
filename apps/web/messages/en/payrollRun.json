@@ -721,7 +721,8 @@
     "peopleChanged": "Someone else added or changed people in this run at the same moment: open the run again and retry.",
     "holdReleasedElsewhere": "Held pay this run would release has already been paid by another run, so paying it here would pay it twice. Send the run back, take that release off, compute again and lock.",
     "holdRunMovedOn": "The run has been sent on since this hold was asked for, so the hold cannot be approved now. Send the run back to draft, then decide the hold.",
-    "runChanged": "Someone else moved this run at the same moment: open the run again to see where it stands."
+    "runChanged": "Someone else moved this run at the same moment: open the run again to see where it stands.",
+    "holdComputing": "The run is being calculated, so the hold cannot be decided now. Wait for the calculation to finish, then decide the hold."
   },
   "common": {
     "loading": "Loading",

@@ -299,7 +299,9 @@ export async function cancelRun(s: ScopedSession, input: { runId: string }): Pro
   require_(s, p['payroll.run.prepare']);
   const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
-  if (run.computeState === 'running') throw new ConflictError('errors.payrollRun.computing');
+  // Not while a compute waits or runs: the sweep would then claim a cancelled run (review of 6374923).
+  if (run.computeState === 'running' || run.computeState === 'queued')
+    throw new ConflictError('errors.payrollRun.computing');
   // The holds this run chose to release (each held row's approved hold), given back before the run
   // is cancelled.
   const chosen = await s.tx.execute<{ row_id: string; hold_id: string | null }>(
