@@ -1,0 +1,63 @@
+'use client';
+
+import { formatDate, toast } from '@solarhr/ui';
+import { TRPCClientError } from '@trpc/client';
+import { useCallback } from 'react';
+import { useErrorText, useNs, type T } from '../records/shared';
+
+/* Pieces the offboarding screens share (WP-54). */
+
+export const stageTone = {
+  proposed: 'accent',
+  pending: 'warning',
+  sent_back: 'warning',
+  approved: 'accent',
+  left: 'positive',
+  withdrawn: 'neutral',
+  rejected: 'neutral',
+  dismissed: 'neutral',
+} as const;
+
+export const itemTone = {
+  pending: 'warning',
+  cleared: 'positive',
+  not_cleared: 'negative',
+} as const;
+
+export const deadlineTone = {
+  due: 'neutral',
+  due_today: 'warning',
+  overdue: 'negative',
+  paid_on_time: 'positive',
+  paid_late: 'warning',
+  none: 'neutral',
+} as const;
+
+export const day = (iso: string) => formatDate(iso, 'en-IN');
+
+/** A refusal from the server in words: offboarding's own, then the shared record errors. */
+export function useExitError() {
+  const t = useNs('offboarding.errors');
+  const fallback = useErrorText();
+  return useCallback(
+    (error: unknown): string => {
+      const message = error instanceof TRPCClientError ? String(error.message) : String(error);
+      const code = /^errors\.offboarding\.(\w+)$/.exec(message)?.[1];
+      if (code && t.has(code)) return t(code);
+      return fallback(error);
+    },
+    [t, fallback],
+  );
+}
+
+export function useExitFail() {
+  const text = useExitError();
+  return useCallback((error: unknown) => toast({ title: text(error), tone: 'negative' }), [text]);
+}
+
+/** The words of a refusal code the server sent as data (a block, a settlement problem). */
+export function blockText(t: T, code: string | null): string | null {
+  if (!code) return null;
+  const key = code.replace(/^errors\.\w+\./, '');
+  return t.has(key) ? t(key) : t('generic');
+}

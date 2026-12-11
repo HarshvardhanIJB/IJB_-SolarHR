@@ -16,6 +16,7 @@ import { interviews } from './interviews';
 import { leave } from './leave';
 import { me } from './me';
 import { movementsRouter } from './movements';
+import { offboardingRouter } from './offboarding';
 import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
@@ -66,6 +67,7 @@ export const appRouter = router({
   home,
   assets: assetsRouter,
   movements: movementsRouter,
+  offboarding: offboardingRouter,
   records: recordsRouter,
 });
 

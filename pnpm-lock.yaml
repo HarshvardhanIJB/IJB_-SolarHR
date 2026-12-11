@@ -80,6 +80,9 @@ importers:
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../../packages/modules/movements
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/offboarding
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
@@ -515,6 +518,9 @@ importers:
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../movements
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../offboarding
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../offers

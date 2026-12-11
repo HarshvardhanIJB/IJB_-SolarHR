@@ -1,0 +1,863 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  PageSkeleton,
+  Select,
+  Textarea,
+  Timeline,
+  toast,
+} from '@solarhr/ui';
+import type { ExitView } from '@solarhr/module-offboarding';
+import Link from 'next/link';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { ReasonDialog } from '../joining/reason-dialog';
+import { SignBox } from '../joining/sign-box';
+import { NoOtherApprover } from '../records/no-other-approver';
+import { DateField, openLink, Row, useNs } from '../records/shared';
+import { InterviewForm } from './interview-form';
+import {
+  blockText,
+  day,
+  deadlineTone,
+  itemTone,
+  stageTone,
+  useExitError,
+  useExitFail,
+} from './shared';
+
+type Release = 'none' | 'early_release' | 'waiver';
+
+/** One exit case: the record HR, approvers and the departments clearing it work from. */
+export function ExitPage({ caseId }: { caseId: string }) {
+  const t = useNs('offboarding.case');
+  const tr = useNs('offboarding.reason');
+  const ts = useNs('offboarding.stage');
+  const errorText = useExitError();
+  const query = trpc.offboarding.get.useQuery({ caseId }, { retry: false });
+  if (query.isError)
+    return (
+      <Page width="reading">
+        <Banner tone="negative" title={errorText(query.error)} />
+      </Page>
+    );
+  if (!query.data) return <PageSkeleton kind="record" label={t('back')} />;
+  const v = query.data;
+  const back = v.level === 'clearance' ? '/staff/people/exits/clearance' : '/staff/people/exits';
+  return (
+    <Page width="reading">
+      <PageHeader
+        back={{ href: back, label: t('back') }}
+        title={v.person.name}
+        subtitle={[v.person.title, v.person.department, v.person.code].filter(Boolean).join(' · ')}
+        meta={
+          <>
+            {v.reason && <Badge tone="neutral">{tr(v.reason)}</Badge>}
+            <Badge tone={stageTone[v.stage as keyof typeof stageTone]}>{ts(v.stage)}</Badge>
+          </>
+        }
+      />
+      {v.approvalRequestId && v.stage === 'pending' && (
+        <NoOtherApprover requestId={v.approvalRequestId} />
+      )}
+      <div className="flex flex-col gap-6">
+        {v.can.decide && <Decide view={v} />}
+        <Notice view={v} />
+        {v.stage === 'proposed' && <Proposal view={v} />}
+        {v.settlement && <Settlement view={v} />}
+        {v.clearance && <Clearance view={v} />}
+        {v.letters && <Letters view={v} />}
+        {v.interview && (v.can.readInterview || v.can.recordInterview) && <Interview view={v} />}
+        {v.rehire && <Rehire view={v} />}
+        {(v.change || v.changeBlock !== 'notApproved') && v.level === 'full' && <Change view={v} />}
+        <Trail view={v} />
+      </div>
+    </Page>
+  );
+}
+
+type View = ExitView;
+
+function useRefresh() {
+  const utils = trpc.useUtils();
+  return () => {
+    void utils.offboarding.invalidate();
+    void utils.home.invalidate();
+    void utils.approvals.invalidate();
+  };
+}
+
+function Decide({ view }: { view: View }) {
+  const t = useNs('offboarding.decide');
+  const tl = useNs('offboarding.release');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const decide = trpc.offboarding.decide.useMutation();
+  const [lastDay, setLastDay] = useState(view.notice.lastDay);
+  const [release, setRelease] = useState<Release>(view.release?.kind ?? 'none');
+  const [releaseReason, setReleaseReason] = useState(view.release?.reason ?? '');
+  const [comment, setComment] = useState('');
+  const short = view.notice.requiredDays > 0 && lastDay < view.notice.ends;
+  const run = (action: 'approve' | 'reject' | 'send_back') =>
+    decide.mutate(
+      {
+        caseId: view.id,
+        action,
+        comment: comment.trim() || null,
+        ...(action === 'approve' && view.can.setLastDay
+          ? {
+              lastDay,
+              release: short ? release : 'none',
+              releaseReason: short && release !== 'none' ? releaseReason : null,
+            }
+          : {}),
+      },
+      {
+        onSuccess: () => {
+          toast({ title: t(`done_${action}`), tone: 'positive' });
+          refresh();
+        },
+        onError: fail,
+      },
+    );
+  return (
+    <Card data-testid="decide">
+      <CardHeader title={view.waitingOn ?? t('title')} subtitle={t('subtitle')} />
+      <div className="flex flex-col gap-4">
+        {view.can.setLastDay && (
+          <>
+            <Field label={t('lastDay')} hint={t('lastDayHint', { date: day(view.notice.ends) })}>
+              <DateField value={lastDay} onChange={setLastDay} testId="approve-last-day" />
+            </Field>
+            {short && (
+              <>
+                <Field label={t('release')}>
+                  <Select
+                    value={release}
+                    onValueChange={(x) => setRelease(x as Release)}
+                    options={(['none', 'early_release', 'waiver'] as const).map((r) => ({
+                      value: r,
+                      label: tl(r),
+                    }))}
+                    aria-label={t('release')}
+                  />
+                </Field>
+                {release !== 'none' && (
+                  <Field label={t('releaseReason')}>
+                    <Input
+                      value={releaseReason}
+                      onChange={(e) => setReleaseReason(e.target.value)}
+                      maxLength={300}
+                      data-testid="approve-release-reason"
+                    />
+                  </Field>
+                )}
+              </>
+            )}
+          </>
+        )}
+        <Field label={t('comment')} hint={t('commentHint')}>
+          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1000} />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            loading={decide.isPending && decide.variables?.action === 'approve'}
+            disabled={
+              view.can.setLastDay &&
+              short &&
+              (release === 'none' || releaseReason.trim().length < 3)
+            }
+            onClick={() => run('approve')}
+            data-testid="approve-exit"
+          >
+            {view.can.setLastDay ? t('approve') : t('accept')}
+          </Button>
+          <Button
+            disabled={!comment.trim()}
+            loading={decide.isPending && decide.variables?.action === 'send_back'}
+            onClick={() => run('send_back')}
+          >
+            {t('sendBack')}
+          </Button>
+          <Button
+            variant="destructive"
+            loading={decide.isPending && decide.variables?.action === 'reject'}
+            onClick={() => run('reject')}
+          >
+            {t('reject')}
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Fact({ label, value, testId }: { label: string; value: string; testId?: string }) {
+  return (
+    <div className="grid gap-1 border-b border-border py-3 last:border-b-0 sm:grid-cols-[12rem_minmax(0,1fr)]">
+      <dt className="text-callout text-text-2">{label}</dt>
+      <dd className="text-body tabular-nums" data-testid={testId}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function Notice({ view }: { view: View }) {
+  const t = useNs('offboarding.notice');
+  const tl = useNs('offboarding.release');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const withdraw = trpc.offboarding.withdraw.useMutation();
+  const n = view.notice;
+  return (
+    <Card>
+      <CardHeader title={t('title')} />
+      <dl className="flex flex-col">
+        <Fact
+          label={t('raised')}
+          value={`${day(view.raisedOn)}${view.raisedBy ? ` · ${view.raisedBy}` : ''}`}
+        />
+        {n.requiredDays > 0 && <Fact label={t('start')} value={day(n.start)} />}
+        {n.requiredDays > 0 && (
+          <Fact label={t('required')} value={t('days', { count: n.requiredDays })} />
+        )}
+        {n.requiredDays > 0 && <Fact label={t('ends')} value={day(n.ends)} />}
+        <Fact
+          label={n.approved ? t('lastDayApproved') : t('lastDayAsked')}
+          value={day(n.lastDay)}
+          testId="last-day"
+        />
+        {n.requiredDays > 0 && (
+          <Fact label={t('shortfall')} value={t('days', { count: n.shortfallDays })} />
+        )}
+        {view.release && (
+          <Fact
+            label={t('release')}
+            value={`${tl(view.release.kind)}${view.release.reason ? `: ${view.release.reason}` : ''}`}
+          />
+        )}
+      </dl>
+      {view.note && (
+        <p className="mt-4 whitespace-pre-line text-body" data-testid="exit-note">
+          {view.note}
+        </p>
+      )}
+      {view.can.withdraw && (
+        <div className="mt-4">
+          <Button
+            loading={withdraw.isPending}
+            onClick={() =>
+              withdraw.mutate({ caseId: view.id }, { onSuccess: refresh, onError: fail })
+            }
+          >
+            {t('withdraw')}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Proposal({ view }: { view: View }) {
+  const t = useNs('offboarding.proposal');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const dismiss = trpc.offboarding.dismiss.useMutation();
+  const [dismissing, setDismissing] = useState(false);
+  return (
+    <Card>
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <div className="flex flex-wrap gap-2">
+        {view.can.raiseProposal && (
+          <Button asChild variant="primary">
+            <Link
+              href={`/staff/people/exits/new?proposal=${view.id}&person=${view.person.id}&reason=${view.reason ?? ''}&last=${view.notice.lastDay}`}
+            >
+              {t('raise')}
+            </Link>
+          </Button>
+        )}
+        {view.can.dismiss && <Button onClick={() => setDismissing(true)}>{t('dismiss')}</Button>}
+      </div>
+      <ReasonDialog
+        open={dismissing}
+        onOpenChange={setDismissing}
+        title={t('dismissTitle')}
+        label={t('reason')}
+        confirm={t('dismiss')}
+        minLength={3}
+        loading={dismiss.isPending}
+        onConfirm={(reason) =>
+          dismiss.mutate(
+            { caseId: view.id, reason },
+            { onSuccess: () => (setDismissing(false), refresh()), onError: fail },
+          )
+        }
+      />
+    </Card>
+  );
+}
+
+function Settlement({ view }: { view: View }) {
+  const t = useNs('offboarding.settlement');
+  const td = useNs('offboarding.deadline');
+  const tss = useNs('offboarding.settlementStatus');
+  const te = useNs('offboarding.errors');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const open = trpc.offboarding.settlement.open.useMutation();
+  const s = view.settlement!;
+  return (
+    <Card data-testid="settlement">
+      <CardHeader title={t('title')} />
+      {s.waitingOnClearance && (
+        <Banner tone="warning" title={t('waitingTitle')} className="mb-4">
+          {t('waitingBody')}
+        </Banner>
+      )}
+      {s.id ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="accent">{tss.has(s.status ?? '') ? tss(s.status!) : s.status}</Badge>
+          <Badge tone={deadlineTone[s.deadline]}>{td(s.deadline)}</Badge>
+          {s.dueOn && (
+            <span className="text-callout text-text-2">{t('dueOn', { date: day(s.dueOn) })}</span>
+          )}
+          <Button asChild size="sm">
+            <Link href={`/staff/payroll/settlements/${s.id}`}>{t('open')}</Link>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <Banner tone="negative" title={t('notOpened')}>
+            {blockText(te, s.problem)}
+          </Banner>
+          {view.can.openSettlement && (
+            <Button
+              className="mt-4"
+              loading={open.isPending}
+              onClick={() =>
+                open.mutate({ caseId: view.id }, { onSuccess: refresh, onError: fail })
+              }
+            >
+              {t('openAgain')}
+            </Button>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+function Clearance({ view }: { view: View }) {
+  const t = useNs('offboarding.clearance');
+  const ti = useNs('offboarding.item');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const signOff = trpc.offboarding.clearance.signOff.useMutation();
+  const override = trpc.offboarding.clearance.override.useMutation();
+  const [refusing, setRefusing] = useState<string | null>(null);
+  const [overriding, setOverriding] = useState(false);
+  const c = view.clearance!;
+  return (
+    <Card data-testid="clearance">
+      <CardHeader
+        title={t('title')}
+        subtitle={c.complete ? t('complete') : t('pending', { count: c.pending + c.notCleared })}
+      />
+      <ul>
+        <Row
+          testId="clearance-assets"
+          actions={
+            <Badge tone={c.assets.cleared ? 'positive' : 'warning'}>
+              {c.assets.cleared ? ti('cleared') : ti('pending')}
+            </Badge>
+          }
+        >
+          <p className="text-body">{t('assets')}</p>
+          <p className="text-callout text-text-2">
+            {c.assets.cleared ? t('assetsDone') : t('assetsHeld', { count: c.assets.outstanding })}{' '}
+            {view.level !== 'review' && (
+              <Link
+                href={`/staff/assets/clearance/${view.person.id}`}
+                className="rounded-control text-accent-ink hover:underline"
+              >
+                {t('assetsLink')}
+              </Link>
+            )}
+          </p>
+        </Row>
+        {c.items.map((item) => (
+          <Row
+            key={item.id}
+            testId="clearance-item"
+            actions={
+              <>
+                <Badge tone={itemTone[item.status as keyof typeof itemTone]}>
+                  {ti(item.status)}
+                </Badge>
+                {item.canSignOff && item.status !== 'cleared' && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={signOff.isPending && signOff.variables?.itemId === item.id}
+                    onClick={() =>
+                      signOff.mutate(
+                        { itemId: item.id, status: 'cleared' },
+                        { onSuccess: refresh, onError: fail },
+                      )
+                    }
+                  >
+                    {t('clear')}
+                  </Button>
+                )}
+                {item.canSignOff && item.status === 'pending' && (
+                  <Button size="sm" onClick={() => setRefusing(item.id)}>
+                    {t('notClear')}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <p className="text-body">
+              {item.department}: {item.label}
+            </p>
+            {(item.decidedBy || item.note) && (
+              <p className="text-callout text-text-2">
+                {[item.decidedBy, item.note].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </Row>
+        ))}
+      </ul>
+      {c.override && (
+        <Banner tone="warning" title={t('overridden')} className="mt-4">
+          {[c.override.reason, c.override.by].filter(Boolean).join(' · ')}
+        </Banner>
+      )}
+      {view.can.override && (
+        <Button className="mt-4" onClick={() => setOverriding(true)}>
+          {t('override')}
+        </Button>
+      )}
+      <ReasonDialog
+        open={refusing !== null}
+        onOpenChange={(o) => !o && setRefusing(null)}
+        title={t('notClearTitle')}
+        label={t('note')}
+        confirm={t('notClear')}
+        minLength={3}
+        loading={signOff.isPending}
+        onConfirm={(note) =>
+          refusing &&
+          signOff.mutate(
+            { itemId: refusing, status: 'not_cleared', note },
+            { onSuccess: () => (setRefusing(null), refresh()), onError: fail },
+          )
+        }
+      />
+      <ReasonDialog
+        open={overriding}
+        onOpenChange={setOverriding}
+        title={t('overrideTitle')}
+        description={t('overrideBody')}
+        label={t('reason')}
+        confirm={t('override')}
+        loading={override.isPending}
+        onConfirm={(reason) =>
+          override.mutate(
+            { caseId: view.id, reason },
+            { onSuccess: () => (setOverriding(false), refresh()), onError: fail },
+          )
+        }
+      />
+    </Card>
+  );
+}
+
+function Letters({ view }: { view: View }) {
+  const t = useNs('offboarding.letters');
+  const tk = useNs('offboarding.letterKind');
+  const tst = useNs('offboarding.letterStatus');
+  const te = useNs('offboarding.errors');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const l = view.letters!;
+  const signers = trpc.offboarding.letters.signatories.useQuery(
+    { caseId: view.id },
+    { enabled: view.can.prepareLetters, retry: false },
+  );
+  const prepare = trpc.offboarding.letters.prepare.useMutation();
+  const sign = trpc.offboarding.letters.sign.useMutation();
+  const link = trpc.offboarding.letters.link.useMutation();
+  const [signer, setSigner] = useState('');
+  const [signing, setSigning] = useState<string | null>(null);
+  const missing = l.offered.filter((k) => !l.list.some((x) => x.kind === k));
+  const blocked = missing.map((k) => l.blocks[k]).find(Boolean) ?? null;
+  return (
+    <Card data-testid="letters">
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {l.list.length > 0 && (
+        <ul>
+          {l.list.map((letter) => (
+            <Row
+              key={letter.id}
+              testId="letter"
+              actions={
+                <>
+                  <Badge tone={letter.status === 'signed' ? 'positive' : 'neutral'}>
+                    {tst(letter.status)}
+                  </Badge>
+                  {letter.status !== 'queued' && letter.status !== 'waiting_for_template' && (
+                    <Button
+                      size="sm"
+                      loading={link.isPending && link.variables?.letterId === letter.id}
+                      onClick={() =>
+                        link.mutate({ letterId: letter.id }, { onSuccess: openLink, onError: fail })
+                      }
+                    >
+                      {t('open')}
+                    </Button>
+                  )}
+                  {letter.canSign && (
+                    <Button size="sm" variant="primary" onClick={() => setSigning(letter.id)}>
+                      {t('sign')}
+                    </Button>
+                  )}
+                </>
+              }
+            >
+              <p className="text-body">{tk(letter.kind)}</p>
+              {letter.signer && (
+                <p className="text-callout text-text-2">{t('signer', { name: letter.signer })}</p>
+              )}
+            </Row>
+          ))}
+        </ul>
+      )}
+      {signing && (
+        <div className="mt-4">
+          <SignBox
+            testId="letter-sign"
+            busy={sign.isPending}
+            onSign={(signature) =>
+              sign.mutate(
+                {
+                  letterId: signing,
+                  method: signature.method,
+                  typedName: signature.typedName ?? null,
+                  drawnPng: signature.drawnPng ?? null,
+                },
+                {
+                  onSuccess: () => {
+                    setSigning(null);
+                    toast({ title: t('signed'), tone: 'positive' });
+                    refresh();
+                  },
+                  onError: fail,
+                },
+              )
+            }
+          />
+        </div>
+      )}
+      {missing.length > 0 && view.can.prepareLetters && (
+        <div className="mt-4 flex flex-col gap-3">
+          {blocked ? (
+            <p className="text-callout text-text-2" data-testid="letters-blocked">
+              {blockText(te, blocked)}
+            </p>
+          ) : (
+            <>
+              <Field label={t('signatory')} hint={t('signatoryHint')}>
+                <Select
+                  value={signer}
+                  onValueChange={setSigner}
+                  placeholder={t('choose')}
+                  options={(signers.data ?? []).map((x) => ({ value: x.userId, label: x.name }))}
+                  aria-label={t('signatory')}
+                />
+              </Field>
+              <div>
+                <Button
+                  variant="primary"
+                  disabled={!signer}
+                  loading={prepare.isPending}
+                  onClick={() =>
+                    prepare.mutate(
+                      { caseId: view.id, signerUserId: signer },
+                      {
+                        onSuccess: () => {
+                          toast({ title: t('prepared'), tone: 'positive' });
+                          refresh();
+                        },
+                        onError: fail,
+                      },
+                    )
+                  }
+                  data-testid="prepare-letters"
+                >
+                  {t('prepare')}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Interview({ view }: { view: View }) {
+  const t = useNs('offboarding.interview');
+  const [reading, setReading] = useState(false);
+  const query = trpc.offboarding.interview.get.useQuery(
+    { caseId: view.id },
+    { enabled: reading || (view.can.recordInterview && !view.interview!.answered), retry: false },
+  );
+  return (
+    <Card data-testid="interview">
+      <CardHeader
+        title={t('title')}
+        subtitle={view.interview!.answered ? t('answered') : t('notAnswered')}
+      />
+      {view.interview!.answered && view.can.readInterview && !reading && (
+        <Button onClick={() => setReading(true)}>{t('read')}</Button>
+      )}
+      {reading && query.data?.answers && (
+        <dl className="flex flex-col" data-testid="interview-answers">
+          {query.data.onBehalf && <p className="mb-2 text-callout text-text-2">{t('onBehalf')}</p>}
+          {query.data.questions.map((q) => (
+            <Fact key={q.key} label={q.text} value={query.data!.answers![q.key] ?? '—'} />
+          ))}
+        </dl>
+      )}
+      {!view.interview!.answered && query.data?.can.record && (
+        <InterviewForm caseId={view.id} questions={query.data.questions} onBehalf />
+      )}
+    </Card>
+  );
+}
+
+function Rehire({ view }: { view: View }) {
+  const t = useNs('offboarding.rehire');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const save = trpc.offboarding.rehire.useMutation();
+  const [status, setStatus] = useState(view.rehire!.status ?? '');
+  const [reason, setReason] = useState(view.rehire!.reason ?? '');
+  return (
+    <Card data-testid="rehire">
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {view.can.rehire ? (
+        <div className="flex flex-col gap-3">
+          <Field label={t('status')}>
+            <Select
+              value={status}
+              onValueChange={setStatus}
+              placeholder={t('choose')}
+              options={(['eligible', 'not_eligible', 'conditional'] as const).map((x) => ({
+                value: x,
+                label: t(x),
+              }))}
+              aria-label={t('status')}
+            />
+          </Field>
+          <Field label={t('reason')}>
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
+          </Field>
+          <div>
+            <Button
+              disabled={!status || reason.trim().length < 3}
+              loading={save.isPending}
+              onClick={() =>
+                save.mutate(
+                  { caseId: view.id, status: status as 'eligible', reason },
+                  {
+                    onSuccess: () => {
+                      toast({ title: t('saved'), tone: 'positive' });
+                      refresh();
+                    },
+                    onError: fail,
+                  },
+                )
+              }
+            >
+              {t('save')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-body">
+          {view.rehire!.status
+            ? `${t(view.rehire!.status)} · ${view.rehire!.reason ?? ''}`
+            : t('none')}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function Change({ view }: { view: View }) {
+  const t = useNs('offboarding.change');
+  const tl = useNs('offboarding.release');
+  const te = useNs('offboarding.errors');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const request = trpc.offboarding.change.request.useMutation();
+  const [kind, setKind] = useState<'withdraw' | 'change_date' | ''>('');
+  const [newLastDay, setNewLastDay] = useState(view.notice.lastDay);
+  const [release, setRelease] = useState<Release>('none');
+  const [releaseReason, setReleaseReason] = useState('');
+  const [reason, setReason] = useState('');
+  const short = view.notice.requiredDays > 0 && newLastDay < view.notice.ends;
+  return (
+    <Card data-testid="change">
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {view.change ? (
+        <Banner
+          tone="info"
+          title={t(view.change.kind === 'withdraw' ? 'pendingWithdraw' : 'pendingDate')}
+        >
+          {[view.change.newLastDay ? day(view.change.newLastDay) : null, view.change.reason]
+            .filter(Boolean)
+            .join(' · ')}
+        </Banner>
+      ) : view.changeBlock ? (
+        <p className="text-callout text-text-2" data-testid="change-blocked">
+          {blockText(te, view.changeBlock)}{' '}
+          {view.changeBlock === 'settlementMoved' && view.settlement?.id && (
+            <Link
+              href={`/staff/payroll/settlements/${view.settlement.id}`}
+              className="rounded-control text-accent-ink hover:underline"
+            >
+              {t('openSettlement')}
+            </Link>
+          )}
+        </p>
+      ) : view.can.requestChange ? (
+        <div className="flex flex-col gap-3">
+          <Field label={t('kind')}>
+            <Select
+              value={kind}
+              onValueChange={(x) => setKind(x as 'withdraw' | 'change_date')}
+              placeholder={t('choose')}
+              options={[
+                { value: 'change_date', label: t('change_date') },
+                { value: 'withdraw', label: t('withdraw') },
+              ]}
+              aria-label={t('kind')}
+            />
+          </Field>
+          {kind === 'change_date' && (
+            <>
+              <Field label={t('newLastDay')}>
+                <DateField value={newLastDay} onChange={setNewLastDay} min={view.today} />
+              </Field>
+              {short && (
+                <>
+                  <Field label={t('release')}>
+                    <Select
+                      value={release}
+                      onValueChange={(x) => setRelease(x as Release)}
+                      options={(['none', 'early_release', 'waiver'] as const).map((r) => ({
+                        value: r,
+                        label: tl(r),
+                      }))}
+                      aria-label={t('release')}
+                    />
+                  </Field>
+                  {release !== 'none' && (
+                    <Field label={t('releaseReason')}>
+                      <Input
+                        value={releaseReason}
+                        onChange={(e) => setReleaseReason(e.target.value)}
+                        maxLength={300}
+                      />
+                    </Field>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {kind && (
+            <>
+              <Field label={t('reason')}>
+                <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
+              </Field>
+              <div>
+                <Button
+                  variant="primary"
+                  disabled={reason.trim().length < 3}
+                  loading={request.isPending}
+                  onClick={() =>
+                    request.mutate(
+                      {
+                        caseId: view.id,
+                        kind,
+                        reason,
+                        ...(kind === 'change_date'
+                          ? {
+                              newLastDay,
+                              release: short ? release : 'none',
+                              releaseReason: short && release !== 'none' ? releaseReason : null,
+                            }
+                          : {}),
+                      },
+                      {
+                        onSuccess: () => {
+                          toast({ title: t('sent'), tone: 'positive' });
+                          setKind('');
+                          refresh();
+                        },
+                        onError: fail,
+                      },
+                    )
+                  }
+                >
+                  {t('send')}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+function Trail({ view }: { view: View }) {
+  const t = useNs('offboarding.trail');
+  const when = (iso: string) =>
+    new Intl.DateTimeFormat('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    }).format(new Date(iso));
+  return (
+    <Card data-testid="trail">
+      <CardHeader title={t('title')} />
+      <Timeline
+        items={view.trail.map((e, i) => ({
+          id: `${i}`,
+          title: t.has(e.action) ? t(e.action) : t('other'),
+          time: when(e.at),
+          dateTime: e.at,
+          ...(e.actor ? { actor: e.actor } : {}),
+          ...(e.comment ? { body: e.comment } : {}),
+        }))}
+      />
+    </Card>
+  );
+}

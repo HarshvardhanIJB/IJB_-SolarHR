@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  exitRows,
   acknowledgementRows,
   expenseRows,
   onboardingRows,
@@ -273,6 +274,26 @@ describe('settlement rows (WP-37)', () => {
         dueOn: '2026-09-23',
         overdue: false,
       },
+    ]);
+  });
+  it('words exit work: proposals, clearance, waiting settlements, letters and the own interview', () => {
+    expect(
+      exitRows({ proposals: 0, clearance: 0, waitingOnClearance: 0, letters: 0, interview: null }),
+    ).toEqual([]);
+    expect(
+      exitRows({
+        proposals: 1,
+        clearance: 3,
+        waitingOnClearance: 2,
+        letters: 2,
+        interview: { caseId: 'c1' },
+      }).map((r) => [r.kind, r.count, r.href]),
+    ).toEqual([
+      ['exit_proposal', 1, '/staff/people/exits'],
+      ['exit_clearance', 3, '/staff/people/exits/clearance'],
+      ['exit_settlement_waiting', 2, '/staff/people/exits'],
+      ['exit_letter', 2, '/staff/people/exits'],
+      ['exit_interview', 1, '/staff/me/exit'],
     ]);
   });
 });

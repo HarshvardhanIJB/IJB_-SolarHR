@@ -50,6 +50,7 @@ export { leaveOne, runOffboardingDaily, type DailyResult } from './access';
 export {
   exitCandidates,
   exitOfPerson,
+  exitOptions,
   exitWork,
   getExit,
   listExits,

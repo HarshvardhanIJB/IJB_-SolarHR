@@ -24,6 +24,7 @@ import { trpc } from '../../trpc/client';
 import { useFormState } from './form';
 import { useErrorText, useLooseT, type Profile, type TimelineEntry } from './hooks';
 import { EditSheet } from './edit-sheet';
+import { ExitSummary } from '../offboarding/exit-summary';
 
 const TYPES = ['permanent', 'fixed_term', 'probation', 'intern', 'consultant'] as const;
 const dash = <span className="text-text-2">—</span>;
@@ -117,12 +118,19 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
             },
             {
               label: t('exitDate'),
-              value:
-                (s.exitDate ?? s.endDate) ? (
-                  <span className="num">{formatDate((s.exitDate ?? s.endDate)!)}</span>
-                ) : (
-                  dash
-                ),
+              // The exit case when there is one (WP-54); a date typed before it existed, as it is.
+              value: (
+                <ExitSummary
+                  personId={personId}
+                  fallback={
+                    (s.exitDate ?? s.endDate) ? (
+                      <span className="num">{formatDate((s.exitDate ?? s.endDate)!)}</span>
+                    ) : (
+                      dash
+                    )
+                  }
+                />
+              ),
             },
           ]}
         />
@@ -163,17 +171,13 @@ function JobSheet({
       dateOfJoining: s.dateOfJoining ?? '',
       employmentType: s.employmentType ?? 'permanent',
       confirmationDate: s.confirmationDate ?? '',
-      exitDate: s.exitDate ?? '',
-      exitReason: '',
     },
     {
       confirmationDate: (v, all) =>
         v && all.dateOfJoining && v < all.dateOfJoining ? 'badRange' : undefined,
-      exitDate: (v, all) =>
-        v && all.dateOfJoining && v < all.dateOfJoining ? 'badRange' : undefined,
     },
   );
-  const err = (key: 'confirmationDate' | 'exitDate') => {
+  const err = (key: 'confirmationDate') => {
     const message = form.error(key);
     return message ? t(`errors.${message}` as never) : undefined;
   };
@@ -187,8 +191,6 @@ function JobSheet({
           dateOfJoining: form.values.dateOfJoining || null,
           employmentType: form.values.employmentType,
           confirmationDate: form.values.confirmationDate || null,
-          exitDate: form.values.exitDate || null,
-          ...(form.values.exitReason ? { exitReason: form.values.exitReason } : {}),
         },
       });
       toast({ title: tc('saved'), tone: 'positive' });
@@ -230,25 +232,6 @@ function JobSheet({
           onValueChange={(v) => form.set('confirmationDate', v ?? '')}
         />
       </Field>
-      <Field
-        label={t('exitDate')}
-        optionalLabel={t('optional')}
-        hint={t('exitHint')}
-        error={err('exitDate')}
-      >
-        <DatePicker
-          value={form.values.exitDate || null}
-          onValueChange={(v) => form.set('exitDate', v ?? '')}
-        />
-      </Field>
-      {form.values.exitDate && (
-        <Field label={t('exitReason')} optionalLabel={t('optional')}>
-          <Input
-            value={form.values.exitReason}
-            onChange={(e) => form.set('exitReason', e.target.value)}
-          />
-        </Field>
-      )}
     </EditSheet>
   );
 }

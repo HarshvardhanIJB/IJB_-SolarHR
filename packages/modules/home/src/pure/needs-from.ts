@@ -339,3 +339,35 @@ export function settlementRows(work: SettlementWorkFact): NeedRow[] {
     });
   return rows;
 }
+
+export interface ExitWorkFact {
+  proposals: number;
+  clearance: number;
+  waitingOnClearance: number;
+  letters: number;
+  interview: { caseId: string } | null;
+}
+
+/**
+ * Exits waiting on this person (WP-54): contract ends and retirements proposed to HR, clearance
+ * items their department signs off, settlements waiting on clearance, letters to sign, and their
+ * own exit interview. Deciding an exit arrives as an approval.
+ */
+export function exitRows(work: ExitWorkFact): NeedRow[] {
+  const rows: NeedRow[] = [];
+  const add = (kind: NeedRow['kind'], count: number, href: string) => {
+    if (count > 0) rows.push({ id: `${kind}:desk`, kind, count, href });
+  };
+  add('exit_proposal', work.proposals, '/staff/people/exits');
+  add('exit_clearance', work.clearance, '/staff/people/exits/clearance');
+  add('exit_settlement_waiting', work.waitingOnClearance, '/staff/people/exits');
+  add('exit_letter', work.letters, '/staff/people/exits');
+  if (work.interview)
+    rows.push({
+      id: 'exit_interview:mine',
+      kind: 'exit_interview',
+      count: 1,
+      href: '/staff/me/exit',
+    });
+  return rows;
+}

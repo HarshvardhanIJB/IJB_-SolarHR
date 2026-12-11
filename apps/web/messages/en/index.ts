@@ -17,6 +17,7 @@ import offers from './offers.json';
 import onboarding from './onboarding.json';
 import leave from './leave.json';
 import movements from './movements.json';
+import offboarding from './offboarding.json';
 import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
@@ -47,6 +48,7 @@ const en = {
   onboarding,
   leave,
   movements,
+  offboarding,
   org,
   people,
   payrollOutputs,

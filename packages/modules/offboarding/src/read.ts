@@ -96,7 +96,7 @@ const ORDER = [
 /** Exit cases the actor may see (no interview answers, no notes, no rehire in any list). */
 export async function listExits(
   s: ScopedSession,
-  input: { show?: 'open' | 'all' } = {},
+  input: { show?: 'open' | 'all' | undefined } = {},
 ): Promise<{ today: string; rows: ExitListRow[]; can: { raise: boolean } }> {
   requireUser(s);
   const readable = [p['offboarding.case.read'], p['offboarding.resignation.review']];
@@ -765,4 +765,28 @@ export async function exitWork(s: ScopedSession): Promise<{
     if (mine && !(await interviewAnswered(s, mine.id))) out.interview = { caseId: mine.id };
   }
   return out;
+}
+
+/** What the new-exit form needs for one person: the organisation's today and the notice days. */
+export async function exitOptions(
+  s: ScopedSession,
+  input: { personId: string },
+): Promise<{ today: string; personName: string; title: string; noticeDays: number }> {
+  requireUser(s);
+  if (!can(s, p['offboarding.case.raise'])) throw new AccessDeniedError();
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const job = await liveJob(s, input.personId, today);
+  const allowed = await s.allows(casesResource, p['offboarding.case.raise'], {
+    orgId: s.actor.orgId,
+    legalEntityId: job.legalEntityId,
+    departmentId: job.departmentId,
+    personId: input.personId,
+  });
+  if (!allowed) throw new NotFoundError();
+  return {
+    today,
+    personName: job.personName,
+    title: job.title,
+    noticeDays: await gradeNoticeDays(s, job.gradeCode, today),
+  };
 }

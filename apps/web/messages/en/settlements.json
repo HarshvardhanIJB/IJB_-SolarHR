@@ -106,7 +106,8 @@
     "leave_changed": "The leave balance changed.",
     "policy_changed": "A rule or the company policy changed.",
     "held_changed": "Pay held in an earlier month changed.",
-    "bonus_changed": "The bonus wages of the year changed."
+    "bonus_changed": "The bonus wages of the year changed.",
+    "assets_changed": "The asset register’s approved recoveries changed."
   },
   "problem": {
     "NO_PAY_GROUP": "No pay group pays this legal entity.",

@@ -264,9 +264,9 @@ export async function resubmitExit(
   s: ScopedSession,
   raw: {
     caseId: string;
-    lastDay?: string | null;
-    releaseReason?: string | null;
-    note?: string | null;
+    lastDay?: string | null | undefined;
+    releaseReason?: string | null | undefined;
+    note?: string | null | undefined;
   },
 ): Promise<void> {
   const userId = requireUser(s);
@@ -490,16 +490,24 @@ let registered = false;
 export function registerExitApprovals(): void {
   if (registered) return;
   registered = true;
-  for (const entityType of [RESIGNATION_ENTITY, SEPARATION_ENTITY])
-    defineApprovalEntity({
-      entityType,
-      subject: 'person',
-      readPermission: p['offboarding.case.read'],
-      onApproved,
-      onRejected: settle('rejected'),
-      onSentBack: settle('sent_back'),
-      onWithdrawn: settle('withdrawn'),
-    });
+  defineApprovalEntity({
+    entityType: RESIGNATION_ENTITY,
+    subject: 'person',
+    readPermission: p['offboarding.case.read'],
+    onApproved,
+    onRejected: settle('rejected'),
+    onSentBack: settle('sent_back'),
+    onWithdrawn: settle('withdrawn'),
+  });
+  defineApprovalEntity({
+    entityType: SEPARATION_ENTITY,
+    subject: 'person',
+    readPermission: p['offboarding.case.read'],
+    onApproved,
+    onRejected: settle('rejected'),
+    onSentBack: settle('sent_back'),
+    onWithdrawn: settle('withdrawn'),
+  });
 }
 
 /** A case by its approval request (the inbox knows only the record). */

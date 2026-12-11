@@ -58,10 +58,13 @@
       "my-claims": "Claims",
       "expenses": "Expenses",
       "my-assets": "My assets",
+      "my-exit": "Leaving",
       "assets": "Assets",
       "celebrations": "Celebrations",
       "moves": "Moves",
       "record-changes": "Record changes",
+      "exits": "Exits",
+      "exit-clearance": "Exit clearance",
       "settlements": "Final settlements",
       "bonus": "Bonus",
       "gratuity": "Gratuity"
@@ -104,7 +107,29 @@
     "settlements_verifierIsPreparer": "You prepared this final settlement, so a second person checks it.",
     "settlements_approverActedBefore": "You prepared or checked this final settlement, so another person approves it.",
     "settlements_notApproving": "This bonus run is no longer waiting for approval.",
-    "settlements_ownBonusRun": "You prepared this bonus run, so another person approves it."
+    "settlements_ownBonusRun": "You prepared this bonus run, so another person approves it.",
+    "offboarding_notApprover": "Approving an exit needs the permission to approve exits. Someone who manages approvals reassigns this step to a person who holds it.",
+    "offboarding_ownDecision": "This exit is about you, so someone else decides it.",
+    "offboarding_notPending": "This exit is no longer waiting for a decision.",
+    "offboarding_badReason": "This kind of exit is not one the final settlement knows, so it cannot be approved. Ask HR to raise it again.",
+    "offboarding_movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat. Ask HR to raise it again.",
+    "offboarding_seatTaken": "Someone was hired into the seat after the last working day. An organisation administrator must move or end that employment before this can be approved.",
+    "offboarding_positionClosed": "The position is closed. An organisation administrator must reopen it before this can be approved.",
+    "offboarding_endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
+    "offboarding_endedEarlier": "The employment already ends on an earlier day. An organisation administrator must correct it first.",
+    "offboarding_beforeSeat": "The last working day is before the person started in this seat. Send it back for a correct date.",
+    "offboarding_settlementMoved": "The final settlement is beyond a draft, so the exit can no longer change. Payroll can send the settlement back to draft first.",
+    "offboarding_payrollLocked": "Payroll has already locked or paid a month this change touches, so it cannot be approved. Reject it; payroll corrects in a later run.",
+    "offboarding_notApproved": "The exit is no longer approved, so this change cannot be applied.",
+    "offboarding_lastDayPassed": "The last working day has passed, so the exit can no longer change. Reject this request.",
+    "offboarding_changePending": "Another change of this exit is already waiting.",
+    "offboarding_noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio, then approve again.",
+    "offboarding_commentRequired": "Say why you send it back.",
+    "offboarding_releaseNeeded": "The last working day is before the notice ends: say whether it is an early release or a waiver.",
+    "offboarding_releaseReasonNeeded": "Give the reason for the release.",
+    "offboarding_releaseNotNeeded": "The notice is served in full: no release is needed.",
+    "offboarding_lastDayBeforeNotice": "The last working day is before the notice starts.",
+    "offboarding_settlementFailed": "The final settlement could not be opened. The exit is approved; HR opens the settlement again from the exit once the cause is fixed."
   },
   "me": {
     "greeting": "Hello, {name}",
@@ -198,7 +223,12 @@
     "move_letter": "{count, plural, one {# letter to sign} other {# letters to sign}}",
     "asset_report": "{count, plural, one {# loss or damage report to handle} other {# loss or damage reports to handle}}",
     "settlement_prepare": "{count, plural, one {# final settlement to prepare} other {# final settlements to prepare}}",
-    "settlement_pay": "{count, plural, one {# approved final settlement to pay with payroll} other {# approved final settlements to pay with payroll}}"
+    "settlement_pay": "{count, plural, one {# approved final settlement to pay with payroll} other {# approved final settlements to pay with payroll}}",
+    "exit_proposal": "{count, plural, one {# contract end or retirement to raise} other {# contract ends or retirements to raise}}",
+    "exit_clearance": "{count, plural, one {# exit clearance item to sign off} other {# exit clearance items to sign off}}",
+    "exit_settlement_waiting": "{count, plural, one {# final settlement waiting on clearance} other {# final settlements waiting on clearance}}",
+    "exit_letter": "{count, plural, one {# exit letter to sign} other {# exit letters to sign}}",
+    "exit_interview": "Answer your exit interview"
   },
   "team": {
     "title": "Team",
@@ -439,7 +469,8 @@
       "templates": "Templates",
       "expenses": "Expenses",
       "assets": "Assets",
-      "movements": "Moves"
+      "movements": "Moves",
+      "offboarding": "Exits"
     },
     "kinds": {
       "leave_request": {
@@ -613,6 +644,18 @@
       "settlements_bonus_run_approval": {
         "name": "Statutory bonus run",
         "needs": "{count, plural, one {# bonus run} other {# bonus runs}} to approve"
+      },
+      "offboarding_resignation": {
+        "name": "Resignation",
+        "needs": "{count, plural, one {# resignation} other {# resignations}} to decide"
+      },
+      "offboarding_separation": {
+        "name": "Exit",
+        "needs": "{count, plural, one {# exit} other {# exits}} to decide"
+      },
+      "offboarding_change": {
+        "name": "Exit change",
+        "needs": "{count, plural, one {# exit change} other {# exit changes}} to decide"
       }
     },
     "delegations": {
