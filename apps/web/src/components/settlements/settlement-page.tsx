@@ -666,6 +666,8 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
   });
   const paise = rupeesToPaise(amount);
   const list = view.recoveries ?? [];
+  // Lines the asset register decided (WP-54): never typed or removed here, shown apart.
+  const register = view.assetRecoveries ?? [];
   // Amounts arrive with the figures, once a reason was given.
   const figures = trpc.settlements.settlement.figures.useQuery(
     { id: view.id, reason: reason ?? '' },
@@ -678,10 +680,42 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
       r.amount,
     ]),
   );
-  if (!editable && list.length === 0) return null;
+  const registerAmounts = new Map(
+    ((figures.data as unknown as WireFigures | undefined)?.assetRecoveries ?? []).map((r) => [
+      r.id,
+      r.amount,
+    ]),
+  );
+  if (!editable && list.length === 0 && register.length === 0) return null;
   return (
     <Card padding="md" data-testid="recoveries">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {register.length > 0 && (
+        <>
+          <h3 className="mb-1 text-callout text-text-2">{t('fromRegister')}</h3>
+          <ul
+            className="mb-4 flex flex-col divide-y divide-border"
+            data-testid="register-recoveries"
+          >
+            {register.map((r) => (
+              <li
+                key={r.id}
+                className="flex items-center gap-3 py-2"
+                data-testid="register-recovery"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body">{r.label}</span>
+                  <span className="block text-caption text-text-2">{t('registerLine')}</span>
+                </span>
+                <span className="num">
+                  {registerAmounts.has(r.id) ? money(registerAmounts.get(r.id)) : t('masked')}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {list.length > 0 && <h3 className="mb-1 text-callout text-text-2">{t('typed')}</h3>}
+        </>
+      )}
       {list.length > 0 && (
         <ul className="mb-4 flex flex-col divide-y divide-border">
           {list.map((r) => (

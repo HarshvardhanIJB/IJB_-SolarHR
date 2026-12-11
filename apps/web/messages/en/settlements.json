@@ -213,7 +213,10 @@
     "add": "Add recovery",
     "added": "Recovery added",
     "remove": "Remove {what}",
-    "masked": "Hidden"
+    "masked": "Hidden",
+    "fromRegister": "From the asset register",
+    "registerLine": "Approved in the asset clearance: change it there, not here",
+    "typed": "Typed here"
   },
   "recoveryType": {
     "asset": "Company asset not returned",
