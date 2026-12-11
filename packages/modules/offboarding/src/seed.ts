@@ -99,7 +99,9 @@ const WORKFLOWS = [
   {
     entityType: SEPARATION_ENTITY,
     name: 'Exit recorded by HR',
-    steps: [{ name: 'Approval', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 }],
+    steps: [
+      { name: 'Approval', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 },
+    ],
   },
   {
     entityType: CHANGE_ENTITY,
@@ -127,7 +129,8 @@ export async function seedOffboarding(
       orgId,
       key: FORMER_ROLE,
       name: 'Former employee',
-      description: 'Someone who has left: reads their own payslips, settlement statement and letters.',
+      description:
+        'Someone who has left: reads their own payslips, settlement statement and letters.',
       isSystem: true,
     })
     .onConflictDoNothing();
@@ -163,7 +166,12 @@ export async function seedOffboarding(
     const [found] = await db
       .select({ id: approvalWorkflows.id })
       .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.entityType, workflow.entityType)));
+      .where(
+        and(
+          eq(approvalWorkflows.orgId, orgId),
+          eq(approvalWorkflows.entityType, workflow.entityType),
+        ),
+      );
     if (found) continue;
     await insertWorkflowVersion(
       db,

@@ -4,7 +4,8 @@ const DAY = 86_400_000;
 const ms = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
 
 export const isIsoDate = (value: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(ms(value)) &&
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(ms(value)) &&
   new Date(ms(value)).toISOString().slice(0, 10) === value;
 
 export const addDays = (iso: string, days: number): string =>

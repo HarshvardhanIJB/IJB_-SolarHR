@@ -2,7 +2,12 @@ import { registerOffboardingModule } from './register';
 
 export * from './constants';
 export * from './permissions';
-export { offboardingPolicyPack, demoOffboardingPolicy, readPolicy, type OffboardingPolicy } from './policy';
+export {
+  offboardingPolicyPack,
+  demoOffboardingPolicy,
+  readPolicy,
+  type OffboardingPolicy,
+} from './policy';
 export {
   decideExit,
   decideInput,

@@ -124,7 +124,11 @@ async function disableDue(db: Database, orgId: string, now: Date, result: DailyR
     for (const row of due) {
       const userId = await personUser(s, row.personId);
       if (userId)
-        await changeExitAccess(s.tx, s.actor, { mode: 'disable', userId, formerRoleKey: FORMER_ROLE });
+        await changeExitAccess(s.tx, s.actor, {
+          mode: 'disable',
+          userId,
+          formerRoleKey: FORMER_ROLE,
+        });
       await updateCase(s, row, { accessState: 'disabled' });
       await s.audit({
         action: 'offboarding.exit.access_ended',
@@ -144,14 +148,22 @@ async function proposeDue(db: Database, orgId: string, now: Date, result: DailyR
     const today = await orgToday(s.tx, orgId, now);
     const policy = await policyOn(s, today);
     const horizon = addDays(today, policy.proposalLeadDays);
-    const contracts = await s.tx.execute<{ employment_id: string; person_id: string; end: string }>(sql`
+    const contracts = await s.tx.execute<{
+      employment_id: string;
+      person_id: string;
+      end: string;
+    }>(sql`
       select e.id as employment_id, e.person_id, c.contract_end_date::text as "end"
         from joining_conversions c
         join employments e on e.id = c.employment_id and e.org_id = c.org_id
        where c.org_id = ${orgId}::uuid and c.status = 'converted'
          and c.contract_end_date between ${today}::date and ${horizon}::date
          and e.end_date is null and e.continued_by_employment_id is null`);
-    const births = await s.tx.execute<{ employment_id: string; person_id: string; dob: string }>(sql`
+    const births = await s.tx.execute<{
+      employment_id: string;
+      person_id: string;
+      dob: string;
+    }>(sql`
       select e.id as employment_id, e.person_id, d.date_of_birth::text as dob
         from employments e
         join person_details d on d.person_id = e.person_id and d.org_id = e.org_id
@@ -169,7 +181,12 @@ async function proposeDue(db: Database, orgId: string, now: Date, result: DailyR
       const birthday = birthdayAt(r.dob, policy.retirementAge);
       const date = policy.retirementOn === 'month_end' ? monthEnd(birthday) : birthday;
       if (date >= today && date <= horizon)
-        wanted.push({ employmentId: r.employment_id, personId: r.person_id, reason: 'retirement', date });
+        wanted.push({
+          employmentId: r.employment_id,
+          personId: r.person_id,
+          reason: 'retirement',
+          date,
+        });
     }
     for (const w of wanted) {
       if (await liveCaseOf(s, w.employmentId)) continue;
@@ -214,5 +231,3 @@ export async function runOffboardingDaily(
   await eachOrg(db, (orgId) => proposeDue(db, orgId, now, result), result);
   return result;
 }
-
-

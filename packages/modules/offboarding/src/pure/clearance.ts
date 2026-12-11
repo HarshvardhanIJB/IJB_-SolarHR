@@ -24,8 +24,12 @@ export interface ClearanceState {
   notCleared: number;
 }
 
-export function clearanceState(items: readonly { status: ItemStatus }[], assets: AssetsState): ClearanceState {
-  const pending = items.filter((i) => i.status === 'pending').length + (assetsCleared(assets) ? 0 : 1);
+export function clearanceState(
+  items: readonly { status: ItemStatus }[],
+  assets: AssetsState,
+): ClearanceState {
+  const pending =
+    items.filter((i) => i.status === 'pending').length + (assetsCleared(assets) ? 0 : 1);
   const notCleared = items.filter((i) => i.status === 'not_cleared').length;
   return { complete: pending === 0 && notCleared === 0, pending, notCleared };
 }

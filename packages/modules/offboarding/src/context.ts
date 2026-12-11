@@ -85,7 +85,11 @@ export async function sealJson(s: ScopedSession, purpose: string, value: unknown
   return getFieldCipher().encrypt(JSON.stringify(value), { orgId: s.actor.orgId, purpose });
 }
 
-export async function unsealJson<T>(s: ScopedSession, purpose: string, envelope: string): Promise<T> {
+export async function unsealJson<T>(
+  s: ScopedSession,
+  purpose: string,
+  envelope: string,
+): Promise<T> {
   return JSON.parse(
     await getFieldCipher().decrypt(envelope, { orgId: s.actor.orgId, purpose }),
   ) as T;

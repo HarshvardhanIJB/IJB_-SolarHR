@@ -53,7 +53,9 @@ describe('notice', () => {
       forSettlement: { noticeRequiredDays: 60, noticeServedDays: 60 },
     });
     // Early release at the person's request: the shortfall stays, the policy decides what follows.
-    expect(noticeSummary({ ...base, lastDay: '2026-12-30', release: 'early_release' })).toMatchObject({
+    expect(
+      noticeSummary({ ...base, lastDay: '2026-12-30', release: 'early_release' }),
+    ).toMatchObject({
       servedDays: 30,
       shortfallDays: 30,
       forSettlement: { noticeRequiredDays: 60, noticeServedDays: 30 },
@@ -78,18 +80,27 @@ describe('notice', () => {
     expect(releaseProblem({ ...base, lastDay: '2026-11-30', release: 'none' })).toBe(
       'lastDayBeforeNotice',
     );
-    expect(releaseProblem({ ...base, lastDay: '2026-12-30', release: 'none' })).toBe('releaseNeeded');
+    expect(releaseProblem({ ...base, lastDay: '2026-12-30', release: 'none' })).toBe(
+      'releaseNeeded',
+    );
     expect(releaseProblem({ ...base, lastDay: '2026-12-30', release: 'waiver' })).toBe(
       'releaseReasonNeeded',
     );
     expect(
-      releaseProblem({ ...base, lastDay: '2026-12-30', release: 'waiver', releaseReason: 'Project closed' }),
+      releaseProblem({
+        ...base,
+        lastDay: '2026-12-30',
+        release: 'waiver',
+        releaseReason: 'Project closed',
+      }),
     ).toBeNull();
     expect(releaseProblem({ ...base, lastDay: '2027-01-29', release: 'early_release' })).toBe(
       'releaseNotNeeded',
     );
     expect(releaseProblem({ ...base, lastDay: '2027-02-15', release: 'none' })).toBeNull();
-    expect(releaseProblem({ ...base, reason: 'death', lastDay: '2026-11-01', release: 'none' })).toBeNull();
+    expect(
+      releaseProblem({ ...base, reason: 'death', lastDay: '2026-11-01', release: 'none' }),
+    ).toBeNull();
   });
 });
 
@@ -142,9 +153,9 @@ describe('clearance', () => {
       pending: 0,
       notCleared: 1,
     });
-    expect(clearanceState([{ status: 'cleared' }], { outstanding: 1, clearanceStatus: null })).toEqual(
-      { complete: false, pending: 1, notCleared: 0 },
-    );
+    expect(
+      clearanceState([{ status: 'cleared' }], { outstanding: 1, clearanceStatus: null }),
+    ).toEqual({ complete: false, pending: 1, notCleared: 0 });
     expect(clearanceState([{ status: 'cleared' }], none).complete).toBe(true);
   });
 });

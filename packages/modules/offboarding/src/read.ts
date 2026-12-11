@@ -1,13 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
-import {
-
-  exitCases,
-  exitEvents,
-  exitLetters,
-  people,
-  users,
-  type ExitCaseRow,
-} from '@solarhr/db';
+import { exitCases, exitEvents, exitLetters, people, users, type ExitCaseRow } from '@solarhr/db';
 import {
   AccessDeniedError,
   getRequestDetail,
@@ -90,7 +82,16 @@ export interface ExitListRow {
   clearancePending: number | null;
 }
 
-const ORDER = ['proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed'];
+const ORDER = [
+  'proposed',
+  'pending',
+  'sent_back',
+  'approved',
+  'left',
+  'withdrawn',
+  'rejected',
+  'dismissed',
+];
 
 /** Exit cases the actor may see (no interview answers, no notes, no rehire in any list). */
 export async function listExits(
@@ -118,7 +119,10 @@ export async function listExits(
     const job = await jobOf(s, row.employmentId, row.approvedLastDay ?? row.proposedLastDay).catch(
       () => null,
     );
-    const clearance = level === 'full' && ['approved', 'left'].includes(row.stage) ? await clearanceOf(s, row) : null;
+    const clearance =
+      level === 'full' && ['approved', 'left'].includes(row.stage)
+        ? await clearanceOf(s, row)
+        : null;
     out.push({
       id: row.id,
       personId: row.personId,
@@ -133,7 +137,11 @@ export async function listExits(
             status: settlement.status,
             dueOn: settlement.dueOn,
             deadline: deadlineState(
-              { status: settlement.status as never, dueOn: settlement.dueOn, paidOn: settlement.paidOn },
+              {
+                status: settlement.status as never,
+                dueOn: settlement.dueOn,
+                paidOn: settlement.paidOn,
+              },
               today,
             ),
           }
@@ -141,7 +149,9 @@ export async function listExits(
       clearancePending: clearance ? clearance.state.pending + clearance.state.notCleared : null,
     });
   }
-  out.sort((a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage) || (a.lastDay < b.lastDay ? -1 : 1));
+  out.sort(
+    (a, b) => ORDER.indexOf(a.stage) - ORDER.indexOf(b.stage) || (a.lastDay < b.lastDay ? -1 : 1),
+  );
   return { today, rows: out, can: { raise: hasPermission(s.actor, p['offboarding.case.raise']) } };
 }
 
@@ -157,7 +167,13 @@ export interface ExitView {
   today: string;
   level: ExitLevel;
   id: string;
-  person: { id: string; name: string; code: string | null; title: string; department: string | null };
+  person: {
+    id: string;
+    name: string;
+    code: string | null;
+    title: string;
+    department: string | null;
+  };
   reason: string | null;
   origin: string;
   stage: string;
@@ -264,13 +280,14 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   const overridden = row.clearanceOverrideAt !== null;
   const settlement = full ? await settlementOf(s, row.settlementId) : null;
   const change = full || level === 'review' ? await pendingChangeOf(s, row.id) : null;
-  const letters = full && approvedish
-    ? await trustedSession(s)
-        .tx.select()
-        .from(exitLetters)
-        .where(eq(exitLetters.caseId, row.id))
-        .orderBy(asc(exitLetters.kind))
-    : [];
+  const letters =
+    full && approvedish
+      ? await trustedSession(s)
+          .tx.select()
+          .from(exitLetters)
+          .where(eq(exitLetters.caseId, row.id))
+          .orderBy(asc(exitLetters.kind))
+      : [];
   const events = await trustedSession(s)
     .tx.select()
     .from(exitEvents)
@@ -356,7 +373,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
             dueOn: settlement?.dueOn ?? null,
             deadline: settlement
               ? deadlineState(
-                  { status: settlement.status as never, dueOn: settlement.dueOn, paidOn: settlement.paidOn },
+                  {
+                    status: settlement.status as never,
+                    dueOn: settlement.dueOn,
+                    paidOn: settlement.paidOn,
+                  },
                   today,
                 )
               : 'none',
@@ -371,7 +392,9 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
             pending: clearance.state.pending,
             notCleared: clearance.state.notCleared,
             assets: {
-              cleared: clearance.assets.outstanding === 0 && clearance.assets.clearanceStatus !== 'pending',
+              cleared:
+                clearance.assets.outstanding === 0 &&
+                clearance.assets.clearanceStatus !== 'pending',
               outstanding: clearance.assets.outstanding,
               clearanceStatus: clearance.assets.clearanceStatus,
             },
@@ -429,7 +452,8 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
       withdraw: isRaiser && ['pending', 'sent_back'].includes(row.stage),
       resubmit: isRaiser && row.stage === 'sent_back',
-      requestChange: full && changeProblem === null && (await covers(s, row, p['offboarding.case.raise'])),
+      requestChange:
+        full && changeProblem === null && (await covers(s, row, p['offboarding.case.raise'])),
       override:
         approvedish &&
         !overridden &&
@@ -441,9 +465,13 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       readInterview: approvedish && (await covers(s, row, p['offboarding.interview.read'])),
       rehire: approvedish && (await covers(s, row, p['offboarding.rehire.manage'])),
       openSettlement:
-        full && approvedish && !row.settlementId && (await covers(s, row, p['offboarding.case.raise'])),
+        full &&
+        approvedish &&
+        !row.settlementId &&
+        (await covers(s, row, p['offboarding.case.raise'])),
       dismiss: row.stage === 'proposed' && (await covers(s, row, p['offboarding.case.raise'])),
-      raiseProposal: row.stage === 'proposed' && (await covers(s, row, p['offboarding.case.raise'])),
+      raiseProposal:
+        row.stage === 'proposed' && (await covers(s, row, p['offboarding.case.raise'])),
     },
   };
 }
@@ -552,9 +580,10 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       release: current.release as Release,
       waitingOn,
       approvalRequestId: current.raisedBy === userId ? current.approvalRequestId : null,
-      change: change && change.requestedBy === userId
-        ? { id: change.id, kind: change.kind, newLastDay: change.newLastDay }
-        : null,
+      change:
+        change && change.requestedBy === userId
+          ? { id: change.id, kind: change.kind, newLastDay: change.newLastDay }
+          : null,
       changeBlock: current.reason === 'resignation' ? block : 'notOwn',
       clearance: (clearance?.items ?? []).map((i) => ({
         department: i.department,
@@ -679,16 +708,36 @@ export async function exitWork(s: ScopedSession): Promise<{
 }> {
   const userId = requireUser(s);
   const t = trustedSession(s);
-  const out = { decide: 0, proposals: 0, clearance: 0, waitingOnClearance: 0, interview: null as { caseId: string } | null, letters: 0 };
+  const out = {
+    decide: 0,
+    proposals: 0,
+    clearance: 0,
+    waitingOnClearance: 0,
+    interview: null as { caseId: string } | null,
+    letters: 0,
+  };
   if (hasPermission(s.actor, p['offboarding.case.raise'])) {
-    const proposed = await t.tx.select().from(exitCases).where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'proposed')));
-    for (const row of proposed) if (await covers(s, row, p['offboarding.case.raise'])) out.proposals += 1;
+    const proposed = await t.tx
+      .select()
+      .from(exitCases)
+      .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'proposed')));
+    for (const row of proposed)
+      if (await covers(s, row, p['offboarding.case.raise'])) out.proposals += 1;
   }
   if (CLEARANCE_PERMISSIONS.some((x) => hasPermission(s.actor, x))) {
     out.clearance = (await clearanceQueue(s)).filter((r) => r.status === 'pending').length;
   }
   if (hasPermission(s.actor, p['offboarding.case.read'])) {
-    const open = await t.tx.select().from(exitCases).where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'approved'), ne(exitCases.personUserId, userId)));
+    const open = await t.tx
+      .select()
+      .from(exitCases)
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          eq(exitCases.stage, 'approved'),
+          ne(exitCases.personUserId, userId),
+        ),
+      );
     for (const row of open) {
       if (!row.settlementId || row.clearanceOverrideAt) continue;
       if (!(await covers(s, row, p['offboarding.case.read']))) continue;
@@ -696,7 +745,16 @@ export async function exitWork(s: ScopedSession): Promise<{
       if (!state.complete) out.waitingOnClearance += 1;
     }
   }
-  const signing = await t.tx.select({ id: exitLetters.id }).from(exitLetters).where(and(eq(exitLetters.orgId, s.actor.orgId), eq(exitLetters.signerUserId, userId), eq(exitLetters.status, 'ready')));
+  const signing = await t.tx
+    .select({ id: exitLetters.id })
+    .from(exitLetters)
+    .where(
+      and(
+        eq(exitLetters.orgId, s.actor.orgId),
+        eq(exitLetters.signerUserId, userId),
+        eq(exitLetters.status, 'ready'),
+      ),
+    );
   out.letters = signing.length;
   const personId = await myPersonId(s);
   if (personId && hasPermission(s.actor, p['offboarding.exit.own'])) {
@@ -708,5 +766,3 @@ export async function exitWork(s: ScopedSession): Promise<{
   }
   return out;
 }
-
-

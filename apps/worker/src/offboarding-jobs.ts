@@ -47,6 +47,9 @@ export async function registerOffboardingJobs(
     // "The day after the last working day" is a whole day in the organisation's zone: hourly is plenty.
     await boss.schedule(OFFBOARDING_DAILY_QUEUE, deps.schedules.offboardingDaily ?? '25 * * * *');
     if (renderer)
-      await boss.schedule(OFFBOARDING_LETTERS_QUEUE, deps.schedules.offboardingLetters ?? '* * * * *');
+      await boss.schedule(
+        OFFBOARDING_LETTERS_QUEUE,
+        deps.schedules.offboardingLetters ?? '* * * * *',
+      );
   }
 }

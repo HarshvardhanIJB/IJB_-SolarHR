@@ -41,8 +41,16 @@ export const offboardingPolicyPack: PackDefinition = {
       options: ['birthday', 'month_end'],
       label: 'Retirement takes effect on the birthday or at the end of that month',
     },
-    { name: 'proposal_lead_days', kind: 'count', label: 'Days ahead to propose a contract end or retirement' },
-    { name: 'former_access_days', kind: 'count', label: 'Days a former employee keeps access to their documents' },
+    {
+      name: 'proposal_lead_days',
+      kind: 'count',
+      label: 'Days ahead to propose a contract end or retirement',
+    },
+    {
+      name: 'former_access_days',
+      kind: 'count',
+      label: 'Days a former employee keeps access to their documents',
+    },
     { name: 'letter_signing_days', kind: 'count', label: 'Days a signatory has to sign a letter' },
   ],
 };
@@ -104,8 +112,16 @@ export function demoOffboardingPolicy(): RuleVersion {
         result: 'text',
         rows: rows({
           reason: { text: 'What is the main reason you are leaving?', kind: 'text', order: '1' },
-          manager: { text: 'How would you rate the support from your manager?', kind: 'rating', order: '2' },
-          growth: { text: 'How would you rate your chances to learn and grow here?', kind: 'rating', order: '3' },
+          manager: {
+            text: 'How would you rate the support from your manager?',
+            kind: 'rating',
+            order: '2',
+          },
+          growth: {
+            text: 'How would you rate your chances to learn and grow here?',
+            kind: 'rating',
+            order: '3',
+          },
           again: { text: 'Would you consider working with us again?', kind: 'yes_no', order: '4' },
           change: { text: 'What one thing should we change?', kind: 'text', order: '5' },
         }),

@@ -138,18 +138,16 @@ export async function prepareLetters(
     if (existing.some((e) => e.kind === kind)) continue;
     const block = blocks[kind];
     if (block) throw new ConflictError(`errors.offboarding.${block}`);
-    await trustedSession(s)
-      .tx.insert(exitLetters)
-      .values({
-        orgId: s.actor.orgId,
-        caseId: row.id,
-        personId: row.personId,
-        kind,
-        signerUserId: input.signerUserId,
-        requestedBy: userId,
-        legalEntityId: row.legalEntityId,
-        departmentId: row.departmentId,
-      });
+    await trustedSession(s).tx.insert(exitLetters).values({
+      orgId: s.actor.orgId,
+      caseId: row.id,
+      personId: row.personId,
+      kind,
+      signerUserId: input.signerUserId,
+      requestedBy: userId,
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+    });
     queued.push(kind);
   }
   if (queued.length === 0) throw new ConflictError('errors.offboarding.lettersPrepared');

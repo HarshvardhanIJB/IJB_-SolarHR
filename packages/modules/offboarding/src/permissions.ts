@@ -6,7 +6,8 @@ import { definePermissions } from '@solarhr/core';
  * their letters. Every other right is about other people's exits, within the holder's scope.
  */
 export const offboardingPermissions = definePermissions({
-  'offboarding.exit.own': 'Resign, follow your own exit, answer the exit interview, get your letters',
+  'offboarding.exit.own':
+    'Resign, follow your own exit, answer the exit interview, get your letters',
   'offboarding.case.read': 'See exit cases in scope, with the kind of exit and its grounds',
   'offboarding.case.raise':
     'Raise a termination, retrenchment, dismissal, contract end, retirement, death or disablement',

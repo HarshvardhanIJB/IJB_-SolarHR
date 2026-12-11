@@ -54,7 +54,8 @@ export const changeInput = z.object({
 async function mayAsk(s: ScopedSession, row: Awaited<ReturnType<typeof caseRow>>, userId: string) {
   const own = (await personUser(s, row.personId)) === userId;
   if (own) {
-    if (row.reason !== 'resignation' || !can(s, p['offboarding.exit.own'])) throw new NotFoundError();
+    if (row.reason !== 'resignation' || !can(s, p['offboarding.exit.own']))
+      throw new NotFoundError();
     return;
   }
   await requireInScope(s, row, p['offboarding.case.raise']);
@@ -209,7 +210,7 @@ async function applyNewDate(
   const newDay = change.newLastDay!;
   assertReversible(await reversalProblem(s, row, newDay));
   await cancelSettlementFor(s, row, 'New last working day');
-  let ended = row.employmentEnded;
+  let ended: boolean;
   if (newDay > oldDay) {
     // An end cannot be moved later in place: it is taken back, then recorded on the new day.
     await reopenFor(s, row, oldDay);
@@ -251,9 +252,14 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
     .tx.update(exitCaseChanges)
     .set({ status: 'approved', decidedBy: session.actor.userId, decidedAt: new Date() })
     .where(eq(exitCaseChanges.id, change.id));
-  await event(session, row, change.kind === 'withdraw' ? 'withdrawn_after_approval' : 'date_changed', {
-    comment: change.newLastDay,
-  });
+  await event(
+    session,
+    row,
+    change.kind === 'withdraw' ? 'withdrawn_after_approval' : 'date_changed',
+    {
+      comment: change.newLastDay,
+    },
+  );
   await session.audit({
     action: 'offboarding.change.approved',
     entityType: AUDIT.change,

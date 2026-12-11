@@ -45,7 +45,8 @@ export function noticeSummary(input: {
     };
   const served = Math.min(daysInclusive(input.noticeStart, input.lastDay), 365);
   const shortfall = Math.max(0, input.requiredDays - served);
-  const required = input.release === 'waiver' ? Math.min(input.requiredDays, served) : input.requiredDays;
+  const required =
+    input.release === 'waiver' ? Math.min(input.requiredDays, served) : input.requiredDays;
   return {
     noticeEnds: ends,
     servedDays: served,
@@ -68,7 +69,8 @@ export function releaseProblem(input: {
 }): 'lastDayBeforeNotice' | 'releaseNeeded' | 'releaseReasonNeeded' | 'releaseNotNeeded' | null {
   if ((NO_NOTICE_REASONS as readonly string[]).includes(input.reason)) return null;
   if (input.lastDay < input.noticeStart) return 'lastDayBeforeNotice';
-  const short = input.lastDay < noticeEnds(input.noticeStart, input.requiredDays) && input.requiredDays > 0;
+  const short =
+    input.lastDay < noticeEnds(input.noticeStart, input.requiredDays) && input.requiredDays > 0;
   if (short && input.release === 'none') return 'releaseNeeded';
   if (!short && input.release !== 'none') return 'releaseNotNeeded';
   if (input.release !== 'none' && (input.releaseReason?.trim().length ?? 0) < 3)

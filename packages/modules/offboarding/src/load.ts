@@ -9,7 +9,11 @@ import {
   type ExitCaseRow,
 } from '@solarhr/db';
 import { NotFoundError, type ScopedSession } from '@solarhr/core';
-import { employmentFactsList, gradePolicyFor, type EmploymentFacts } from '@solarhr/module-compensation';
+import {
+  employmentFactsList,
+  gradePolicyFor,
+  type EmploymentFacts,
+} from '@solarhr/module-compensation';
 import { delegated, trustedSession } from './context';
 
 /** The live employment of a person on a date (a closed seat period of a mover is never it). */
@@ -53,7 +57,11 @@ export async function gradeNoticeDays(
   asOf: string,
 ): Promise<number> {
   try {
-    const policy = await gradePolicyFor(delegated(s, ['compensation.policy.read']), gradeCode, asOf);
+    const policy = await gradePolicyFor(
+      delegated(s, ['compensation.policy.read']),
+      gradeCode,
+      asOf,
+    );
     const days = Math.trunc(Number(policy.noticeDays ?? 0));
     return Number.isFinite(days) && days >= 0 && days <= 365 ? days : 0;
   } catch {

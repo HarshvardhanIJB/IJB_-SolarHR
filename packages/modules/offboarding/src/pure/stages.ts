@@ -22,7 +22,8 @@ export const HR_REASONS = [
 
 export const OPEN_STAGES = ['proposed', 'pending', 'sent_back', 'approved'] as const;
 
-export const isOpen = (stage: string): boolean => (OPEN_STAGES as readonly string[]).includes(stage);
+export const isOpen = (stage: string): boolean =>
+  (OPEN_STAGES as readonly string[]).includes(stage);
 
 /**
  * Whether the person sees the case in self-service: their own resignation always; an exit HR

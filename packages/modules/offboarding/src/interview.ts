@@ -59,7 +59,11 @@ async function interviewRow(s: ScopedSession, caseId: string) {
   return row ?? null;
 }
 
-async function inScope(s: ScopedSession, row: Awaited<ReturnType<typeof caseRow>>, permission: string) {
+async function inScope(
+  s: ScopedSession,
+  row: Awaited<ReturnType<typeof caseRow>>,
+  permission: string,
+) {
   try {
     await requireInScope(s, row, permission);
     return true;
@@ -129,12 +133,11 @@ export async function submitInterview(
   } else {
     await requireInScope(s, row, p['offboarding.interview.record']);
   }
-  if (!['approved', 'left'].includes(row.stage)) throw new ConflictError('errors.offboarding.notApproved');
+  if (!['approved', 'left'].includes(row.stage))
+    throw new ConflictError('errors.offboarding.notApproved');
   if (await interviewRow(s, row.id)) throw new ConflictError('errors.offboarding.interviewDone');
   const policy = await policyOn(s, await orgToday(s.tx, s.actor.orgId));
-  const answers = Object.fromEntries(
-    Object.entries(input.answers).map(([k, v]) => [k, v.trim()]),
-  );
+  const answers = Object.fromEntries(Object.entries(input.answers).map(([k, v]) => [k, v.trim()]));
   const problem = answersProblem(policy.questions, answers);
   if (problem) throw new ValidationError(`errors.offboarding.${problem}`);
   await trustedSession(s)
@@ -176,7 +179,8 @@ export async function setRehire(s: ScopedSession, raw: z.input<typeof rehireInpu
   const row = await caseRow(s, input.caseId, { lock: true });
   await requireInScope(s, row, p['offboarding.rehire.manage']);
   if ((await myPersonId(s)) === row.personId) throw new ConflictError('errors.offboarding.ownExit');
-  if (!['approved', 'left'].includes(row.stage)) throw new ConflictError('errors.offboarding.notApproved');
+  if (!['approved', 'left'].includes(row.stage))
+    throw new ConflictError('errors.offboarding.notApproved');
   await updateCase(s, row, {
     rehireStatus: input.status,
     rehireReason: input.reason,

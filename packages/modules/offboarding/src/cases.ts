@@ -180,7 +180,11 @@ export async function raiseExit(
   const userId = requireUser(s);
   if (!can(s, p['offboarding.case.raise'])) throw new AccessDeniedError();
   const today = await orgToday(s.tx, s.actor.orgId);
-  const job = await liveJob(s, input.personId, input.noticeStart < today ? input.noticeStart : today);
+  const job = await liveJob(
+    s,
+    input.personId,
+    input.noticeStart < today ? input.noticeStart : today,
+  );
   const allowed = await s.allows(casesResource, p['offboarding.case.raise'], {
     orgId: s.actor.orgId,
     legalEntityId: job.legalEntityId,
@@ -201,7 +205,8 @@ export async function raiseExit(
     release: input.release,
     releaseReason: input.releaseReason ?? null,
   });
-  if (noNotice && input.lastDay < job.startDate) throw new ValidationError('errors.offboarding.beforeSeat');
+  if (noNotice && input.lastDay < job.startDate)
+    throw new ValidationError('errors.offboarding.beforeSeat');
   const values = {
     reason: input.reason,
     stage: 'pending',
@@ -225,7 +230,8 @@ export async function raiseExit(
       throw new ConflictError('errors.offboarding.notProposed');
     row = await updateCase(s, proposal, { ...values, origin: 'proposed' });
   } else {
-    if (await liveCaseOf(s, job.employmentId)) throw new ConflictError('errors.offboarding.caseOpen');
+    if (await liveCaseOf(s, job.employmentId))
+      throw new ConflictError('errors.offboarding.caseOpen');
     [row] = (await trustedSession(s)
       .tx.insert(exitCases)
       .values({
@@ -256,7 +262,12 @@ const raiserOf = (row: ExitCaseRow) => row.raisedBy;
 /** Sends a case back after "send back", with a new last working day if wanted. */
 export async function resubmitExit(
   s: ScopedSession,
-  raw: { caseId: string; lastDay?: string | null; releaseReason?: string | null; note?: string | null },
+  raw: {
+    caseId: string;
+    lastDay?: string | null;
+    releaseReason?: string | null;
+    note?: string | null;
+  },
 ): Promise<void> {
   const userId = requireUser(s);
   const row = await caseRow(s, raw.caseId, { lock: true });
@@ -267,7 +278,8 @@ export async function resubmitExit(
   if (!isIsoDate(lastDay)) throw new ValidationError('errors.offboarding.badDate');
   const early =
     row.noticeRequiredDays > 0 && lastDay < noticeEnds(row.noticeStart, row.noticeRequiredDays);
-  const releaseKind: Release = row.reason === 'resignation' ? (early ? 'early_release' : 'none') : row.release as Release;
+  const releaseKind: Release =
+    row.reason === 'resignation' ? (early ? 'early_release' : 'none') : (row.release as Release);
   const releaseReason = raw.releaseReason ?? row.releaseReason;
   checkRelease({
     reason: row.reason,
@@ -285,7 +297,11 @@ export async function resubmitExit(
     note: raw.note === undefined ? row.note : raw.note?.trim() || null,
   });
   await resubmitRequest(s, row.approvalRequestId, {
-    facts: { subjectId: row.personId, legalEntityId: row.legalEntityId, departmentId: row.departmentId },
+    facts: {
+      subjectId: row.personId,
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+    },
   });
   await event(s, row, 'resubmitted');
 }
@@ -449,7 +465,10 @@ const settle =
         : await refuseSubject(context);
     if (!['pending', 'sent_back'].includes(row.stage)) return;
     await updateCase(trusted, row, { stage, decidedAt: stage === 'sent_back' ? null : new Date() });
-    await event(session, row, stage, { comment: context.comment, restricted: row.reason !== 'resignation' });
+    await event(session, row, stage, {
+      comment: context.comment,
+      restricted: row.reason !== 'resignation',
+    });
     await session.audit({
       action: `offboarding.exit.${stage}`,
       entityType: AUDIT.case,

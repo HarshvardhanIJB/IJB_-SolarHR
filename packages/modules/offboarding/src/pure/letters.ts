@@ -11,7 +11,13 @@ export function letterBlock(input: {
   employmentEnded: boolean;
   clearanceComplete: boolean;
   overridden: boolean;
-}): 'noRelievingOnDeath' | 'notApproved' | 'beforeLastDay' | 'employmentNotEnded' | 'clearancePending' | null {
+}):
+  | 'noRelievingOnDeath'
+  | 'notApproved'
+  | 'beforeLastDay'
+  | 'employmentNotEnded'
+  | 'clearancePending'
+  | null {
   if (input.kind === 'relieving' && input.reason === 'death') return 'noRelievingOnDeath';
   if (!['approved', 'left'].includes(input.stage) || !input.lastDay) return 'notApproved';
   if (input.today <= input.lastDay) return 'beforeLastDay';

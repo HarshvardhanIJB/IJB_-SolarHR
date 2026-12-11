@@ -40,7 +40,11 @@ export async function assetsStateOf(s: ScopedSession, personId: string): Promise
 export async function clearanceOf(
   s: ScopedSession,
   row: Pick<ExitCaseRow, 'id' | 'personId'>,
-): Promise<{ items: (typeof exitClearanceItems.$inferSelect)[]; assets: AssetsState; state: ClearanceState }> {
+): Promise<{
+  items: (typeof exitClearanceItems.$inferSelect)[];
+  assets: AssetsState;
+  state: ClearanceState;
+}> {
   const items = await trustedSession(s)
     .tx.select()
     .from(exitClearanceItems)
@@ -57,7 +61,10 @@ export async function clearanceOf(
 /** Whether the actor may sign off an item of this permission for this person. */
 export async function maySignOff(
   s: ScopedSession,
-  item: Pick<typeof exitClearanceItems.$inferSelect, 'permission' | 'legalEntityId' | 'departmentId' | 'personId'>,
+  item: Pick<
+    typeof exitClearanceItems.$inferSelect,
+    'permission' | 'legalEntityId' | 'departmentId' | 'personId'
+  >,
   personUserId: string | null,
 ): Promise<boolean> {
   if (!s.actor.userId || personUserId === s.actor.userId) return false;
@@ -80,14 +87,17 @@ export async function signOffItem(
   const [item] = await trustedSession(s)
     .tx.select()
     .from(exitClearanceItems)
-    .where(and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.id, input.itemId)))
+    .where(
+      and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.id, input.itemId)),
+    )
     .for('update');
   if (!item) throw new NotFoundError();
   const subject = await personUser(s, item.personId);
   if (subject === userId) throw new ConflictError('errors.offboarding.ownClearance');
   if (!(await maySignOff(s, item, subject))) throw new NotFoundError();
   const row = await caseRow(s, item.caseId);
-  if (!['approved', 'left'].includes(row.stage)) throw new ConflictError('errors.offboarding.notApproved');
+  if (!['approved', 'left'].includes(row.stage))
+    throw new ConflictError('errors.offboarding.notApproved');
   const note = input.note?.trim() || null;
   if (input.status === 'not_cleared' && (!note || note.length < 3))
     throw new ValidationError('errors.offboarding.noteRequired');
@@ -125,7 +135,12 @@ export async function clearanceQueue(s: ScopedSession): Promise<QueueRow[]> {
   const mine = CLEARANCE_PERMISSIONS.filter((x) => hasPermission(s.actor, x));
   if (mine.length === 0) throw new AccessDeniedError();
   const rows = await trustedSession(s)
-    .tx.select({ item: exitClearanceItems, lastDay: exitCases.approvedLastDay, name: people.fullName, userId: people.userId })
+    .tx.select({
+      item: exitClearanceItems,
+      lastDay: exitCases.approvedLastDay,
+      name: people.fullName,
+      userId: people.userId,
+    })
     .from(exitClearanceItems)
     .innerJoin(exitCases, eq(exitCases.id, exitClearanceItems.caseId))
     .innerJoin(people, eq(people.id, exitClearanceItems.personId))
@@ -136,7 +151,11 @@ export async function clearanceQueue(s: ScopedSession): Promise<QueueRow[]> {
         inArray(exitCases.stage, ['approved', 'left']),
       ),
     )
-    .orderBy(asc(exitCases.approvedLastDay), asc(people.fullName), asc(exitClearanceItems.sortOrder));
+    .orderBy(
+      asc(exitCases.approvedLastDay),
+      asc(people.fullName),
+      asc(exitClearanceItems.sortOrder),
+    );
   const out: QueueRow[] = [];
   for (const r of rows) {
     if (!(await maySignOff(s, r.item, r.userId))) continue;
@@ -171,7 +190,8 @@ export async function overrideClearance(
   if (!ok) throw new NotFoundError();
   if ((await personUser(s, row.personId)) === userId)
     throw new ConflictError('errors.offboarding.ownClearance');
-  if (!['approved', 'left'].includes(row.stage)) throw new ConflictError('errors.offboarding.notApproved');
+  if (!['approved', 'left'].includes(row.stage))
+    throw new ConflictError('errors.offboarding.notApproved');
   if (row.clearanceOverrideAt) throw new ConflictError('errors.offboarding.alreadyOverridden');
   const reason = input.reason.trim();
   if (reason.length < 5 || reason.length > 300)

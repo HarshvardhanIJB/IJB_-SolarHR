@@ -19,7 +19,8 @@ export async function reopenSettlementFor(s: ScopedSession, caseId: string): Pro
     throw new ConflictError('errors.offboarding.notApproved');
   if (row.settlementId) throw new ConflictError('errors.offboarding.settlementOpen');
   const after = await settleFor(s, row, row.approvedLastDay, row.release as Release);
-  if (!after.settlementId) throw new ConflictError(after.settlementProblem ?? 'errors.offboarding.settlementFailed');
+  if (!after.settlementId)
+    throw new ConflictError(after.settlementProblem ?? 'errors.offboarding.settlementFailed');
   await event(s, row, 'settlement_opened');
   await s.audit({
     action: 'offboarding.settlement.opened',
