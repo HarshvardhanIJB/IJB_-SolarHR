@@ -189,6 +189,7 @@
     "payTitle": "Record the payment",
     "payText": "Say when the money was paid and give the bank’s reference. The bank file itself comes from a later part of the payroll system.",
     "paidOn": "Paid on",
+    "clockFailed": "Today's date could not be read, so the payment date cannot be filled in yet. Try again; if it keeps failing, reload the page.",
     "reference": "Bank reference",
     "payAction": "Record payment",
     "cancelDialog": "Cancel",
