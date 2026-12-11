@@ -28,6 +28,7 @@ const ROLES: { role: string; name: string; themes: Theme[] }[] = [
   { role: 'it_support', name: 'Ila Demo-Shell', themes: ['light'] },
   { role: 'office_admin', name: 'Om Demo-Shell', themes: ['light'] },
   { role: 'employee', name: 'Esha Demo-Shell', themes: ['light'] },
+  { role: 'former_employee', name: 'Faiz Demo-Shell', themes: ['light'] },
 ];
 /** Roles that have no staff frame: candidates use the portal. */
 const NO_STAFF_FRAME = ['candidate'];

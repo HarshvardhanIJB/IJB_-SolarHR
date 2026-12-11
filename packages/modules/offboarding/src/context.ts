@@ -10,6 +10,7 @@ import {
   systemActor,
   type Grant,
 } from '@solarhr/core';
+import { now } from './clock';
 import { offboardingPermissions as p } from './permissions';
 
 export const casesResource = defineResource({
@@ -66,7 +67,7 @@ export function delegated(s: ScopedSession, permissions: readonly string[]): Sco
 }
 
 /** The organisation's date now (never the browser's, never UTC). */
-export async function orgToday(ex: Executor, orgId: string, at: Date = new Date()) {
+export async function orgToday(ex: Executor, orgId: string, at: Date = now()) {
   const [org] = await ex.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   return businessDate(org?.timezone ?? 'Asia/Kolkata', at);
 }

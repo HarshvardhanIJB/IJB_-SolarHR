@@ -124,9 +124,10 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
       const result = await code(calls[path]!(employee));
       if (OWN.includes(path)) expect(result, path).toBe('OK');
       else
-        expect(['FORBIDDEN', 'NOT_FOUND', 'BAD_REQUEST', 'CONFLICT'], `${path}: ${result}`).toContain(
-          result,
-        );
+        expect(
+          ['FORBIDDEN', 'NOT_FOUND', 'BAD_REQUEST', 'CONFLICT'],
+          `${path}: ${result}`,
+        ).toContain(result);
     }
     // An employee reads no exit list, no case and nobody's exit interview.
     expect(await code(employee.offboarding.list())).toBe('FORBIDDEN');

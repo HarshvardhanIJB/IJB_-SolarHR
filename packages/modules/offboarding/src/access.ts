@@ -1,6 +1,7 @@
 import { and, eq, lt, sql } from '@solarhr/db/orm';
 import { exitCases, orgs, type Database } from '@solarhr/db';
 import { changeExitAccess, systemActor, withScope, type ScopedSession } from '@solarhr/core';
+import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { orgToday } from './context';
 import { event, liveCaseOf, liveJob, personUser, updateCase } from './load';
@@ -224,7 +225,7 @@ export async function runOffboardingDaily(
   db: Database,
   options: { now?: Date } = {},
 ): Promise<DailyResult> {
-  const now = options.now ?? new Date();
+  const now = options.now ?? clockNow();
   const result: DailyResult = { left: 0, disabled: 0, proposed: 0, failed: 0 };
   await eachOrg(db, (orgId) => leaveDue(db, orgId, now, result), result);
   await eachOrg(db, (orgId) => disableDue(db, orgId, now, result), result);

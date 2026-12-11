@@ -60,6 +60,7 @@ export {
   type MyExit,
 } from './read';
 export { reopenSettlementFor } from './settle';
+export { setOffboardingClockOverride } from './clock';
 export { registerOffboardingModule };
 
 registerOffboardingModule();

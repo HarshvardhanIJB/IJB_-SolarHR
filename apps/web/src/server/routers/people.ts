@@ -136,11 +136,9 @@ export const peopleRouter = router({
           const employmentId = await latestEmploymentId(s, input.personId);
           if (!employmentId) return;
           // The exit date and reason are the exit case's now (WP-54): the job tab no longer sets them.
-          const {
-            exitDate: _date,
-            exitReason: _reason,
-            ...values
-          } = input.values as Record<string, unknown>;
+          const values = { ...(input.values as Record<string, unknown>) };
+          delete values.exitDate;
+          delete values.exitReason;
           await updateEmploymentDetails(s, employmentId, values);
         });
         return { ok: true as const };
