@@ -65,7 +65,7 @@ CREATE TABLE "exit_cases" (
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "exit_cases_stage_ck" CHECK ("exit_cases"."stage" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed')),
+	CONSTRAINT "exit_cases_stage_ck" CHECK ("exit_cases"."stage" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')),
 	CONSTRAINT "exit_cases_origin_ck" CHECK ("exit_cases"."origin" in ('employee', 'hr', 'proposed')),
 	CONSTRAINT "exit_cases_release_ck" CHECK ("exit_cases"."release" in ('none', 'early_release', 'waiver')),
 	CONSTRAINT "exit_cases_release_reason_ck" CHECK ("exit_cases"."release" = 'none' or "exit_cases"."release_reason" is not null),
@@ -191,7 +191,7 @@ CREATE POLICY "org_isolation" ON "exit_clearance_items" AS PERMISSIVE FOR ALL TO
 CREATE POLICY "org_isolation" ON "exit_events" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("exit_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("exit_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "exit_interviews" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("exit_interviews"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("exit_interviews"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "exit_letters" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("exit_letters"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("exit_letters"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
--- Guards of WP-54. The trail is append-only; nothing is hard-deleted; a case moves only along
+-- Guards of WP-54 (hand-written, appended after the generated part). The trail is append-only; nothing is hard-deleted; a case moves only along
 -- its stages, and who and which employment it is about change only while it is a proposal.
 CREATE FUNCTION exit_cases_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -203,7 +203,8 @@ BEGIN
        (OLD.stage = 'proposed' AND NEW.stage IN ('pending', 'dismissed'))
     OR (OLD.stage = 'pending' AND NEW.stage IN ('approved', 'rejected', 'sent_back', 'withdrawn'))
     OR (OLD.stage = 'sent_back' AND NEW.stage IN ('pending', 'withdrawn'))
-    OR (OLD.stage = 'approved' AND NEW.stage IN ('left', 'withdrawn'))
+    OR (OLD.stage = 'approved' AND NEW.stage IN ('left', 'withdrawn', 'reinstated'))
+    OR (OLD.stage = 'left' AND NEW.stage = 'reinstated')
   ) THEN
     RAISE EXCEPTION 'an exit case cannot move from % to %', OLD.stage, NEW.stage
       USING ERRCODE = 'check_violation';

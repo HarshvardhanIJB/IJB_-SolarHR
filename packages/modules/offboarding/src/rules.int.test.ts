@@ -1,6 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, isNull } from '@solarhr/db/orm';
-import { auditLog, employments, exitCases, people, roleAssignments, settlements } from '@solarhr/db';
+import {
+  auditLog,
+  employments,
+  exitCases,
+  people,
+  roleAssignments,
+  settlements,
+} from '@solarhr/db';
 import {
   approveRequest,
   getRequestDetail,

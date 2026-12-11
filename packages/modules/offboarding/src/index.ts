@@ -60,6 +60,7 @@ export {
   type MyExit,
 } from './read';
 export { reopenSettlementFor } from './settle';
+export { restoreAccessAfterReinstatement } from './reinstate';
 export { setOffboardingClockOverride } from './clock';
 export { registerOffboardingModule };
 

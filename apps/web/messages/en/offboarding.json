@@ -24,7 +24,8 @@
     "left": "Left",
     "withdrawn": "Withdrawn",
     "rejected": "Not approved",
-    "dismissed": "Dismissed"
+    "dismissed": "Dismissed",
+    "reinstated": "Reinstated"
   },
   "deadline": {
     "due": "Settlement due",
@@ -247,7 +248,9 @@
     "interview_recorded": "Exit interview recorded by HR",
     "rehire_set": "Hiring-again decision recorded",
     "left": "Left: staff access ended",
-    "settlement_opened": "Settlement opened"
+    "settlement_opened": "Settlement opened",
+    "reinstated": "Employment open again: no longer an exit",
+    "access_restored": "Staff access restored"
   },
   "queue": {
     "title": "Clearance",
@@ -370,6 +373,17 @@
     "noLegalEntity": "The seat has no legal entity, so payroll cannot settle it. An organisation administrator sets one.",
     "beforeJoining": "The last working day is before the person joined.",
     "beforeSeatMove": "The last working day is before the person’s latest seat move.",
-    "notDraft": "The settlement is beyond a draft."
+    "notDraft": "The settlement is beyond a draft.",
+    "notReopened": "The employment is not open again, so there is no access to restore."
+  },
+  "reopened": {
+    "title": "Employment reopened",
+    "titleOn": "Employment reopened on {date}",
+    "formerAccess": "This exit no longer counts. The person’s access is still that of a former employee: nothing restores it by itself.",
+    "staffAccess": "This exit no longer counts. The person has their staff access.",
+    "restore": "Restore staff access",
+    "restoreBody": "Gives back the roles the person held before the exit ended them, and an active login. Recorded with your reason.",
+    "reason": "Reason",
+    "restored": "Staff access restored"
   }
 }

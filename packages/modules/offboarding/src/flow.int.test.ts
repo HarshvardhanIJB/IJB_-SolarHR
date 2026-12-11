@@ -23,8 +23,13 @@ import {
   submitClearance,
 } from '@solarhr/module-assets';
 import { demoAssetId, seedAssetsForTest } from '@solarhr/module-assets/testing';
-import { vacancies } from '@solarhr/module-org';
-import { getSettlement, myStatements, recomputeSettlement } from '@solarhr/module-settlements';
+import { reopenEmployment, vacancies } from '@solarhr/module-org';
+import {
+  cancelSettlement,
+  getSettlement,
+  myStatements,
+  recomputeSettlement,
+} from '@solarhr/module-settlements';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
 import {
   clearanceQueue,
@@ -38,6 +43,7 @@ import {
   prepareLetters,
   rehireEligibility,
   resign,
+  restoreAccessAfterReinstatement,
   runExitLetters,
   runOffboardingDaily,
   setRehire,
@@ -446,6 +452,64 @@ describe.skipIf(!gate.available)(
         .from(employments)
         .where(and(eq(employments.id, row!.employmentId), sql`end_date is null`));
       expect(job).toBeDefined();
+    });
+
+    it('notices an employment reopened after the last day; HR restores access once, never the person', async () => {
+      const [row] = await t.client.db.select().from(exitCases).where(eq(exitCases.id, caseId));
+      // The settlement is cancelled and the end put back (here by HR in the organisation's terms).
+      await as(payroll, (s) =>
+        cancelSettlement(s, { id: row!.settlementId!, reason: 'Reinstated after an appeal' }),
+      );
+      await as(hrAdmin, (s) =>
+        reopenEmployment(s, row!.employmentId, {
+          endDate: lastDay,
+          endReason: 'Exit: resignation',
+        }),
+      );
+      const view = await as(hrAdmin, (s) => getExit(s, caseId));
+      expect(view.reopened).toEqual({ on: istToday(), accessState: 'disabled' });
+      expect(view.can.restoreAccess).toBe(true);
+      // The daily job moves it to reinstated and gives nothing back by itself; twice is the same.
+      expect((await runOffboardingDaily(t.client.db)).reinstated).toBe(1);
+      expect((await runOffboardingDaily(t.client.db)).reinstated).toBe(0);
+      const [moved] = await t.client.db.select().from(exitCases).where(eq(exitCases.id, caseId));
+      expect(moved).toMatchObject({ stage: 'reinstated', accessState: 'disabled' });
+      // The person cannot press it for themself, even holding the right.
+      const self = desk(employee, ['offboarding.case.raise']);
+      expect(
+        await refusal(
+          as(self, (s) => restoreAccessAfterReinstatement(s, { caseId, reason: 'Back at work' })),
+        ),
+      ).toBe('errors.offboarding.ownExit');
+      expect(
+        await as(hrAdmin, (s) =>
+          restoreAccessAfterReinstatement(s, { caseId, reason: 'Reinstated after an appeal' }),
+        ),
+      ).toEqual({ restored: true });
+      const [user] = await t.client.db
+        .select()
+        .from(users)
+        .where(eq(users.id, t.userId('employee')));
+      expect(user!.status).toBe('active');
+      const back = await t.actor('employee');
+      expect(back.grants.some((g) => g.roleKey === 'employee')).toBe(true);
+      expect(back.grants.some((g) => g.roleKey === 'former_employee')).toBe(false);
+      // A second press changes nothing and records nothing.
+      expect(
+        await as(hrAdmin, (s) =>
+          restoreAccessAfterReinstatement(s, { caseId, reason: 'Pressed again by mistake' }),
+        ),
+      ).toEqual({ restored: false });
+      const audits = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entityId, caseId),
+            eq(auditLog.action, 'offboarding.exit.access_restored'),
+          ),
+        );
+      expect(audits).toHaveLength(1);
     });
   },
 );

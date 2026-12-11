@@ -100,7 +100,9 @@ const WORKFLOWS = [
   {
     entityType: TERMINATION_ENTITY,
     name: 'Termination, retrenchment or dismissal',
-    steps: [{ name: 'Approval', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 }],
+    steps: [
+      { name: 'Approval', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 },
+    ],
   },
   {
     entityType: SEPARATION_ENTITY,

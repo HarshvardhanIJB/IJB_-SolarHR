@@ -6,6 +6,8 @@
  *   dismissed      sent back│ │resubmit        withdrawn (change approved before the last day)
  *                         ▼  │
  *                     sent_back ──withdraw──▶ withdrawn       pending ──reject──▶ rejected
+ *
+ *   approved / left ──employment open again──▶ reinstated   (the case no longer counts as an exit)
  */
 
 export const SENSITIVE_REASONS = ['termination', 'retrenchment', 'dismissal'] as const;
@@ -58,3 +60,17 @@ export type ExitVisibility = 'full' | 'date_only';
 
 export const visibilityOf = (input: { canReadCase: boolean; isSelf: boolean }): ExitVisibility =>
   input.canReadCase || input.isSelf ? 'full' : 'date_only';
+
+/**
+ * Whether the employment an approved exit ended is open again: its end was taken back (the
+ * settlement cancelled with the end put back, or HR reopened it) or moved past the last working
+ * day. An earlier end is not a reinstatement.
+ */
+export function employmentReopened(input: {
+  stage: string;
+  lastDay: string | null;
+  endDate: string | null;
+}): boolean {
+  if (!['approved', 'left', 'reinstated'].includes(input.stage) || !input.lastDay) return false;
+  return input.endDate === null || input.endDate > input.lastDay;
+}

@@ -17,6 +17,7 @@ import {
   parseQuestions,
   releaseProblem,
   shownToPerson,
+  employmentReopened,
   visibilityOf,
   waitingOnClearance,
 } from './index';
@@ -127,6 +128,14 @@ describe('stages', () => {
     expect(changeBlock({ ...base, today: '2027-01-01' })).toBe('lastDayPassed');
     expect(changeBlock({ ...base, settlementStatus: 'verifying' })).toBe('settlementMoved');
     expect(changeBlock({ ...base, pendingChange: true })).toBe('changePending');
+  });
+  it('notices an employment open again after an approved exit, not an earlier end', () => {
+    const base = { stage: 'left', lastDay: '2026-12-31' };
+    expect(employmentReopened({ ...base, endDate: '2026-12-31' })).toBe(false);
+    expect(employmentReopened({ ...base, endDate: null })).toBe(true);
+    expect(employmentReopened({ ...base, endDate: '2027-01-31' })).toBe(true);
+    expect(employmentReopened({ ...base, endDate: '2026-12-15' })).toBe(false);
+    expect(employmentReopened({ ...base, stage: 'pending', endDate: null })).toBe(false);
   });
   it('shows the full exit only to case readers and the person', () => {
     expect(visibilityOf({ canReadCase: true, isSelf: false })).toBe('full');

@@ -50,6 +50,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'offboarding.clearance.override': (c) =>
     c.offboarding.clearance.override({ caseId: ID, reason: 'Paying before clearance' }),
   'offboarding.settlement.open': (c) => c.offboarding.settlement.open({ caseId: ID }),
+  'offboarding.restoreAccess': (c) =>
+    c.offboarding.restoreAccess({ caseId: ID, reason: 'Reinstated after appeal' }),
   'offboarding.letters.signatories': (c) => c.offboarding.letters.signatories({ caseId: ID }),
   'offboarding.letters.prepare': (c) =>
     c.offboarding.letters.prepare({ caseId: ID, signerUserId: ID }),

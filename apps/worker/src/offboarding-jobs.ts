@@ -21,9 +21,9 @@ export async function registerOffboardingJobs(
   await boss.createQueue(OFFBOARDING_DAILY_QUEUE, { policy: 'stately', retryLimit: 1 });
   await boss.work(OFFBOARDING_DAILY_QUEUE, async () => {
     const result = await runOffboardingDaily(deps.db, { now: deps.now() });
-    if (result.left || result.disabled || result.proposed || result.failed) {
+    if (result.left || result.reinstated || result.disabled || result.proposed || result.failed) {
       console.info(
-        `[worker] offboarding left=${result.left} disabled=${result.disabled} proposed=${result.proposed} failed=${result.failed}`,
+        `[worker] offboarding left=${result.left} reinstated=${result.reinstated} disabled=${result.disabled} proposed=${result.proposed} failed=${result.failed}`,
       );
     }
     return result;

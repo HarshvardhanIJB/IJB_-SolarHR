@@ -11,6 +11,7 @@ import { accessTo } from '@solarhr/module-people';
 import { deadlineState, employedOn, type DeadlineState } from '@solarhr/module-settlements';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
+import { reopenedState } from './reinstate';
 import { letterBlocks } from './letters';
 import { caseRow, gradeNoticeDays, jobOf, liveJob, pendingChangeOf, settlementOf } from './load';
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
@@ -88,6 +89,7 @@ const ORDER = [
   'sent_back',
   'approved',
   'left',
+  'reinstated',
   'withdrawn',
   'rejected',
   'dismissed',
@@ -233,6 +235,8 @@ export interface ExitView {
     approvalRequestId: string | null;
   } | null;
   changeBlock: string | null;
+  /** The employment this exit ended is open again (shown plainly; the case is `reinstated`). */
+  reopened: { on: string | null; accessState: string } | null;
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
   can: {
     decide: boolean;
@@ -246,6 +250,7 @@ export interface ExitView {
     readInterview: boolean;
     rehire: boolean;
     openSettlement: boolean;
+    restoreAccess: boolean;
     dismiss: boolean;
     raiseProposal: boolean;
   };
@@ -329,6 +334,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         })
       : null;
   const decide = detail?.can.decide ?? false;
+  const reopened = full ? await reopenedState(s, row) : { reopened: false, reopenedOn: null };
   return {
     today,
     level,
@@ -441,6 +447,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         }
       : null,
     changeBlock: changeProblem,
+    reopened: reopened.reopened ? { on: reopened.reopenedOn, accessState: row.accessState } : null,
     trail: visibleEvents.map((e) => ({
       action: e.action,
       at: e.createdAt.toISOString(),
@@ -464,6 +471,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       recordInterview: approvedish && (await covers(s, row, p['offboarding.interview.record'])),
       readInterview: approvedish && (await covers(s, row, p['offboarding.interview.read'])),
       rehire: approvedish && (await covers(s, row, p['offboarding.rehire.manage'])),
+      restoreAccess:
+        reopened.reopened &&
+        row.accessState !== 'staff' &&
+        row.personUserId !== userId &&
+        (await covers(s, row, p['offboarding.case.raise'])),
       openSettlement:
         full &&
         approvedish &&

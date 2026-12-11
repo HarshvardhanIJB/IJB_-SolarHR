@@ -1,10 +1,12 @@
-import { and, eq, lt, sql } from '@solarhr/db/orm';
-import { exitCases, orgs, type Database } from '@solarhr/db';
+import { and, eq, inArray, lt, sql } from '@solarhr/db/orm';
+import { employments, exitCases, orgs, type Database } from '@solarhr/db';
 import { changeExitAccess, systemActor, withScope, type ScopedSession } from '@solarhr/core';
 import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { orgToday } from './context';
-import { event, liveCaseOf, liveJob, personUser, updateCase } from './load';
+import { employmentRow, event, liveCaseOf, liveJob, personUser, updateCase } from './load';
+import { markReinstated } from './reinstate';
+import { employmentReopened } from './pure/stages';
 import { FORMER_ROLE } from './permissions';
 import { policyOn } from './policy';
 import { addDays, birthdayAt, monthEnd } from './pure/dates';
@@ -22,6 +24,7 @@ import { addDays, birthdayAt, monthEnd } from './pure/dates';
 
 export interface DailyResult {
   left: number;
+  reinstated: number;
   disabled: number;
   proposed: number;
   failed: number;
@@ -74,6 +77,14 @@ export async function leaveOne(s: ScopedSession, caseId: string, now: Date): Pro
   if (!row || row.stage !== 'approved' || !row.approvedLastDay) return;
   const today = await orgToday(s.tx, s.actor.orgId, now);
   if (row.approvedLastDay >= today) return;
+  // The employment is open again (reinstated): nobody leaves, access stays as it is.
+  const job = await employmentRow(s, row.employmentId);
+  if (
+    employmentReopened({ stage: row.stage, lastDay: row.approvedLastDay, endDate: job.endDate })
+  ) {
+    await markReinstated(s, row);
+    return;
+  }
   const policy = await policyOn(s, row.approvedLastDay);
   const accessUntil = addDays(row.approvedLastDay, Math.max(1, policy.formerAccessDays));
   const userId = await personUser(s, row.personId);
@@ -103,6 +114,24 @@ export async function leaveOne(s: ScopedSession, caseId: string, now: Date): Pro
     entityId: row.id,
     before: { stage: 'approved' },
     after: { stage: 'left', accessUntil: userId ? accessUntil : null },
+  });
+}
+
+/** Cases (approved or left) whose employment is open again become `reinstated`; access stays. */
+async function reinstateDue(db: Database, orgId: string, result: DailyResult) {
+  await withScope(db, systemActor(orgId), async (s) => {
+    const open = await s.tx
+      .select({ row: exitCases, endDate: employments.endDate })
+      .from(exitCases)
+      .innerJoin(employments, eq(employments.id, exitCases.employmentId))
+      .where(and(eq(exitCases.orgId, orgId), inArray(exitCases.stage, ['approved', 'left'])))
+      .for('update', { of: exitCases, skipLocked: true });
+    for (const { row, endDate } of open) {
+      if (!employmentReopened({ stage: row.stage, lastDay: row.approvedLastDay, endDate }))
+        continue;
+      await markReinstated(s, row);
+      result.reinstated += 1;
+    }
   });
 }
 
@@ -226,7 +255,8 @@ export async function runOffboardingDaily(
   options: { now?: Date } = {},
 ): Promise<DailyResult> {
   const now = options.now ?? clockNow();
-  const result: DailyResult = { left: 0, disabled: 0, proposed: 0, failed: 0 };
+  const result: DailyResult = { left: 0, reinstated: 0, disabled: 0, proposed: 0, failed: 0 };
+  await eachOrg(db, (orgId) => reinstateDue(db, orgId, result), result);
   await eachOrg(db, (orgId) => leaveDue(db, orgId, now, result), result);
   await eachOrg(db, (orgId) => disableDue(db, orgId, now, result), result);
   await eachOrg(db, (orgId) => proposeDue(db, orgId, now, result), result);

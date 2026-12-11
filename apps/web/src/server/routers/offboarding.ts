@@ -24,6 +24,7 @@ import {
   resign,
   resignInput,
   resubmitExit,
+  restoreAccessAfterReinstatement,
   decideExit,
   requestChange,
   setRehire,
@@ -137,6 +138,9 @@ export const offboardingRouter = router({
       return ok;
     }),
   }),
+  restoreAccess: authedProcedure
+    .input(caseId.extend({ reason }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => restoreAccessAfterReinstatement(s, input))),
   settlement: router({
     open: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => reopenSettlementFor(s, input.caseId));

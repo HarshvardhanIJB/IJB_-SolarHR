@@ -72,6 +72,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
         <NoOtherApprover requestId={v.approvalRequestId} />
       )}
       <div className="flex flex-col gap-6">
+        {v.reopened && <Reopened view={v} />}
         {v.can.decide && <Decide view={v} />}
         <Notice view={v} />
         {v.stage === 'proposed' && <Proposal view={v} />}
@@ -96,6 +97,55 @@ function useRefresh() {
     void utils.home.invalidate();
     void utils.approvals.invalidate();
   };
+}
+
+/** The employment this exit ended is open again: said plainly, with the one action that follows. */
+function Reopened({ view }: { view: View }) {
+  const t = useNs('offboarding.reopened');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const restore = trpc.offboarding.restoreAccess.useMutation();
+  const [asking, setAsking] = useState(false);
+  const r = view.reopened!;
+  return (
+    <div data-testid="reopened">
+      <Banner
+        tone="warning"
+        title={r.on ? t('titleOn', { date: day(r.on) }) : t('title')}
+        action={
+          view.can.restoreAccess ? (
+            <Button size="sm" onClick={() => setAsking(true)} data-testid="restore-access">
+              {t('restore')}
+            </Button>
+          ) : undefined
+        }
+      >
+        {r.accessState === 'staff' ? t('staffAccess') : t('formerAccess')}
+      </Banner>
+      <ReasonDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('restore')}
+        description={t('restoreBody')}
+        label={t('reason')}
+        confirm={t('restore')}
+        loading={restore.isPending}
+        onConfirm={(reason) =>
+          restore.mutate(
+            { caseId: view.id, reason },
+            {
+              onSuccess: () => {
+                setAsking(false);
+                toast({ title: t('restored'), tone: 'positive' });
+                refresh();
+              },
+              onError: fail,
+            },
+          )
+        }
+      />
+    </div>
+  );
 }
 
 function Decide({ view }: { view: View }) {

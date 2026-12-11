@@ -48,6 +48,7 @@ export const EXIT_STAGES = [
   'withdrawn',
   'rejected',
   'dismissed',
+  'reinstated',
 ] as const;
 export type ExitStage = (typeof EXIT_STAGES)[number];
 /** Stages of a case that still stands: one per employment. */

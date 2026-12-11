@@ -1,5 +1,5 @@
 {
-  "id": "363283d1-d9b5-49b8-afc0-bbcafb311718",
+  "id": "7185f103-1f18-472e-9a25-d764d2cb2506",
   "prevId": "b9aa76c1-0f82-4b94-b0ed-aa2365c73267",
   "version": "7",
   "dialect": "postgresql",
@@ -48275,7 +48275,7 @@
       "checkConstraints": {
         "exit_cases_stage_ck": {
           "name": "exit_cases_stage_ck",
-          "value": "\"exit_cases\".\"stage\" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed')"
+          "value": "\"exit_cases\".\"stage\" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')"
         },
         "exit_cases_origin_ck": {
           "name": "exit_cases_origin_ck",
