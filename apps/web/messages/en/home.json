@@ -656,6 +656,10 @@
       "offboarding_change": {
         "name": "Exit change",
         "needs": "{count, plural, one {# exit change} other {# exit changes}} to decide"
+      },
+      "offboarding_termination": {
+        "name": "Termination",
+        "needs": "{count, plural, one {# termination} other {# terminations}} to decide"
       }
     },
     "delegations": {

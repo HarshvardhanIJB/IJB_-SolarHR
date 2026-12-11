@@ -21,7 +21,7 @@ import {
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { createChecklist, endFor, settleFor } from './apply';
-import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY } from './constants';
+import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import {
   caseRow,
@@ -36,7 +36,7 @@ import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
 import { NO_NOTICE_REASONS, noticeEnds, releaseProblem, type Release } from './pure/notice';
-import { HR_REASONS } from './pure/stages';
+import { HR_REASONS, SENSITIVE_REASONS } from './pure/stages';
 
 /*
  * Raising and deciding an exit (OFF-01). A resignation is raised by the employee, accepted by their
@@ -244,7 +244,15 @@ export async function raiseExit(
       })
       .returning()) as [ExitCaseRow];
   }
-  const requestId = await submit(s, SEPARATION_ENTITY, row, `Exit: ${job.personName}`);
+  // A termination, retrenchment or dismissal must not reach its person before it is decided: its
+  // own entity type asks the engine to hide it from them (`hiddenFromSubject`).
+  const sensitive = (SENSITIVE_REASONS as readonly string[]).includes(input.reason);
+  const requestId = await submit(
+    s,
+    sensitive ? TERMINATION_ENTITY : SEPARATION_ENTITY,
+    row,
+    `Exit: ${job.personName}`,
+  );
   await updateCase(s, row, { approvalRequestId: requestId });
   await event(s, row, 'raised', { comment: values.note, restricted: true });
   await s.audit({
@@ -494,6 +502,16 @@ export function registerExitApprovals(): void {
     entityType: RESIGNATION_ENTITY,
     subject: 'person',
     readPermission: p['offboarding.case.read'],
+    onApproved,
+    onRejected: settle('rejected'),
+    onSentBack: settle('sent_back'),
+    onWithdrawn: settle('withdrawn'),
+  });
+  defineApprovalEntity({
+    entityType: TERMINATION_ENTITY,
+    subject: 'person',
+    readPermission: p['offboarding.case.read'],
+    hiddenFromSubject: true,
     onApproved,
     onRejected: settle('rejected'),
     onSentBack: settle('sent_back'),

@@ -760,7 +760,7 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
                 data-testid="recovery-amount"
               />
             </Field>
-            <Field label={t('type')}>
+            <Field label={t('type')} {...(type === 'asset' ? { hint: t('assetHint') } : {})}>
               <Select
                 value={type}
                 onValueChange={(v) => setType(v as (typeof RECOVERY_TYPES)[number])}

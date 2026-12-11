@@ -20,6 +20,7 @@ import {
   POLICY_PACK,
   RESIGNATION_ENTITY,
   SEPARATION_ENTITY,
+  TERMINATION_ENTITY,
 } from './constants';
 import { FORMER_ROLE, FORMER_ROLE_GRANTS, ROLE_GRANTS } from './permissions';
 import { demoOffboardingPolicy, offboardingPolicyPack } from './policy';
@@ -95,6 +96,11 @@ const WORKFLOWS = [
       },
       { name: 'HR approves', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 },
     ],
+  },
+  {
+    entityType: TERMINATION_ENTITY,
+    name: 'Termination, retrenchment or dismissal',
+    steps: [{ name: 'Approval', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 }],
   },
   {
     entityType: SEPARATION_ENTITY,

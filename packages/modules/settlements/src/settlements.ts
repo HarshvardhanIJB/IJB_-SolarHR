@@ -57,7 +57,7 @@ import {
   unsealText,
   userNames,
 } from './context';
-import { deadlineOf, gatherFacts, type AssetRecoveryRef } from './facts';
+import { deadlineOf, gatherFacts, hasAssetClearance, type AssetRecoveryRef } from './facts';
 import { releaseSettlementClaims } from './claims';
 import { employedOn } from './employed';
 import { settlementPermissions as p } from './permissions';
@@ -566,6 +566,10 @@ export async function addRecovery(
     throw new ValidationError('errors.settlements.badAmount');
   if (!(RECOVERY_TYPES as readonly string[]).includes(input.type))
     throw new ValidationError('errors.settlements.badType');
+  // Once the person has an asset clearance the register is the only source of asset recoveries
+  // (WP-54): an item never in the register is added to it and to the clearance instead.
+  if (input.type === 'asset' && (await hasAssetClearance(s, row.personId)))
+    throw new ConflictError('errors.settlements.assetInClearance');
   const existing = await s.tx
     .select({ code: settlementRecoveries.code })
     .from(settlementRecoveries)

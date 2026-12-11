@@ -26,7 +26,7 @@ import {
   type ApprovalRequestRow,
 } from './registry';
 import { resolveRule, type ApproverRule } from './resolution';
-import { notSubjectOfRequest, subjectUserIds } from './subject';
+import { hiddenFromViewer, notSubjectOfRequest, subjectUserIds } from './subject';
 import { findActiveWorkflow, getWorkflowSteps, type WorkflowRow } from './workflows';
 
 /*
@@ -604,6 +604,8 @@ export async function canViewRequest(
   if (s.actor.kind === 'system') return true;
   if (!me) return false;
   if (request.makerId === me || request.submittedBy === me) return true;
+  // An open request whose type hides it from its subject is not theirs to see, by any right.
+  if (await hiddenFromViewer(s, request, me)) return false;
   const assignments = await s.tx
     .select({
       approverId: approvalAssignments.approverId,

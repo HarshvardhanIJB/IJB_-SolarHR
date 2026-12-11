@@ -2,6 +2,8 @@
 
 export const RESIGNATION_ENTITY = 'offboarding.resignation';
 export const SEPARATION_ENTITY = 'offboarding.separation';
+/** Termination, retrenchment, dismissal: hidden from their person until decided (engine option). */
+export const TERMINATION_ENTITY = 'offboarding.termination';
 export const CHANGE_ENTITY = 'offboarding.change';
 export const AUDIT = { case: 'offboarding.exit_case', change: 'offboarding.exit_change' } as const;
 

@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, isNull } from '@solarhr/db/orm';
-import { auditLog, employments, exitCases, people, settlements } from '@solarhr/db';
+import { auditLog, employments, exitCases, people, roleAssignments, settlements } from '@solarhr/db';
 import {
   approveRequest,
+  getRequestDetail,
+  searchRequests,
   systemActor,
   withScope,
   type Actor,
@@ -177,6 +179,45 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     );
     await approveAs(admin, id, addDays(today, 40));
     expect(await caseOf(id)).toMatchObject({ stage: 'approved', approvedBy: admin.userId });
+  });
+
+  it('a termination of an HR person stays out of every read of theirs until decided', async () => {
+    // Rohan holds HR rights (case reading, approvals reading): none of them shows his own termination.
+    await t.client.db.insert(roleAssignments).values({
+      orgId: t.orgId,
+      userId: t.userId('hrexec'),
+      roleId: t.id('role:hr_admin'),
+      scopeType: 'all',
+      effectiveFrom: '2020-01-01',
+    });
+    const reader = await t.actor('hrexec');
+    const { id } = await as(hrAdmin, (s) =>
+      raiseExit(s, {
+        personId: person('POS-0003'),
+        reason: 'dismissal',
+        noticeStart: today,
+        lastDay: addDays(today, 30),
+        release: 'waiver',
+        releaseReason: 'Dismissed without notice (invented)',
+      }),
+    );
+    const row = await caseOf(id);
+    expect(await refusal(as(reader, (s) => getRequestDetail(s, row.approvalRequestId!)))).toBe(
+      'errors.core.notFound',
+    );
+    const found = await as(reader, (s) => searchRequests(s, { limit: 500 }));
+    expect(found.map((r) => r.id)).not.toContain(row.approvalRequestId);
+    expect((await as(reader, (s) => listExits(s))).rows.map((r) => r.id)).not.toContain(id);
+    expect(await refusal(as(reader, (s) => getExit(s, id)))).toBe('errors.core.notFound');
+    expect((await as(reader, (s) => myExit(s))).exit).toBeNull();
+    // Another HR reader sees it; once rejected the ordinary reads apply.
+    expect((await as(admin, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
+      row.approvalRequestId,
+    );
+    await as(admin, (s) => decideExit(s, { caseId: id, action: 'reject', comment: 'Not proven' }));
+    expect((await as(reader, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
+      row.approvalRequestId,
+    );
   });
 
   it('refuses an approver without the approving permission even when the route reaches them', async () => {

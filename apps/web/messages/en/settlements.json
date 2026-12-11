@@ -120,7 +120,8 @@
     "POLICY_MISSING": "No settlement policy is in force on the last working day.",
     "ACCESS_DENIED": "You may not read everything this settlement needs.",
     "FACTS_FAILED": "The facts could not be gathered.",
-    "other": "A fact the settlement needs is missing."
+    "other": "A fact the settlement needs is missing.",
+    "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both."
   },
   "actions": {
     "recompute": "Compute again",
@@ -216,7 +217,8 @@
     "masked": "Hidden",
     "fromRegister": "From the asset register",
     "registerLine": "Approved in the asset clearance: change it there, not here",
-    "typed": "Typed here"
+    "typed": "Typed here",
+    "assetHint": "Once the person has an asset clearance, an item is recovered through the clearance: add anything never registered to the asset register and the clearance."
   },
   "recoveryType": {
     "asset": "Company asset not returned",
@@ -543,7 +545,8 @@
     "runLocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
     "amountTooLarge": "An amount is too large to write exactly in the register file.",
     "bonusClaimLost": "A bonus this run or settlement pays is no longer claimed by it. Send the run back and compute it again, or reopen the settlement and compute it again.",
-    "tryAgain": "Someone else is changing the same records right now: try again in a moment."
+    "tryAgain": "Someone else is changing the same records right now: try again in a moment.",
+    "assetInClearance": "The person has an asset clearance, so asset recoveries come from it. Add the item to the asset register and the clearance instead."
   },
   "reveal": {
     "title": "Figures are hidden",

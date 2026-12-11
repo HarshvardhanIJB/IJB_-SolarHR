@@ -20,6 +20,7 @@ import {
   getSettlementFigures,
   recomputeSettlement,
   removeRecovery,
+  sendForVerification,
   startSettlement,
 } from './index';
 import { staleOf, loadSettlement } from './settlements';
@@ -35,9 +36,10 @@ import {
 
 /*
  * WP-54: approved recoveries of the asset register's exit clearance reach the settlement without
- * anyone typing an amount. They carry their clearance line, cannot be removed by hand, sit apart
- * from typed recoveries (a typed `asset` recovery stays possible for things never in the register),
- * and a clearance approved after the settlement was computed makes it stale. Invented people.
+ * anyone typing an amount. They carry their clearance line and cannot be removed by hand. Once the
+ * person has an asset clearance the register is the only source of asset recoveries: a typed one is
+ * refused, and one typed before blocks the settlement until it is removed. A clearance approved
+ * after the settlement was computed makes it stale. Invented people.
  */
 
 const gate = await databaseTestGate();
@@ -83,7 +85,11 @@ describe.skipIf(!gate.available)('asset-register recoveries in a settlement (dat
     await t?.drop();
   });
 
-  it('opens with no register recovery while the clearance is not approved', async () => {
+  const figures = (why: string) =>
+    as(st, st.preparer, (s) => getSettlementFigures(s, { id: settlementId, reason: why }));
+  let clearanceId = '';
+
+  it('opens with no register recovery; an item never in the register may be typed while there is no clearance', async () => {
     const row = await as(st, st.preparer, (s) =>
       startSettlement(
         s,
@@ -98,19 +104,65 @@ describe.skipIf(!gate.available)('asset-register recoveries in a settlement (dat
       ),
     );
     settlementId = row.id;
+    await as(st, st.preparer, (s) =>
+      addRecovery(s, {
+        id: settlementId,
+        label: 'Site torch never registered',
+        amountPaise: 30_000n,
+        type: 'asset',
+      }),
+    );
     const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(view.assetRecoveries).toEqual([]);
+    expect(view.recoveries!.map((r) => r.type)).toEqual(['asset']);
     expect(view.stale).toEqual([]);
   });
 
-  it('goes stale when the clearance is approved, and the recompute carries the line', async () => {
+  it('once a clearance exists, a typed asset recovery is refused and the one already typed blocks the settlement', async () => {
     const opened = await direct(hr, (s) =>
       openClearance(s, { personId: chetanId, clearanceDate: '2026-09-18' }),
     );
+    clearanceId = opened.id;
+    const row = await as(st, st.preparer, (s) => loadSettlement(s, settlementId));
+    expect(await as(st, st.preparer, (s) => staleOf(s, row))).toEqual(['assets_changed']);
+    await as(st, st.preparer, (s) =>
+      recomputeSettlement(s, { id: settlementId }, { now: at('2026-09-20') }),
+    );
+    expect((await figures('Checking the block')).problems).toContain('ASSET_RECOVERY_TWICE');
+    const blocked = await as(st, st.preparer, (s) => loadSettlement(s, settlementId));
+    expect(blocked.resultStatus).toBe('blocked');
+    await expect(
+      as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId })),
+    ).rejects.toMatchObject({ code: 'errors.settlements.notComputed' });
+    // A new typed asset recovery is refused; other kinds are not.
+    await expect(
+      as(st, st.preparer, (s) =>
+        addRecovery(s, { id: settlementId, label: 'Torch', amountPaise: 10_000n, type: 'asset' }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.settlements.assetInClearance' });
+    await as(st, st.preparer, (s) =>
+      addRecovery(s, {
+        id: settlementId,
+        label: 'Salary advance',
+        amountPaise: 50_000n,
+        type: 'advance',
+      }),
+    );
+    // The typed one goes; the block with it.
+    const typed = (
+      await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }))
+    ).recoveries!.find((r) => r.type === 'asset')!;
+    await as(st, st.preparer, (s) => removeRecovery(s, { id: settlementId, recoveryId: typed.id }));
+    expect((await figures('Checking the block is gone')).problems).not.toContain(
+      'ASSET_RECOVERY_TWICE',
+    );
+  });
+
+  it('goes stale when the clearance is approved, and the recompute carries the line nobody typed', async () => {
     const view = await direct(hr, (s) => clearanceView(s, chetanId));
     const line = view.clearance!.lines.find((l) => l.description.includes('helmet'))!;
     await direct(hr, (s) => setClearanceLine(s, { lineId: line.id, outcome: 'not_returned' }));
-    const { approvalRequestId } = await direct(hr, (s) => submitClearance(s, opened.id));
+    const { approvalRequestId } = await direct(hr, (s) => submitClearance(s, clearanceId));
     await direct(admin, (s) => approveRequest(s, approvalRequestId));
 
     const row = await as(st, st.preparer, (s) => loadSettlement(s, settlementId));
@@ -120,46 +172,18 @@ describe.skipIf(!gate.available)('asset-register recoveries in a settlement (dat
     );
     const after = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(after.stale).toEqual([]);
-    expect(after.recoveries).toEqual([]);
-    expect(after.assetRecoveries).toEqual([
-      { id: line.id, label: line.description, clearanceId: opened.id },
-    ]);
-    const figures = await as(st, st.preparer, (s) =>
-      getSettlementFigures(s, { id: settlementId, reason: 'Checking the asset recovery' }),
-    );
-    expect(figures.assetRecoveries).toEqual([
+    expect(after.assetRecoveries).toEqual([{ id: line.id, label: line.description, clearanceId }]);
+    expect(after.recoveries!.map((r) => r.type)).toEqual(['advance']);
+    const shown = await figures('Checking the asset recovery');
+    expect(shown.assetRecoveries).toEqual([
       { id: line.id, label: line.description, amount: '65000' },
     ]);
-    // The line is a recovery of the result, under its own code.
-    expect(
-      JSON.stringify(figures.result, (_k, v) => (typeof v === 'bigint' ? `${v}` : v)),
-    ).toContain('asset_1');
-  });
-
-  it('cannot remove a register line by hand; a typed asset recovery sits apart from it', async () => {
-    const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    expect(JSON.stringify(shown.result, (_k, v) => (typeof v === 'bigint' ? `${v}` : v))).toContain(
+      'asset_1',
+    );
+    // A register line cannot be removed on the settlement.
     await expect(
-      as(st, st.preparer, (s) =>
-        removeRecovery(s, { id: settlementId, recoveryId: view.assetRecoveries![0]!.id }),
-      ),
+      as(st, st.preparer, (s) => removeRecovery(s, { id: settlementId, recoveryId: line.id })),
     ).rejects.toMatchObject({ code: 'errors.core.notFound' });
-    await as(st, st.preparer, (s) =>
-      addRecovery(s, {
-        id: settlementId,
-        label: 'Site torch never registered',
-        amountPaise: 30_000n,
-        type: 'asset',
-      }),
-    );
-    const after = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
-    expect(after.recoveries!.map((r) => [r.label, r.type])).toEqual([
-      ['Site torch never registered', 'asset'],
-    ]);
-    expect(after.assetRecoveries).toHaveLength(1);
-    const figures = await as(st, st.preparer, (s) =>
-      getSettlementFigures(s, { id: settlementId, reason: 'Checking both recoveries' }),
-    );
-    expect(figures.recoveries.map((r) => r.amount)).toEqual(['30000']);
-    expect(figures.assetRecoveries.map((r) => r.amount)).toEqual(['65000']);
   });
 });

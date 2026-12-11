@@ -1,7 +1,7 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import { assetRecoveriesFor } from '@solarhr/module-assets';
+import { assetRecoveriesFor, clearanceView } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import {
@@ -68,6 +68,16 @@ export interface AssetRecoveryRef {
   label: string;
   clearanceId: string;
   lineId: string;
+}
+
+/**
+ * Whether the person has an asset clearance (open or approved): from then on the register is the
+ * only source of asset recoveries, and a typed one is refused (`addRecovery`) or, typed before the
+ * clearance, blocks the settlement (`ASSET_RECOVERY_TWICE`) until one of the two is gone.
+ */
+export async function hasAssetClearance(s: ScopedSession, personId: string): Promise<boolean> {
+  const view = await clearanceView(delegated(s, ['assets.recovery.read']), personId);
+  return view.clearance !== null;
 }
 
 /** The recovery code of the n-th register line (lowercase letters, digits and `_`). */
@@ -278,6 +288,11 @@ export async function gatherFacts(
     }),
   );
 
+  // One source of asset recoveries per person: never a typed one beside the register's clearance.
+  const typedAsset = recoveries.some((r) => r.recoveryType === 'asset');
+  const clearance = typedAsset ? await hasAssetClearance(s, row.personId) : false;
+  if (typedAsset && clearance) problems.push('ASSET_RECOVERY_TWICE');
+
   const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
     ? (row.reason as SettlementInput['reason'])
     : 'resignation';
@@ -308,11 +323,11 @@ export async function gatherFacts(
     held: keyedHash(orgId, held),
     bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),
     assets:
-      assetLines.length > 0
-        ? keyedHash(
-            orgId,
-            assetLines.map((a) => [a.clearanceId, a.lineId, a.amountPaise]),
-          )
+      assetLines.length > 0 || (typedAsset && clearance)
+        ? keyedHash(orgId, {
+            lines: assetLines.map((a) => [a.clearanceId, a.lineId, a.amountPaise]),
+            twice: typedAsset && clearance,
+          })
         : undefined,
   };
   const input: SettlementInput | null = preview.input
