@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from '@solarhr/db/orm';
 import { exitCases, exitEvents, exitLetters, people, users, type ExitCaseRow } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -735,7 +735,7 @@ export async function exitWork(s: ScopedSession): Promise<{
         and(
           eq(exitCases.orgId, s.actor.orgId),
           eq(exitCases.stage, 'approved'),
-          ne(exitCases.personUserId, userId),
+          or(isNull(exitCases.personUserId), ne(exitCases.personUserId, userId)),
         ),
       );
     for (const row of open) {
