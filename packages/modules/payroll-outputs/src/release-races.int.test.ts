@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from '@solarhr/db/orm';
-import { databaseTestGate } from '@solarhr/core/testing';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 import type { ScopedSession } from '@solarhr/core';
 import {
   addOneOffPeople,
@@ -12,19 +16,29 @@ import {
   heldPayOf,
   lockRun,
   markReviewed,
+  queueCompute,
   releasableHolds,
+  runComputeSweep,
   runPeopleLocked,
   selectRelease,
+  sendBackRun,
   sendForVerification,
   unselectRelease,
   verifyRun,
 } from '@solarhr/module-payroll-run';
-import { startClaimsStory, type Kit } from './claims-kit';
-import { as, pinAllClocks } from './testing';
+import {
+  as,
+  lockAugust,
+  lockSeptember,
+  pinClocks,
+  seedPayrollOutputsForTest,
+  startStory,
+  type Story,
+} from './testing';
 
 /*
- * Payroll release races (the four gaps WP-37 left open). On the claims story (September and October
- * locked and paid; Dev's August pay held and not yet released), with supplementary runs for October:
+ * Payroll release races (the four gaps WP-37 left open, h1 to h4). On the payroll story (August and
+ * September locked; Dev's August pay held and not yet released), with supplementary runs for August:
  *  1. two runs choosing the same held row at the same moment: one wins, the other is refused, and the
  *     database keeps one release per held row; a cancelled run gives its release back. The lock refuses
  *     a hold already released elsewhere, and the compute counts nothing for it.
@@ -37,11 +51,11 @@ import { as, pinAllClocks } from './testing';
  * test asserts its invariant by querying the tables afterwards.
  */
 
-const connectTo = (kit: Kit) => kit.t.client.pool.connect();
+const connectTo = (t: SeededTestDatabase) => t.client.pool.connect();
 type PoolClient = Awaited<ReturnType<typeof connectTo>>;
 
 const gate = await databaseTestGate();
-const ROUNDS = Number(process.env.RELEASE_RACES_ROUNDS ?? 10);
+const ROUNDS = Number(process.env.RELEASE_RACES_ROUNDS ?? 25);
 
 const code = async (promise: PromiseLike<unknown>): Promise<string> => {
   try {
@@ -64,12 +78,27 @@ const deferred = (): Deferred => {
 };
 
 describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 180_000 }, () => {
-  let k: Kit;
+  let t: SeededTestDatabase;
+  let st: Story;
   let devHold = '';
   let augustRow = '';
-  const pool = () => k.t.client.pool;
-  const prep = <R>(work: (s: ScopedSession) => Promise<R>) => as(k.st, k.st.preparer, work);
-  const dev = () => k.person('dev');
+  const pool = () => t.client.pool;
+  const prep = <R>(work: (s: ScopedSession) => Promise<R>) => as(st, st.preparer, work);
+  const dev = () => st.team.fx.persons.dev;
+  const k = {
+    async compute(runId: string) {
+      await prep((s) => queueCompute(s, { runId }, { now: st.clock }));
+      const swept = await runComputeSweep(t.client.db, { now: st.clock });
+      if (swept.failed > 0) throw new Error(`compute failed (${swept.failed})`);
+    },
+    async approveThrough(runId: string) {
+      await k.compute(runId);
+      await prep((s) => sendForVerification(s, { runId }));
+      await sendThrough(runId);
+    },
+    lock: (runId: string) => prep((s) => lockRun(s, { runId })),
+    sendBack: (runId: string, comment: string) => prep((s) => sendBackRun(s, { runId, comment })),
+  };
   let label = 0;
   const made: string[] = [];
 
@@ -115,7 +144,7 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
 
   /** A raw connection with its own transaction, bounded waits too. */
   async function raw(): Promise<PoolClient> {
-    const c = await connectTo(k);
+    const c = await connectTo(t);
     await c.query('begin');
     await c.query(`set local lock_timeout = '10s'`);
     await c.query(`set local statement_timeout = '20s'`);
@@ -132,11 +161,11 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
   async function supplementary(withDev: boolean): Promise<string> {
     const run = await prep((s) =>
       createRun(s, {
-        payGroupId: k.st.team.payGroupId,
+        payGroupId: st.team.payGroupId,
         kind: 'supplementary',
-        month: '2026-10',
+        month: '2026-08',
         label: `Release races ${++label}`,
-        payDate: '2026-10-30',
+        payDate: '2026-09-28',
       }),
     );
     made.push(run.id);
@@ -181,12 +210,12 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
     ).rows;
 
   async function sendThrough(runId: string): Promise<void> {
-    const variance = await as(k.st, k.st.verifier, (s) => getVariance(s, { runId }));
+    const variance = await as(st, st.verifier, (s) => getVariance(s, { runId }));
     const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
     if (flagged.length)
-      await as(k.st, k.st.verifier, (s) => markReviewed(s, { runId, personIds: flagged }));
-    await as(k.st, k.st.verifier, (s) => verifyRun(s, { runId }));
-    await as(k.st, k.st.approver, (s) => approveRun(s, { runId }));
+      await as(st, st.verifier, (s) => markReviewed(s, { runId, personIds: flagged }));
+    await as(st, st.verifier, (s) => verifyRun(s, { runId }));
+    await as(st, st.approver, (s) => approveRun(s, { runId }));
   }
 
   const statusOf = async (runId: string) =>
@@ -197,9 +226,12 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
     ).rows[0]!.status;
 
   beforeAll(async () => {
-    k = await startClaimsStory('FNR');
-    k.setClock('2026-10-28');
-    const holds = await prep((s) => releasableHolds(s, { payGroupId: k.st.team.payGroupId }));
+    t = await createSeededTestDatabase();
+    await seedPayrollOutputsForTest(t);
+    st = await startStory(t, { prefix: 'RRC' });
+    await lockAugust(st);
+    await lockSeptember(st);
+    const holds = await prep((s) => releasableHolds(s, { payGroupId: st.team.payGroupId }));
     devHold = holds.find((h) => h.personId === dev())!.id;
     augustRow = (
       await pool().query<{ id: string }>(
@@ -221,8 +253,8 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
   });
 
   afterAll(async () => {
-    pinAllClocks(null);
-    await k?.t.drop();
+    pinClocks(null);
+    await t?.drop();
   });
 
   it(`1: two runs choosing the same held pay at once: one release, ${ROUNDS} rounds`, async () => {
@@ -262,7 +294,7 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
         [devHold, first],
       );
       expect(given.rows[0]!.n).toBe(1);
-      const again = await prep((s) => releasableHolds(s, { payGroupId: k.st.team.payGroupId }));
+      const again = await prep((s) => releasableHolds(s, { payGroupId: st.team.payGroupId }));
       expect(again.some((h) => h.id === devHold)).toBe(true);
     }
     console.info(`[release-races] item 1 outcomes: ${JSON.stringify(outcomes)}`);
@@ -407,21 +439,15 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
   it('1: the lock refuses a hold already released elsewhere, and the compute counts nothing for it', async () => {
     const a = await supplementary(true);
     await prep((s) => selectRelease(s, { runId: a, holdId: devHold }));
-    // The state the race used to leave: the same hold released by another run (written directly).
-    const [october] = (
-      await pool().query<{ id: string }>(
-        `select id from payroll_runs where kind = 'regular' and period_from = '2026-10-01'
-          and status = 'paid' and pay_group_id = $1`,
-        [k.st.team.payGroupId],
-      )
-    ).rows;
+    // The state the race used to leave: the same hold released by another run, here September (written directly).
+    const september = { id: st.runs.sep! };
     const fix = await raw();
     try {
       await fix.query(`set local session_replication_role = replica`);
       await fix.query(
         `update payroll_holds set status = 'released', released_in_run_id = $2, released_at = now()
           where id = $1`,
-        [devHold, october!.id],
+        [devHold, september.id],
       );
       await end(fix, 'commit');
     } catch (error) {
@@ -440,7 +466,7 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
           [devHold],
         )
       ).rows;
-      expect(hold!.released_in_run_id).toBe(october!.id);
+      expect(hold!.released_in_run_id).toBe(september.id);
     } finally {
       const undo = await raw();
       await undo.query(`set local session_replication_role = replica`);
