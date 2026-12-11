@@ -25,6 +25,45 @@ describe('sensitive-value guard', () => {
     }
   });
 
+  // UUIDs whose last block is a letter (or letters) and then 9, 10 and 11 digits: on main the bank
+  // pattern read those digits as an account number (about one offer link in sixty).
+  const UUID_9 = '3f2b8c1e-5d4a-4c7b-9e2f-abc123456789';
+  const UUID_10 = '7d0e4a92-1b3c-4e5f-8a6b-cd1234567890';
+  const UUID_11 = 'c41f6b20-9a7e-4d13-b2c8-a12345678901';
+
+  it('never reads a UUID, a link or a token as an identity or bank number', () => {
+    for (const text of [
+      UUID_9,
+      UUID_10,
+      UUID_11,
+      `Your offer is ready: https://hr.example.test/candidate/offers/${UUID_11}`,
+      `Open https://hr.example.test/candidate/offers/${UUID_10} to read it.`,
+      `Open /candidate/offers/${UUID_9}.`,
+      'Your interview: https://hr.example.test/candidate/interviews/123456789012',
+      'See /staff/expenses/claims/987654321098765 for the details.',
+      'Reference 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+      'Token dGhpcyBpcyAxMjM0NTY3ODkwMTIgYmFzZTY0==',
+      'Batch ref_123456789012 and REQ-123456789012 and A123456789012',
+    ]) {
+      expect(findSensitiveValue(text), text).toBeNull();
+    }
+  });
+
+  it('still finds a real number in prose, at either end and before punctuation', () => {
+    for (const [text, kind] of [
+      ['A/c 123456789012', 'aadhaar'],
+      ['account no. 12345678901234', 'bank_account'],
+      ['1234 5678 9012', 'aadhaar'],
+      ['Aadhaar: 1234-5678-9012', 'aadhaar'],
+      ['123456789012345 is the account', 'bank_account'],
+      ['Credit it to 123456789012345.', 'bank_account'],
+      ['Accounts 123456789, 987654321', 'bank_account'],
+      ['Pay into https://bank.example.test/pay?acct=12345678901234 today', 'bank_account'],
+    ] as const) {
+      expect(findSensitiveValue(text), text).toBe(kind);
+    }
+  });
+
   it('refuses sensitive variable names and bigint values', () => {
     expect(isSensitiveName('panNumber')).toBe(true);
     expect(isSensitiveName('bank_account_no')).toBe(true);

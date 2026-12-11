@@ -12,7 +12,7 @@ import {
   trustedSession,
 } from './context';
 import {
-  messageCandidate,
+  messageCandidateWithReason,
   notifyQuietly,
   offerEvents,
   offerLink,
@@ -62,6 +62,8 @@ export interface SendResult {
   link: string;
   email: CandidateNotice;
   sms: CandidateNotice;
+  /** Why a message was refused (the error's code), when one was: shown to HR on the offer. */
+  refusedReason: string | null;
 }
 
 async function orgZone(s: ScopedSession): Promise<string> {
@@ -138,7 +140,7 @@ export async function sendOffer(
     .where(eq(applications.id, offer.applicationId));
   const link = offerLink(offer.id);
   const extra = { portalLink: link };
-  const email = await messageCandidate(
+  const email = await messageCandidateWithReason(
     s,
     { id: offer.applicationId, email: row?.email ?? null, phone: row?.phone ?? null },
     OFFER_MESSAGE_KEYS.sentEmail,
@@ -146,13 +148,13 @@ export async function sendOffer(
   );
   // A candidate with an e-mail address also gets the short text when the organisation has one.
   const sms = row?.phone
-    ? await messageCandidate(
+    ? await messageCandidateWithReason(
         s,
         { id: offer.applicationId, email: null, phone: row.phone },
         OFFER_MESSAGE_KEYS.sentEmail,
         extra,
       )
-    : ('no_address' as CandidateNotice);
+    : { notice: 'no_address' as CandidateNotice, reason: null };
   await notifyQuietly(
     s,
     offerEvents.sent,
@@ -160,7 +162,13 @@ export async function sendOffer(
     { companyName: 'Your prospective employer', openingTitle: app.openingTitle },
     `/candidate/offers/${offer.id}`,
   );
-  return { offerId: offer.id, link, email, sms };
+  return {
+    offerId: offer.id,
+    link,
+    email: email.notice,
+    sms: sms.notice,
+    refusedReason: email.reason ?? sms.reason,
+  };
 }
 
 /** The candidate's own link, to copy and share (for example in WhatsApp). Logged on the offer. */

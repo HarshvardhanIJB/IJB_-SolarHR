@@ -274,6 +274,13 @@
     "send": "Send to candidate",
     "sentToast": "Offer sent",
     "sentNoMessageToast": "Offer sent in the app. No e-mail or text could be sent: copy the link instead.",
+    "messageRefused": {
+      "consentWithdrawn": "The candidate has withdrawn consent to messages.",
+      "noAddress": "There is no address to send it to.",
+      "missingField": "The message template needs a value this candidate does not have.",
+      "tooLong": "The text message is too long.",
+      "sensitiveContent": "The message looked as if it held an identity or bank number."
+    },
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
     "revise": "Revise offer",
