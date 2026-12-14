@@ -15,6 +15,9 @@ import {
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
 import type { roleAssignments } from './access';
+import { approvalRequests } from './approvals';
+import { users } from './auth';
+import { settlements } from './settlements';
 import { departments, legalEntities, orgs } from './org';
 import { employments, people } from './org-structure';
 
@@ -109,13 +112,13 @@ export const exitCases = pgTable(
       .notNull()
       .references(() => employments.id),
     /** The person's login when the case was raised (the subject of the approval). */
-    personUserId: uuid('person_user_id'),
+    personUserId: uuid('person_user_id').references(() => users.id),
     /** One of the settlement reasons; the kind of exit and what the settlement is opened with. */
     reason: text('reason').notNull(),
     origin: text('origin').notNull(),
     stage: text('stage').notNull(),
     raisedOn: date('raised_on').notNull(),
-    raisedBy: uuid('raised_by'),
+    raisedBy: uuid('raised_by').references(() => users.id),
     noticeRequiredDays: integer('notice_required_days').notNull().default(0),
     noticeStart: date('notice_start').notNull(),
     proposedLastDay: date('proposed_last_day').notNull(),
@@ -124,10 +127,10 @@ export const exitCases = pgTable(
     releaseReason: text('release_reason'),
     /** The words of whoever raised it (the resignation note, the grounds of a termination). */
     note: text('note'),
-    approvalRequestId: uuid('approval_request_id'),
+    approvalRequestId: uuid('approval_request_id').references(() => approvalRequests.id),
     approvedBy: uuid('approved_by'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
-    settlementId: uuid('settlement_id'),
+    settlementId: uuid('settlement_id').references(() => settlements.id),
     /** Why the settlement could not be opened at approval (an error code), until it is. */
     settlementProblem: text('settlement_problem'),
     clearanceOverrideReason: text('clearance_override_reason'),

@@ -1330,6 +1330,17 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
       expect(await seen('director', request.id)).toEqual(NOTHING);
     });
 
+    it('neither search nor a count of it grows for a subject who reads requests', async () => {
+      const count = async () =>
+        (await r.as('director', (s) => searchRequests(s, { limit: 500 }))).length;
+      const before = await count();
+      await submit('employee', HIDDEN, person.get('director')!);
+      expect(await count()).toBe(before);
+      // The same about an entity without the option is found: the option is what hides it.
+      await submit('employee', 'leave.request', person.get('director')!);
+      expect(await count()).toBe(before + 1);
+    });
+
     it('a subject who made the request (a resignation) still sees it', async () => {
       const request = await submit('director', HIDDEN, person.get('director')!);
       const view = await seen('director', request.id);

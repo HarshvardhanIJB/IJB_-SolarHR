@@ -377,14 +377,14 @@ export async function requireInScope(
   row: ExitCaseRow,
   permission: string,
 ): Promise<void> {
-  const ok =
-    can(s, permission) &&
-    (await s.allows(casesResource, permission, {
-      orgId: s.actor.orgId,
-      legalEntityId: row.legalEntityId,
-      departmentId: row.departmentId,
-      personId: row.personId,
-    }));
+  // Without the right at all: said as that. Out of the right's scope: the case is not there.
+  if (!can(s, permission)) throw new AccessDeniedError();
+  const ok = await s.allows(casesResource, permission, {
+    orgId: s.actor.orgId,
+    legalEntityId: row.legalEntityId,
+    departmentId: row.departmentId,
+    personId: row.personId,
+  });
   if (!ok) throw new NotFoundError();
 }
 

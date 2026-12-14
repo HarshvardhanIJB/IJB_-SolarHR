@@ -29,6 +29,7 @@
     "@solarhr/module-joining": "workspace:*",
     "@solarhr/module-movements": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-org": "workspace:*",
@@ -54,8 +55,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "uqr": "0.1.3",
-    "zod": "4.6.7",
-    "@solarhr/module-offboarding": "workspace:*"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

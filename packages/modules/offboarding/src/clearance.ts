@@ -86,6 +86,7 @@ export async function signOffItem(
 ): Promise<void> {
   const input = signOffInput.parse(raw);
   const userId = requireUser(s);
+  if (!CLEARANCE_PERMISSIONS.some((x) => can(s, x))) throw new AccessDeniedError();
   const [item] = await trustedSession(s)
     .tx.select()
     .from(exitClearanceItems)

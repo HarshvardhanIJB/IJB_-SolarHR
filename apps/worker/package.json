@@ -19,6 +19,7 @@
     "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
+    "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
@@ -30,8 +31,7 @@
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
     "pg": "8.23.1",
-    "pg-boss": "12.38.2",
-    "@solarhr/module-offboarding": "workspace:*"
+    "pg-boss": "12.38.2"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",

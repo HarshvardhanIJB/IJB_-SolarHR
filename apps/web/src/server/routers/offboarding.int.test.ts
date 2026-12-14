@@ -21,50 +21,60 @@ type Caller = ReturnType<typeof createCaller>;
 const ID = '00000000-0000-4000-8000-000000000001';
 const DATE = '2030-01-15';
 
+/** The records the calls are about: made-up ids, or real ones for the permission test. */
+interface Ids {
+  caseId: string;
+  personId: string;
+  changeId: string;
+  itemId: string;
+  letterId: string;
+}
+const NOWHERE: Ids = { caseId: ID, personId: ID, changeId: ID, itemId: ID, letterId: ID };
+
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test. */
-const calls: Record<string, (c: Caller) => Promise<unknown>> = {
+const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.mine.get': (c) => c.offboarding.mine.get(),
   'offboarding.mine.resign': (c) => c.offboarding.mine.resign({ lastDay: DATE }),
-  'offboarding.mine.withdraw': (c) => c.offboarding.mine.withdraw({ caseId: ID }),
-  'offboarding.mine.interview': (c) => c.offboarding.mine.interview({ caseId: ID }),
-  'offboarding.mine.answer': (c) => c.offboarding.mine.answer({ caseId: ID, answers: {} }),
-  'offboarding.mine.letter': (c) => c.offboarding.mine.letter({ letterId: ID }),
+  'offboarding.mine.withdraw': (c, i) => c.offboarding.mine.withdraw({ caseId: i.caseId }),
+  'offboarding.mine.interview': (c, i) => c.offboarding.mine.interview({ caseId: i.caseId }),
+  'offboarding.mine.answer': (c, i) => c.offboarding.mine.answer({ caseId: i.caseId, answers: {} }),
+  'offboarding.mine.letter': (c, i) => c.offboarding.mine.letter({ letterId: i.letterId }),
   'offboarding.list': (c) => c.offboarding.list(),
-  'offboarding.get': (c) => c.offboarding.get({ caseId: ID }),
-  'offboarding.forPerson': (c) => c.offboarding.forPerson({ personId: ID }),
-  'offboarding.options': (c) => c.offboarding.options({ personId: ID }),
+  'offboarding.get': (c, i) => c.offboarding.get({ caseId: i.caseId }),
+  'offboarding.forPerson': (c, i) => c.offboarding.forPerson({ personId: i.personId }),
+  'offboarding.options': (c, i) => c.offboarding.options({ personId: i.personId }),
   'offboarding.candidates': (c) => c.offboarding.candidates({ q: 'a' }),
-  'offboarding.raise': (c) =>
-    c.offboarding.raise({ personId: ID, reason: 'termination', noticeStart: DATE, lastDay: DATE }),
-  'offboarding.decide': (c) => c.offboarding.decide({ caseId: ID, action: 'reject' }),
-  'offboarding.resubmit': (c) => c.offboarding.resubmit({ caseId: ID }),
-  'offboarding.withdraw': (c) => c.offboarding.withdraw({ caseId: ID }),
-  'offboarding.dismiss': (c) => c.offboarding.dismiss({ caseId: ID, reason: 'Renewed' }),
-  'offboarding.change.request': (c) =>
-    c.offboarding.change.request({ caseId: ID, kind: 'withdraw', reason: 'Staying on' }),
-  'offboarding.change.withdraw': (c) => c.offboarding.change.withdraw({ changeId: ID }),
-  'offboarding.change.caseOf': (c) => c.offboarding.change.caseOf({ changeId: ID }),
+  'offboarding.raise': (c, i) =>
+    c.offboarding.raise({ personId: i.personId, reason: 'termination', noticeStart: DATE, lastDay: DATE }),
+  'offboarding.decide': (c, i) => c.offboarding.decide({ caseId: i.caseId, action: 'reject' }),
+  'offboarding.resubmit': (c, i) => c.offboarding.resubmit({ caseId: i.caseId }),
+  'offboarding.withdraw': (c, i) => c.offboarding.withdraw({ caseId: i.caseId }),
+  'offboarding.dismiss': (c, i) => c.offboarding.dismiss({ caseId: i.caseId, reason: 'Renewed' }),
+  'offboarding.change.request': (c, i) =>
+    c.offboarding.change.request({ caseId: i.caseId, kind: 'withdraw', reason: 'Staying on' }),
+  'offboarding.change.withdraw': (c, i) => c.offboarding.change.withdraw({ changeId: i.changeId }),
+  'offboarding.change.caseOf': (c, i) => c.offboarding.change.caseOf({ changeId: i.changeId }),
   'offboarding.clearance.queue': (c) => c.offboarding.clearance.queue(),
-  'offboarding.clearance.signOff': (c) =>
-    c.offboarding.clearance.signOff({ itemId: ID, status: 'cleared' }),
-  'offboarding.clearance.override': (c) =>
-    c.offboarding.clearance.override({ caseId: ID, reason: 'Paying before clearance' }),
-  'offboarding.clearTypedExit': (c) =>
-    c.offboarding.clearTypedExit({ personId: ID, reason: 'Typed by mistake' }),
-  'offboarding.settlement.open': (c) => c.offboarding.settlement.open({ caseId: ID }),
-  'offboarding.restoreAccess': (c) =>
-    c.offboarding.restoreAccess({ caseId: ID, reason: 'Reinstated after appeal' }),
-  'offboarding.letters.signatories': (c) => c.offboarding.letters.signatories({ caseId: ID }),
-  'offboarding.letters.prepare': (c) =>
-    c.offboarding.letters.prepare({ caseId: ID, signerUserId: ID }),
-  'offboarding.letters.sign': (c) =>
-    c.offboarding.letters.sign({ letterId: ID, method: 'typed', typedName: 'Nobody Demo' }),
-  'offboarding.letters.link': (c) => c.offboarding.letters.link({ letterId: ID }),
-  'offboarding.interview.get': (c) => c.offboarding.interview.get({ caseId: ID }),
-  'offboarding.interview.record': (c) =>
-    c.offboarding.interview.record({ caseId: ID, answers: {} }),
-  'offboarding.rehire': (c) =>
-    c.offboarding.rehire({ caseId: ID, status: 'eligible', reason: 'Good work' }),
+  'offboarding.clearance.signOff': (c, i) =>
+    c.offboarding.clearance.signOff({ itemId: i.itemId, status: 'cleared' }),
+  'offboarding.clearance.override': (c, i) =>
+    c.offboarding.clearance.override({ caseId: i.caseId, reason: 'Paying before clearance' }),
+  'offboarding.clearTypedExit': (c, i) =>
+    c.offboarding.clearTypedExit({ personId: i.personId, reason: 'Typed by mistake' }),
+  'offboarding.settlement.open': (c, i) => c.offboarding.settlement.open({ caseId: i.caseId }),
+  'offboarding.restoreAccess': (c, i) =>
+    c.offboarding.restoreAccess({ caseId: i.caseId, reason: 'Reinstated after appeal' }),
+  'offboarding.letters.signatories': (c, i) => c.offboarding.letters.signatories({ caseId: i.caseId }),
+  'offboarding.letters.prepare': (c, i) =>
+    c.offboarding.letters.prepare({ caseId: i.caseId, signerUserId: ID }),
+  'offboarding.letters.sign': (c, i) =>
+    c.offboarding.letters.sign({ letterId: i.letterId, method: 'typed', typedName: 'Nobody Demo' }),
+  'offboarding.letters.link': (c, i) => c.offboarding.letters.link({ letterId: i.letterId }),
+  'offboarding.interview.get': (c, i) => c.offboarding.interview.get({ caseId: i.caseId }),
+  'offboarding.interview.record': (c, i) =>
+    c.offboarding.interview.record({ caseId: i.caseId, answers: {} }),
+  'offboarding.rehire': (c, i) =>
+    c.offboarding.rehire({ caseId: i.caseId, status: 'eligible', reason: 'Good work' }),
 };
 
 /** About the caller's own exit by design: no HR permission needed, and nothing of anyone else. */
@@ -119,13 +129,13 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
   it('refuses signed-out callers everywhere', async () => {
     const signedOut = createCaller(contextFor(null));
     for (const path of paths())
-      expect(await code(calls[path]!(signedOut)), path).toBe('UNAUTHORIZED');
+      expect(await code(calls[path]!(signedOut, NOWHERE)), path).toBe('UNAUTHORIZED');
   });
 
   it('refuses an employee everything but their own exit', async () => {
     const employee = as('employee');
     for (const path of paths()) {
-      const result = await code(calls[path]!(employee));
+      const result = await code(calls[path]!(employee, NOWHERE));
       if (OWN.includes(path)) expect(result, path).toBe('OK');
       else
         expect(
@@ -141,7 +151,7 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
   it('gives a candidate login nothing', async () => {
     const candidate = as('candidate');
     for (const path of paths()) {
-      const result = await code(calls[path]!(candidate));
+      const result = await code(calls[path]!(candidate, NOWHERE));
       expect(['FORBIDDEN', 'NOT_FOUND'], `${path}: ${result}`).toContain(result);
     }
   });
@@ -171,5 +181,62 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
       payroll: 'OK',
       director: 'FORBIDDEN',
     });
+  });
+
+  it('refuses a person with no rights every procedure, on records that exist', async () => {
+    const hrExec = as('hrexec');
+    const personId = t.id('person:POS-0007');
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const { id: caseId } = await hrExec.offboarding.raise({
+      personId,
+      reason: 'end_of_contract',
+      noticeStart: today,
+      lastDay: '2030-01-15',
+    });
+    const insert = async (text: string, values: unknown[]) =>
+      (await t.client.pool.query<{ id: string }>(`${text} returning id`, values)).rows[0]!.id;
+    const real: Ids = {
+      caseId,
+      personId,
+      changeId: await insert(
+        `insert into exit_case_changes (org_id, case_id, person_id, kind, reason, requested_by)
+         values ($1, $2, $3, 'withdraw', 'Asked by someone else', $4)`,
+        [t.orgId, caseId, personId, t.userId('hrexec')],
+      ),
+      itemId: await insert(
+        `insert into exit_clearance_items
+           (org_id, case_id, person_id, item_key, department, label, permission)
+         values ($1, $2, $3, 'it', 'IT', 'Laptop', 'offboarding.clearance.it')`,
+        [t.orgId, caseId, personId],
+      ),
+      letterId: await insert(
+        `insert into exit_letters
+           (org_id, case_id, person_id, kind, status, signer_user_id, document_id)
+         values ($1, $2, $3, 'experience', 'ready', $4, gen_random_uuid())`,
+        [t.orgId, caseId, personId, t.userId('director')],
+      ),
+    };
+    // A staff login with no role at all.
+    await t.client.pool.query(`delete from role_assignments where user_id = $1`, [
+      t.userId('interviewer'),
+    ]);
+    const nobody = as('interviewer');
+    /** Where the record itself is hidden, or only its own raiser or signer may act. */
+    const HIDDEN = [
+      'offboarding.mine.withdraw',
+      'offboarding.mine.interview',
+      'offboarding.get',
+      'offboarding.forPerson',
+      'offboarding.decide',
+      'offboarding.resubmit',
+      'offboarding.withdraw',
+      'offboarding.change.withdraw',
+      'offboarding.letters.sign',
+      'offboarding.interview.get',
+    ];
+    for (const path of paths())
+      expect(await code(calls[path]!(nobody, real)), path).toBe(
+        HIDDEN.includes(path) ? 'NOT_FOUND' : 'FORBIDDEN',
+      );
   });
 });
