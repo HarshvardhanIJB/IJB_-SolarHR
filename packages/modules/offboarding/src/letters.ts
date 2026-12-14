@@ -241,9 +241,11 @@ export async function runExitLetters(
             data,
             legalEntityId,
             departmentId: letter.departmentId,
-            ownerEntityType: 'people.person',
-            ownerEntityId: person.id,
-            subjectUserId: person.id,
+            // Not the person's document: they would read it unsigned in their own file. They get
+            // it, once signed, from their exit page (`letterLink`).
+            ownerEntityType: 'offboarding.exit_letter',
+            ownerEntityId: letter.id,
+            subjectUserId: null,
             title,
             documentTypeKey: LETTER_DOCUMENT_TYPE,
             issueDate: today,

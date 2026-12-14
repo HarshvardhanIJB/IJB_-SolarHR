@@ -20,6 +20,7 @@ import { gradePolicyFor } from '@solarhr/module-compensation';
 import { simplePdf } from '@solarhr/module-joining';
 import { seedJoiningForTest } from '@solarhr/module-joining/testing';
 import { createPerson, startEmployment } from '@solarhr/module-org';
+import { listPersonDocuments } from '@solarhr/module-people';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
 import {
   decideExit,
@@ -371,6 +372,9 @@ describe.skipIf(!gate.available)('exit cases, the rest (database)', { timeout: 1
     }
     expect(drawn.some((h) => h.includes('you are relieved of your duties'))).toBe(true);
     expect(drawn.some((h) => h.includes('worked with us from'))).toBe(true);
+    // Unsigned, they are in nobody's own documents.
+    const theirs = await as(hrAdmin, (s) => listPersonDocuments(s, person('POS-0005')));
+    expect(theirs.filter((d) => d.typeKey === 'exit_letter')).toEqual([]);
     setOffboardingClockOverride(null);
   });
 
