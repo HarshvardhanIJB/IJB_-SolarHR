@@ -59,6 +59,12 @@ describe('sensitive-value guard', () => {
       ['Credit it to 123456789012345.', 'bank_account'],
       ['Accounts 123456789, 987654321', 'bank_account'],
       ['Pay into https://bank.example.test/pay?acct=12345678901234 today', 'bank_account'],
+      // Bank details as people write them: beside the bank code, with a slash or a comma.
+      ['12345678901234/HDFC0001234', 'bank_account'],
+      ['Account 123456789012345/SBIN0001234', 'bank_account'],
+      ['SBIN0001234/123456789012345', 'bank_account'],
+      ['A/c:123456789012', 'aadhaar'],
+      ['IFSC HDFC0001234, account 123456789012345', 'bank_account'],
     ] as const) {
       expect(findSensitiveValue(text), text).toBe(kind);
     }

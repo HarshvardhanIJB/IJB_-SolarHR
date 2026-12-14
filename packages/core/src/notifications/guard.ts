@@ -67,8 +67,12 @@ const NOT_PROSE = [
   /\b(?:https?:\/\/|www\.)[^\s?#]+/giu,
   /(?<![^\s("'<[])\/[^\s?#]+/gu,
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu,
-  // A run of 16 or more token characters with letters and digits in it (hex, base64, ids).
-  /(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{16,}={0,2}/gu,
+  // A run of 16 or more token characters with letters and digits in it (hex, base64, ids). No slash
+  // and no plus sign: people write bank details as "12345678901234/HDFC0001234", and that number must
+  // still be found; a base64 token is split at those characters and its long pieces still blanked.
+  // A hyphen or an underscore may join it: a number joined to a word by either is deliberately not read
+  // as one (the boundary rule below), so blanking it changes nothing.
+  /(?=[A-Za-z0-9_-]*[A-Za-z])(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}={0,2}/gu,
 ];
 
 function proseOf(text: string): string {
