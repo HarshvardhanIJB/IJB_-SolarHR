@@ -1,5 +1,13 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from '@solarhr/db/orm';
-import { exitCases, exitEvents, exitLetters, people, users, type ExitCaseRow } from '@solarhr/db';
+import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  exitCases,
+  exitEvents,
+  exitLetters,
+  people,
+  settlements,
+  users,
+  type ExitCaseRow,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   getRequestDetail,
@@ -22,6 +30,7 @@ import {
   caseRow,
   gradeNoticeDays,
   jobOf,
+  jobsOf,
   leavesNoAdministrator,
   liveJob,
   pendingChangeOf,
@@ -57,9 +66,13 @@ const covers = (s: ScopedSession, row: ExitCaseRow, permission: string) =>
     : Promise.resolve(false);
 
 /** How much of a case the actor may see (null: nothing). */
-export async function levelOf(s: ScopedSession, row: ExitCaseRow): Promise<ExitLevel | null> {
+export async function levelOf(
+  s: ScopedSession,
+  row: ExitCaseRow,
+  me?: string | null,
+): Promise<ExitLevel | null> {
   if (!s.actor.userId) return null;
-  const self = (await myPersonId(s)) === row.personId;
+  const self = (me === undefined ? await myPersonId(s) : me) === row.personId;
   // The person's own case is self-service only, and an HR-raised one only once approved.
   if (self && !shownToPerson(row)) return null;
   if (self) return null;
@@ -127,15 +140,58 @@ export async function listExits(
     .innerJoin(people, eq(people.id, exitCases.personId))
     .where(and(eq(exitCases.orgId, s.actor.orgId), inArray(exitCases.stage, stages)))
     .orderBy(desc(exitCases.raisedOn), asc(people.fullName));
-  const out: ExitListRow[] = [];
+  const me = await myPersonId(s);
+  const seen: { row: ExitCaseRow; name: string; level: 'full' | 'review' }[] = [];
   for (const { row, name } of rows) {
-    // A case that left long ago drops off the open list once its settlement is paid.
-    const level = await levelOf(s, row);
-    if (level !== 'full' && level !== 'review') continue;
-    const settlement = level === 'full' ? await settlementOf(s, row.settlementId) : null;
-    const job = await jobOf(s, row.employmentId, row.approvedLastDay ?? row.proposedLastDay).catch(
-      () => null,
+    const level = await levelOf(s, row, me);
+    if (level === 'full' || level === 'review') seen.push({ row, name, level });
+  }
+  const dayOf = (row: ExitCaseRow) => row.approvedLastDay ?? row.proposedLastDay;
+  const jobs = new Map<string, Awaited<ReturnType<typeof jobsOf>>>();
+  for (const date of new Set(seen.map((x) => dayOf(x.row))))
+    jobs.set(
+      date,
+      await jobsOf(
+        s,
+        seen.filter((x) => dayOf(x.row) === date).map((x) => x.row.employmentId),
+        date,
+      ),
     );
+  const settlementIds = seen
+    .filter((x) => x.level === 'full' && x.row.settlementId)
+    .map((x) => x.row.settlementId!);
+  const paid = new Map(
+    settlementIds.length === 0
+      ? []
+      : (
+          await trustedSession(s)
+            .tx.select({
+              id: settlements.id,
+              status: settlements.status,
+              dueOn: settlements.dueOn,
+              paidOn: settlements.paidOn,
+            })
+            .from(settlements)
+            .where(
+              and(
+                eq(settlements.orgId, s.actor.orgId),
+                inArray(settlements.id, settlementIds),
+              ),
+            )
+        ).map((x) => [x.id, x]),
+  );
+  const departmentNames = new Map(
+    (
+      await trustedSession(s).tx.execute<{ id: string; name: string }>(
+        sql`select id, name from departments where org_id = ${s.actor.orgId}::uuid`,
+      )
+    ).rows.map((d) => [d.id, d.name]),
+  );
+  const out: ExitListRow[] = [];
+  for (const { row, name, level } of seen) {
+    const job = jobs.get(dayOf(row))?.get(row.employmentId) ?? null;
+    const settlement = row.settlementId ? (paid.get(row.settlementId) ?? null) : null;
+    // The asset side is the asset register's own read, one person at a time.
     const clearance =
       level === 'full' && ['approved', 'left'].includes(row.stage)
         ? await clearanceOf(s, row)
@@ -145,10 +201,10 @@ export async function listExits(
       personId: row.personId,
       personName: name,
       title: job?.title ?? '',
-      department: job ? await departmentName(s, job.departmentId) : null,
+      department: job?.departmentId ? (departmentNames.get(job.departmentId) ?? null) : null,
       reason: row.reason,
       stage: row.stage,
-      lastDay: row.approvedLastDay ?? row.proposedLastDay,
+      lastDay: dayOf(row),
       settlement: settlement
         ? {
             status: settlement.status,
@@ -360,7 +416,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   const [person] = await trustedSession(s)
     .tx.select({ name: people.fullName })
     .from(people)
-    .where(eq(people.id, row.personId));
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, row.personId)));
   const notice = noticeSummary({
     reason: row.reason,
     noticeStart: row.noticeStart,
@@ -381,13 +437,13 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       ? await trustedSession(s)
           .tx.select()
           .from(exitLetters)
-          .where(eq(exitLetters.caseId, row.id))
+          .where(and(eq(exitLetters.orgId, s.actor.orgId), eq(exitLetters.caseId, row.id)))
           .orderBy(asc(exitLetters.kind))
       : [];
   const events = await trustedSession(s)
     .tx.select()
     .from(exitEvents)
-    .where(eq(exitEvents.caseId, row.id))
+    .where(and(eq(exitEvents.orgId, s.actor.orgId), eq(exitEvents.caseId, row.id)))
     .orderBy(asc(exitEvents.createdAt));
   const who = await names(s, [
     row.raisedBy,
@@ -398,6 +454,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   ]);
   const visibleEvents = events.filter((e) => full || !e.restricted);
   const isRaiser = row.raisedBy === userId;
+  const liveUser = await personUser(s, row.personId);
   const items =
     clearance &&
     (await Promise.all(
@@ -408,7 +465,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         status: i.status,
         note: i.note,
         decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
-        canSignOff: await maySignOff(s, i, row.personUserId),
+        canSignOff: await maySignOff(s, i, liveUser),
       })),
     ));
   const changeProblem =
@@ -578,7 +635,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       restoreAccess:
         reopened.reopened &&
         row.accessState !== 'staff' &&
-        row.personUserId !== userId &&
+        liveUser !== userId &&
         (await covers(s, row, p['offboarding.case.raise'])),
       openSettlement:
         full &&
@@ -594,7 +651,8 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
 
 async function interviewAnswered(s: ScopedSession, caseId: string): Promise<boolean> {
   const r = await trustedSession(s).tx.execute<{ n: number }>(
-    sql`select count(*)::int as n from exit_interviews where case_id = ${caseId}::uuid`,
+    sql`select count(*)::int as n from exit_interviews
+         where org_id = ${s.actor.orgId}::uuid and case_id = ${caseId}::uuid`,
   );
   return (r.rows[0]?.n ?? 0) > 0;
 }
@@ -680,7 +738,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       ? await trustedSession(s)
           .tx.select({ id: exitLetters.id, kind: exitLetters.kind, status: exitLetters.status })
           .from(exitLetters)
-          .where(eq(exitLetters.caseId, current.id))
+          .where(and(eq(exitLetters.orgId, s.actor.orgId), eq(exitLetters.caseId, current.id)))
           .orderBy(asc(exitLetters.kind))
       : [];
     const answered = await interviewAnswered(s, current.id);
@@ -819,6 +877,11 @@ export async function exitCandidates(
   return out;
 }
 
+/** Cases that are not about the user, by the login their person has now. */
+const notAbout = (userId: string) => sql`not exists (
+  select 1 from people p where p.id = ${exitCases.personId} and p.org_id = ${exitCases.orgId}
+     and p.user_id = ${userId}::uuid)`;
+
 /** What waits on the signed-in person, for the home "needs" list. */
 export async function exitWork(s: ScopedSession): Promise<{
   decide: number;
@@ -850,7 +913,7 @@ export async function exitWork(s: ScopedSession): Promise<{
           eq(exitCases.orgId, s.actor.orgId),
           inArray(exitCases.stage, ['approved', 'left']),
           inArray(exitCases.accessProblem, [...ACCESS_NEEDS_ACTION]),
-          or(isNull(exitCases.personUserId), ne(exitCases.personUserId, userId)),
+          notAbout(userId),
         ),
       );
     for (const row of stuck)
@@ -873,7 +936,7 @@ export async function exitWork(s: ScopedSession): Promise<{
         and(
           eq(exitCases.orgId, s.actor.orgId),
           eq(exitCases.stage, 'approved'),
-          or(isNull(exitCases.personUserId), ne(exitCases.personUserId, userId)),
+          notAbout(userId),
         ),
       );
     for (const row of open) {
@@ -899,7 +962,13 @@ export async function exitWork(s: ScopedSession): Promise<{
     const [mine] = await t.tx
       .select({ id: exitCases.id })
       .from(exitCases)
-      .where(and(eq(exitCases.personId, personId), eq(exitCases.stage, 'approved')));
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          eq(exitCases.personId, personId),
+          eq(exitCases.stage, 'approved'),
+        ),
+      );
     if (mine && !(await interviewAnswered(s, mine.id))) out.interview = { caseId: mine.id };
   }
   return out;

@@ -324,10 +324,14 @@ export function registerChangeApproval(): void {
 
 /** The case a change request belongs to (the inbox knows only the change). */
 export async function caseOfChange(s: ScopedSession, changeId: string): Promise<string> {
+  const userId = requireUser(s);
   const [row] = await trustedSession(s)
-    .tx.select({ caseId: exitCaseChanges.caseId })
+    .tx.select({ caseId: exitCaseChanges.caseId, requestedBy: exitCaseChanges.requestedBy })
     .from(exitCaseChanges)
     .where(and(eq(exitCaseChanges.orgId, s.actor.orgId), eq(exitCaseChanges.id, changeId)));
   if (!row) throw new NotFoundError();
+  // Whoever asked for the change, or someone who reads that case.
+  if (row.requestedBy !== userId)
+    await requireInScope(s, await caseRow(s, row.caseId), p['offboarding.case.read']);
   return row.caseId;
 }

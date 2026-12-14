@@ -48,7 +48,9 @@ export async function clearanceOf(
   const items = await trustedSession(s)
     .tx.select()
     .from(exitClearanceItems)
-    .where(eq(exitClearanceItems.caseId, row.id))
+    .where(
+      and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.caseId, row.id)),
+    )
     .orderBy(asc(exitClearanceItems.sortOrder), asc(exitClearanceItems.itemKey));
   const assets = await assetsStateOf(s, row.personId);
   return {
@@ -104,7 +106,7 @@ export async function signOffItem(
   await trustedSession(s)
     .tx.update(exitClearanceItems)
     .set({ status: input.status, note, decidedBy: userId, decidedAt: new Date() })
-    .where(eq(exitClearanceItems.id, item.id));
+    .where(and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.id, item.id)));
   await event(s, row, input.status === 'cleared' ? 'item_cleared' : 'item_not_cleared', {
     comment: `${item.department}${note ? `: ${note}` : ''}`,
   });

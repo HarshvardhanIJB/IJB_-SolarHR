@@ -21,7 +21,7 @@ import {
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
-import { createChecklist, endFor, settleFor } from './apply';
+import { createChecklist, endFor, payrollClosed, settleFor } from './apply';
 import { now } from './clock';
 import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
@@ -84,6 +84,18 @@ export const decideInput = z.object({
   releaseReason: text(300).nullish(),
 });
 
+/** Two raises at once: the second meets the one-open-case index and is told so. */
+async function oneOpenCase<T>(insert: PromiseLike<T>): Promise<T> {
+  try {
+    return await insert;
+  } catch (error) {
+    const cause = (error as { cause?: { code?: string; constraint?: string } }).cause;
+    if (cause?.code === '23505' && cause.constraint === 'exit_cases_live_uq')
+      throw new ConflictError('errors.offboarding.caseOpen');
+    throw error;
+  }
+}
+
 const reasonOk = (r: string) => (SEPARATION_REASONS as readonly string[]).includes(r);
 
 async function submit(
@@ -139,7 +151,8 @@ export async function resign(
     release: releaseKind,
     releaseReason: input.releaseReason ?? null,
   });
-  const [row] = await trustedSession(s)
+  const [row] = await oneOpenCase(
+    trustedSession(s)
     .tx.insert(exitCases)
     .values({
       orgId: s.actor.orgId,
@@ -162,7 +175,8 @@ export async function resign(
       createdBy: userId,
       updatedBy: userId,
     })
-    .returning();
+    .returning(),
+  );
   const requestId = await submit(s, RESIGNATION_ENTITY, row!, `Resignation: ${job.personName}`);
   await updateCase(s, row!, { approvalRequestId: requestId });
   await event(s, row!, 'raised');
@@ -238,7 +252,8 @@ export async function raiseExit(
   } else {
     if (await liveCaseOf(s, job.employmentId))
       throw new ConflictError('errors.offboarding.caseOpen');
-    [row] = (await trustedSession(s)
+    [row] = (await oneOpenCase(
+      trustedSession(s)
       .tx.insert(exitCases)
       .values({
         ...values,
@@ -248,7 +263,8 @@ export async function raiseExit(
         origin: 'hr',
         createdBy: userId,
       })
-      .returning()) as [ExitCaseRow];
+      .returning(),
+    )) as [ExitCaseRow];
   }
   // A termination, retrenchment or dismissal must not reach its person before it is decided: its
   // own entity type asks the engine to hide it from them (`hiddenFromSubject`).
@@ -323,7 +339,7 @@ export async function resubmitExit(
 /** The raiser takes back an exit not yet approved (a resignation is withdrawn freely). */
 export async function withdrawExit(s: ScopedSession, caseId: string): Promise<void> {
   const userId = requireUser(s);
-  const row = await caseRow(s, caseId);
+  const row = await caseRow(s, caseId, { lock: true });
   if (raiserOf(row) !== userId) throw new NotFoundError();
   if (!['pending', 'sent_back'].includes(row.stage) || !row.approvalRequestId)
     throw new ConflictError('errors.offboarding.notWithdrawable');
@@ -443,6 +459,9 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
   if (await leavesNoAdministrator(session, row.personId, lastDay))
     throw new ConflictError('errors.offboarding.onlyAdministrator');
+  // Not for a death: the record must be approved, and the settlement says what payroll paid.
+  if (row.reason !== 'death' && (await payrollClosed(session, row.personId, lastDay)))
+    throw new ConflictError('errors.offboarding.lastDayPaid');
   await endFor(session, row, lastDay);
   let approved = await updateCase(session, row, {
     stage: 'approved',

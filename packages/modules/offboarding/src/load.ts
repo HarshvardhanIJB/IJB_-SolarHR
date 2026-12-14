@@ -45,6 +45,25 @@ export async function liveJob(
   return job;
 }
 
+/** The facts of several employments on one date, in one read. */
+export async function jobsOf(
+  s: ScopedSession,
+  employmentIds: readonly string[],
+  asOf: string,
+): Promise<Map<string, EmploymentFacts>> {
+  if (employmentIds.length === 0) return new Map();
+  const facts = await employmentFactsList(
+    delegated(s, ['compensation.payroll_input.read']),
+    asOf,
+    'compensation.payroll_input.read',
+    sql`e.id in (${sql.join(
+      employmentIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`,
+  );
+  return new Map(facts.map((f) => [f.employmentId, f]));
+}
+
 /** The facts of one employment on a date. */
 export async function jobOf(
   s: ScopedSession,
@@ -129,7 +148,13 @@ export async function pendingChangeOf(s: ScopedSession, caseId: string) {
   const [row] = await trustedSession(s)
     .tx.select()
     .from(exitCaseChanges)
-    .where(and(eq(exitCaseChanges.caseId, caseId), eq(exitCaseChanges.status, 'pending')));
+    .where(
+      and(
+        eq(exitCaseChanges.orgId, s.actor.orgId),
+        eq(exitCaseChanges.caseId, caseId),
+        eq(exitCaseChanges.status, 'pending'),
+      ),
+    );
   return row ?? null;
 }
 
@@ -161,7 +186,7 @@ export async function updateCase(
   const [out] = await trustedSession(s)
     .tx.update(exitCases)
     .set({ ...patch, updatedBy: s.actor.userId })
-    .where(eq(exitCases.id, row.id))
+    .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.id, row.id)))
     .returning();
   return out!;
 }
@@ -183,7 +208,13 @@ export async function liveCaseOf(s: ScopedSession, employmentId: string) {
   const [row] = await trustedSession(s)
     .tx.select({ id: exitCases.id, stage: exitCases.stage })
     .from(exitCases)
-    .where(and(eq(exitCases.employmentId, employmentId), inArray(exitCases.stage, [...LIVE])));
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.employmentId, employmentId),
+        inArray(exitCases.stage, [...LIVE]),
+      ),
+    );
   return row ?? null;
 }
 

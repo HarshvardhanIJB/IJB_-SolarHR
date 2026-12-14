@@ -32,15 +32,6 @@ export const exitEvents = {
       body: 'Open your exit page for the details.',
     },
   }),
-  clearance: defineNotificationEvent({
-    key: 'offboarding.clearance.waiting',
-    variables: ['personName'],
-    defaultChannels: [...inApp],
-    english: {
-      title: 'Clearance waiting',
-      body: 'Items of {{personName}}’s exit wait for your sign-off.',
-    },
-  }),
   letterToSign: defineNotificationEvent({
     key: 'offboarding.letter.to_sign',
     variables: ['personName'],

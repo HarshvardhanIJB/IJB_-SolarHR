@@ -212,6 +212,28 @@ export async function createChecklist(
     .onConflictDoNothing();
 }
 
+/** True when a locked or paid payroll run holds this person for `from` or a later day. */
+export async function payrollClosed(
+  s: ScopedSession,
+  personId: string,
+  from: string,
+): Promise<boolean> {
+  const [locked] = await trustedSession(s)
+    .tx.select({ id: payrollRuns.id })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.personId, personId),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        gte(payrollRuns.periodTo, from),
+      ),
+    )
+    .limit(1);
+  return Boolean(locked);
+}
+
 /**
  * What would stop the employment end of a case being taken back or moved to `newLastDay` (null =
  * a withdrawal), read without changing anything, so the person asking is told at once: the
@@ -229,20 +251,7 @@ export async function reversalProblem(
     return 'errors.offboarding.settlementMoved';
   const from = newLastDay && newLastDay < lastDay ? newLastDay : lastDay;
   const t = trustedSession(s);
-  const [locked] = await t.tx
-    .select({ id: payrollRuns.id })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        eq(payrollRunPeople.personId, row.personId),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        gte(payrollRuns.periodTo, from),
-      ),
-    )
-    .limit(1);
-  if (locked) return 'errors.offboarding.payrollLocked';
+  if (await payrollClosed(s, row.personId, from)) return 'errors.offboarding.payrollLocked';
   // Withdrawn, or moved later: the seat must still be free after the present last working day.
   if (newLastDay === null || newLastDay > lastDay) {
     const job = await employmentRow(s, row.employmentId);

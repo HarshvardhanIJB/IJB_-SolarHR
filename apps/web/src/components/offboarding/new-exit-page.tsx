@@ -45,10 +45,11 @@ export function NewExitPage({
   const utils = trpc.useUtils();
   const [personId, setPersonId] = useState(initialPerson ?? '');
   const [search, setSearch] = useState('');
-  const [reason, setReason] = useState<HrReason>(
+  // No kind is chosen for the person raising it (a proposal brings its own).
+  const [reason, setReason] = useState<HrReason | ''>(
     (HR_REASONS as readonly string[]).includes(initialReason ?? '')
       ? (initialReason as HrReason)
-      : 'termination',
+      : '',
   );
   const [noticeStart, setNoticeStart] = useState('');
   const [lastDay, setLastDay] = useState(initialLastDay ?? '');
@@ -74,6 +75,7 @@ export function NewExitPage({
   const short = !noNotice && required > 0 && last !== '' && last < ends;
 
   const send = () =>
+    reason !== '' &&
     raise.mutate(
       {
         personId,
@@ -143,6 +145,7 @@ export function NewExitPage({
                 <Select
                   value={reason}
                   onValueChange={(v) => setReason(v as HrReason)}
+                  placeholder={t('chooseReason')}
                   options={HR_REASONS.map((r) => ({ value: r, label: tr(r) }))}
                   aria-label={t('reason')}
                 />
@@ -169,7 +172,7 @@ export function NewExitPage({
                     <Select
                       value={release}
                       onValueChange={(v) => setRelease(v as Release)}
-                      options={releasesFor(reason).map((r) => ({
+                      options={releasesFor(reason || 'resignation').map((r) => ({
                         value: r,
                         label: tl(r),
                       }))}
@@ -201,7 +204,7 @@ export function NewExitPage({
                   variant="primary"
                   loading={raise.isPending}
                   disabled={
-                    !last || (short && (release === 'none' || releaseReason.trim().length < 3))
+                    !reason || !last || (short && (release === 'none' || releaseReason.trim().length < 3))
                   }
                   onClick={send}
                   data-testid="raise-exit"

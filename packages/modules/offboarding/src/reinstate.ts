@@ -10,7 +10,7 @@ import { requireInScope } from './cases';
 import { restoreAccess } from './changes';
 import { AUDIT } from './constants';
 import { orgToday, requireUser, trustedSession } from './context';
-import { caseRow, employmentRow, event, personUser, updateCase } from './load';
+import { caseRow, employmentRow, event, liveCaseOf, personUser, updateCase } from './load';
 import { offboardingPermissions as p } from './permissions';
 import { employmentReopened } from './pure/stages';
 
@@ -36,6 +36,9 @@ export async function reopenedState(s: ScopedSession, row: ExitCaseRow): Promise
     endDate: job.endDate,
   });
   if (!reopened) return { reopened: false, reopenedOn: null };
+  // A later case on this employment means the person is leaving again: the old one restores nothing.
+  const current = await liveCaseOf(s, row.employmentId);
+  if (current && current.id !== row.id) return { reopened: false, reopenedOn: null };
   const [audit] = await trustedSession(s)
     .tx.select({ at: auditLog.occurredAt })
     .from(auditLog)
