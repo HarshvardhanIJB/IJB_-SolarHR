@@ -359,6 +359,8 @@ describe.skipIf(!gate.available)(
         decideExit(s, { caseId: resignation, action: 'reject', comment: 'To be looked at first' }),
       );
       expect((await as(hrAdmin, (s) => exitWork(s))).setAsideEnded).toBe(1);
+      // A finished resignation is held by nothing, so it says nothing about that.
+      expect((await as(hrAdmin, (s) => getExit(s, resignation))).heldBy).toEqual([]);
       // No second request while one is set aside; a second resignation is what it now waits beside.
       expect(await refusal(terminate('POS-0005'))).toBe('errors.offboarding.setAsideWaiting');
       const again_ = (await as(employee, (s) => resign(s, {}))).id;
