@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import {
+  auditLog,
   exitCases,
   people,
   roleAssignments,
@@ -259,6 +260,14 @@ describe.skipIf(!gate.available)('access of a leaver (database)', { timeout: 180
     expect(user!.status).toBe('disabled');
     expect(await t.client.db.select().from(sessions).where(eq(sessions.userId, userId))).toEqual(
       [],
+    );
+    // The audit says the sign-in closed with roles still running.
+    const entries = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, userId), eq(auditLog.action, 'core.user.exit_access')));
+    expect(entries.map((e) => e.metadata)).toContainEqual(
+      expect.objectContaining({ mode: 'disable', evenWithRoles: true }),
     );
     // The seat is not silently emptied: the role stays on the record.
     const [held] = await t.client.db

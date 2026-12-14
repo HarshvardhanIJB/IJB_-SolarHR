@@ -17,6 +17,10 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
  *   4. its clearance item.
  * A gate asked with `lock` runs with the settlement row already locked and must hold its own facts
  * still until the transaction ends.
+ *
+ * DECIDED, not an omission: the asset register's own records are read and not locked. A clearance
+ * opened again or a holding added beside an approval is what the late-recovery path is for
+ * (late.ts).
  */
 
 export interface SettlementBlock {
@@ -51,6 +55,8 @@ export function requireSettlementGates(keys: readonly string[]): void {
 
 /** For tests of settlements alone, which run with no module in front of them: said explicitly. */
 export function allowNoSettlementGates(allowed = true): void {
+  if (process.env.NODE_ENV === 'production')
+    throw new Error('allowNoSettlementGates is for tests only');
   noneExpected = allowed;
 }
 

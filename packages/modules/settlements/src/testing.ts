@@ -16,6 +16,7 @@ import { seedSettlements } from './seed';
 registerSettlementsModule();
 
 export * from '@solarhr/module-payroll-outputs/testing';
+export { allowNoSettlementGates } from './gates';
 
 /*
  * Test kit for the settlements module: everything the payroll outputs need (payroll run, period

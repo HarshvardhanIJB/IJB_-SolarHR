@@ -1054,7 +1054,8 @@ export async function withdrawRequest(
 /**
  * Closes an open request whose matter fell away by someone else's act, not its maker's (an exit
  * request set aside for the person's own resignation, WP-54). Refused to any session but the system
- * actor's: the calling module answers for the authority. Recorded as a withdrawal by the system,
+ * actor's, and for any type that did not declare `systemWithdrawable`: the calling module answers
+ * for the authority, and names the record that caused it. Recorded as a withdrawal by the system,
  * with the reason and the record that caused it, in the trail and the audit log. Who could read the
  * request before still can: its maker, its approvers (their assignments stay, cancelled) and the
  * holders of the reading permissions; as with any withdrawal, a delegate of a pending approver no
@@ -1067,8 +1068,11 @@ export async function withdrawRequestAsSystem(
   options: ActionOptions = {},
 ): Promise<ApprovalRequestRow> {
   if (s.actor.kind !== 'system') throw new AccessDeniedError();
+  if (!input.causedBy.entityType || !input.causedBy.entityId)
+    throw new Error('A system withdrawal names the record that caused it');
   const at = options.now ?? new Date();
   const request = await lockRequest(s, id);
+  if (!getApprovalEntity(request.entityType).systemWithdrawable) throw new AccessDeniedError();
   if (request.status !== 'pending' && request.status !== 'sent_back') {
     throw new ConflictError('errors.approvals.notOpen');
   }

@@ -89,6 +89,11 @@ export interface ApprovalEntityDef {
    * For requests whose very existence must not reach their subject early (a termination).
    */
   hiddenFromSubject?: boolean;
+  /**
+   * Module code may close an open request of this type that its maker did not take back, as the
+   * system (`withdrawRequestAsSystem`). Off by default: every other type refuses it.
+   */
+  systemWithdrawable?: boolean;
   onApproved?: ApprovalOutcomeHandler;
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;

@@ -781,7 +781,11 @@ export async function recordLateRecovery(
     if (line.approvedBy === s.actor.userId)
       throw new AccessDeniedError('errors.settlements.ownRecoveryApproval');
   }
-  const added = [];
+  // A line is recorded once (the database refuses a repeat too).
+  const ids = [...(row.lateRecoveryLines ?? []), ...lines].map((l) => l.lineId);
+  if (new Set(ids).size !== ids.length)
+    throw new ConflictError('errors.settlements.nothingRecoverable');
+  const added: { lineId: string; amountEnc: string; approvedAt: string }[] = [];
   for (const line of lines)
     added.push({
       lineId: line.lineId,
@@ -797,9 +801,8 @@ export async function recordLateRecovery(
     action: 'settlements.settlement.late_recovery',
     entityType: AUDIT.settlement,
     entityId: row.id,
-    metadata: {
-      lines: lines.map((l) => ({ lineId: l.lineId, amountPaise: l.amount.toString() })),
-    },
+    // A person's amounts are never plain in the audit: the same seal as on the row.
+    metadata: { lines: added.map(({ lineId, amountEnc }) => ({ lineId, amountEnc })) },
   });
   return updated;
 }
@@ -852,6 +855,27 @@ export const referenceOf = (row: Pick<SettlementRow, 'id' | 'lastWorkingDay'>): 
   const [y, m] = row.lastWorkingDay.split('-').map(Number) as [number, number];
   return `FNF-${row.id.slice(0, 6).toUpperCase()} (${MONTHS[m - 1]} ${y})`;
 };
+
+/**
+ * Locks the settlement's open stage approvals before anything locks its row: the one order (LOCK
+ * ORDER in gates.ts), which the inbox follows too, so a screen and the inbox acting at once wait in
+ * turn instead of deadlocking. Both stages: verifying also writes the approval's request.
+ */
+async function lockStageRequests(s: ScopedSession, id: string): Promise<void> {
+  await s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        inArray(approvalRequests.entityType, [VERIFY_ENTITY, APPROVE_ENTITY]),
+        eq(approvalRequests.entityId, id),
+        inArray(approvalRequests.status, ['pending', 'sent_back']),
+      ),
+    )
+    .orderBy(approvalRequests.id)
+    .for('update');
+}
 
 async function openRequest(s: ScopedSession, entityType: string, id: string) {
   const [request] = await s.tx
@@ -928,6 +952,7 @@ export async function sendForVerification(
   input: { id: string },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.prepare']);
+  await lockStageRequests(s, input.id);
   const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
   if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
   refuse('prepare', s, row);
@@ -963,6 +988,7 @@ export async function verifySettlement(
   input: { id: string; comment?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.verify']);
+  await lockStageRequests(s, input.id);
   const row = await lockRow(s, input.id, p['settlements.settlement.verify']);
   if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
   refuse('verify', s, row);
@@ -977,6 +1003,7 @@ export async function approveSettlement(
   input: { id: string; comment?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.approve']);
+  await lockStageRequests(s, input.id);
   const row = await lockRow(s, input.id, p['settlements.settlement.approve']);
   if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
   refuse('approve', s, row);
@@ -995,6 +1022,7 @@ export async function sendBackSettlement(
   // Scoped by the grant of the stage being sent back: the checker's at verification, the
   // approver's at approval (a reader of the row is not enough).
   const seen = await loadFor(s, input.id, p['settlements.settlement.read']);
+  await lockStageRequests(s, seen.id);
   const row = await loadFor(
     s,
     input.id,

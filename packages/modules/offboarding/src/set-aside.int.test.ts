@@ -1,12 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, auditLog, exitCases, people } from '@solarhr/db';
+import {
+  approvalRequests,
+  auditLog,
+  exitCases,
+  exitClearanceItems,
+  people,
+} from '@solarhr/db';
 import {
   approveRequest,
   getRequestDetail,
   listInbox,
   listMyRequests,
   loadActor,
+  systemActor,
   withdrawRequestAsSystem,
   withScope,
   type Actor,
@@ -117,6 +124,29 @@ describe.skipIf(!gate.available)(
         )
       ).id;
 
+    /** The constraint or the guard's words that refuse a direct write; it is rolled back. */
+    const refusedBy = async (text: string, values: unknown[]) => {
+      const client = await t.client.pool.connect();
+      try {
+        await client.query('begin');
+        await client.query(text, values);
+        return 'NOT REFUSED';
+      } catch (error) {
+        const { constraint, message } = error as { constraint?: string; message: string };
+        return constraint ?? message;
+      } finally {
+        await client.query('rollback');
+        client.release();
+      }
+    };
+    /** A second row beside a case, as only a direct insert could make it. */
+    const copy = `insert into exit_cases (id, org_id, person_id, employment_id, reason, origin, stage,
+        raised_on, notice_start, proposed_last_day, set_aside_on, set_aside_by_case_id,
+        legal_entity_id, department_id)
+      select $2::uuid, org_id, person_id, employment_id, reason, origin, $3, raised_on, notice_start,
+             proposed_last_day, $4::date, $5::uuid, legal_entity_id, department_id
+        from exit_cases where id = $1`;
+
     /** Everything the person and their manager can see and do about the person's resignation. */
     const seen = async (caseId: string) => {
       const requestId = (await caseRow(caseId)).approvalRequestId!;
@@ -203,6 +233,35 @@ describe.skipIf(!gate.available)(
       );
     });
 
+    it('holds a set-aside request still in the database', async () => {
+      const set = (change: string, ...values: unknown[]) =>
+        refusedBy(`update exit_cases set ${change} where id = $1`, [request, ...values]);
+      const rewritten = 'a set-aside request cannot be rewritten';
+      expect(await set(`note = 'Changed beside'`)).toBe(rewritten);
+      expect(await set(`stage = 'pending', note = 'Changed on the way'`)).toBe(rewritten);
+      expect(
+        await set(
+          `stage = 'withdrawn', set_aside_on = null, proposed_last_day = proposed_last_day + 1`,
+        ),
+      ).toBe(rewritten);
+      expect(await set(`stage = 'approved'`)).toBe(
+        'an exit case cannot move from set_aside to approved',
+      );
+      expect(await set('set_aside_on = null')).toBe('exit_cases_set_aside_ck');
+      expect(await set(`stage = 'withdrawn'`)).toBe('exit_cases_set_aside_ck');
+      // Only a resignation of the same employment can be what it stepped aside for.
+      expect(await set('set_aside_by_case_id = $2', request)).toBe(
+        'a request steps aside only for a resignation of the same employment',
+      );
+      const other = '00000000-0000-4000-8000-00000000a51d';
+      expect(await refusedBy(copy, [request, other, 'withdrawn', null, other])).toBe(
+        'exit_cases_set_aside_by_ck',
+      );
+      expect(await refusedBy(copy, [request, other, 'set_aside', today, null])).toBe(
+        'exit_cases_set_aside_uq',
+      );
+    });
+
     it('lets the manager accept as usual and stops the last approval while it is set aside', async () => {
       await as(manager, (s) => decideExit(s, { caseId: resignation, action: 'approve' }));
       const hr = await approverFor((await caseRow(resignation)).approvalRequestId!);
@@ -218,7 +277,23 @@ describe.skipIf(!gate.available)(
         decideExit(s, { caseId: resignation, action: 'reject', comment: 'To be looked at first' }),
       );
       expect((await as(hrAdmin, (s) => exitWork(s))).setAsideEnded).toBe(1);
+      // No second request while one is set aside; a second resignation is what it now waits beside.
+      expect(await refusal(terminate('POS-0005'))).toBe('errors.offboarding.setAsideWaiting');
+      const again_ = (await as(employee, (s) => resign(s, {}))).id;
+      expect(await caseRow(request)).toMatchObject({
+        stage: 'set_aside',
+        setAsideByCaseId: again_,
+      });
+      expect(await as(hrAdmin, (s) => exitWork(s))).toMatchObject({
+        setAside: 1,
+        setAsideEnded: 0,
+      });
+      await as(employee, (s) => withdrawExit(s, again_));
+      // A proposal nobody raised does not stand in the way of taking the request up.
+      const proposal = '00000000-0000-4000-8000-00000000a51e';
+      await t.client.pool.query(copy, [request, proposal, 'proposed', null, null]);
       await as(hrAdmin, (s) => resumeExit(s, request));
+      expect((await caseRow(proposal)).stage).toBe('dismissed');
       expect(await caseRow(request)).toMatchObject({
         stage: 'pending',
         setAsideByCaseId: null,
@@ -228,6 +303,17 @@ describe.skipIf(!gate.available)(
       expect(again).toMatchObject({ status: 'pending', makerId: hrExec.userId });
       expect((await as(hrAdmin, (s) => exitWork(s))).setAsideEnded).toBe(0);
       await as(hrExec, (s) => withdrawExit(s, request));
+      // The system closes only an open request, of a type that lets it.
+      expect(
+        await refusal(
+          withScope(t.client.db, systemActor(t.orgId), (s) =>
+            withdrawRequestAsSystem(s, again.id, {
+              comment: 'Already closed',
+              causedBy: { entityType: 'offboarding.case', entityId: resignation },
+            }),
+          ),
+        ),
+      ).toBe('errors.approvals.notOpen');
     });
 
     it('gives one outcome when the approval of the hidden request is under way: the resignation is told', async () => {
@@ -249,6 +335,17 @@ describe.skipIf(!gate.available)(
       await approving;
       expect(await resigning).toBe('errors.offboarding.alreadyLeaving');
       expect((await caseRow(id)).stage).toBe('approved');
+      // Its clearance items: who signed one changes only with its status.
+      const [item] = await t.client.db
+        .select()
+        .from(exitClearanceItems)
+        .where(eq(exitClearanceItems.caseId, id));
+      expect(
+        await refusedBy('update exit_clearance_items set decided_by = $2 where id = $1', [
+          item!.id,
+          hrAdmin.userId,
+        ]),
+      ).toBe('who signed an item changes only with its status');
     });
 
     it('gives one outcome when the resignation is under way: the approval finds it set aside', async () => {

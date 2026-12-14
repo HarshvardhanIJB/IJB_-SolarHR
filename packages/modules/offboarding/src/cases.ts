@@ -174,6 +174,29 @@ async function closeSetAside(
  * is withdrawn, or the resignation is rejected and the request resumed, so that a dismissal is never
  * escaped by a quick approval. Whoever cannot see that request is only told someone else decides.
  */
+/**
+ * A request already set aside, when the person resigns again after an earlier resignation no longer
+ * stood: it now waits beside this one, and HR is told of this one.
+ */
+async function linkSetAside(
+  s: ScopedSession,
+  employmentId: string,
+  resignationId: string,
+  today: string,
+): Promise<void> {
+  for (const aside of await setAsideOf(s, employmentId)) {
+    await updateCase(s, aside, { setAsideByCaseId: resignationId, setAsideOn: today });
+    await event(s, aside, 'set_aside', { restricted: true });
+    await s.audit({
+      action: 'offboarding.exit.set_aside',
+      entityType: AUDIT.case,
+      entityId: aside.id,
+      before: { resignation: aside.setAsideByCaseId },
+      after: { resignation: resignationId },
+    });
+  }
+}
+
 async function refuseWhileSetAside(s: ScopedSession, row: ExitCaseRow): Promise<void> {
   const [aside] = await setAsideOf(s, row.employmentId);
   if (!aside) return;
@@ -201,8 +224,11 @@ export async function resumeExit(s: ScopedSession, caseId: string): Promise<void
   const today = await orgToday(s.tx, s.actor.orgId);
   const job = await liveJob(s, row.personId, today);
   if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
-  if (await liveCaseOf(s, row.employmentId))
+  // A proposal nobody raised gives way, as it does to a resignation; anything else stands.
+  const standing = await liveCaseOf(s, row.employmentId);
+  if (standing && standing.stage !== 'proposed')
     throw new ConflictError('errors.offboarding.resignationOpen');
+  if (standing) await supersedeProposal(s, standing.id);
   const resumed = await oneOpenCase(
     updateCase(s, row, {
       stage: 'pending',
@@ -310,6 +336,7 @@ export async function resign(
       .returning(),
   );
   if (hidden) await closeSetAside(s, hidden, row!.id);
+  else await linkSetAside(s, job.employmentId, row!.id, today);
   const requestId = await submit(s, RESIGNATION_ENTITY, row!, `Resignation: ${job.personName}`);
   await updateCase(s, row!, { approvalRequestId: requestId });
   await event(s, row!, 'raised');
@@ -376,6 +403,9 @@ export async function raiseExit(
     departmentId: job.departmentId,
     updatedBy: userId,
   } as const;
+  // One request is set aside at a time: a second would have nowhere to go when they resign again.
+  if ((await setAsideOf(s, job.employmentId)).length > 0)
+    throw new ConflictError('errors.offboarding.setAsideWaiting');
   let row: ExitCaseRow;
   if (input.proposalId) {
     const proposal = await caseRow(s, input.proposalId, { lock: true });
@@ -480,7 +510,7 @@ export async function withdrawExit(s: ScopedSession, caseId: string): Promise<vo
     await requireInScope(s, row, p['offboarding.case.raise']);
     if ((await personUser(s, row.personId)) === userId)
       throw new ConflictError('errors.offboarding.ownExit');
-    await updateCase(s, row, { stage: 'withdrawn', decidedAt: new Date() });
+    await updateCase(s, row, { stage: 'withdrawn', decidedAt: new Date(), setAsideOn: null });
     await event(s, row, 'withdrawn', { restricted: true });
     await s.audit({
       action: 'offboarding.exit.withdrawn',
@@ -704,6 +734,8 @@ export function registerExitApprovals(): void {
     subject: 'person',
     readPermission: p['offboarding.case.read'],
     hiddenFromSubject: true,
+    // Steps aside for the person's own resignation (closeSetAside).
+    systemWithdrawable: true,
     onApproved,
     onRejected: settle('rejected'),
     onSentBack: settle('sent_back'),
@@ -715,6 +747,8 @@ export function registerExitApprovals(): void {
     hiddenFromSubject: true,
     subject: 'person',
     readPermission: p['offboarding.case.read'],
+    // Steps aside for the person's own resignation (closeSetAside).
+    systemWithdrawable: true,
     onApproved,
     onRejected: settle('rejected'),
     onSentBack: settle('sent_back'),

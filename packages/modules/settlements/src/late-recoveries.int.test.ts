@@ -220,6 +220,26 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     expect((await figures()).lateRecoveries).toEqual([]);
     expect((await work()).late).toBeNull();
     await rewrite(dated, [t.orgId, '2026-09-18']);
+    // Rehired later: a clearance of that second employment is not this settlement's, while one
+    // dated after the last day and before they came back still is.
+    await rewrite(
+      `update employments set end_date = coalesce(end_date, '2026-09-18')
+        where id = (select employment_id from settlements where id = $1)`,
+      [id],
+    );
+    await rewrite(
+      `insert into employments (org_id, person_id, position_id, start_date, source)
+       select org_id, person_id, position_id, '2026-10-01', 'test-rehire' from employments
+        where id = (select employment_id from settlements where id = $1)`,
+      [id],
+    );
+    await rewrite(dated, [t.orgId, '2026-10-05']);
+    expect((await view()).lateRecoveries).toEqual([]);
+    expect((await work()).late).toBeNull();
+    await rewrite(dated, [t.orgId, '2026-09-25']);
+    expect((await view()).lateRecoveries).toHaveLength(1);
+    await rewrite(`delete from employments where org_id = $1 and source = 'test-rehire'`, [t.orgId]);
+    await rewrite(dated, [t.orgId, '2026-09-18']);
     await expect(as(st, st.preparer, (s) => recordLateRecovery(s, { id }))).rejects.toMatchObject({
       code: 'errors.settlements.notPaid',
     });
@@ -286,6 +306,15 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     await rewrite(approvedBy, [t.orgId, decided[0]!.by]);
 
     await record();
+    // The audit keeps the line and its sealed amount, never a plain one.
+    const { rows: audited } = await t.client.pool.query<{ metadata: unknown }>(
+      `select metadata from audit_log
+        where org_id = $1 and action = 'settlements.settlement.late_recovery'`,
+      [t.orgId],
+    );
+    expect(audited.map((r) => r.metadata)).toEqual([
+      { lines: [{ lineId: expect.any(String), amountEnc: expect.any(String) }] },
+    ]);
     // The receipt stands, and only the late line is now due.
     expect(await view()).toMatchObject({
       recoverable: true,
@@ -314,6 +343,8 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
       [`late_recovery_lines = ${LINE} || late_recovery_lines`, LINES],
       ['late_recovery_lines = null', LINES],
       [`late_recovery_lines = late_recovery_lines || '[{"lineId":"a"}]'::jsonb`, LINES],
+      // A line already there cannot be added again.
+      ['late_recovery_lines = late_recovery_lines || late_recovery_lines', LINES],
     ]);
     expect((await work()).late).toBeNull();
     await expect(record()).rejects.toMatchObject({

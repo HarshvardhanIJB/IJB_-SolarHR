@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from '@solarhr/db/orm';
+import { and, eq, gt, inArray, or } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
@@ -91,21 +91,57 @@ async function employmentStart(s: ScopedSession, employmentId: string): Promise<
 }
 
 /**
- * The asset register's approved recoveries that belong to this employment, in line-id order. The
- * register has no employment of its own, so a clearance belongs to the employment it is dated in:
- * one of an earlier employment, settled then, is never taken again. One rule for the figures, the
- * late lines, their recording and payroll's count.
+ * The first day of the person's next employment after this one ended (a rehire), if there is one.
+ * A second job running beside this one starts before its last day and does not count.
+ */
+async function laterEmploymentStart(
+  s: ScopedSession,
+  settlement: { personId: string; lastWorkingDay: string },
+): Promise<string | null> {
+  const [row] = await trustedSession(s)
+    .tx.select({ start: employments.startDate })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        eq(employments.personId, settlement.personId),
+        gt(employments.startDate, settlement.lastWorkingDay),
+      ),
+    )
+    .orderBy(employments.startDate)
+    .limit(1);
+  return row?.start ?? null;
+}
+
+/**
+ * Whether a clearance of that date belongs to the settlement's employment. The register has no
+ * employment of its own, so a clearance belongs to the employment it is dated in: from its first
+ * day (one of an earlier employment, settled then, is never taken again) until a later one starts
+ * (a clearance dated after the last working day is still this one's).
+ */
+async function clearanceFilter(
+  s: ScopedSession,
+  settlement: { personId: string; employmentId: string; lastWorkingDay: string },
+): Promise<(clearanceDate: string) => boolean> {
+  const from = await employmentStart(s, settlement.employmentId);
+  const before = await laterEmploymentStart(s, settlement);
+  return (date) => (from === null || date >= from) && (before === null || date < before);
+}
+
+/**
+ * The asset register's approved recoveries that belong to this employment, in line-id order. One
+ * rule for the figures, the late lines, their recording and payroll's count.
  */
 export async function employmentRecoveries(
   s: ScopedSession,
-  settlement: { personId: string; employmentId: string },
+  settlement: { personId: string; employmentId: string; lastWorkingDay: string },
 ): Promise<AssetRecovery[]> {
-  const from = await employmentStart(s, settlement.employmentId);
+  const belongs = await clearanceFilter(s, settlement);
   const lines = await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), {
     personId: settlement.personId,
   });
   return lines
-    .filter((l) => from === null || l.clearanceDate >= from)
+    .filter((l) => belongs(l.clearanceDate))
     .sort((a, b) => a.lineId.localeCompare(b.lineId));
 }
 
@@ -116,11 +152,11 @@ export async function employmentRecoveries(
  */
 export async function hasAssetClearance(
   s: ScopedSession,
-  settlement: { personId: string; employmentId: string },
+  settlement: { personId: string; employmentId: string; lastWorkingDay: string },
 ): Promise<boolean> {
   const view = await clearanceView(delegated(s, ['assets.recovery.read']), settlement.personId);
-  const from = await employmentStart(s, settlement.employmentId);
-  return view.clearance !== null && (from === null || view.clearance.clearanceDate >= from);
+  const belongs = await clearanceFilter(s, settlement);
+  return view.clearance !== null && belongs(view.clearance.clearanceDate);
 }
 
 /** The recovery code of the n-th register line (lowercase letters, digits and `_`). */

@@ -424,6 +424,7 @@
     "inLieuNotPaid": "The settlement would pay nothing in lieu of notice for this exit: the settlement policy does not pay it on that day. Choose another release.",
     "lastDayPaid": "Payroll has already locked or paid the month of that last working day. Choose a later day, or payroll corrects it in a later run.",
     "notSetAside": "This request is not set aside.",
+    "setAsideWaiting": "A request about this person is already set aside: take it up again or withdraw it first.",
     "resignationOpen": "The resignation still stands: reject it, or wait for it to be withdrawn, first.",
     "setAsideOpen": "This resignation cannot be approved while a request about this person is set aside: withdraw that request first. Open this exit to reach it.",
     "anotherDecides": "Someone else in HR takes this decision.",

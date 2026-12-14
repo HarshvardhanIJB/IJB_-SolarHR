@@ -161,6 +161,10 @@ export const exitCases = pgTable(
     uniqueIndex('exit_cases_live_uq')
       .on(t.employmentId)
       .where(sql`${t.stage} in (${sql.raw(list(EXIT_LIVE_STAGES))})`),
+    // One request at a time is set aside for an employment.
+    uniqueIndex('exit_cases_set_aside_uq')
+      .on(t.employmentId)
+      .where(sql`${t.stage} = 'set_aside'`),
     uniqueIndex('exit_cases_proposal_uq')
       .on(t.orgId, t.proposalKey)
       .where(sql`${t.proposalKey} is not null`),
@@ -188,6 +192,11 @@ export const exitCases = pgTable(
     check(
       'exit_cases_notice_ck',
       sql`${t.noticeRequiredDays} >= 0 and ${t.noticeRequiredDays} <= 365`,
+    ),
+    check('exit_cases_set_aside_ck', sql`(${t.stage} = 'set_aside') = (${t.setAsideOn} is not null)`),
+    check(
+      'exit_cases_set_aside_by_ck',
+      sql`${t.setAsideByCaseId} is null or ${t.setAsideByCaseId} <> ${t.id}`,
     ),
     orgIsolation(t.orgId),
   ],

@@ -7,8 +7,14 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { settlementBlocks } from '@solarhr/module-settlements';
+import {
+  registerSettlementGate,
+  requireSettlementGates,
+  settlementBlocks,
+} from '@solarhr/module-settlements';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
+import { CLEARANCE_GATE } from './constants';
+import { clearanceBlocks } from './gate';
 import { decideExit, overrideClearance, raiseExit, signOffItem } from './index';
 import { CLEARANCE_PERMISSIONS } from './permissions';
 import { addDays } from './pure/dates';
@@ -109,5 +115,16 @@ describe.skipIf(!gate.available)('clearance holds the settlement (database)', ()
       .from(exitClearanceItems)
       .where(and(eq(exitClearanceItems.caseId, id), eq(exitClearanceItems.status, 'pending')));
     expect(open.length).toBeGreaterThan(0);
+  });
+
+  it('refuses to start where the gate it needs is not registered', () => {
+    // Taken away and put back: registering again replaces, and returns how to remove.
+    registerSettlementGate(CLEARANCE_GATE, clearanceBlocks)();
+    try {
+      expect(() => requireSettlementGates([CLEARANCE_GATE])).toThrow(CLEARANCE_GATE);
+    } finally {
+      registerSettlementGate(CLEARANCE_GATE, clearanceBlocks);
+    }
+    expect(() => requireSettlementGates([CLEARANCE_GATE])).not.toThrow();
   });
 });

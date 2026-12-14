@@ -4,9 +4,9 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { approveRequest } from '@solarhr/core';
+import { approveRequest, systemActor, withdrawRequestAsSystem, withScope } from '@solarhr/core';
+import { allowNoSettlementGates } from './gates';
 import {
-  allowNoSettlementGates,
   approveSettlement,
   getSettlement,
   registerSettlementGate,
@@ -101,6 +101,34 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
       )
     ).rows[0]!.id;
 
+  /**
+   * The screen's action beside someone holding the request's lock, as the inbox does first: it
+   * waits, and holds nothing of the settlement row meanwhile, so the inbox can go on to take it.
+   */
+  const besideTheInbox = async (entityType: string, act: () => Promise<unknown>) => {
+    const client = await t.client.pool.connect();
+    let acting: Promise<unknown> | null = null;
+    try {
+      await client.query('begin');
+      await client.query(
+        `select id from approval_requests
+          where entity_id = $1 and entity_type = $2 and status = 'pending' for update`,
+        [id, entityType],
+      );
+      let settled = false;
+      acting = act().finally(() => (settled = true));
+      acting.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(settled).toBe(false);
+      await client.query('select id from settlements where id = $1 for update nowait', [id]);
+      await client.query('commit');
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+    await acting;
+  };
+
   it('goes on once the gate opens, and stops again at verification if it shuts', async () => {
     open();
     expect(await view()).toMatchObject({ blocks: [], can: { send: true } });
@@ -112,7 +140,9 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     });
     expect((await view()).status).toBe('verifying');
     open();
-    await as(st, st.verifier, (s) => verifySettlement(s, { id }));
+    await besideTheInbox('settlements.settlement_verification', () =>
+      as(st, st.verifier, (s) => verifySettlement(s, { id })),
+    );
     expect((await view()).status).toBe('verified');
   });
 
@@ -128,6 +158,15 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     });
     expect((await view()).status).toBe('verified');
     open();
+    // A settlement's request is not one the system may close, whatever actor asks.
+    await expect(
+      withScope(t.client.db, systemActor(t.orgId), (s) =>
+        withdrawRequestAsSystem(s, request, {
+          comment: 'Not this type',
+          causedBy: { entityType: 'test.cause', entityId: id },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.core.accessDenied' });
   });
 
   it('fails closed when a gate throws', async () => {
@@ -156,7 +195,9 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     shut();
     expect(() => requireSettlementGates(['test.gate'])).not.toThrow();
     open();
-    await as(st, st.approver, (s) => approveSettlement(s, { id }));
+    await besideTheInbox('settlements.settlement_approval', () =>
+      as(st, st.approver, (s) => approveSettlement(s, { id })),
+    );
     expect((await view()).status).toBe('approved');
   });
 });

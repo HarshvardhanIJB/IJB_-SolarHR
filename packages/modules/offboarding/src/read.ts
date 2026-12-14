@@ -469,7 +469,8 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     full && row.reason === 'resignation'
       ? (await setAsideOf(s, row.employmentId)).map((r) => ({ id: r.id, reason: r.reason }))
       : [];
-  const open = aside && (await liveCaseOf(s, row.employmentId)) === null;
+  const standing = aside ? await liveCaseOf(s, row.employmentId) : null;
+  const open = aside && (standing === null || standing.stage === 'proposed');
   const liveUser = await personUser(s, row.personId);
   const items =
     clearance &&

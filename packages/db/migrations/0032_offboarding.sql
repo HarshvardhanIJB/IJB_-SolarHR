@@ -75,7 +75,9 @@ CREATE TABLE "exit_cases" (
 	CONSTRAINT "exit_cases_access_problem_ck" CHECK ("exit_cases"."access_problem" is null or "exit_cases"."access_problem" in ('not_changed', 'only_administrator', 'former_access', 'not_closed', 'still_employed', 'changed_by_hand')),
 	CONSTRAINT "exit_cases_rehire_ck" CHECK ("exit_cases"."rehire_status" is null or "exit_cases"."rehire_status" in ('eligible', 'not_eligible', 'conditional')),
 	CONSTRAINT "exit_cases_dates_ck" CHECK ("exit_cases"."proposed_last_day" >= "exit_cases"."notice_start" or "exit_cases"."reason" in ('death', 'disablement')),
-	CONSTRAINT "exit_cases_notice_ck" CHECK ("exit_cases"."notice_required_days" >= 0 and "exit_cases"."notice_required_days" <= 365)
+	CONSTRAINT "exit_cases_notice_ck" CHECK ("exit_cases"."notice_required_days" >= 0 and "exit_cases"."notice_required_days" <= 365),
+	CONSTRAINT "exit_cases_set_aside_ck" CHECK (("exit_cases"."stage" = 'set_aside') = ("exit_cases"."set_aside_on" is not null)),
+	CONSTRAINT "exit_cases_set_aside_by_ck" CHECK ("exit_cases"."set_aside_by_case_id" is null or "exit_cases"."set_aside_by_case_id" <> "exit_cases"."id")
 );
 --> statement-breakpoint
 ALTER TABLE "exit_cases" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -193,6 +195,7 @@ ALTER TABLE "exit_letters" ADD CONSTRAINT "exit_letters_legal_entity_id_legal_en
 ALTER TABLE "exit_letters" ADD CONSTRAINT "exit_letters_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "exit_case_changes_pending_uq" ON "exit_case_changes" USING btree ("case_id") WHERE "exit_case_changes"."status" = 'pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "exit_cases_live_uq" ON "exit_cases" USING btree ("employment_id") WHERE "exit_cases"."stage" in ('proposed', 'pending', 'sent_back', 'approved', 'left');--> statement-breakpoint
+CREATE UNIQUE INDEX "exit_cases_set_aside_uq" ON "exit_cases" USING btree ("employment_id") WHERE "exit_cases"."stage" = 'set_aside';--> statement-breakpoint
 CREATE UNIQUE INDEX "exit_cases_proposal_uq" ON "exit_cases" USING btree ("org_id","proposal_key") WHERE "exit_cases"."proposal_key" is not null;--> statement-breakpoint
 CREATE INDEX "exit_cases_person_idx" ON "exit_cases" USING btree ("person_id");--> statement-breakpoint
 CREATE INDEX "exit_events_case_idx" ON "exit_events" USING btree ("case_id");--> statement-breakpoint
@@ -206,9 +209,32 @@ CREATE POLICY "org_isolation" ON "exit_letters" AS PERMISSIVE FOR ALL TO "solarh
 -- its stages, and who and which employment it is about change only while it is a proposal.
 CREATE FUNCTION exit_cases_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE moves text[];
 BEGIN
   IF OLD.stage IN ('withdrawn', 'rejected', 'dismissed') THEN
     RAISE EXCEPTION 'a closed exit case cannot be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  -- A set-aside request stays as it was: only its link moves while it waits, and taking it up or
+  -- withdrawing it writes only what those two write.
+  IF OLD.stage = 'set_aside' THEN
+    moves := CASE NEW.stage
+      WHEN 'set_aside' THEN ARRAY['set_aside_by_case_id', 'set_aside_on']
+      WHEN 'pending' THEN
+        ARRAY['stage', 'set_aside_by_case_id', 'set_aside_on', 'approved_last_day', 'decided_at']
+      ELSE ARRAY['stage', 'set_aside_on', 'decided_at']
+    END || ARRAY['updated_at', 'updated_by'];
+    IF to_jsonb(NEW) - moves IS DISTINCT FROM to_jsonb(OLD) - moves THEN
+      RAISE EXCEPTION 'a set-aside request cannot be rewritten' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  IF NEW.set_aside_by_case_id IS DISTINCT FROM OLD.set_aside_by_case_id
+     AND NEW.set_aside_by_case_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM exit_cases r
+        WHERE r.id = NEW.set_aside_by_case_id AND r.org_id = NEW.org_id
+          AND r.employment_id = NEW.employment_id AND r.reason = 'resignation') THEN
+    RAISE EXCEPTION 'a request steps aside only for a resignation of the same employment'
+      USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.stage <> OLD.stage AND NOT (
        (OLD.stage = 'proposed' AND NEW.stage IN ('pending', 'dismissed'))
@@ -367,6 +393,9 @@ BEGIN
          SELECT 1 FROM jsonb_array_elements(coalesce(OLD.late_recovery_lines, '[]'::jsonb))
                   WITH ORDINALITY AS kept(line, pos)
           WHERE NEW.late_recovery_lines -> (kept.pos::int - 1) IS DISTINCT FROM kept.line)
+       -- A line is there once.
+       OR (SELECT count(*) <> count(DISTINCT every.line ->> 'lineId')
+             FROM jsonb_array_elements(NEW.late_recovery_lines) AS every(line))
        OR EXISTS (
          SELECT 1 FROM jsonb_array_elements(NEW.late_recovery_lines) WITH ORDINALITY AS added(line, pos)
           WHERE added.pos > jsonb_array_length(coalesce(OLD.late_recovery_lines, '[]'::jsonb))
