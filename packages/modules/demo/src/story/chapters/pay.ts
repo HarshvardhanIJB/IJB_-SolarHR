@@ -269,7 +269,6 @@ async function advance(
   month: string,
   target: 'paid' | 'locked' | 'draft',
   line: Timeline,
-  options: { bankFiles?: boolean } = {},
 ) {
   const index = monthIndex(line, month);
   const payDate = lastDayOf(month);
@@ -354,7 +353,7 @@ async function advance(
         await ctx.as(PREPARER, (s) => requestStatement(s, { id: row.id }));
     });
   }
-  if (target === 'locked' && run.status === 'locked' && options.bankFiles !== false) {
+  if (target === 'locked' && run.status === 'locked') {
     // The newest locked month: its bank file is made and waits for a second payroll person to release it.
     await part(tally, `the bank file of ${group.code} ${month}`, async () => {
       const layout = (await ctx.as(PREPARER, (s) => listLayouts(s))).find(
@@ -434,17 +433,7 @@ export const payChapter: Chapter = {
     for (const month of line.months) {
       const target: 'paid' | 'locked' | 'draft' =
         month === line.current ? 'draft' : month === closed.at(-1) ? 'locked' : 'paid';
-      for (const [index, group] of groups.entries()) {
-        // TEMPORARY (remove before the handoff, when the bank-reference fix is on main): with
-        // DEMO_STORY_TEMP_ONE_BANK_GROUP=true only the first pay group gets bank files; the other
-        // group's months stay locked and unpaid (nothing is marked paid without a file).
-        const oneGroup = process.env['DEMO_STORY_TEMP_ONE_BANK_GROUP'] === 'true' && index > 0;
-        if (oneGroup && target !== 'draft') {
-          await advance(ctx, tally, group, month, 'locked', line, { bankFiles: false });
-          continue;
-        }
-        await advance(ctx, tally, group, month, target, line);
-      }
+      for (const group of groups) await advance(ctx, tally, group, month, target, line);
     }
   },
 };
