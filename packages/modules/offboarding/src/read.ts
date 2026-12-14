@@ -27,17 +27,7 @@ import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession }
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
 import { letterBlocks } from './letters';
-import {
-  caseRow,
-  gradeNoticeDays,
-  jobOf,
-  jobsOf,
-  leavesNoAdministrator,
-  liveJob,
-  pendingChangeOf,
-  personUser,
-  settlementOf,
-} from './load';
+import { caseRow, gradeNoticeDays, jobOf, jobsOf, leavesNoAdministrator, liveCaseOf, liveJob, pendingChangeOf, personUser, settlementOf, setAsideOf } from './load';
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
 import { ACCESS_NEEDS_ACTION } from './pure/access';
 import { noticeSummary, type Release } from './pure/notice';
@@ -116,6 +106,7 @@ const ORDER = [
   'proposed',
   'pending',
   'sent_back',
+  'set_aside',
   'approved',
   'left',
   'reinstated',
@@ -134,7 +125,9 @@ export async function listExits(
   if (!readable.some((x) => hasPermission(s.actor, x))) throw new AccessDeniedError();
   const today = await orgToday(s.tx, s.actor.orgId);
   const stages =
-    input.show === 'all' ? ORDER : ['proposed', 'pending', 'sent_back', 'approved', 'left'];
+    input.show === 'all'
+      ? ORDER
+      : ['proposed', 'pending', 'sent_back', 'set_aside', 'approved', 'left'];
   const rows = await trustedSession(s)
     .tx.select({ row: exitCases, name: people.fullName })
     .from(exitCases)
@@ -312,6 +305,10 @@ export interface ExitView {
   accessProblem: string | null;
   /** The person is the organisation's only administrator: it cannot be approved as it stands. */
   onlyAdministrator: boolean;
+  /** This request stepped aside for the person's resignation: since when, and where that stands. */
+  setAside: { on: string; byCaseId: string; resignationStage: string } | null;
+  /** On a resignation: the requests set aside for it, which its last approval waits for. */
+  heldBy: { id: string; reason: string }[];
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
   can: {
     decide: boolean;
@@ -327,6 +324,7 @@ export interface ExitView {
     openSettlement: boolean;
     restoreAccess: boolean;
     dismiss: boolean;
+    resume: boolean;
     raiseProposal: boolean;
   };
 }
@@ -452,6 +450,15 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   ]);
   const visibleEvents = events.filter((e) => full || !e.restricted);
   const isRaiser = row.raisedBy === userId;
+  const aside = row.stage === 'set_aside';
+  const resignation =
+    aside && row.setAsideByCaseId ? await caseRow(s, row.setAsideByCaseId) : null;
+  const handles = aside && (await covers(s, row, p['offboarding.case.raise']));
+  const heldBy =
+    full && row.reason === 'resignation'
+      ? (await setAsideOf(s, row.employmentId)).map((r) => ({ id: r.id, reason: r.reason }))
+      : [];
+  const open = aside && (await liveCaseOf(s, row.employmentId)) === null;
   const liveUser = await personUser(s, row.personId);
   const items =
     clearance &&
@@ -605,6 +612,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       ['proposed', 'pending', 'sent_back'].includes(row.stage) &&
       row.reason !== 'death' &&
       (await leavesNoAdministrator(s, row.personId, lastDay)),
+    setAside:
+      full && aside && row.setAsideOn && resignation
+        ? { on: row.setAsideOn, byCaseId: resignation.id, resignationStage: resignation.stage }
+        : null,
+    heldBy,
     trail: visibleEvents.map((e) => ({
       action: e.action,
       at: e.createdAt.toISOString(),
@@ -614,7 +626,8 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     can: {
       decide,
       setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
-      withdraw: isRaiser && ['pending', 'sent_back'].includes(row.stage),
+      withdraw: (isRaiser && ['pending', 'sent_back'].includes(row.stage)) || handles,
+      resume: handles && open && liveUser !== userId,
       resubmit: isRaiser && row.stage === 'sent_back',
       requestChange:
         full && changeProblem === null && (await covers(s, row, p['offboarding.case.raise'])),
@@ -926,6 +939,9 @@ export async function exitWork(s: ScopedSession): Promise<{
   noAdministrator: number;
   /** Grades people hold that have no usable notice period: their exits cannot be raised. */
   noticeMissing: number;
+  /** Requests set aside for a resignation that still stands, and for one that no longer does. */
+  setAside: number;
+  setAsideEnded: number;
 }> {
   const userId = requireUser(s);
   const t = trustedSession(s);
@@ -939,6 +955,8 @@ export async function exitWork(s: ScopedSession): Promise<{
     access: 0,
     noAdministrator: 0,
     noticeMissing: 0,
+    setAside: 0,
+    setAsideEnded: 0,
   };
   // Urgent for everyone who manages people or roles, whether or not they read exit cases.
   if (ADMIN_STANDS_IN.some((x) => hasPermission(s.actor, x))) {
@@ -957,6 +975,22 @@ export async function exitWork(s: ScopedSession): Promise<{
   }
   if (hasPermission(s.actor, p['offboarding.case.raise'])) {
     out.noticeMissing = await gradesWithoutNotice(s);
+    const waiting = await t.tx
+      .select()
+      .from(exitCases)
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          eq(exitCases.stage, 'set_aside'),
+          notAbout(userId),
+        ),
+      );
+    for (const row of waiting) {
+      if (!(await covers(s, row, p['offboarding.case.raise']))) continue;
+      const by = row.setAsideByCaseId ? await caseRow(s, row.setAsideByCaseId) : null;
+      if (by && ['withdrawn', 'rejected'].includes(by.stage)) out.setAsideEnded += 1;
+      else out.setAside += 1;
+    }
     const stuck = await t.tx
       .select()
       .from(exitCases)

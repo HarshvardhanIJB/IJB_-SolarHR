@@ -360,6 +360,9 @@ export interface ExitWorkFact {
   noAdministrator: number;
   /** Grades with no notice period. */
   noticeMissing: number;
+  /** Set-aside requests: the resignation stands, or no longer does. */
+  setAside: number;
+  setAsideEnded: number;
 }
 
 /**
@@ -382,6 +385,18 @@ export function exitRows(work: ExitWorkFact): NeedRow[] {
       overdue: true,
     });
   add('exit_access', work.access, '/staff/people/exits');
+  const urgent = (kind: NeedRow['kind'], count: number) => {
+    if (count > 0)
+      rows.push({
+        id: `${kind}:desk`,
+        kind,
+        count,
+        href: '/staff/people/exits',
+        overdue: true,
+      });
+  };
+  urgent('exit_set_aside', work.setAside);
+  urgent('exit_set_aside_ended', work.setAsideEnded);
   add('exit_notice_missing', work.noticeMissing, '/staff/settings/grades');
   add('exit_proposal', work.proposals, '/staff/people/exits');
   add('exit_clearance', work.clearance, '/staff/people/exits/clearance');

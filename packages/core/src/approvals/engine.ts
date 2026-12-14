@@ -1052,6 +1052,36 @@ export async function withdrawRequest(
 }
 
 /**
+ * Closes an open request whose matter fell away by someone else's act, not its maker's (an exit
+ * request set aside for the person's own resignation, WP-54). Only for module code holding a system
+ * session, which answers for the authority; recorded as a withdrawal by the system, with the reason.
+ */
+export async function withdrawRequestAsSystem(
+  s: ScopedSession,
+  id: string,
+  input: { comment: string },
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  if (s.actor.kind !== 'system') throw new AccessDeniedError();
+  const at = options.now ?? new Date();
+  const request = await lockRequest(s, id);
+  if (request.status !== 'pending' && request.status !== 'sent_back') {
+    throw new ConflictError('errors.approvals.notOpen');
+  }
+  await record(s, request, {
+    action: 'withdraw',
+    at,
+    system: true,
+    comment: input.comment,
+    status: { before: request.status, after: 'withdrawn' },
+  });
+  await closeRound(s, request, 'cancelled', at);
+  const updated = await setRequestStatus(s, request, 'withdrawn', at);
+  await runHandler(s, getApprovalEntity(request.entityType).onWithdrawn, updated, input.comment);
+  return updated;
+}
+
+/**
  * An admin moves a pending assignment to another person, or (without `assignmentId`) adds an
  * approver to an active step that nobody could be assigned to. Needs approvals.request.manage in
  * a scope covering the request; the new approver must pass the same maker-checker rules.

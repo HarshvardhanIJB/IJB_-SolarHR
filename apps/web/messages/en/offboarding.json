@@ -20,6 +20,7 @@
     "proposed": "Proposed",
     "pending": "Waiting for approval",
     "sent_back": "Sent back",
+    "set_aside": "Set aside",
     "approved": "Serving notice",
     "left": "Left",
     "withdrawn": "Withdrawn",
@@ -253,6 +254,8 @@
     "interview_recorded": "Exit interview recorded by HR",
     "rehire_set": "Hiring-again decision recorded",
     "left": "Left: staff access ended",
+    "set_aside": "Set aside: the person resigned",
+    "resumed": "Taken up again",
     "superseded": "Proposal closed: a resignation was received",
     "left_unchanged": "Left: staff access not changed",
     "access_problem": "Access change did not go through",
@@ -374,6 +377,17 @@
       "body": "Roles changed by hand after the exit were not overwritten. Check this person’s roles."
     }
   },
+  "setAside": {
+    "title": "Set aside: the person resigned on {date}",
+    "live": "Nothing here moves while the resignation stands. It can be taken up again once the resignation is rejected or withdrawn.",
+    "ended": "The resignation no longer stands. Take this request up again, or withdraw it.",
+    "open": "Open the resignation",
+    "resume": "Take up again",
+    "resumed": "Sent for approval again",
+    "heldTitle": "A request about this person is set aside",
+    "heldBody": "Withdraw it, or reject this resignation and take it up again, before approving.",
+    "heldOpen": "Open it"
+  },
   "errors": {
     "generic": "That could not be done.",
     "noNotice": "The notice period for this person’s grade could not be read, so nothing was assumed. Someone who manages policies sets it for the grade, then try again.",
@@ -409,6 +423,10 @@
     "releaseNotAllowed": "That release does not apply to this kind of exit. When the company ends an employment, it waives the rest of the notice or pays in lieu.",
     "inLieuNotPaid": "The settlement would pay nothing in lieu of notice for this exit: the settlement policy does not pay it on that day. Choose another release.",
     "lastDayPaid": "Payroll has already locked or paid the month of that last working day. Choose a later day, or payroll corrects it in a later run.",
+    "notSetAside": "This request is not set aside.",
+    "resignationOpen": "The resignation still stands: reject it, or wait for it to be withdrawn, first.",
+    "setAsideOpen": "A request about this person is set aside. Withdraw it, or reject this resignation and take the request up again, before approving.",
+    "anotherDecides": "Someone else in HR takes this decision.",
     "onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first.",
     "movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat.",
     "settlementFailed": "The settlement could not be opened. Open it again once the cause is fixed.",

@@ -1,13 +1,5 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
-import {
-  employments,
-  exitCaseChanges,
-  exitCases,
-  exitEvents,
-  people,
-  settlements,
-  type ExitCaseRow,
-} from '@solarhr/db';
+import { employments, exitCaseChanges, exitCases, exitEvents, people, settlements, type ExitCaseRow, approvalRequests } from '@solarhr/db';
 import {
   ConflictError,
   DomainError,
@@ -235,4 +227,40 @@ export const personToTell = async (
 export function refuseFutureDeath(reason: string, lastDay: string, today: string): void {
   if (reason === 'death' && lastDay > today)
     throw new ValidationError('errors.offboarding.badDate');
+}
+
+/**
+ * A case locked together with its approval request, in the one order: the request, then the case.
+ * The engine decides in that order (it locks the request, its handler the case), so everything that
+ * holds both takes them so. With the settlement's order (gate.ts): approval request, settlement
+ * row, exit case, clearance item.
+ */
+export async function lockWithRequest(s: ScopedSession, caseId: string): Promise<ExitCaseRow> {
+  const peek = await caseRow(s, caseId);
+  if (peek.approvalRequestId)
+    await trustedSession(s)
+      .tx.select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.id, peek.approvalRequestId),
+        ),
+      )
+      .for('update');
+  return caseRow(s, caseId, { lock: true });
+}
+
+/** A request that stepped aside for this employment's resignation, if one waits. */
+export async function setAsideOf(s: ScopedSession, employmentId: string): Promise<ExitCaseRow[]> {
+  return trustedSession(s)
+    .tx.select()
+    .from(exitCases)
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.employmentId, employmentId),
+        eq(exitCases.stage, 'set_aside'),
+      ),
+    );
 }

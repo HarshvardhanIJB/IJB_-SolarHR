@@ -1,23 +1,7 @@
 import { z } from 'zod';
 import { and, eq } from '@solarhr/db/orm';
 import { exitCases, type ExitCaseRow, EXIT_RELEASES } from '@solarhr/db';
-import {
-  AccessDeniedError,
-  approveRequest,
-  ConflictError,
-  defineApprovalEntity,
-  getFieldCipher,
-  hasPermission,
-  NotFoundError,
-  rejectRequest,
-  resubmitRequest,
-  ScopedSession,
-  sendBackRequest,
-  submitForApproval,
-  ValidationError,
-  withdrawRequest,
-  type ApprovalOutcomeContext,
-} from '@solarhr/core';
+import { AccessDeniedError, approveRequest, ConflictError, defineApprovalEntity, getFieldCipher, hasPermission, NotFoundError, rejectRequest, resubmitRequest, ScopedSession, sendBackRequest, submitForApproval, ValidationError, withdrawRequest, type ApprovalOutcomeContext, withdrawRequestAsSystem } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
@@ -25,24 +9,13 @@ import { createChecklist, endFor, payrollClosed, settleFor } from './apply';
 import { now } from './clock';
 import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
-import {
-  caseRow,
-  event,
-  gradeNoticeDays,
-  leavesNoAdministrator,
-  liveCaseOf,
-  liveJob,
-  personToTell,
-  personUser,
-  refuseFutureDeath,
-  updateCase,
-} from './load';
+import { caseRow, event, gradeNoticeDays, leavesNoAdministrator, liveCaseOf, liveJob, personToTell, personUser, refuseFutureDeath, updateCase, lockWithRequest, setAsideOf } from './load';
 import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
 import { NO_NOTICE_REASONS, noticeEnds, releaseProblem, type Release } from './pure/notice';
-import { HR_REASONS, SENSITIVE_REASONS } from './pure/stages';
+import { HR_REASONS, SENSITIVE_REASONS, shownToPerson } from './pure/stages';
 
 /*
  * Raising and deciding an exit (OFF-01). A resignation is raised by the employee, accepted by their
@@ -105,12 +78,13 @@ async function submit(
   entityType: string,
   row: ExitCaseRow,
   title: string,
+  makerId: string = s.actor.userId!,
 ): Promise<string> {
   const request = await s.tx.transaction((inner) =>
     submitForApproval(new ScopedSession(inner, s.actor, getFieldCipher()), {
       entityType,
       entityId: row.id,
-      makerId: s.actor.userId!,
+      makerId,
       title,
       facts: {
         subjectId: row.personId,
@@ -125,6 +99,106 @@ async function submit(
 function checkRelease(input: Parameters<typeof releaseProblem>[0]): void {
   const problem = releaseProblem(input);
   if (problem) throw new ValidationError(`errors.offboarding.${problem}`);
+}
+
+/**
+ * The request HR raised that stands and that its person cannot see: locked, for it to step aside
+ * for their resignation. A case they can see is a refusal; one decided meanwhile is no longer here.
+ */
+async function hiddenRequest(s: ScopedSession, caseId: string): Promise<ExitCaseRow | null> {
+  const row = await lockWithRequest(s, caseId);
+  if (row.stage === 'approved' || row.stage === 'left')
+    throw new ConflictError('errors.offboarding.alreadyLeaving');
+  if (row.stage !== 'pending' && row.stage !== 'sent_back') return null;
+  if (shownToPerson(row)) throw new ConflictError('errors.offboarding.caseOpen');
+  return row;
+}
+
+/**
+ * Links the request that stepped aside to the resignation and closes its approval. Only its maker
+ * may withdraw a request, so the system closes this one; it stays hidden from its subject.
+ */
+async function closeSetAside(
+  s: ScopedSession,
+  aside: ExitCaseRow,
+  resignationId: string,
+): Promise<void> {
+  await updateCase(s, aside, { setAsideByCaseId: resignationId });
+  if (aside.approvalRequestId)
+    await withdrawRequestAsSystem(trustedSession(s), aside.approvalRequestId, {
+      comment: 'Set aside: the person resigned.',
+    });
+  await event(s, aside, 'set_aside', { restricted: true });
+  await s.audit({
+    action: 'offboarding.exit.set_aside',
+    entityType: AUDIT.case,
+    entityId: aside.id,
+    before: { stage: aside.stage },
+    after: { stage: 'set_aside' },
+  });
+}
+
+/**
+ * The last approval of a resignation waits while a request about the same person is set aside: it
+ * is withdrawn, or the resignation is rejected and the request resumed, so that a dismissal is never
+ * escaped by a quick approval. Whoever cannot see that request is only told someone else decides.
+ */
+async function refuseWhileSetAside(s: ScopedSession, row: ExitCaseRow): Promise<void> {
+  const [aside] = await setAsideOf(s, row.employmentId);
+  if (!aside) return;
+  const sees =
+    can(s, p['offboarding.case.read']) &&
+    (await s.allows(casesResource, p['offboarding.case.read'], {
+      orgId: s.actor.orgId,
+      legalEntityId: aside.legalEntityId,
+      departmentId: aside.departmentId,
+      personId: aside.personId,
+    }));
+  throw new ConflictError(
+    sees ? 'errors.offboarding.setAsideOpen' : 'errors.offboarding.anotherDecides',
+  );
+}
+
+/** HR takes a set-aside request up again, once the resignation no longer stands. */
+export async function resumeExit(s: ScopedSession, caseId: string): Promise<void> {
+  const userId = requireUser(s);
+  const row = await caseRow(s, caseId, { lock: true });
+  await requireInScope(s, row, p['offboarding.case.raise']);
+  if ((await personUser(s, row.personId)) === userId)
+    throw new ConflictError('errors.offboarding.ownExit');
+  if (row.stage !== 'set_aside') throw new ConflictError('errors.offboarding.notSetAside');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const job = await liveJob(s, row.personId, today);
+  if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
+  if (await liveCaseOf(s, row.employmentId))
+    throw new ConflictError('errors.offboarding.resignationOpen');
+  const resumed = await oneOpenCase(
+    updateCase(s, row, {
+      stage: 'pending',
+      setAsideByCaseId: null,
+      setAsideOn: null,
+      approvedLastDay: null,
+      decidedAt: null,
+    }),
+  );
+  const sensitive = (SENSITIVE_REASONS as readonly string[]).includes(row.reason);
+  const requestId = await submit(
+    s,
+    sensitive ? TERMINATION_ENTITY : SEPARATION_ENTITY,
+    resumed,
+    `Exit: ${job.personName}`,
+    // Whoever raised it stays its maker, so neither they nor whoever resumes it can approve it.
+    row.raisedBy ?? userId,
+  );
+  await updateCase(s, resumed, { approvalRequestId: requestId });
+  await event(s, row, 'resumed', { restricted: true });
+  await s.audit({
+    action: 'offboarding.exit.resumed',
+    entityType: AUDIT.case,
+    entityId: row.id,
+    before: { stage: 'set_aside' },
+    after: { stage: 'pending' },
+  });
 }
 
 /**
@@ -158,10 +232,11 @@ export async function resign(
   const today = await orgToday(s.tx, s.actor.orgId);
   const job = await liveJob(s, personId, today);
   if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
-  // A contract end or retirement nobody has raised yet never stands in the way of a resignation.
+  // Nothing the person cannot see refuses their resignation: a proposal nobody raised gives way,
+  // and a request waiting for approval steps aside. Anything they can see stands.
   const standing = await liveCaseOf(s, job.employmentId);
-  if (standing && standing.stage !== 'proposed')
-    throw new ConflictError('errors.offboarding.caseOpen');
+  const hidden =
+    standing && standing.stage !== 'proposed' ? await hiddenRequest(s, standing.id) : null;
   const required = await gradeNoticeDays(s, job.gradeCode, today);
   const lastDay = input.lastDay ?? noticeEnds(today, required);
   const early = lastDay < noticeEnds(today, required) && required > 0;
@@ -174,7 +249,9 @@ export async function resign(
     release: releaseKind,
     releaseReason: input.releaseReason ?? null,
   });
-  if (standing) await supersedeProposal(s, standing.id);
+  if (standing?.stage === 'proposed') await supersedeProposal(s, standing.id);
+  // Out of the way first: one case per employment is live at a time.
+  if (hidden) await updateCase(s, hidden, { stage: 'set_aside', setAsideOn: today });
   const [row] = await oneOpenCase(
     trustedSession(s)
       .tx.insert(exitCases)
@@ -201,6 +278,7 @@ export async function resign(
       })
       .returning(),
   );
+  if (hidden) await closeSetAside(s, hidden, row!.id);
   const requestId = await submit(s, RESIGNATION_ENTITY, row!, `Resignation: ${job.personName}`);
   await updateCase(s, row!, { approvalRequestId: requestId });
   await event(s, row!, 'raised');
@@ -324,7 +402,7 @@ export async function resubmitExit(
   },
 ): Promise<void> {
   const userId = requireUser(s);
-  const row = await caseRow(s, raw.caseId, { lock: true });
+  const row = await lockWithRequest(s, raw.caseId);
   if (raiserOf(row) !== userId) throw new NotFoundError();
   if (row.stage !== 'sent_back' || !row.approvalRequestId)
     throw new ConflictError('errors.offboarding.notSentBack');
@@ -364,7 +442,23 @@ export async function resubmitExit(
 /** The raiser takes back an exit not yet approved (a resignation is withdrawn freely). */
 export async function withdrawExit(s: ScopedSession, caseId: string): Promise<void> {
   const userId = requireUser(s);
-  const row = await caseRow(s, caseId, { lock: true });
+  const row = await lockWithRequest(s, caseId);
+  // A set-aside request has no approval to take back: anyone who raises exits in scope may end it.
+  if (row.stage === 'set_aside') {
+    await requireInScope(s, row, p['offboarding.case.raise']);
+    if ((await personUser(s, row.personId)) === userId)
+      throw new ConflictError('errors.offboarding.ownExit');
+    await updateCase(s, row, { stage: 'withdrawn', decidedAt: new Date() });
+    await event(s, row, 'withdrawn', { restricted: true });
+    await s.audit({
+      action: 'offboarding.exit.withdrawn',
+      entityType: AUDIT.case,
+      entityId: row.id,
+      before: { stage: 'set_aside' },
+      after: { stage: 'withdrawn' },
+    });
+    return;
+  }
   if (raiserOf(row) !== userId) throw new NotFoundError();
   if (!['pending', 'sent_back'].includes(row.stage) || !row.approvalRequestId)
     throw new ConflictError('errors.offboarding.notWithdrawable');
@@ -424,7 +518,7 @@ export async function decideExit(
 ): Promise<void> {
   const input = decideInput.parse(raw);
   requireUser(s);
-  const row = await caseRow(s, input.caseId, { lock: true });
+  const row = await lockWithRequest(s, input.caseId);
   if (row.stage !== 'pending' || !row.approvalRequestId)
     throw new ConflictError('errors.offboarding.notPending');
   const comment = input.comment?.trim() || null;
@@ -482,6 +576,7 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   if (row.stage !== 'pending') throw new ConflictError('errors.offboarding.notPending');
   if (!reasonOk(row.reason)) throw new ConflictError('errors.offboarding.badReason');
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
+  if (row.reason === 'resignation') await refuseWhileSetAside(session, row);
   await refuseUnpaidInLieu(session, row.release as Release, row.reason, lastDay);
   // A death is recorded whoever it is: there is no role to hand over first.
   if (row.reason !== 'death' && (await leavesNoAdministrator(session, row.personId, lastDay)))

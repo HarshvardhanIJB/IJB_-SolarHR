@@ -27,6 +27,8 @@ export const NEED_KINDS = [
   'settlement_late',
   'no_administrator',
   'exit_access',
+  'exit_set_aside',
+  'exit_set_aside_ended',
   'exit_notice_missing',
   'exit_proposal',
   'exit_clearance',

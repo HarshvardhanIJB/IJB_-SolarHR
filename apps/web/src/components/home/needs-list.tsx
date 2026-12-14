@@ -46,6 +46,8 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   settlement_late: <Wallet />,
   no_administrator: <DoorOpen />,
   exit_access: <DoorOpen />,
+  exit_set_aside: <DoorOpen />,
+  exit_set_aside_ended: <DoorOpen />,
   exit_notice_missing: <DoorOpen />,
   exit_proposal: <DoorOpen />,
   exit_clearance: <ListChecks />,

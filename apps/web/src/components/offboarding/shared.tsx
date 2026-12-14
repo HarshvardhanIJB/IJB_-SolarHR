@@ -17,6 +17,7 @@ export const stageTone = {
   rejected: 'neutral',
   dismissed: 'neutral',
   reinstated: 'neutral',
+  set_aside: 'warning',
 } as const;
 
 export const itemTone = {

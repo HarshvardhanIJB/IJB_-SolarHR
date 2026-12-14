@@ -28,6 +28,7 @@ function functionText(file: string, declaration: string): string {
 const SOURCES: [file: string, declaration: string | null][] = [
   ['cases.ts', 'async function refuseSubject'],
   ['cases.ts', 'async function onApproved'],
+  ['cases.ts', 'async function refuseWhileSetAside'],
   ['cases.ts', 'const settle ='],
   ['changes.ts', 'async function onApproved'],
   ['changes.ts', 'async function applyWithdrawal'],

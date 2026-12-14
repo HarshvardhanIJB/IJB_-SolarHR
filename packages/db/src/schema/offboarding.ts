@@ -12,6 +12,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
 import type { roleAssignments } from './access';
@@ -47,6 +48,8 @@ export const EXIT_STAGES = [
   'proposed',
   'pending',
   'sent_back',
+  // Stepped aside for the person's own resignation: not live until HR resumes it.
+  'set_aside',
   'approved',
   'left',
   'withdrawn',
@@ -145,6 +148,9 @@ export const exitCases = pgTable(
     accessChangedAt: timestamp('access_changed_at', { withTimezone: true }),
     accessRecord: jsonb('access_record').$type<ExitAccessRecord>(),
     accessProblem: text('access_problem'),
+    /** A request that stepped aside: the resignation it stepped aside for, and the day. */
+    setAsideByCaseId: uuid('set_aside_by_case_id').references((): AnyPgColumn => exitCases.id),
+    setAsideOn: date('set_aside_on'),
     /** What a proposal was made from (`contract_end` or `retirement`) and for which date. */
     proposalKey: text('proposal_key'),
     ...scopeColumns(),

@@ -58,6 +58,8 @@ CREATE TABLE "exit_cases" (
 	"access_changed_at" timestamp with time zone,
 	"access_record" jsonb,
 	"access_problem" text,
+	"set_aside_by_case_id" uuid,
+	"set_aside_on" date,
 	"proposal_key" text,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
@@ -65,7 +67,7 @@ CREATE TABLE "exit_cases" (
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "exit_cases_stage_ck" CHECK ("exit_cases"."stage" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')),
+	CONSTRAINT "exit_cases_stage_ck" CHECK ("exit_cases"."stage" in ('proposed', 'pending', 'sent_back', 'set_aside', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')),
 	CONSTRAINT "exit_cases_origin_ck" CHECK ("exit_cases"."origin" in ('employee', 'hr', 'proposed')),
 	CONSTRAINT "exit_cases_release_ck" CHECK ("exit_cases"."release" in ('none', 'early_release', 'waiver', 'in_lieu')),
 	CONSTRAINT "exit_cases_release_reason_ck" CHECK ("exit_cases"."release" = 'none' or "exit_cases"."release_reason" is not null),
@@ -164,6 +166,7 @@ ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_department_id_
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_employment_id_employments_id_fk" FOREIGN KEY ("employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_set_aside_by_case_id_exit_cases_id_fk" FOREIGN KEY ("set_aside_by_case_id") REFERENCES "public"."exit_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_person_user_id_users_id_fk" FOREIGN KEY ("person_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_raised_by_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_approval_request_id_approval_requests_id_fk" FOREIGN KEY ("approval_request_id") REFERENCES "public"."approval_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -213,6 +216,9 @@ BEGIN
     OR (OLD.stage = 'sent_back' AND NEW.stage IN ('pending', 'withdrawn'))
     OR (OLD.stage = 'approved' AND NEW.stage IN ('left', 'withdrawn', 'reinstated'))
     OR (OLD.stage = 'left' AND NEW.stage = 'reinstated')
+    -- A request set aside for a resignation: resumed to its approver, or withdrawn.
+    OR (OLD.stage IN ('pending', 'sent_back') AND NEW.stage = 'set_aside')
+    OR (OLD.stage = 'set_aside' AND NEW.stage IN ('pending', 'withdrawn'))
   ) THEN
     RAISE EXCEPTION 'an exit case cannot move from % to %', OLD.stage, NEW.stage
       USING ERRCODE = 'check_violation';

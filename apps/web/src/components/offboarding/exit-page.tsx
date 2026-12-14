@@ -84,6 +84,8 @@ export function ExitPage({ caseId }: { caseId: string }) {
           />
         )}
         {v.onlyAdministrator && <AccessProblem problem="blocks_approval" />}
+        {v.setAside && <SetAside view={v} />}
+        {v.heldBy.length > 0 && <Held view={v} />}
         {v.can.decide && <Decide view={v} />}
         <Notice view={v} />
         {v.stage === 'proposed' && <Proposal view={v} />}
@@ -252,6 +254,68 @@ function Reopened({ view }: { view: View }) {
           )
         }
       />
+    </div>
+  );
+}
+
+/** A request that stepped aside for the person's resignation, and what HR can do with it. */
+function SetAside({ view }: { view: View }) {
+  const t = useNs('offboarding.setAside');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const resume = trpc.offboarding.resume.useMutation();
+  const aside = view.setAside!;
+  const ended = ['withdrawn', 'rejected'].includes(aside.resignationStage);
+  return (
+    <div data-testid="set-aside">
+      <Banner
+        tone="warning"
+        title={t('title', { date: day(aside.on) })}
+        action={
+          view.can.resume ? (
+            <Button
+              size="sm"
+              loading={resume.isPending}
+              onClick={() =>
+                resume.mutate(
+                  { caseId: view.id },
+                  {
+                    onSuccess: () => {
+                      toast({ title: t('resumed'), tone: 'positive' });
+                      refresh();
+                    },
+                    onError: fail,
+                  },
+                )
+              }
+            >
+              {t('resume')}
+            </Button>
+          ) : undefined
+        }
+      >
+        {ended ? t('ended') : t('live')}{' '}
+        <Link href={`/staff/people/exits/${aside.byCaseId}`} className="underline">
+          {t('open')}
+        </Link>
+      </Banner>
+    </div>
+  );
+}
+
+/** On a resignation: what is set aside for it, which its last approval waits for. */
+function Held({ view }: { view: View }) {
+  const t = useNs('offboarding.setAside');
+  return (
+    <div data-testid="held-by">
+      <Banner tone="warning" title={t('heldTitle')}>
+        {t('heldBody')}{' '}
+        {view.heldBy.map((h) => (
+          <Link key={h.id} href={`/staff/people/exits/${h.id}`} className="underline">
+            {t('heldOpen')}
+          </Link>
+        ))}
+      </Banner>
     </div>
   );
 }

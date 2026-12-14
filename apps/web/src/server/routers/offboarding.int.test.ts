@@ -56,6 +56,7 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.decide': (c, i) => c.offboarding.decide({ caseId: i.caseId, action: 'reject' }),
   'offboarding.resubmit': (c, i) => c.offboarding.resubmit({ caseId: i.caseId }),
   'offboarding.withdraw': (c, i) => c.offboarding.withdraw({ caseId: i.caseId }),
+  'offboarding.resume': (c, i) => c.offboarding.resume({ caseId: i.caseId }),
   'offboarding.dismiss': (c, i) => c.offboarding.dismiss({ caseId: i.caseId, reason: 'Renewed' }),
   'offboarding.change.request': (c, i) =>
     c.offboarding.change.request({ caseId: i.caseId, kind: 'withdraw', reason: 'Staying on' }),

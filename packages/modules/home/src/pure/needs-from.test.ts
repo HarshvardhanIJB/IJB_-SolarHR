@@ -288,6 +288,8 @@ describe('settlement rows (WP-37)', () => {
         access: 0,
         noAdministrator: 0,
         noticeMissing: 0,
+        setAside: 0,
+        setAsideEnded: 0,
       }),
     ).toEqual([]);
     expect(
@@ -300,10 +302,14 @@ describe('settlement rows (WP-37)', () => {
         access: 1,
         noAdministrator: 1,
         noticeMissing: 1,
+        setAside: 1,
+        setAsideEnded: 1,
       }).map((r) => [r.kind, r.count, r.href]),
     ).toEqual([
       ['no_administrator', 1, '/staff/people'],
       ['exit_access', 1, '/staff/people/exits'],
+      ['exit_set_aside', 1, '/staff/people/exits'],
+      ['exit_set_aside_ended', 1, '/staff/people/exits'],
       ['exit_notice_missing', 1, '/staff/settings/grades'],
       ['exit_proposal', 1, '/staff/people/exits'],
       ['exit_clearance', 3, '/staff/people/exits/clearance'],

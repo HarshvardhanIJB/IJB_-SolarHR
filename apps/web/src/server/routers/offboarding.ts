@@ -27,6 +27,7 @@ import {
   resign,
   resignInput,
   resubmitExit,
+  resumeExit,
   restoreAccessAfterReinstatement,
   decideExit,
   requestChange,
@@ -113,6 +114,10 @@ export const offboardingRouter = router({
     }),
   withdraw: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => withdrawExit(s, input.caseId));
+    return ok;
+  }),
+  resume: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => resumeExit(s, input.caseId));
     return ok;
   }),
   dismiss: authedProcedure.input(caseId.extend({ reason })).mutation(async ({ ctx, input }) => {
