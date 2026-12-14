@@ -129,10 +129,9 @@ test('the draft settlement says why it cannot be sent, with the exit, before any
   await page.goto(`/staff/payroll/settlements/${row!.settlement_id}`);
   const blocked = page.getByTestId('blocked');
   await expect(blocked).toContainText('Exit clearance is not complete.');
-  await expect(blocked.getByRole('link', { name: 'Open the exit' })).toHaveAttribute(
-    'href',
-    `/staff/people/exits/${id}`,
-  );
+  // Payroll has its sign-off queue, not the case's page: it is told whom to ask, with no link.
+  await expect(blocked).toContainText('Ask HR, who look after the exit.');
+  await expect(blocked.getByRole('link', { name: 'Open the exit' })).toHaveCount(0);
   await expect(page.getByTestId('send')).toBeDisabled();
   await page.context().close();
 });
