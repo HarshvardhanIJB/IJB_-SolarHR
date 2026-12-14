@@ -291,7 +291,8 @@ export async function gatherFacts(
   // One source of asset recoveries per person: never a typed one beside the register's clearance.
   const typedAsset = recoveries.some((r) => r.recoveryType === 'asset');
   const clearance = typedAsset ? await hasAssetClearance(s, row.personId) : false;
-  if (typedAsset && clearance) problems.push('ASSET_RECOVERY_TWICE');
+  const twice = typedAsset && clearance;
+  if (twice) problems.push('ASSET_RECOVERY_TWICE');
 
   const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
     ? (row.reason as SettlementInput['reason'])
@@ -317,16 +318,22 @@ export async function gatherFacts(
     : false;
   const fingerprint: SettlementFingerprint = {
     v: 1,
-    pay: keyedHash(orgId, { preview: preview.signature, problems, serviceFrom, gratuityPaid }),
+    pay: keyedHash(orgId, {
+      preview: preview.signature,
+      // The register conflict is the `assets` part's to report, not a change of pay.
+      problems: problems.filter((p) => p !== 'ASSET_RECOVERY_TWICE'),
+      serviceFrom,
+      gratuityPaid,
+    }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
     held: keyedHash(orgId, held),
     bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),
     assets:
-      assetLines.length > 0 || (typedAsset && clearance)
+      assetLines.length > 0 || twice
         ? keyedHash(orgId, {
             lines: assetLines.map((a) => [a.clearanceId, a.lineId, a.amountPaise]),
-            twice: typedAsset && clearance,
+            twice,
           })
         : undefined,
   };

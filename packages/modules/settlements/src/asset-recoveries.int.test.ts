@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  approveRequest,
+  loadActor,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -49,7 +55,6 @@ describe.skipIf(!gate.available)('asset-register recoveries in a settlement (dat
   let store: TestObjectStore;
   let st: Story;
   let hr: Actor;
-  let admin: Actor;
   let chetanId: string;
   let settlementId = '';
   const direct = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
@@ -64,7 +69,6 @@ describe.skipIf(!gate.available)('asset-register recoveries in a settlement (dat
     await lockAugust(st);
     chetanId = st.team.fx.persons.chetan;
     hr = await t.actor('hradmin');
-    admin = await t.actor('admin');
     // A safety helmet with no purchase record: the policy's ₹650 when it is not returned.
     await direct(hr, (s) =>
       issueHandover(
@@ -163,7 +167,14 @@ describe.skipIf(!gate.available)('asset-register recoveries in a settlement (dat
     const line = view.clearance!.lines.find((l) => l.description.includes('helmet'))!;
     await direct(hr, (s) => setClearanceLine(s, { lineId: line.id, outcome: 'not_returned' }));
     const { approvalRequestId } = await direct(hr, (s) => submitClearance(s, clearanceId));
-    await direct(admin, (s) => approveRequest(s, approvalRequestId));
+    // Whoever the engine asked: the payroll story adds a second HR administrator.
+    const { rows } = await t.client.pool.query<{ id: string }>(
+      `select approver_id as id from approval_assignments
+        where request_id = $1 and status = 'pending' limit 1`,
+      [approvalRequestId],
+    );
+    const approver = await loadActor(t.client.db, { orgId: t.orgId, userId: rows[0]!.id });
+    await direct(approver, (s) => approveRequest(s, approvalRequestId));
 
     const row = await as(st, st.preparer, (s) => loadSettlement(s, settlementId));
     expect(await as(st, st.preparer, (s) => staleOf(s, row))).toEqual(['assets_changed']);
