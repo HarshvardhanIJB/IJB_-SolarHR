@@ -54,7 +54,9 @@ const shape = (value: unknown) =>
   JSON.parse(
     JSON.stringify(value ?? null)
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>')
-      .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, '<at>'),
+      .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, '<at>')
+      // The audit trail's own running number, shared by every record in the organisation.
+      .replace(/"seq":"?\d+"?/g, '"seq":0'),
   ) as unknown;
 /** A promise and the function that keeps it. */
 const latch = () => {

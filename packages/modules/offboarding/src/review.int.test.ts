@@ -242,6 +242,8 @@ describe.skipIf(!gate.available)('second review guards (database)', { timeout: 1
       .from(exitEvents)
       .where(and(eq(exitEvents.caseId, proposal), eq(exitEvents.action, 'superseded')));
     expect(events).toHaveLength(1);
+    // Their own resignation, which they can see, does refuse a second.
+    expect(await refusal(as(employee, (s) => resign(s, {})))).toBe('errors.offboarding.caseOpen');
     await as(employee, (s) => withdrawExit(s, beside.id));
   });
 
@@ -250,7 +252,7 @@ describe.skipIf(!gate.available)('second review guards (database)', { timeout: 1
     expect(await refusal(raise('POS-0007', 'end_of_contract'))).toBe('errors.offboarding.caseOpen');
     await link('POS-0007', 'employee');
     const employee = await t.actor('employee');
-    expect(await refusal(as(employee, (s) => resign(s, {})))).toBe('errors.offboarding.caseOpen');
+    // A request they cannot see does not refuse their resignation (set-aside.int.test.ts).
     await decide(id, 'approve');
     expect(await refusal(raise('POS-0007', 'end_of_contract'))).toBe(
       'errors.offboarding.alreadyLeaving',

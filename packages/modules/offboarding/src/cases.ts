@@ -453,6 +453,7 @@ export async function resubmitExit(
     release: releaseKind,
     releaseReason,
   });
+  await refuseUnpaidInLieu(s, releaseKind, row.reason, lastDay);
   await updateCase(s, row, {
     stage: 'pending',
     proposedLastDay: lastDay,

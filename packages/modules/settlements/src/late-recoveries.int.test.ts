@@ -300,7 +300,10 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
       lateRecoveries: [{ amount: '65000', recorded: true }],
     });
     // The amount recorded is kept, whatever the register says afterwards.
-    await rewrite(`update asset_clearance_lines set final_paise = 1 where org_id = $1`, [t.orgId]);
+    await rewrite(
+      `update asset_clearance_lines set final_paise = 1, adjust_reason = 'Changed later' where org_id = $1`,
+      [t.orgId],
+    );
     expect(await figures()).toMatchObject({ amountDue: '65000' });
 
     await refusesEvery([
