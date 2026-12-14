@@ -1,10 +1,5 @@
-import { assetPermissions, openClearance } from '@solarhr/module-assets';
-import {
-  AccessDeniedError,
-  ConflictError,
-  NotFoundError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { assetsPermissions, openClearance } from '@solarhr/module-assets';
+import { AccessDeniedError, ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { can, requireUser } from './context';
 import { caseRow } from './load';
 import { levelOf } from './read';
@@ -20,7 +15,7 @@ export async function openExitAssetClearance(
   caseId: string,
 ): Promise<{ personId: string }> {
   requireUser(s);
-  if (!can(s, assetPermissions['assets.recovery.prepare'])) throw new AccessDeniedError();
+  if (!can(s, assetsPermissions['assets.recovery.prepare'])) throw new AccessDeniedError();
   const row = await caseRow(s, caseId);
   if ((await levelOf(s, row)) !== 'full') throw new NotFoundError();
   if (!['approved', 'left'].includes(row.stage) || !row.approvedLastDay)

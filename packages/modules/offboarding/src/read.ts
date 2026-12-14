@@ -1,4 +1,4 @@
-import { assetPermissions } from '@solarhr/module-assets';
+import { assetsPermissions } from '@solarhr/module-assets';
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   exitCases,
@@ -651,7 +651,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         !!clearance &&
         clearance.assets.outstanding > 0 &&
         liveUser !== userId &&
-        can(s, assetPermissions['assets.recovery.prepare']),
+        can(s, assetsPermissions['assets.recovery.prepare']),
       close:
         row.reason === 'resignation' &&
         row.stage === 'sent_back' &&
