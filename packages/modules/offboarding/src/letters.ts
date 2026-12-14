@@ -26,7 +26,7 @@ import { AUDIT, LETTER_DOCUMENT_TYPE, LETTER_TEMPLATES } from './constants';
 import { casesResource, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
 import { clearanceOf } from './clearance';
-import { caseRow, event, personUser } from './load';
+import { caseRow, event, personUser, personToTell } from './load';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { policyOn } from './policy';
@@ -356,7 +356,7 @@ export async function signLetter(
   await notifyQuietly(
     s,
     exitEvents.letterReady,
-    [await personUser(s, row.personId)],
+    [await personToTell(s, row)],
     {},
     '/staff/me/exit',
   );

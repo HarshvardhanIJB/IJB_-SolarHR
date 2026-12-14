@@ -8,7 +8,14 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
-import { decideExit, exitWork, getExit, raiseExit, runOffboardingDaily } from './index';
+import {
+  decideExit,
+  exitWork,
+  getExit,
+  interviewFor,
+  raiseExit,
+  runOffboardingDaily,
+} from './index';
 import { addDays } from './pure/dates';
 import { seedOffboardingForTest } from './testing';
 
@@ -165,5 +172,53 @@ describe.skipIf(!gate.available)('access of a leaver (database)', { timeout: 180
       .from(users)
       .where(eq(users.id, t.userId('employee')));
     expect(user!.status).toBe('active');
+  });
+
+  it('closes the sign-in at once on a death, writes nothing to it and offers no interview', async () => {
+    await link('POS-0009', 'director');
+    const userId = t.userId('director');
+    const raiseDeath = (lastDay: string) =>
+      as(hrAdmin, (s) =>
+        raiseExit(s, {
+          personId: person('POS-0009'),
+          reason: 'death',
+          noticeStart: today,
+          lastDay,
+        }),
+      );
+    expect(await refusal(raiseDeath(addDays(today, 1)))).toBe('errors.offboarding.badDate');
+    const { id } = await raiseDeath(today);
+    const told = async () =>
+      (
+        await t.client.pool.query<{ n: number }>(
+          `select count(*)::int as n from notifications where user_id = $1`,
+          [userId],
+        )
+      ).rows[0]!.n;
+    const before = await told();
+    await approve(id);
+    expect(await caseRow(id)).toMatchObject({ stage: 'approved', accessState: 'disabled' });
+    const [user] = await t.client.db.select().from(users).where(eq(users.id, userId));
+    expect(user!.status).toBe('disabled');
+    expect(await told()).toBe(before);
+    expect((await as(hrAdmin, (s) => getExit(s, id))).interview).toBeNull();
+    expect(await refusal(as(hrAdmin, (s) => interviewFor(s, id)))).toBe('errors.core.notFound');
+    // The daily job leaves it closed: no former access later.
+    await runOffboardingDaily(t.client.db, { now: noon(addDays(today, 1)) });
+    expect(await caseRow(id)).toMatchObject({
+      stage: 'left',
+      accessState: 'disabled',
+      accessProblem: null,
+    });
+    const roles_ = await t.client.db
+      .select({ id: roleAssignments.id })
+      .from(roleAssignments)
+      .where(
+        and(
+          eq(roleAssignments.userId, userId),
+          eq(roleAssignments.roleId, (await roleId('former_employee'))!),
+        ),
+      );
+    expect(roles_).toEqual([]);
   });
 });

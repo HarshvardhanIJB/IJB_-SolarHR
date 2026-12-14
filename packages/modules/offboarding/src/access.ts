@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lt, ne, or, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, lt, or, sql } from '@solarhr/db/orm';
 import {
   employments,
   exitCases,
@@ -10,11 +10,11 @@ import {
 import {
   changeExitAccess,
   ConflictError,
-  DomainError,
   systemActor,
   withScope,
   type ScopedSession,
 } from '@solarhr/core';
+import { changeAccess, hasOtherJob } from './account';
 import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { orgToday } from './context';
@@ -29,7 +29,7 @@ import {
 } from './load';
 import { markReinstated } from './reinstate';
 import { employmentReopened } from './pure/stages';
-import { FORMER_ROLE, FORMER_ROLE_SPEC } from './permissions';
+import { FORMER_ROLE } from './permissions';
 import { policyOn } from './policy';
 import { ACCESS_RETRY, mergeAccessRecord } from './pure/access';
 import { addDays, birthdayAt, monthEnd } from './pure/dates';
@@ -64,28 +64,6 @@ async function eachOrg(db: Database, work: (orgId: string) => Promise<void>, res
       console.warn(`[offboarding] daily work failed: ${(error as Error).name}`);
     }
   }
-}
-
-/** Another open job: the person was hired again (or holds a second one); their access is its. */
-async function hasOtherJob(
-  s: ScopedSession,
-  row: Pick<ExitCaseRow, 'personId' | 'employmentId'>,
-  today: string,
-): Promise<boolean> {
-  const [other] = await trustedSession(s)
-    .tx.select({ id: employments.id })
-    .from(employments)
-    .where(
-      and(
-        eq(employments.orgId, s.actor.orgId),
-        eq(employments.personId, row.personId),
-        ne(employments.id, row.employmentId),
-        isNull(employments.continuedByEmploymentId),
-        or(isNull(employments.endDate), gte(employments.endDate, today)),
-      ),
-    )
-    .limit(1);
-  return Boolean(other);
 }
 
 async function noteAccessProblem(
@@ -153,66 +131,6 @@ async function leaveDue(db: Database, orgId: string, now: Date, result: DailyRes
       console.warn(`[offboarding] leave failed: ${(error as Error).name}`);
       await recordFailure(db, orgId, id, 'not_changed');
     }
-  }
-}
-
-type AccessOutcome = Pick<
-  typeof exitCases.$inferInsert,
-  'accessState' | 'accessUntil' | 'accessRecord' | 'accessChangedAt'
-> & { accessProblem: ExitAccessProblem | null; failed?: boolean };
-
-/** The account change of a person who has left; what could not be done is said, not thrown. */
-async function changeAccess(
-  s: ScopedSession,
-  row: ExitCaseRow,
-  lastDay: string,
-  today: string,
-  now: Date,
-): Promise<AccessOutcome> {
-  const userId = await personUser(s, row.personId);
-  if (!userId) return { accessState: 'staff', accessProblem: null };
-  if (await hasOtherJob(s, row, today))
-    return { accessState: 'staff', accessUntil: null, accessProblem: 'still_employed' };
-  // The staff roles were ended before; only the former-employee access is still owed.
-  const formerOnly = row.accessProblem === 'former_access';
-  let accessUntil: string | null = null;
-  try {
-    const policy = await policyOn(s, lastDay);
-    accessUntil = addDays(lastDay, Math.max(1, policy.formerAccessDays));
-  } catch (error) {
-    // Without the number of days nobody gets former access; the staff roles still end.
-    if (!(error instanceof DomainError)) throw error;
-  }
-  await s.tx.execute(sql`savepoint offboarding_access`);
-  try {
-    const out = await changeExitAccess(s.tx, s.actor, {
-      mode: 'leave',
-      userId,
-      lastWorkingDay: lastDay,
-      formerRole: FORMER_ROLE_SPEC,
-      accessUntil,
-      formerOnly,
-    });
-    await s.tx.execute(sql`release savepoint offboarding_access`);
-    return {
-      accessState: 'former',
-      accessUntil: out.formerGranted ? accessUntil : null,
-      accessRecord: mergeAccessRecord(row.accessRecord, out.record),
-      accessChangedAt: now,
-      accessProblem: out.formerGranted ? null : 'former_access',
-      failed: !out.formerGranted,
-    };
-  } catch (error) {
-    await s.tx.execute(sql`rollback to savepoint offboarding_access`);
-    if (formerOnly) return { accessProblem: 'former_access', failed: true };
-    const onlyAdmin =
-      error instanceof DomainError && error.code === 'errors.core.onlyAdministrator';
-    return {
-      accessState: 'staff',
-      accessUntil: null,
-      accessProblem: onlyAdmin ? 'only_administrator' : 'not_changed',
-      failed: true,
-    };
   }
 }
 

@@ -523,7 +523,10 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
             })),
           }
         : null,
-    interview: full && approvedish ? { answered: await interviewAnswered(s, row.id) } : null,
+    interview:
+      full && approvedish && row.reason !== 'death'
+        ? { answered: await interviewAnswered(s, row.id) }
+        : null,
     rehire:
       full &&
       ((await covers(s, row, p['offboarding.rehire.read'])) ||
@@ -566,7 +569,10 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         !clearance.state.complete &&
         (await covers(s, row, p['offboarding.clearance.override'])),
       prepareLetters: approvedish && (await covers(s, row, p['offboarding.letter.issue'])),
-      recordInterview: approvedish && (await covers(s, row, p['offboarding.interview.record'])),
+      recordInterview:
+        approvedish &&
+        row.reason !== 'death' &&
+        (await covers(s, row, p['offboarding.interview.record'])),
       readInterview: approvedish && (await covers(s, row, p['offboarding.interview.read'])),
       rehire: approvedish && (await covers(s, row, p['offboarding.rehire.manage'])),
       restoreAccess:

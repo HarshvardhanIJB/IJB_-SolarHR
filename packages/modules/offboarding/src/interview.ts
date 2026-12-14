@@ -77,7 +77,8 @@ export async function interviewFor(s: ScopedSession, caseId: string): Promise<In
   requireUser(s);
   const row = await caseRow(s, caseId);
   const own = (await myPersonId(s)) === row.personId;
-  if (own && !shownToPerson(row)) throw new NotFoundError();
+  // Nobody is interviewed after a death.
+  if (row.reason === 'death' || (own && !shownToPerson(row))) throw new NotFoundError();
   const read = own || (await inScope(s, row, p['offboarding.interview.read']));
   const record = !own && (await inScope(s, row, p['offboarding.interview.record']));
   if (!read && !record) throw new NotFoundError();
@@ -127,6 +128,7 @@ export async function submitInterview(
   const input = answerInput.parse(raw);
   const userId = requireUser(s);
   const row = await caseRow(s, input.caseId, { lock: true });
+  if (row.reason === 'death') throw new NotFoundError();
   const own = (await myPersonId(s)) === row.personId;
   if (own) {
     if (!can(s, p['offboarding.exit.own']) || !shownToPerson(row)) throw new NotFoundError();

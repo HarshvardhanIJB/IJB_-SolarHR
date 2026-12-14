@@ -308,6 +308,8 @@ export type ExitAccessChange =
       userId: string;
       formerRoleKey: string;
       today: string;
+      /** A death: the sign-in closes whatever roles still run. */
+      evenWithRoles?: boolean;
     }
   | {
       /**
@@ -452,9 +454,11 @@ export async function changeExitAccess(
       }
     } else if (change.mode === 'disable') {
       const formerId = await roleIdOf(change.formerRoleKey);
-      result.stillStaff = held.some(
-        (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.today),
-      );
+      result.stillStaff =
+        !change.evenWithRoles &&
+        held.some(
+          (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.today),
+        );
       if (!result.stillStaff) {
         if (status !== 'disabled') {
           status = 'disabled';

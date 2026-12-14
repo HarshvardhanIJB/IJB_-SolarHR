@@ -20,7 +20,9 @@ import {
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
+import { changeAccess } from './account';
 import { createChecklist, endFor, settleFor } from './apply';
+import { now } from './clock';
 import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import {
@@ -30,6 +32,7 @@ import {
   leavesNoAdministrator,
   liveCaseOf,
   liveJob,
+  personToTell,
   personUser,
   updateCase,
 } from './load';
@@ -196,6 +199,8 @@ export async function raiseExit(
   const subjectUser = await personUser(s, input.personId);
   if (subjectUser === userId) throw new ConflictError('errors.offboarding.ownExit');
   if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
+  if (input.reason === 'death' && input.lastDay > today)
+    throw new ValidationError('errors.offboarding.badDate');
   const noNotice = (NO_NOTICE_REASONS as readonly string[]).includes(input.reason);
   const required = noNotice ? 0 : await gradeNoticeDays(s, job.gradeCode, input.noticeStart);
   checkRelease({
@@ -392,6 +397,8 @@ export async function decideExit(
   if (input.lastDay) {
     if (!hasPermission(s.actor, p['offboarding.case.approve']))
       throw new AccessDeniedError('errors.offboarding.notApprover');
+    if (row.reason === 'death' && input.lastDay > (await orgToday(s.tx, s.actor.orgId)))
+      throw new ValidationError('errors.offboarding.badDate');
     const releaseKind = (input.release ?? 'none') as Release;
     checkRelease({
       reason: row.reason,
@@ -442,7 +449,13 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
     decidedAt: new Date(),
     employmentEnded: ended,
   });
-  await createChecklist(session, approved, await orgToday(session.tx, session.actor.orgId));
+  const today = await orgToday(session.tx, session.actor.orgId);
+  await createChecklist(session, approved, today);
+  if (row.reason === 'death') {
+    // The sign-in of someone who died is closed now, not when the daily job next runs.
+    const { failed: _, ...access } = await changeAccess(session, approved, lastDay, today, now());
+    approved = await updateCase(session, approved, access);
+  }
   approved = await settleFor(session, approved, lastDay, approved.release as Release);
   await event(session, approved, 'approved', { comment: context.comment });
   await session.audit({
@@ -460,7 +473,7 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   await notifyQuietly(
     session,
     exitEvents.approved,
-    [await personUser(session, row.personId)],
+    [await personToTell(session, row)],
     { lastDay },
     '/staff/me/exit',
   );
@@ -491,7 +504,7 @@ const settle =
       await notifyQuietly(
         session,
         exitEvents.decided,
-        [await personUser(session, row.personId)],
+        [await personToTell(session, row)],
         { outcome: stage === 'rejected' ? 'not accepted' : 'sent back' },
         '/staff/me/exit',
       );

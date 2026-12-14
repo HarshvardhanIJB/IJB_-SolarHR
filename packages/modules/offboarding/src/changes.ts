@@ -28,7 +28,7 @@ import {
 import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
-import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase } from './load';
+import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase, personToTell } from './load';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
@@ -286,7 +286,7 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   await notifyQuietly(
     session,
     exitEvents.changed,
-    [await personUser(session, row.personId)],
+    [await personToTell(session, row)],
     { outcome: 'approved' },
     '/staff/me/exit',
   );

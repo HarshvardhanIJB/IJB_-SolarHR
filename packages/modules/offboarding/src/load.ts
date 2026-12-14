@@ -197,3 +197,9 @@ export async function leavesNoAdministrator(
   if (!userId) return false;
   return isOnlyAdministrator(trustedSession(s).tx, s.actor.orgId, userId, addDays(lastDay, 1));
 }
+
+/** Who to write to about their own exit: nobody after a death. */
+export const personToTell = async (
+  s: ScopedSession,
+  row: Pick<ExitCaseRow, 'personId' | 'reason'>,
+): Promise<string | null> => (row.reason === 'death' ? null : personUser(s, row.personId));
