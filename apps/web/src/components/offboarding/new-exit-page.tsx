@@ -13,7 +13,7 @@ import {
   Textarea,
   toast,
 } from '@solarhr/ui';
-import { HR_REASONS, noticeEnds } from '@solarhr/module-offboarding/pure';
+import { HR_REASONS, noticeEnds, releasesFor } from '@solarhr/module-offboarding/pure';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -169,7 +169,7 @@ export function NewExitPage({
                     <Select
                       value={release}
                       onValueChange={(v) => setRelease(v as Release)}
-                      options={(['none', 'early_release', 'waiver'] as const).map((r) => ({
+                      options={releasesFor(reason).map((r) => ({
                         value: r,
                         label: tl(r),
                       }))}

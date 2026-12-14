@@ -17,6 +17,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
+import { releasesFor, type Release } from '@solarhr/module-offboarding/pure';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -37,7 +38,6 @@ import {
   useExitFail,
 } from './shared';
 
-type Release = 'none' | 'early_release' | 'waiver';
 
 /** One exit case: the record HR, approvers and the departments clearing it work from. */
 export function ExitPage({ caseId }: { caseId: string }) {
@@ -301,7 +301,7 @@ function Decide({ view }: { view: View }) {
                   <Select
                     value={release}
                     onValueChange={(x) => setRelease(x as Release)}
-                    options={(['none', 'early_release', 'waiver'] as const).map((r) => ({
+                    options={releasesFor(view.reason!).map((r) => ({
                       value: r,
                       label: tl(r),
                     }))}
@@ -946,7 +946,7 @@ function Change({ view }: { view: View }) {
                     <Select
                       value={release}
                       onValueChange={(x) => setRelease(x as Release)}
-                      options={(['none', 'early_release', 'waiver'] as const).map((r) => ({
+                      options={releasesFor(view.reason!).map((r) => ({
                         value: r,
                         label: tl(r),
                       }))}

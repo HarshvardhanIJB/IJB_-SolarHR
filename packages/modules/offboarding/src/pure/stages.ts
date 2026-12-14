@@ -1,3 +1,5 @@
+import { SEPARATION_REASONS, type SeparationReason } from '@solarhr/payroll';
+
 /*
  * Stages of an exit case (the database refuses the same moves, migration 0031):
  *
@@ -10,17 +12,21 @@
  *   approved / left ──employment open again──▶ reinstated   (the case no longer counts as an exit)
  */
 
-export const SENSITIVE_REASONS = ['termination', 'retrenchment', 'dismissal'] as const;
-/** Kinds HR records (everything but a resignation). */
-export const HR_REASONS = [
-  'termination',
-  'retrenchment',
-  'dismissal',
-  'end_of_contract',
+/** Kinds HR records (everything settlements knows but a resignation). */
+export const HR_REASONS = SEPARATION_REASONS.filter(
+  (r): r is Exclude<SeparationReason, 'resignation'> => r !== 'resignation',
+);
+/** Kinds that are nothing against the person; any other, a new one included, is sensitive. */
+const ORDINARY: readonly SeparationReason[] = [
+  'resignation',
   'retirement',
+  'end_of_contract',
   'death',
   'disablement',
-] as const;
+];
+export const SENSITIVE_REASONS: readonly SeparationReason[] = SEPARATION_REASONS.filter(
+  (r) => !ORDINARY.includes(r),
+);
 
 export const OPEN_STAGES = ['proposed', 'pending', 'sent_back', 'approved'] as const;
 

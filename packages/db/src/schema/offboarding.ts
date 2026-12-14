@@ -56,7 +56,7 @@ export type ExitStage = (typeof EXIT_STAGES)[number];
 export const EXIT_LIVE_STAGES = ['proposed', 'pending', 'sent_back', 'approved', 'left'] as const;
 
 export const EXIT_ORIGINS = ['employee', 'hr', 'proposed'] as const;
-export const EXIT_RELEASES = ['none', 'early_release', 'waiver'] as const;
+export const EXIT_RELEASES = ['none', 'early_release', 'waiver', 'in_lieu'] as const;
 export const EXIT_ACCESS_STATES = ['staff', 'former', 'disabled'] as const;
 export const REHIRE_STATUSES = ['eligible', 'not_eligible', 'conditional'] as const;
 
@@ -127,8 +127,6 @@ export const exitCases = pgTable(
     approvalRequestId: uuid('approval_request_id'),
     approvedBy: uuid('approved_by'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
-    /** The employment end this case recorded (taken back on withdrawal). */
-    employmentEnded: boolean('employment_ended').notNull().default(false),
     settlementId: uuid('settlement_id'),
     /** Why the settlement could not be opened at approval (an error code), until it is. */
     settlementProblem: text('settlement_problem'),

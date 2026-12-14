@@ -18,6 +18,7 @@ import {
   parseChecklist,
   parseQuestions,
   releaseProblem,
+  releasesFor,
   shownToPerson,
   employmentReopened,
   visibilityOf,
@@ -43,6 +44,28 @@ describe('dates', () => {
 });
 
 describe('notice', () => {
+  it('never offers to recover a shortfall from someone the company is letting go', () => {
+    expect(releasesFor('resignation')).toEqual(['none', 'early_release', 'waiver']);
+    expect(releasesFor('termination')).toEqual(['none', 'waiver', 'in_lieu']);
+    expect(releasesFor('dismissal')).toEqual(['none', 'waiver']);
+    expect(releasesFor('death')).toEqual(['none']);
+    const base = { noticeStart: '2026-12-01', requiredDays: 60, lastDay: '2026-12-10' };
+    const why = 'Said at the desk';
+    expect(
+      releaseProblem({ ...base, reason: 'termination', release: 'early_release', releaseReason: why }),
+    ).toBe('releaseNotAllowed');
+    expect(
+      releaseProblem({ ...base, reason: 'dismissal', release: 'in_lieu', releaseReason: why }),
+    ).toBe('releaseNotAllowed');
+    // A waiver for a death is a wrong input, said as one.
+    expect(
+      releaseProblem({ ...base, reason: 'death', release: 'waiver', releaseReason: null }),
+    ).toBe('releaseNotNeeded');
+    // Pay in lieu: the days are told as they are.
+    expect(
+      noticeSummary({ ...base, reason: 'termination', release: 'in_lieu' }).forSettlement,
+    ).toEqual({ noticeRequiredDays: 60, noticeServedDays: 10 });
+  });
   it('reads the policy value, and never turns a missing or wrong one into zero', () => {
     expect(noticeDaysOf('60')).toBe(60);
     expect(noticeDaysOf('0')).toBe(0);

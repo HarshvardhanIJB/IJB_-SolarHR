@@ -3,7 +3,7 @@ import { settleFor } from './apply';
 import { AUDIT } from './constants';
 import { requireInScope } from './cases';
 import { requireUser } from './context';
-import { caseRow, event } from './load';
+import { caseRow, event, personUser } from './load';
 import { offboardingPermissions as p } from './permissions';
 import type { Release } from './pure/notice';
 
@@ -15,6 +15,8 @@ export async function reopenSettlementFor(s: ScopedSession, caseId: string): Pro
   requireUser(s);
   const row = await caseRow(s, caseId, { lock: true });
   await requireInScope(s, row, p['offboarding.case.raise']);
+  if ((await personUser(s, row.personId)) === s.actor.userId)
+    throw new ConflictError('errors.offboarding.ownExit');
   if (!['approved', 'left'].includes(row.stage) || !row.approvedLastDay)
     throw new ConflictError('errors.offboarding.notApproved');
   if (row.settlementId) throw new ConflictError('errors.offboarding.settlementOpen');

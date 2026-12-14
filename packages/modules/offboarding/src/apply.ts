@@ -69,16 +69,15 @@ export async function writeTypedExit(
   );
 }
 
-/** Ends the employment on the last working day; true when this case recorded the end. */
+/** Ends the employment on the last working day (someone else may have recorded that day already). */
 export async function endFor(
   s: ScopedSession,
   row: Pick<ExitCaseRow, 'employmentId' | 'reason'>,
   lastDay: string,
-): Promise<boolean> {
+): Promise<void> {
   const job = await employmentRow(s, row.employmentId);
   if (job.continuedByEmploymentId) throw new ConflictError('errors.offboarding.movedSeat');
-  const already = job.endDate === lastDay;
-  if (!already) {
+  if (job.endDate !== lastDay) {
     try {
       await endEmployment(orgSession(s), row.employmentId, {
         endDate: lastDay,
@@ -89,16 +88,20 @@ export async function endFor(
     }
   }
   await writeTypedExit(s, row.employmentId, lastDay);
-  return !already;
 }
 
-/** Takes back the end this case recorded (refused, with words, when it can no longer be). */
+/**
+ * Takes back the end an exit recorded. What the settlement recorded is put back by cancelling the
+ * settlement, which callers do first; an end written by anyone else is refused, never overwritten.
+ */
 export async function reopenFor(
   s: ScopedSession,
-  row: Pick<ExitCaseRow, 'employmentId' | 'reason' | 'employmentEnded'>,
+  row: Pick<ExitCaseRow, 'employmentId'>,
   lastDay: string,
 ): Promise<void> {
-  if (!row.employmentEnded) return;
+  const job = await employmentRow(s, row.employmentId);
+  if (job.endDate === null) return;
+  if (job.endDate !== lastDay) throw new ConflictError('errors.offboarding.endChanged');
   try {
     await reopenEmployment(orgSession(s), row.employmentId, {
       endDate: lastDay,
@@ -242,8 +245,8 @@ export async function reversalProblem(
   if (locked) return 'errors.offboarding.payrollLocked';
   // Withdrawn, or moved later: the seat must still be free after the present last working day.
   if (newLastDay === null || newLastDay > lastDay) {
-    if (!row.employmentEnded) return null;
     const job = await employmentRow(s, row.employmentId);
+    if (job.endDate === null) return null;
     const [later] = await t.tx
       .select({ id: employments.id })
       .from(employments)

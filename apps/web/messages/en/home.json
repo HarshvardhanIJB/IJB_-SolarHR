@@ -114,6 +114,7 @@
     "settlements_approverActedBefore": "You prepared or checked this final settlement, so another person approves it.",
     "settlements_notApproving": "This bonus run is no longer waiting for approval.",
     "settlements_ownBonusRun": "You prepared this bonus run, so another person approves it.",
+    "offboarding_releaseNotAllowed": "That release does not apply to this kind of exit. Choose another and approve again.",
     "offboarding_onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first, then approve.",
     "offboarding_notApprover": "Approving an exit needs the permission to approve exits. Someone who manages approvals reassigns this step to a person who holds it.",
     "offboarding_ownDecision": "This exit is about you, so someone else decides it.",

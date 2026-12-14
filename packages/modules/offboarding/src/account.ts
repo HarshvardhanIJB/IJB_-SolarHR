@@ -63,7 +63,8 @@ export async function changeAccess(
       accessUntil = addDays(lastDay, Math.max(1, policy.formerAccessDays));
     } catch (error) {
       // Without the number of days nobody gets former access; the staff roles still end.
-      if (!(error instanceof DomainError)) throw error;
+      // A database error has spoilt the transaction and must surface; a missing pack must not.
+      if ((error as { cause?: { code?: string } }).cause?.code) throw error;
     }
   await s.tx.execute(sql`savepoint offboarding_access`);
   try {

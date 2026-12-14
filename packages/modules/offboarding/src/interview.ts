@@ -210,6 +210,8 @@ export async function rehireEligibility(
 ): Promise<{ status: (typeof REHIRE_STATUSES)[number]; reason: string; decidedOn: string } | null> {
   if (!can(s, p['offboarding.rehire.read']) && !can(s, p['offboarding.rehire.manage']))
     throw new AccessDeniedError();
+  // Nobody reads their own, whatever they hold.
+  if ((await myPersonId(s)) === input.personId) throw new NotFoundError();
   const [row] = await trustedSession(s)
     .tx.select()
     .from(exitCases)

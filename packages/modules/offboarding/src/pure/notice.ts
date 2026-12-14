@@ -1,3 +1,4 @@
+import { EMPLOYER_ENDED } from '@solarhr/payroll';
 import { addDays, daysInclusive } from './dates';
 
 /*
@@ -7,7 +8,21 @@ import { addDays, daysInclusive } from './dates';
 
 export const NO_NOTICE_REASONS = ['death', 'disablement'] as const;
 
-export type Release = 'none' | 'early_release' | 'waiver';
+export type Release = 'none' | 'early_release' | 'waiver' | 'in_lieu';
+
+/**
+ * What may be true of a notice not served in full. On a resignation: released early at the person's
+ * request, or waived by the company. When the company ends the employment an early release is not
+ * one of them (a shortfall must never be recovered from the person): the company waives the rest,
+ * or pays in lieu, the latter only where the settlement engine pays it (`EMPLOYER_ENDED`).
+ */
+export function releasesFor(reason: string): Release[] {
+  if ((NO_NOTICE_REASONS as readonly string[]).includes(reason)) return ['none'];
+  if (reason === 'resignation') return ['none', 'early_release', 'waiver'];
+  return (EMPLOYER_ENDED as readonly string[]).includes(reason)
+    ? ['none', 'waiver', 'in_lieu']
+    : ['none', 'waiver'];
+}
 
 /**
  * The grade policy's notice period as days, or null when it says nothing usable. Never zero in
@@ -76,8 +91,16 @@ export function releaseProblem(input: {
   lastDay: string;
   release: Release;
   releaseReason: string | null;
-}): 'lastDayBeforeNotice' | 'releaseNeeded' | 'releaseReasonNeeded' | 'releaseNotNeeded' | null {
-  if ((NO_NOTICE_REASONS as readonly string[]).includes(input.reason)) return null;
+}):
+  | 'lastDayBeforeNotice'
+  | 'releaseNeeded'
+  | 'releaseReasonNeeded'
+  | 'releaseNotNeeded'
+  | 'releaseNotAllowed'
+  | null {
+  if ((NO_NOTICE_REASONS as readonly string[]).includes(input.reason))
+    return input.release === 'none' ? null : 'releaseNotNeeded';
+  if (!releasesFor(input.reason).includes(input.release)) return 'releaseNotAllowed';
   if (input.lastDay < input.noticeStart) return 'lastDayBeforeNotice';
   const short =
     input.lastDay < noticeEnds(input.noticeStart, input.requiredDays) && input.requiredDays > 0;

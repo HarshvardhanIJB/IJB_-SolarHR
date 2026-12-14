@@ -178,11 +178,11 @@ async function applyWithdrawal(s: ScopedSession, caseId: string, why: string): P
   const row = await caseRow(s, caseId, { lock: true });
   const lastDay = row.approvedLastDay!;
   assertReversible(await reversalProblem(s, row, null));
+  await cancelSettlementFor(s, row, why);
   await reopenFor(s, row, lastDay);
   await writeTypedExit(s, row.employmentId, null);
-  await cancelSettlementFor(s, row, why);
   await restoreAccess(s, row);
-  await updateCase(s, row, { stage: 'withdrawn', employmentEnded: false, settlementId: null });
+  await updateCase(s, row, { stage: 'withdrawn', settlementId: null });
 }
 
 /**
@@ -222,20 +222,14 @@ async function applyNewDate(
   const newDay = change.newLastDay!;
   assertReversible(await reversalProblem(s, row, newDay));
   await cancelSettlementFor(s, row, 'New last working day');
-  let ended: boolean;
-  if (newDay > oldDay) {
-    // An end cannot be moved later in place: it is taken back, then recorded on the new day.
-    await reopenFor(s, row, oldDay);
-    ended = await endFor(s, row, newDay);
-  } else {
-    ended = (await endFor(s, row, newDay)) || row.employmentEnded;
-  }
+  // An end cannot be moved later in place: it is taken back, then recorded on the new day.
+  if (newDay > oldDay) await reopenFor(s, row, oldDay);
+  await endFor(s, row, newDay);
   const releaseKind = (change.release ?? 'none') as Release;
   row = await updateCase(s, row, {
     approvedLastDay: newDay,
     release: releaseKind,
     releaseReason: releaseKind === 'none' ? null : change.releaseReason,
-    employmentEnded: ended,
     settlementId: null,
   });
   await settleFor(s, row, newDay, releaseKind);

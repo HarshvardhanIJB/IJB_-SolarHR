@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { useCan } from '../org/hooks';
 import { Row, SectionLinks, useNs } from '../records/shared';
 import { day, deadlineTone, stageTone, useExitError } from './shared';
 
@@ -27,7 +28,11 @@ export function ExitsPage() {
   const errorText = useExitError();
   const [show, setShow] = useState<'open' | 'all'>('open');
   const query = trpc.offboarding.list.useQuery({ show }, { retry: false });
-  const queue = trpc.offboarding.clearance.queue.useQuery(undefined, { retry: false });
+  // Whether there is a queue for this reader is their permission, not whether it loaded.
+  const { can } = useCan();
+  const clears = (['it', 'admin', 'finance', 'hr'] as const).some((d) =>
+    can(`offboarding.clearance.${d}`),
+  );
 
   return (
     <Page>
@@ -42,7 +47,7 @@ export function ExitsPage() {
           )
         }
       />
-      {queue.isSuccess && (
+      {clears && (
         <SectionLinks
           label={t('sections')}
           items={[

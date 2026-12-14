@@ -201,7 +201,6 @@ describe.skipIf(!gate.available)(
       expect(row).toMatchObject({
         stage: 'approved',
         approvedLastDay: lastDay,
-        employmentEnded: true,
         approvedBy: hrAdmin.userId,
         settlementProblem: null,
       });

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { ReasonDialog } from '../joining/reason-dialog';
+import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import { useNs } from '../records/shared';
 import { day, stageTone, useExitFail } from './shared';
@@ -35,6 +36,8 @@ export function ExitSummary({
   const clear = trpc.offboarding.clearTypedExit.useMutation();
   const [asking, setAsking] = useState(false);
   const exit = query.data;
+  // A failed load is not "no exit".
+  if (query.isError) return <LoadError query={query} />;
   if (!exit)
     return (
       <div className="flex flex-wrap items-center gap-2">

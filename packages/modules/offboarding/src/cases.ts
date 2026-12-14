@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { and, eq } from '@solarhr/db/orm';
-import { exitCases, type ExitCaseRow } from '@solarhr/db';
+import { exitCases, type ExitCaseRow, EXIT_RELEASES } from '@solarhr/db';
 import {
   AccessDeniedError,
   approveRequest,
@@ -50,7 +50,7 @@ import { HR_REASONS, SENSITIVE_REASONS } from './pure/stages';
  * `offboarding.separation`). The engine keeps the person, and whoever raised it, off every step.
  */
 
-const release = z.enum(['none', 'early_release', 'waiver']);
+const release = z.enum(EXIT_RELEASES);
 const date = z.string().refine(isIsoDate);
 const text = (max: number) => z.string().trim().max(max);
 
@@ -339,6 +339,8 @@ export async function dismissProposal(
   if (!can(s, p['offboarding.case.raise'])) throw new AccessDeniedError();
   const row = await caseRow(s, input.caseId, { lock: true });
   await requireInScope(s, row, p['offboarding.case.raise']);
+  if ((await personUser(s, row.personId)) === s.actor.userId)
+    throw new ConflictError('errors.offboarding.ownExit');
   if (row.stage !== 'proposed') throw new ConflictError('errors.offboarding.notProposed');
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 300)
@@ -441,13 +443,12 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
   if (await leavesNoAdministrator(session, row.personId, lastDay))
     throw new ConflictError('errors.offboarding.onlyAdministrator');
-  const ended = await endFor(session, row, lastDay);
+  await endFor(session, row, lastDay);
   let approved = await updateCase(session, row, {
     stage: 'approved',
     approvedLastDay: lastDay,
     approvedBy: session.actor.userId,
     decidedAt: new Date(),
-    employmentEnded: ended,
   });
   const today = await orgToday(session.tx, session.actor.orgId);
   await createChecklist(session, approved, today);
@@ -466,7 +467,6 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
     after: {
       stage: 'approved',
       lastDay,
-      employmentEnded: ended,
       settlementOpened: approved.settlementId !== null,
     },
   });

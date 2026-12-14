@@ -38,7 +38,8 @@
   "release": {
     "none": "No release",
     "early_release": "Early release at the person’s request",
-    "waiver": "Notice waived by the company"
+    "waiver": "Notice waived by the company",
+    "in_lieu": "Company pays in lieu of the rest"
   },
   "list": {
     "title": "Exits",
@@ -392,6 +393,7 @@
     "positionClosed": "The position is closed. An organisation administrator must reopen it first.",
     "endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
     "endedEarlier": "The employment already ends on an earlier day. An organisation administrator must correct it first.",
+    "releaseNotAllowed": "That release does not apply to this kind of exit. When the company ends an employment, it waives the rest of the notice or pays in lieu.",
     "onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first.",
     "movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat.",
     "settlementFailed": "The settlement could not be opened. Open it again once the cause is fixed.",

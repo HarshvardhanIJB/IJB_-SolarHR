@@ -321,7 +321,7 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     );
     await as(hrAdmin, (s) => approveRequest(s, request!.id));
     const after = await caseOf(id);
-    expect(after).toMatchObject({ stage: 'withdrawn', employmentEnded: false, settlementId: null });
+    expect(after).toMatchObject({ stage: 'withdrawn', settlementId: null });
     expect(await endOf(after.employmentId)).toBeNull();
     const [cancelled] = await t.client.db
       .select()

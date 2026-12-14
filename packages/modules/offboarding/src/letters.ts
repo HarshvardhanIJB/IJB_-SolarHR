@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import { exitLetters, legalEntities, people, type Database, type ExitCaseRow } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -26,7 +26,7 @@ import { AUDIT, LETTER_DOCUMENT_TYPE, LETTER_TEMPLATES } from './constants';
 import { casesResource, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
 import { clearanceOf } from './clearance';
-import { caseRow, event, personUser, personToTell } from './load';
+import { caseRow, employmentRow, event, personToTell, personUser } from './load';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { policyOn } from './policy';
@@ -60,6 +60,8 @@ export async function letterBlocks(
 ): Promise<Record<LetterKind, string | null>> {
   const today = await orgToday(s.tx, s.actor.orgId);
   const { state } = await clearanceOf(s, row);
+  // Read from the employment as it stands, whoever recorded the end.
+  const { endDate } = await employmentRow(s, row.employmentId);
   const block = (kind: LetterKind) =>
     letterBlock({
       kind,
@@ -67,7 +69,8 @@ export async function letterBlocks(
       stage: row.stage,
       today,
       lastDay: row.approvedLastDay,
-      employmentEnded: row.employmentEnded,
+      employmentEnded:
+        endDate !== null && row.approvedLastDay !== null && endDate <= row.approvedLastDay,
       clearanceComplete: state.complete,
       overridden: row.clearanceOverrideAt !== null,
     });
@@ -171,6 +174,8 @@ export async function runExitLetters(
     .select({ id: exitLetters.id, orgId: exitLetters.orgId })
     .from(exitLetters)
     .where(inArray(exitLetters.status, ['queued', 'waiting_for_template']))
+    // Queued before waiting, the longest untouched first: blocked rows never starve the rest.
+    .orderBy(asc(exitLetters.status), asc(exitLetters.updatedAt))
     .limit(50);
   for (const { id, orgId } of pending) {
     try {
@@ -195,6 +200,14 @@ export async function runExitLetters(
           return 'waiting' as const;
         }
         const row = await caseRow(s, letter.caseId);
+        // Checked again as it is drawn: the person may have been reinstated since it was asked for.
+        if ((await letterBlocks(s, row))[letter.kind as LetterKind]) {
+          await s.tx
+            .update(exitLetters)
+            .set({ updatedAt: new Date() })
+            .where(eq(exitLetters.id, id));
+          return 'skipped' as const;
+        }
         const [person] = await s.tx.select().from(people).where(eq(people.id, letter.personId));
         if (!person || !row.approvedLastDay) throw new NotFoundError();
         const now = (deps.now ?? (() => new Date()))();
@@ -328,6 +341,8 @@ export async function signLetter(
   if (letter.status !== 'ready' || !letter.signingRequestId)
     throw new ConflictError('errors.offboarding.nothingToSign');
   if (!hasPermission(s.actor, p['offboarding.letter.sign'])) throw new AccessDeniedError();
+  const block = (await letterBlocks(s, await caseRow(s, letter.caseId)))[letter.kind as LetterKind];
+  if (block) throw new ConflictError(`errors.offboarding.${block}`);
   await signDocument(
     s,
     {
