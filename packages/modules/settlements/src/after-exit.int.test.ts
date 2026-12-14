@@ -380,6 +380,12 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     const [bonusRun] = await db().select().from(bonusRuns).where(eq(bonusRuns.id, k.bonusRunId));
     expect(bonusRun!.status).toBe('paid');
     expect(await unpaidOfDev()).toBeUndefined();
+    // The bonus register names the run that paid him.
+    const view = await as(k.st, k.st.preparer, (s) => getBonusRun(s, { runId: k.bonusRunId }));
+    expect(view.register.find((r) => r.personId === dev())).toMatchObject({
+      paid: true,
+      paidIn: { runId: run, kind: 'supplementary', month: '2027-01-01' },
+    });
     const locked = await as(k.st, k.st.preparer, (s) => runPeopleLocked(s, { runId: run }));
     expect(locked.find((p) => p.personId === dev())).toMatchObject({
       afterExit: true,

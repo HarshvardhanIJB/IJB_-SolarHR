@@ -569,6 +569,7 @@ function Register({ run }: { run: BonusRunView }) {
   const tx = useTranslations('settlements.parts.exclusion');
   const tg = useTranslations('settlements.gratuity');
   const money = useMoney();
+  const month = useMonthLabel();
   const shown = (v: string | null) => (v === null ? tg('masked') : money(v));
   if (run.register.length === 0)
     return (
@@ -624,6 +625,18 @@ function Register({ run }: { run: BonusRunView }) {
                     <span className="block text-caption text-text-2">
                       {tx.has(row.exclusion as never) ? tx(row.exclusion as never) : tx('no_wages')}
                     </span>
+                  )}
+                  {row.paidIn && (
+                    // WP-39: the payroll run that paid the row.
+                    <Link
+                      href={`/staff/payroll/runs/${row.paidIn.runId}`}
+                      className="block text-caption text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                      data-testid="register-paid-in"
+                    >
+                      {t(`paidIn.${row.paidIn.kind === 'supplementary' ? 'supplementary' : 'regular'}`, {
+                        month: month(row.paidIn.month, true),
+                      })}
+                    </Link>
                   )}
                   {row.atExit && (
                     // Paid pro rata at exit; this row's figures are at the run's declared rate.

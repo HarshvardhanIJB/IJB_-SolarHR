@@ -392,7 +392,11 @@
       "wages": "Bonus wages",
       "bonus": "Bonus",
       "exGratia": "Ex-gratia",
-      "atExit": "Paid at exit: {bonus} at {rate}%. At this run's rate the bonus is the amount shown; shortfall {shortfall}."
+      "atExit": "Paid at exit: {bonus} at {rate}%. At this run's rate the bonus is the amount shown; shortfall {shortfall}.",
+      "paidIn": {
+        "regular": "Paid with the {month} payroll",
+        "supplementary": "Paid in a supplementary run for {month}"
+      }
     },
     "outcome": {
       "eligible": "Eligible",

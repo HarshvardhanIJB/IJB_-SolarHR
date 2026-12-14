@@ -4,6 +4,7 @@ import {
   bonusRunPeople,
   bonusRuns,
   legalEntities,
+  payrollRuns,
   settlements,
   type BonusRunRow,
 } from '@solarhr/db';
@@ -658,6 +659,11 @@ export interface BonusRegisterRow {
   exGratia: string | null;
   paid: boolean;
   /**
+   * WP-39: the payroll run that paid the row (its kind, pay month and name), so the register says
+   * which run paid it; null while unpaid. A settlement's payment names the run that paid it.
+   */
+  paidIn: { runId: string; kind: string; month: string; label: string | null } | null;
+  /**
    * A leaver whose final settlement paid this year's bonus: what it paid (paise as text, null while
    * masked), at which rate, and the shortfall against the declared rate's bonus (zero when none).
    */
@@ -721,6 +727,21 @@ export async function getBonusRun(
     people.map((x) => x.personId),
   );
   const users = await userNames(trustedSession(s), [run.preparedBy, run.approvedBy]);
+  const paidRunIds = [...new Set(people.flatMap((x) => (x.paidRunId ? [x.paidRunId] : [])))];
+  const paidRuns = new Map(
+    (paidRunIds.length
+      ? await trustedSession(s)
+          .tx.select({
+            id: payrollRuns.id,
+            kind: payrollRuns.kind,
+            periodFrom: payrollRuns.periodFrom,
+            label: payrollRuns.label,
+          })
+          .from(payrollRuns)
+          .where(inArray(payrollRuns.id, paidRunIds))
+      : []
+    ).map((r) => [r.id, r]),
+  );
   const register: BonusRegisterRow[] = [];
   for (const person of people) {
     const o = person.resultEnc
@@ -739,6 +760,10 @@ export async function getBonusRun(
       exGratiaWages: shown(o?.exGratiaWages),
       exGratia: shown(o?.exGratia),
       paid: person.paidRunId !== null,
+      paidIn: (() => {
+        const r = person.paidRunId ? paidRuns.get(person.paidRunId) : undefined;
+        return r ? { runId: r.id, kind: r.kind, month: r.periodFrom, label: r.label } : null;
+      })(),
       atExit: o?.paidAtExit
         ? {
             bonus: shown(BigInt(o.paidAtExit.bonus)),
