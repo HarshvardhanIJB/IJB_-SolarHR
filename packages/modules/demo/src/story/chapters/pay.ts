@@ -427,6 +427,8 @@ async function advance(
         ),
       );
     tally.add('runs paid');
+    // What the worker does once a run is paid: the payslips of salaries released in it are made.
+    await runOutputsSweep(ctx.db, { deps: {}, now: paidAt });
   }
 }
 

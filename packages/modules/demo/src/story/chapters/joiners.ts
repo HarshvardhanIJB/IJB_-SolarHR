@@ -495,7 +495,8 @@ function dayOf(j: string, offset: number): string {
 const isWorkingDay = (date: string) => weekday(date) !== 0 && weekday(date) !== 6;
 
 /** Object storage with the real clock: it signs requests and addresses with the time of day. */
-function realTimeStore(): ObjectStore {
+/** An object store whose requests are signed at the real time, whatever the story clock says. */
+export function realTimeStore(): ObjectStore {
   let made: ObjectStore | undefined;
   const store = () => (made ??= getObjectStore());
   return {

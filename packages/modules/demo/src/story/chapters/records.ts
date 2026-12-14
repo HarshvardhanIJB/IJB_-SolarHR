@@ -11,7 +11,9 @@ import {
 import { issueHandover, myAssets, reportProblem, signHandover } from '@solarhr/module-assets';
 import { proposeMovement } from '@solarhr/module-movements';
 import { requestMyChange } from '@solarhr/module-people';
+import { businessDate } from '@solarhr/core';
 import { addDays, addMonths, atStoryTime } from '../clock';
+import { realTimeStore } from './joiners';
 import type { StoryContext, Tally } from '../context';
 import { HR, part, personByName, type Chapter } from './shared';
 
@@ -59,6 +61,8 @@ const HANDOVERS: Handover[] = [
 ];
 
 async function handovers(ctx: StoryContext, tally: Tally) {
+  // Documents are stored with requests signed at the real time (the story clock may be shifted).
+  const store = realTimeStore();
   for (const plan of HANDOVERS) {
     if (!(await ctx.hasUser(plan.holder)) || !(await ctx.hasUser(plan.by))) continue;
     const person = await personByName(ctx, plan.holderName);
@@ -87,17 +91,29 @@ async function handovers(ctx: StoryContext, tally: Tally) {
       }
       const issuedOn = addDays(ctx.today, -plan.daysAgo);
       const made = await ctx.as(plan.by, (s) =>
-        issueHandover(s, {
-          personId: person.personId,
-          issuedOn,
-          note: 'Issued at joining of the project.',
-          items: free.map((i) => ({ typeId: i.typeId, assetId: i.id, condition: 'good' as const })),
-        }),
+        issueHandover(
+          s,
+          {
+            personId: person.personId,
+            issuedOn,
+            note: 'Issued at joining of the project.',
+            items: free.map((i) => ({
+              typeId: i.typeId,
+              assetId: i.id,
+              condition: 'good' as const,
+            })),
+          },
+          { store },
+        ),
       );
       tally.add('handovers issued');
       if (!plan.sign) return;
       await ctx.as(plan.holder, (s) =>
-        signHandover(s, { handoverId: made.id, method: 'typed', typedName: plan.holderName }),
+        signHandover(
+          s,
+          { handoverId: made.id, method: 'typed', typedName: plan.holderName },
+          { store },
+        ),
       );
     });
   }
@@ -269,10 +285,13 @@ export const recordsChapter: Chapter = {
   async run(ctx, tally) {
     // These services take today from the JS clock: they run at the story's today (the same instant
     // on a release, a later day in the tests that move the story clock on).
-    await atStoryTime(ctx.clock.now, async () => {
+    const work = async () => {
       await handovers(ctx, tally);
       await moves(ctx, tally);
       await recordChanges(ctx, tally);
-    });
+    };
+    // Shifted only when the story's today is not the real one (tests that move the clock on).
+    if (ctx.today === businessDate(ctx.clock.timeZone)) await work();
+    else await atStoryTime(ctx.clock.at(ctx.today, '12:00'), work);
   },
 };

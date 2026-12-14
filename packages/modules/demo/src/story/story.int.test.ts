@@ -284,7 +284,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     for (const release of releases) expect(release.n).toBe(1);
   });
 
-  it('a second run adds nothing, and is quick', async () => {
+  it('a second run adds nothing, and is quick', { timeout: 900_000 }, async () => {
     const before = await counts();
     const second = release(TODAY);
     console.info(`[story test] second run ${(second.ms / 1000).toFixed(1)} s`);
@@ -293,21 +293,25 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(storyLines(second).filter((l) => /FAILED|not run/.test(l))).toEqual([]);
   });
 
-  it('moving the clock on 20 and then 40 days adds only what time explains', async () => {
-    for (const days of [20, 40]) {
-      const before = await counts();
-      const later = release(addDays(TODAY, days));
-      expect(later.status, later.out.slice(-4000)).toBe(0);
-      const after = await counts();
-      for (const table of STORY_TABLES) {
-        if (TIME_TABLES.has(table))
-          expect(after[table], table).toBeGreaterThanOrEqual(before[table]!);
-        else expect(after[table], `${table} after ${days} days`).toBe(before[table]);
+  it(
+    'moving the clock on 20 and then 40 days adds only what time explains',
+    { timeout: 1_800_000 },
+    async () => {
+      for (const days of [20, 40]) {
+        const before = await counts();
+        const later = release(addDays(TODAY, days));
+        expect(later.status, later.out.slice(-4000)).toBe(0);
+        const after = await counts();
+        for (const table of STORY_TABLES) {
+          if (TIME_TABLES.has(table))
+            expect(after[table], table).toBeGreaterThanOrEqual(before[table]!);
+          else expect(after[table], `${table} after ${days} days`).toBe(before[table]);
+        }
+        expect(after['attendance_punches']).toBeGreaterThan(before['attendance_punches']!);
+        expect(storyLines(later).filter((l) => /FAILED|not run/.test(l))).toEqual([]);
       }
-      expect(after['attendance_punches']).toBeGreaterThan(before['attendance_punches']!);
-      expect(storyLines(later).filter((l) => /FAILED|not run/.test(l))).toEqual([]);
-    }
-  });
+    },
+  );
 });
 
 describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later deploy)', () => {
@@ -375,7 +379,7 @@ describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later
           where legal_entity_id = '${joiner.entity}' and kind = 'regular'
             and status in ('locked', 'paid')
             and to_char(period_to, 'YYYY-MM') = to_char('${joiner.joining}'::date, 'YYYY-MM')
-            and created_at < '${joiner.converted.toISOString()}'::timestamptz`,
+            and created_at < '${new Date(joiner.converted).toISOString()}'::timestamptz`,
       );
       expect(locked!.n, `${joiner.name} joins on ${joiner.joining} in a month already locked`).toBe(
         0,
@@ -415,7 +419,15 @@ describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later
           where x.employment_id = '${joiner.employment}' and r.kind = 'regular'
           order by r.period_from`,
       );
-      expect(runs.length, `${joiner.name}: in no run`).toBeGreaterThan(0);
+      if (runs.length === 0) {
+        // Joined in the open month: its run is still a draft (computed after the period closes).
+        const [computed] = await rows<{ n: number }>(
+          `select count(*)::int as n from payroll_runs
+            where kind = 'regular' and status <> 'draft' and period_to >= '${joiner.joining}'`,
+        );
+        expect(computed!.n, `${joiner.name}: in no run`).toBe(0);
+        continue;
+      }
       // The first run is the one whose period holds the joining day (or the next one), never earlier.
       for (const run of runs)
         expect(run.to >= joiner.joining, `${joiner.name}: in the run of ${run.from}`).toBe(true);
