@@ -173,6 +173,21 @@ export async function atStoryTime<R>(instant: Date, work: () => Promise<R>): Pro
   }
 }
 
+/**
+ * Runs one call with the real process clock inside a story step: object storage signs its requests
+ * and addresses with the clock, and refuses one that is far off. The story runs one step at a time,
+ * so nothing else reads the clock meanwhile.
+ */
+export async function atRealTime<R>(work: () => Promise<R>): Promise<R> {
+  const before = shiftMs;
+  shiftMs = 0;
+  try {
+    return await work();
+  } finally {
+    shiftMs = before;
+  }
+}
+
 /** Puts the real process clock back (after every chapter, whatever happened in it). */
 export function resetStoryTime(): void {
   shiftMs = 0;

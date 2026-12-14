@@ -1,6 +1,7 @@
 import { bonusChapter } from './bonus';
 import { expensesChapter } from './expenses';
 import { hiringChapter } from './hiring';
+import { joinersChapter } from './joiners';
 import { leaverChapter } from './leaver';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
@@ -21,6 +22,8 @@ export type { Chapter } from './shared';
 export const CHAPTERS: Chapter[] = [
   peopleChapter,
   leaverChapter,
+  // Before time and pay: the joiners' days are punched and their months paid like everyone's.
+  joinersChapter,
   timeChapter,
   expensesChapter,
   payChapter,

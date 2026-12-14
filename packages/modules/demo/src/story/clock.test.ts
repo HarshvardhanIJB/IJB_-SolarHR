@@ -12,7 +12,12 @@ describe('story clock', () => {
   it('works out months and the attendance period a pay month reads', () => {
     expect(addMonths('2026-12', 1)).toBe('2027-01');
     expect(addMonths('2027-01', -3)).toBe('2026-10');
-    expect(monthsBetween('2026-09', '2026-12')).toEqual(['2026-09', '2026-10', '2026-11', '2026-12']);
+    expect(monthsBetween('2026-09', '2026-12')).toEqual([
+      '2026-09',
+      '2026-10',
+      '2026-11',
+      '2026-12',
+    ]);
     expect(periodOfMonth('2026-12', 26)).toEqual({ from: '2026-11-26', to: '2026-12-25' });
     expect(periodOfMonth('2027-03', 1)).toEqual({ from: '2027-03-01', to: '2027-03-31' });
   });

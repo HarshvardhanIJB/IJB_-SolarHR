@@ -194,6 +194,25 @@ async function ensureSeat(
   return (await seatOf(ctx, member.ref))?.positionId ?? null;
 }
 
+/**
+ * A vacant seat for a later chapter (the joiners), made the way the cast's seats are: proposed by HR
+ * with its own plan reference, approved by a second HR person, in force from `member.joined`.
+ * `member.seat.reportsTo` is a seat code of the core seed or the key of a cast member.
+ */
+export async function ensureVacantSeat(
+  ctx: StoryContext,
+  tally: Tally,
+  member: CastMember,
+): Promise<string | null> {
+  const made = new Map<string, string>();
+  const boss = CAST.find((c) => c.key === member.seat.reportsTo);
+  if (boss) {
+    const found = await seatOf(ctx, boss.ref);
+    if (found?.status === 'approved' && found.positionId) made.set(boss.key, found.positionId);
+  }
+  return ensureSeat(ctx, tally, member, await references(ctx), made);
+}
+
 async function ensurePerson(
   ctx: StoryContext,
   tally: Tally,
@@ -560,11 +579,19 @@ async function fillSeeded(ctx: StoryContext, tally: Tally): Promise<void> {
     }
     const before = tally.get('identifiers recorded') + tally.get('bank accounts recorded');
     // PAN, UAN and a bank account where missing (no ESIC number: the seeded grades are above it).
-    await ensureRecords(ctx, tally, { ...member, seat: { ...member.seat, grade: 'L1' } }, n, row.personId);
+    await ensureRecords(
+      ctx,
+      tally,
+      { ...member, seat: { ...member.seat, grade: 'L1' } },
+      n,
+      row.personId,
+    );
     const payBefore = tally.get('pay approved');
     await ensurePay(ctx, tally, member, row.employmentId, row.state ?? 'MH');
     const filled =
-      tally.get('identifiers recorded') + tally.get('bank accounts recorded') - before +
+      tally.get('identifiers recorded') +
+      tally.get('bank accounts recorded') -
+      before +
       (tally.get('pay approved') - payBefore);
     if (filled > 0) tally.add('seeded fields filled', filled);
   }

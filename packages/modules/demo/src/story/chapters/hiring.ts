@@ -447,7 +447,12 @@ async function offerFor(
     // HR reviews; a director step (grade rank or an exception) waits unless the offer goes out now.
     await ctx.approve(submitted.approvalRequestId, HR, ctx.clock.now);
     if (input.send)
-      await ctx.approveAll('offers.offer_version', submitted.versionId, ['director'], ctx.clock.now);
+      await ctx.approveAll(
+        'offers.offer_version',
+        submitted.versionId,
+        ['director'],
+        ctx.clock.now,
+      );
   }
   if (!input.send || !offerId) return;
   const [now] = await ctx.db
@@ -555,7 +560,12 @@ export const hiringChapter: Chapter = {
           );
         }
         await interviewedAndDecided(ctx, tally, applicationId, 'the candidate login');
-        await offerFor(ctx, tally, applicationId, { grade: 'L6', aboveBand: false, joiningIn: 21, send: true });
+        await offerFor(ctx, tally, applicationId, {
+          grade: 'L6',
+          aboveBand: false,
+          joiningIn: 21,
+          send: true,
+        });
         await onboardingPartWay(ctx, tally);
       });
     }
@@ -566,7 +576,12 @@ export const hiringChapter: Chapter = {
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
       await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt');
-      await offerFor(ctx, tally, gaurav.id, { grade: 'L6', aboveBand: true, joiningIn: 30, send: false });
+      await offerFor(ctx, tally, gaurav.id, {
+        grade: 'L6',
+        aboveBand: true,
+        joiningIn: 30,
+        send: false,
+      });
     });
   },
 };

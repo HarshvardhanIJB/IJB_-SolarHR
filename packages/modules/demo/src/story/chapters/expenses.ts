@@ -172,8 +172,18 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'with_finance',
     bills: [
-      { categoryCode: 'LODGING', vendor: 'Demo Lodge', description: 'Two nights near the site', amountPaise: 480_000n },
-      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cabs between the lodge and the site', amountPaise: 120_000n },
+      {
+        categoryCode: 'LODGING',
+        vendor: 'Demo Lodge',
+        description: 'Two nights near the site',
+        amountPaise: 480_000n,
+      },
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cabs between the lodge and the site',
+        amountPaise: 120_000n,
+      },
     ],
   },
   {

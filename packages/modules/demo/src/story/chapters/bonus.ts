@@ -63,7 +63,9 @@ export const bonusChapter: Chapter = {
               { now: ctx.clock.now },
             ),
           ));
-        await ctx.as(PREPARER, (s) => computeBonusRun(s, { runId: run.id }, { now: ctx.clock.now }));
+        await ctx.as(PREPARER, (s) =>
+          computeBonusRun(s, { runId: run.id }, { now: ctx.clock.now }),
+        );
         await ctx.as(PREPARER, (s) => sendBonusRun(s, { runId: run.id }));
         await ctx.as(HR, (s) => approveBonusRun(s, { runId: run.id }));
         tally.add('bonus runs approved');
