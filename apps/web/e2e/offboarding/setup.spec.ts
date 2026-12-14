@@ -7,6 +7,8 @@ import { enrolTotpViaApi } from '../auth/flows';
 import { closeOrgDb, createOrgStaff } from '../org/db';
 import {
   OFF_APPROVER_STATE,
+  OFF_ASIDE_STATE,
+  OFF_ENDED_STATE,
   OFF_HR_STATE,
   OFF_IT_STATE,
   OFF_KEYBOARD_STATE,
@@ -37,7 +39,8 @@ import {
  * Clean data of this package's own: invented people on seats of their own (a manager and four
  * people reporting to them), desks that clear items (IT, administration, payroll), two HR people,
  * and for the screens one approved resignation with one item cleared. The story, the termination
- * and the keyboard check each have their own person. Every one signs in here once.
+ * the keyboard check and the two set-aside stories each have their own person. Every one signs in
+ * here once.
  */
 
 const own = (baseURL: string) => {
@@ -61,6 +64,8 @@ setup('make the people, the seats and the sign-ins', async ({ browser, baseURL }
     it: ['it_support'],
     office: ['office_admin'],
     payroll: ['payroll'],
+    aside: ['employee'],
+    ended: ['employee'],
   };
   const states: Record<keyof typeof OFF_PEOPLE, string> = {
     hr: OFF_HR_STATE,
@@ -73,6 +78,8 @@ setup('make the people, the seats and the sign-ins', async ({ browser, baseURL }
     it: OFF_IT_STATE,
     office: OFF_OFFICE_STATE,
     payroll: OFF_PAYROLL_STATE,
+    aside: OFF_ASIDE_STATE,
+    ended: OFF_ENDED_STATE,
   };
   const users = {} as OffRunEnv['users'];
   let story: OffRunEnv['story'] | undefined;
@@ -88,7 +95,7 @@ setup('make the people, the seats and the sign-ins', async ({ browser, baseURL }
 
   const persons = {} as OffRunEnv['persons'];
   // The manager's seat first: the others report to it.
-  for (const key of ['manager', 'screens', 'story', 'keyboard', 'target'] as const) {
+  for (const key of Object.keys(OFF_SEATS) as (keyof typeof OFF_SEATS)[]) {
     persons[key] = await makePerson({
       seatCode: OFF_SEATS[key],
       title: key === 'manager' ? 'Quality Manager' : 'Quality Engineer',

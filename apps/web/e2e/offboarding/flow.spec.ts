@@ -1,6 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import type { Browser, Page } from '@playwright/test';
-import { expect, hydrated, test } from '../auth/fixtures';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../auth/fixtures';
 import { totpCode } from '../auth/totp';
 import { pickDate } from '../rules/helpers';
 import {
@@ -17,6 +16,7 @@ import {
   addDays,
   dayFirst,
 } from './env';
+import { openAs as open } from './screens.shared';
 import {
   caseOf,
   closeOffDb,
@@ -45,28 +45,6 @@ import {
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(120_000);
 test.afterAll(closeOffDb);
-
-const DESKTOP = { width: 1440, height: 900 };
-
-async function open(browser: Browser, baseURL: string, storageState?: string): Promise<Page> {
-  const [a, b, c] = randomBytes(3);
-  const context = await browser.newContext({
-    baseURL,
-    ...(storageState ? { storageState } : {}),
-    viewport: DESKTOP,
-    locale: 'en-GB',
-    reducedMotion: 'reduce',
-    extraHTTPHeaders: { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` },
-  });
-  const page = await context.newPage();
-  const goto = page.goto.bind(page);
-  page.goto = async (url, options) => {
-    const response = await goto(url, options);
-    await hydrated(page);
-    return response;
-  };
-  return page;
-}
 
 async function choose(page: Page, label: string, option: string) {
   await page.getByRole('combobox', { name: label }).first().click();

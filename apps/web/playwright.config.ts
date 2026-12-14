@@ -1470,7 +1470,8 @@ export default defineConfig({
     // seats of their own (OFF-*: a manager and four people reporting to them), desks that clear items and two
     // HR people, one approved resignation for the screens, and signs everyone in; the screens run first (1440
     // and 360 px, light and dark), then the story (resign → accept → approve → clearance → settlement →
-    // left → letters → vacant seat and requisition; then a termination), then the keyboard check.
+    // left → letters → vacant seat and requisition; then a termination), then the set-aside stories, then
+    // the keyboard check.
     // `off-cleanup` (teardown) removes only this package's rows. E2E_OFF_ONLY=true skips the projects before
     // it (it uses none of their data).
     {
@@ -1522,9 +1523,23 @@ export default defineConfig({
       },
     },
     {
+      // A resignation beside a hidden request: a story with pictures of its own at both widths.
+      name: 'off-aside',
+      testMatch: /offboarding\/set-aside\.spec\.ts/,
+      dependencies: ['off-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
       name: 'off-keyboard',
       testMatch: /offboarding\/keyboard\.spec\.ts/,
-      dependencies: ['off-flow'],
+      dependencies: ['off-aside'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

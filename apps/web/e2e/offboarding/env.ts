@@ -13,6 +13,8 @@ export const OFF_TARGET_STATE = auth('off-target.json');
 export const OFF_IT_STATE = auth('off-it.json');
 export const OFF_OFFICE_STATE = auth('off-office.json');
 export const OFF_PAYROLL_STATE = auth('off-payroll.json');
+export const OFF_ASIDE_STATE = auth('off-aside.json');
+export const OFF_ENDED_STATE = auth('off-ended.json');
 export const OFF_ENV_FILE = auth('off-env.json');
 /**
  * The server's test clocks (payroll, attendance, leave) as whatever ran before left them. Saved by
@@ -36,6 +38,10 @@ export const OFF_PEOPLE = {
   it: 'Ira Demo-Exits',
   office: 'Omkar Demo-Exits',
   payroll: 'Pavan Demo-Exits',
+  /** Resigns beside a request they cannot see, which HR then withdraws (set-aside.spec.ts). */
+  aside: 'Nitin Demo-Exits',
+  /** The same, but HR rejects the resignation and takes the request up again. */
+  ended: 'Farah Demo-Exits',
 } as const;
 
 export const OFF_IMPORT_REF = 'off-e2e:';
@@ -46,6 +52,8 @@ export const OFF_SEATS = {
   story: 'OFF-ENG2',
   keyboard: 'OFF-ENG3',
   target: 'OFF-ENG4',
+  aside: 'OFF-ENG5',
+  ended: 'OFF-ENG6',
 } as const;
 
 export interface OffRunEnv {
