@@ -51,6 +51,11 @@ export interface SlotInput {
   readonly current: { readonly hra: bigint; readonly basic: bigint };
   readonly projected: { readonly hra: bigint; readonly basic: bigint };
   readonly remaining: number;
+  /**
+   * WP-39: a payment after exit: the last month of employment ('YYYY-MM'). Months after it are no
+   * months with this employer (none is inferred), and the payment's own month is no slot.
+   */
+  readonly afterExitLastMonth?: string;
 }
 
 /**
@@ -73,11 +78,13 @@ export function slots(input: SlotInput): Slot[] {
     const start = monthOf(input.taxYearStart);
     const joined = input.joiningDate ? monthOf(input.joiningDate) : start;
     let m = joined > start ? joined : start;
-    while (m < thisMonth) {
+    const last = input.afterExitLastMonth;
+    while (m < thisMonth && (last === undefined || m <= last)) {
       out.push({ month: m, source: 'inferred', hra: 0n, basic: 0n });
       m = addMonths(m, 1);
     }
   }
+  if (input.afterExitLastMonth !== undefined) return out;
   out.push({ month: thisMonth, source: 'current', ...input.current });
   for (let k = 1; k <= input.remaining; k++)
     out.push({ month: addMonths(thisMonth, k), source: 'projected', ...input.projected });

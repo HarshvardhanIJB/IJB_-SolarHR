@@ -193,6 +193,63 @@ describe('payment after exit: golden cases', () => {
     });
   });
 
+  it('no PAN, the year’s tax already deducted in full: the rate still applies (pack assumption)', () => {
+    // Deducted so far 39,900 = the year's tax with this payment (first case), so the worked-out tax
+    // is 0; the year's tax is not nil, so 15 % of 50,000 = 7,500 is deducted (the sign-off line
+    // asks the consultant whether that can exceed the tax due).
+    const paid = [
+      record('2026-04', 200000, 8000),
+      record('2026-05', 200000, 8000),
+      record('2026-06', 200000, 8000),
+      record('2026-07', 200000, 15900),
+    ];
+    const r = run({ exitDate: '2026-07-31', months: paid, bonus: 50000, pan: false });
+    expect(amounts(r)).toEqual({ 'oneoff.bonus': '50000.00', tds: '7500.00' });
+    expect(totals(r).net).toBe('42500.00');
+    expect(r.issues.find((i) => i.code === 'TAX_NO_PAN')?.params).toEqual({
+      computed: '0',
+      deducted: String(rs(7500)),
+    });
+  });
+
+  it('a partial recovery: the cap leaves a carry-forward and a positive net', () => {
+    // Year: 8,00,000 + 20,000 − 70,000 = 7,50,000 → 35,000 + cess 1,750 = 36,750; deducted 34,650
+    // → TDS 2,100. Wages 20,000 are within the cap's ₹30,000 coverage: cap ₹10,000 (50 %), of which
+    // TDS uses 2,100, so 7,900 of the 15,000 advance is recovered and 7,100 carried forward.
+    // Net 20,000 − 2,100 − 7,900 = 10,000.
+    const r = run({ ...SAME_YEAR, bonus: 20000, recovery: 15000 });
+    expect(r.status).toBe('ok');
+    expect(amounts(r)).toEqual({
+      'oneoff.bonus': '20000.00',
+      tds: '2100.00',
+      'recovery.advance': '7900.00',
+    });
+    expect(totals(r).net).toBe('10000.00');
+    expect(r.carryForwards).toEqual([
+      { code: 'advance', type: 'advance', amount: rs(7100), reason: 'DEDUCTION_CAP' },
+    ]);
+  });
+
+  it('counts no month after the last day for the year’s months (no inferred months after exit)', () => {
+    // No stored month records and a claim: the months with this employer are April to July (4),
+    // not April to November.
+    const i = input({ exitDate: '2026-07-31', bonus: 50000 });
+    const r = computeEmployee(
+      book(),
+      {
+        ...i,
+        tax: {
+          ...i.tax,
+          details: { claims: { investments: { declared: rs(10000) } } },
+        },
+      },
+      calc,
+    );
+    expect(r.issues.find((x) => x.code === 'TAX_HISTORY_INCOMPLETE')?.params).toEqual({
+      months: '4',
+    });
+  });
+
   it('an ex-gratia amount beside a statutory bonus: each keeps its own line and category', () => {
     const r = run({ ...SAME_YEAR, bonus: 30000, exGratia: 20000 });
     expect(amounts(r)).toEqual({
@@ -262,6 +319,11 @@ describe('payment after exit: an explicit mode, never a fallback', () => {
       calc,
     );
     expect(open.issues[0]?.code).toBe('EMPLOYED_IN_PERIOD');
+    const backwards = run({ exitDate: '2023-12-31', bonus: 50000 });
+    expect(backwards.issues[0]).toMatchObject({
+      code: 'INVALID_INPUT',
+      params: { path: 'employment.exitDate' },
+    });
   });
 
   it('a book without the after-exit pack blocks the payment, naming the pack', () => {

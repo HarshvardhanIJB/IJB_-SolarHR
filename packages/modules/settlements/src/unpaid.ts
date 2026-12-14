@@ -38,7 +38,11 @@ export type UnpaidClaim =
 
 export type UnpaidAction = UnpaidActionCode;
 /** settlement_elsewhere: a settlement the viewer may not read is to pay it. */
-export type UnpaidCannot = UnpaidCannotCode | 'settlement_elsewhere';
+/**
+ * after_exit_for_payroll (WP-39): payroll pays it after exit in a supplementary run, but the viewer
+ * may not prepare payroll runs of the entity: the reason without the pay group, the run or a link.
+ */
+export type UnpaidCannot = UnpaidCannotCode | 'settlement_elsewhere' | 'after_exit_for_payroll';
 
 export interface BonusUnpaidRow {
   personId: string;
@@ -191,12 +195,7 @@ export async function bonusUnpaid(
   ];
   const monthRuns = exitGroupIds.length
     ? await t.tx
-        .select({
-          id: payrollRuns.id,
-          payGroupId: payrollRuns.payGroupId,
-          kind: payrollRuns.kind,
-          status: payrollRuns.status,
-        })
+        .select()
         .from(payrollRuns)
         .where(
           and(
@@ -208,6 +207,19 @@ export async function bonusUnpaid(
         )
         .orderBy(desc(payrollRuns.createdAt), asc(payrollRuns.id))
     : [];
+  // Only someone who may prepare the entity's payroll runs is offered the action; a draft run is
+  // named only when they may read it (as a claimant run is above).
+  const mayPrepare =
+    notEmployed.length > 0 &&
+    (await s.allows(runsResource, 'payroll.run.prepare', {
+      orgId: s.actor.orgId,
+      legalEntityId: run.legalEntityId,
+    }));
+  const readableDraft = new Set<string>();
+  if (mayPrepare)
+    for (const r of monthRuns)
+      if (r.kind === 'supplementary' && r.status === 'draft' && (await mayReadRun(r)))
+        readableDraft.add(r.id);
   const afterExitOf = (personId: string) => {
     if (!exitGroups.has(personId)) return null;
     const payGroupId = exitGroups.get(personId) ?? null;
@@ -218,7 +230,9 @@ export async function bonusUnpaid(
       monthLocked: mine.some(
         (r) => r.kind === 'regular' && (r.status === 'locked' || r.status === 'paid'),
       ),
-      draftRunId: mine.find((r) => r.kind === 'supplementary' && r.status === 'draft')?.id ?? null,
+      draftRunId:
+        mine.find((r) => r.kind === 'supplementary' && r.status === 'draft' && readableDraft.has(r.id))
+          ?.id ?? null,
     };
   };
 
@@ -309,16 +323,25 @@ export async function bonusUnpaid(
       afterExit,
     });
     const exitAction =
-      next.action === 'after_exit_start_run' || next.action === 'after_exit_add_to_run';
+      mayPrepare &&
+      (next.action === 'after_exit_start_run' || next.action === 'after_exit_add_to_run');
+    const forPayroll =
+      !mayPrepare &&
+      (next.action === 'after_exit_start_run' || next.action === 'after_exit_add_to_run');
     out.push({
       ...base,
       claim: null,
       ...(shouldId && !visible
         ? { action: null, cannot: 'settlement_elsewhere' as const }
-        : { action: next.action, cannot: next.cannot }),
+        : forPayroll
+          ? { action: null, cannot: 'after_exit_for_payroll' as const }
+          : { action: next.action, cannot: next.cannot }),
       settlementId: shouldId && visible ? shouldId : null,
       payGroupId: exitAction ? (afterExit?.payGroupId ?? null) : null,
-      runId: next.action === 'after_exit_add_to_run' ? (afterExit?.draftRunId ?? null) : null,
+      runId:
+        exitAction && next.action === 'after_exit_add_to_run'
+          ? (afterExit?.draftRunId ?? null)
+          : null,
       blockedBy: visible && next.cannot === 'settlement_blocked' ? blockedBy : [],
     });
   }

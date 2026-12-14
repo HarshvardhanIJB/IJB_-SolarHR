@@ -269,11 +269,16 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   }));
 
   // Year to date, from this tax year's earlier results (the same period counts: a supplementary run follows its regular run).
-  const inYear = earlier.filter(
-    (r) =>
-      r.input.period.from >= args.taxYear.start &&
-      r.input.period.from <= args.taxYear.end &&
-      r.input.period.from <= period.from,
+  // A payment after exit is taxed in the year it is paid (WP-39): every earlier locked row paid in
+  // that tax year counts, whatever its period (a later month's run locked first included, and a
+  // period whose month lies in the year before its pay date).
+  const afterExitArgs = args.afterExit ?? null;
+  const inYear = earlier.filter((r) =>
+    afterExitArgs
+      ? r.input.period.payDate >= args.taxYear.start && r.input.period.payDate <= args.taxYear.end
+      : r.input.period.from >= args.taxYear.start &&
+        r.input.period.from <= args.taxYear.end &&
+        r.input.period.from <= period.from,
   );
   const ytdTaxableSalary = inYear.reduce((s, r) => s + taxableOf(r.result), 0n);
   const ytdTds = inYear.reduce((s, r) => s + lineAmount(r.result, 'tds'), 0n);

@@ -197,6 +197,7 @@ function calculate(
             .reduce((s, l) => s + l.amount, 0n),
         },
         ...(input.policy.tax ? { policy: input.policy.tax } : {}),
+        ...(input.afterExit ? { afterExit: true } : {}),
       },
       taxServices(ctx, input.policy, input.period),
     );

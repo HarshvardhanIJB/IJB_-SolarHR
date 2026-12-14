@@ -431,7 +431,8 @@
         "after_exit_month_open": "Left before {month}: payroll pays it after exit in a supplementary run for {month}, once the {month} payroll of the pay group that last paid them is locked.",
         "after_exit_no_pay_group": "Left before {month}: no pay group can pay it after exit. The pay group that last paid them is inactive or has no settings for {month}, or payroll never paid them.",
         "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it.",
-        "no_pay_group": "Employed in {month}, but no pay group that can run that month includes them (none includes them, or it is inactive or has no settings for the month): fix the pay group first."
+        "no_pay_group": "Employed in {month}, but no pay group that can run that month includes them (none includes them, or it is inactive or has no settings for the month): fix the pay group first.",
+        "after_exit_for_payroll": "Left before {month}: payroll pays it after exit in a supplementary run for {month}. Someone who prepares payroll adds them to it."
       },
       "blockedEngine": "The calculation stopped on a blocking issue: open the settlement to see it.",
       "openToFix": "Open the settlement to fix what blocks it"

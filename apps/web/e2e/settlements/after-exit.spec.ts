@@ -91,13 +91,23 @@ test('HR approves the bonus run; Dev, who left before the pay month, is offered 
   await payAfterExitSeptember();
   await hr.page.reload();
   await expect(unpaid(hr.page).getByTestId('unpaid-row')).toHaveCount(1);
-  await expect(devRow(hr.page)).toHaveAttribute('data-action', 'after_exit_start_run');
-  await expect(devRow(hr.page)).toContainText('payroll pays it after exit');
-  await expect(devRow(hr.page).getByTestId('unpaid-start-run')).toHaveText(
+  // HR does not prepare payroll: the way forward in words, with no run, group or link.
+  await expect(devRow(hr.page)).toHaveAttribute('data-cannot', 'after_exit_for_payroll');
+  await expect(devRow(hr.page)).toContainText('Someone who prepares payroll adds them to it');
+  await expect(devRow(hr.page).getByTestId('unpaid-start-run')).toHaveCount(0);
+  await expectNoRawKeys(hr.page, 'bonus run, not yet paid (HR)');
+  await hr.context.close();
+
+  // The payroll maker sees the action and its link.
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  await open(maker.page, bonusPath());
+  await expect(devRow(maker.page)).toHaveAttribute('data-action', 'after_exit_start_run');
+  await expect(devRow(maker.page)).toContainText('payroll pays it after exit');
+  await expect(devRow(maker.page).getByTestId('unpaid-start-run')).toHaveText(
     'Start the supplementary run',
   );
-  await expectNoRawKeys(hr.page, 'bonus run, not yet paid');
-  await hr.context.close();
+  await expectNoRawKeys(maker.page, 'bonus run, not yet paid (payroll)');
+  await maker.context.close();
 });
 
 test('payroll opens the supplementary run from that link, adds Dev as a former employee and computes', async ({
@@ -105,17 +115,16 @@ test('payroll opens the supplementary run from that link, adds Dev as a former e
   baseURL,
 }) => {
   test.setTimeout(300_000);
-  const hr = await session(browser, baseURL!, APPROVER_STATE);
-  await open(hr.page, bonusPath());
-  const href = await devRow(hr.page).getByTestId('unpaid-start-run').getAttribute('href');
-  await hr.context.close();
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  const page = maker.page;
+  await open(page, bonusPath());
+  const href = await devRow(page).getByTestId('unpaid-start-run').getAttribute('href');
   expect(href).toMatch(
     /^\/staff\/payroll\?new=supplementary&group=[0-9a-f-]{36}&month=2026-09&add=/,
   );
-
-  const maker = await session(browser, baseURL!, MAKER_STATE);
-  const page = maker.page;
-  await open(page, href!);
+  await devRow(page).getByTestId('unpaid-start-run').click();
+  await page.waitForURL(/\/staff\/payroll\?new=supplementary/);
+  await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Pay month')).toHaveValue('2026-09');

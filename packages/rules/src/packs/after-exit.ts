@@ -78,7 +78,7 @@ const shared = {
     bool(false),
     prov(
       'assumed',
-      ['catalogue'],
+      ['modelKnowledge'],
       'Decide whether PF contributions are due on an amount paid after the member left (for the months it relates to, as arrears usually are), and on which wages: under the Code a statutory bonus paid on its own exceeds the 50 % exclusion cap, so the add-back would make half of it PF wages.',
       NOT_APPLIED,
     ),
@@ -87,7 +87,7 @@ const shared = {
     bool(false),
     prov(
       'assumed',
-      ['catalogue'],
+      ['modelKnowledge'],
       'Decide whether ESI contributions are due on an amount paid after the employee left, and for which contribution period.',
       NOT_APPLIED,
     ),
@@ -96,7 +96,7 @@ const shared = {
     bool(false),
     prov(
       'assumed',
-      ['catalogue'],
+      ['modelKnowledge'],
       'Decide, per state, whether professional tax is deducted from an amount paid to a former employee in a month they were not employed.',
       NOT_APPLIED,
     ),
@@ -105,7 +105,7 @@ const shared = {
     bool(false),
     prov(
       'assumed',
-      ['catalogue'],
+      ['modelKnowledge'],
       'Decide, per state, whether the labour welfare fund is deducted from an amount paid to a former employee (states deduct from employees on the register on the deduction date).',
       NOT_APPLIED,
     ),
@@ -114,7 +114,7 @@ const shared = {
     rate('20'),
     prov(
       'assumed',
-      ['catalogue'],
+      ['modelKnowledge'],
       'Confirm the lowest rate when the payee has no PAN (20 % under s.206AA of the 1961 Act) and its 2025-Act counterpart.',
     ),
   ],
@@ -124,9 +124,9 @@ const shared = {
     ),
     prov(
       'assumed',
-      ['catalogue'],
-      'Confirm: with no PAN, tax is deducted at the higher of the worked-out tax and the rate on the taxable payment, but nothing when the year’s income is below the taxable limit (no tax for the year); rounded to the rupee.',
-      'For salary the instruction speaks of the average rate of tax for the year or 20 %, whichever is higher; on a single payment after exit the worked-out tax is that payment’s tax.',
+      ['modelKnowledge'],
+      'Confirm: with no PAN, tax is deducted at the higher of the worked-out tax and the rate on the taxable payment, but nothing when the year’s income is below the taxable limit (no tax for the year); rounded to the rupee. ASSUMPTION to decide: the rate applies even when the year’s tax was already deducted in full, so it can take more than the tax due, and payroll has no refund path for the excess.',
+      'For salary the instruction speaks of the average rate of tax for the year or 20 %, whichever is higher; on a single payment after exit the worked-out tax is that payment’s tax. No source was reached in the WP-39 session.',
     ),
   ],
 } as const;
@@ -142,7 +142,7 @@ export const afterExitPaymentsVersions: Seeded[] = [
     fields: {
       missing_pan_section: [
         text('206AA'),
-        prov('assumed', ['catalogue'], 'Confirm the section reference.'),
+        prov('assumed', ['modelKnowledge'], 'Confirm the section reference.'),
       ],
       ...shared,
     },
@@ -158,7 +158,7 @@ export const afterExitPaymentsVersions: Seeded[] = [
         text(''),
         prov(
           'assumed',
-          ['catalogue'],
+          ['modelKnowledge'],
           'Enter the 2025-Act reference for deducting tax from a payee with no PAN (not found in the WP-39 session).',
         ),
       ],

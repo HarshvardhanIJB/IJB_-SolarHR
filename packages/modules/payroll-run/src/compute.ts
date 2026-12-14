@@ -24,9 +24,12 @@ import {
   type EmployeeInput,
   type EmployeeResult,
   type RunResult,
+  type StatutorySettings,
 } from '@solarhr/payroll';
+import type { RuleBook, Scope } from '@solarhr/rules';
 import { computeCompleteness } from '@solarhr/module-people';
-import { AUDIT, SEAL } from './constants';
+import { AFTER_EXIT_PACK, AUDIT, SEAL } from './constants';
+import { policyBook } from './policy';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
 import {
@@ -314,7 +317,7 @@ export async function buildRows(
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
   const former = await afterExitBasis(s, run, todo, byPerson);
-  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo), { purpose: 'compute' });
+  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo, former), { purpose: 'compute' });
   const earlier = await loadEarlier(
     s,
     run,
@@ -688,7 +691,7 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
   const former = await afterExitBasis(s, run, todo, byPerson);
   // A read: the fingerprint is asked by the run page, the checks and the lock (never commits).
-  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo), { purpose: 'read' });
+  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo, former), { purpose: 'read' });
   const orgId = s.actor.orgId;
   const built: BuiltRow[] = [];
   for (const row of todo) {
@@ -743,13 +746,24 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
 // ---------------------------------------------------------------------------------------------
 // WP-39: payments after exit
 
-/** The people of a run as the input sources see them (an after-exit row says so). */
-function sourcePeople(rows: readonly RunPersonRow[]) {
-  return rows.map((r) => ({
-    personId: r.personId,
-    employmentId: r.employmentId,
-    ...(r.afterExit ? { afterExit: true } : {}),
-  }));
+/**
+ * The people of a run as the input sources see them (an after-exit row says so). An after-exit row
+ * the run cannot compute (a problem in its basis: a member again, no longer a former employee, no
+ * contribution settings a levy needs) is not offered at all, so no source commits to it (takes a
+ * claim) for a row that will build no input: as a regular row with no employment, which the sources
+ * leave out themselves.
+ */
+function sourcePeople(
+  rows: readonly RunPersonRow[],
+  former: ReadonlyMap<string, AfterExitBasis>,
+) {
+  return rows
+    .filter((r) => !r.afterExit || (former.get(r.personId)?.problems.length ?? 1) === 0)
+    .map((r) => ({
+      personId: r.personId,
+      employmentId: r.employmentId,
+      ...(r.afterExit ? { afterExit: true } : {}),
+    }));
 }
 
 type RunPersonRow = typeof payrollRunPeople.$inferSelect;
@@ -758,6 +772,8 @@ type RunPersonRow = typeof payrollRunPeople.$inferSelect;
 export interface AfterExitBasis {
   former: FormerMember | null;
   comp: Awaited<ReturnType<typeof compensationOf>> | null;
+  /** The settings the engine gets: the stored ones, or none-apply settings when no levy applies. */
+  statutory: StatutorySettings | null;
   panOnRecord: boolean;
   /** Why the row cannot be computed (stable codes; the checks name them). */
   problems: string[];
@@ -768,7 +784,10 @@ export interface AfterExitBasis {
  * For each after-exit row: still a former employee of the run's entity with the same employment
  * (else a problem: `EMPLOYED_IN_PERIOD` when they are a member again, `NOT_FORMER_EMPLOYEE`
  * otherwise), their contribution settings and scope as on their last day, and whether a PAN is
- * on record. The salary is not read: a payment after exit carries none.
+ * on record. The salary is neither read nor decrypted: a payment after exit carries none. A problem
+ * blocks only when the levy it serves applies to this payment (`after_exit_payments` at the pay
+ * date): a missing date of birth only when provident fund applies, missing contribution settings
+ * only when any levy does. When the pack cannot be read every problem blocks (the engine names it).
  */
 export async function afterExitBasis(
   s: ScopedSession,
@@ -782,6 +801,7 @@ export async function afterExitBasis(
   const ids = mine.map((r) => r.personId);
   const formers = await loadFormerMembers(s, run, ids);
   const complete = await computeCompleteness(s, ids, { includeExited: true });
+  const book = await policyBook(s);
   const orgId = s.actor.orgId;
   for (const row of mine) {
     const former = formers.get(row.personId) ?? null;
@@ -795,21 +815,30 @@ export async function afterExitBasis(
         s,
         { periodFrom: former.exitDate, periodTo: former.exitDate, payDate: run.payDate },
         former.employmentId,
+        undefined,
+        { salary: false },
       );
-      // No salary is paid after exit: a missing pay assignment does not matter here.
-      problems.push(...comp.problems.filter((p) => p !== 'NO_PAY_ASSIGNMENT'));
-      if (!comp.statutory && !problems.includes('NO_CONTRIBUTION_SETTINGS'))
+      const levies = afterExitLevies(book, run.payDate, comp.scope);
+      const any = !levies || levies.pf || levies.esi || levies.pt || levies.lwf;
+      for (const p of comp.problems) {
+        if (p === 'MISSING_BIRTH_DATE' && levies && !levies.pf) continue;
+        if (p === 'NO_CONTRIBUTION_SETTINGS' && !any) continue;
+        problems.push(p);
+      }
+      if (!comp.statutory && any && !problems.includes('NO_CONTRIBUTION_SETTINGS'))
         problems.push('NO_CONTRIBUTION_SETTINGS');
     }
+    const statutory = comp?.statutory ?? (comp && problems.length === 0 ? NO_LEVIES : null);
     const panOnRecord = !(complete.get(row.personId)?.missing ?? []).includes('pan');
     out.set(row.personId, {
       former,
       comp,
+      statutory,
       panOnRecord,
       problems,
       signature: keyedHash(orgId, {
         afterExit: true,
-        comp: comp ? { scope: comp.scope, statutory: comp.statutory, problems } : { problems },
+        comp: comp ? { scope: comp.scope, statutory, problems } : { problems },
         member: former
           ? {
               j: former.joiningDate,
@@ -843,7 +872,8 @@ async function buildAfterExit(
   const sourceSignature = keyedHash(s.actor.orgId, extra.sources);
   const former = basis.former;
   const comp = basis.comp;
-  if (basis.problems.length > 0 || !former || !comp?.statutory)
+  const statutory = basis.statutory;
+  if (basis.problems.length > 0 || !former || !comp || !statutory)
     return {
       row,
       member: former,
@@ -863,7 +893,7 @@ async function buildAfterExit(
     scope: comp.scope,
     salary: [],
     salaryRange: [],
-    statutory: comp.statutory,
+    statutory,
     time: null,
     policy: env.policy.policy,
     tax,
@@ -904,4 +934,35 @@ async function buildAfterExit(
     paySignature: basis.signature,
     sourceSignature,
   };
+}
+
+/**
+ * Contribution settings for a payment after exit when no levy applies to it and none are on record:
+ * nothing is worked out, so nothing in them is read (the engine skips every levy).
+ */
+const NO_LEVIES: StatutorySettings = {
+  pf: null,
+  esi: { coveredEarlierInPeriod: false, isDisabled: false, withinDisabilityWaiver: false },
+  professionalTax: { isWoman: false, exempt: true },
+  lwf: { applicable: false },
+  minimumWage: null,
+};
+
+/** Which levies `after_exit_payments` applies at a date (null when it cannot be read). */
+function afterExitLevies(
+  book: RuleBook,
+  date: string,
+  scope: Scope,
+): { pf: boolean; esi: boolean; pt: boolean; lwf: boolean } | null {
+  try {
+    const r = book.resolve(AFTER_EXIT_PACK, { date, scope });
+    return {
+      pf: r.boolean('pf_applies'),
+      esi: r.boolean('esi_applies'),
+      pt: r.boolean('professional_tax_applies'),
+      lwf: r.boolean('lwf_applies'),
+    };
+  } catch {
+    return null;
+  }
 }

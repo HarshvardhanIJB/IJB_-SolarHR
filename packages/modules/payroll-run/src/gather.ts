@@ -556,12 +556,19 @@ export function compensationOf(
   run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'payDate'>,
   employmentId: string,
   range?: { from: string },
+  /** WP-39: `salary: false` reads scope and contribution settings only (no pay is decrypted). */
+  options: { salary?: boolean } = {},
 ): Promise<PayrollInputParts> {
-  return payrollInputFor(delegated(s, READ_GRANTS.comp), employmentId, {
-    from: range?.from ?? run.periodFrom,
-    to: run.periodTo,
-    payDate: run.payDate,
-  });
+  return payrollInputFor(
+    delegated(s, READ_GRANTS.comp),
+    employmentId,
+    {
+      from: range?.from ?? run.periodFrom,
+      to: run.periodTo,
+      payDate: run.payDate,
+    },
+    options,
+  );
 }
 
 /** Earlier locked rows of people, newest periods last, decoded for assembly. */

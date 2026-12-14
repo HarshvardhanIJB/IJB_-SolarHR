@@ -107,7 +107,15 @@ export function computePeriod(
 function afterExitPeriod(ctx: RuleContext, input: PeriodInput, issues: Issue[]): PeriodCalculation {
   const { period, employment } = input;
   const exit = employment.exitDate;
-  if (exit === undefined || exit >= period.from || employment.joiningDate > exit) {
+  if (exit !== undefined && employment.joiningDate > exit) {
+    throw new PayrollAbort(
+      issue('INVALID_INPUT', 'blocking', {
+        path: 'employment.exitDate',
+        message: 'The last day is before the joining date.',
+      }),
+    );
+  }
+  if (exit === undefined || exit >= period.from) {
     throw new PayrollAbort(
       issue('EMPLOYED_IN_PERIOD', 'blocking', {
         from: period.from,

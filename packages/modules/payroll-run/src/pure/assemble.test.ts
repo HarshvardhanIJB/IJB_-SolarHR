@@ -633,6 +633,40 @@ describe('input assembly for a payment after exit (WP-39)', () => {
     expect(member.afterExit).toBeUndefined();
   });
 
+  it('counts every row paid in the tax year of payment, a later month’s run locked first included', () => {
+    // Paid in November for a former employee; a December supplementary row was locked earlier.
+    const july = left(period('2026-07-01', '2026-07-31'), 'new');
+    const december = left(period('2026-12-01', '2026-12-31'), 'new');
+    const { input } = assembleInput(exitArgs({ earlier: [july, december] }));
+    expect(input.tax.ytdTaxableSalary).toBe(200_000_00n);
+    expect(input.tax.ytdTds).toBe(10_000_00n);
+    expect(input.tax.details?.months?.map((m) => m.periodFrom)).toEqual([
+      '2026-07-01',
+      '2026-12-01',
+    ]);
+    // A member's run keeps today's rule (rows of this period or before).
+    const member = assembleInput(
+      exitArgs({ afterExit: null, mode: 'one_off', earlier: [july, december] }),
+    ).input;
+    expect(member.tax.ytdTaxableSalary).toBe(100_000_00n);
+  });
+
+  it('follows the pay date when it falls in the next tax year from the period month', () => {
+    // March 2027's supplementary run paid on 5 April 2027 (tax year 2027-28): only rows paid in
+    // 2027-28 count; March itself, paid in 2026-27, does not.
+    const march = left(period('2027-03-01', '2027-03-31'), 'new');
+    const paidInApril = left(period('2027-03-01', '2027-03-31', '2027-04-02'), 'new');
+    const { input } = assembleInput(
+      exitArgs({
+        period: period('2027-03-01', '2027-03-31', '2027-04-05'),
+        taxYear: { start: '2027-04-01', end: '2028-03-31' },
+        earlier: [march, paidInApril],
+      }),
+    );
+    expect(input.tax.ytdTaxableSalary).toBe(100_000_00n);
+    expect(input.tax.ytdTds).toBe(5_000_00n);
+  });
+
   it('uses the last regime on record, from an earlier tax year too, else the given one', () => {
     // Left in February 2026 (2025-26) under the old regime; paid in November 2026 (2026-27).
     const feb = left(period('2026-02-01', '2026-02-28'), 'old');

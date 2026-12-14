@@ -43,3 +43,6 @@ export const SEAL = {
 
 /** Longest list of people in one run. */
 export const MAX_RUN_PEOPLE = 2000;
+
+/** WP-39: the statutory pack that says which levies apply to a payment after exit. */
+export const AFTER_EXIT_PACK = 'after_exit_payments';

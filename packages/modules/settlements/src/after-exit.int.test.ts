@@ -49,9 +49,11 @@ import { addDebitAccount, addEmployeeLogin, as, pinAllClocks, runOutputsSweep } 
  * January regular run cannot pay his bonus. HR is pointed at a supplementary run of the pay group
  * that last paid him (October's); payroll adds him there as a former employee; the run goes through
  * its stages by different people; the bonus row is paid by it and the bonus run reaches `paid`.
- * Also: the refusals, nobody approves their own payment, two runs never both take the row (in turn
- * and at the same moment), cancelling gives the claim back, a settlement that paid the bonus still
- * wins, a later rehire does not make him a member, and audit rows carry no amounts.
+ * Also: the refusals, both viewers of "Not yet paid", nobody approves their own payment, a row the
+ * run cannot compute takes no claim, cancelling gives the claim back, two runs computed at the same
+ * moment never both take the row, a settlement that paid the bonus still wins, a later rehire does
+ * not make him a member, and audit rows carry no amounts. Every date is on or before the story's
+ * day, 28 January 2027 (the clock all services read).
  */
 
 const gate = await databaseTestGate();
@@ -91,7 +93,8 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
         kind: 'supplementary',
         month: '2027-01',
         label,
-        payDate: '2027-01-30',
+        // On the story's day (28 January 2027): a payment is never recorded after today.
+        payDate: '2027-01-28',
       }),
     );
     runs.push(run.id);
@@ -150,6 +153,14 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
       payGroupId: k.st.team.payGroupId,
       runId: null,
     });
+    // Someone who may read the bonus run but not prepare payroll gets the reason, no ids, no link.
+    const hrView = await as(k.st, k.st.approver, (s) => getBonusRun(s, { runId: k.bonusRunId }));
+    expect(hrView.unpaid.find((u) => u.personId === dev())).toMatchObject({
+      action: null,
+      cannot: 'after_exit_for_payroll',
+      payGroupId: null,
+      runId: null,
+    });
   });
 
   it('adds only a former employee of the entity, to a draft supplementary run of the group that last paid him', async () => {
@@ -160,6 +171,12 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     ).toContain('errors.payrollRun.notDraft');
     const a = await supplementary('Bonus after exit');
     expect(await unpaidOfDev()).toMatchObject({ action: 'after_exit_add_to_run', runId: a });
+    const hrView = await as(k.st, k.st.approver, (s) => getBonusRun(s, { runId: k.bonusRunId }));
+    expect(hrView.unpaid.find((u) => u.personId === dev())).toMatchObject({
+      action: null,
+      runId: null,
+      payGroupId: null,
+    });
     const options = await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: a }));
     expect(options).toEqual([expect.objectContaining({ personId: dev(), exitDate: '2026-12-15' })]);
     // A current employee is no former employee (they are added for one-off payments instead).
@@ -225,10 +242,15 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
 
   it('no PAN on record: the checks warn and the higher tax rule applies', async () => {
     const a = runs[0]!;
-    await pool().query(
-      `update person_identifiers set status = 'withdrawn' where person_id = $1 and kind = 'pan'`,
+    // The one PAN row changed, restored by its id.
+    const pan = await pool().query<{ id: string; status: string }>(
+      `select id, status from person_identifiers where person_id = $1 and kind = 'pan' and status in ('active', 'pending')`,
       [dev()],
     );
+    expect(pan.rows).toHaveLength(1);
+    await pool().query(`update person_identifiers set status = 'withdrawn' where id = $1`, [
+      pan.rows[0]!.id,
+    ]);
     try {
       const checks = await as(k.st, k.st.preparer, (s) => runChecks(s, { runId: a }));
       expect(checks.checks.find((c) => c.key === 'stale')).toBeDefined();
@@ -243,16 +265,20 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
       expect(sheet.afterExit?.panOnRecord).toBe(false);
       expect(sheet.issues.map((i) => i.code)).toContain('TAX_NO_PAN');
     } finally {
-      await pool().query(
-        `update person_identifiers set status = 'active' where person_id = $1 and kind = 'pan'`,
-        [dev()],
-      );
+      await pool().query(`update person_identifiers set status = $2 where id = $1`, [
+        pan.rows[0]!.id,
+        pan.rows[0]!.status,
+      ]);
     }
     // No bank account stops the run (it cannot be paid).
-    await pool().query(
-      `update person_bank_accounts set status = 'withdrawn' where person_id = $1`,
+    const bank = await pool().query<{ id: string; status: string }>(
+      `select id, status from person_bank_accounts where person_id = $1 and status in ('active', 'pending')`,
       [dev()],
     );
+    expect(bank.rows).toHaveLength(1);
+    await pool().query(`update person_bank_accounts set status = 'withdrawn' where id = $1`, [
+      bank.rows[0]!.id,
+    ]);
     try {
       const checks = await as(k.st, k.st.preparer, (s) => runChecks(s, { runId: a }));
       expect(checks.checks.find((c) => c.key === 'incomplete_people')).toMatchObject({
@@ -260,73 +286,122 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
         items: [expect.objectContaining({ personId: dev(), detail: 'bankAccount' })],
       });
     } finally {
-      await pool().query(`update person_bank_accounts set status = 'active' where person_id = $1`, [
-        dev(),
+      await pool().query(`update person_bank_accounts set status = $2 where id = $1`, [
+        bank.rows[0]!.id,
+        bank.rows[0]!.status,
       ]);
     }
     await k.compute(a);
   });
 
-  it('two supplementary runs never both take the row: in turn, and at the same moment', async () => {
+  it('a row the run cannot compute takes no claim; once it can, another run takes the row', async () => {
+    // Cancelling A gives its claim back (a cancelled holder is no longer live).
     const a = runs[0]!;
-    const b = await supplementary('Bonus after exit (second)');
+    await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: a }));
+    const b = await supplementary('Bonus after exit (stuck)');
     await as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: b, personIds: [dev()] }));
-    // In turn: A holds the claim, so B carries nothing for Dev: nothing to pay, a clear refusal.
-    await k.compute(b);
-    const bRow = await rowOf(b);
-    expect(bRow!.resultStatus).toBe('blocked');
-    expect(bRow!.issueCodes).toContain('AFTER_EXIT_NOTHING_TO_PAY');
-    expect(
-      await refusal(as(k.st, k.st.preparer, (s) => sendForVerification(s, { runId: b }))),
-    ).toContain('errors.payrollRun.blockingChecks');
-    expect((await devBonus()).claimRunPersonId).toBe((await rowOf(a))!.id);
+    // A back-dated rehire (invented) makes him a member of January after he was added as a former
+    // employee: B cannot compute his row, and so takes no claim for it.
+    const rehire = await pool().query<{ id: string }>(
+      `insert into employments (org_id, person_id, position_id, start_date, source)
+         select org_id, person_id, position_id, '2027-01-10', 'manual' from employments
+          where person_id = $1 and end_date = '2026-12-15' and continued_by_employment_id is null
+       returning id`,
+      [dev()],
+    );
+    try {
+      await k.compute(b);
+      expect((await rowOf(b))!.issueCodes).toContain('EMPLOYED_IN_PERIOD');
+      expect((await devBonus()).claimRunPersonId).not.toBe((await rowOf(b))!.id);
+    } finally {
+      const client = await pool().connect();
+      try {
+        await client.query('begin');
+        await client.query(`set local session_replication_role = replica`);
+        await client.query(`delete from employments where id = $1`, [rehire.rows[0]!.id]);
+        await client.query('commit');
+      } finally {
+        client.release();
+      }
+    }
+    // Another run takes the row now.
+    const c = await supplementary('Bonus after exit (third)');
+    await as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: c, personIds: [dev()] }));
+    await k.compute(c);
+    expect((await devBonus()).claimRunPersonId).toBe((await rowOf(c))!.id);
+    expect((await rowOf(c))!.resultStatus).toBe('ok');
+    for (const runId of [b, c]) await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId }));
+    runs.splice(0, runs.length);
+  });
 
-    // At the same moment: both computes run in their own transactions, on connections that give up
-    // on a lock after 10 s (55P03) and on a statement after 20 s (57014), so a hang fails naming the
-    // statement. The second waits for the first's row lock on the bonus row, then finds it claimed.
-    for (const runId of [a, b])
+  it('two runs computed at the same moment never both take the row; the loser is refused clearly', async () => {
+    // Two fresh runs, never computed, both with Dev; the row's holder (C) is cancelled, so neither
+    // run has a live claim to carry and both must take the row.
+    const d = await supplementary('Bonus after exit (D)');
+    const e = await supplementary('Bonus after exit (E)');
+    for (const runId of [d, e])
+      await as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId, personIds: [dev()] }));
+    for (const runId of [d, e])
       await as(k.st, k.st.preparer, (s) => queueCompute(s, { runId }, { now: k.now() }));
     await pool().query(
       `update payroll_runs set compute_state = 'running' where id = any($1::uuid[])`,
-      [[a, b]],
+      [[d, e]],
     );
+    // The computes' connections give up on a lock after 10 s (55P03) and on a statement after 20 s
+    // (57014), so a hang fails naming the statement.
     const bounded = createDb(
       `${k.t.url}${k.t.url.includes('?') ? '&' : '?'}options=${encodeURIComponent('-c lock_timeout=10s -c statement_timeout=20s')}`,
       { max: 4 },
     );
+    // Barrier: hold Dev's bonus row locked, start both computes, wait until both are waiting on a
+    // lock (they reach `lockDueRows`), then let them go together. Without that row lock neither
+    // would wait and the barrier is never reached. Measured idle: both wait within 2 s.
+    const holder = await pool().connect();
     try {
-      const errors = await Promise.all(
-        [a, b].map((runId) =>
-          runCompute(bounded.db, { orgId: k.t.orgId, runId }, { now: k.now() }).then(
-            () => null,
-            (error: unknown) => String(error),
-          ),
+      expect((await bounded.pool.query<{ lock_timeout: string }>('show lock_timeout')).rows[0])
+        .toEqual({ lock_timeout: '10s' });
+      expect(
+        (await bounded.pool.query<{ statement_timeout: string }>('show statement_timeout')).rows[0],
+      ).toEqual({ statement_timeout: '20s' });
+      await holder.query('begin');
+      await holder.query(`select id from bonus_run_people where id = $1 for update`, [
+        (await devBonus()).id,
+      ]);
+      const computes = [d, e].map((runId) =>
+        runCompute(bounded.db, { orgId: k.t.orgId, runId }, { now: k.now() }).then(
+          () => null,
+          (error: unknown) => String(error),
         ),
       );
-      expect(errors).toEqual([null, null]);
+      let waiting = 0;
+      for (let i = 0; i < 80 && waiting < 2; i += 1) {
+        await new Promise((r) => setTimeout(r, 100));
+        waiting = (
+          await pool().query<{ n: number }>(
+            `select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+          )
+        ).rows[0]!.n;
+      }
+      await holder.query('commit');
+      expect(waiting).toBe(2);
+      expect(await Promise.all(computes)).toEqual([null, null]);
     } finally {
+      holder.release();
       await bounded.pool.end();
     }
     const claim = (await devBonus()).claimRunPersonId;
-    const winners = [await rowOf(a), await rowOf(b)].filter((r) => r!.id === claim);
-    expect(winners).toHaveLength(1);
-    const okRows = [await rowOf(a), await rowOf(b)].filter((r) => r!.resultStatus === 'ok');
-    expect(okRows.map((r) => r!.id)).toEqual([claim]);
-  });
-
-  it('cancelling the run that holds the claim gives it back; the other run then takes it', async () => {
-    const holder = (
-      await db()
-        .select({ runId: payrollRunPeople.runId })
-        .from(payrollRunPeople)
-        .where(eq(payrollRunPeople.id, (await devBonus()).claimRunPersonId!))
-    )[0]!.runId;
-    const other = runs.find((r) => r !== holder)!;
-    await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: holder }));
-    await k.compute(other);
-    expect((await devBonus()).claimRunPersonId).toBe((await rowOf(other))!.id);
-    expect((await rowOf(other))!.resultStatus).toBe('ok');
-    runs.splice(0, runs.length, other);
+    const rows = [(await rowOf(d))!, (await rowOf(e))!];
+    expect(rows.filter((r) => r.id === claim)).toHaveLength(1);
+    expect(rows.filter((r) => r.resultStatus === 'ok').map((r) => r.id)).toEqual([claim]);
+    // The loser carries nothing for Dev: nothing to pay, and its send is refused in words.
+    const loser = rows.find((r) => r.id !== claim)!;
+    expect(loser.issueCodes).toContain('AFTER_EXIT_NOTHING_TO_PAY');
+    expect(
+      await refusal(as(k.st, k.st.preparer, (s) => sendForVerification(s, { runId: loser.runId }))),
+    ).toContain('errors.payrollRun.blockingChecks');
+    await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: loser.runId }));
+    runs.splice(0, runs.length, rows.find((r) => r.id === claim)!.runId);
   });
 
   it('nobody takes their own payment through any stage, even with a sign-in and the right', async () => {
@@ -374,7 +449,7 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
   it('is locked and paid by different people; the row and the bonus run are paid', async () => {
     const run = runs[0]!;
     await k.lock(run);
-    await k.pay(run, '2027-01-30', 'AEX-SUPP');
+    await k.pay(run, '2027-01-28', 'AEX-SUPP');
     const row = await devBonus();
     expect(row.paidRunId).toBe(run);
     const [bonusRun] = await db().select().from(bonusRuns).where(eq(bonusRuns.id, k.bonusRunId));
@@ -428,7 +503,7 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     const files = await as(k.st, k.st.preparer, (s) =>
       generateBankFiles(
         s,
-        { runId: run, layoutId: layout.id, debitAccountId: debit, valueDate: '2027-01-30' },
+        { runId: run, layoutId: layout.id, debitAccountId: debit, valueDate: '2027-01-28' },
         { store: store.store },
       ),
     );
