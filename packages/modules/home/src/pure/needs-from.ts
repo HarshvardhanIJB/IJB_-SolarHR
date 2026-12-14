@@ -356,6 +356,8 @@ export interface ExitWorkFact {
   interview: { caseId: string } | null;
   /** Exits whose account change could not be made. */
   access: number;
+  /** The only administrator has died. */
+  noAdministrator: number;
 }
 
 /**
@@ -369,6 +371,14 @@ export function exitRows(work: ExitWorkFact): NeedRow[] {
   const add = (kind: NeedRow['kind'], count: number, href: string) => {
     if (count > 0) rows.push({ id: `${kind}:desk`, kind, count, href });
   };
+  if (work.noAdministrator > 0)
+    rows.push({
+      id: 'no_administrator:org',
+      kind: 'no_administrator',
+      count: work.noAdministrator,
+      href: '/staff/people',
+      overdue: true,
+    });
   add('exit_access', work.access, '/staff/people/exits');
   add('exit_proposal', work.proposals, '/staff/people/exits');
   add('exit_clearance', work.clearance, '/staff/people/exits/clearance');

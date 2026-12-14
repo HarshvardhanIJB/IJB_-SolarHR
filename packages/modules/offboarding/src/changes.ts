@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { and, eq } from '@solarhr/db/orm';
-import { EXIT_RELEASES, exitCaseChanges, type ExitCaseChangeRow } from '@solarhr/db';
+import { EXIT_RELEASES, exitCaseChanges, type ExitCaseChangeRow, settlements } from '@solarhr/db';
 import {
   AccessDeniedError,
   changeExitAccess,
@@ -180,12 +180,27 @@ async function changeRow(s: ScopedSession, id: string): Promise<ExitCaseChangeRo
 }
 
 /**
+ * The case, locked for a change that touches its settlement: the settlement row is locked first,
+ * which is the one order (gate.ts).
+ */
+async function lockForChange(s: ScopedSession, caseId: string) {
+  const peek = await caseRow(s, caseId);
+  if (peek.settlementId)
+    await trustedSession(s)
+      .tx.select({ id: settlements.id })
+      .from(settlements)
+      .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, peek.settlementId)))
+      .for('update');
+  return caseRow(s, caseId, { lock: true });
+}
+
+/**
  * Takes back what an approved exit did: the settlement draft is cancelled, the employment end the
  * case recorded is taken back, the checklist is closed, and any access already changed is restored
  * by core's one account function.
  */
 async function applyWithdrawal(s: ScopedSession, caseId: string, why: string): Promise<void> {
-  const row = await caseRow(s, caseId, { lock: true });
+  const row = await lockForChange(s, caseId);
   const lastDay = row.approvedLastDay!;
   assertReversible(await reversalProblem(s, row, null));
   await cancelSettlementFor(s, row, why);
@@ -227,7 +242,7 @@ async function applyNewDate(
   caseId: string,
   change: ExitCaseChangeRow,
 ): Promise<void> {
-  let row = await caseRow(s, caseId, { lock: true });
+  let row = await lockForChange(s, caseId);
   const oldDay = row.approvedLastDay!;
   const newDay = change.newLastDay!;
   assertReversible(await reversalProblem(s, row, newDay));

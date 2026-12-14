@@ -4,8 +4,14 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
  * Gates another module puts in front of a final settlement (WP-54: exit clearance). A blocked
  * settlement stays a draft that is computed and read as usual; it cannot be sent for verification,
  * verified or approved until the gate opens. Settlements imports no such module: each registers
- * itself. A gate is asked live at every step and never stored, so it opens the moment its reason is
- * gone, with no recompute.
+ * itself, and the server and the worker assert at start-up that the ones they expect are there. A
+ * gate is asked live at every step and never stored, so it opens the moment its reason is gone,
+ * with no recompute. With no gate registered at all nothing goes forward: an import that was lost
+ * must not open every settlement.
+ *
+ * Lock order, wherever two are held: the settlement row, then what the gate locks (offboarding:
+ * the exit case, then its clearance items). A gate asked with `lock` runs with the settlement row
+ * already locked and must hold its own facts still until the transaction ends.
  */
 
 export interface SettlementBlock {
@@ -18,9 +24,11 @@ export interface SettlementBlock {
 export type SettlementGate = (
   s: ScopedSession,
   settlement: { personId: string; employmentId: string },
+  options: { lock: boolean },
 ) => Promise<SettlementBlock[]>;
 
 const gates = new Map<string, SettlementGate>();
+let noneExpected = false;
 
 /** Registers a gate under `key` (registering again replaces it); returns how to take it away. */
 export function registerSettlementGate(key: string, gate: SettlementGate): () => void {
@@ -30,19 +38,37 @@ export function registerSettlementGate(key: string, gate: SettlementGate): () =>
   };
 }
 
+/** For a process's start-up: stops it when a gate it relies on was never registered. */
+export function requireSettlementGates(keys: readonly string[]): void {
+  const missing = keys.filter((key) => !gates.has(key));
+  if (missing.length > 0)
+    throw new Error(`Settlement gates not registered: ${missing.join(', ')}`);
+}
+
+/** For tests of settlements alone, which run with no module in front of them: said explicitly. */
+export function allowNoSettlementGates(allowed = true): void {
+  noneExpected = allowed;
+}
+
 export async function settlementBlocks(
   s: ScopedSession,
   settlement: { personId: string; employmentId: string },
+  options: { lock?: boolean } = {},
 ): Promise<SettlementBlock[]> {
+  if (gates.size === 0) return noneExpected ? [] : [{ code: 'GATE_MISSING', href: null }];
   const out: SettlementBlock[] = [];
-  for (const gate of gates.values()) out.push(...(await gate(s, settlement)));
+  for (const gate of gates.values())
+    out.push(...(await gate(s, settlement, { lock: options.lock ?? false })));
   return out;
 }
 
+/** Asked on the way forward, with the settlement row locked by the caller. */
 export async function refuseBlocked(
   s: ScopedSession,
   settlement: { personId: string; employmentId: string },
 ): Promise<void> {
-  if ((await settlementBlocks(s, settlement)).length > 0)
-    throw new ConflictError('errors.settlements.blocked');
+  const blocks = await settlementBlocks(s, settlement, { lock: true });
+  if (blocks.some((b) => b.code === 'GATE_MISSING'))
+    throw new ConflictError('errors.settlements.gateMissing');
+  if (blocks.length > 0) throw new ConflictError('errors.settlements.blocked');
 }

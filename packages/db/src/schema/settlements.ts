@@ -120,9 +120,12 @@ export const settlements = pgTable(
     recoveryRecordedBy: uuid('recovery_recorded_by'),
     /**
      * Asset recoveries approved after these figures were fixed and recorded on the paid settlement
-     * as due from the person (WP-54): their clearance line ids, never amounts.
+     * as due from the person (WP-54): the clearance line, its amount in paise (sealed like the other
+     * figures) and when it was approved, as they stood when recorded. Only ever added to.
      */
-    lateRecoveryLines: jsonb('late_recovery_lines').$type<string[]>(),
+    lateRecoveryLines: jsonb('late_recovery_lines').$type<
+      { lineId: string; amountEnc: string; approvedAt: string }[]
+    >(),
     /** This settlement recorded the end of the employment (cancelling it undoes exactly that). */
     endedEmployment: boolean('ended_employment').notNull().default(false),
     statementState: text('statement_state').notNull().default('none'),
@@ -189,6 +192,9 @@ export const settlementEvents = pgTable(
     toStatus: text('to_status'),
     actorId: uuid('actor_id'),
     comment: text('comment'),
+    /** A receipt of money owed by the person: the day, and the amount sealed (WP-54). */
+    receivedOn: date('received_on'),
+    amountEnc: text('amount_enc'),
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('settlement_events_idx').on(t.settlementId, t.at), orgIsolation(t.orgId)],

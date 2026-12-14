@@ -530,7 +530,9 @@ export async function changeExitAccess(
               formerGranted: result.formerGranted,
             }
           : {}),
-        ...(change.mode === 'disable' ? { stillStaff: result.stillStaff } : {}),
+        ...(change.mode === 'disable'
+          ? { stillStaff: result.stillStaff, evenWithRoles: change.evenWithRoles ?? false }
+          : {}),
         ...(change.mode === 'restore' ? { skipped } : {}),
       },
     });

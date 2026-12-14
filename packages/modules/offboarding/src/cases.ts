@@ -461,7 +461,8 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   if (!reasonOk(row.reason)) throw new ConflictError('errors.offboarding.badReason');
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
   await refuseUnpaidInLieu(session, row.release as Release, row.reason, lastDay);
-  if (await leavesNoAdministrator(session, row.personId, lastDay))
+  // A death is recorded whoever it is: there is no role to hand over first.
+  if (row.reason !== 'death' && (await leavesNoAdministrator(session, row.personId, lastDay)))
     throw new ConflictError('errors.offboarding.onlyAdministrator');
   // Not for a death: the record must be approved, and the settlement says what payroll paid.
   if (row.reason !== 'death' && (await payrollClosed(session, row.personId, lastDay)))
@@ -476,7 +477,8 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   const today = await orgToday(session.tx, session.actor.orgId);
   await createChecklist(session, approved, today);
   if (row.reason === 'death') {
-    // The sign-in of someone who died is closed now, not when the daily job next runs.
+    // The sign-in of someone who died is closed now, whatever roles they hold, not when the daily
+    // job next runs.
     const access = await changeAccess(session, approved, lastDay, today, now());
     delete access.failed;
     approved = await updateCase(session, approved, access);

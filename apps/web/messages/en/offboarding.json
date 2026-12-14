@@ -341,6 +341,10 @@
       "title": "Cannot be approved yet",
       "body": "This person is the organisation’s only administrator: give the role to someone else first."
     },
+    "died_only_administrator": {
+      "title": "The organisation has no working administrator",
+      "body": "This person was the only one. Their sign-in is closed. Someone else must be given the administrator role; the role is taken from this record once they have it."
+    },
     "only_administrator": {
       "title": "Access not changed",
       "body": "This person is the organisation’s only administrator: give the role to someone else first. The change is tried again every day."

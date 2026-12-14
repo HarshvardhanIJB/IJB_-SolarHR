@@ -26,6 +26,7 @@ import {
   getSettlementFigures,
   recordLateRecovery,
   recordRecovery,
+  registerSettlementGate,
   sendForVerification,
   settlementWork,
   startSettlement,
@@ -49,28 +50,37 @@ import {
 
 const gate = await databaseTestGate();
 
-/** One change to each thing the settlements guard holds fixed on a paid row. */
-const PAID_ROW_CHANGES = [
-  `input_enc = 'x'`,
-  `result_enc = 'x'`,
-  `result_status = 'blocked'`,
-  `fingerprint = '{}'::jsonb`,
-  'recoverable = not recoverable',
-  'last_working_day = last_working_day + 1',
-  `reason = 'termination'`,
-  'notice_required_days = notice_required_days + 1',
-  'notice_served_days = notice_served_days + 1',
-  'fixed_term = not fixed_term',
-  'approved_digest = null',
-  'approved_by = gen_random_uuid()',
-  'verified_by = gen_random_uuid()',
-  'prepared_by = gen_random_uuid()',
-  'paid_run_id = gen_random_uuid()',
-  'paid_on = paid_on + 1',
-  'on_hold = not on_hold',
-  `status = 'draft'`,
-  `status = 'approved'`,
-  `status = 'cancelled'`,
+const FIGURES = 'The figures of a settlement change only in draft';
+const APPROVED = 'An approved settlement cannot be changed';
+const PAID = 'A paid settlement cannot be changed';
+const LINES = 'Late recoveries are only added to a paid settlement';
+const moves = (to: string) => `A settlement cannot move from paid to ${to}`;
+
+/** A change and the words the guard refuses it with. */
+type Change = readonly [change: string, refusal: string];
+
+/** One change to each thing the settlements guard holds fixed on a paid row, with valid values. */
+const paidRowChanges = (other: { user: string; run: string }): Change[] => [
+  [`input_enc = 'x'`, FIGURES],
+  [`result_enc = 'x'`, FIGURES],
+  [`result_status = 'blocked'`, FIGURES],
+  [`fingerprint = '{}'::jsonb`, FIGURES],
+  ['recoverable = not recoverable', FIGURES],
+  ['last_working_day = last_working_day + 1', FIGURES],
+  [`reason = 'termination'`, FIGURES],
+  ['notice_required_days = notice_required_days + 1', FIGURES],
+  ['notice_served_days = notice_served_days + 1', FIGURES],
+  ['fixed_term = not fixed_term', FIGURES],
+  [`approved_digest = 'another'`, APPROVED],
+  [`approved_by = '${other.user}'`, APPROVED],
+  [`verified_by = '${other.user}'`, APPROVED],
+  [`prepared_by = '${other.user}'`, APPROVED],
+  [`paid_run_id = '${other.run}'`, PAID],
+  ['paid_on = paid_on + 1', PAID],
+  ['on_hold = not on_hold', PAID],
+  [`status = 'draft'`, moves('draft')],
+  [`status = 'approved'`, moves('approved')],
+  [`status = 'cancelled'`, moves('cancelled')],
 ];
 
 describe.skipIf(!gate.available)('a recovery approved too late (database)', () => {
@@ -83,25 +93,22 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     withScope(t.client.db, actor, work);
   /**
    * Runs one change on the paid row from a chosen starting flag, in a rolled-back transaction, and
-   * says whether it got through. The starting state is written with triggers off; the change is not.
+   * gives back the refusal (null when it got through). The starting state is written with triggers
+   * off; the change is not.
    */
-  const attempt = async (change: string, recoverable: boolean): Promise<boolean> => {
+  const attempt = async (change: string, recoverable: boolean) => {
     const client = await t.client.pool.connect();
     try {
       await client.query('begin');
       await client.query(`set local session_replication_role = replica`);
-      await client.query(`update settlements set recoverable = $2 where id = $1`, [
-        id,
-        recoverable,
-      ]);
+      await client.query(`update settlements set recoverable = $2 where id = $1`, [id, recoverable]);
       await client.query(`set local session_replication_role = origin`);
       try {
         await client.query(`update settlements set ${change} where id = $1`, [id]);
-        return true;
+        return null;
       } catch (error) {
-        // Refused by the guard or a constraint of the table, nothing else.
-        expect((error as { code?: string }).code, change).toMatch(/^23/);
-        return false;
+        const { code, message } = error as { code?: string; message: string };
+        return { code, message };
       } finally {
         await client.query('rollback');
       }
@@ -109,15 +116,30 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
       client.release();
     }
   };
-  const refusesEvery = async (changes: readonly string[]) => {
-    const through: string[] = [];
+  /** Each change refused by the guard itself, from either starting flag. */
+  const refusesEvery = async (changes: readonly Change[]) => {
     for (const recoverable of [false, true])
-      for (const change of changes)
-        if (await attempt(change, recoverable)) through.push(`${change} (${recoverable})`);
-    expect(through).toEqual([]);
+      for (const [change, words] of changes)
+        expect(await attempt(change, recoverable), `${change} (${recoverable})`).toEqual({
+          code: '23514',
+          message: words,
+        });
   };
-  /** The one allowance: not yet recoverable, and a late line is added. */
-  const ADD_LINE = `late_recovery_lines = coalesce(late_recovery_lines, '[]'::jsonb) || '["x"]'::jsonb`;
+  const LINE = `'[{"lineId":"a","amountEnc":"b","approvedAt":"c"}]'::jsonb`;
+  /** The one allowance: not yet recoverable, and a whole line is added at the end. */
+  const ADD_LINE = `late_recovery_lines = coalesce(late_recovery_lines, '[]'::jsonb) || ${LINE}`;
+  /** Writes with the guards off, for a state the services never make. */
+  const rewrite = async (text: string, values: unknown[]) => {
+    const client = await t.client.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`set local session_replication_role = replica`);
+      await client.query(text, values);
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+  };
   const view = () => as(st, st.preparer, (s) => getSettlement(s, { id }));
   const figures = () =>
     as(st, st.preparer, (s) => getSettlementFigures(s, { id, reason: 'Checking the late line' }));
@@ -187,6 +209,14 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     expect(JSON.stringify(waiting.lateRecoveries)).not.toContain('65000');
     expect((await figures()).lateRecoveries).toMatchObject([{ amount: '65000', recorded: false }]);
     expect((await work()).late).toMatchObject({ count: 1 });
+    // A clearance dated before this employment began belongs to an earlier one (a rehire): it was
+    // settled then and is never asked for again.
+    const dated = `update asset_clearances set clearance_date = $2 where org_id = $1`;
+    await rewrite(dated, [t.orgId, '2001-01-01']);
+    expect((await view()).lateRecoveries).toEqual([]);
+    expect((await figures()).lateRecoveries).toEqual([]);
+    expect((await work()).late).toBeNull();
+    await rewrite(dated, [t.orgId, '2026-09-18']);
     await expect(as(st, st.preparer, (s) => recordLateRecovery(s, { id }))).rejects.toMatchObject({
       code: 'errors.settlements.notPaid',
     });
@@ -195,6 +225,12 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
   it('records it as due from the person once the settlement is paid, and takes the receipt', async () => {
     await as(st, st.verifier, (s) => verifySettlement(s, { id }));
     await as(st, st.approver, (s) => approveSettlement(s, { id }));
+    // Something is taken back after approval (a clearance item re-opened): the gate is not asked
+    // again at payment; what turns up late is recorded on the paid settlement, as below.
+    const shut = registerSettlementGate('test.reopened', async () => [
+      { code: 'CLEARANCE_PENDING', href: null },
+    ]);
+    expect(await view()).toMatchObject({ status: 'approved', blocks: [] });
     // Paid by a payroll run (the run itself is the payout story's, tested there).
     await t.client.pool.query(
       `update settlements set status = 'paid', paid_on = '2026-09-20',
@@ -202,38 +238,90 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
         where id = $1`,
       [id, t.orgId],
     );
+    shut();
     expect((await view()).can.recordLateRecovery).toBe(true);
-    // Nothing the guard protects on a paid row can be changed by hand, from either starting flag.
-    await refusesEvery(PAID_ROW_CHANGES);
-    expect(await attempt(`recoverable = true, ${ADD_LINE}`, false)).toBe(true);
+    const { rows: runs } = await t.client.pool.query<{ id: string }>(
+      `insert into payroll_runs (org_id, pay_group_id, legal_entity_id, period_from, period_to, pay_date, status)
+       select org_id, pay_group_id, legal_entity_id, '2031-01-01', '2031-01-31', '2031-01-31', 'draft'
+         from payroll_runs where org_id = $1 limit 1
+       returning id`,
+      [t.orgId],
+    );
+    const changes = paidRowChanges({ user: t.userId('interviewer'), run: runs[0]!.id });
+    await refusesEvery(changes);
+    expect(await attempt(`recoverable = true, ${ADD_LINE}`, false)).toBeNull();
     // A line without the row being recoverable is not the allowance.
-    expect(await attempt(ADD_LINE, false)).toBe(false);
-    expect(await attempt(ADD_LINE, true)).toBe(true);
-    await as(st, st.preparer, (s) => recordLateRecovery(s, { id }));
+    expect(await attempt(ADD_LINE, false)).toMatchObject({ message: LINES });
+
+    // What the figures left to recover is received first.
+    const before = await figures();
+    const base = BigInt(before.amountDue);
+    expect(base).toBeGreaterThan(0n);
+    const receive = (reference: string) =>
+      as(st, st.preparer, (s) =>
+        recordRecovery(
+          s,
+          { id, receivedOn: '2026-09-20', reference },
+          { now: at('2026-09-20') },
+        ),
+      );
+    await receive('CASH-RCPT-6');
+    expect((await view()).can.recordRecovery).toBe(false);
+
+    // Only a clearance approved through approvals, and not by whoever records it.
+    const record = () => as(st, st.preparer, (s) => recordLateRecovery(s, { id }));
+    const request = `update approval_requests set status = $2
+                      where org_id = $1 and entity_type = 'assets.recovery'`;
+    await rewrite(request, [t.orgId, 'withdrawn']);
+    await expect(record()).rejects.toMatchObject({ code: 'errors.settlements.notEngineApproved' });
+    await rewrite(request, [t.orgId, 'approved']);
+    const { rows: decided } = await t.client.pool.query<{ by: string }>(
+      `select decided_by as by from asset_clearances where org_id = $1`,
+      [t.orgId],
+    );
+    const approvedBy = `update asset_clearances set decided_by = $2 where org_id = $1`;
+    await rewrite(approvedBy, [t.orgId, st.preparer.userId]);
+    await expect(record()).rejects.toMatchObject({
+      code: 'errors.settlements.ownRecoveryApproval',
+    });
+    await rewrite(approvedBy, [t.orgId, decided[0]!.by]);
+
+    await record();
+    // The receipt stands, and only the late line is now due.
     expect(await view()).toMatchObject({
       recoverable: true,
+      recoveredOn: '2026-09-20',
+      recoveryReference: 'CASH-RCPT-6',
       lateRecoveries: [],
       can: { recordRecovery: true, recordLateRecovery: false },
     });
-    expect((await figures()).lateRecoveries).toMatchObject([{ recorded: true }]);
+    expect(await figures()).toMatchObject({
+      amountDue: '65000',
+      receipts: [{ reference: 'CASH-RCPT-6', amount: String(base) }],
+      lateRecoveries: [{ amount: '65000', recorded: true }],
+    });
+    // The amount recorded is kept, whatever the register says afterwards.
+    await rewrite(`update asset_clearance_lines set final_paise = 1 where org_id = $1`, [t.orgId]);
+    expect(await figures()).toMatchObject({ amountDue: '65000' });
+
     await refusesEvery([
-      ...PAID_ROW_CHANGES,
-      `recoverable = false, ${ADD_LINE}`,
-      `late_recovery_lines = '[]'::jsonb`,
-      `late_recovery_lines = '["another"]'::jsonb`,
-      'late_recovery_lines = null',
+      ...changes,
+      [`recoverable = false, ${ADD_LINE}`, LINES],
+      [`late_recovery_lines = '[]'::jsonb`, LINES],
+      [`late_recovery_lines = ${LINE}`, LINES],
+      [`late_recovery_lines = ${LINE} || late_recovery_lines`, LINES],
+      ['late_recovery_lines = null', LINES],
+      [`late_recovery_lines = late_recovery_lines || '[{"lineId":"a"}]'::jsonb`, LINES],
     ]);
     expect((await work()).late).toBeNull();
-    await expect(as(st, st.preparer, (s) => recordLateRecovery(s, { id }))).rejects.toMatchObject({
+    await expect(record()).rejects.toMatchObject({
       code: 'errors.settlements.nothingRecoverable',
     });
-    await as(st, st.preparer, (s) =>
-      recordRecovery(
-        s,
-        { id, receivedOn: '2026-09-20', reference: 'CASH-RCPT-7' },
-        { now: at('2026-09-20') },
-      ),
-    );
-    expect((await view()).recoveredOn).toBe('2026-09-20');
+    await receive('CASH-RCPT-7');
+    expect((await figures()).receipts.map((r) => r.amount)).toEqual([String(base), '65000']);
+    expect((await figures()).amountDue).toBe('0');
+    await expect(receive('CASH-RCPT-8')).rejects.toMatchObject({
+      code: 'errors.settlements.alreadyRecovered',
+    });
   });
 });

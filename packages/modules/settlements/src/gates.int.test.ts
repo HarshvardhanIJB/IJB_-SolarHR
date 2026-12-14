@@ -4,9 +4,13 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { approveRequest } from '@solarhr/core';
 import {
+  allowNoSettlementGates,
+  approveSettlement,
   getSettlement,
   registerSettlementGate,
+  requireSettlementGates,
   sendForVerification,
   startSettlement,
   verifySettlement,
@@ -86,11 +90,23 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     });
   });
 
+  const viewAs = (actor: Story['preparer']) => as(st, actor, (s) => getSettlement(s, { id }));
+  const approvalRequest = async () =>
+    (
+      await t.client.pool.query<{ id: string }>(
+        `select id from approval_requests
+          where entity_id = $1 and entity_type = 'settlements.settlement_approval'
+            and status = 'pending'`,
+        [id],
+      )
+    ).rows[0]!.id;
+
   it('goes on once the gate opens, and stops again at verification if it shuts', async () => {
     open();
     expect(await view()).toMatchObject({ blocks: [], can: { send: true } });
     await as(st, st.preparer, (s) => sendForVerification(s, { id }));
     shut();
+    expect((await viewAs(st.verifier)).can.verify).toBe(false);
     await expect(as(st, st.verifier, (s) => verifySettlement(s, { id }))).rejects.toMatchObject({
       code: 'errors.settlements.blocked',
     });
@@ -98,5 +114,49 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     open();
     await as(st, st.verifier, (s) => verifySettlement(s, { id }));
     expect((await view()).status).toBe('verified');
+  });
+
+  it('stops at approval too: from the settlement and straight from the inbox', async () => {
+    shut();
+    expect((await viewAs(st.approver)).can.approve).toBe(false);
+    await expect(as(st, st.approver, (s) => approveSettlement(s, { id }))).rejects.toMatchObject({
+      code: 'errors.settlements.blocked',
+    });
+    const request = await approvalRequest();
+    await expect(as(st, st.approver, (s) => approveRequest(s, request))).rejects.toMatchObject({
+      code: 'errors.settlements.blocked',
+    });
+    expect((await view()).status).toBe('verified');
+    open();
+  });
+
+  it('fails closed when a gate throws', async () => {
+    const remove = registerSettlementGate('test.broken', async () => {
+      throw new Error('the gate could not answer');
+    });
+    await expect(as(st, st.approver, (s) => approveSettlement(s, { id }))).rejects.toThrow(
+      'the gate could not answer',
+    );
+    remove();
+    expect((await view()).status).toBe('verified');
+  });
+
+  it('lets nothing forward with no gate registered at all, unless that was said', async () => {
+    open();
+    allowNoSettlementGates(false);
+    try {
+      expect(() => requireSettlementGates(['test.gate'])).toThrow('test.gate');
+      expect((await viewAs(st.approver)).blocks).toEqual([{ code: 'GATE_MISSING', href: null }]);
+      await expect(as(st, st.approver, (s) => approveSettlement(s, { id }))).rejects.toMatchObject({
+        code: 'errors.settlements.gateMissing',
+      });
+    } finally {
+      allowNoSettlementGates();
+    }
+    shut();
+    expect(() => requireSettlementGates(['test.gate'])).not.toThrow();
+    open();
+    await as(st, st.approver, (s) => approveSettlement(s, { id }));
+    expect((await view()).status).toBe('approved');
   });
 });

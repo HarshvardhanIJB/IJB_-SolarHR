@@ -154,6 +154,8 @@ CREATE TABLE "exit_letters" (
 --> statement-breakpoint
 ALTER TABLE "exit_letters" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "settlements" ADD COLUMN "late_recovery_lines" jsonb;--> statement-breakpoint
+ALTER TABLE "settlement_events" ADD COLUMN "received_on" date;--> statement-breakpoint
+ALTER TABLE "settlement_events" ADD COLUMN "amount_enc" text;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_case_id_exit_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."exit_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -243,6 +245,10 @@ BEGIN
   IF (NEW.org_id, NEW.case_id, NEW.person_id, NEW.item_key, NEW.permission)
      IS DISTINCT FROM (OLD.org_id, OLD.case_id, OLD.person_id, OLD.item_key, OLD.permission) THEN
     RAISE EXCEPTION 'a clearance item cannot be moved or renamed' USING ERRCODE = 'check_violation';
+  END IF;
+  IF (NEW.decided_by, NEW.decided_at) IS DISTINCT FROM (OLD.decided_by, OLD.decided_at)
+     AND NEW.status IS NOT DISTINCT FROM OLD.status THEN
+    RAISE EXCEPTION 'who signed an item changes only with its status' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.status IS DISTINCT FROM OLD.status OR NEW.note IS DISTINCT FROM OLD.note THEN
     SELECT stage INTO parent FROM exit_cases WHERE id = NEW.case_id;
@@ -345,12 +351,24 @@ BEGIN
     RAISE EXCEPTION 'The figures of a settlement change only in draft' USING ERRCODE = 'check_violation';
   END IF;
   -- WP-54: a paid settlement becomes recoverable only as an asset recovery approved after it is recorded.
-  -- The list of those lines only grows, only on a row that stays paid and is recoverable with it.
+  -- Those lines are only added at the end, each whole, on a row that stays paid and is recoverable.
   IF NEW.late_recovery_lines IS DISTINCT FROM OLD.late_recovery_lines THEN
-    IF OLD.status <> 'paid' OR NEW.status <> 'paid' OR NOT NEW.recoverable OR NEW.late_recovery_lines IS NULL
+    IF OLD.status <> 'paid' OR NEW.status <> 'paid' OR NOT NEW.recoverable
+       OR NEW.late_recovery_lines IS NULL OR jsonb_typeof(NEW.late_recovery_lines) <> 'array'
        OR jsonb_array_length(NEW.late_recovery_lines)
           <= jsonb_array_length(coalesce(OLD.late_recovery_lines, '[]'::jsonb))
-       OR NOT NEW.late_recovery_lines @> coalesce(OLD.late_recovery_lines, '[]'::jsonb) THEN
+       OR EXISTS (
+         SELECT 1 FROM jsonb_array_elements(coalesce(OLD.late_recovery_lines, '[]'::jsonb))
+                  WITH ORDINALITY AS kept(line, pos)
+          WHERE NEW.late_recovery_lines -> (kept.pos::int - 1) IS DISTINCT FROM kept.line)
+       OR EXISTS (
+         SELECT 1 FROM jsonb_array_elements(NEW.late_recovery_lines) WITH ORDINALITY AS added(line, pos)
+          WHERE added.pos > jsonb_array_length(coalesce(OLD.late_recovery_lines, '[]'::jsonb))
+            AND (jsonb_typeof(added.line) <> 'object'
+                 OR jsonb_typeof(added.line -> 'lineId') IS DISTINCT FROM 'string'
+                 OR jsonb_typeof(added.line -> 'amountEnc') IS DISTINCT FROM 'string'
+                 OR jsonb_typeof(added.line -> 'approvedAt') IS DISTINCT FROM 'string'))
+    THEN
       RAISE EXCEPTION 'Late recoveries are only added to a paid settlement' USING ERRCODE = 'check_violation';
     END IF;
   END IF;

@@ -772,6 +772,14 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
           ))}
         </ul>
       )}
+      {late.some((l) => l.recorded) && (
+        <p className="mb-4 flex justify-between text-body" data-testid="still-due">
+          <span>{t('stillDue')}</span>
+          <span className="num">
+            {money((figures.data as unknown as WireFigures | undefined)?.amountDue)}
+          </span>
+        </p>
+      )}
       {register.length > 0 && (
         <>
           <h3 className="mb-1 text-callout text-text-2">{t('fromRegister')}</h3>

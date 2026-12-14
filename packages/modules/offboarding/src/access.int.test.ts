@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { exitCases, people, roleAssignments, rolePermissions, roles, users } from '@solarhr/db';
+import {
+  exitCases,
+  people,
+  roleAssignments,
+  rolePermissions,
+  roles,
+  sessions,
+  users,
+} from '@solarhr/db';
 import { loadActor, withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -220,5 +228,54 @@ describe.skipIf(!gate.available)('access of a leaver (database)', { timeout: 180
         ),
       );
     expect(roles_).toEqual([]);
+  });
+
+  it('closes a dead only administrator’s sign-in, keeps the role, and tells who can act', async () => {
+    const userId = t.userId('payroll');
+    const admin = (await roleId('admin'))!;
+    await t.client.db.delete(roleAssignments).where(eq(roleAssignments.roleId, admin));
+    await give('payroll', 'admin', '2024-04-01');
+    await link('POS-0001', 'payroll');
+    await t.client.db.insert(sessions).values({
+      orgId: t.orgId,
+      userId,
+      token: 'death-session-token',
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+    const { id } = await as(hrAdmin, (s) =>
+      raiseExit(s, {
+        personId: person('POS-0001'),
+        reason: 'death',
+        noticeStart: today,
+        lastDay: today,
+      }),
+    );
+    await approve(id);
+    expect(await caseRow(id)).toMatchObject({
+      accessState: 'disabled',
+      accessProblem: 'only_administrator',
+    });
+    const [user] = await t.client.db.select().from(users).where(eq(users.id, userId));
+    expect(user!.status).toBe('disabled');
+    expect(await t.client.db.select().from(sessions).where(eq(sessions.userId, userId))).toEqual(
+      [],
+    );
+    // The seat is not silently emptied: the role stays on the record.
+    const [held] = await t.client.db
+      .select()
+      .from(roleAssignments)
+      .where(and(eq(roleAssignments.userId, userId), eq(roleAssignments.roleId, admin)));
+    expect(held!.effectiveTo).toBeNull();
+    expect((await as(hrAdmin, (s) => exitWork(s))).noAdministrator).toBe(1);
+
+    await give('hradmin', 'admin', '2024-04-01');
+    await runOffboardingDaily(t.client.db, { now: noon(addDays(today, 1)) });
+    expect(await caseRow(id)).toMatchObject({ accessState: 'disabled', accessProblem: null });
+    const [after] = await t.client.db
+      .select()
+      .from(roleAssignments)
+      .where(and(eq(roleAssignments.userId, userId), eq(roleAssignments.roleId, admin)));
+    expect(after!.effectiveTo).toBe(today);
+    expect((await as(hrAdmin, (s) => exitWork(s))).noAdministrator).toBe(0);
   });
 });

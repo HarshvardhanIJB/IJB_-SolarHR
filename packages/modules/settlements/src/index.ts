@@ -4,7 +4,9 @@ export * from './constants';
 export * from './pure';
 export * from './permissions';
 export {
+  allowNoSettlementGates,
   registerSettlementGate,
+  requireSettlementGates,
   settlementBlocks,
   type SettlementBlock,
   type SettlementGate,

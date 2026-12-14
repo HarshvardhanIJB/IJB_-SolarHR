@@ -83,6 +83,8 @@ export interface WireFigures {
   recoveries: { id: string; label: string; type: string; amount: string }[];
   /** Lines of the asset register's approved exit clearance, by clearance line id (WP-54). */
   assetRecoveries?: { id: string; label: string; amount: string }[];
+  amountDue?: string;
+  receipts?: { receivedOn: string; reference: string; amount: string }[];
   lateRecoveries?: {
     id: string;
     label: string;

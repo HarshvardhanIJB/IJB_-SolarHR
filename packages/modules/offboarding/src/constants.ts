@@ -16,6 +16,9 @@ export const LETTER_TEMPLATES = {
   experience: 'offboarding_experience_letter',
 } as const;
 
+/** The gate offboarding puts in front of settlements (registered on import). */
+export const CLEARANCE_GATE = 'offboarding.clearance';
+
 /** The employment end reason an exit writes: neutral, any employment read may return it. */
 export const EXIT_END_REASON = 'Exit';
 

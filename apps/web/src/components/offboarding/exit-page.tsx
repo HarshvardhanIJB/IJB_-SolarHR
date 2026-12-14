@@ -74,7 +74,15 @@ export function ExitPage({ caseId }: { caseId: string }) {
       )}
       <div className="flex flex-col gap-6">
         {v.reopened && <Reopened view={v} />}
-        {v.accessProblem && <AccessProblem problem={v.accessProblem} />}
+        {v.accessProblem && (
+          <AccessProblem
+            problem={
+              v.accessProblem === 'only_administrator' && v.reason === 'death'
+                ? 'died_only_administrator'
+                : v.accessProblem
+            }
+          />
+        )}
         {v.onlyAdministrator && <AccessProblem problem="blocks_approval" />}
         {v.can.decide && <Decide view={v} />}
         <Notice view={v} />

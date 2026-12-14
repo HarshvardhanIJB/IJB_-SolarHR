@@ -85,27 +85,42 @@ export async function signOffItem(
   const input = signOffInput.parse(raw);
   const userId = requireUser(s);
   if (!CLEARANCE_PERMISSIONS.some((x) => can(s, x))) throw new AccessDeniedError();
+  const where = and(
+    eq(exitClearanceItems.orgId, s.actor.orgId),
+    eq(exitClearanceItems.id, input.itemId),
+  );
+  const [found] = await trustedSession(s)
+    .tx.select({ caseId: exitClearanceItems.caseId })
+    .from(exitClearanceItems)
+    .where(where);
+  if (!found) throw new NotFoundError();
+  // Lock order (gate.ts): the exit case, then its item.
+  const row = await caseRow(s, found.caseId, { lock: true });
   const [item] = await trustedSession(s)
     .tx.select()
     .from(exitClearanceItems)
-    .where(
-      and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.id, input.itemId)),
-    )
+    .where(where)
     .for('update');
   if (!item) throw new NotFoundError();
   const subject = await personUser(s, item.personId);
   if (subject === userId) throw new ConflictError('errors.offboarding.ownClearance');
   if (!(await maySignOff(s, item, subject))) throw new NotFoundError();
-  const row = await caseRow(s, item.caseId);
   if (!['approved', 'left'].includes(row.stage))
     throw new ConflictError('errors.offboarding.notApproved');
   const note = input.note?.trim() || null;
   if (input.status === 'not_cleared' && (!note || note.length < 3))
     throw new ValidationError('errors.offboarding.noteRequired');
+  // Who signed and when change only with the status; a new note alone is just the note.
+  const changed = item.status !== input.status;
+  if (!changed && item.note === note) return;
   await trustedSession(s)
     .tx.update(exitClearanceItems)
-    .set({ status: input.status, note, decidedBy: userId, decidedAt: new Date() })
-    .where(and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.id, item.id)));
+    .set(
+      changed
+        ? { status: input.status, note, decidedBy: userId, decidedAt: new Date() }
+        : { note },
+    )
+    .where(where);
   await event(s, row, input.status === 'cleared' ? 'item_cleared' : 'item_not_cleared', {
     comment: `${item.department}${note ? `: ${note}` : ''}`,
   });

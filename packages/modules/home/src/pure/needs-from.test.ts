@@ -286,6 +286,7 @@ describe('settlement rows (WP-37)', () => {
         letters: 0,
         interview: null,
         access: 0,
+        noAdministrator: 0,
       }),
     ).toEqual([]);
     expect(
@@ -296,8 +297,10 @@ describe('settlement rows (WP-37)', () => {
         letters: 2,
         interview: { caseId: 'c1' },
         access: 1,
+        noAdministrator: 1,
       }).map((r) => [r.kind, r.count, r.href]),
     ).toEqual([
+      ['no_administrator', 1, '/staff/people'],
       ['exit_access', 1, '/staff/people/exits'],
       ['exit_proposal', 1, '/staff/people/exits'],
       ['exit_clearance', 3, '/staff/people/exits/clearance'],

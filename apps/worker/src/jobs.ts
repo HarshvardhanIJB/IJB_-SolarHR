@@ -1,3 +1,5 @@
+import { CLEARANCE_GATE } from '@solarhr/module-offboarding';
+import { requireSettlementGates } from '@solarhr/module-settlements';
 import type { PgBoss } from 'pg-boss';
 import {
   DELIVERY_MAX_ATTEMPTS,
@@ -144,6 +146,8 @@ export class DeliveryRetry extends Error {
 
 /** Registers every queue, worker and schedule. Logs carry ids and counts, never message text. */
 export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
+  // Start-up: the worker never runs without the gates settlements rely on.
+  requireSettlementGates([CLEARANCE_GATE]);
   const now = deps.now ?? (() => new Date());
   const schedules =
     deps.schedules === undefined

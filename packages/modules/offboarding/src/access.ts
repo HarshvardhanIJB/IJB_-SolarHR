@@ -154,7 +154,8 @@ export async function leaveOne(
   const { failed = false, ...access } = await changeAccess(s, row, row.approvedLastDay, today, now);
   await updateCase(s, row, { ...access, stage: 'left' });
   const unchanged =
-    access.accessProblem === 'not_changed' || access.accessProblem === 'only_administrator';
+    access.accessState !== 'disabled' &&
+    (access.accessProblem === 'not_changed' || access.accessProblem === 'only_administrator');
   if (row.stage === 'approved') {
     await event(s, row, unchanged ? 'left_unchanged' : 'left');
     await s.audit({

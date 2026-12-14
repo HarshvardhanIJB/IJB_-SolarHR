@@ -168,6 +168,31 @@ describe.skipIf(!gate.available)('notice releases and the held settlement (datab
       await refusal(as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }))),
     ).toBe('errors.settlements.blocked');
     await sign(item!.id, 'cleared');
+
+    // Two connections at once: a sign-off takes the item back and holds its transaction open while
+    // the verifier presses. The check must wait for it and then see the open item.
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => (commit = resolve));
+    let signed!: () => void;
+    const taken = new Promise<void>((resolve) => (signed = resolve));
+    const signing = direct(desk, async (s) => {
+      await signOffItem(s, { itemId: item!.id, status: 'not_cleared', note: 'Laptop is back out' });
+      signed();
+      await held;
+    });
+    await taken;
+    let settled = false;
+    const checking = refusal(
+      as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId })),
+    ).finally(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(settled).toBe(false);
+    commit();
+    await signing;
+    expect(await checking).toBe('errors.settlements.blocked');
+    expect((await view()).status).toBe('verifying');
+
+    await sign(item!.id, 'cleared');
     await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
     await sign(item!.id, 'not_cleared');
     expect(

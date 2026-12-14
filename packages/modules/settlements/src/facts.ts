@@ -1,7 +1,13 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
-import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
+import { and, eq, inArray, or } from '@solarhr/db/orm';
+import {
+  bonusRunPeople,
+  bonusRuns,
+  employments,
+  settlementRecoveries,
+  type SettlementRow,
+} from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import { assetRecoveriesFor, clearanceView } from '@solarhr/module-assets';
+import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import {
@@ -70,14 +76,54 @@ export interface AssetRecoveryRef {
   lineId: string;
 }
 
+/** First day of this employment, a mover's earlier seat periods counted (WP-55). */
+async function employmentStart(s: ScopedSession, employmentId: string): Promise<string | null> {
+  const rows = await trustedSession(s)
+    .tx.select({ start: employments.startDate })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        or(eq(employments.id, employmentId), eq(employments.continuedByEmploymentId, employmentId)),
+      ),
+    );
+  return rows.map((r) => r.start).sort()[0] ?? null;
+}
+
 /**
- * Whether the person has an asset clearance (open or approved): from then on the register is the
- * only source of asset recoveries, and a typed one is refused (`addRecovery`) or, typed before the
- * clearance, blocks the settlement (`ASSET_RECOVERY_TWICE`) until one of the two is gone.
+ * The asset register's approved recoveries that belong to this employment, in line-id order. The
+ * register has no employment of its own, so a clearance belongs to the employment it is dated in:
+ * one of an earlier employment, settled then, is never taken again. One rule for the figures, the
+ * late lines, their recording and payroll's count.
  */
-export async function hasAssetClearance(s: ScopedSession, personId: string): Promise<boolean> {
-  const view = await clearanceView(delegated(s, ['assets.recovery.read']), personId);
-  return view.clearance !== null;
+export async function employmentRecoveries(
+  s: ScopedSession,
+  settlement: { personId: string; employmentId: string },
+): Promise<AssetRecovery[]> {
+  const from = await employmentStart(s, settlement.employmentId);
+  const lines = await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), {
+    personId: settlement.personId,
+  });
+  return lines
+    .filter((l) => from === null || l.clearanceDate >= from)
+    .sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+
+/**
+ * Whether this employment has an asset clearance (open or approved): from then on the register is
+ * the only source of asset recoveries, and a typed one is refused (`addRecovery`) or, typed before
+ * the clearance, blocks the settlement (`ASSET_RECOVERY_TWICE`) until one of the two is gone.
+ */
+export async function hasAssetClearance(
+  s: ScopedSession,
+  settlement: { personId: string; employmentId: string },
+): Promise<boolean> {
+  const view = await clearanceView(
+    delegated(s, ['assets.recovery.read']),
+    settlement.personId,
+  );
+  const from = await employmentStart(s, settlement.employmentId);
+  return view.clearance !== null && (from === null || view.clearance.clearanceDate >= from);
 }
 
 /** The recovery code of the n-th register line (lowercase letters, digits and `_`). */
@@ -271,9 +317,7 @@ export async function gatherFacts(
   // Approved recoveries of the asset register's exit clearance: read through a grant of their own,
   // never typed here (WP-54). A clearance approved after this compute makes the settlement stale.
   // Numbered in line-id order: the register's own order can tie, and the codes must not move.
-  const assetLines = (
-    await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), { personId: row.personId })
-  ).sort((a, b) => a.lineId.localeCompare(b.lineId));
+  const assetLines = await employmentRecoveries(s, row);
   const assetRecoveries: AssetRecoveryRef[] = assetLines.map((a, index) => ({
     code: assetRecoveryCode(index),
     label: a.description,
@@ -291,7 +335,7 @@ export async function gatherFacts(
 
   // One source of asset recoveries per person: never a typed one beside the register's clearance.
   const typedAsset = recoveries.some((r) => r.recoveryType === 'asset');
-  const clearance = typedAsset ? await hasAssetClearance(s, row.personId) : false;
+  const clearance = typedAsset ? await hasAssetClearance(s, row) : false;
   const twice = typedAsset && clearance;
   if (twice) problems.push('ASSET_RECOVERY_TWICE');
 

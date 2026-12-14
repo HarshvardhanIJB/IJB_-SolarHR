@@ -602,6 +602,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     onlyAdministrator:
       full &&
       ['proposed', 'pending', 'sent_back'].includes(row.stage) &&
+      row.reason !== 'death' &&
       (await leavesNoAdministrator(s, row.personId, lastDay)),
     trail: visibleEvents.map((e) => ({
       action: e.action,
@@ -875,6 +876,9 @@ export async function exitCandidates(
   return out;
 }
 
+/** Who can manage people or roles. */
+const ADMIN_STANDS_IN = ['core.role.manage', 'core.user.manage', 'people.employment.manage'];
+
 /** Cases that are not about the user, by the login their person has now. */
 const notAbout = (userId: string) => sql`not exists (
   select 1 from people p where p.id = ${exitCases.personId} and p.org_id = ${exitCases.orgId}
@@ -890,6 +894,8 @@ export async function exitWork(s: ScopedSession): Promise<{
   letters: number;
   /** Exits whose account change needs someone to act. */
   access: number;
+  /** The only administrator has died: nobody can give roles until one is appointed. */
+  noAdministrator: number;
 }> {
   const userId = requireUser(s);
   const t = trustedSession(s);
@@ -901,7 +907,23 @@ export async function exitWork(s: ScopedSession): Promise<{
     interview: null as { caseId: string } | null,
     letters: 0,
     access: 0,
+    noAdministrator: 0,
   };
+  // Urgent for everyone who manages people or roles, whether or not they read exit cases.
+  if (ADMIN_STANDS_IN.some((x) => hasPermission(s.actor, x))) {
+    const [gone] = await t.tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(exitCases)
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          eq(exitCases.reason, 'death'),
+          inArray(exitCases.stage, ['approved', 'left']),
+          eq(exitCases.accessProblem, 'only_administrator'),
+        ),
+      );
+    out.noAdministrator = gone?.n ?? 0;
+  }
   if (hasPermission(s.actor, p['offboarding.case.raise'])) {
     const stuck = await t.tx
       .select()

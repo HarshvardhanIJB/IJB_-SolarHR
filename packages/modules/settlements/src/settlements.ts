@@ -1,17 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
-import {
-  approvalRequests,
-  employmentDetails,
-  employments,
-  payrollPayGroups,
-  payrollRunPeople,
-  payrollRuns,
-  people,
-  settlementEvents,
-  settlementRecoveries,
-  settlements,
-  type SettlementRow,
-} from '@solarhr/db';
+import { approvalRequests, employmentDetails, employments, payrollPayGroups, payrollRunPeople, payrollRuns, people, settlementEvents, settlementRecoveries, settlements, type SettlementRow } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -32,9 +20,11 @@ import {
   type SettlementResult,
   type SeparationReason,
 } from '@solarhr/payroll';
+import { RECOVERY_ENTITY } from '@solarhr/module-assets';
 import { isBusinessDate, RulesError } from '@solarhr/rules';
 import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
 import { lateAssetRecoveries } from './late';
+import { recoveryAccount } from './receipts';
 import { now as clockNow } from './clock';
 import {
   APPROVE_ENTITY,
@@ -98,7 +88,13 @@ async function event(
   s: ScopedSession,
   row: Pick<SettlementRow, 'id' | 'personId'>,
   action: string,
-  extra: { from?: string; to?: string; comment?: string | null } = {},
+  extra: {
+    from?: string;
+    to?: string;
+    comment?: string | null;
+    receivedOn?: string;
+    amountEnc?: string;
+  } = {},
 ) {
   await trustedSession(s)
     .tx.insert(settlementEvents)
@@ -111,6 +107,8 @@ async function event(
       toStatus: extra.to ?? null,
       actorId: s.actor.userId,
       comment: extra.comment ?? null,
+      receivedOn: extra.receivedOn ?? null,
+      amountEnc: extra.amountEnc ?? null,
     });
 }
 
@@ -570,7 +568,7 @@ export async function addRecovery(
     throw new ValidationError('errors.settlements.badType');
   // Once the person has an asset clearance the register is the only source of asset recoveries
   // (WP-54): an item never in the register is added to it and to the clearance instead.
-  if (input.type === 'asset' && (await hasAssetClearance(s, row.personId)))
+  if (input.type === 'asset' && (await hasAssetClearance(s, row)))
     throw new ConflictError('errors.settlements.assetInClearance');
   const existing = await s.tx
     .select({ code: settlementRecoveries.code })
@@ -737,9 +735,13 @@ export async function cancelSettlement(
 }
 
 /**
- * An asset recovery approved after the settlement was paid: recorded on it as due from the person,
- * so that the receipt is recorded the usual way. The paid figures themselves do not change. A
- * receipt recorded earlier stays in the trail; the columns open again for the new one.
+ * Asset recoveries approved after the settlement was paid: recorded on it as due from the person,
+ * each with the amount approved, so that the receipt is recorded the usual way. The paid figures and
+ * any earlier receipt stay as they are.
+ *
+ * The second person: the amount was approved through the approval engine by someone other than who
+ * prepared the asset clearance. Recording it moves no money and changes no figure, and is refused
+ * for a clearance not approved that way, for its approver and for the person concerned.
  */
 export async function recordLateRecovery(
   s: ScopedSession,
@@ -751,19 +753,41 @@ export async function recordLateRecovery(
   if (row.status !== 'paid') throw new ConflictError('errors.settlements.notPaid');
   const lines = (await lateAssetRecoveries(s, row)).filter((l) => !l.recorded);
   if (lines.length === 0) throw new ConflictError('errors.settlements.nothingRecoverable');
+  for (const line of lines) {
+    const [approved] = await trustedSession(s)
+      .tx.select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.entityType, RECOVERY_ENTITY),
+          eq(approvalRequests.entityId, line.clearanceId),
+          eq(approvalRequests.status, 'approved'),
+        ),
+      );
+    if (!approved) throw new ConflictError('errors.settlements.notEngineApproved');
+    if (line.approvedBy === s.actor.userId)
+      throw new AccessDeniedError('errors.settlements.ownRecoveryApproval');
+  }
+  const added = [];
+  for (const line of lines)
+    added.push({
+      lineId: line.lineId,
+      amountEnc: await sealText(s, recoverySeal(line.lineId), line.amount.toString()),
+      approvedAt: line.approvedAt.toISOString(),
+    });
   const updated = await update(s, row, {
-    lateRecoveryLines: [...(row.lateRecoveryLines ?? []), ...lines.map((l) => l.lineId)],
+    lateRecoveryLines: [...(row.lateRecoveryLines ?? []), ...added],
     recoverable: true,
-    recoveredOn: null,
-    recoveryReference: null,
-    recoveryRecordedBy: null,
   });
   await event(s, row, 'late_recovery');
   await s.audit({
     action: 'settlements.settlement.late_recovery',
     entityType: AUDIT.settlement,
     entityId: row.id,
-    metadata: { lines: lines.length, earlierReceivedOn: row.recoveredOn },
+    metadata: {
+      lines: lines.map((l) => ({ lineId: l.lineId, amountPaise: l.amount.toString() })),
+    },
   });
   return updated;
 }
@@ -780,7 +804,8 @@ export async function recordRecovery(
   if (row.status !== 'approved' && row.status !== 'paid')
     throw new ConflictError('errors.settlements.notApproved');
   if (!row.recoverable) throw new ConflictError('errors.settlements.nothingRecoverable');
-  if (row.recoveredOn) throw new ConflictError('errors.settlements.alreadyRecovered');
+  const { due } = await recoveryAccount(s, row);
+  if (due === 0n) throw new ConflictError('errors.settlements.alreadyRecovered');
   if (!isBusinessDate(input.receivedOn)) throw new ValidationError('errors.settlements.badDate');
   if (input.receivedOn > (await orgToday(s, options.now)))
     throw new ValidationError('errors.settlements.inFuture');
@@ -792,7 +817,11 @@ export async function recordRecovery(
     recoveryReference: reference,
     recoveryRecordedBy: s.actor.userId,
   });
-  await event(s, row, 'recovered', { comment: reference });
+  await event(s, row, 'recovered', {
+    comment: reference,
+    receivedOn: input.receivedOn,
+    amountEnc: await sealText(s, recoverySeal(row.id), due.toString()),
+  });
   await s.audit({
     action: 'settlements.settlement.recovered',
     entityType: AUDIT.settlement,
@@ -1255,7 +1284,7 @@ export async function getSettlement(
         can(s, p['settlements.settlement.prepare']) &&
         (status === 'approved' || status === 'paid') &&
         row.recoverable &&
-        !row.recoveredOn,
+        (await recoveryAccount(s, row)).due > 0n,
       recordLateRecovery: status === 'paid' && prepare && late.length > 0,
       reopen: status === 'approved' && prepare && !runLocked,
       seeFigures,
@@ -1303,6 +1332,9 @@ export async function getSettlementFigures(
   recoveries: { id: string; label: string; type: string; amount: string }[];
   /** The asset register's lines, keyed by clearance line id (WP-54). */
   assetRecoveries: { id: string; label: string; amount: string }[];
+  /** What is still to be received from the person, and what was. */
+  amountDue: string;
+  receipts: { receivedOn: string; reference: string; amount: string }[];
   /** Approved after the figures were fixed: not in them. */
   lateRecoveries: {
     id: string;
@@ -1350,7 +1382,14 @@ export async function getSettlementFigures(
     amount: String(l.amount),
     recorded: l.recorded,
   }));
+  const account = await recoveryAccount(s, row);
   return {
+    amountDue: account.due.toString(),
+    receipts: account.receipts.map((r) => ({
+      receivedOn: r.receivedOn,
+      reference: r.reference,
+      amount: r.amount.toString(),
+    })),
     lateRecoveries,
     result,
     sources: stored?.sources ?? [],

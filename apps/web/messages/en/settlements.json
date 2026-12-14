@@ -117,6 +117,7 @@
     "assets_changed": "The asset register’s approved recoveries changed."
   },
   "block": {
+    "GATE_MISSING": "A check that stands in front of settlements is not running, so this one cannot go on. Ask whoever runs the system.",
     "CLEARANCE_PENDING": "Exit clearance is not complete. It can go on once every item is cleared, or once an override is recorded on the exit.",
     "other": "Something outside the settlement is still open."
   },
@@ -227,6 +228,7 @@
     "remove": "Remove {what}",
     "masked": "Hidden",
     "fromRegister": "From the asset register",
+    "stillDue": "Still to be received from the person",
     "lateMissing": "Approved after these figures: not in them",
     "lateDue": "Recorded as due from the person",
     "registerLine": "Approved in the asset clearance: change it there, not here",
@@ -506,6 +508,9 @@
     "preparing": "Being prepared"
   },
   "errors": {
+    "notEngineApproved": "That asset clearance was not approved through approvals, so nothing can be recorded from it.",
+    "ownRecoveryApproval": "You approved that asset clearance, so someone else records what is due from it.",
+    "gateMissing": "A check that stands in front of settlements is not running. Ask whoever runs the system.",
     "notPaid": "The settlement is not paid yet: send it back to draft instead.",
     "generic": "That did not work. Try again.",
     "blocked": "This final settlement is waiting for something outside it: see the note on the settlement.",
