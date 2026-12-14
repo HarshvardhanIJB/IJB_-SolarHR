@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from '@solarhr/db/orm';
 import { people, roleAssignments, users } from '@solarhr/db';
 import { loadActor, type Actor } from '@solarhr/core';
-import type { SeededTestDatabase } from '@solarhr/core/testing';
+import { nextTestPhone, type SeededTestDatabase } from '@solarhr/core/testing';
 import { seedStatutoryRules } from '@solarhr/module-rules/seed';
 import { seedAttendance } from './seed';
 
@@ -56,9 +56,9 @@ export async function addEmployeeLogin(
     id,
     orgId: t.orgId,
     name: input.name,
-    email: `${id.slice(0, 8)}@demo.solarhr.test`,
+    email: `${id}@demo.solarhr.test`,
     emailVerified: true,
-    phoneNumber: `+91900009${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`,
+    phoneNumber: await nextTestPhone(t.client.pool),
     phoneNumberVerified: true,
     userType: 'staff',
   });
