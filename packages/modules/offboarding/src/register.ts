@@ -1,13 +1,15 @@
 import '@solarhr/module-org';
-import '@solarhr/module-settlements';
+import { registerSettlementGate } from '@solarhr/module-settlements';
 import { registerChangeApproval } from './changes';
 import { registerExitApprovals } from './cases';
+import { clearanceBlocks } from './gate';
 
 let done = false;
-/** What the module plugs in: its three approval entities. */
+/** What the module plugs in: its approval entities and the clearance gate on settlements. */
 export function registerOffboardingModule(): void {
   if (done) return;
   done = true;
   registerExitApprovals();
   registerChangeApproval();
+  registerSettlementGate('offboarding.clearance', clearanceBlocks);
 }

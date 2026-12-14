@@ -26,6 +26,7 @@ import {
   usePreset,
 } from '@solarhr/ui';
 import { ChevronDown, ChevronUp, Download, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { blockWords, lineWords } from '@solarhr/module-payroll-run/client';
@@ -163,6 +164,7 @@ function Notices({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.detail');
   const tst = useTranslations('settlements.stale');
   const tp = useTranslations('settlements.problem');
+  const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -217,6 +219,24 @@ function Notices({ view }: { view: SettlementView }) {
             <ul className="list-disc pl-5">
               {view.warnings.map((w) => (
                 <li key={w}>{tw.has(w as never) ? tw(w as never) : tw('other')}</li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
+      {view.blocks.length > 0 && (
+        <div data-testid="blocked">
+          <Banner tone="warning" title={t('blockedTitle')}>
+            <ul className="list-disc pl-5">
+              {view.blocks.map((b) => (
+                <li key={b.code}>
+                  {tb.has(b.code as never) ? tb(b.code as never) : tb('other')}{' '}
+                  {b.href && (
+                    <Link href={b.href} className="underline">
+                      {t('blockedLink')}
+                    </Link>
+                  )}
+                </li>
               ))}
             </ul>
           </Banner>

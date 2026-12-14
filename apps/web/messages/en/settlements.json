@@ -87,6 +87,8 @@
   },
   "detail": {
     "title": "Final settlement",
+    "blockedTitle": "Waiting before verification",
+    "blockedLink": "Open the exit",
     "back": "Settlements",
     "lastDay": "last day {date}",
     "onHold": "On hold",
@@ -108,6 +110,10 @@
     "held_changed": "Pay held in an earlier month changed.",
     "bonus_changed": "The bonus wages of the year changed.",
     "assets_changed": "The asset register’s approved recoveries changed."
+  },
+  "block": {
+    "CLEARANCE_PENDING": "Exit clearance is not complete. It can go on once every item is cleared, or once an override is recorded on the exit.",
+    "other": "Something outside the settlement is still open."
   },
   "problem": {
     "NO_PAY_GROUP": "No pay group pays this legal entity.",
@@ -493,6 +499,7 @@
   },
   "errors": {
     "generic": "That did not work. Try again.",
+    "blocked": "This final settlement is waiting for something outside it: see the note on the settlement.",
     "accessDenied": "You may not do that.",
     "notFound": "That record does not exist or you may not see it.",
     "makerChecker": "Someone else has to decide this.",

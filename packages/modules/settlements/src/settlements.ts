@@ -33,6 +33,7 @@ import {
   type SeparationReason,
 } from '@solarhr/payroll';
 import { isBusinessDate, RulesError } from '@solarhr/rules';
+import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
 import { now as clockNow } from './clock';
 import {
   APPROVE_ENTITY,
@@ -858,6 +859,7 @@ export async function sendForVerification(
   refuse('prepare', s, row);
   if (row.resultStatus !== 'ok' || !row.resultEnc)
     throw new ConflictError('errors.settlements.notComputed');
+  await refuseBlocked(s, row);
   if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
   const moved = await moveSettlement(
     s,
@@ -1036,6 +1038,8 @@ export interface SettlementView extends SettlementListRow {
   stage: number;
   stale: StaleReason[];
   problems: string[];
+  /** What keeps it from going on to verification and approval (another module's gate). */
+  blocks: SettlementBlock[];
   actors: {
     openedBy: string | null;
     preparedBy: string | null;
@@ -1151,6 +1155,10 @@ export async function getSettlement(
       ? refuseActor(waiting.action, me, who)
       : null;
   const prepare = can(s, p['settlements.settlement.prepare']) && !refuseActor('prepare', me, who);
+  const blocks = ['draft', 'verifying', 'verified'].includes(status)
+    ? await settlementBlocks(s, row)
+    : [];
+  const open = blocks.length === 0;
   return {
     id: row.id,
     reference: referenceOf(row),
@@ -1176,6 +1184,7 @@ export async function getSettlement(
     stage: stageIndex(status),
     stale,
     problems: stored?.problems ?? [],
+    blocks,
     actors: {
       openedBy: users.get(row.openedBy) ?? null,
       preparedBy: row.preparedBy ? (users.get(row.preparedBy) ?? null) : null,
@@ -1184,12 +1193,15 @@ export async function getSettlement(
     },
     can: {
       compute: status === 'draft' && prepare,
-      send: status === 'draft' && prepare && row.resultStatus === 'ok' && stale.length === 0,
+      send:
+        status === 'draft' && prepare && row.resultStatus === 'ok' && stale.length === 0 && open,
       verify:
+        open &&
         status === 'verifying' &&
         can(s, p['settlements.settlement.verify']) &&
         !refuseActor('verify', me, who),
       approve:
+        open &&
         status === 'verified' &&
         can(s, p['settlements.settlement.approve']) &&
         !refuseActor('approve', me, who),

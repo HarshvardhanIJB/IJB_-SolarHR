@@ -3,6 +3,12 @@ import { registerSettlementsModule } from './register';
 export * from './constants';
 export * from './pure';
 export * from './permissions';
+export {
+  registerSettlementGate,
+  settlementBlocks,
+  type SettlementBlock,
+  type SettlementGate,
+} from './gates';
 export * from './packs';
 export * from './policy';
 export * from './resources';
