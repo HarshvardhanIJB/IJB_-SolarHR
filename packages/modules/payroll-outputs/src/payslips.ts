@@ -52,9 +52,10 @@ import {
 } from './pure';
 
 /*
- * Payslips. One per person per locked run, made from the stored lines (never recomputed), sealed as
- * data and rendered as a PDF by the worker. The employee sees their own; payroll sees them per run.
- * Every open and download is audited. A slip is made again only when the layout has changed.
+ * Payslips. One per person per locked run, and a second for held pay the run releases (below), made
+ * from the stored lines (never recomputed), sealed as data and rendered as a PDF by the worker. The
+ * employee sees their own; payroll sees them per run. Every open and download is audited. A slip is
+ * made again only when the layout has changed.
  */
 
 type SlipRow = typeof payrollPayslips.$inferSelect;
@@ -78,30 +79,49 @@ export async function employerOf(s: ScopedSession, legalEntityId: string): Promi
   };
 }
 
-/** Whether a person's slip is made at lock (everyone paid by the run) or when the run is paid (a released hold). */
+/*
+ * A run gives a person up to two slips. The slip of the run's own period is made at lock, for everyone
+ * the run pays for that period (not a row that only releases held pay). The slip of held pay the run
+ * releases is made when the run is paid, for every row that pays a release: a row of its own in a
+ * supplementary run, or the person's own row in a regular run that also pays their month. It carries
+ * the held month's lines and names that month, so every rupee that reaches the bank is on a slip and
+ * each amount sits on the slip of the month it was earned in.
+ */
+
+/** Whether a person's slip for the run's own period is made at lock (everyone it pays for that period). */
 export const slipDueAtLock = (p: Pick<RegisterPerson, 'state' | 'mode'>) =>
   p.state === 'included' && p.mode !== 'release';
 
-/** Makes the sealed slip rows for the people due now. Idempotent: a person who has one is skipped. */
+/** Whether a person has a release slip due when the run is paid (the row pays held pay, in any mode). */
+export const releaseSlipDue = (p: Pick<RegisterPerson, 'state' | 'releasedFromPeriod'>) =>
+  p.state === 'included' && p.releasedFromPeriod !== null;
+
+/** Makes the sealed slip rows for the people due now. Idempotent: a slip already made is skipped. */
 export async function createSlips(
   s: ScopedSession,
   g: GatheredRun,
   options: { release?: boolean } = {},
 ): Promise<number> {
   const { summary } = g;
-  const due = g.people.filter((p) =>
-    options.release ? p.state === 'included' && p.mode === 'release' : slipDueAtLock(p),
-  );
+  const due = g.people.filter((p) => (options.release ? releaseSlipDue(p) : slipDueAtLock(p)));
   if (due.length === 0) return 0;
-  const existing = new Set(
-    (
-      await s.tx
-        .select({ personId: payrollPayslips.personId })
-        .from(payrollPayslips)
-        .where(eq(payrollPayslips.runId, summary.runId))
-    ).map((r) => r.personId),
-  );
-  const todo = due.filter((p) => !existing.has(p.personId));
+  const made = await s.tx
+    .select({
+      personId: payrollPayslips.personId,
+      releasedFromRunId: payrollPayslips.releasedFromRunId,
+    })
+    .from(payrollPayslips)
+    .where(eq(payrollPayslips.runId, summary.runId));
+  // A release slip made before slips carried their held run is the only slip of a release-only row.
+  const has = (p: RegisterPerson) =>
+    made.some(
+      (m) =>
+        m.personId === p.personId &&
+        (options.release
+          ? m.releasedFromRunId !== null || p.mode === 'release'
+          : m.releasedFromRunId === null),
+    );
+  const todo = due.filter((p) => !has(p));
   if (todo.length === 0) return 0;
   const employer = await employerOf(s, summary.legalEntityId);
   const ids = todo.map((p) => p.personId);
@@ -125,7 +145,7 @@ export async function createSlips(
         .orderBy(asc(payrollPayslips.lockedAt))
     : [];
   const [run] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, summary.runId));
-  let made = 0;
+  let count = 0;
   for (const person of todo) {
     const who = summaries.get(person.personId);
     const bank = await listBankAccounts(s, person.personId).catch(() => null);
@@ -135,6 +155,7 @@ export async function createSlips(
     let totals = person.totals;
     let kind = summary.kind;
     let releasedFrom: string | null = null;
+    let releasedFromRunId: string | null = null;
     let time = person.time;
     let period = { from: summary.periodFrom, to: summary.periodTo };
     if (options.release) {
@@ -144,6 +165,7 @@ export async function createSlips(
       totals = original.totals;
       time = original.time;
       releasedFrom = original.periodFrom;
+      releasedFromRunId = original.runId;
       period = { from: original.periodFrom, to: original.periodTo };
       kind = 'supplementary';
     }
@@ -180,7 +202,8 @@ export async function createSlips(
         : null,
       lines,
       totals,
-      tax: sheet?.tax ? taxSummaryOf(sheet.tax) : null,
+      // The run's tax summary is for its own period: a release slip has none, as in a supplementary run.
+      tax: !options.release && sheet?.tax ? taxSummaryOf(sheet.tax) : null,
       before,
       unverifiedRules: unverified,
       releasedFrom,
@@ -190,6 +213,7 @@ export async function createSlips(
       orgId: s.actor.orgId,
       runId: summary.runId,
       personId: person.personId,
+      releasedFromRunId,
       userId: who?.userId ?? null,
       legalEntityId: summary.legalEntityId,
       kind,
@@ -200,9 +224,9 @@ export async function createSlips(
       layoutVersion: PAYSLIP_LAYOUT_VERSION,
       dataEnc: await sealJson(s, SEAL.slip, data),
     });
-    made += 1;
+    count += 1;
   }
-  return made;
+  return count;
 }
 
 async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[]> {
@@ -231,7 +255,12 @@ async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerso
     row.rowEnc,
   );
   const [fromRun] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, from.runId));
-  return { ...body, periodFrom: from.periodFrom, periodTo: fromRun?.periodTo ?? from.periodFrom };
+  return {
+    ...body,
+    runId: from.runId,
+    periodFrom: from.periodFrom,
+    periodTo: fromRun?.periodTo ?? from.periodFrom,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

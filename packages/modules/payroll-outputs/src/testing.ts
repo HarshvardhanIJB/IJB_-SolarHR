@@ -309,8 +309,19 @@ export async function lockAugust(st: Story): Promise<string> {
   return run.id;
 }
 
-/** September 2026: late loss of pay found after August, and the held person's bank account arrives. */
-export async function lockSeptember(st: Story): Promise<string> {
+/**
+ * September 2026: late loss of pay found after August, and the held person's bank account arrives.
+ * With `releaseHeld` the regular run also pays the pay held in August (on the person's own row while
+ * they are still employed, or on a row of its own once they have left).
+ */
+export async function lockSeptember(
+  st: Story,
+  options: {
+    releaseHeld?: boolean;
+    /** Runs after attendance is closed and before the run is opened (a test's own change of facts). */
+    beforeRun?: () => Promise<void>;
+  } = {},
+): Promise<string> {
   const { team } = st;
   setClock(st, at('2026-09-10'));
   const late = await as(st, team.hr, (s) =>
@@ -339,10 +350,17 @@ export async function lockSeptember(st: Story): Promise<string> {
     7,
     [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0),
   );
+  await options.beforeRun?.();
   const run = await as(st, st.preparer, (s) =>
     createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-09' }),
   );
   st.runs.sep = run.id;
+  if (options.releaseHeld) {
+    const [hold] = await as(st, st.preparer, (s) =>
+      releasableHolds(s, { payGroupId: team.payGroupId }),
+    );
+    await as(st, st.preparer, (s) => selectRelease(s, { runId: run.id, holdId: hold!.id }));
+  }
   await compute(st, run.id);
   await stages(st, run.id);
   return run.id;
