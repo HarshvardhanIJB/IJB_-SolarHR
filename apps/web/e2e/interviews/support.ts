@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   businessDate,
   findOrgIdBySlug,
@@ -150,12 +150,7 @@ export async function createCandidateAccount(name: string, phone: string): Promi
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate')
      on conflict (phone_number) do update set name = excluded.name, status = 'active' returning id`,
-    [
-      id,
-      name,
-      `cand-${randomBytes(4).toString('hex')}@candidates.demo.solarhr.test`,
-      `+91${phone}`,
-    ],
+    [id, name, `cand-${randomUUID()}@candidates.demo.solarhr.test`, `+91${phone}`],
   );
   const userId = rows[0]!.id;
   await pool.query(

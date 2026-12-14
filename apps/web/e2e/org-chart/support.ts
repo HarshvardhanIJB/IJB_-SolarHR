@@ -1,6 +1,7 @@
 import { findOrgIdBySlug, getEnv, provisionStaffUser, systemActor } from '@solarhr/core';
 import { createDb } from '@solarhr/db';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { nextTestPhone } from '@solarhr/core/testing';
 import { resetOrgData, type OrgStaff } from '../org/db';
 
 /*
@@ -36,10 +37,10 @@ export async function createDepartmentStaff(
   const suffix = randomBytes(4).toString('hex');
   const staff = {
     name,
-    email: `chart-e2e-${suffix}@demo.solarhr.test`,
+    email: `chart-e2e-${randomUUID()}@demo.solarhr.test`,
     password: `Test-pass-${suffix}-${suffix}`,
   };
-  const phone = `+919${Array.from(randomBytes(9), (b) => b % 10).join('')}`;
+  const phone = await nextTestPhone(pool);
   const { id } = await provisionStaffUser(db, systemActor(orgId), { ...staff, phoneNumber: phone });
   await pool.query(
     `insert into role_assignments (org_id, user_id, role_id, scope_type, scope_ref, effective_from)

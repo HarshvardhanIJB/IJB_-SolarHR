@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { eq } from '@solarhr/db/orm';
 import { people, roleAssignments, users } from '@solarhr/db';
 import { loadActor, type Actor } from '@solarhr/core';
-import { createSeededTestDatabase, type SeededTestDatabase } from '@solarhr/core/testing';
+import {
+  createSeededTestDatabase,
+  nextTestPhone,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
 
 /**
  * Test helpers for this module: the seeded demo organisation (invented people with profile data,
@@ -34,9 +38,9 @@ export async function addStaffUser(
     id,
     orgId: t.orgId,
     name: input.name,
-    email: `${id.slice(0, 8)}@demo.solarhr.test`,
+    email: `${id}@demo.solarhr.test`,
     emailVerified: true,
-    phoneNumber: `+91900009${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`,
+    phoneNumber: await nextTestPhone(t.client.pool),
     phoneNumberVerified: true,
     userType: 'staff',
   });
