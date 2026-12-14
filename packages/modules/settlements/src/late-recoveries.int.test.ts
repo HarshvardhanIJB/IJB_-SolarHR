@@ -55,7 +55,7 @@ const PAID_ROW_CHANGES = [
   `result_enc = 'x'`,
   `result_status = 'blocked'`,
   `fingerprint = '{}'::jsonb`,
-  'recoverable = true',
+  'recoverable = not recoverable',
   'last_working_day = last_working_day + 1',
   `reason = 'termination'`,
   'notice_required_days = notice_required_days + 1',
@@ -81,14 +81,43 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
   let id = '';
   const direct = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
     withScope(t.client.db, actor, work);
-  /** Each change is tried on its own and undone: the guard must refuse every one. */
-  const refusesEvery = async (changes: readonly string[]) => {
-    for (const change of changes)
-      await expect(
-        t.client.pool.query(`update settlements set ${change} where id = $1`, [id]),
-        change,
-      ).rejects.toMatchObject({ code: expect.stringMatching(/^23/) });
+  /**
+   * Runs one change on the paid row from a chosen starting flag, in a rolled-back transaction, and
+   * says whether it got through. The starting state is written with triggers off; the change is not.
+   */
+  const attempt = async (change: string, recoverable: boolean): Promise<boolean> => {
+    const client = await t.client.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`set local session_replication_role = replica`);
+      await client.query(`update settlements set recoverable = $2 where id = $1`, [
+        id,
+        recoverable,
+      ]);
+      await client.query(`set local session_replication_role = origin`);
+      try {
+        await client.query(`update settlements set ${change} where id = $1`, [id]);
+        return true;
+      } catch (error) {
+        // Refused by the guard or a constraint of the table, nothing else.
+        expect((error as { code?: string }).code, change).toMatch(/^23/);
+        return false;
+      } finally {
+        await client.query('rollback');
+      }
+    } finally {
+      client.release();
+    }
   };
+  const refusesEvery = async (changes: readonly string[]) => {
+    const through: string[] = [];
+    for (const recoverable of [false, true])
+      for (const change of changes)
+        if (await attempt(change, recoverable)) through.push(`${change} (${recoverable})`);
+    expect(through).toEqual([]);
+  };
+  /** The one allowance: not yet recoverable, and a late line is added. */
+  const ADD_LINE = `late_recovery_lines = coalesce(late_recovery_lines, '[]'::jsonb) || '["x"]'::jsonb`;
   const view = () => as(st, st.preparer, (s) => getSettlement(s, { id }));
   const figures = () =>
     as(st, st.preparer, (s) => getSettlementFigures(s, { id, reason: 'Checking the late line' }));
@@ -174,9 +203,12 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
       [id, t.orgId],
     );
     expect((await view()).can.recordLateRecovery).toBe(true);
-    // Nothing the guard protects on a paid row can be changed by hand: not even to recoverable
-    // without a line, which is the allowance's one condition.
+    // Nothing the guard protects on a paid row can be changed by hand, from either starting flag.
     await refusesEvery(PAID_ROW_CHANGES);
+    expect(await attempt(`recoverable = true, ${ADD_LINE}`, false)).toBe(true);
+    // A line without the row being recoverable is not the allowance.
+    expect(await attempt(ADD_LINE, false)).toBe(false);
+    expect(await attempt(ADD_LINE, true)).toBe(true);
     await as(st, st.preparer, (s) => recordLateRecovery(s, { id }));
     expect(await view()).toMatchObject({
       recoverable: true,
@@ -185,8 +217,8 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     });
     expect((await figures()).lateRecoveries).toMatchObject([{ recorded: true }]);
     await refusesEvery([
-      ...PAID_ROW_CHANGES.filter((c) => c !== 'recoverable = true'),
-      'recoverable = false',
+      ...PAID_ROW_CHANGES,
+      `recoverable = false, ${ADD_LINE}`,
       `late_recovery_lines = '[]'::jsonb`,
       `late_recovery_lines = '["another"]'::jsonb`,
       'late_recovery_lines = null',

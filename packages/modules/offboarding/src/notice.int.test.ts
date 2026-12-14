@@ -7,6 +7,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { clearRuleBookCache } from '@solarhr/module-rules';
 import {
   approveSettlement,
   getSettlement,
@@ -190,6 +191,8 @@ describe.skipIf(!gate.available)('notice releases and the held settlement (datab
     } finally {
       client.release();
     }
+    // A raw update moves no revision: drop the cached book.
+    clearRuleBookCache(t.orgId);
     expect(await choices('termination')).toEqual({
       releases: ['none', 'waiver'],
       inLieu: 'policy_off',

@@ -224,7 +224,10 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
         [t.orgId, caseId, personId, t.userId('director')],
       ),
     };
-    // A staff login with no role at all.
+    // A staff login with no role at all, and nobody's record: never the person in question.
+    await t.client.pool.query(`update people set user_id = null where user_id = $1`, [
+      t.userId('interviewer'),
+    ]);
     await t.client.pool.query(`delete from role_assignments where user_id = $1`, [
       t.userId('interviewer'),
     ]);

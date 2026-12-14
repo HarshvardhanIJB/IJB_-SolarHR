@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import { approvalRequests, employments, exitCases, people } from '@solarhr/db';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import { clearRuleBookCache } from '@solarhr/module-rules';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -77,6 +78,8 @@ describe.skipIf(!gate.available)('exit proposals (database)', { timeout: 120_000
     } finally {
       c.release();
     }
+    // A raw update moves no revision: drop the cached book.
+    clearRuleBookCache(t.orgId);
   }
 
   beforeAll(async () => {

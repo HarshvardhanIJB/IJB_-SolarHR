@@ -358,12 +358,23 @@ describe.skipIf(!gate.available)('exit cases, the rest (database)', { timeout: 1
       timeZone: 'UTC',
     }).format(new Date(`${farDay}T00:00:00Z`));
     expect(drawn).toHaveLength(2);
+    const { rows: held } = await t.client.pool.query<{ designation: string; department: string }>(
+      `select coalesce(dz.name, v.title) as designation, d.name as department from employments e
+         join position_versions v on v.position_id = e.position_id and v.effective_to is null
+         join departments d on d.id = v.department_id
+         left join designations dz on dz.id = v.designation_id
+        where e.person_id = $1 and e.continued_by_employment_id is null`,
+      [person('POS-0005')],
+    );
+    const designation = held[0]!.designation;
+    const department = held[0]!.department.replaceAll('&', '&amp;');
     for (const html of drawn) {
       for (const word of [
         view.person.name,
         view.person.code!,
-        view.person.title,
-        view.person.department!,
+        // The letter states the designation, not the seat's title; names are escaped in HTML.
+        designation,
+        department,
         lastDay,
       ])
         expect(html).toContain(word);

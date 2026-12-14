@@ -196,7 +196,7 @@ describe.skipIf(!gate.available)(
             }),
           ),
         ),
-      ).toBe('errors.movements.hasLeft');
+      ).toBe('errors.core.notFound');
       // A move before it is a move like any other; the employment keeps its id and its end.
       await withScope(t.client.db, hrAdmin, (s) =>
         moveSeat(s, {

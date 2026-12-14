@@ -284,9 +284,17 @@ describe.skipIf(!gate.available)(
       expect(
         await refusal(as(payroll, (s) => signOffItem(s, { itemId: id('IT'), status: 'cleared' }))),
       ).toBe('errors.core.notFound');
+      // Without a clearance right it is a permission refusal; holding one, still never their own.
       expect(
         await refusal(
           as(employee, (s) => signOffItem(s, { itemId: id('Finance'), status: 'cleared' })),
+        ),
+      ).toBe('errors.core.accessDenied');
+      expect(
+        await refusal(
+          as(desk(employee, ['offboarding.clearance.finance']), (s) =>
+            signOffItem(s, { itemId: id('Finance'), status: 'cleared' }),
+          ),
         ),
       ).toBe('errors.offboarding.ownClearance');
       await as(payroll, (s) => signOffItem(s, { itemId: id('Finance'), status: 'cleared' }));
