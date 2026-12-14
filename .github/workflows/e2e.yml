@@ -1,0 +1,440 @@
+# Browser tests (Playwright), split into lanes that run side by side. Each lane is one runner with its
+# own Postgres and MinIO, a fresh database migrated and seeded twice, and a few groups run one after
+# another, each with its own "only" switch. A group is a setup project, its lanes and its cleanup; a
+# group is never split. Budget, the path-to-groups table and how to read a run:
+# docs/handoffs/ci-github-actions.md.
+#
+# What starts it (nothing else does; a run that selects no group costs no minutes):
+#   - By hand: Actions → "Browser tests" → Run workflow. `groups` = all, auto, or group names.
+#   - Nightly at 02:00 India time on main: every group, only when main changed in the last day.
+#   - A pull request given the label `e2e` (the groups its changed files affect) or `e2e-all`.
+#   - A push whose last commit message contains `[e2e]` (the groups the branch's changes against main
+#     affect), `[e2e: people comp]` (those groups) or `[e2e: all]`. For sessions without the website.
+#
+# Pictures: screenshots are not compared here (`--ignore-snapshots`). The baselines were made on
+# macOS and Linux draws text differently; every other assertion runs. Pictures stay a local step.
+#
+# No secrets: every credential below is the development value from the committed .env.example.
+name: Browser tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home shell demo'
+        type: string
+        default: all
+      pin_now:
+        description: 'Optional pinned date, later than now, e.g. 2027-01-03T10:00:00+05:30 (E2E_PIN_NOW)'
+        type: string
+        default: ''
+  schedule:
+    # 20:30 UTC = 02:00 in India.
+    - cron: '30 20 * * *'
+  pull_request:
+    types:
+      - labeled
+  push:
+    branches-ignore:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# A newer run for the same branch or pull request stops the older one. A push without the marker runs
+# nothing, so it gets a group of its own and never stops a run that is under way.
+concurrency:
+  group: >-
+    e2e-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{
+    github.event_name == 'push' && !contains(github.event.head_commit.message, '[e2e') &&
+    github.run_id || 'run' }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Choose groups
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' &&
+      (github.event.label.name == 'e2e' || github.event.label.name == 'e2e-all')) ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[e2e'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.choose.outputs.matrix }}
+      count: ${{ steps.choose.outputs.count }}
+    steps:
+      # Only the module folders: their package.json files say which module uses which.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packages/modules
+          filter: blob:none
+      - name: Choose
+        id: choose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.repository.default_branch }}
+          PR: ${{ github.event.pull_request.number }}
+          LABEL: ${{ github.event.label.name }}
+          INPUT_GROUPS: ${{ inputs.groups }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+
+          # Nightly: nothing to do when main has not moved since the last night.
+          if [ "$EVENT" = schedule ]; then
+            last="$(gh api "repos/$REPO/commits/$SHA" --jq .commit.committer.date)"
+            age=$(( $(date +%s) - $(date -d "$last" +%s) ))
+            if [ "$age" -gt 90000 ]; then
+              echo "main last changed $last: nothing new tonight." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
+              echo 'count=0' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          # The files this change touches ("*" = could not tell, so everything runs).
+          if [ "$EVENT" = pull_request ]; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/changed.txt" ||
+              echo '*' > "$RUNNER_TEMP/changed.txt"
+          else
+            gh api "repos/$REPO/compare/$BASE...$SHA" --jq '.files[].filename' > "$RUNNER_TEMP/changed.txt" ||
+              echo '*' > "$RUNNER_TEMP/changed.txt"
+            # The comparison lists at most 300 files; a change that large runs everything.
+            if [ "$(wc -l < "$RUNNER_TEMP/changed.txt")" -ge 300 ]; then echo '*' > "$RUNNER_TEMP/changed.txt"; fi
+          fi
+
+          node - <<'EOF'
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          // Lanes: which groups share a runner, in the order the whole chain runs them.
+          const LANES = [
+            ['basics'],
+            ['org', 'rules'],
+            ['people', 'comp'],
+            ['hiring', 'pipeline', 'interviews'],
+            ['attendance', 'leave', 'close'],
+            ['offers', 'onboarding', 'joining'],
+            ['payroll', 'payout', 'stat'],
+            ['exp', 'fnf', 'ast'],
+            ['home', 'shell', 'demo'],
+          ];
+          const ALL = LANES.flat();
+
+          // A folder, router, message file or module name → the groups that show it. A name that is
+          // itself a group stands for that group; a name not listed and not a group means "everything".
+          const ALIAS = {
+            auth: ['basics'],
+            showcase: ['basics'],
+            'org-chart': ['org'],
+            'org-structure': ['org'],
+            organisation: ['org'],
+            imports: ['org', 'people'],
+            'rules-admin': ['rules'],
+            compensation: ['comp'],
+            recruitment: ['hiring', 'pipeline', 'interviews'],
+            hiring: ['hiring', 'pipeline', 'interviews'],
+            careers: ['hiring'],
+            'period-close': ['close'],
+            periodClose: ['close'],
+            'payroll-run': ['payroll'],
+            payrollRun: ['payroll'],
+            'payroll-outputs': ['payout'],
+            payrollOutputs: ['payout'],
+            statutory: ['stat'],
+            compliance: ['stat'],
+            expenses: ['exp'],
+            settlements: ['fnf'],
+            assets: ['ast'],
+            movements: ['ast'],
+            home: ['home', 'shell'],
+            approvals: ['home'],
+            team: ['home'],
+            welcome: ['joining'],
+          };
+          // Staff areas that hold more than one module's screens.
+          const STAFF_AREA = {
+            hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
+            payroll: ['payroll', 'payout', 'fnf'],
+            people: ['people', 'ast', 'joining'],
+            me: ['home', 'ast', 'exp', 'payout'],
+            company: ['home', 'ast'],
+            settings: ['org', 'rules'],
+            account: ['basics'],
+          };
+          const groupsOf = (name) => ALIAS[name] ?? (ALL.includes(name) ? [name] : ALL);
+
+          // Module folder → the module folders that depend on it, directly or through another module.
+          const modulesDir = 'packages/modules';
+          const folderOf = {};
+          const uses = {};
+          for (const folder of fs.readdirSync(modulesDir)) {
+            const file = path.join(modulesDir, folder, 'package.json');
+            if (!fs.existsSync(file)) continue;
+            const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+            folderOf[pkg.name] = folder;
+            uses[folder] = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+          }
+          const dependents = (folder) => {
+            const found = new Set([folder]);
+            for (let grew = true; grew; ) {
+              grew = false;
+              for (const [other, names] of Object.entries(uses)) {
+                if (found.has(other)) continue;
+                if (names.some((name) => found.has(folderOf[name]))) {
+                  found.add(other);
+                  grew = true;
+                }
+              }
+            }
+            return [...found];
+          };
+
+          function groupsForFile(file) {
+            if (file === '*') return ALL;
+            // Notes, private data, the worker (the browser tests start only the web app), unit tests
+            // (the check workflow runs them), pictures (not compared here) and the workflows themselves.
+            if (/^(docs|data|\.claude|\.github|apps\/worker)\//.test(file)) return [];
+            if (/\.md$/.test(file)) return [];
+            if (/\.test\.tsx?$/.test(file)) return [];
+            if (file.startsWith('apps/web/e2e/__screenshots__/')) return [];
+            let m;
+            if ((m = file.match(/^packages\/modules\/([^/]+)\//))) {
+              return dependents(m[1]).flatMap((folder) => groupsOf(folder));
+            }
+            if (/^apps\/web\/e2e\/(smoke|demo-off)\.spec\.ts$/.test(file)) return ['basics'];
+            if ((m = file.match(/^apps\/web\/e2e\/([^/]+)\//))) return groupsOf(m[1]);
+            if ((m = file.match(/^apps\/web\/src\/components\/([^/]+)\//))) return groupsOf(m[1]);
+            if ((m = file.match(/^apps\/web\/messages\/en\/([^/.]+)\.json$/))) return groupsOf(m[1]);
+            if ((m = file.match(/^apps\/web\/src\/server\/routers\/([^/.]+)\.ts$/))) return groupsOf(m[1]);
+            if ((m = file.match(/^apps\/web\/src\/app\/\(staff\)\/staff\/([^/]+)\//))) {
+              return STAFF_AREA[m[1]] ?? groupsOf(m[1]);
+            }
+            if (/^apps\/web\/src\/app\/(\(auth\)|\(setup\)|showcase)\//.test(file)) return ['basics'];
+            if (file.startsWith('apps/web/src/app/careers/')) return ['hiring'];
+            if ((m = file.match(/^apps\/web\/src\/app\/\(candidate\)\/candidate\/([^/]+)\//))) {
+              if (m[1] === 'applications') return ['hiring', 'pipeline'];
+              return groupsOf(m[1]);
+            }
+            // packages/core, db, ui, rules, payroll, the rest of apps/web, root configuration.
+            return ALL;
+          }
+
+          function auto() {
+            const files = fs
+              .readFileSync(path.join(process.env.RUNNER_TEMP, 'changed.txt'), 'utf8')
+              .split('\n')
+              .filter(Boolean);
+            const why = {};
+            for (const file of files) {
+              for (const group of groupsForFile(file)) (why[group] ??= []).push(file);
+            }
+            const lines = Object.entries(why).map(
+              ([group, list]) => `- ${group}: ${list.length} file(s), e.g. ${list[0]}`,
+            );
+            return { groups: Object.keys(why), note: [`${files.length} changed file(s).`, ...lines] };
+          }
+
+          function named(text) {
+            const words = text.split(/[\s,]+/).filter(Boolean);
+            if (words.length === 0 || words.includes('auto')) return auto();
+            if (words.includes('all')) return { groups: ALL, note: ['All groups (asked).'] };
+            const unknown = words.filter((word) => !ALL.includes(word));
+            if (unknown.length) {
+              console.error(`::error::Unknown group(s): ${unknown.join(' ')}. Known: ${ALL.join(' ')}`);
+              process.exit(1);
+            }
+            return { groups: words, note: [`Asked for: ${words.join(' ')}.`] };
+          }
+
+          const event = process.env.EVENT;
+          let chosen;
+          if (event === 'schedule') chosen = { groups: ALL, note: ['Nightly: all groups.'] };
+          else if (event === 'workflow_dispatch') chosen = named(process.env.INPUT_GROUPS || 'all');
+          else if (event === 'pull_request') {
+            chosen = named(process.env.LABEL === 'e2e-all' ? 'all' : 'auto');
+          } else {
+            const marker = (process.env.MESSAGE ?? '').match(/\[e2e(?::([^\]]*))?\]/);
+            chosen = marker ? named(marker[1] ?? 'auto') : { groups: [], note: ['No [e2e] marker.'] };
+          }
+
+          const include = LANES.map((lane) => lane.filter((group) => chosen.groups.includes(group)))
+            .filter((groups) => groups.length > 0)
+            .map((groups) => ({ lane: groups.join('-'), groups: groups.join(' ') }));
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `matrix=${JSON.stringify({ include })}\ncount=${include.length}\n`,
+          );
+          const summary = [
+            ...chosen.note,
+            '',
+            include.length
+              ? `Lanes: ${include.map((entry) => `\`${entry.groups}\``).join(' · ')}`
+              : 'No browser group is affected: nothing runs.',
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+          console.log(summary);
+          EOF
+
+  e2e:
+    name: ${{ matrix.groups }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    # A hung lane stops here instead of spending the month's allowance.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    services:
+      # Same names, ports and credentials as docker-compose.yml and .env.example.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: solarhr
+          POSTGRES_PASSWORD: solarhr
+          POSTGRES_DB: solarhr
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U solarhr -d solarhr"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      minio:
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r3
+        env:
+          MINIO_ROOT_USER: solarhr
+          MINIO_ROOT_PASSWORD: solarhr-dev-secret
+          MINIO_DEFAULT_BUCKETS: solarhr-dev
+        ports:
+          - 9000:9000
+          - 9001:9001
+        options: >-
+          --health-cmd "curl -fsS http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://solarhr:solarhr@localhost:5433/solarhr
+      S3_ENDPOINT: http://localhost:9000
+      S3_BUCKET: solarhr-dev
+      S3_ACCESS_KEY_ID: solarhr
+      S3_SECRET_ACCESS_KEY: solarhr-dev-secret
+      E2E_PORT: '3100'
+      E2E_PIN_NOW: ${{ inputs.pin_now }}
+      E2E_GROUPS: ${{ matrix.groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: Playwright version
+        id: playwright
+        run: |
+          echo "version=$(node -p "require('./apps/web/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+      - name: Browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-shell
+      - name: Browser (headless Chromium and the system libraries it needs)
+        run: pnpm --filter @solarhr/web exec playwright install --with-deps --only-shell chromium
+      - name: 'Throwaway database: no disk syncing (speed only, the data dies with the runner)'
+        run: >-
+          docker exec "${{ job.services.postgres.id }}" psql -U solarhr -d solarhr
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
+      - name: Fresh database, migrated and seeded twice
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+          pnpm db:seed
+      - name: Browser tests
+        working-directory: apps/web
+        run: |
+          set -uo pipefail
+          set -f
+          workers=2
+          if [ "$(nproc)" -ge 4 ]; then workers=3; fi
+          {
+            echo "Runner: $(nproc) processors, $workers workers. Pictures not compared."
+            echo
+            echo '| Group | Result | Seconds | Counts |'
+            echo '| --- | --- | --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for group in $E2E_GROUPS; do
+            only=''
+            case "$group" in
+              basics) projects='chromium desktop phone auth auth-phone' ;;
+              # `org*` is also the org chart, which continues from what the organisation flow leaves.
+              org) projects='org*' ;;
+              rules) projects='rules*' ;;
+              people) projects='people*' ;;
+              comp) projects='comp*' ;;
+              hiring) projects='hiring*' only=E2E_HIRING_ONLY ;;
+              pipeline) projects='pipeline*' only=E2E_PIPELINE_ONLY ;;
+              interviews) projects='interviews*' only=E2E_INTERVIEWS_ONLY ;;
+              attendance) projects='attendance*' only=E2E_ATTENDANCE_ONLY ;;
+              leave) projects='leave*' only=E2E_LEAVE_ONLY ;;
+              close) projects='close*' only=E2E_CLOSE_ONLY ;;
+              offers) projects='offers*' only=E2E_OFFERS_ONLY ;;
+              onboarding) projects='onboarding*' only=E2E_ONBOARDING_ONLY ;;
+              joining) projects='joining*' only=E2E_JOINING_ONLY ;;
+              payroll) projects='payroll*' only=E2E_PAYROLL_ONLY ;;
+              payout) projects='payout*' only=E2E_PAYOUT_ONLY ;;
+              stat) projects='stat*' only=E2E_STAT_ONLY ;;
+              exp) projects='exp*' only=E2E_EXP_ONLY ;;
+              fnf) projects='fnf*' only=E2E_FNF_ONLY ;;
+              ast) projects='ast*' only=E2E_AST_ONLY ;;
+              home) projects='home*' only=E2E_HOME_ONLY ;;
+              shell) projects='shell*' only=E2E_SHELL_ONLY ;;
+              demo) projects='demo' only=E2E_DEMO ;;
+              *)
+                echo "::error::Unknown group: $group"
+                exit 1
+                ;;
+            esac
+            arguments=()
+            for project in $projects; do arguments+=("--project=$project"); done
+            echo "::group::$group"
+            started=$(date +%s)
+            report="playwright-report/$group"
+            if env ${only:+"$only=true"} PLAYWRIGHT_HTML_OUTPUT_DIR="$report" PLAYWRIGHT_HTML_REPORT="$report" \
+              PLAYWRIGHT_HTML_OPEN=never pnpm exec playwright test "${arguments[@]}" --workers="$workers" --ignore-snapshots \
+              --reporter=list,github,html 2>&1 | tee "$RUNNER_TEMP/$group.log"; then
+              result=passed
+              # Only a failed group's report is worth keeping.
+              rm -rf "$report"
+            else
+              result=FAILED
+              status=1
+            fi
+            seconds=$(( $(date +%s) - started ))
+            echo "::endgroup::"
+            counts="$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUNNER_TEMP/$group.log" | tr -s ' ' | tr '\n' ',' || true)"
+            echo "$group: $result in $seconds s ($counts)"
+            echo "| $group | $result | $seconds | $counts |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit $status
+      - name: Keep the report and traces of a failed group (3 days)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report-${{ matrix.lane }}
+          path: apps/web/playwright-report/
+          retention-days: 3
+          if-no-files-found: ignore

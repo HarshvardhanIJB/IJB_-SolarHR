@@ -1,0 +1,122 @@
+# The gate every branch passes: a fresh database migrated from zero, "the schema and the migrations
+# agree", typecheck, lint, all Vitest tests against real Postgres and MinIO, and the production build.
+# Browser tests are in e2e.yml. Budget and how to read a run: docs/handoffs/ci-github-actions.md.
+#
+# No secrets: every credential below is the development value from the committed .env.example and
+# docker-compose.yml, and exists only inside the runner.
+name: Check
+
+on:
+  push:
+    # A push that only changes notes runs nothing (docs/ is outside lint, tests and the build).
+    paths-ignore:
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+# A newer push to the same branch stops the older run (it would only spend minutes). Never on main.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    # A pull request from a branch of this repository was already checked when that branch was pushed
+    # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
+    if: >-
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    # A hung run stops here instead of spending the month's allowance.
+    timeout-minutes: 40
+    services:
+      # Same names, ports and credentials as docker-compose.yml and .env.example.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: solarhr
+          POSTGRES_PASSWORD: solarhr
+          POSTGRES_DB: solarhr
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U solarhr -d solarhr"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      minio:
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r3
+        env:
+          MINIO_ROOT_USER: solarhr
+          MINIO_ROOT_PASSWORD: solarhr-dev-secret
+          MINIO_DEFAULT_BUCKETS: solarhr-dev
+        ports:
+          - 9000:9000
+          - 9001:9001
+        options: >-
+          --health-cmd "curl -fsS http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://solarhr:solarhr@localhost:5433/solarhr
+      S3_ENDPOINT: http://localhost:9000
+      S3_BUCKET: solarhr-dev
+      S3_ACCESS_KEY_ID: solarhr
+      S3_SECRET_ACCESS_KEY: solarhr-dev-secret
+      # Database and storage tests fail instead of skipping when a service is missing.
+      TEST_REQUIRE_DB: 'true'
+      TEST_REQUIRE_STORAGE: 'true'
+      # Every test file migrates a database of its own; more than three at once runs Postgres out of locks.
+      VITEST_MAX_WORKERS: '3'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Runner size
+        run: |
+          echo "$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+      - name: 'Throwaway database: no disk syncing (speed only, the data dies with the runner)'
+        run: >-
+          docker exec "${{ job.services.postgres.id }}" psql -U solarhr -d solarhr
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
+      - name: Migrate a fresh database
+        run: pnpm db:migrate
+      - name: Schema and migrations agree (db:generate changes nothing)
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain)" ]; then
+            echo '::error::pnpm db:generate changed the tree: a schema change has no migration.'
+            git status --porcelain
+            exit 1
+          fi
+      # The three parts of `pnpm check`, as three steps so the run page shows the time of each.
+      # The first step fails if `check` ever becomes something else, so this cannot drift unnoticed.
+      - name: '`pnpm check` is still typecheck, lint, test'
+        run: |
+          want='pnpm typecheck && pnpm lint && pnpm test'
+          have="$(node -p "require('./package.json').scripts.check")"
+          if [ "$have" != "$want" ]; then
+            echo "::error::package.json \"check\" is now \"$have\"; update .github/workflows/check.yml to match."
+            exit 1
+          fi
+      - name: Lint (pnpm check, part 2; first because it is the quickest to fail)
+        run: pnpm lint
+      - name: Typecheck (pnpm check, part 1)
+        run: pnpm typecheck
+      - name: Tests (pnpm check, part 3)
+        run: pnpm test
+      - name: Build
+        run: pnpm build
