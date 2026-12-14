@@ -218,8 +218,10 @@ Open each service's **Deployments** tab → the latest deployment → the logs, 
 1. **Build log** (both services) starts with `load build definition from Dockerfile.web` (worker:
    `Dockerfile.worker`). A first build takes several minutes; a rebuild whose layers are cached takes
    well under a minute.
-2. **Pre-deploy log** (`web`, under **Deploy Logs**) ends with `[release] demo ready: ... staff second
-   factor off`, and earlier shows `[release] database marked as a demo database` and `[release] migrating`.
+2. **Pre-deploy log** (`web`, under **Deploy Logs**) shows `[release] database marked as a demo
+   database`, `[release] migrating`, `[release] demo ready: ... staff second factor off`, then
+   `[release] demo story (invented history)` followed by one `Demo story: <chapter>: ...` line per
+   chapter and `Demo story: 11 of 11 chapters done in ... s` (see "The demo story" below).
 3. **Web log** has no `> @solarhr/web` line (that line means a `pnpm start` script ran instead of our
    image) and shows `Ready in ...` then `[web] demo mode: database is marked as a demo database`.
 4. **Worker log** shows `[worker] quiet mode: listening on :8080` and `[worker] ready`.
@@ -237,6 +239,43 @@ Open each service's **Deployments** tab → the latest deployment → the logs, 
 | The worker log says `waiting for the release step to prepare the demo database` | Normal on the very first deploy: the worker is up before the web service's pre-deploy step has finished | Nothing. It checks every 30 seconds for up to 15 minutes and starts by itself. If it gives up, redeploy the worker after the web deploy has finished. |
 | Every page says "Internal Server Error" (or the health address answers 500) after the site was idle, and the web log shows `database not answering yet, trying again` or `Error: An error occurred while loading instrumentation hook` with `ECONNREFUSED` or `ETIMEDOUT` | The web service woke before the sleeping database did. This version waits for the database for about 90 seconds on start-up and about 30 seconds on each request, and restarts itself if it still cannot connect (the log then ends with `[web] stopping: the database did not answer ...`). An older version could be left running but broken | Restart the web service (Deployments → the three dots → **Restart**), or press **Deploy** again. If it keeps happening, turn **Serverless off for the Postgres service** so the database stays up (it then uses more of the $1; see section 9). `https://<your site>/api/health?deep=1` shows the database's true state: `{"ok":true,"database":{"ok":true,...}}` once it answers. |
 | The build log does not start with `load build definition from Dockerfile.web` and the web log shows `> @solarhr/web start` | The build was not our Dockerfile | Check that `RAILWAY_DOCKERFILE_PATH` is on that service (its Variables tab), that **Root Directory** is empty and the branch is `main`, and press **Deploy** again. |
+
+### The demo story (months of invented history)
+
+After the demo seed, the release step runs the **demo story** (`packages/modules/demo/src/story`):
+ordered chapters that give the invented company about 36 people and three months of history, made
+through the product's own services by the demo people (a second person approves everything), so every
+screen has something to show and every demo role finds work waiting. It runs only with
+`DEMO_MODE=true` and only on a database marked as a demo; anywhere else it refuses before reading
+anything.
+
+- **Log lines.** One per chapter, in order: `Demo story: people: 26 people added, 26 seats added, ...`,
+  `Demo story: time: 6 periods closed, ... punches added, ...`, `Demo story: pay: 4 runs paid, 2 runs
+  locked, 2 runs made`, and so on, then `Demo story: N of N chapters done in S s`. A later deploy says
+  what it kept (`runs kept`, `periods kept`) and adds only what time explains. A part it skipped (for
+  example because a reviewer already decided something it would have) is its own line
+  `Demo story: <chapter>: skipped <what> (<why>)`.
+- **A failed chapter** is reported like a failed seed step: `Demo story: <chapter>: FAILED (continuing):
+  <error>` and, at the end, `[release] DEMO STORY: some chapters failed (continuing ...)`. Chapters that
+  need it say `not run: it needs <chapter>`. The site still goes live; `DEMO_RESET` gives a clean
+  database if a reviewer's changes keep a chapter from running.
+- **Today** is the organisation's date at release time. The history is the three months before today's
+  month: attendance periods closed, payroll paid (the two oldest), locked (the newest), and today's month
+  open with a draft run. Each later deploy tops up what time moved: attendance up to yesterday, and once
+  a month has ended its period closed and its payroll run made, the month before it paid. Nothing
+  already written is rewritten.
+- **Offer letters** are PDFs drawn by the worker. On this host the release step has no browser, so the
+  first deploy leaves the offer letter queued; once the worker has drawn it (it does when someone uses
+  the site), the next deploy sends the offer and the demo candidate accepts it.
+- **Switch it off:** set `DEMO_STORY` = `false` on `web` and deploy (the log says `demo story: switched
+  off`). Remove the variable to switch it on again.
+- **Where the rules end.** The demo income-tax pack ends on 31 March 2027: from April 2027 the pay chapter
+  stops at the first month it cannot compute and says so. Add the 2027-28 packs to go further.
+
+To run the story by hand on a local demo database (one made by `pnpm --filter @solarhr/module-demo
+e2e:prepare`, or any database a demo release marked): `DEMO_MODE=true pnpm demo:story`. Pin its date
+with `DEMO_STORY_TODAY=YYYY-MM-DD`; `DEMO_STORY_RENDER=true` lets it draw offer letters itself (needs the
+Playwright Chromium); `DEMO_STORY_DEBUG=true` prints the full error of a failed chapter.
 
 ## 7. Inviting a reviewer
 
