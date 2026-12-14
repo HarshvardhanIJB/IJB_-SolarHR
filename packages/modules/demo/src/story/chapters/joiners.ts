@@ -925,6 +925,8 @@ const candidateActor = (ctx: StoryContext, userId: string, joiner: Joiner): Prom
   loadActor(ctx.db, {
     orgId: ctx.orgId,
     userId,
+    // Roles as of the story's today (the candidate role starts on the story day they signed up).
+    on: ctx.today,
     request: { ipAddress: `10.88.${joiner.n % 250}.${(hashOf(joiner.phone) % 200) + 20}` },
   });
 
@@ -1947,7 +1949,11 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
     .from(people)
     .where(eq(people.id, joining.personId));
   if (person?.userId) {
-    const employee = await loadActor(ctx.db, { orgId: ctx.orgId, userId: person.userId });
+    const employee = await loadActor(ctx.db, {
+      orgId: ctx.orgId,
+      userId: person.userId,
+      on: ctx.today,
+    });
     await signPolicies(run, employee, 'after_joining', 2);
   }
 

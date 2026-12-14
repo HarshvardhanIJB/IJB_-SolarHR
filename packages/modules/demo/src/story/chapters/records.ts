@@ -11,7 +11,7 @@ import {
 import { issueHandover, myAssets, reportProblem, signHandover } from '@solarhr/module-assets';
 import { proposeMovement } from '@solarhr/module-movements';
 import { requestMyChange } from '@solarhr/module-people';
-import { addDays, addMonths } from '../clock';
+import { addDays, addMonths, atStoryTime } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { HR, part, personByName, type Chapter } from './shared';
 
@@ -267,8 +267,12 @@ export const recordsChapter: Chapter = {
   dependsOn: ['people'],
   order: ['handovers issued', 'moves applied', 'moves waiting'],
   async run(ctx, tally) {
-    await handovers(ctx, tally);
-    await moves(ctx, tally);
-    await recordChanges(ctx, tally);
+    // These services take today from the JS clock: they run at the story's today (the same instant
+    // on a release, a later day in the tests that move the story clock on).
+    await atStoryTime(ctx.clock.now, async () => {
+      await handovers(ctx, tally);
+      await moves(ctx, tally);
+      await recordChanges(ctx, tally);
+    });
   },
 };

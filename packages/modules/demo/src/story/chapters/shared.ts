@@ -67,6 +67,12 @@ export async function part(tally: Tally, what: string, work: () => Promise<void>
     await work();
   } catch (error) {
     const message = (error as Error).message ?? String(error);
+    // An offer whose joining day the demo rule packs do not cover (they end on 31 March 2027) is
+    // where the story stops, said plainly: no rule is invented.
+    if ((error as { code?: string }).code === 'errors.offers.wageRule') {
+      tally.note(`${what} waits: the demo rule packs do not cover its joining day yet`);
+      return;
+    }
     tally.skip(`${what} (${message.slice(0, 160)})`);
   }
 }
