@@ -1281,7 +1281,13 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
     /** Everything the engine reads for `key` about one request. */
     const seen = async (key: string, requestId: string) => {
       const detail = await errorOf(r.as(key, (s) => getRequestDetail(s, requestId)));
-      const search = await r.as(key, (s) => searchRequests(s, { limit: 500 }));
+      // Search itself needs `approvals.request.read`: without it there is nothing to find.
+      const search = await r
+        .as(key, (s) => searchRequests(s, { limit: 500 }))
+        .catch((error: unknown) => {
+          if (error instanceof AccessDeniedError) return [];
+          throw error;
+        });
       return {
         detail: detail instanceof NotFoundError ? 'not found' : 'visible',
         search: search.some((row) => row.id === requestId),
