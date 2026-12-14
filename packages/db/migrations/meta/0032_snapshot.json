@@ -1,5 +1,5 @@
 {
-  "id": "b09a4038-eea2-4345-81c9-71921ad1f4ca",
+  "id": "f4b3e146-5d12-4c29-a9d8-1469b3882bf6",
   "prevId": "8d413570-5932-46bc-ac8b-1a0bb59b87e7",
   "version": "7",
   "dialect": "postgresql",
@@ -48198,6 +48198,22 @@
           "method": "btree",
           "with": {}
         },
+        "exit_cases_set_aside_uq": {
+          "name": "exit_cases_set_aside_uq",
+          "columns": [
+            {
+              "expression": "employment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"exit_cases\".\"stage\" = 'set_aside'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "exit_cases_proposal_uq": {
           "name": "exit_cases_proposal_uq",
           "columns": [
@@ -48418,6 +48434,14 @@
         "exit_cases_notice_ck": {
           "name": "exit_cases_notice_ck",
           "value": "\"exit_cases\".\"notice_required_days\" >= 0 and \"exit_cases\".\"notice_required_days\" <= 365"
+        },
+        "exit_cases_set_aside_ck": {
+          "name": "exit_cases_set_aside_ck",
+          "value": "(\"exit_cases\".\"stage\" = 'set_aside') = (\"exit_cases\".\"set_aside_on\" is not null)"
+        },
+        "exit_cases_set_aside_by_ck": {
+          "name": "exit_cases_set_aside_by_ck",
+          "value": "\"exit_cases\".\"set_aside_by_case_id\" is null or \"exit_cases\".\"set_aside_by_case_id\" <> \"exit_cases\".\"id\""
         }
       },
       "isRLSEnabled": false

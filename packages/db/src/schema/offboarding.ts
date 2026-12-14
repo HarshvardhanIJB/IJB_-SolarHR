@@ -193,7 +193,10 @@ export const exitCases = pgTable(
       'exit_cases_notice_ck',
       sql`${t.noticeRequiredDays} >= 0 and ${t.noticeRequiredDays} <= 365`,
     ),
-    check('exit_cases_set_aside_ck', sql`(${t.stage} = 'set_aside') = (${t.setAsideOn} is not null)`),
+    check(
+      'exit_cases_set_aside_ck',
+      sql`(${t.stage} = 'set_aside') = (${t.setAsideOn} is not null)`,
+    ),
     check(
       'exit_cases_set_aside_by_ck',
       sql`${t.setAsideByCaseId} is null or ${t.setAsideByCaseId} <> ${t.id}`,

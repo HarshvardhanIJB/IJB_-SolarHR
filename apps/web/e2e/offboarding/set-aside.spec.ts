@@ -135,9 +135,7 @@ test('the manager’s task is an ordinary one, and is accepted as usual', async 
   const { resignation } = await casesOf(readEnv().persons.aside);
   const page = await openAs(browser, baseURL!, OFF_MANAGER_STATE);
   await page.goto('/staff/approvals');
-  await expect(
-    page.getByTestId('inbox-row').filter({ hasText: OFF_PEOPLE.aside }),
-  ).toHaveCount(1);
+  await expect(page.getByTestId('inbox-row').filter({ hasText: OFF_PEOPLE.aside })).toHaveCount(1);
   await expect(page.getByTestId('inbox-open-offboarding.termination')).toHaveCount(0);
   await page.goto(exitUrl(resignation.id));
   const decide = page.getByTestId('decide');

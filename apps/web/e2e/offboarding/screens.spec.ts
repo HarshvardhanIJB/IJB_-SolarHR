@@ -127,7 +127,11 @@ test('a release the kind no longer offers is cleared and said, until one is chos
   await page.getByRole('searchbox', { name: 'Find a person by name' }).fill('Tarun Demo-Ex');
   await page.getByTestId('person-option').filter({ hasText: OFF_PEOPLE.target }).click();
   await choose('Kind of exit', 'Termination');
-  await pickDate(page, page.getByTestId('last-day').getByRole('button').first(), addDays(today(), 1));
+  await pickDate(
+    page,
+    page.getByTestId('last-day').getByRole('button').first(),
+    addDays(today(), 1),
+  );
   await choose('Why the notice is shorter', 'Company pays in lieu of the rest');
   await expect(page.getByTestId('release-cleared')).toHaveCount(0);
   // A contract end is never paid in lieu.
@@ -139,4 +143,3 @@ test('a release the kind no longer offers is cleared and said, until one is chos
   await choose('Why the notice is shorter', 'Notice waived by the company');
   await expect(page.getByTestId('release-cleared')).toHaveCount(0);
 });
-

@@ -107,7 +107,7 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
    */
   const besideTheInbox = async (entityType: string, act: () => Promise<unknown>) => {
     const client = await t.client.pool.connect();
-    let acting: Promise<unknown> | null = null;
+    let acting: Promise<unknown>;
     try {
       await client.query('begin');
       await client.query(

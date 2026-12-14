@@ -277,9 +277,11 @@ describe.skipIf(!gate.available)(
         ),
       ).toBe('errors.core.accessDenied');
       expect((await as(hrAdmin, (s) => exitWork(s))).setAside).toBe(1);
-      expect(await refusal(as(hrAdmin, (s) => resumeExit(s, { caseId: request, reason: why, lastDay: farDay })))).toBe(
-        'errors.offboarding.resignationOpen',
-      );
+      expect(
+        await refusal(
+          as(hrAdmin, (s) => resumeExit(s, { caseId: request, reason: why, lastDay: farDay })),
+        ),
+      ).toBe('errors.offboarding.resignationOpen');
     });
 
     it('holds a set-aside request still in the database', async () => {
@@ -736,9 +738,8 @@ describe.skipIf(!gate.available)(
 
     it('tells nobody "a case is open" when HR’s request lands while they resign', async () => {
       const other = await employeeAt('POS-0003');
-      const { first, second } = await overtaken(
-        { actor: hrExec, work: raiseFor('POS-0003') },
-        () => as(other, (s) => resign(s, {})),
+      const { first, second } = await overtaken({ actor: hrExec, work: raiseFor('POS-0003') }, () =>
+        as(other, (s) => resign(s, {})),
       );
       expect(await caseRow(first.id)).toMatchObject({
         stage: 'set_aside',
@@ -753,9 +754,8 @@ describe.skipIf(!gate.available)(
           where person_id = $1 and stage not in ('withdrawn', 'rejected', 'dismissed')`,
         [person('POS-0007')],
       );
-      const { second } = await overtaken(
-        { actor: other, work: (s) => resign(s, {}) },
-        () => refusal(as(hrExec, raiseFor('POS-0007'))),
+      const { second } = await overtaken({ actor: other, work: (s) => resign(s, {}) }, () =>
+        refusal(as(hrExec, raiseFor('POS-0007'))),
       );
       expect(second).toBe('errors.offboarding.caseOpen');
     });

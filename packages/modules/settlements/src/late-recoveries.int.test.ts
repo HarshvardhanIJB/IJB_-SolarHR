@@ -238,7 +238,9 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     expect((await work()).late).toBeNull();
     await rewrite(dated, [t.orgId, '2026-09-25']);
     expect((await view()).lateRecoveries).toHaveLength(1);
-    await rewrite(`delete from employments where org_id = $1 and source = 'test-rehire'`, [t.orgId]);
+    await rewrite(`delete from employments where org_id = $1 and source = 'test-rehire'`, [
+      t.orgId,
+    ]);
     await rewrite(dated, [t.orgId, '2026-09-18']);
     await expect(as(st, st.preparer, (s) => recordLateRecovery(s, { id }))).rejects.toMatchObject({
       code: 'errors.settlements.notPaid',
