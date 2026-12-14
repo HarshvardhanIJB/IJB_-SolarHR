@@ -24,6 +24,7 @@ export const NEED_KINDS = [
   'asset_report',
   'settlement_prepare',
   'settlement_pay',
+  'settlement_late',
   'exit_access',
   'exit_proposal',
   'exit_clearance',

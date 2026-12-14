@@ -392,6 +392,16 @@ function Settlement({ view }: { view: View }) {
   return (
     <Card data-testid="settlement">
       <CardHeader title={t('title')} />
+      {[...new Set(s.lateRecoveries.map((l) => l.approvedOn))].map((on) => (
+        <Banner
+          key={on}
+          tone="warning"
+          title={t('lateTitle', { date: day(on) })}
+          className="mb-4"
+        >
+          {t('lateBody')}
+        </Banner>
+      ))}
       {s.waitingOnClearance && (
         <Banner tone="warning" title={t('waitingTitle')} className="mb-4">
           {t('waitingBody')}

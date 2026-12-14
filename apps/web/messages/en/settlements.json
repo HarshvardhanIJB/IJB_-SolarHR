@@ -89,6 +89,11 @@
     "title": "Final settlement",
     "blockedTitle": "Waiting before verification",
     "blockedLink": "Open the exit",
+    "lateTitle": "An asset recovery approved on {date} is not in this settlement",
+    "lateOpen": "Send the settlement back to draft and compute it again.",
+    "lateRunLocked": "A locked payroll run pays these figures. Once it is paid, record the amount as due from the person.",
+    "latePaid": "The settlement is paid. Record the amount as due from the person, then record it when it is received.",
+    "lateRecord": "Record as due",
     "back": "Settlements",
     "lastDay": "last day {date}",
     "onHold": "On hold",
@@ -222,6 +227,8 @@
     "remove": "Remove {what}",
     "masked": "Hidden",
     "fromRegister": "From the asset register",
+    "lateMissing": "Approved after these figures: not in them",
+    "lateDue": "Recorded as due from the person",
     "registerLine": "Approved in the asset clearance: change it there, not here",
     "typed": "Typed here"
   },
@@ -236,6 +243,7 @@
     "opened": "Opened",
     "computed": "Computed",
     "sent_for_verification": "Sent for checking",
+    "late_recovery": "Late asset recovery recorded as due",
     "verified": "Checked",
     "approved": "Approved",
     "sent_back": "Sent back",
@@ -498,6 +506,7 @@
     "preparing": "Being prepared"
   },
   "errors": {
+    "notPaid": "The settlement is not paid yet: send it back to draft instead.",
     "generic": "That did not work. Try again.",
     "blocked": "This final settlement is waiting for something outside it: see the note on the settlement.",
     "accessDenied": "You may not do that.",

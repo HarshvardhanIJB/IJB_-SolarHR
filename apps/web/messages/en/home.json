@@ -230,6 +230,7 @@
     "move_letter": "{count, plural, one {# letter to sign} other {# letters to sign}}",
     "asset_report": "{count, plural, one {# loss or damage report to handle} other {# loss or damage reports to handle}}",
     "settlement_prepare": "{count, plural, one {# final settlement to prepare} other {# final settlements to prepare}}",
+    "settlement_late": "{count, plural, one {# final settlement misses an asset recovery} other {# final settlements miss an asset recovery}}",
     "settlement_pay": "{count, plural, one {# approved final settlement to pay with payroll} other {# approved final settlements to pay with payroll}}",
     "exit_access": "{count, plural, one {# leaver's access to check} other {# leavers' access to check}}",
     "exit_proposal": "{count, plural, one {# contract end or retirement to raise} other {# contract ends or retirements to raise}}",

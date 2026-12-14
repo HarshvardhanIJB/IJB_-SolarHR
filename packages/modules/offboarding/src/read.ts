@@ -8,7 +8,12 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { accessTo } from '@solarhr/module-people';
-import { deadlineState, employedOn, type DeadlineState } from '@solarhr/module-settlements';
+import {
+  deadlineState,
+  employedOn,
+  lateAssetRecoveries,
+  type DeadlineState,
+} from '@solarhr/module-settlements';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
@@ -212,6 +217,8 @@ export interface ExitView {
     deadline: DeadlineState;
     problem: string | null;
     waitingOnClearance: boolean;
+    /** Asset recoveries approved after the figures were fixed (no amount). */
+    lateRecoveries: { approvedOn: string }[];
   } | null;
   clearance: {
     complete: boolean;
@@ -400,6 +407,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
                   today,
                 )
               : 'none',
+            lateRecoveries: settlement
+              ? (await lateAssetRecoveries(s, settlement))
+                  .filter((l) => !l.recorded)
+                  .map((l) => ({ approvedOn: l.approvedOn }))
+              : [],
             problem: row.settlementProblem,
             waitingOnClearance: clearance ? waitingOnClearance(clearance.state, overridden) : false,
           }

@@ -251,9 +251,10 @@ describe('filings due', () => {
 describe('settlement rows (WP-37)', () => {
   it('makes one row per waiting stage, overdue when a pay-by date passed', async () => {
     const { settlementRows } = await import('./needs-from');
-    expect(settlementRows({ prepare: null, pay: null })).toEqual([]);
+    expect(settlementRows({ prepare: null, pay: null, late: null })).toEqual([]);
     expect(
       settlementRows({
+        late: null,
         prepare: { count: 2, earliestDue: '2026-09-21', overdue: true },
         pay: { count: 1, earliestDue: '2026-09-23', overdue: false },
       }),

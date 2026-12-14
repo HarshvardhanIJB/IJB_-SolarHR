@@ -118,6 +118,11 @@ export const settlements = pgTable(
     recoveredOn: date('recovered_on'),
     recoveryReference: text('recovery_reference'),
     recoveryRecordedBy: uuid('recovery_recorded_by'),
+    /**
+     * Asset recoveries approved after these figures were fixed and recorded on the paid settlement
+     * as due from the person (WP-54): their clearance line ids, never amounts.
+     */
+    lateRecoveryLines: jsonb('late_recovery_lines').$type<string[]>(),
     /** This settlement recorded the end of the employment (cancelling it undoes exactly that). */
     endedEmployment: boolean('ended_employment').notNull().default(false),
     statementState: text('statement_state').notNull().default('none'),

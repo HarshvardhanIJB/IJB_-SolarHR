@@ -34,6 +34,7 @@ import {
 } from '@solarhr/payroll';
 import { isBusinessDate, RulesError } from '@solarhr/rules';
 import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
+import { lateAssetRecoveries } from './late';
 import { now as clockNow } from './clock';
 import {
   APPROVE_ENTITY,
@@ -735,6 +736,38 @@ export async function cancelSettlement(
   return { ...updated, employment };
 }
 
+/**
+ * An asset recovery approved after the settlement was paid: recorded on it as due from the person,
+ * so that the receipt is recorded the usual way. The paid figures themselves do not change. A
+ * receipt recorded earlier stays in the trail; the columns open again for the new one.
+ */
+export async function recordLateRecovery(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
+  refuse('prepare', s, row);
+  if (row.status !== 'paid') throw new ConflictError('errors.settlements.notPaid');
+  const lines = (await lateAssetRecoveries(s, row)).filter((l) => !l.recorded);
+  if (lines.length === 0) throw new ConflictError('errors.settlements.nothingRecoverable');
+  const updated = await update(s, row, {
+    lateRecoveryLines: [...(row.lateRecoveryLines ?? []), ...lines.map((l) => l.lineId)],
+    recoverable: true,
+    recoveredOn: null,
+    recoveryReference: null,
+    recoveryRecordedBy: null,
+  });
+  await event(s, row, 'late_recovery');
+  await s.audit({
+    action: 'settlements.settlement.late_recovery',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    metadata: { lines: lines.length, earlierReceivedOn: row.recoveredOn },
+  });
+  return updated;
+}
+
 /** Records that the amount recoverable from the person was received. */
 export async function recordRecovery(
   s: ScopedSession,
@@ -1056,6 +1089,7 @@ export interface SettlementView extends SettlementListRow {
     hold: boolean;
     cancel: boolean;
     recordRecovery: boolean;
+    recordLateRecovery: boolean;
     reopen: boolean;
     seeFigures: boolean;
   };
@@ -1077,6 +1111,8 @@ export interface SettlementView extends SettlementListRow {
   recoveries: { id: string; label: string; type: string }[] | null;
   /** From the asset register's approved exit clearance: never typed or removed here (WP-54). */
   assetRecoveries: { id: string; label: string; clearanceId: string }[] | null;
+  /** Asset recoveries approved after these figures were fixed, not yet dealt with (no amount). */
+  lateRecoveries: { approvedOn: string }[];
   warnings: string[];
   recoveredOn: string | null;
   recoveryReference: string | null;
@@ -1159,6 +1195,7 @@ export async function getSettlement(
     ? await settlementBlocks(s, row)
     : [];
   const open = blocks.length === 0;
+  const late = (await lateAssetRecoveries(s, row)).filter((l) => !l.recorded);
   return {
     id: row.id,
     reference: referenceOf(row),
@@ -1219,6 +1256,7 @@ export async function getSettlement(
         (status === 'approved' || status === 'paid') &&
         row.recoverable &&
         !row.recoveredOn,
+      recordLateRecovery: status === 'paid' && prepare && late.length > 0,
       reopen: status === 'approved' && prepare && !runLocked,
       seeFigures,
     },
@@ -1233,6 +1271,7 @@ export async function getSettlement(
           clearanceId: a.clearanceId,
         }))
       : null,
+    lateRecoveries: late.map((l) => ({ approvedOn: l.approvedOn })),
     recoveredOn: row.recoveredOn,
     recoveryReference: row.recoveryReference,
     sentBackComment: row.sentBackComment,
@@ -1264,6 +1303,14 @@ export async function getSettlementFigures(
   recoveries: { id: string; label: string; type: string; amount: string }[];
   /** The asset register's lines, keyed by clearance line id (WP-54). */
   assetRecoveries: { id: string; label: string; amount: string }[];
+  /** Approved after the figures were fixed: not in them. */
+  lateRecoveries: {
+    id: string;
+    label: string;
+    approvedOn: string;
+    amount: string;
+    recorded: boolean;
+  }[];
 }> {
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 200)
@@ -1296,7 +1343,15 @@ export async function getSettlementFigures(
     label: a.label,
     amount: String(stored?.input?.recoveries.find((r) => r.code === a.code)?.amount ?? 0n),
   }));
+  const lateRecoveries = (await lateAssetRecoveries(s, row)).map((l) => ({
+    id: l.lineId,
+    label: l.label,
+    approvedOn: l.approvedOn,
+    amount: String(l.amount),
+    recorded: l.recorded,
+  }));
   return {
+    lateRecoveries,
     result,
     sources: stored?.sources ?? [],
     problems: stored?.problems ?? [],

@@ -297,3 +297,92 @@ CREATE TRIGGER exit_case_changes_guard_ck
 REVOKE UPDATE, DELETE, TRUNCATE ON exit_events, exit_interviews FROM solarhr_app;
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON exit_cases, exit_case_changes, exit_clearance_items, exit_letters FROM solarhr_app;
+--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "late_recovery_lines" jsonb;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION settlements_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  allowed boolean;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'draft' THEN
+      RAISE EXCEPTION 'A settlement starts as a draft' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.person_id <> OLD.person_id OR NEW.employment_id <> OLD.employment_id
+     OR NEW.legal_entity_id <> OLD.legal_entity_id THEN
+    RAISE EXCEPTION 'A settlement keeps its person, employment and legal entity' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status <> OLD.status THEN
+    allowed := CASE OLD.status
+      WHEN 'draft' THEN NEW.status IN ('verifying', 'cancelled')
+      WHEN 'verifying' THEN NEW.status IN ('verified', 'draft')
+      WHEN 'verified' THEN NEW.status IN ('approved', 'draft')
+      WHEN 'approved' THEN NEW.status IN ('paid', 'draft')
+      ELSE false
+    END;
+    IF NOT allowed THEN
+      RAISE EXCEPTION 'A settlement cannot move from % to %', OLD.status, NEW.status
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  IF OLD.status <> 'draft' AND (
+       NEW.input_enc IS DISTINCT FROM OLD.input_enc
+    OR NEW.result_enc IS DISTINCT FROM OLD.result_enc
+    OR NEW.result_status IS DISTINCT FROM OLD.result_status
+    OR NEW.fingerprint IS DISTINCT FROM OLD.fingerprint
+    OR NEW.last_working_day <> OLD.last_working_day
+    OR NEW.reason <> OLD.reason
+    OR NEW.notice_required_days <> OLD.notice_required_days
+    OR NEW.notice_served_days <> OLD.notice_served_days
+    OR NEW.fixed_term <> OLD.fixed_term) THEN
+    RAISE EXCEPTION 'The figures of a settlement change only in draft' USING ERRCODE = 'check_violation';
+  END IF;
+  -- WP-54: a paid settlement becomes recoverable only as an asset recovery approved after it is recorded.
+  IF OLD.status <> 'draft' AND NEW.recoverable IS DISTINCT FROM OLD.recoverable AND NOT (
+       OLD.status = 'paid' AND NEW.recoverable
+       AND NEW.late_recovery_lines IS DISTINCT FROM OLD.late_recovery_lines) THEN
+    RAISE EXCEPTION 'The figures of a settlement change only in draft' USING ERRCODE = 'check_violation';
+  END IF;
+  -- Reopening (approved -> draft) clears the approvals; nothing else may touch them once approved.
+  IF OLD.status IN ('approved', 'paid') AND NOT (OLD.status = 'approved' AND NEW.status = 'draft') AND (
+       NEW.approved_digest IS DISTINCT FROM OLD.approved_digest
+    OR NEW.approved_by IS DISTINCT FROM OLD.approved_by
+    OR NEW.verified_by IS DISTINCT FROM OLD.verified_by
+    OR NEW.prepared_by IS DISTINCT FROM OLD.prepared_by) THEN
+    RAISE EXCEPTION 'An approved settlement cannot be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.status = 'paid' AND (
+       NEW.paid_run_id IS DISTINCT FROM OLD.paid_run_id
+    OR NEW.paid_on IS DISTINCT FROM OLD.paid_on
+    OR NEW.on_hold IS DISTINCT FROM OLD.on_hold) THEN
+    RAISE EXCEPTION 'A paid settlement cannot be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.prepared_by IS NOT NULL AND NEW.prepared_by IS DISTINCT FROM OLD.prepared_by
+     AND NEW.prepared_by = NEW.person_user_id THEN
+    RAISE EXCEPTION 'Nobody prepares their own settlement' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.verified_by IS NOT NULL AND NEW.verified_by IS DISTINCT FROM OLD.verified_by
+     AND (NEW.verified_by = NEW.prepared_by OR NEW.verified_by = NEW.person_user_id) THEN
+    RAISE EXCEPTION 'The verifier of a settlement is not its preparer or the leaver' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.approved_by IS NOT NULL AND NEW.approved_by IS DISTINCT FROM OLD.approved_by
+     AND (NEW.approved_by = NEW.prepared_by OR NEW.approved_by = NEW.verified_by
+          OR NEW.approved_by = NEW.person_user_id) THEN
+    RAISE EXCEPTION 'The approver of a settlement did not prepare or verify it and is not the leaver' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status = 'verified' AND NEW.verified_by IS NULL THEN
+    RAISE EXCEPTION 'A verified settlement names its verifier' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status = 'approved' AND (NEW.approved_by IS NULL OR NEW.approved_digest IS NULL) THEN
+    RAISE EXCEPTION 'An approved settlement names its approver and its figures' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status = 'paid' AND (NEW.paid_run_id IS NULL OR NEW.paid_on IS NULL) THEN
+    RAISE EXCEPTION 'A paid settlement names the run that paid it and the date' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint

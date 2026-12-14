@@ -24,6 +24,7 @@ import {
   listSettlements,
   myStatements,
   recomputeSettlement,
+  recordLateRecovery,
   recordRecovery,
   removeRecovery,
   reopenSettlement,
@@ -196,6 +197,10 @@ const settlement = router({
       await ctx.scope((s) => recordRecovery(s, input));
       return { ok: true };
     }),
+  recordLateRecovery: prepare.input(key).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => recordLateRecovery(s, input));
+    return { ok: true };
+  }),
   reopen: prepare
     .input(z.object({ id, reason: text(200).min(3) }))
     .mutation(async ({ ctx, input }) => {

@@ -224,6 +224,7 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.lateRecoveries.length > 0 && <LateRecoveries view={view} />}
       {view.blocks.length > 0 && (
         <div data-testid="blocked">
           <Banner tone="warning" title={t('blockedTitle')}>
@@ -267,6 +268,43 @@ function Notices({ view }: { view: SettlementView }) {
         <Banner tone="info" title={t('attendanceOpen')} />
       )}
     </>
+  );
+}
+
+/** Asset recoveries approved after the figures were fixed, and the next step for where it stands. */
+function LateRecoveries({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.detail');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const record = trpc.settlements.settlement.recordLateRecovery.useMutation({
+    onSuccess: () => void utils.settlements.invalidate(),
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const next =
+    view.status === 'paid' ? 'latePaid' : view.reopenBlocked ? 'lateRunLocked' : 'lateOpen';
+  return (
+    <div data-testid="late-recovery" className="flex flex-col gap-2">
+      {[...new Set(view.lateRecoveries.map((l) => l.approvedOn))].map((on) => (
+        <Banner
+          key={on}
+          tone="warning"
+          title={t('lateTitle', { date: day(on) })}
+          action={
+            view.can.recordLateRecovery ? (
+              <Button
+                size="sm"
+                loading={record.isPending}
+                onClick={() => record.mutate({ id: view.id })}
+              >
+                {t('lateRecord')}
+              </Button>
+            ) : undefined
+          }
+        >
+          {t(next)}
+        </Banner>
+      ))}
+    </div>
   );
 }
 
@@ -712,10 +750,27 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
       r.amount,
     ]),
   );
-  if (!editable && list.length === 0 && register.length === 0) return null;
+  const late = (figures.data as unknown as WireFigures | undefined)?.lateRecoveries ?? [];
+  const nothing = list.length === 0 && register.length === 0 && late.length === 0;
+  if (!editable && nothing && view.lateRecoveries.length === 0) return null;
   return (
     <Card padding="md" data-testid="recoveries">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {late.length > 0 && (
+        <ul className="mb-4 flex flex-col divide-y divide-border" data-testid="late-lines">
+          {late.map((l) => (
+            <li key={l.id} className="flex items-center gap-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body">{l.label}</span>
+                <span className="block text-caption text-text-2">
+                  {l.recorded ? t('lateDue') : t('lateMissing')}
+                </span>
+              </span>
+              <span className="num">{money(l.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {register.length > 0 && (
         <>
           <h3 className="mb-1 text-callout text-text-2">{t('fromRegister')}</h3>

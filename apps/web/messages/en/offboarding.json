@@ -120,6 +120,8 @@
   },
   "settlement": {
     "title": "Full and final settlement",
+    "lateTitle": "An asset recovery approved on {date} is not in this settlement",
+    "lateBody": "Payroll deals with it on the settlement: back to draft while it is unpaid, or recorded as due from the person once it is paid.",
     "waitingTitle": "Waiting on clearance",
     "waitingBody": "Items are still to be cleared. Someone who may override clearance can let the settlement go ahead, with a reason.",
     "dueOn": "Pay by {date}",

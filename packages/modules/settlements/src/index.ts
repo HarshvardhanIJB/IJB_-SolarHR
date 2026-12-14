@@ -24,6 +24,7 @@ export {
   listSettlements,
   openSettlement,
   recomputeSettlement,
+  recordLateRecovery,
   recordRecovery,
   reopenSettlement,
   removeRecovery,
@@ -71,6 +72,7 @@ export {
   runStatementSweep,
   statementData,
 } from './statement';
+export { lateAssetRecoveries, type LateAssetRecovery } from './late';
 export { settlementWork, type SettlementWork, type SettlementWorkItem } from './work';
 export { ensureSettlementPacks } from './seed-packs';
 export { exportBonusRegister } from './register-file';

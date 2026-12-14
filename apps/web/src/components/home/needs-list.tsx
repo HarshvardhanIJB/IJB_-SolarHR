@@ -43,6 +43,7 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   asset_report: <ListChecks />,
   settlement_prepare: <ListChecks />,
   settlement_pay: <Wallet />,
+  settlement_late: <Wallet />,
   exit_access: <DoorOpen />,
   exit_proposal: <DoorOpen />,
   exit_clearance: <ListChecks />,
