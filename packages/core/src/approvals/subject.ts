@@ -42,24 +42,21 @@ export function notSubjectOfRequest(user: AnyPgColumn | SQL): SQL {
   return sql`(${approvalRequests.subjectId} is null or (${approvalRequests.subjectId} <> ${user} and not exists (select 1 from ${people} where ${people.orgId} = ${approvalRequests.orgId} and ${people.id} = ${approvalRequests.subjectId} and ${people.userId} = ${user})))`;
 }
 
-/** Statuses during which a `hiddenFromSubject` request stays hidden from its subject. */
-export const OPEN_FOR_SUBJECT_HIDING = ['pending', 'sent_back'] as const;
-
-/** A request of a `hiddenFromSubject` type, still open, that `user` is the subject of and did not make. */
+/** A request of a `hiddenFromSubject` type, not approved, that `user` is the subject of and did not make. */
 export async function hiddenFromViewer(
   s: ScopedSession,
   request: ApprovalRequestRow,
   user: string,
 ): Promise<boolean> {
   if (!findApprovalEntity(request.entityType)?.hiddenFromSubject) return false;
-  if (!(OPEN_FOR_SUBJECT_HIDING as readonly string[]).includes(request.status)) return false;
+  if (request.status === 'approved') return false;
   if (request.makerId === user || request.submittedBy === user) return false;
   return (await subjectUserIds(s, request)).has(user);
 }
 
 /**
  * SQL that holds for every `approval_requests` row `user` may be shown as far as subject hiding is
- * concerned: any row not of a hidden type, decided, made or submitted by them, or not about them.
+ * concerned: any row not of a hidden type, approved, made or submitted by them, or not about them.
  */
 export function notHiddenFromSubject(user: string): SQL {
   const hidden = entityTypesHiddenFromSubject();
@@ -67,7 +64,7 @@ export function notHiddenFromSubject(user: string): SQL {
   return sql`(${approvalRequests.entityType} not in (${sql.join(
     hidden.map((type) => sql`${type}`),
     sql`, `,
-  )}) or ${approvalRequests.status} not in ('pending', 'sent_back')
+  )}) or ${approvalRequests.status} = 'approved'
      or ${approvalRequests.makerId} = ${user}::uuid or ${approvalRequests.submittedBy} = ${user}::uuid
      or ${notSubjectOfRequest(sql`${user}::uuid`)})`;
 }

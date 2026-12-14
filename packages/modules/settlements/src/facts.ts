@@ -270,9 +270,10 @@ export async function gatherFacts(
 
   // Approved recoveries of the asset register's exit clearance: read through a grant of their own,
   // never typed here (WP-54). A clearance approved after this compute makes the settlement stale.
-  const assetLines = await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), {
-    personId: row.personId,
-  });
+  // Numbered in line-id order: the register's own order can tie, and the codes must not move.
+  const assetLines = (
+    await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), { personId: row.personId })
+  ).sort((a, b) => a.lineId.localeCompare(b.lineId));
   const assetRecoveries: AssetRecoveryRef[] = assetLines.map((a, index) => ({
     code: assetRecoveryCode(index),
     label: a.description,

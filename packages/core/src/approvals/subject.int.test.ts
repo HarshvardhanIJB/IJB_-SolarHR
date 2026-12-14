@@ -1310,7 +1310,7 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
       expect((await seen(other, request.id)).detail).toBe('visible');
     });
 
-    it('stays hidden when sent back, and the ordinary reads apply once it is decided', async () => {
+    it('stays hidden when sent back, and the ordinary reads apply once it is approved', async () => {
       const request = await submit('employee', HIDDEN, person.get('director')!);
       await r.as('hradmin', (s) => sendBackRequest(s, request.id, { comment: 'Add the dates' }));
       expect(await seen('director', request.id)).toEqual(NOTHING);
@@ -1320,6 +1320,14 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
       await r.as(key, (s) => approveRequest(s, request.id));
       expect((await seen('director', request.id)).detail).toBe('visible');
       expect((await seen('director', request.id)).search).toBe(true);
+    });
+
+    it('stays hidden when rejected', async () => {
+      const request = await submit('employee', HIDDEN, person.get('director')!);
+      const approver = (await pendingApprovers(request.id))[0]!;
+      const key = approver === uid('hradmin') ? 'hradmin' : 'hrexec';
+      await r.as(key, (s) => rejectRequest(s, request.id, { comment: 'Not this time' }));
+      expect(await seen('director', request.id)).toEqual(NOTHING);
     });
 
     it('a subject who made the request (a resignation) still sees it', async () => {

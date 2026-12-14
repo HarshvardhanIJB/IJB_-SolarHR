@@ -84,7 +84,8 @@ export interface ApprovalEntityDef {
   /**
    * While a request of this type is open (pending or sent back), the person it is about does not
    * see it through any engine read (detail, search, inbox and counts), whatever they hold, unless
-   * they made or submitted it. Off by default. Once decided, the reads apply as for any request.
+   * they made or submitted it. Off by default. Once approved, the reads apply as for any request;
+   * a rejected or withdrawn one stays hidden.
    * For requests whose very existence must not reach their subject early (a termination).
    */
   hiddenFromSubject?: boolean;
