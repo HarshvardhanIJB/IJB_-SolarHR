@@ -476,6 +476,25 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
                 ))}
               </ul>
             )}
+            {/* WP-39: someone who left before the pay month is paid after exit by a supplementary run. */}
+            {u.action === 'after_exit_start_run' && u.payGroupId && (
+              <Link
+                href={`/staff/payroll?new=supplementary&group=${u.payGroupId}&month=${run.payMonth.slice(0, 7)}&add=${u.personId}`}
+                className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                data-testid="unpaid-start-run"
+              >
+                {t('startRun')}
+              </Link>
+            )}
+            {u.action === 'after_exit_add_to_run' && u.runId && (
+              <Link
+                href={`/staff/payroll/runs/${u.runId}?tab=people&add=${u.personId}`}
+                className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                data-testid="unpaid-open-run"
+              >
+                {t('openRun')}
+              </Link>
+            )}
             {u.settlementId && (
               <Link
                 href={`/staff/payroll/settlements/${u.settlementId}`}

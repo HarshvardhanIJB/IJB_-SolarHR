@@ -4,7 +4,7 @@ import { getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { SEAL } from './constants';
-import { currentFingerprint } from './compute';
+import { afterExitBasis, currentFingerprint } from './compute';
 import { namesOf, require_ } from './context';
 import { attendancePeriodOf, compensationOf, loadMembers, loadRun } from './gather';
 import { payrollRunPermissions as p } from './permissions';
@@ -31,7 +31,10 @@ export type CheckKey =
   | 'unverified_rules'
   | 'joiners'
   | 'leavers'
-  | 'not_in_attendance';
+  | 'not_in_attendance'
+  // WP-39: people paid after they left.
+  | 'after_exit'
+  | 'after_exit_no_pan';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -136,27 +139,57 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   // People: completeness and pay set-up, for those still in the calculation.
   const members = await loadMembers(s, run);
   const memberOf = new Map(members.map((m) => [m.personId, m]));
+  // People paid after they left (WP-39): what the compute reads for them, and their record.
+  const former = live.filter((r) => r.afterExit);
   if (draft) {
     const completeness = await computeCompleteness(
       s,
-      live.map((r) => r.personId),
+      live.filter((r) => !r.afterExit).map((r) => r.personId),
+    );
+    // A former employee's record counts too: payment needs a bank account (blocking); with no PAN
+    // the higher tax rule applies (a warning, below).
+    const formerRecord = await computeCompleteness(
+      s,
+      former.map((r) => r.personId),
+      { includeExited: true },
     );
     out({
       key: 'incomplete_people',
       severity: 'blocking',
-      items: live.flatMap((r) =>
-        (completeness.get(r.personId)?.blocking ?? []).map((k) => item(r.personId, names, k)),
-      ),
+      items: [
+        ...live
+          .filter((r) => !r.afterExit)
+          .flatMap((r) =>
+            (completeness.get(r.personId)?.blocking ?? []).map((k) => item(r.personId, names, k)),
+          ),
+        ...former
+          .filter((r) => formerRecord.get(r.personId)?.missing.includes('bankAccount'))
+          .map((r) => item(r.personId, names, 'bankAccount')),
+      ],
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
+    out({
+      key: 'after_exit_no_pan',
+      severity: 'warning',
+      items: former
+        .filter((r) => formerRecord.get(r.personId)?.missing.includes('pan'))
+        .map((r) => item(r.personId, names, 'pan')),
       count: 0,
       link: { kind: 'person', section: 'record' },
     });
     const noPay: CheckItem[] = [];
     for (const r of live) {
+      if (r.afterExit) continue;
       const m = memberOf.get(r.personId);
       if (!m) continue;
       const comp = await compensationOf(s, run, m.employmentId);
       for (const problem of comp.problems) noPay.push(item(r.personId, names, problem));
     }
+    const basis = await afterExitBasis(s, run, former, memberOf);
+    for (const r of former)
+      for (const problem of basis.get(r.personId)?.problems ?? [])
+        noPay.push(item(r.personId, names, problem));
     out({
       key: 'no_pay',
       severity: 'blocking',
@@ -188,6 +221,15 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       link: { kind: 'holds' },
     });
   }
+
+  // Paid after they left (information: one-off items only, no days).
+  out({
+    key: 'after_exit',
+    severity: 'info',
+    items: counted.filter((r) => r.afterExit).map((r) => item(r.personId, names)),
+    count: 0,
+    link: { kind: 'person', section: 'record' },
+  });
 
   // Joiners and leavers in the period (information: they are prorated).
   out({

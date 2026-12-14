@@ -24,10 +24,13 @@ export {
   type PayGroupView,
 } from './groups';
 export {
+  addFormerEmployees,
   addOneOffPeople,
+  afterExitPayGroups,
   cancelRun,
   createRun,
   excludePerson,
+  formerEmployeeOptions,
   getRun,
   includePerson,
   listRuns,

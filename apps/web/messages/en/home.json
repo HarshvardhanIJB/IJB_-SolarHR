@@ -101,6 +101,7 @@
     "payrollRun_stage_approverActedBefore": "You prepared or verified this run, so another person approves it.",
     "payrollRun_stage_lockerIsApprover": "You approved this run, so another person locks it.",
     "payrollRun_stage_payerIsLocker": "You locked this run, so another person records its payment.",
+    "payrollRun_stage_ownPayment": "This run pays you after you left, so another person takes it through every stage.",
     "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
     "settlements_notVerified": "This final settlement has not been checked yet, so it cannot be approved.",
     "settlements_notComputed": "This final settlement has no figures without problems yet: ask the person preparing it to compute it again.",

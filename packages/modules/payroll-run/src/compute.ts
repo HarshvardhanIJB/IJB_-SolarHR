@@ -25,6 +25,7 @@ import {
   type EmployeeResult,
   type RunResult,
 } from '@solarhr/payroll';
+import { computeCompleteness } from '@solarhr/module-people';
 import { AUDIT, SEAL } from './constants';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
@@ -34,11 +35,13 @@ import {
   keyedHash,
   loadEarlier,
   loadEnv,
+  loadFormerMembers,
   loadMembers,
   loadOneOffs,
   loadRun,
   taxFactsOf,
   timeFactsOf,
+  type FormerMember,
   type Member,
   type OneOffs,
   type RowExtras,
@@ -310,12 +313,8 @@ export async function buildRows(
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
-  const oneOffs = await loadOneOffs(
-    s,
-    run,
-    todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
-    { purpose: 'compute' },
-  );
+  const former = await afterExitBasis(s, run, todo, byPerson);
+  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo), { purpose: 'compute' });
   const earlier = await loadEarlier(
     s,
     run,
@@ -326,6 +325,16 @@ export async function buildRows(
   let done = 0;
   for (const row of todo) {
     done += 1;
+    if (row.afterExit) {
+      out.push(
+        await buildAfterExit(s, row, run, env, former.get(row.personId)!, {
+          earlier: earlier.get(row.personId) ?? [],
+          oneOffs: oneOffs.get(row.personId),
+        }),
+      );
+      if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
+      continue;
+    }
     const member = byPerson.get(row.personId) ?? null;
     if (!member) {
       out.push({
@@ -677,16 +686,25 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+  const former = await afterExitBasis(s, run, todo, byPerson);
   // A read: the fingerprint is asked by the run page, the checks and the lock (never commits).
-  const oneOffs = await loadOneOffs(
-    s,
-    run,
-    todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
-    { purpose: 'read' },
-  );
+  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo), { purpose: 'read' });
   const orgId = s.actor.orgId;
   const built: BuiltRow[] = [];
   for (const row of todo) {
+    if (row.afterExit) {
+      const basis = former.get(row.personId)!;
+      built.push({
+        row,
+        member: basis.former,
+        input: null,
+        extras: null,
+        problems: [],
+        paySignature: basis.signature,
+        sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),
+      });
+      continue;
+    }
     const member = byPerson.get(row.personId) ?? null;
     if (!member) {
       built.push({
@@ -720,4 +738,170 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
     });
   }
   return fingerprintOf(s, run, env, rows, built, members);
+}
+
+// ---------------------------------------------------------------------------------------------
+// WP-39: payments after exit
+
+/** The people of a run as the input sources see them (an after-exit row says so). */
+function sourcePeople(rows: readonly RunPersonRow[]) {
+  return rows.map((r) => ({
+    personId: r.personId,
+    employmentId: r.employmentId,
+    ...(r.afterExit ? { afterExit: true } : {}),
+  }));
+}
+
+type RunPersonRow = typeof payrollRunPeople.$inferSelect;
+
+/** What the compute and the staleness test read for one after-exit row. */
+export interface AfterExitBasis {
+  former: FormerMember | null;
+  comp: Awaited<ReturnType<typeof compensationOf>> | null;
+  panOnRecord: boolean;
+  /** Why the row cannot be computed (stable codes; the checks name them). */
+  problems: string[];
+  signature: string;
+}
+
+/**
+ * For each after-exit row: still a former employee of the run's entity with the same employment
+ * (else a problem: `EMPLOYED_IN_PERIOD` when they are a member again, `NOT_FORMER_EMPLOYEE`
+ * otherwise), their contribution settings and scope as on their last day, and whether a PAN is
+ * on record. The salary is not read: a payment after exit carries none.
+ */
+export async function afterExitBasis(
+  s: ScopedSession,
+  run: RunRow,
+  rows: readonly RunPersonRow[],
+  members: ReadonlyMap<string, Member>,
+): Promise<Map<string, AfterExitBasis>> {
+  const out = new Map<string, AfterExitBasis>();
+  const mine = rows.filter((r) => r.afterExit);
+  if (mine.length === 0) return out;
+  const ids = mine.map((r) => r.personId);
+  const formers = await loadFormerMembers(s, run, ids);
+  const complete = await computeCompleteness(s, ids, { includeExited: true });
+  const orgId = s.actor.orgId;
+  for (const row of mine) {
+    const former = formers.get(row.personId) ?? null;
+    const problems: string[] = [];
+    let comp: AfterExitBasis['comp'] = null;
+    if (members.has(row.personId)) problems.push('EMPLOYED_IN_PERIOD');
+    else if (!former || former.employmentId !== row.employmentId)
+      problems.push('NOT_FORMER_EMPLOYEE');
+    else {
+      comp = await compensationOf(
+        s,
+        { periodFrom: former.exitDate, periodTo: former.exitDate, payDate: run.payDate },
+        former.employmentId,
+      );
+      // No salary is paid after exit: a missing pay assignment does not matter here.
+      problems.push(...comp.problems.filter((p) => p !== 'NO_PAY_ASSIGNMENT'));
+      if (!comp.statutory && !problems.includes('NO_CONTRIBUTION_SETTINGS'))
+        problems.push('NO_CONTRIBUTION_SETTINGS');
+    }
+    const panOnRecord = !(complete.get(row.personId)?.missing ?? []).includes('pan');
+    out.set(row.personId, {
+      former,
+      comp,
+      panOnRecord,
+      problems,
+      signature: keyedHash(orgId, {
+        afterExit: true,
+        comp: comp ? { scope: comp.scope, statutory: comp.statutory, problems } : { problems },
+        member: former
+          ? {
+              j: former.joiningDate,
+              x: former.exitDate,
+              b: former.dateOfBirth,
+              e: former.employmentId,
+            }
+          : null,
+        pan: panOnRecord,
+      }),
+    });
+  }
+  return out;
+}
+
+/** One after-exit row's engine input (or the problems that stop it), as the compute stores it. */
+async function buildAfterExit(
+  s: ScopedSession,
+  row: RunPersonRow,
+  run: RunRow,
+  env: RunEnv,
+  basis: AfterExitBasis,
+  facts: { earlier: EarlierRow[]; oneOffs: OneOffs | undefined },
+): Promise<BuiltRow> {
+  const extra: OneOffs = facts.oneOffs ?? {
+    earnings: [],
+    deductions: [],
+    adjustments: [],
+    sources: [],
+  };
+  const sourceSignature = keyedHash(s.actor.orgId, extra.sources);
+  const former = basis.former;
+  const comp = basis.comp;
+  if (basis.problems.length > 0 || !former || !comp?.statutory)
+    return {
+      row,
+      member: former,
+      input: null,
+      extras: null,
+      problems: basis.problems.length > 0 ? basis.problems : ['NOT_FORMER_EMPLOYEE'],
+      paySignature: basis.signature,
+      sourceSignature,
+    };
+  const tax = await taxFactsOf(s, env, former, run);
+  const assembled = assembleInput({
+    mode: 'one_off',
+    period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
+    employeeId: former.employmentId,
+    joiningDate: former.joiningDate,
+    exitDate: former.exitDate,
+    scope: comp.scope,
+    salary: [],
+    salaryRange: [],
+    statutory: comp.statutory,
+    time: null,
+    policy: env.policy.policy,
+    tax,
+    taxYear: env.taxYear,
+    esiPeriodNumber: env.esiPeriodNumber,
+    earlier: facts.earlier,
+    oneOffEarnings: extra.earnings,
+    deductions: extra.deductions,
+    skipMonthlyLevies: env.policy.offCyclePtExempt,
+    afterExit: { panOnRecord: basis.panOnRecord },
+  });
+  const extras: RowExtras = {
+    format: 'solarhr.payroll-run-extras/1',
+    historyRefs: [],
+    reversalsApplied: [],
+    unplaced: [],
+    sources: extra.sources,
+    adjustments: extra.adjustments,
+    priced: [],
+    time: {
+      attendanceFrom: null,
+      attendanceTo: null,
+      inSnapshot: false,
+      daysAfterCutOff: 0,
+      overtimeMinutes: 0,
+      holidayClaims: 0,
+      lateLop: [],
+      reversals: [],
+    },
+    notes: ['after_exit'],
+  };
+  return {
+    row,
+    member: former,
+    input: assembled.input,
+    extras,
+    problems: [],
+    paySignature: basis.signature,
+    sourceSignature,
+  };
 }

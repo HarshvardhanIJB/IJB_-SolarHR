@@ -70,6 +70,11 @@ export interface PayslipData {
   unverifiedRules: string[];
   /** A released hold: the month the pay was calculated in (first day). */
   releasedFrom: string | null;
+  /**
+   * WP-39: a payment advice for someone paid after they left: their last day. No days or attendance.
+   * Slips made before it was added have none.
+   */
+  afterExit?: { exitDate: string } | null;
 }
 
 export interface YtdBefore {
@@ -94,6 +99,7 @@ export interface PayslipSource {
   before: YtdBefore;
   unverifiedRules: readonly string[];
   releasedFrom: string | null;
+  afterExit?: { exitDate: string } | null;
 }
 
 /** Joins lines of the same key (a column) into one slip line, keeping the first label. */
@@ -172,6 +178,7 @@ export function assemblePayslip(source: PayslipSource): PayslipData {
     tax: source.tax,
     unverifiedRules: [...source.unverifiedRules],
     releasedFrom: source.releasedFrom,
+    ...(source.afterExit ? { afterExit: source.afterExit, days: null } : {}),
   };
 }
 

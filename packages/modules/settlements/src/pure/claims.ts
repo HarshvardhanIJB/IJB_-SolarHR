@@ -77,27 +77,38 @@ export function runMayTake(input: {
  * include_in_pay_month_run: they are excluded from the pay month's regular run: put them back
  *   (send the run back first if it has gone on) and compute it;
  * pay_month_run: the pay month's regular run takes it when it computes them;
- * supplementary_run: the pay month's regular run is locked: add them to a supplementary run.
+ * supplementary_run: the pay month's regular run is locked: add them to a supplementary run;
+ * after_exit_start_run (WP-39): they left before the pay month: start a supplementary run of the
+ *   pay month for the pay group that last paid them and add them as a former employee;
+ * after_exit_add_to_run (WP-39): the same, to the draft supplementary run of that group and month.
  */
 export type UnpaidActionCode =
   | 'compute_settlement'
   | 'reopen_settlement'
   | 'include_in_pay_month_run'
   | 'pay_month_run'
-  | 'supplementary_run';
+  | 'supplementary_run'
+  | 'after_exit_start_run'
+  | 'after_exit_add_to_run';
 
 /**
  * Why nothing the user can do now gets it paid:
  * settlement_blocked: their draft settlement's last compute was not ok (a problem, or a result the
  *   engine blocked): it takes no bonus while it is;
  * settlement_run_locked: a locked run pays their approved settlement without it; it cannot reopen;
- * former_employee: no employment in the pay month, so no payroll run of that month can include
- *   them (paying former employees through payroll is not built yet);
  * no_pay_group: employed in the pay month, but no pay group of the legal entity includes them, so
- *   no run of that month will (add them to a pay group, or change its narrowing).
+ *   no run of that month will (add them to a pay group, or change its narrowing);
+ * after_exit_no_pay_group (WP-39): they left before the pay month, and the pay group that last
+ *   paid them is inactive or has no settings for the month (or payroll never paid them);
+ * after_exit_month_open (WP-39): they left before the pay month; a supplementary run of that
+ *   month can be made once the month's regular run of their pay group is locked.
  */
 export type UnpaidCannotCode =
-  'settlement_blocked' | 'settlement_run_locked' | 'former_employee' | 'no_pay_group';
+  | 'settlement_blocked'
+  | 'settlement_run_locked'
+  | 'no_pay_group'
+  | 'after_exit_no_pay_group'
+  | 'after_exit_month_open';
 
 export type UnpaidNext =
   { action: UnpaidActionCode; cannot: null } | { action: null; cannot: UnpaidCannotCode };
@@ -124,6 +135,16 @@ export function unpaidNext(input: {
    * their state in it (`absent` when it has no row for them yet).
    */
   payMonthRun: null | { status: string; personState: string };
+  /**
+   * WP-39, for someone not employed in the pay month: the pay group whose supplementary run of the
+   * pay month would pay them after exit (null when none can), whether that group's regular run of
+   * the month is locked, and its draft supplementary run of the month, if one is open.
+   */
+  afterExit?: null | {
+    payGroupId: string | null;
+    monthLocked: boolean;
+    draftRunId: string | null;
+  };
 }): UnpaidNext {
   const s = input.should;
   if (s) {
@@ -132,7 +153,13 @@ export function unpaidNext(input: {
     if (s.status === 'approved' && s.runLocked) return cannot('settlement_run_locked');
     return act('reopen_settlement');
   }
-  if (!input.employedInPayMonth) return cannot('former_employee');
+  if (!input.employedInPayMonth) {
+    const after = input.afterExit;
+    if (!after?.payGroupId) return cannot('after_exit_no_pay_group');
+    if (after.draftRunId) return act('after_exit_add_to_run');
+    if (!after.monthLocked) return cannot('after_exit_month_open');
+    return act('after_exit_start_run');
+  }
   if (!input.inPayGroup) return cannot('no_pay_group');
   const run = input.payMonthRun;
   if (run && (run.status === 'locked' || run.status === 'paid')) return act('supplementary_run');

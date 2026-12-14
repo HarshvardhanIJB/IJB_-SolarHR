@@ -47,7 +47,7 @@ import {
   runOutputsSweep,
   startStory,
 } from '@solarhr/module-settlements/testing';
-import { ASHA_REVISED_ANNUAL, NOW, PREFIX } from './env';
+import { ASHA_REVISED_ANNUAL, AX_PREFIX, NOW, PREFIX } from './env';
 
 /*
  * Database access for the settlement browser tests only (the e2e database, never production).
@@ -138,11 +138,30 @@ export const actorOf = async (userId: string): Promise<Actor> =>
 
 /** Removes what an earlier run made: settlements, bonus runs and accruals first, then the outputs and the team. */
 export async function removeFnfData(): Promise<void> {
-  const org = await orgId();
+  for (const prefix of [PREFIX, AX_PREFIX]) await removeEntityData(prefix);
   const { db, pool } = database();
+  const org = await orgId();
+  // WP-39's ledger mappings (ledgers named for this package, from a date no other package's run
+  // reads before this one runs).
   await db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
-    const entity = sql`(select id from legal_entities where org_id = ${org} and code = ${PREFIX})`;
+    await tx.execute(
+      sql`delete from payroll_ledger_mappings where org_id = ${org} and ledger_name like '% Demo-Fnf'`,
+    );
+  });
+  // The logins of earlier runs keep their accounts but hold no role, so they never become approvers.
+  await pool.query(
+    `delete from role_assignments where org_id = $1 and user_id in (select id from users where org_id = $1 and name like '% Demo-Fnf')`,
+    [org],
+  );
+}
+
+async function removeEntityData(prefix: string): Promise<void> {
+  const org = await orgId();
+  const { db } = database();
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    const entity = sql`(select id from legal_entities where org_id = ${org} and code = ${prefix})`;
     const groups = sql`(select id from payroll_pay_groups where legal_entity_id in ${entity})`;
     const runs = sql`(select id from payroll_runs where pay_group_id in ${groups})`;
     const settled = sql`(select id from settlements where legal_entity_id in ${entity})`;
@@ -163,6 +182,15 @@ export async function removeFnfData(): Promise<void> {
       sql`delete from payroll_payment_events where payment_id in (select id from payroll_payments where run_id in ${runs})`,
     );
     await tx.execute(sql`delete from payroll_payments where run_id in ${runs}`);
+    // WP-39: the after-exit story makes a bank file (released through the approval engine) and a
+    // payment advice (a notice to the former employee).
+    const fileRequests = sql`(select id from approval_requests where entity_type = 'payroll.bank_file_release' and entity_id::text in (select id::text from payroll_bank_files where run_id in ${runs}))`;
+    for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps'])
+      await tx.execute(sql`delete from ${sql.raw(table)} where request_id in ${fileRequests}`);
+    await tx.execute(sql`delete from approval_requests where id in ${fileRequests}`);
+    await tx.execute(
+      sql`delete from notifications where event_key = 'payroll.payslip.ready' and user_id in (select id from users where org_id = ${org} and name like '% Demo-Fnf')`,
+    );
     await tx.execute(sql`delete from payroll_bank_files where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_payslips where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_register_rows where run_id in ${runs}`);
@@ -172,12 +200,7 @@ export async function removeFnfData(): Promise<void> {
     await tx.execute(sql`delete from document_versions where document_id in ${docs}`);
     await tx.execute(sql`delete from documents where id in ${docs}`);
   });
-  await removePayrollTeam(db, org, PREFIX);
-  // The logins of earlier runs keep their accounts but hold no role, so they never become approvers.
-  await pool.query(
-    `delete from role_assignments where org_id = $1 and user_id in (select id from users where org_id = $1 and name like '% Demo-Fnf')`,
-    [org],
-  );
+  await removePayrollTeam(db, org, prefix);
 }
 
 export interface FnfIds {

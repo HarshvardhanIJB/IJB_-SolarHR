@@ -23,7 +23,14 @@ import {
   syncRunPeople,
   trustedInsert,
 } from './compute';
-import { attendancePeriodOf, loadMembers, loadRun, type RunRow } from './gather';
+import {
+  attendancePeriodOf,
+  lastPayGroups,
+  loadFormerMembers,
+  loadMembers,
+  loadRun,
+  type RunRow,
+} from './gather';
 import { settingsOn } from './groups';
 import { guardRelease, lockRunRow } from './release-check';
 import { payrollRunPermissions as p } from './permissions';
@@ -217,6 +224,153 @@ export async function addOneOffPeople(
   );
   await guardRelease(() => trustedInsert(s, run, chosen, 'one_off'));
   return chosen.length;
+}
+
+/**
+ * WP-39: former employees a draft supplementary run can pay after exit: their employment in the
+ * run's legal entity ended before its period, no employment in the entity overlaps the period, and
+ * the run's pay group is the one that last paid them (`lastPayGroups`). People already in the run
+ * are left out. Needs `payroll.run.prepare`; names and dates only.
+ */
+export async function formerEmployeeOptions(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<
+  {
+    personId: string;
+    personName: string;
+    employeeCode: string | null;
+    exitDate: string;
+  }[]
+> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await s.get(runsResource, input.runId);
+  if (run.kind !== 'supplementary' || run.status !== 'draft') return [];
+  const formers = await loadFormerMembers(s, run);
+  const have = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const haveIds = new Set(have.map((h) => h.personId));
+  const candidates = [...formers.values()].filter((f) => !haveIds.has(f.personId));
+  const groups = await lastPayGroups(s, {
+    legalEntityId: run.legalEntityId,
+    personIds: candidates.map((c) => c.personId),
+  });
+  return candidates
+    .filter((c) => groups.get(c.personId) === run.payGroupId)
+    .sort((a, b) => (a.exitDate > b.exitDate ? -1 : a.exitDate < b.exitDate ? 1 : 0))
+    .slice(0, 200)
+    .map((c) => ({
+      personId: c.personId,
+      personName: c.personName,
+      employeeCode: c.employeeCode,
+      exitDate: c.exitDate,
+    }));
+}
+
+/**
+ * WP-39: adds former employees to a draft supplementary run, to be paid what fell due after they
+ * left (one-off items only, in the engine's after-exit mode). Each must be a former employee of the
+ * run's legal entity for its period (`notFormerEmployee`), last paid by the run's pay group
+ * (`formerOtherGroup`), and not already in the run (`alreadyInRun`). A recovery still owed by the
+ * person is not netted here. Audited per person (no amounts).
+ */
+export async function addFormerEmployees(
+  s: ScopedSession,
+  input: { runId: string; personIds: string[] },
+): Promise<number> {
+  require_(s, p['payroll.run.prepare']);
+  const run = await lockRunRow(s, input.runId);
+  if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
+  if (run.computeState === 'running' || run.computeState === 'queued')
+    throw new ConflictError('errors.payrollRun.computing');
+  if (run.kind !== 'supplementary') throw new ConflictError('errors.payrollRun.notSupplementary');
+  const ids = [...new Set(input.personIds)];
+  if (ids.length === 0) throw new ValidationError('errors.payrollRun.chooseSomeone');
+  await s.allows(runsResource, p['payroll.run.prepare'], run).then((ok) => {
+    if (!ok) throw new NotFoundError();
+  });
+  const have = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const haveIds = new Set(have.map((h) => h.personId));
+  if (ids.some((id) => haveIds.has(id))) throw new ConflictError('errors.payrollRun.alreadyInRun');
+  const formers = await loadFormerMembers(s, run, ids);
+  if (ids.some((id) => !formers.has(id)))
+    throw new ConflictError('errors.payrollRun.notFormerEmployee');
+  const groups = await lastPayGroups(s, { legalEntityId: run.legalEntityId, personIds: ids });
+  if (ids.some((id) => groups.get(id) !== run.payGroupId))
+    throw new ConflictError('errors.payrollRun.formerOtherGroup');
+  const chosen = ids.map((id) => formers.get(id)!);
+  const inserted = await guardRelease(() =>
+    s.tx
+      .insert(payrollRunPeople)
+      .values(
+        chosen.map((m) => ({
+          orgId: s.actor.orgId,
+          runId: run.id,
+          personId: m.personId,
+          employmentId: m.employmentId,
+          legalEntityId: run.legalEntityId,
+          state: 'included' as const,
+          mode: 'one_off' as const,
+          afterExit: true,
+        })),
+      )
+      .returning({ id: payrollRunPeople.id, personId: payrollRunPeople.personId }),
+  );
+  for (const row of inserted)
+    await s.audit({
+      action: 'payroll.run.former_added',
+      entityType: AUDIT.person,
+      entityId: row.id,
+      after: { runId: run.id, personId: row.personId, afterExit: true },
+    });
+  return inserted.length;
+}
+
+/**
+ * For other modules (WP-39, additive): for former employees of a legal entity in a period, the pay
+ * group whose supplementary run of that period would pay them after exit: the group that last paid
+ * them, when it is active and has settings for the period's last day (as `createRun` requires);
+ * otherwise null (no such run can be made). People who are not former employees there are absent.
+ * The caller has already checked its own permission; reads only.
+ */
+export async function afterExitPayGroups(
+  s: ScopedSession,
+  input: {
+    legalEntityId: string;
+    periodFrom: string;
+    periodTo: string;
+    personIds: readonly string[];
+  },
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  if (input.personIds.length === 0) return out;
+  const formers = await loadFormerMembers(s, input, input.personIds);
+  const last = await lastPayGroups(s, {
+    legalEntityId: input.legalEntityId,
+    personIds: [...formers.keys()],
+  });
+  const usable = new Map<string, boolean>();
+  for (const personId of formers.keys()) {
+    const groupId = last.get(personId) ?? null;
+    if (groupId === null) {
+      out.set(personId, null);
+      continue;
+    }
+    if (!usable.has(groupId)) {
+      const [group] = await s.tx
+        .select({ active: payrollPayGroups.active })
+        .from(payrollPayGroups)
+        .where(and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, groupId)));
+      usable.set(groupId, !!group?.active && !!(await settingsOn(s, groupId, input.periodTo)));
+    }
+    out.set(personId, usable.get(groupId) ? groupId : null);
+  }
+  return out;
 }
 
 /** Leaves a person out of a draft run (they are not calculated or paid in it), with a reason. */

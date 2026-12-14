@@ -170,10 +170,15 @@ export function registerSettlementPayroll(): void {
         .where(eq(payrollRunPeople.runId, run.id));
       const rowOf = new Map(here.map((h) => [h.personId, h]));
       // Only people the run will compute: an employment that overlaps the period (the run refuses
-      // anyone else, so they must not take a claim either).
-      const employed = await employedIn(t, run, people);
+      // anyone else, so they must not take a claim either), or a former employee the run pays after
+      // exit (WP-39: added to a supplementary run for one-off payments, under the same claim rules).
+      const employed = await employedIn(
+        t,
+        run,
+        people.filter((p) => !p.afterExit),
+      );
       const wanted = new Set(
-        people.filter((p) => employed.has(p.employmentId)).map((p) => p.personId),
+        people.filter((p) => p.afterExit || employed.has(p.employmentId)).map((p) => p.personId),
       );
       // A compute commits: it locks the rows and takes their claims. A read (the fingerprint, the
       // checks, the pay preview) answers what a compute would carry now, and locks and writes nothing.

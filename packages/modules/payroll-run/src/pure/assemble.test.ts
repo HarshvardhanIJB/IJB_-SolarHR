@@ -557,3 +557,89 @@ describe('year to date, carry-forwards and flags', () => {
     expect(employeeInputSchema.safeParse(input).success).toBe(true);
   });
 });
+
+describe('input assembly for a payment after exit (WP-39)', () => {
+  const record = (p: PayPeriod, regime: 'new' | 'old') =>
+    ({
+      monthRecord: {
+        periodFrom: p.from,
+        taxableSalary: 100_000_00n,
+        hraReceived: 0n,
+        basicSalary: 50_000_00n,
+        professionalTax: 0n,
+        tds: 5_000_00n,
+        regime,
+      },
+    }) as never;
+  const left = (p: PayPeriod, regime: 'new' | 'old', over: Partial<EmployeeResult> = {}) =>
+    earlierRow(
+      p,
+      {},
+      {},
+      {
+        taxSheet: record(p, regime),
+        lines: [
+          {
+            code: 'tds',
+            section: 'statutory',
+            effect: 'deduction',
+            labelKey: 'payroll.line.tds',
+            amount: 5_000_00n,
+            wageBases: [],
+            explain: [],
+            versionIds: [],
+          },
+        ],
+        ...over,
+      },
+    );
+  const exitArgs = (over: Partial<AssembleArgs> = {}) =>
+    args({
+      mode: 'one_off',
+      period: period('2026-11-01', '2026-11-30'),
+      exitDate: '2026-07-31',
+      oneOffEarnings: [
+        { code: 'src.bonus.bonus', amount: 30_000_00n, category: 'statutory_bonus', taxable: true },
+      ],
+      afterExit: { panOnRecord: false },
+      ...over,
+    });
+
+  it('carries one-off items only: no salary, days, history or carry-forwards; the mode is explicit', () => {
+    const july = left(period('2026-07-01', '2026-07-31'), 'new', {
+      carryForwards: [{ code: 'loan', type: 'loan', amount: 1_000_00n, reason: 'DEDUCTION_CAP' }],
+    });
+    const { input, notes } = assembleInput(exitArgs({ earlier: [july] }));
+    expect(employeeInputSchema.safeParse(input).success).toBe(true);
+    expect(input.afterExit).toEqual({ panOnRecord: false });
+    expect(input.salary).toEqual([]);
+    expect(input.time).toEqual({ lopDays: '0' });
+    expect(input.history).toEqual([]);
+    // A recovery still owed is not netted from a payment after exit.
+    expect(input.carryForwards).toEqual([]);
+    expect(input.employment).toEqual({ joiningDate: '2025-01-01', exitDate: '2026-07-31' });
+    expect(notes.historyRefs).toEqual([]);
+    // This employer's pay and tax of the year count.
+    expect(input.tax.ytdTaxableSalary).toBe(100_000_00n);
+    expect(input.tax.ytdTds).toBe(5_000_00n);
+  });
+
+  it('keeps the levies to the after-exit pack: the one-off policy skip does not apply', () => {
+    const { input } = assembleInput(exitArgs({ skipMonthlyLevies: true }));
+    expect(input.statutory.professionalTax.exempt).toBe(false);
+    expect(input.statutory.lwf.applicable).toBe(true);
+    const member = assembleInput(exitArgs({ afterExit: null, skipMonthlyLevies: true })).input;
+    expect(member.statutory.professionalTax.exempt).toBe(true);
+    expect(member.afterExit).toBeUndefined();
+  });
+
+  it('uses the last regime on record, from an earlier tax year too, else the given one', () => {
+    // Left in February 2026 (2025-26) under the old regime; paid in November 2026 (2026-27).
+    const feb = left(period('2026-02-01', '2026-02-28'), 'old');
+    const { input } = assembleInput(exitArgs({ exitDate: '2026-02-28', earlier: [feb] }));
+    expect(input.tax.regime).toBe('old');
+    expect(input.tax.ytdTaxableSalary).toBe(0n);
+    expect(input.tax.details?.months).toBeUndefined();
+    expect(assembleInput(exitArgs({ earlier: [] })).input.tax.regime).toBe('new');
+  });
+});

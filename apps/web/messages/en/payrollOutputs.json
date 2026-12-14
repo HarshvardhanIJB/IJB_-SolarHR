@@ -97,7 +97,8 @@
       "joined": "Date of joining",
       "pan": "PAN",
       "uan": "UAN",
-      "esic": "ESI number"
+      "esic": "ESI number",
+      "left": "Left on"
     },
     "earnings": "Earnings",
     "deductions": "Deductions",
@@ -134,7 +135,9 @@
     },
     "released": "This payslip releases pay that was held from {month}.",
     "unverified": "A rule used in this calculation is not yet verified: {rules}. Payroll will correct any difference in a later month.",
-    "generated": "This is a computer-generated payslip."
+    "generated": "This is a computer-generated payslip.",
+    "paymentAdvice": "Payment advice",
+    "afterExit": "You left on {date}. This advice pays what fell due after you left: it has no salary, days or attendance."
   },
   "runSlips": {
     "title": "Payslips",

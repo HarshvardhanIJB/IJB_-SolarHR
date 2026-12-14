@@ -22,7 +22,7 @@ import {
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import {
@@ -49,7 +49,21 @@ export function RunsPage() {
     retry: false,
     enabled: access.groupRead,
   });
-  const [opening, setOpening] = useState(false);
+  // WP-39: the bonus run's "Not yet paid" link opens a supplementary run for a pay group and month,
+  // and names the former employee to add once it is made.
+  const params = useSearchParams();
+  const preset: Preset | null =
+    params.get('new') === 'supplementary'
+      ? {
+          kind: 'supplementary',
+          groupId: params.get('group') ?? '',
+          month: /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '')
+            ? (params.get('month') ?? '')
+            : '',
+          add: params.get('add'),
+        }
+      : null;
+  const [opening, setOpening] = useState(preset !== null);
   return (
     <Page>
       <PageHeader
@@ -104,7 +118,7 @@ export function RunsPage() {
           </div>
         </>
       )}
-      {opening && <NewRunDialog onClose={() => setOpening(false)} />}
+      {opening && <NewRunDialog preset={preset} onClose={() => setOpening(false)} />}
     </Page>
   );
 }
@@ -156,7 +170,15 @@ function RunList({ runs }: { runs: RunListItem[] }) {
 
 const KINDS = ['regular', 'supplementary', 'off_cycle'] as const;
 
-function NewRunDialog({ onClose }: { onClose: () => void }) {
+interface Preset {
+  kind: (typeof KINDS)[number];
+  groupId: string;
+  month: string;
+  /** A former employee to tick on the new run's people tab. */
+  add: string | null;
+}
+
+function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset | null }) {
   const t = useTranslations('payrollRun.runs.new');
   const errorText = useErrorText();
   const router = useRouter();
@@ -164,10 +186,10 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
   const groups = trpc.payrollRun.groups.list.useQuery(undefined, { retry: false });
   const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
   const tk = useTranslations('payrollRun.runs.kind');
-  const [groupId, setGroupId] = useState('');
-  const [kind, setKind] = useState<(typeof KINDS)[number]>('regular');
+  const [groupId, setGroupId] = useState(preset?.groupId ?? '');
+  const [kind, setKind] = useState<(typeof KINDS)[number]>(preset?.kind ?? 'regular');
   const today = clock.data?.today ?? '';
-  const [month, setMonth] = useState('');
+  const [month, setMonth] = useState(preset?.month ?? '');
   const [payDate, setPayDate] = useState('');
   const [label, setLabel] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
@@ -179,7 +201,11 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
     onSuccess: (run) => {
       toast({ title: t('opened'), tone: 'positive' });
       void utils.payrollRun.invalidate();
-      router.push(`/staff/payroll/runs/${run.id}`);
+      router.push(
+        preset?.add && run.kind === 'supplementary'
+          ? `/staff/payroll/runs/${run.id}?tab=people&add=${preset.add}`
+          : `/staff/payroll/runs/${run.id}`,
+      );
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });

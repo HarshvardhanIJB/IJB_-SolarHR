@@ -1,8 +1,8 @@
-import { and, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
 import { payrollRunPeople, payrollRuns, settlements, type bonusRuns } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { employmentFactsList } from '@solarhr/module-compensation';
-import { payGroupsOfPeople, runsResource } from '@solarhr/module-payroll-run';
+import { afterExitPayGroups, payGroupsOfPeople, runsResource } from '@solarhr/module-payroll-run';
 import type { SettlementResult } from '@solarhr/payroll';
 import { claimLive, holderOf, type BonusRow } from './claims';
 import { can, delegated, trustedSession, unsealJson } from './context';
@@ -16,7 +16,8 @@ import { carriedByLockedRun, type StoredInput } from './settlements';
 /*
  * "Not yet paid" on an approved bonus run (reviews 3 and 4 of WP-37): each payable row still unpaid,
  * with who has claimed it, or, when nobody has, the one action the code accepts for that person now,
- * or why nothing can (a blocked settlement, a locked run, a former employee). Claim details name a
+ * or why nothing can (a blocked settlement, a locked run). Someone who left before the pay month is
+ * paid after exit through a supplementary run of the pay group that last paid them (WP-39). Claim details name a
  * settlement's stage or a payroll run: shown only to someone who may read that settlement or run,
  * otherwise "claimed elsewhere". Reads only.
  */
@@ -47,6 +48,12 @@ export interface BonusUnpaidRow {
   cannot: UnpaidCannot | null;
   /** The settlement concerned, only when the viewer may read it. */
   settlementId: string | null;
+  /**
+   * WP-39, with `after_exit_start_run` / `after_exit_add_to_run`: the pay group whose supplementary
+   * run of the pay month pays them after exit, and the draft run of it to add them to.
+   */
+  payGroupId: string | null;
+  runId: string | null;
   /**
    * settlement_blocked: what blocks its last compute, as codes (`problem.*` keys for gather
    * problems; `ENGINE:<code>` for a blocking issue of the engine's result). Empty otherwise.
@@ -167,6 +174,54 @@ export async function bonusUnpaid(
           ),
         )
     : [];
+  // People who left before the pay month (WP-39): the group that last paid them, whether its
+  // regular run of the month is locked, and its draft supplementary run of the month, if any.
+  const notEmployed = personIds.filter((id) => !employed.has(id));
+  const exitGroups = await afterExitPayGroups(
+    delegated(t, ['payroll.run.read', 'compensation.payroll_input.read']),
+    {
+      legalEntityId: run.legalEntityId,
+      periodFrom: run.payMonth,
+      periodTo: to,
+      personIds: notEmployed,
+    },
+  );
+  const exitGroupIds = [
+    ...new Set([...exitGroups.values()].filter((g): g is string => g !== null)),
+  ];
+  const monthRuns = exitGroupIds.length
+    ? await t.tx
+        .select({
+          id: payrollRuns.id,
+          payGroupId: payrollRuns.payGroupId,
+          kind: payrollRuns.kind,
+          status: payrollRuns.status,
+        })
+        .from(payrollRuns)
+        .where(
+          and(
+            eq(payrollRuns.orgId, s.actor.orgId),
+            eq(payrollRuns.periodFrom, run.payMonth),
+            inArray(payrollRuns.payGroupId, exitGroupIds),
+            ne(payrollRuns.status, 'cancelled'),
+          ),
+        )
+        .orderBy(desc(payrollRuns.createdAt), asc(payrollRuns.id))
+    : [];
+  const afterExitOf = (personId: string) => {
+    if (!exitGroups.has(personId)) return null;
+    const payGroupId = exitGroups.get(personId) ?? null;
+    if (!payGroupId) return { payGroupId: null, monthLocked: false, draftRunId: null };
+    const mine = monthRuns.filter((r) => r.payGroupId === payGroupId);
+    return {
+      payGroupId,
+      monthLocked: mine.some(
+        (r) => r.kind === 'regular' && (r.status === 'locked' || r.status === 'paid'),
+      ),
+      draftRunId: mine.find((r) => r.kind === 'supplementary' && r.status === 'draft')?.id ?? null,
+    };
+  };
+
   const payMonthRunOf = (personId: string): { status: string; personState: string } | null => {
     for (const groupId of groupsOf.get(personId) ?? []) {
       const r = regularRuns.find((x) => x.payGroupId === groupId);
@@ -196,6 +251,8 @@ export async function bonusUnpaid(
           action: null,
           cannot: null,
           settlementId: visible ? st!.id : null,
+          payGroupId: null,
+          runId: null,
           blockedBy: [],
         });
       } else {
@@ -219,6 +276,8 @@ export async function bonusUnpaid(
           action: null,
           cannot: null,
           settlementId: null,
+          payGroupId: null,
+          runId: null,
           blockedBy: [],
         });
       }
@@ -241,12 +300,16 @@ export async function bonusUnpaid(
         runLocked: st!.status === 'approved' && (await carriedByLockedRun(t, st!)),
       };
     }
+    const afterExit = afterExitOf(row.personId);
     const next = unpaidNext({
       should,
       employedInPayMonth: employed.has(row.personId),
       inPayGroup: (groupsOf.get(row.personId) ?? []).length > 0,
       payMonthRun: payMonthRunOf(row.personId),
+      afterExit,
     });
+    const exitAction =
+      next.action === 'after_exit_start_run' || next.action === 'after_exit_add_to_run';
     out.push({
       ...base,
       claim: null,
@@ -254,6 +317,8 @@ export async function bonusUnpaid(
         ? { action: null, cannot: 'settlement_elsewhere' as const }
         : { action: next.action, cannot: next.cannot }),
       settlementId: shouldId && visible ? shouldId : null,
+      payGroupId: exitAction ? (afterExit?.payGroupId ?? null) : null,
+      runId: next.action === 'after_exit_add_to_run' ? (afterExit?.draftRunId ?? null) : null,
       blockedBy: visible && next.cannot === 'settlement_blocked' ? blockedBy : [],
     });
   }

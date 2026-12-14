@@ -43,6 +43,7 @@ import {
   dayLabel,
   monthLabel,
   payslipBody,
+  slipTitle,
   selectEarlier,
   taxSummaryOf,
   ytdBefore,
@@ -184,6 +185,13 @@ export async function createSlips(
       before,
       unverifiedRules: unverified,
       releasedFrom,
+      // WP-39: paid after they left: a payment advice, with their last day and no days.
+      afterExit: (() => {
+        const locked = g.locked.get(person.personId);
+        return !options.release && locked?.afterExit && locked.exitDate
+          ? { exitDate: locked.exitDate }
+          : null;
+      })(),
     };
     const data = assemblePayslip(source);
     await s.tx.insert(payrollPayslips).values({
@@ -311,7 +319,7 @@ async function renderOne(
 ): Promise<void> {
   const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
   const head = await letterheadOf(s, row.legalEntityId, deps.store);
-  const title = `Payslip ${monthLabel(data.period.from)}`;
+  const title = `${slipTitle(data)} ${monthLabel(data.period.from)}`;
   const html = buildDocumentHtml({
     title,
     bodyHtml: payslipBody(data),
@@ -411,6 +419,8 @@ export interface PayslipView {
   } | null;
   unverifiedRules: string[];
   releasedFrom: string | null;
+  /** WP-39: a payment advice for someone paid after they left (their last day). */
+  afterExit: { exitDate: string } | null;
   layoutCurrent: boolean;
   hasFile: boolean;
 }
@@ -455,6 +465,7 @@ function toView(row: SlipRow, d: PayslipData): PayslipView {
       : null,
     unverifiedRules: d.unverifiedRules,
     releasedFrom: d.releasedFrom,
+    afterExit: d.afterExit ?? null,
     layoutCurrent: row.layoutVersion === PAYSLIP_LAYOUT_VERSION,
     hasFile: row.documentId !== null,
   };

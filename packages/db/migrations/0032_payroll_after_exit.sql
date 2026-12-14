@@ -1,0 +1,2 @@
+ALTER TABLE "payroll_run_people" ADD COLUMN "after_exit" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "payroll_run_people" ADD CONSTRAINT "payroll_rp_after_exit_ck" CHECK (not "payroll_run_people"."after_exit" or "payroll_run_people"."mode" = 'one_off');

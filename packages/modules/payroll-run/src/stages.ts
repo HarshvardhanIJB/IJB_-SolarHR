@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   payrollHolds,
@@ -92,13 +92,30 @@ function actors(run: RunRow): StageActors {
   };
 }
 
-function refuse(
-  action: 'verify' | 'approve' | 'lock' | 'pay',
+/**
+ * WP-39: the sign-ins of the people a run pays after they left (excluded rows do not count). Read
+ * with the caller's transaction; ids only.
+ */
+async function afterExitPayees(s: ScopedSession, runId: string): Promise<string[]> {
+  const rows = await s.tx.execute<{ user_id: string }>(
+    sql`select p.user_id from payroll_run_people r join people p on p.id = r.person_id
+         where r.org_id = ${s.actor.orgId}::uuid and r.run_id = ${runId}::uuid
+           and r.after_exit and r.state <> 'excluded' and p.user_id is not null`,
+  );
+  return rows.rows.map((r) => r.user_id);
+}
+
+async function refuse(
+  action: 'send' | 'verify' | 'approve' | 'lock' | 'pay',
   actor: string | null,
   run: RunRow,
-): void {
+  s: ScopedSession,
+): Promise<void> {
   if (!actor) throw new AccessDeniedError();
-  const key = refuseActor(action, actor, actors(run));
+  const key = refuseActor(action, actor, {
+    ...actors(run),
+    paidAfterExit: await afterExitPayees(s, run.id),
+  });
   if (key) throw new AccessDeniedError(key);
 }
 
@@ -207,6 +224,8 @@ export async function sendForVerification(
   const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
   if (run.computeState !== 'done') throw new ConflictError('errors.payrollRun.notComputed');
+  // Nobody sends their own payment after exit for checking either (WP-39).
+  await refuse('send', s.actor.userId, run, s);
   await assertNoBlocking(s, run.id);
   const moved = await move(
     s,
@@ -241,7 +260,7 @@ export async function markReviewed(
   require_(s, p['payroll.run.verify']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
-  refuse('verify', s.actor.userId, run);
+  await refuse('verify', s.actor.userId, run, s);
   const flagged = new Set(
     (await runVarianceView(trustedSession(s), run)).people
       .filter((v) => v.flagged)
@@ -280,7 +299,7 @@ export async function verifyRun(
   require_(s, p['payroll.run.verify']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
-  refuse('verify', s.actor.userId, run);
+  await refuse('verify', s.actor.userId, run, s);
   const request = await openRequest(s, VERIFY_ENTITY, run.id);
   await approveRequest(s, request.id, { comment: input.comment ?? null });
   return loadRun(s, run.id);
@@ -294,7 +313,7 @@ export async function approveRun(
   require_(s, p['payroll.run.approve']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'approving') throw new ConflictError('errors.payrollRun.notApproving');
-  refuse('approve', s.actor.userId, run);
+  await refuse('approve', s.actor.userId, run, s);
   const request = await openRequest(s, APPROVE_ENTITY, run.id);
   await approveRequest(s, request.id, { comment: input.comment ?? null });
   return loadRun(s, run.id);
@@ -316,17 +335,17 @@ export async function sendBackRun(
   const run = await s.get(runsResource, input.runId);
   if (run.status === 'verifying') {
     require_(s, p['payroll.run.verify']);
-    refuse('verify', s.actor.userId, run);
+    await refuse('verify', s.actor.userId, run, s);
     const request = await openRequest(s, VERIFY_ENTITY, run.id);
     await rejectRequest(s, request.id, { comment });
   } else if (run.status === 'approving') {
     require_(s, p['payroll.run.approve']);
-    refuse('approve', s.actor.userId, run);
+    await refuse('approve', s.actor.userId, run, s);
     const request = await openRequest(s, APPROVE_ENTITY, run.id);
     await rejectRequest(s, request.id, { comment });
   } else if (run.status === 'approved') {
     require_(s, p['payroll.run.lock']);
-    refuse('lock', s.actor.userId, run);
+    await refuse('lock', s.actor.userId, run, s);
     await move(s, run, 'draft', { sentBackComment: comment }, 'sent_back', comment);
   } else throw new ConflictError('errors.payrollRun.cannotSendBack');
   return loadRun(s, run.id);
@@ -369,7 +388,7 @@ export function registerStageApprovals(): void {
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);
       if (run.status !== 'verifying') throw new ConflictError('errors.payrollRun.notVerifying');
-      refuse('verify', session.actor.userId, run);
+      await refuse('verify', session.actor.userId, run, session);
       const missing = await unreviewedFlagged(session, run);
       if (missing.length > 0) throw new ConflictError('errors.payrollRun.flaggedNotReviewed');
       const moved = await move(
@@ -402,7 +421,7 @@ export function registerStageApprovals(): void {
     onApproved: async ({ session, trusted, request, comment }) => {
       const run = await loadRun(trusted, request.entityId);
       if (run.status !== 'approving') throw new ConflictError('errors.payrollRun.notApproving');
-      refuse('approve', session.actor.userId, run);
+      await refuse('approve', session.actor.userId, run, session);
       await move(
         session,
         run,
@@ -554,7 +573,7 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   // reaching `approved` needs a send, which needs the compute done (both under this lock).
   const run = await lockRunRow(s, input.runId);
   if (run.status !== 'approved') throw new ConflictError('errors.payrollRun.notApproved');
-  refuse('lock', s.actor.userId, run);
+  await refuse('lock', s.actor.userId, run, s);
   const now = new Date();
   const findings = staleFindings(
     run.fingerprint as unknown as Fingerprint,
@@ -651,7 +670,7 @@ export async function recordPayment(
   require_(s, p['payroll.run.pay']);
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'locked') throw new ConflictError('errors.payrollRun.notLocked');
-  refuse('pay', s.actor.userId, run);
+  await refuse('pay', s.actor.userId, run, s);
   if (!isDate(input.paidOn)) throw new ValidationError('errors.payrollRun.badDate');
   const reference = input.bankReference.trim();
   if (reference.length < 3 || reference.length > 60)

@@ -414,13 +414,18 @@
         "reopen_settlement": "Their final settlement pays it: send it back (or reopen it if approved) and compute it again.",
         "pay_month_run": "Paid with the {month} payroll when it is computed.",
         "supplementary_run": "Not in any payroll yet: add them to a supplementary run for one-off payments; the bonus comes with them.",
-        "include_in_pay_month_run": "Left out of the {month} payroll: send that run back if it has gone on, put them back in it and compute it again."
+        "include_in_pay_month_run": "Left out of the {month} payroll: send that run back if it has gone on, put them back in it and compute it again.",
+        "after_exit_start_run": "Left before {month}: payroll pays it after exit. Start a supplementary run for {month} and add them as a former employee.",
+        "after_exit_add_to_run": "Left before {month}: payroll pays it after exit. Add them as a former employee to the supplementary run for {month} that is open."
       },
+      "startRun": "Start the supplementary run",
+      "openRun": "Open the supplementary run",
       "openSettlement": "Open the settlement",
       "cannot": {
         "settlement_blocked": "Their final settlement cannot go on as it stands, so it takes no bonus: fix what blocks it (below) and compute it again, or cancel the settlement.",
         "settlement_run_locked": "A locked payroll run pays their final settlement without this bonus, so it cannot be reopened. Once that run is paid, the bonus falls to payroll.",
-        "former_employee": "Former employee: cannot be paid through payroll yet. They had no employment in {month}, so no payroll run of that month can include them.",
+        "after_exit_month_open": "Left before {month}: payroll pays it after exit in a supplementary run for {month}, once the {month} payroll of the pay group that last paid them is locked.",
+        "after_exit_no_pay_group": "Left before {month}: no pay group can pay it after exit. The pay group that last paid them is inactive or has no settings for {month}, or payroll never paid them.",
         "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it.",
         "no_pay_group": "Employed in {month}, but no pay group that can run that month includes them (none includes them, or it is inactive or has no settings for the month): fix the pay group first."
       },

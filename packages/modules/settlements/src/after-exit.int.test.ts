@@ -1,0 +1,505 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, asc, eq, like, sql } from '@solarhr/db/orm';
+import {
+  auditLog,
+  bonusRunPeople,
+  bonusRuns,
+  payrollPayslips,
+  payrollRunPeople,
+  payrollRuns,
+} from '@solarhr/db';
+import { createDb } from '@solarhr/db';
+import type { Actor } from '@solarhr/core';
+import { databaseTestGate } from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import {
+  addFormerEmployees,
+  addOneOffPeople,
+  approveRun,
+  cancelRun,
+  createRun,
+  formerEmployeeOptions,
+  getPersonSheet,
+  getVariance,
+  listRunPeople,
+  markReviewed,
+  queueCompute,
+  runChecks,
+  runCompute,
+  runPeopleLocked,
+  sendForVerification,
+  verifyRun,
+} from '@solarhr/module-payroll-run';
+import {
+  generateBankFiles,
+  getJournal,
+  listLayouts,
+  loadRegisterPeople,
+  myPayslips,
+  openPayslip,
+} from '@solarhr/module-payroll-outputs';
+import { startClaimsStory, type Kit } from './claims-kit';
+import { approveBonusRun, getBonusRun } from './index';
+import { addDebitAccount, addEmployeeLogin, as, pinAllClocks, runOutputsSweep } from './testing';
+
+/*
+ * WP-39, payments to former employees, on the claims kit's invented story (September and October
+ * 2026 paid, the 2026 bonus run approved and paid in January 2027). Dev's employment ends on
+ * 15 December 2026 (never settled through the system), so he has no employment in January: the
+ * January regular run cannot pay his bonus. HR is pointed at a supplementary run of the pay group
+ * that last paid him (October's); payroll adds him there as a former employee; the run goes through
+ * its stages by different people; the bonus row is paid by it and the bonus run reaches `paid`.
+ * Also: the refusals, nobody approves their own payment, two runs never both take the row (in turn
+ * and at the same moment), cancelling gives the claim back, a settlement that paid the bonus still
+ * wins, a later rehire does not make him a member, and audit rows carry no amounts.
+ */
+
+const gate = await databaseTestGate();
+/*
+ * Explicit limit per test (180 s, as the other database files of this module); the story itself is
+ * built in beforeAll (900 s). Every race statement below sets lock and statement timeouts, so a hang
+ * fails naming the statement rather than as a silent timeout.
+ */
+const LIMIT_MS = 180_000;
+const refusal = async (promise: PromiseLike<unknown>) => {
+  try {
+    await promise;
+    return 'NOT REFUSED';
+  } catch (error) {
+    const e = error as { code?: string; message: string };
+    return `${e.code ?? ''} ${e.message}`;
+  }
+};
+
+describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LIMIT_MS }, () => {
+  let k: Kit;
+  let store: TestObjectStore;
+  let jan = '';
+  let devLogin: Actor;
+  const runs: string[] = [];
+  const db = () => k.t.client.db;
+  const pool = () => k.t.client.pool;
+  const dev = () => k.person('dev');
+  const unpaidOfDev = async () =>
+    (await as(k.st, k.st.preparer, (s) => getBonusRun(s, { runId: k.bonusRunId }))).unpaid.find(
+      (u) => u.personId === dev(),
+    );
+  const supplementary = async (label: string) => {
+    const run = await as(k.st, k.st.preparer, (s) =>
+      createRun(s, {
+        payGroupId: k.st.team.payGroupId,
+        kind: 'supplementary',
+        month: '2027-01',
+        label,
+        payDate: '2027-01-30',
+      }),
+    );
+    runs.push(run.id);
+    return run.id;
+  };
+  const rowOf = async (runId: string) =>
+    (
+      await db()
+        .select()
+        .from(payrollRunPeople)
+        .where(and(eq(payrollRunPeople.runId, runId), eq(payrollRunPeople.personId, dev())))
+    )[0];
+  const devBonus = async () =>
+    (
+      await db()
+        .select()
+        .from(bonusRunPeople)
+        .where(and(eq(bonusRunPeople.runId, k.bonusRunId), eq(bonusRunPeople.personId, dev())))
+    )[0]!;
+
+  beforeAll(async () => {
+    k = await startClaimsStory('AEX');
+    store = await createTestObjectStore();
+    await as(k.st, k.st.approver, (s) => approveBonusRun(s, { runId: k.bonusRunId }));
+    // Dev left on 15 December 2026 (invented), never settled through the system.
+    await pool().query(
+      `update employments set end_date = '2026-12-15', end_reason = 'resignation' where person_id = $1`,
+      [dev()],
+    );
+    // He keeps a sign-in of his own (as an employee), to open his payment advice.
+    devLogin = await addEmployeeLogin(k.t, { name: k.st.team.fx.names.dev, personId: dev() });
+    k.setClock('2027-01-28');
+    await k.closeMonth('2026-12-26', '2027-01-25');
+    jan = await k.regularRun('2027-01');
+  }, 900_000);
+
+  afterAll(async () => {
+    pinAllClocks(null);
+    await k?.t.drop();
+  });
+
+  it('points HR at a supplementary run once the pay month is locked, never a dead end', async () => {
+    expect(await unpaidOfDev()).toMatchObject({ action: null, cannot: 'after_exit_month_open' });
+    // January's regular run pays everyone still employed (their bonus with it), not Dev.
+    await k.approveThrough(jan);
+    await k.lock(jan);
+    await k.pay(jan, '2027-01-28', 'AEX-JAN');
+    const janPeople = await as(k.st, k.st.preparer, (s) => listRunPeople(s, { runId: jan }));
+    expect(janPeople.map((p) => p.personId)).not.toContain(dev());
+    const [bonusRun] = await db().select().from(bonusRuns).where(eq(bonusRuns.id, k.bonusRunId));
+    expect(bonusRun!.status).toBe('approved');
+    expect(await unpaidOfDev()).toMatchObject({
+      claim: null,
+      action: 'after_exit_start_run',
+      cannot: null,
+      payGroupId: k.st.team.payGroupId,
+      runId: null,
+    });
+  });
+
+  it('adds only a former employee of the entity, to a draft supplementary run of the group that last paid him', async () => {
+    expect(
+      await refusal(
+        as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: jan, personIds: [dev()] })),
+      ),
+    ).toContain('errors.payrollRun.notDraft');
+    const a = await supplementary('Bonus after exit');
+    expect(await unpaidOfDev()).toMatchObject({ action: 'after_exit_add_to_run', runId: a });
+    const options = await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: a }));
+    expect(options).toEqual([expect.objectContaining({ personId: dev(), exitDate: '2026-12-15' })]);
+    // A current employee is no former employee (they are added for one-off payments instead).
+    expect(
+      await refusal(
+        as(k.st, k.st.preparer, (s) =>
+          addFormerEmployees(s, { runId: a, personIds: [k.person('asha')] }),
+        ),
+      ),
+    ).toContain('errors.payrollRun.notFormerEmployee');
+    // And a former employee is never a one-off member (membership needs an employment).
+    await as(k.st, k.st.preparer, (s) => addOneOffPeople(s, { runId: a, personIds: [dev()] }));
+    expect(await rowOf(a)).toBeUndefined();
+    // Not by someone without the right.
+    expect(
+      await refusal(
+        as(k.st, k.st.team.hr, (s) => addFormerEmployees(s, { runId: a, personIds: [dev()] })),
+      ),
+    ).toMatch(/AccessDenied|accessDenied/);
+    expect(
+      await as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: a, personIds: [dev()] })),
+    ).toBe(1);
+    expect(await rowOf(a)).toMatchObject({ mode: 'one_off', afterExit: true, state: 'included' });
+    expect(
+      await refusal(
+        as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: a, personIds: [dev()] })),
+      ),
+    ).toContain('errors.payrollRun.alreadyInRun');
+    // The checks say he is paid after leaving; his PAN and bank account are on record.
+    await k.compute(a);
+    const checks = await as(k.st, k.st.preparer, (s) => runChecks(s, { runId: a }));
+    expect(checks.checks.find((c) => c.key === 'after_exit')?.items.map((i) => i.personId)).toEqual(
+      [dev()],
+    );
+    expect(checks.checks.find((c) => c.key === 'after_exit_no_pan')).toBeUndefined();
+    expect(checks.checks.find((c) => c.key === 'incomplete_people')).toBeUndefined();
+  });
+
+  it('computes one-off items only, in the engine’s after-exit mode, and takes the bonus row', async () => {
+    const a = runs[0]!;
+    const sheet = await as(k.st, k.st.preparer, (s) =>
+      getPersonSheet(s, { runId: a, personId: dev() }),
+    );
+    expect(sheet.status).toBe('ok');
+    expect(sheet.time).toBeNull();
+    expect(sheet.attendance).toBeNull();
+    expect(sheet.afterExit).toMatchObject({
+      exitDate: '2026-12-15',
+      panOnRecord: true,
+      // The demo pack applies no levy to a payment after exit.
+      applied: { pf: false, esi: false, pt: false, lwf: false },
+    });
+    const codes = sheet.sections.flatMap((x) => x.lines.map((l) => l.code));
+    expect(codes.some((c) => c.startsWith('oneoff.src.bonus.'))).toBe(true);
+    expect(codes.filter((c) => c.startsWith('earning.'))).toEqual([]);
+    expect(codes.filter((c) => /^(pf|esi|pt|lwf)\./.test(c))).toEqual([]);
+    const row = await devBonus();
+    expect(row.claimRunPersonId).toBe((await rowOf(a))!.id);
+    expect(await unpaidOfDev()).toMatchObject({
+      claim: { kind: 'run', runId: a, runKind: 'supplementary' },
+    });
+  });
+
+  it('no PAN on record: the checks warn and the higher tax rule applies', async () => {
+    const a = runs[0]!;
+    await pool().query(
+      `update person_identifiers set status = 'withdrawn' where person_id = $1 and kind = 'pan'`,
+      [dev()],
+    );
+    try {
+      const checks = await as(k.st, k.st.preparer, (s) => runChecks(s, { runId: a }));
+      expect(checks.checks.find((c) => c.key === 'stale')).toBeDefined();
+      expect(checks.checks.find((c) => c.key === 'after_exit_no_pan')).toMatchObject({
+        severity: 'warning',
+        items: [expect.objectContaining({ personId: dev(), detail: 'pan' })],
+      });
+      await k.compute(a);
+      const sheet = await as(k.st, k.st.preparer, (s) =>
+        getPersonSheet(s, { runId: a, personId: dev() }),
+      );
+      expect(sheet.afterExit?.panOnRecord).toBe(false);
+      expect(sheet.issues.map((i) => i.code)).toContain('TAX_NO_PAN');
+    } finally {
+      await pool().query(
+        `update person_identifiers set status = 'active' where person_id = $1 and kind = 'pan'`,
+        [dev()],
+      );
+    }
+    // No bank account stops the run (it cannot be paid).
+    await pool().query(
+      `update person_bank_accounts set status = 'withdrawn' where person_id = $1`,
+      [dev()],
+    );
+    try {
+      const checks = await as(k.st, k.st.preparer, (s) => runChecks(s, { runId: a }));
+      expect(checks.checks.find((c) => c.key === 'incomplete_people')).toMatchObject({
+        severity: 'blocking',
+        items: [expect.objectContaining({ personId: dev(), detail: 'bankAccount' })],
+      });
+    } finally {
+      await pool().query(`update person_bank_accounts set status = 'active' where person_id = $1`, [
+        dev(),
+      ]);
+    }
+    await k.compute(a);
+  });
+
+  it('two supplementary runs never both take the row: in turn, and at the same moment', async () => {
+    const a = runs[0]!;
+    const b = await supplementary('Bonus after exit (second)');
+    await as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: b, personIds: [dev()] }));
+    // In turn: A holds the claim, so B carries nothing for Dev: nothing to pay, a clear refusal.
+    await k.compute(b);
+    const bRow = await rowOf(b);
+    expect(bRow!.resultStatus).toBe('blocked');
+    expect(bRow!.issueCodes).toContain('AFTER_EXIT_NOTHING_TO_PAY');
+    expect(
+      await refusal(as(k.st, k.st.preparer, (s) => sendForVerification(s, { runId: b }))),
+    ).toContain('errors.payrollRun.blockingChecks');
+    expect((await devBonus()).claimRunPersonId).toBe((await rowOf(a))!.id);
+
+    // At the same moment: both computes run in their own transactions, on connections that give up
+    // on a lock after 10 s (55P03) and on a statement after 20 s (57014), so a hang fails naming the
+    // statement. The second waits for the first's row lock on the bonus row, then finds it claimed.
+    for (const runId of [a, b])
+      await as(k.st, k.st.preparer, (s) => queueCompute(s, { runId }, { now: k.now() }));
+    await pool().query(
+      `update payroll_runs set compute_state = 'running' where id = any($1::uuid[])`,
+      [[a, b]],
+    );
+    const bounded = createDb(
+      `${k.t.url}${k.t.url.includes('?') ? '&' : '?'}options=${encodeURIComponent('-c lock_timeout=10s -c statement_timeout=20s')}`,
+      { max: 4 },
+    );
+    try {
+      const errors = await Promise.all(
+        [a, b].map((runId) =>
+          runCompute(bounded.db, { orgId: k.t.orgId, runId }, { now: k.now() }).then(
+            () => null,
+            (error: unknown) => String(error),
+          ),
+        ),
+      );
+      expect(errors).toEqual([null, null]);
+    } finally {
+      await bounded.pool.end();
+    }
+    const claim = (await devBonus()).claimRunPersonId;
+    const winners = [await rowOf(a), await rowOf(b)].filter((r) => r!.id === claim);
+    expect(winners).toHaveLength(1);
+    const okRows = [await rowOf(a), await rowOf(b)].filter((r) => r!.resultStatus === 'ok');
+    expect(okRows.map((r) => r!.id)).toEqual([claim]);
+  });
+
+  it('cancelling the run that holds the claim gives it back; the other run then takes it', async () => {
+    const holder = (
+      await db()
+        .select({ runId: payrollRunPeople.runId })
+        .from(payrollRunPeople)
+        .where(eq(payrollRunPeople.id, (await devBonus()).claimRunPersonId!))
+    )[0]!.runId;
+    const other = runs.find((r) => r !== holder)!;
+    await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: holder }));
+    await k.compute(other);
+    expect((await devBonus()).claimRunPersonId).toBe((await rowOf(other))!.id);
+    expect((await rowOf(other))!.resultStatus).toBe('ok');
+    runs.splice(0, runs.length, other);
+  });
+
+  it('nobody takes their own payment through any stage, even with a sign-in and the right', async () => {
+    const run = runs[0]!;
+    await as(k.st, k.st.preparer, (s) => sendForVerification(s, { runId: run }));
+    const variance = await as(k.st, k.st.verifier, (s) => getVariance(s, { runId: run }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length)
+      await as(k.st, k.st.verifier, (s) => markReviewed(s, { runId: run, personIds: flagged }));
+    // For a moment Dev's record names the verifier's sign-in (he could still have one).
+    const verifier = k.st.verifier.userId!;
+    const before = await pool().query<{ id: string }>(`select id from people where user_id = $1`, [
+      verifier,
+    ]);
+    const devUser = await pool().query<{ user_id: string | null }>(
+      `select user_id from people where id = $1`,
+      [dev()],
+    );
+    await pool().query(`update people set user_id = null where user_id = $1`, [verifier]);
+    await pool().query(`update people set user_id = $1 where id = $2`, [verifier, dev()]);
+    try {
+      expect(await refusal(as(k.st, k.st.verifier, (s) => verifyRun(s, { runId: run })))).toContain(
+        'errors.payrollRun.stage.ownPayment',
+      );
+    } finally {
+      await pool().query(`update people set user_id = $1 where id = $2`, [
+        devUser.rows[0]!.user_id,
+        dev(),
+      ]);
+      for (const p of before.rows)
+        await pool().query(`update people set user_id = $1 where id = $2`, [verifier, p.id]);
+    }
+    // The preparer cannot verify either (the stage rule); the verifier now can, and someone else
+    // approves.
+    expect(await refusal(as(k.st, k.st.preparer, (s) => verifyRun(s, { runId: run })))).toContain(
+      'verifierIsPreparer',
+    );
+    await as(k.st, k.st.verifier, (s) => verifyRun(s, { runId: run }));
+    expect(await refusal(as(k.st, k.st.preparer, (s) => approveRun(s, { runId: run })))).toMatch(
+      /approverActedBefore|AccessDenied|accessDenied/,
+    );
+    await as(k.st, k.st.approver, (s) => approveRun(s, { runId: run }));
+  });
+
+  it('is locked and paid by different people; the row and the bonus run are paid', async () => {
+    const run = runs[0]!;
+    await k.lock(run);
+    await k.pay(run, '2027-01-30', 'AEX-SUPP');
+    const row = await devBonus();
+    expect(row.paidRunId).toBe(run);
+    const [bonusRun] = await db().select().from(bonusRuns).where(eq(bonusRuns.id, k.bonusRunId));
+    expect(bonusRun!.status).toBe('paid');
+    expect(await unpaidOfDev()).toBeUndefined();
+    const locked = await as(k.st, k.st.preparer, (s) => runPeopleLocked(s, { runId: run }));
+    expect(locked.find((p) => p.personId === dev())).toMatchObject({
+      afterExit: true,
+      exitDate: '2026-12-15',
+      paidHere: true,
+    });
+  });
+
+  it('outputs carry the payment and agree with the run: advice, register, bank file, journal', async () => {
+    const run = runs[0]!;
+    await runOutputsSweep(db(), { deps: { store: store.store } });
+    const locked = (await as(k.st, k.st.preparer, (s) => runPeopleLocked(s, { runId: run }))).find(
+      (p) => p.personId === dev(),
+    )!;
+    // Register: written only when every total equals the run's to the paisa.
+    const register = await as(k.st, k.st.preparer, (s) => loadRegisterPeople(s, run));
+    const mine = register.find((p) => p.personId === dev())!;
+    expect(mine.totals.net.toString()).toBe(locked.totals.net);
+    expect(mine.time).toBeNull();
+    // Payment advice in his own payslips (own-payslip permission, no new access path).
+    const [slipRow] = await db()
+      .select()
+      .from(payrollPayslips)
+      .where(and(eq(payrollPayslips.runId, run), eq(payrollPayslips.personId, dev())));
+    expect(slipRow!.userId).toBe(devLogin.userId);
+    const slips = await as(k.st, devLogin, (s) => myPayslips(s, {}));
+    expect(slips.map((x) => x.id)).toContain(slipRow!.id);
+    const advice = await as(k.st, devLogin, (s) => openPayslip(s, { slipId: slipRow!.id }));
+    expect(advice.afterExit).toEqual({ exitDate: '2026-12-15' });
+    expect(advice.days).toBeNull();
+    // Nobody else's own-payslip right opens it.
+    expect(
+      await refusal(as(k.st, k.st.employees.asha, (s) => openPayslip(s, { slipId: slipRow!.id }))),
+    ).not.toBe('NOT REFUSED');
+    // Bank file: his net, to the paisa.
+    const debit = await addDebitAccount(k.st);
+    const layout = (await as(k.st, k.st.preparer, (s) => listLayouts(s))).find(
+      (l) => l.key === 'demo_delimited',
+    )!;
+    const files = await as(k.st, k.st.preparer, (s) =>
+      generateBankFiles(
+        s,
+        { runId: run, layoutId: layout.id, debitAccountId: debit, valueDate: '2027-01-30' },
+        { store: store.store },
+      ),
+    );
+    expect(files).toMatchObject({ ok: true });
+    if (files.ok) {
+      expect(files.files.reduce((n, f) => n + f.people, 0)).toBe(1);
+      expect(files.files[0]!.total).toBe(locked.payNet);
+    }
+    // Journal: the bonus, the tax and the net payable are its keys (no ledger is mapped here).
+    const journal = await as(k.st, k.st.preparer, (s) => getJournal(s, { runId: run }));
+    const keys = journal.unmapped.map((u) => u.key);
+    expect(keys).toEqual(expect.arrayContaining(['net_payable']));
+    expect(keys.some((x) => x.startsWith('oneoff.src.bonus.'))).toBe(true);
+  });
+
+  it('audits who added him and the claim without an amount', async () => {
+    const rows = await db()
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.orgId, k.t.orgId),
+          sql`(${auditLog.action} = 'payroll.run.former_added' or ${auditLog.action} like 'settlements.bonus_claim.%')`,
+        ),
+      )
+      .orderBy(asc(auditLog.occurredAt));
+    expect(rows.some((r) => r.action === 'payroll.run.former_added')).toBe(true);
+    expect(rows.some((r) => r.action === 'settlements.bonus_claim.paid')).toBe(true);
+    // No figure appears in any of them (only ids, codes and reasons).
+    expect(JSON.stringify(rows)).not.toMatch(/"(amount|net|gross|bonus|exGratia)"\s*:/);
+  });
+
+  it('a settlement that paid the exit year’s bonus still wins: nothing is offered or paid twice', async () => {
+    // The row is already paid; a second row of a later bonus run is not built here. The rule is the
+    // same one: a row a settlement paid (`settled_elsewhere`) is never payable, so it is never
+    // listed and never carried. Forced on a copy of the state, the triggers set aside for the test.
+    const client = await pool().connect();
+    try {
+      await client.query('begin');
+      await client.query(`set local session_replication_role = replica`);
+      await client.query(
+        `update bonus_run_people set settled_elsewhere = true, paid_run_id = null, claim_run_person_id = null where id = $1`,
+        [(await devBonus()).id],
+      );
+      await client.query(`update bonus_runs set status = 'approved' where id = $1`, [k.bonusRunId]);
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+    expect(await unpaidOfDev()).toBeUndefined();
+    const c = await supplementary('Nothing left to pay');
+    await as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: c, personIds: [dev()] }));
+    await k.compute(c);
+    expect((await rowOf(c))!.issueCodes).toContain('AFTER_EXIT_NOTHING_TO_PAY');
+    expect((await devBonus()).claimRunPersonId).toBeNull();
+    await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: c }));
+  });
+
+  it('a later rehire does not make him a member of the month’s runs; he stays a former employee there', async () => {
+    // Re-hired from 1 March 2027 in the same seat (invented): January's runs still see him as a
+    // former employee of the entity, never as a member.
+    await pool().query(
+      `insert into employments (org_id, person_id, position_id, start_date, source)
+         select org_id, person_id, position_id, '2027-03-01', 'manual' from employments
+          where person_id = $1 and end_date = '2026-12-15'`,
+      [dev()],
+    );
+    const d = await supplementary('After the rehire');
+    const options = await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: d }));
+    expect(options.map((o) => [o.personId, o.exitDate])).toEqual([[dev(), '2026-12-15']]);
+    await as(k.st, k.st.preparer, (s) => addOneOffPeople(s, { runId: d, personIds: [dev()] }));
+    expect(await rowOf(d)).toBeUndefined();
+    await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: d }));
+    const left = await db()
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(and(eq(payrollRuns.kind, 'supplementary'), like(payrollRuns.label, 'After%')));
+    expect(left).toHaveLength(1);
+  });
+});

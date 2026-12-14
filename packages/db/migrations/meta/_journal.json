@@ -225,6 +225,13 @@
       "when": 1796979291773,
       "tag": "0031_payroll_release_once",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797215446418,
+      "tag": "0032_payroll_after_exit",
+      "breakpoints": true
     }
   ]
 }

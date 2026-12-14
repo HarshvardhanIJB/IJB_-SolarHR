@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import {
+  addFormerEmployees,
   addOneOffPeople,
   approveRun,
   cancelRun,
   createPayGroup,
   createRun,
   excludePerson,
+  formerEmployeeOptions,
   getPersonSheet,
   getRun,
   getVariance,
@@ -185,6 +187,13 @@ const runs = router({
   addOneOff: prepare
     .input(z.object({ runId: id, personIds: z.array(id).min(1).max(500) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => addOneOffPeople(s, input))),
+  // WP-39: former employees a draft supplementary run can pay after exit, and adding them.
+  formerOptions: prepare
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => formerEmployeeOptions(s, input))),
+  addFormer: prepare
+    .input(z.object({ runId: id, personIds: z.array(id).min(1).max(50) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => addFormerEmployees(s, input))),
 });
 
 const stages = router({
