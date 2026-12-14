@@ -12,14 +12,10 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { getObjectStore } from '@solarhr/core/storage';
 import { createDb } from '@solarhr/db';
 import { runExitLetters, runOffboardingDaily } from '@solarhr/module-offboarding';
+import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
+import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
-import {
-  OFF_ENV_FILE,
-  OFF_IMPORT_REF,
-  OFF_PAYROLL_CLOCK_SAVED,
-  addDays,
-  type OffRunEnv,
-} from './env';
+import { OFF_ENV_FILE, OFF_IMPORT_REF, OFF_CLOCKS_SAVED, addDays, type OffRunEnv } from './env';
 
 /*
  * Database helpers of the offboarding browser tests (the e2e database only): people and seats of this
@@ -228,24 +224,28 @@ export async function restoreOffData(): Promise<void> {
 }
 
 /**
- * The payroll clock: the web server reads "now" for payroll and settlements from this file. Unpinned
- * for this package's projects (the real date, or the run's pinned one, applies), the earlier pin
- * kept aside; `restorePayrollClock` puts it back.
+ * The web server reads "now" for payroll, settlements, attendance and leave from these files, which
+ * every run shares in the temp folder and not all put back. Removed for this package's projects (the
+ * real date, or the run's pinned one, applies), the earlier pins kept aside; `restoreClocks` puts
+ * them back.
  */
-export function unpinPayrollClock(): void {
-  if (existsSync(OFF_PAYROLL_CLOCK_SAVED)) return;
-  mkdirSync(dirname(OFF_PAYROLL_CLOCK_SAVED), { recursive: true });
-  writeFileSync(
-    OFF_PAYROLL_CLOCK_SAVED,
-    existsSync(PAYROLL_CLOCK_FILE) ? readFileSync(PAYROLL_CLOCK_FILE, 'utf8') : '',
-  );
-  rmSync(PAYROLL_CLOCK_FILE, { force: true });
+const CLOCK_FILES = [PAYROLL_CLOCK_FILE, ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE];
+
+export function unpinClocks(): void {
+  if (existsSync(OFF_CLOCKS_SAVED)) return;
+  mkdirSync(dirname(OFF_CLOCKS_SAVED), { recursive: true });
+  const saved = CLOCK_FILES.map((file) => (existsSync(file) ? readFileSync(file, 'utf8') : null));
+  writeFileSync(OFF_CLOCKS_SAVED, JSON.stringify(saved));
+  for (const file of CLOCK_FILES) rmSync(file, { force: true });
 }
 
-export function restorePayrollClock(): void {
-  if (!existsSync(OFF_PAYROLL_CLOCK_SAVED)) return;
-  const saved = readFileSync(OFF_PAYROLL_CLOCK_SAVED, 'utf8');
-  if (saved) writeFileSync(PAYROLL_CLOCK_FILE, saved);
-  else rmSync(PAYROLL_CLOCK_FILE, { force: true });
-  rmSync(OFF_PAYROLL_CLOCK_SAVED, { force: true });
+export function restoreClocks(): void {
+  if (!existsSync(OFF_CLOCKS_SAVED)) return;
+  const saved = JSON.parse(readFileSync(OFF_CLOCKS_SAVED, 'utf8')) as (string | null)[];
+  CLOCK_FILES.forEach((file, index) => {
+    const value = saved[index];
+    if (value) writeFileSync(file, value);
+    else rmSync(file, { force: true });
+  });
+  rmSync(OFF_CLOCKS_SAVED, { force: true });
 }
