@@ -472,7 +472,12 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
 
   it('outputs carry the payment and agree with the run: advice, register, bank file, journal', async () => {
     const run = runs[0]!;
-    await runOutputsSweep(db(), { deps: { store: store.store } });
+    // A stand-in renderer (as the settlements statement test uses): the slips are drawn and ready.
+    const renderer = {
+      fontCss: '',
+      render: async () => Buffer.from('%PDF-1.4\n% invented payment advice\n%%EOF\n'),
+    };
+    await runOutputsSweep(db(), { deps: { store: store.store, renderer } });
     const locked = (await as(k.st, k.st.preparer, (s) => runPeopleLocked(s, { runId: run }))).find(
       (p) => p.personId === dev(),
     )!;
@@ -534,7 +539,9 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     expect(rows.some((r) => r.action === 'payroll.run.former_added')).toBe(true);
     expect(rows.some((r) => r.action === 'settlements.bonus_claim.paid')).toBe(true);
     // No figure appears in any of them (only ids, codes and reasons).
-    expect(JSON.stringify(rows)).not.toMatch(/"(amount|net|gross|bonus|exGratia)"\s*:/);
+    expect(
+      JSON.stringify(rows, (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)),
+    ).not.toMatch(/"(amount|net|gross|bonus|exGratia)"\s*:/);
   });
 
   it('a settlement that paid the exit year’s bonus still wins: nothing is offered or paid twice', async () => {
