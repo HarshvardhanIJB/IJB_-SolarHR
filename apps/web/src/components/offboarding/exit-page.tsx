@@ -17,7 +17,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
-import { releasesFor, type Release } from '@solarhr/module-offboarding/pure';
+import type { Release } from '@solarhr/module-offboarding/pure';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -27,6 +27,7 @@ import { SignBox } from '../joining/sign-box';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { openLink, Row, useNs } from '../records/shared';
 import { InterviewForm } from './interview-form';
+import { ReleaseField } from './release-field';
 import {
   blockText,
   day,
@@ -250,7 +251,6 @@ function Reopened({ view }: { view: View }) {
 
 function Decide({ view }: { view: View }) {
   const t = useNs('offboarding.decide');
-  const tl = useNs('offboarding.release');
   const fail = useExitFail();
   const refresh = useRefresh();
   const decide = trpc.offboarding.decide.useMutation();
@@ -297,17 +297,13 @@ function Decide({ view }: { view: View }) {
             </Field>
             {short && (
               <>
-                <Field label={t('release')}>
-                  <Select
-                    value={release}
-                    onValueChange={(x) => setRelease(x as Release)}
-                    options={releasesFor(view.reason!).map((r) => ({
-                      value: r,
-                      label: tl(r),
-                    }))}
-                    aria-label={t('release')}
-                  />
-                </Field>
+                <ReleaseField
+                  reason={view.reason!}
+                  lastDay={lastDay}
+                  value={release}
+                  onChange={setRelease}
+                  label={t('release')}
+                />
                 {release !== 'none' && (
                   <Field label={t('releaseReason')}>
                     <Input
@@ -880,7 +876,6 @@ function Rehire({ view }: { view: View }) {
 
 function Change({ view }: { view: View }) {
   const t = useNs('offboarding.change');
-  const tl = useNs('offboarding.release');
   const te = useNs('offboarding.errors');
   const fail = useExitFail();
   const refresh = useRefresh();
@@ -942,17 +937,13 @@ function Change({ view }: { view: View }) {
               </Field>
               {short && (
                 <>
-                  <Field label={t('release')}>
-                    <Select
-                      value={release}
-                      onValueChange={(x) => setRelease(x as Release)}
-                      options={releasesFor(view.reason!).map((r) => ({
-                        value: r,
-                        label: tl(r),
-                      }))}
-                      aria-label={t('release')}
-                    />
-                  </Field>
+                  <ReleaseField
+                    reason={view.reason!}
+                    lastDay={newLastDay}
+                    value={release}
+                    onChange={setRelease}
+                    label={t('release')}
+                  />
                   {release !== 'none' && (
                     <Field label={t('releaseReason')}>
                       <Input

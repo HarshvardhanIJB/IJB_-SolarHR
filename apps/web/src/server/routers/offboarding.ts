@@ -15,6 +15,8 @@ import {
   letterLink,
   listExits,
   myExit,
+  noticeChoices,
+  noticeChoicesInput,
   overrideClearance,
   prepareInput,
   prepareLetters,
@@ -79,6 +81,9 @@ export const offboardingRouter = router({
   get: authedProcedure
     .input(caseId)
     .query(({ ctx, input }) => ctx.scope((s) => openExit(s, input.caseId))),
+  noticeChoices: authedProcedure
+    .input(noticeChoicesInput)
+    .query(({ ctx, input }) => ctx.scope((s) => noticeChoices(s, input))),
   forPerson: authedProcedure
     .input(z.object({ personId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => exitOfPerson(s, input.personId))),

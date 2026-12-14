@@ -49,6 +49,30 @@ import {
 
 const gate = await databaseTestGate();
 
+/** One change to each thing the settlements guard holds fixed on a paid row. */
+const PAID_ROW_CHANGES = [
+  `input_enc = 'x'`,
+  `result_enc = 'x'`,
+  `result_status = 'blocked'`,
+  `fingerprint = '{}'::jsonb`,
+  'recoverable = true',
+  'last_working_day = last_working_day + 1',
+  `reason = 'termination'`,
+  'notice_required_days = notice_required_days + 1',
+  'notice_served_days = notice_served_days + 1',
+  'fixed_term = not fixed_term',
+  'approved_digest = null',
+  'approved_by = gen_random_uuid()',
+  'verified_by = gen_random_uuid()',
+  'prepared_by = gen_random_uuid()',
+  'paid_run_id = gen_random_uuid()',
+  'paid_on = paid_on + 1',
+  'on_hold = not on_hold',
+  `status = 'draft'`,
+  `status = 'approved'`,
+  `status = 'cancelled'`,
+];
+
 describe.skipIf(!gate.available)('a recovery approved too late (database)', () => {
   let t: SeededTestDatabase;
   let store: TestObjectStore;
@@ -57,6 +81,14 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
   let id = '';
   const direct = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
     withScope(t.client.db, actor, work);
+  /** Each change is tried on its own and undone: the guard must refuse every one. */
+  const refusesEvery = async (changes: readonly string[]) => {
+    for (const change of changes)
+      await expect(
+        t.client.pool.query(`update settlements set ${change} where id = $1`, [id]),
+        change,
+      ).rejects.toMatchObject({ code: expect.stringMatching(/^23/) });
+  };
   const view = () => as(st, st.preparer, (s) => getSettlement(s, { id }));
   const figures = () =>
     as(st, st.preparer, (s) => getSettlementFigures(s, { id, reason: 'Checking the late line' }));
@@ -142,6 +174,9 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
       [id, t.orgId],
     );
     expect((await view()).can.recordLateRecovery).toBe(true);
+    // Nothing the guard protects on a paid row can be changed by hand: not even to recoverable
+    // without a line, which is the allowance's one condition.
+    await refusesEvery(PAID_ROW_CHANGES);
     await as(st, st.preparer, (s) => recordLateRecovery(s, { id }));
     expect(await view()).toMatchObject({
       recoverable: true,
@@ -149,6 +184,13 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
       can: { recordRecovery: true, recordLateRecovery: false },
     });
     expect((await figures()).lateRecoveries).toMatchObject([{ recorded: true }]);
+    await refusesEvery([
+      ...PAID_ROW_CHANGES.filter((c) => c !== 'recoverable = true'),
+      'recoverable = false',
+      `late_recovery_lines = '[]'::jsonb`,
+      `late_recovery_lines = '["another"]'::jsonb`,
+      'late_recovery_lines = null',
+    ]);
     expect((await work()).late).toBeNull();
     await expect(as(st, st.preparer, (s) => recordLateRecovery(s, { id }))).rejects.toMatchObject({
       code: 'errors.settlements.nothingRecoverable',

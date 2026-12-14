@@ -13,9 +13,8 @@ import { SEPARATION_REASONS, type SeparationReason } from '@solarhr/payroll';
  */
 
 /** Kinds HR records (everything settlements knows but a resignation). */
-export const HR_REASONS = SEPARATION_REASONS.filter(
-  (r): r is Exclude<SeparationReason, 'resignation'> => r !== 'resignation',
-);
+export type HrReason = Exclude<SeparationReason, 'resignation'>;
+export const HR_REASONS = SEPARATION_REASONS.filter((r): r is HrReason => r !== 'resignation');
 /** Kinds that are nothing against the person; any other, a new one included, is sensitive. */
 const ORDINARY: readonly SeparationReason[] = [
   'resignation',

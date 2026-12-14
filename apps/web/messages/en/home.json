@@ -115,6 +115,7 @@
     "settlements_notApproving": "This bonus run is no longer waiting for approval.",
     "settlements_ownBonusRun": "You prepared this bonus run, so another person approves it.",
     "offboarding_releaseNotAllowed": "That release does not apply to this kind of exit. Choose another and approve again.",
+    "offboarding_inLieuNotPaid": "The settlement policy no longer pays notice in lieu on that last working day. Send it back for another release, or reject it.",
     "offboarding_lastDayPaid": "Payroll has already locked or paid the month of that last working day, so it cannot be approved. Send it back for a later day, or reject it.",
     "offboarding_onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first, then approve.",
     "offboarding_notApprover": "Approving an exit needs the permission to approve exits. Someone who manages approvals reassigns this step to a person who holds it.",

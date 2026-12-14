@@ -341,8 +341,18 @@ BEGIN
     RAISE EXCEPTION 'The figures of a settlement change only in draft' USING ERRCODE = 'check_violation';
   END IF;
   -- WP-54: a paid settlement becomes recoverable only as an asset recovery approved after it is recorded.
+  -- The list of those lines only grows, and only on a row that stays paid.
+  IF NEW.late_recovery_lines IS DISTINCT FROM OLD.late_recovery_lines THEN
+    IF OLD.status <> 'paid' OR NEW.status <> 'paid' OR NEW.late_recovery_lines IS NULL
+       OR jsonb_array_length(NEW.late_recovery_lines)
+          <= jsonb_array_length(coalesce(OLD.late_recovery_lines, '[]'::jsonb))
+       OR NOT NEW.late_recovery_lines @> coalesce(OLD.late_recovery_lines, '[]'::jsonb) THEN
+      RAISE EXCEPTION 'Late recoveries are only added to a paid settlement' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  -- The one transition it allows: paid, not recoverable, becomes recoverable as a line is added.
   IF OLD.status <> 'draft' AND NEW.recoverable IS DISTINCT FROM OLD.recoverable AND NOT (
-       OLD.status = 'paid' AND NEW.recoverable
+       OLD.status = 'paid' AND NEW.status = 'paid' AND NOT OLD.recoverable AND NEW.recoverable
        AND NEW.late_recovery_lines IS DISTINCT FROM OLD.late_recovery_lines) THEN
     RAISE EXCEPTION 'The figures of a settlement change only in draft' USING ERRCODE = 'check_violation';
   END IF;

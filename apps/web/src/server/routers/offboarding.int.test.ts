@@ -44,6 +44,8 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.forPerson': (c, i) => c.offboarding.forPerson({ personId: i.personId }),
   'offboarding.options': (c, i) => c.offboarding.options({ personId: i.personId }),
   'offboarding.candidates': (c) => c.offboarding.candidates({ q: 'a' }),
+  'offboarding.noticeChoices': (c) =>
+    c.offboarding.noticeChoices({ reason: 'termination', lastDay: DATE }),
   'offboarding.raise': (c, i) =>
     c.offboarding.raise({ personId: i.personId, reason: 'termination', noticeStart: DATE, lastDay: DATE }),
   'offboarding.decide': (c, i) => c.offboarding.decide({ caseId: i.caseId, action: 'reject' }),

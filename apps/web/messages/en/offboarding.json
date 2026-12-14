@@ -332,6 +332,10 @@
     "send": "Resign",
     "sent": "Your resignation is sent"
   },
+  "releaseNote": {
+    "policy_off": "The settlement policy does not pay notice in lieu, so it is not offered. Someone who manages rules can change it in the rules studio.",
+    "no_policy": "No settlement policy is in force on that day, so pay in lieu is not offered. Someone who manages rules adds it in the rules studio."
+  },
   "access": {
     "blocks_approval": {
       "title": "Cannot be approved yet",
@@ -395,6 +399,7 @@
     "endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
     "endedEarlier": "The employment already ends on an earlier day. An organisation administrator must correct it first.",
     "releaseNotAllowed": "That release does not apply to this kind of exit. When the company ends an employment, it waives the rest of the notice or pays in lieu.",
+    "inLieuNotPaid": "The settlement would pay nothing in lieu of notice for this exit: the settlement policy does not pay it on that day. Choose another release.",
     "lastDayPaid": "Payroll has already locked or paid the month of that last working day. Choose a later day, or payroll corrects it in a later run.",
     "onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first.",
     "movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat.",

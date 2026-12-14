@@ -29,6 +29,7 @@ import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
 import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase, personToTell } from './load';
+import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
@@ -97,6 +98,7 @@ export async function requestChange(
       releaseReason: input.releaseReason ?? null,
     });
     if (problem) throw new ValidationError(`errors.offboarding.${problem}`);
+    await refuseUnpaidInLieu(s, releaseKind, row.reason, newLastDay);
   }
   // Said at once rather than at the approver's desk: the same checks run again when approved.
   assertReversible(await reversalProblem(s, row, newLastDay));
@@ -221,6 +223,7 @@ async function applyNewDate(
   const oldDay = row.approvedLastDay!;
   const newDay = change.newLastDay!;
   assertReversible(await reversalProblem(s, row, newDay));
+  await refuseUnpaidInLieu(s, (change.release ?? 'none') as Release, row.reason, newDay);
   await cancelSettlementFor(s, row, 'New last working day');
   // An end cannot be moved later in place: it is taken back, then recorded on the new day.
   if (newDay > oldDay) await reopenFor(s, row, oldDay);

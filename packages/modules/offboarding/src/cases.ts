@@ -36,6 +36,7 @@ import {
   personUser,
   updateCase,
 } from './load';
+import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
@@ -225,6 +226,7 @@ export async function raiseExit(
     release: input.release,
     releaseReason: input.releaseReason ?? null,
   });
+  await refuseUnpaidInLieu(s, input.release, input.reason, input.lastDay);
   if (noNotice && input.lastDay < job.startDate)
     throw new ValidationError('errors.offboarding.beforeSeat');
   const values = {
@@ -426,6 +428,7 @@ export async function decideExit(
       release: releaseKind,
       releaseReason: input.releaseReason ?? null,
     });
+    await refuseUnpaidInLieu(s, releaseKind, row.reason, input.lastDay);
     await updateCase(s, row, {
       approvedLastDay: input.lastDay,
       release: releaseKind,
@@ -457,6 +460,7 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   if (row.stage !== 'pending') throw new ConflictError('errors.offboarding.notPending');
   if (!reasonOk(row.reason)) throw new ConflictError('errors.offboarding.badReason');
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
+  await refuseUnpaidInLieu(session, row.release as Release, row.reason, lastDay);
   if (await leavesNoAdministrator(session, row.personId, lastDay))
     throw new ConflictError('errors.offboarding.onlyAdministrator');
   // Not for a death: the record must be approved, and the settlement says what payroll paid.

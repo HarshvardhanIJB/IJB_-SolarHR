@@ -63,6 +63,7 @@ export {
   type MyExit,
 } from './read';
 export { reopenSettlementFor } from './settle';
+export { noticeChoices, noticeChoicesInput, type InLieuState } from './notice-choices';
 export { restoreAccessAfterReinstatement } from './reinstate';
 export { clearTypedExitDate } from './typed-exit';
 export { setOffboardingClockOverride } from './clock';

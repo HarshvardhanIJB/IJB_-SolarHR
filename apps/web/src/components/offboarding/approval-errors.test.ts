@@ -35,6 +35,7 @@ const SOURCES: [file: string, declaration: string | null][] = [
   ['changes.ts', 'export async function restoreAccess'],
   ['changes.ts', 'const closeChange ='],
   ['apply.ts', null],
+  ['notice-choices.ts', 'export async function refuseUnpaidInLieu'],
   ['policy.ts', null],
 ];
 

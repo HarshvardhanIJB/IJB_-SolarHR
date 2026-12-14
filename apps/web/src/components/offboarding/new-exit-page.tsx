@@ -13,12 +13,13 @@ import {
   Textarea,
   toast,
 } from '@solarhr/ui';
-import { HR_REASONS, noticeEnds, releasesFor } from '@solarhr/module-offboarding/pure';
+import { HR_REASONS, noticeEnds } from '@solarhr/module-offboarding/pure';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { PersonPicker, useNs } from '../records/shared';
+import { ReleaseField } from './release-field';
 import { day, ExitDate, useExitError, useExitFail } from './shared';
 
 type HrReason = (typeof HR_REASONS)[number];
@@ -38,7 +39,6 @@ export function NewExitPage({
 }) {
   const t = useNs('offboarding.form');
   const tr = useNs('offboarding.reason');
-  const tl = useNs('offboarding.release');
   const router = useRouter();
   const errorText = useExitError();
   const fail = useExitFail();
@@ -72,7 +72,7 @@ export function NewExitPage({
   const required = noNotice ? 0 : (data?.noticeDays ?? 0);
   const ends = start ? noticeEnds(start, required) : '';
   const last = lastDay || ends;
-  const short = !noNotice && required > 0 && last !== '' && last < ends;
+  const short = reason !== '' && !noNotice && required > 0 && last !== '' && last < ends;
 
   const send = () =>
     reason !== '' &&
@@ -168,17 +168,14 @@ export function NewExitPage({
               </Field>
               {short && (
                 <>
-                  <Field label={t('release')} hint={t('releaseHint')}>
-                    <Select
-                      value={release}
-                      onValueChange={(v) => setRelease(v as Release)}
-                      options={releasesFor(reason || 'resignation').map((r) => ({
-                        value: r,
-                        label: tl(r),
-                      }))}
-                      aria-label={t('release')}
-                    />
-                  </Field>
+                  <ReleaseField
+                    reason={reason}
+                    lastDay={last}
+                    value={release}
+                    onChange={setRelease}
+                    label={t('release')}
+                    hint={t('releaseHint')}
+                  />
                   {release !== 'none' && (
                     <Field label={t('releaseReason')}>
                       <Input
