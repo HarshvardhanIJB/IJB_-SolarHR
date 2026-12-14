@@ -232,10 +232,12 @@ function Notices({ view }: { view: SettlementView }) {
               {view.blocks.map((b) => (
                 <li key={b.code}>
                   {tb.has(b.code as never) ? tb(b.code as never) : tb('other')}{' '}
-                  {b.href && (
+                  {b.href ? (
                     <Link href={b.href} className="underline">
                       {t('blockedLink')}
                     </Link>
+                  ) : (
+                    t('blockedAsk')
                   )}
                 </li>
               ))}

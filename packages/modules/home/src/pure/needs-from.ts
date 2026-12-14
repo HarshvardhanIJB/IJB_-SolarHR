@@ -358,6 +358,8 @@ export interface ExitWorkFact {
   access: number;
   /** The only administrator has died. */
   noAdministrator: number;
+  /** Grades with no notice period. */
+  noticeMissing: number;
 }
 
 /**
@@ -380,6 +382,7 @@ export function exitRows(work: ExitWorkFact): NeedRow[] {
       overdue: true,
     });
   add('exit_access', work.access, '/staff/people/exits');
+  add('exit_notice_missing', work.noticeMissing, '/staff/settings/grades');
   add('exit_proposal', work.proposals, '/staff/people/exits');
   add('exit_clearance', work.clearance, '/staff/people/exits/clearance');
   add('exit_settlement_waiting', work.waitingOnClearance, '/staff/people/exits');

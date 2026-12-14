@@ -89,6 +89,7 @@
     "title": "Final settlement",
     "blockedTitle": "Waiting before verification",
     "blockedLink": "Open the exit",
+    "blockedAsk": "Ask HR, who look after the exit.",
     "lateTitle": "An asset recovery approved on {date} is not in this settlement",
     "lateOpen": "Send the settlement back to draft and compute it again.",
     "lateRunLocked": "A locked payroll run pays these figures. Once it is paid, record the amount as due from the person.",

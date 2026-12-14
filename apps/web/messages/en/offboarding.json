@@ -253,6 +253,7 @@
     "interview_recorded": "Exit interview recorded by HR",
     "rehire_set": "Hiring-again decision recorded",
     "left": "Left: staff access ended",
+    "superseded": "Proposal closed: a resignation was received",
     "left_unchanged": "Left: staff access not changed",
     "access_problem": "Access change did not go through",
     "access_changed": "Access changed",
@@ -286,6 +287,8 @@
     "cleared": "Typed exit date cleared"
   },
   "mine": {
+    "noNoticeTitle": "Your notice period is not set",
+    "noNoticeBody": "Ask HR to set it for your grade. Until then a resignation cannot be sent from here.",
     "title": "Leaving",
     "endsOn": "Your employment ends on this day",
     "hrWillShare": "HR will share the details with you.",
@@ -333,6 +336,7 @@
     "sent": "Your resignation is sent"
   },
   "releaseNote": {
+    "cleared": "The release you had chosen no longer applies to this kind and day, so it was cleared. Choose again.",
     "policy_off": "The settlement policy does not pay notice in lieu, so it is not offered. Someone who manages rules can change it in the rules studio.",
     "no_policy": "No settlement policy is in force on that day, so pay in lieu is not offered. Someone who manages rules adds it in the rules studio."
   },

@@ -14,6 +14,7 @@ import {
   isOnlyAdministrator,
   NotFoundError,
   type ScopedSession,
+  ValidationError,
 } from '@solarhr/core';
 import { RulesError } from '@solarhr/rules';
 import { employedOn } from '@solarhr/module-settlements';
@@ -229,3 +230,9 @@ export const personToTell = async (
   s: ScopedSession,
   row: Pick<ExitCaseRow, 'personId' | 'reason'>,
 ): Promise<string | null> => (row.reason === 'death' ? null : personUser(s, row.personId));
+
+/** A death is recorded with a day that has come: nothing about it lies ahead. */
+export function refuseFutureDeath(reason: string, lastDay: string, today: string): void {
+  if (reason === 'death' && lastDay > today)
+    throw new ValidationError('errors.offboarding.badDate');
+}

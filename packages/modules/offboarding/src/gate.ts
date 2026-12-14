@@ -4,6 +4,7 @@ import type { ScopedSession } from '@solarhr/core';
 import type { SettlementBlock } from '@solarhr/module-settlements';
 import { clearanceOf } from './clearance';
 import { trustedSession } from './context';
+import { levelOf } from './read';
 
 /*
  * Rule 7, where it binds: the final settlement of a person with an approved exit goes no further
@@ -34,7 +35,9 @@ export async function clearanceBlocks(
   for (const row of options.lock ? await query.for('share') : await query) {
     if (row.clearanceOverrideAt) continue;
     if ((await clearanceOf(s, row)).state.complete) continue;
-    return [{ code: 'CLEARANCE_PENDING', href: `/staff/people/exits/${row.id}` }];
+    // The link is only for someone who can open the case; others are told whom to ask.
+    const href = (await levelOf(s, row)) ? `/staff/people/exits/${row.id}` : null;
+    return [{ code: 'CLEARANCE_PENDING', href }];
   }
   return [];
 }

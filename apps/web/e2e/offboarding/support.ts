@@ -13,6 +13,8 @@ import { getObjectStore } from '@solarhr/core/storage';
 import { createDb } from '@solarhr/db';
 import { runExitLetters, runOffboardingDaily } from '@solarhr/module-offboarding';
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
+import { EXPENSES_CLOCK_FILE } from '../expenses/env';
+import { CLOSE_CLOCK_FILE } from '../period-close/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
 import { OFF_ENV_FILE, OFF_IMPORT_REF, OFF_CLOCKS_SAVED, addDays, type OffRunEnv } from './env';
@@ -224,12 +226,19 @@ export async function restoreOffData(): Promise<void> {
 }
 
 /**
- * The web server reads "now" for payroll, settlements, attendance and leave from these files, which
+ * The web server reads "now" for payroll, settlements, attendance, leave, expenses and period close
+ * from these files, which
  * every run shares in the temp folder and not all put back. Removed for this package's projects (the
  * real date, or the run's pinned one, applies), the earlier pins kept aside; `restoreClocks` puts
  * them back.
  */
-const CLOCK_FILES = [PAYROLL_CLOCK_FILE, ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE];
+const CLOCK_FILES = [
+  PAYROLL_CLOCK_FILE,
+  ATTENDANCE_CLOCK_FILE,
+  LEAVE_CLOCK_FILE,
+  EXPENSES_CLOCK_FILE,
+  CLOSE_CLOCK_FILE,
+];
 
 export function unpinClocks(): void {
   if (existsSync(OFF_CLOCKS_SAVED)) return;

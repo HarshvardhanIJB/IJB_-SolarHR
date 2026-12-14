@@ -1,6 +1,7 @@
 'use client';
 
 import { Field, Select } from '@solarhr/ui';
+import { useEffect, useState } from 'react';
 import { releasesFor, type HrReason, type Release } from '@solarhr/module-offboarding/pure';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
@@ -37,6 +38,14 @@ export function ReleaseField({
     (r) => r !== 'in_lieu' || choices.data?.releases.includes('in_lieu'),
   );
   const blocked = choices.data?.inLieu;
+  // A choice the kind or the day no longer allows is cleared, and the form says so.
+  const stale = (!asks || choices.isSuccess) && value !== 'none' && !options.includes(value);
+  const [cleared, setCleared] = useState(false);
+  useEffect(() => {
+    if (!stale) return;
+    onChange('none');
+    setCleared(true);
+  }, [stale, onChange]);
   return (
     <>
       <Field label={label} {...(hint ? { hint } : {})}>
@@ -48,6 +57,11 @@ export function ReleaseField({
         />
       </Field>
       {asks && choices.isError && <LoadError query={choices} />}
+      {cleared && value === 'none' && (
+        <p className="text-callout text-text-2" role="status" data-testid="release-cleared">
+          {tn('cleared')}
+        </p>
+      )}
       {(blocked === 'policy_off' || blocked === 'no_policy') && (
         <p className="text-callout text-text-2" data-testid="in-lieu-note">
           {tn(blocked)}

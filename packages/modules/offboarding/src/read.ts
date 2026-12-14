@@ -10,6 +10,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  ConflictError,
   getRequestDetail,
   hasPermission,
   NotFoundError,
@@ -703,9 +704,14 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
   const current = rows.find((r) => ['pending', 'sent_back', 'approved', 'left'].includes(r.stage));
   const job = await liveJob(s, personId, today).catch(() => null);
   let noticeDays: number | null = null;
-  if (job && !current) {
-    noticeDays = await gradeNoticeDays(s, job.gradeCode, today);
-  }
+  if (job && !current)
+    try {
+      noticeDays = await gradeNoticeDays(s, job.gradeCode, today);
+    } catch (error) {
+      // The person is told it is not set and keeps their page; raising and approving still refuse.
+      if (!(error instanceof ConflictError && error.code === 'errors.offboarding.noNotice'))
+        throw error;
+    }
   let exit: MyExit['exit'] = null;
   if (current) {
     const lastDay = current.approvedLastDay ?? current.proposedLastDay;
@@ -876,6 +882,28 @@ export async function exitCandidates(
   return out;
 }
 
+/** How many grades that people hold today give no notice period. */
+async function gradesWithoutNotice(s: ScopedSession): Promise<number> {
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const held = await trustedSession(s).tx.execute<{ code: string }>(sql`
+    select distinct g.code from employments e
+      join position_versions v on v.position_id = e.position_id and v.org_id = e.org_id
+       and v.effective_from <= ${today}::date
+       and (v.effective_to is null or v.effective_to >= ${today}::date)
+      join grades g on g.id = v.grade_id
+     where e.org_id = ${s.actor.orgId}::uuid and e.end_date is null
+       and e.continued_by_employment_id is null`);
+  let missing = 0;
+  for (const { code } of held.rows)
+    try {
+      await gradeNoticeDays(s, code, today);
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      missing += 1;
+    }
+  return missing;
+}
+
 /** Who can manage people or roles. */
 const ADMIN_STANDS_IN = ['core.role.manage', 'core.user.manage', 'people.employment.manage'];
 
@@ -896,6 +924,8 @@ export async function exitWork(s: ScopedSession): Promise<{
   access: number;
   /** The only administrator has died: nobody can give roles until one is appointed. */
   noAdministrator: number;
+  /** Grades people hold that have no usable notice period: their exits cannot be raised. */
+  noticeMissing: number;
 }> {
   const userId = requireUser(s);
   const t = trustedSession(s);
@@ -908,6 +938,7 @@ export async function exitWork(s: ScopedSession): Promise<{
     letters: 0,
     access: 0,
     noAdministrator: 0,
+    noticeMissing: 0,
   };
   // Urgent for everyone who manages people or roles, whether or not they read exit cases.
   if (ADMIN_STANDS_IN.some((x) => hasPermission(s.actor, x))) {
@@ -925,6 +956,7 @@ export async function exitWork(s: ScopedSession): Promise<{
     out.noAdministrator = gone?.n ?? 0;
   }
   if (hasPermission(s.actor, p['offboarding.case.raise'])) {
+    out.noticeMissing = await gradesWithoutNotice(s);
     const stuck = await t.tx
       .select()
       .from(exitCases)
@@ -940,7 +972,14 @@ export async function exitWork(s: ScopedSession): Promise<{
     const proposed = await t.tx
       .select()
       .from(exitCases)
-      .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'proposed')));
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          eq(exitCases.stage, 'proposed'),
+          // Never one's own: raising it would be refused.
+          notAbout(userId),
+        ),
+      );
     for (const row of proposed)
       if (await covers(s, row, p['offboarding.case.raise'])) out.proposals += 1;
   }

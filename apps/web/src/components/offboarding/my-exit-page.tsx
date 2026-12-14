@@ -64,6 +64,14 @@ export function MyExitPage() {
           <Exit data={data} />
         ) : data.canResign && data.noticeDays !== null ? (
           <Resign today={data.today} noticeDays={data.noticeDays} />
+        ) : data.canResign ? (
+          <Card data-testid="no-notice">
+            <EmptyState
+              illustration="done"
+              title={t('noNoticeTitle')}
+              description={t('noNoticeBody')}
+            />
+          </Card>
         ) : (
           <Card>
             <EmptyState illustration="done" title={t('noneTitle')} description={t('noneBody')} />

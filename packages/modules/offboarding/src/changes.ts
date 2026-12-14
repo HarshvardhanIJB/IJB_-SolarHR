@@ -28,15 +28,7 @@ import {
 import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
-import {
-  caseRow,
-  event,
-  pendingChangeOf,
-  personUser,
-  settlementOf,
-  updateCase,
-  personToTell,
-} from './load';
+import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase, personToTell, refuseFutureDeath } from './load';
 import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
@@ -96,6 +88,7 @@ export async function requestChange(
       throw new ValidationError('errors.offboarding.badDate');
     if (input.newLastDay < today) throw new ValidationError('errors.offboarding.lastDayPassed');
     newLastDay = input.newLastDay;
+    refuseFutureDeath(row.reason, newLastDay, today);
     releaseKind = (input.release ?? 'none') as Release;
     const problem = releaseProblem({
       reason: row.reason,
@@ -246,6 +239,7 @@ async function applyNewDate(
   const oldDay = row.approvedLastDay!;
   const newDay = change.newLastDay!;
   assertReversible(await reversalProblem(s, row, newDay));
+  refuseFutureDeath(row.reason, newDay, await orgToday(s.tx, s.actor.orgId));
   await refuseUnpaidInLieu(s, (change.release ?? 'none') as Release, row.reason, newDay);
   await cancelSettlementFor(s, row, 'New last working day');
   // An end cannot be moved later in place: it is taken back, then recorded on the new day.

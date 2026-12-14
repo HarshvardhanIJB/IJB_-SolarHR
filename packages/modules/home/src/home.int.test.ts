@@ -463,4 +463,28 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
     const team = await as(sameer, (s) => loadTeam(s, { now: NOW }));
     expect(team.members.map((m) => m.personId)).not.toContain(sameerPerson);
   });
+
+  it('never asks HR to raise a proposed exit of their own', async () => {
+    const own = t.id('person:POS-0002');
+    await t.client.db.update(people).set({ userId: null }).where(eq(people.userId, kavita.userId!));
+    await t.client.db.update(people).set({ userId: kavita.userId }).where(eq(people.id, own));
+    const propose = (personId: string) =>
+      t.client.pool.query(
+        `insert into exit_cases (org_id, person_id, employment_id, reason, origin, stage, raised_on,
+                                 notice_start, proposed_last_day, proposal_key)
+         select e.org_id, e.person_id, e.id, 'end_of_contract', 'proposed', 'proposed', $2, $2,
+                '2027-01-31', 'test:' || e.id
+           from employments e
+          where e.person_id = $1 and e.continued_by_employment_id is null`,
+        [personId, TODAY],
+      );
+    const proposals = async () =>
+      (await as(kavita, (s) => loadHome(s, { now: NOW }))).needs.filter(
+        (n) => n.kind === 'exit_proposal',
+      );
+    await propose(own);
+    expect(await proposals()).toEqual([]);
+    await propose(t.id('person:POS-0011'));
+    expect(await proposals()).toMatchObject([{ count: 1 }]);
+  });
 });

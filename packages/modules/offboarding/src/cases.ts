@@ -34,6 +34,7 @@ import {
   liveJob,
   personToTell,
   personUser,
+  refuseFutureDeath,
   updateCase,
 } from './load';
 import { refuseUnpaidInLieu } from './notice-choices';
@@ -126,6 +127,24 @@ function checkRelease(input: Parameters<typeof releaseProblem>[0]): void {
   if (problem) throw new ValidationError(`errors.offboarding.${problem}`);
 }
 
+/**
+ * The daily job's proposal gives way to the person's own resignation. It is closed, not deleted,
+ * and may be proposed again should the resignation not stand.
+ */
+async function supersedeProposal(s: ScopedSession, caseId: string): Promise<void> {
+  const proposal = await caseRow(s, caseId, { lock: true });
+  if (proposal.stage !== 'proposed') throw new ConflictError('errors.offboarding.caseOpen');
+  await updateCase(s, proposal, { stage: 'dismissed', proposalKey: null });
+  await event(s, proposal, 'superseded', { restricted: true });
+  await s.audit({
+    action: 'offboarding.exit.superseded',
+    entityType: AUDIT.case,
+    entityId: proposal.id,
+    before: { stage: 'proposed' },
+    after: { stage: 'dismissed' },
+  });
+}
+
 /** The employee resigns: notice from today, the grade policy's days, last day the notice end. */
 export async function resign(
   s: ScopedSession,
@@ -139,7 +158,10 @@ export async function resign(
   const today = await orgToday(s.tx, s.actor.orgId);
   const job = await liveJob(s, personId, today);
   if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
-  if (await liveCaseOf(s, job.employmentId)) throw new ConflictError('errors.offboarding.caseOpen');
+  // A contract end or retirement nobody has raised yet never stands in the way of a resignation.
+  const standing = await liveCaseOf(s, job.employmentId);
+  if (standing && standing.stage !== 'proposed')
+    throw new ConflictError('errors.offboarding.caseOpen');
   const required = await gradeNoticeDays(s, job.gradeCode, today);
   const lastDay = input.lastDay ?? noticeEnds(today, required);
   const early = lastDay < noticeEnds(today, required) && required > 0;
@@ -152,6 +174,7 @@ export async function resign(
     release: releaseKind,
     releaseReason: input.releaseReason ?? null,
   });
+  if (standing) await supersedeProposal(s, standing.id);
   const [row] = await oneOpenCase(
     trustedSession(s)
       .tx.insert(exitCases)
@@ -214,8 +237,7 @@ export async function raiseExit(
   const subjectUser = await personUser(s, input.personId);
   if (subjectUser === userId) throw new ConflictError('errors.offboarding.ownExit');
   if (job.endDate) throw new ConflictError('errors.offboarding.alreadyLeaving');
-  if (input.reason === 'death' && input.lastDay > today)
-    throw new ValidationError('errors.offboarding.badDate');
+  refuseFutureDeath(input.reason, input.lastDay, today);
   const noNotice = (NO_NOTICE_REASONS as readonly string[]).includes(input.reason);
   const required = noNotice ? 0 : await gradeNoticeDays(s, job.gradeCode, input.noticeStart);
   checkRelease({
@@ -308,6 +330,7 @@ export async function resubmitExit(
     throw new ConflictError('errors.offboarding.notSentBack');
   const lastDay = raw.lastDay ?? row.proposedLastDay;
   if (!isIsoDate(lastDay)) throw new ValidationError('errors.offboarding.badDate');
+  refuseFutureDeath(row.reason, lastDay, await orgToday(s.tx, s.actor.orgId));
   const early =
     row.noticeRequiredDays > 0 && lastDay < noticeEnds(row.noticeStart, row.noticeRequiredDays);
   const releaseKind: Release =
@@ -417,8 +440,7 @@ export async function decideExit(
   if (input.lastDay) {
     if (!hasPermission(s.actor, p['offboarding.case.approve']))
       throw new AccessDeniedError('errors.offboarding.notApprover');
-    if (row.reason === 'death' && input.lastDay > (await orgToday(s.tx, s.actor.orgId)))
-      throw new ValidationError('errors.offboarding.badDate');
+    refuseFutureDeath(row.reason, input.lastDay, await orgToday(s.tx, s.actor.orgId));
     const releaseKind = (input.release ?? 'none') as Release;
     checkRelease({
       reason: row.reason,
@@ -464,6 +486,7 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   // A death is recorded whoever it is: there is no role to hand over first.
   if (row.reason !== 'death' && (await leavesNoAdministrator(session, row.personId, lastDay)))
     throw new ConflictError('errors.offboarding.onlyAdministrator');
+  refuseFutureDeath(row.reason, lastDay, await orgToday(session.tx, session.actor.orgId));
   // Not for a death: the record must be approved, and the settlement says what payroll paid.
   if (row.reason !== 'death' && (await payrollClosed(session, row.personId, lastDay)))
     throw new ConflictError('errors.offboarding.lastDayPaid');
@@ -561,6 +584,8 @@ export function registerExitApprovals(): void {
   });
   defineApprovalEntity({
     entityType: SEPARATION_ENTITY,
+    // Like the exit module's own reads: nothing of an exit HR raised until it is approved.
+    hiddenFromSubject: true,
     subject: 'person',
     readPermission: p['offboarding.case.read'],
     onApproved,
