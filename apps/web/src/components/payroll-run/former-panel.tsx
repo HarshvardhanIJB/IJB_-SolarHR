@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useDayLabel, useErrorText, type RunDetail } from './hooks';
 
 /**
@@ -37,7 +38,7 @@ export function FormerPanel({ run }: { run: RunDetail }) {
       <div className="flex flex-col gap-3">
         <Banner tone="info" title={t('recovery')} />
         {options.isLoading && <Skeleton className="h-16" rounded="card" />}
-        {options.isError && <Banner tone="negative" title={errorText(options.error)} />}
+        {options.isError && <LoadError query={options} title={errorText(options.error)} />}
         {options.isSuccess && list.length === 0 && (
           <p className="text-callout text-text-2" data-testid="former-none">
             {t('none')}

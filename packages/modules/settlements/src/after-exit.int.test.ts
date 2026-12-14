@@ -118,7 +118,7 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     await as(k.st, k.st.approver, (s) => approveBonusRun(s, { runId: k.bonusRunId }));
     // Dev left on 15 December 2026 (invented), never settled through the system.
     await pool().query(
-      `update employments set end_date = '2026-12-15', end_reason = 'resignation' where person_id = $1`,
+      `update employments set end_date = '2026-12-15', end_reason = 'resignation' where person_id = $1 and continued_by_employment_id is null`,
       [dev()],
     );
     // He keeps a sign-in of his own (as an employee), to open his payment advice.

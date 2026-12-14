@@ -512,7 +512,7 @@ export async function createAfterExitStory(logins: {
   // Dev leaves on 31 March 2026 and keeps a sign-in of his own (as an employee).
   const dev = st.team.fx.persons.dev;
   await pool.query(
-    `update employments set end_date = '2026-03-31', end_reason = 'resignation' where person_id = $1 and end_date is null`,
+    `update employments set end_date = '2026-03-31', end_reason = 'resignation' where person_id = $1 and end_date is null and continued_by_employment_id is null`,
     [dev],
   );
   await pool.query(`update people set user_id = null where user_id = $1`, [logins.former]);
