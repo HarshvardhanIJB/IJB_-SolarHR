@@ -238,18 +238,39 @@ export function refuseFutureDeath(reason: string, lastDay: string, today: string
     throw new ValidationError('errors.offboarding.badDate');
 }
 
+/**
+ * Runs `work` under a savepoint of its own name, undone (its writes and its row locks) if it throws.
+ * Named, because nested `tx.transaction` calls on one handle share a savepoint name.
+ */
+export async function inSavepoint<T>(
+  s: ScopedSession,
+  name: 'offboarding_locks' | 'offboarding_resign',
+  work: () => Promise<T>,
+): Promise<T> {
+  await s.tx.execute(sql.raw(`savepoint ${name}`));
+  try {
+    const out = await work();
+    await s.tx.execute(sql.raw(`release savepoint ${name}`));
+    return out;
+  } catch (error) {
+    await s.tx.execute(sql.raw(`rollback to savepoint ${name}`));
+    await s.tx.execute(sql.raw(`release savepoint ${name}`));
+    throw error;
+  }
+}
+
 /** What was read before a row was locked is no longer so: give the locks back and take them anew. */
 export class RowMoved extends Error {}
 
 /**
- * Runs `attempt` in a savepoint until it stops throwing `RowMoved`; rolling the savepoint back
- * releases the row locks taken inside it. Each further try follows another transaction's committed
+ * Runs `attempt` under a savepoint until it stops throwing `RowMoved`; rolling back to it releases
+ * the row locks taken inside it. Each further try follows another transaction's committed
  * change, so this ends.
  */
 export async function whileMoving<T>(s: ScopedSession, attempt: () => Promise<T>): Promise<T> {
   for (;;) {
     try {
-      return await s.tx.transaction(attempt);
+      return await inSavepoint(s, 'offboarding_locks', attempt);
     } catch (error) {
       if (!(error instanceof RowMoved)) throw error;
     }

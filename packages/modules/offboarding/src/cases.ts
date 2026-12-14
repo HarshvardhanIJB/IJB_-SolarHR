@@ -30,6 +30,7 @@ import {
   caseRow,
   event,
   gradeNoticeDays,
+  inSavepoint,
   leavesNoAdministrator,
   liveCaseOf,
   liveJob,
@@ -372,7 +373,8 @@ export async function resign(
   if (!can(s, p['offboarding.exit.own'])) throw new AccessDeniedError();
   const personId = await myPersonId(s);
   if (!personId) throw new NotFoundError('errors.offboarding.noEmployment');
-  const attempt = () => s.tx.transaction(() => raiseResignation(s, input, userId, personId));
+  const attempt = () =>
+    inSavepoint(s, 'offboarding_resign', () => raiseResignation(s, input, userId, personId));
   try {
     return await attempt();
   } catch (error) {
