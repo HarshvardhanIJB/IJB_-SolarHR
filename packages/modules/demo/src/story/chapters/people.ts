@@ -21,7 +21,6 @@ import {
   roles,
 } from '@solarhr/db';
 import {
-  bandLevels,
   policyBook,
   proposeContribution,
   proposePayAssignment,
@@ -337,7 +336,7 @@ async function ensurePay(
       tally.skip(`${member.name}: no salary band for grade ${member.seat.grade}`);
       return;
     }
-    const [min, , max] = bandLevels(band) as [bigint, bigint, bigint];
+    const { minPaise: min, maxPaise: max } = band;
     const raw = min + ((max - min) * BigInt(Math.round(member.bandAt * 1000))) / 1000n;
     const annual = (raw / 100_000n) * 100_000n;
     const proposal = await ctx.as(HR, (s) =>
