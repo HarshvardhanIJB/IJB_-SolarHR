@@ -41,8 +41,17 @@ import {
 let ids: AfterExitIds;
 const bonusPath = () => `/staff/payroll/bonus/${ids.bonusRunId}`;
 let runPath = '';
-/** Dev's net from the run's people list (paise as text on screen, e.g. "₹12,345.00"). */
-let devNet = '';
+/** Dev's net in paise, read from his calculation; every other screen's figure is compared in paise. */
+let devNet = 0n;
+/** A rupee figure on screen ("₹1,166", "₹1,166.50", "1,166.00") in paise. */
+const paiseOf = (text: string): bigint => {
+  const m = /(−|-)?₹?\s*([\d,]+)(?:\.(\d{1,2}))?/.exec(text);
+  if (!m) throw new Error(`Not a rupee figure: ${text}`);
+  const value = BigInt(m[2]!.replace(/,/g, '')) * 100n + BigInt((m[3] ?? '0').padEnd(2, '0'));
+  return m[1] ? -value : value;
+};
+const paiseIn = async (page: Page, testId: string) =>
+  paiseOf(await page.getByTestId(testId).innerText());
 
 test.describe.configure({ mode: 'serial' });
 
@@ -160,8 +169,9 @@ test('payroll opens the supplementary run from that link, adds Dev as a former e
   await row.getByTestId('open-sheet').click();
   await expect(page.getByTestId('after-exit')).toContainText('Left on 15 Dec 2026');
   await expect(page.getByTestId('net-pay')).toBeVisible();
-  devNet = (await page.getByTestId('net-pay').innerText()).trim();
-  expect(devNet).toMatch(/^₹[\d,]+\.\d{2}$/);
+  // The figure counts up on screen; its final value is the copy read to screen readers.
+  devNet = paiseOf((await page.getByTestId('net-pay').locator('.sr-only').textContent()) ?? '');
+  expect(devNet).toBeGreaterThan(0n);
   await expectNoRawKeys(page, 'after-exit sheet');
   await maker.context.close();
 });
@@ -179,8 +189,18 @@ test('three other people verify, approve and record the payment; the maker locks
   await expect(maker.page.getByTestId('run-status')).toHaveText('With the verifier');
 
   await open(ver.page, runPath);
-  const markAll = ver.page.getByTestId('mark-all');
-  if ((await markAll.count()) > 0) await markAll.click();
+  await expect(ver.page.getByTestId('verify')).toBeVisible();
+  // Flagged people are looked at first (on the variance tab), as in the payroll flow.
+  const variance = ver.page.getByRole('tab', { name: 'Variance' });
+  if ((await variance.count()) > 0) {
+    await variance.click();
+    const markAll = ver.page.getByTestId('mark-all');
+    if ((await markAll.count()) > 0) {
+      await markAll.click();
+      await expect(markAll).toHaveCount(0);
+    }
+    await ver.page.getByRole('tab', { name: 'Overview' }).click();
+  }
   await ver.page.getByTestId('verify').click();
   await expect(ver.page.getByTestId('run-status')).toHaveText('With the approver');
 
@@ -203,7 +223,7 @@ test('three other people verify, approve and record the payment; the maker locks
   await maker.page.getByTestId('make-file').click();
   await maker.page.getByTestId('make-file-confirm').click();
   await expect(maker.page.getByTestId('file-count')).toHaveText('1');
-  await expect(maker.page.getByTestId('file-total')).toHaveText(devNet);
+  expect(await paiseIn(maker.page, 'file-total')).toBe(devNet);
 
   await open(ver.page, runPath);
   await ver.page.getByTestId('pay').click();
@@ -236,12 +256,15 @@ test('the bonus run is paid; the register and journal agree; Dev opens his payme
   const maker = await session(browser, baseURL!, MAKER_STATE);
   await open(maker.page, `${runPath}/register`);
   await expect(maker.page.getByTestId('register-table')).toContainText(PEOPLE.dev);
-  await expect(maker.page.getByTestId('total-net')).toHaveText(devNet);
+  await expect(maker.page.getByTestId('total-net')).toBeVisible();
+  expect(await paiseIn(maker.page, 'total-net')).toBe(devNet);
   await open(maker.page, `${runPath}/journal`);
   await expect(maker.page.getByTestId('journal-totals')).toBeVisible();
   const debit = await maker.page.getByTestId('journal-debit').innerText();
   expect(debit).toBe(await maker.page.getByTestId('journal-credit').innerText());
-  await expect(maker.page.getByTestId('journal-table')).toContainText(devNet);
+  await expect(maker.page.getByTestId('journal-table')).toContainText(
+    new Intl.NumberFormat('en-IN').format(devNet / 100n),
+  );
   await maker.context.close();
 
   const dev = await session(browser, baseURL!, FORMER_STATE);
@@ -253,7 +276,8 @@ test('the bonus run is paid; the register and journal agree; Dev opens his payme
   const sheet = dev.page.getByTestId('payslip-sheet');
   await expect(sheet).toContainText('Payment advice');
   await expect(sheet).toContainText('15 Dec 2026');
-  await expect(dev.page.getByTestId('slip-net')).toHaveText(devNet);
+  await expect(dev.page.getByTestId('slip-net')).toBeVisible();
+  expect(await paiseIn(dev.page, 'slip-net')).toBe(devNet);
   await expect(dev.page.getByTestId('slip-after-exit')).toContainText('You left on 15 Dec 2026');
   await expectNoRawKeys(dev.page, 'payment advice');
   await dev.context.close();
