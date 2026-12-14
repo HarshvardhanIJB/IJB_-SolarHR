@@ -130,15 +130,10 @@ export async function personUser(s: ScopedSession, personId: string): Promise<st
 export async function settlementOf(
   s: ScopedSession,
   settlementId: string | null,
-): Promise<{ id: string; status: string; dueOn: string | null; paidOn: string | null } | null> {
+): Promise<typeof settlements.$inferSelect | null> {
   if (!settlementId) return null;
   const [row] = await trustedSession(s)
-    .tx.select({
-      id: settlements.id,
-      status: settlements.status,
-      dueOn: settlements.dueOn,
-      paidOn: settlements.paidOn,
-    })
+    .tx.select()
     .from(settlements)
     .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, settlementId)));
   return row ?? null;

@@ -727,6 +727,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../movements
       '@solarhr/module-payroll-outputs':
         specifier: workspace:*
         version: link:../payroll-outputs

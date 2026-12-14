@@ -39,7 +39,6 @@ import {
   useExitFail,
 } from './shared';
 
-
 /** One exit case: the record HR, approvers and the departments clearing it work from. */
 export function ExitPage({ caseId }: { caseId: string }) {
   const t = useNs('offboarding.case');
@@ -475,12 +474,7 @@ function Settlement({ view }: { view: View }) {
     <Card data-testid="settlement">
       <CardHeader title={t('title')} />
       {[...new Set(s.lateRecoveries.map((l) => l.approvedOn))].map((on) => (
-        <Banner
-          key={on}
-          tone="warning"
-          title={t('lateTitle', { date: day(on) })}
-          className="mb-4"
-        >
+        <Banner key={on} tone="warning" title={t('lateTitle', { date: day(on) })} className="mb-4">
           {t('lateBody')}
         </Banner>
       ))}

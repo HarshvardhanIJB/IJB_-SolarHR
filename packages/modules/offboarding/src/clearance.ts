@@ -48,9 +48,7 @@ export async function clearanceOf(
   const items = await trustedSession(s)
     .tx.select()
     .from(exitClearanceItems)
-    .where(
-      and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.caseId, row.id)),
-    )
+    .where(and(eq(exitClearanceItems.orgId, s.actor.orgId), eq(exitClearanceItems.caseId, row.id)))
     .orderBy(asc(exitClearanceItems.sortOrder), asc(exitClearanceItems.itemKey));
   const assets = await assetsStateOf(s, row.personId);
   return {

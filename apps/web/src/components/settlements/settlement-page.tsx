@@ -274,6 +274,7 @@ function Notices({ view }: { view: SettlementView }) {
 /** Asset recoveries approved after the figures were fixed, and the next step for where it stands. */
 function LateRecoveries({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.detail');
+  const day = useDayLabel();
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const record = trpc.settlements.settlement.recordLateRecovery.useMutation({

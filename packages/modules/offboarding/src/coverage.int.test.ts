@@ -184,7 +184,9 @@ describe.skipIf(!gate.available)('exit cases, the rest (database)', { timeout: 1
     const items = (await as(hrAdmin, (s) => getExit(s, first))).clearance!.items;
     const id = (department: string) => items.find((i) => i.department === department)!.id;
     expect(
-      await refusal(as(it, (s) => signOffItem(s, { itemId: id('Administration'), status: 'cleared' }))),
+      await refusal(
+        as(it, (s) => signOffItem(s, { itemId: id('Administration'), status: 'cleared' })),
+      ),
     ).toBe('errors.core.notFound');
     await as(it, (s) => signOffItem(s, { itemId: id('IT'), status: 'cleared' }));
     await as(office, (s) => signOffItem(s, { itemId: id('Administration'), status: 'cleared' }));

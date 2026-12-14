@@ -13,7 +13,7 @@ import {
   Textarea,
   toast,
 } from '@solarhr/ui';
-import { HR_REASONS, noticeEnds } from '@solarhr/module-offboarding/pure';
+import { HR_REASONS, noticeEnds, type Release } from '@solarhr/module-offboarding/pure';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -23,7 +23,6 @@ import { ReleaseField } from './release-field';
 import { day, ExitDate, useExitError, useExitFail } from './shared';
 
 type HrReason = (typeof HR_REASONS)[number];
-type Release = 'none' | 'early_release' | 'waiver';
 
 /** HR records an exit: who, the kind, notice start and last working day, any release. */
 export function NewExitPage({
@@ -201,7 +200,9 @@ export function NewExitPage({
                   variant="primary"
                   loading={raise.isPending}
                   disabled={
-                    !reason || !last || (short && (release === 'none' || releaseReason.trim().length < 3))
+                    !reason ||
+                    !last ||
+                    (short && (release === 'none' || releaseReason.trim().length < 3))
                   }
                   onClick={send}
                   data-testid="raise-exit"

@@ -34,7 +34,10 @@ describe.skipIf(!gate.available)('exit proposals (database)', { timeout: 120_000
     withScope(t.client.db, actor, work);
   const run = (on = today) => runOffboardingDaily(t.client.db, { now: noon(on) });
   const casesOf = (code: string) =>
-    t.client.db.select().from(exitCases).where(eq(exitCases.personId, person(code)));
+    t.client.db
+      .select()
+      .from(exitCases)
+      .where(eq(exitCases.personId, person(code)));
 
   /** A converted fixed-term joining of the person's current employment, ending on `end`. */
   async function contract(code: string, end: string): Promise<void> {
@@ -113,7 +116,11 @@ describe.skipIf(!gate.available)('exit proposals (database)', { timeout: 120_000
   it('never approves a proposal by itself, even once its date has passed', async () => {
     await run(addDays(today, 90));
     const [row] = await casesOf('POS-0011');
-    expect(row).toMatchObject({ stage: 'proposed', approvedLastDay: null, approvalRequestId: null });
+    expect(row).toMatchObject({
+      stage: 'proposed',
+      approvedLastDay: null,
+      approvalRequestId: null,
+    });
     const [job] = await t.client.db
       .select()
       .from(employments)

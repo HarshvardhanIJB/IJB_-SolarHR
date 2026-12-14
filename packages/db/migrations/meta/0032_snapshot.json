@@ -1,5 +1,5 @@
 {
-  "id": "71d327fa-1eff-490f-ab8e-bfd201a455e9",
+  "id": "d2b12116-293c-4bce-8beb-5f3d9eafff75",
   "prevId": "8d413570-5932-46bc-ac8b-1a0bb59b87e7",
   "version": "7",
   "dialect": "postgresql",
@@ -47462,6 +47462,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "late_recovery_lines": {
+          "name": "late_recovery_lines",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "ended_employment": {
           "name": "ended_employment",
           "type": "boolean",
@@ -48021,13 +48027,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "employment_ended": {
-          "name": "employment_ended",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "settlement_id": {
           "name": "settlement_id",
           "type": "uuid",
@@ -48101,9 +48100,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "ended_assignments": {
-          "name": "ended_assignments",
+        "access_record": {
+          "name": "access_record",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_problem": {
+          "name": "access_problem",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -48247,6 +48252,58 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "exit_cases_person_user_id_users_id_fk": {
+          "name": "exit_cases_person_user_id_users_id_fk",
+          "tableFrom": "exit_cases",
+          "tableTo": "users",
+          "columnsFrom": [
+            "person_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "exit_cases_raised_by_users_id_fk": {
+          "name": "exit_cases_raised_by_users_id_fk",
+          "tableFrom": "exit_cases",
+          "tableTo": "users",
+          "columnsFrom": [
+            "raised_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "exit_cases_approval_request_id_approval_requests_id_fk": {
+          "name": "exit_cases_approval_request_id_approval_requests_id_fk",
+          "tableFrom": "exit_cases",
+          "tableTo": "approval_requests",
+          "columnsFrom": [
+            "approval_request_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "exit_cases_settlement_id_settlements_id_fk": {
+          "name": "exit_cases_settlement_id_settlements_id_fk",
+          "tableFrom": "exit_cases",
+          "tableTo": "settlements",
+          "columnsFrom": [
+            "settlement_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "exit_cases_legal_entity_id_legal_entities_id_fk": {
           "name": "exit_cases_legal_entity_id_legal_entities_id_fk",
           "tableFrom": "exit_cases",
@@ -48299,7 +48356,7 @@
         },
         "exit_cases_release_ck": {
           "name": "exit_cases_release_ck",
-          "value": "\"exit_cases\".\"release\" in ('none', 'early_release', 'waiver')"
+          "value": "\"exit_cases\".\"release\" in ('none', 'early_release', 'waiver', 'in_lieu')"
         },
         "exit_cases_release_reason_ck": {
           "name": "exit_cases_release_reason_ck",
@@ -48308,6 +48365,10 @@
         "exit_cases_access_ck": {
           "name": "exit_cases_access_ck",
           "value": "\"exit_cases\".\"access_state\" in ('staff', 'former', 'disabled')"
+        },
+        "exit_cases_access_problem_ck": {
+          "name": "exit_cases_access_problem_ck",
+          "value": "\"exit_cases\".\"access_problem\" is null or \"exit_cases\".\"access_problem\" in ('not_changed', 'only_administrator', 'former_access', 'not_closed', 'still_employed', 'changed_by_hand')"
         },
         "exit_cases_rehire_ck": {
           "name": "exit_cases_rehire_ck",

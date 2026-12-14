@@ -1,5 +1,5 @@
 import { and, eq, gte, isNull, ne, or, sql } from '@solarhr/db/orm';
-import { employments, exitCases, type ExitAccessProblem, type ExitCaseRow } from '@solarhr/db';
+import { employments, type exitCases, type ExitAccessProblem, type ExitCaseRow } from '@solarhr/db';
 import { changeExitAccess, DomainError, type ScopedSession } from '@solarhr/core';
 import { trustedSession } from './context';
 import { personUser } from './load';

@@ -44,7 +44,6 @@ CREATE TABLE "exit_cases" (
 	"approval_request_id" uuid,
 	"approved_by" uuid,
 	"decided_at" timestamp with time zone,
-	"employment_ended" boolean DEFAULT false NOT NULL,
 	"settlement_id" uuid,
 	"settlement_problem" text,
 	"clearance_override_reason" text,
@@ -57,7 +56,8 @@ CREATE TABLE "exit_cases" (
 	"access_state" text DEFAULT 'staff' NOT NULL,
 	"access_until" date,
 	"access_changed_at" timestamp with time zone,
-	"ended_assignments" jsonb,
+	"access_record" jsonb,
+	"access_problem" text,
 	"proposal_key" text,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
@@ -67,9 +67,10 @@ CREATE TABLE "exit_cases" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "exit_cases_stage_ck" CHECK ("exit_cases"."stage" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')),
 	CONSTRAINT "exit_cases_origin_ck" CHECK ("exit_cases"."origin" in ('employee', 'hr', 'proposed')),
-	CONSTRAINT "exit_cases_release_ck" CHECK ("exit_cases"."release" in ('none', 'early_release', 'waiver')),
+	CONSTRAINT "exit_cases_release_ck" CHECK ("exit_cases"."release" in ('none', 'early_release', 'waiver', 'in_lieu')),
 	CONSTRAINT "exit_cases_release_reason_ck" CHECK ("exit_cases"."release" = 'none' or "exit_cases"."release_reason" is not null),
 	CONSTRAINT "exit_cases_access_ck" CHECK ("exit_cases"."access_state" in ('staff', 'former', 'disabled')),
+	CONSTRAINT "exit_cases_access_problem_ck" CHECK ("exit_cases"."access_problem" is null or "exit_cases"."access_problem" in ('not_changed', 'only_administrator', 'former_access', 'not_closed', 'still_employed', 'changed_by_hand')),
 	CONSTRAINT "exit_cases_rehire_ck" CHECK ("exit_cases"."rehire_status" is null or "exit_cases"."rehire_status" in ('eligible', 'not_eligible', 'conditional')),
 	CONSTRAINT "exit_cases_dates_ck" CHECK ("exit_cases"."proposed_last_day" >= "exit_cases"."notice_start" or "exit_cases"."reason" in ('death', 'disablement')),
 	CONSTRAINT "exit_cases_notice_ck" CHECK ("exit_cases"."notice_required_days" >= 0 and "exit_cases"."notice_required_days" <= 365)
@@ -152,6 +153,7 @@ CREATE TABLE "exit_letters" (
 );
 --> statement-breakpoint
 ALTER TABLE "exit_letters" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "late_recovery_lines" jsonb;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_case_id_exit_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."exit_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -160,6 +162,10 @@ ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_department_id_
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_employment_id_employments_id_fk" FOREIGN KEY ("employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_person_user_id_users_id_fk" FOREIGN KEY ("person_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_raised_by_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_approval_request_id_approval_requests_id_fk" FOREIGN KEY ("approval_request_id") REFERENCES "public"."approval_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_settlement_id_settlements_id_fk" FOREIGN KEY ("settlement_id") REFERENCES "public"."settlements"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_clearance_items" ADD CONSTRAINT "exit_clearance_items_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -298,8 +304,6 @@ REVOKE UPDATE, DELETE, TRUNCATE ON exit_events, exit_interviews FROM solarhr_app
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON exit_cases, exit_case_changes, exit_clearance_items, exit_letters FROM solarhr_app;
 --> statement-breakpoint
-ALTER TABLE "settlements" ADD COLUMN "late_recovery_lines" jsonb;
---> statement-breakpoint
 CREATE OR REPLACE FUNCTION settlements_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -395,4 +399,3 @@ BEGIN
   RETURN NEW;
 END
 $$;
---> statement-breakpoint

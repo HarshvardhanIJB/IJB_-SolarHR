@@ -152,9 +152,9 @@ describe.skipIf(!gate.available)('notice releases and the held settlement (datab
       blocks: [{ code: 'CLEARANCE_PENDING', href: `/staff/people/exits/${caseId}` }],
       can: { send: false },
     });
-    expect(await refusal(as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId })))).toBe(
-      'errors.settlements.blocked',
-    );
+    expect(
+      await refusal(as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }))),
+    ).toBe('errors.settlements.blocked');
     for (const item of await items()) await sign(item.id, 'cleared');
     expect(await view()).toMatchObject({ blocks: [], can: { send: true } });
   });
@@ -163,15 +163,15 @@ describe.skipIf(!gate.available)('notice releases and the held settlement (datab
     await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
     const [item] = await items();
     await sign(item!.id, 'not_cleared');
-    expect(await refusal(as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId })))).toBe(
-      'errors.settlements.blocked',
-    );
+    expect(
+      await refusal(as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }))),
+    ).toBe('errors.settlements.blocked');
     await sign(item!.id, 'cleared');
     await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
     await sign(item!.id, 'not_cleared');
-    expect(await refusal(as(st, st.approver, (s) => approveSettlement(s, { id: settlementId })))).toBe(
-      'errors.settlements.blocked',
-    );
+    expect(
+      await refusal(as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }))),
+    ).toBe('errors.settlements.blocked');
     expect((await view()).status).toBe('verified');
   });
 

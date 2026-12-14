@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { and, eq } from '@solarhr/db/orm';
-import { exitCaseChanges, type ExitCaseChangeRow } from '@solarhr/db';
+import { EXIT_RELEASES, exitCaseChanges, type ExitCaseChangeRow } from '@solarhr/db';
 import {
   AccessDeniedError,
   changeExitAccess,
@@ -28,7 +28,15 @@ import {
 import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
-import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase, personToTell } from './load';
+import {
+  caseRow,
+  event,
+  pendingChangeOf,
+  personUser,
+  settlementOf,
+  updateCase,
+  personToTell,
+} from './load';
 import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
@@ -47,7 +55,7 @@ export const changeInput = z.object({
   caseId: z.uuid(),
   kind: z.enum(['withdraw', 'change_date']),
   newLastDay: z.string().refine(isIsoDate).nullish(),
-  release: z.enum(['none', 'early_release', 'waiver']).nullish(),
+  release: z.enum(EXIT_RELEASES).nullish(),
   releaseReason: z.string().trim().max(300).nullish(),
   reason: z.string().trim().min(3).max(500),
 });

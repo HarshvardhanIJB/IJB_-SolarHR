@@ -65,7 +65,12 @@ describe.skipIf(!gate.available)('access after an exit (database)', () => {
         })
         .returning({ id: roleAssignments.id })
     )[0]!.id;
-  const leave = (userId: string, lastWorkingDay: string, accessUntil: string, formerSpec = formerRole) =>
+  const leave = (
+    userId: string,
+    lastWorkingDay: string,
+    accessUntil: string,
+    formerSpec = formerRole,
+  ) =>
     run((tx) =>
       changeExitAccess(tx, actor(), {
         mode: 'leave',

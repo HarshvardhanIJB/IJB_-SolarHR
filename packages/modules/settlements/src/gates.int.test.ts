@@ -81,9 +81,9 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
       blocks: [{ code: 'CLEARANCE_PENDING', href: '/somewhere' }],
       can: { send: false },
     });
-    await expect(
-      as(st, st.preparer, (s) => sendForVerification(s, { id })),
-    ).rejects.toMatchObject({ code: 'errors.settlements.blocked' });
+    await expect(as(st, st.preparer, (s) => sendForVerification(s, { id }))).rejects.toMatchObject({
+      code: 'errors.settlements.blocked',
+    });
   });
 
   it('goes on once the gate opens, and stops again at verification if it shuts', async () => {

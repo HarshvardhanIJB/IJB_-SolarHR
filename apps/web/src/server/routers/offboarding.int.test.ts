@@ -47,7 +47,12 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.noticeChoices': (c) =>
     c.offboarding.noticeChoices({ reason: 'termination', lastDay: DATE }),
   'offboarding.raise': (c, i) =>
-    c.offboarding.raise({ personId: i.personId, reason: 'termination', noticeStart: DATE, lastDay: DATE }),
+    c.offboarding.raise({
+      personId: i.personId,
+      reason: 'termination',
+      noticeStart: DATE,
+      lastDay: DATE,
+    }),
   'offboarding.decide': (c, i) => c.offboarding.decide({ caseId: i.caseId, action: 'reject' }),
   'offboarding.resubmit': (c, i) => c.offboarding.resubmit({ caseId: i.caseId }),
   'offboarding.withdraw': (c, i) => c.offboarding.withdraw({ caseId: i.caseId }),
@@ -66,7 +71,8 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.settlement.open': (c, i) => c.offboarding.settlement.open({ caseId: i.caseId }),
   'offboarding.restoreAccess': (c, i) =>
     c.offboarding.restoreAccess({ caseId: i.caseId, reason: 'Reinstated after appeal' }),
-  'offboarding.letters.signatories': (c, i) => c.offboarding.letters.signatories({ caseId: i.caseId }),
+  'offboarding.letters.signatories': (c, i) =>
+    c.offboarding.letters.signatories({ caseId: i.caseId }),
   'offboarding.letters.prepare': (c, i) =>
     c.offboarding.letters.prepare({ caseId: i.caseId, signerUserId: ID }),
   'offboarding.letters.sign': (c, i) =>

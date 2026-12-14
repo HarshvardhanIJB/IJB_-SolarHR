@@ -15,7 +15,11 @@ import { HR_REASONS } from './pure/stages';
 
 export type InLieuState = 'offered' | 'not_for_kind' | 'policy_off' | 'no_policy';
 
-async function inLieuState(s: ScopedSession, reason: string, lastDay: string): Promise<InLieuState> {
+async function inLieuState(
+  s: ScopedSession,
+  reason: string,
+  lastDay: string,
+): Promise<InLieuState> {
   if (!releasesFor(reason).includes('in_lieu')) return 'not_for_kind';
   try {
     const { policy } = readSettlementPolicy(await rulesBook(s), lastDay);

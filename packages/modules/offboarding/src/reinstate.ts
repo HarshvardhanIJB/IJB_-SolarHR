@@ -1,10 +1,6 @@
 import { and, desc, eq } from '@solarhr/db/orm';
 import { auditLog, type ExitCaseRow } from '@solarhr/db';
-import {
-  ConflictError,
-  ValidationError,
-  type ScopedSession,
-} from '@solarhr/core';
+import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { writeTypedExit } from './apply';
 import { requireInScope } from './cases';
 import { restoreAccess } from './changes';

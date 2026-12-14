@@ -18,15 +18,7 @@ import { changeAccess, hasOtherJob } from './account';
 import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { orgToday } from './context';
-import {
-  caseRow,
-  employmentRow,
-  event,
-  liveCaseOf,
-  liveJob,
-  personUser,
-  updateCase,
-} from './load';
+import { caseRow, employmentRow, event, liveCaseOf, liveJob, personUser, updateCase } from './load';
 import { markReinstated } from './reinstate';
 import { employmentReopened } from './pure/stages';
 import { FORMER_ROLE } from './permissions';
@@ -159,13 +151,7 @@ export async function leaveOne(
     await markReinstated(s, row);
     return nothing;
   }
-  const { failed = false, ...access } = await changeAccess(
-    s,
-    row,
-    row.approvedLastDay,
-    today,
-    now,
-  );
+  const { failed = false, ...access } = await changeAccess(s, row, row.approvedLastDay, today, now);
   await updateCase(s, row, { ...access, stage: 'left' });
   const unchanged =
     access.accessProblem === 'not_changed' || access.accessProblem === 'only_administrator';

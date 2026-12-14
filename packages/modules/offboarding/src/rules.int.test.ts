@@ -341,7 +341,7 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     const first = await caseOf(id);
     const later = addDays(today, 25);
     const view = await as(rohan, (s) => myExit(s));
-    const early = later < view.exit!.noticeEnds;
+    const early = later < view.exit!.noticeEnds!;
     const change = await as(rohan, (s) =>
       requestChange(s, {
         caseId: id,
@@ -397,7 +397,7 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
       ),
     ).toBe('errors.offboarding.seatTaken');
     // An earlier day is still possible: the seat stays free before the new holder starts.
-    const short = addDays(today, 18) < (await as(rohan, (s) => myExit(s))).exit!.noticeEnds;
+    const short = addDays(today, 18) < (await as(rohan, (s) => myExit(s))).exit!.noticeEnds!;
     const change = await as(rohan, (s) =>
       requestChange(s, {
         caseId: rohanCase,

@@ -52,7 +52,12 @@ describe('notice', () => {
     const base = { noticeStart: '2026-12-01', requiredDays: 60, lastDay: '2026-12-10' };
     const why = 'Said at the desk';
     expect(
-      releaseProblem({ ...base, reason: 'termination', release: 'early_release', releaseReason: why }),
+      releaseProblem({
+        ...base,
+        reason: 'termination',
+        release: 'early_release',
+        releaseReason: why,
+      }),
     ).toBe('releaseNotAllowed');
     expect(
       releaseProblem({ ...base, reason: 'dismissal', release: 'in_lieu', releaseReason: why }),

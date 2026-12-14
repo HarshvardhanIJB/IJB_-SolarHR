@@ -154,29 +154,29 @@ export async function resign(
   });
   const [row] = await oneOpenCase(
     trustedSession(s)
-    .tx.insert(exitCases)
-    .values({
-      orgId: s.actor.orgId,
-      personId,
-      employmentId: job.employmentId,
-      personUserId: userId,
-      reason: 'resignation',
-      origin: 'employee',
-      stage: 'pending',
-      raisedOn: today,
-      raisedBy: userId,
-      noticeRequiredDays: required,
-      noticeStart: today,
-      proposedLastDay: lastDay,
-      release: releaseKind,
-      releaseReason: early ? input.releaseReason!.trim() : null,
-      note: input.note?.trim() || null,
-      legalEntityId: job.legalEntityId,
-      departmentId: job.departmentId,
-      createdBy: userId,
-      updatedBy: userId,
-    })
-    .returning(),
+      .tx.insert(exitCases)
+      .values({
+        orgId: s.actor.orgId,
+        personId,
+        employmentId: job.employmentId,
+        personUserId: userId,
+        reason: 'resignation',
+        origin: 'employee',
+        stage: 'pending',
+        raisedOn: today,
+        raisedBy: userId,
+        noticeRequiredDays: required,
+        noticeStart: today,
+        proposedLastDay: lastDay,
+        release: releaseKind,
+        releaseReason: early ? input.releaseReason!.trim() : null,
+        note: input.note?.trim() || null,
+        legalEntityId: job.legalEntityId,
+        departmentId: job.departmentId,
+        createdBy: userId,
+        updatedBy: userId,
+      })
+      .returning(),
   );
   const requestId = await submit(s, RESIGNATION_ENTITY, row!, `Resignation: ${job.personName}`);
   await updateCase(s, row!, { approvalRequestId: requestId });
@@ -256,16 +256,16 @@ export async function raiseExit(
       throw new ConflictError('errors.offboarding.caseOpen');
     [row] = (await oneOpenCase(
       trustedSession(s)
-      .tx.insert(exitCases)
-      .values({
-        ...values,
-        orgId: s.actor.orgId,
-        personId: input.personId,
-        employmentId: job.employmentId,
-        origin: 'hr',
-        createdBy: userId,
-      })
-      .returning(),
+        .tx.insert(exitCases)
+        .values({
+          ...values,
+          orgId: s.actor.orgId,
+          personId: input.personId,
+          employmentId: job.employmentId,
+          origin: 'hr',
+          createdBy: userId,
+        })
+        .returning(),
     )) as [ExitCaseRow];
   }
   // A termination, retrenchment or dismissal must not reach its person before it is decided: its
@@ -477,7 +477,8 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   await createChecklist(session, approved, today);
   if (row.reason === 'death') {
     // The sign-in of someone who died is closed now, not when the daily job next runs.
-    const { failed: _, ...access } = await changeAccess(session, approved, lastDay, today, now());
+    const access = await changeAccess(session, approved, lastDay, today, now());
+    delete access.failed;
     approved = await updateCase(session, approved, access);
   }
   approved = await settleFor(session, approved, lastDay, approved.release as Release);

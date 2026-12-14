@@ -173,10 +173,7 @@ export async function listExits(
             })
             .from(settlements)
             .where(
-              and(
-                eq(settlements.orgId, s.actor.orgId),
-                inArray(settlements.id, settlementIds),
-              ),
+              and(eq(settlements.orgId, s.actor.orgId), inArray(settlements.id, settlementIds)),
             )
         ).map((x) => [x.id, x]),
   );
@@ -766,9 +763,10 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
         label: i.label,
         status: i.status,
       })),
-      assetsCleared: own && clearance
-        ? clearance.assets.outstanding === 0 && clearance.assets.clearanceStatus !== 'pending'
-        : null,
+      assetsCleared:
+        own && clearance
+          ? clearance.assets.outstanding === 0 && clearance.assets.clearanceStatus !== 'pending'
+          : null,
       interview: answered,
       // Only signed letters are the person's to download.
       letters: letters.filter((l) => l.status === 'signed'),
@@ -916,8 +914,7 @@ export async function exitWork(s: ScopedSession): Promise<{
           notAbout(userId),
         ),
       );
-    for (const row of stuck)
-      if (await covers(s, row, p['offboarding.case.raise'])) out.access += 1;
+    for (const row of stuck) if (await covers(s, row, p['offboarding.case.raise'])) out.access += 1;
     const proposed = await t.tx
       .select()
       .from(exitCases)
@@ -933,11 +930,7 @@ export async function exitWork(s: ScopedSession): Promise<{
       .select()
       .from(exitCases)
       .where(
-        and(
-          eq(exitCases.orgId, s.actor.orgId),
-          eq(exitCases.stage, 'approved'),
-          notAbout(userId),
-        ),
+        and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'approved'), notAbout(userId)),
       );
     for (const row of open) {
       if (!row.settlementId || row.clearanceOverrideAt) continue;
