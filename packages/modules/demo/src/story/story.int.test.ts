@@ -197,7 +197,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     );
     expect(people!.n).toBeGreaterThanOrEqual(34);
     const runs = await one<{ status: string; n: number }>(
-      `select status, count(*)::int as n from payroll_runs group by status`,
+      `select status, count(*)::int as n from payroll_runs where kind = 'regular' group by status`,
     );
     const by = Object.fromEntries(runs.map((r) => [r.status, r.n]));
     expect(by['paid']).toBe(4);

@@ -44,7 +44,7 @@ import {
   sendForVerification as sendSettlementForVerification,
   verifySettlement,
 } from '@solarhr/module-settlements';
-import { addDays, lastDayOf } from '../clock';
+import { addDays, addMonths, lastDayOf } from '../clock';
 import { CAST } from '../cast';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, timeline, type Timeline } from '../timeline';
@@ -127,14 +127,19 @@ async function payGroups(ctx: StoryContext, line: Timeline) {
     .sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
-async function regularRun(ctx: StoryContext, payGroupId: string, month: string) {
+async function regularRun(
+  ctx: StoryContext,
+  payGroupId: string,
+  month: string,
+  kind: 'regular' | 'supplementary' = 'regular',
+) {
   const [row] = await ctx.db
     .select()
     .from(payrollRuns)
     .where(
       and(
         eq(payrollRuns.payGroupId, payGroupId),
-        eq(payrollRuns.kind, 'regular'),
+        eq(payrollRuns.kind, kind),
         eq(payrollRuns.periodFrom, `${month}-01`),
         ne(payrollRuns.status, 'cancelled'),
       ),
@@ -278,21 +283,34 @@ async function advance(
   month: string,
   target: 'paid' | 'locked' | 'draft',
   line: Timeline,
+  kind: 'regular' | 'supplementary' = 'regular',
 ) {
   const index = monthIndex(line, month);
-  const payDate = lastDayOf(month);
+  // A supplementary run of a month is paid with the next month's salaries.
+  const payDate = lastDayOf(kind === 'regular' ? month : addMonths(month, 1));
+  const find = () => regularRun(ctx, group.id, month, kind);
   const prepareAt = ctx.clock.at(
-    target === 'draft' ? ctx.today : addDays(line.period(month).to, 3),
+    target === 'draft'
+      ? ctx.today
+      : kind === 'regular'
+        ? addDays(line.period(month).to, 3)
+        : addDays(payDate, -4),
     '10:00',
   );
   const at = target === 'draft' ? ctx.clock.now : prepareAt;
   ctx.clock.pin(at);
-  let run = await regularRun(ctx, group.id, month);
+  let run = await find();
   if (!run) {
     await ctx.as(PREPARER, (s) =>
-      createRun(s, { payGroupId: group.id, kind: 'regular', month }, { now: at }),
+      createRun(
+        s,
+        kind === 'regular'
+          ? { payGroupId: group.id, kind, month }
+          : { payGroupId: group.id, kind, month, label: 'Released held salary', payDate },
+        { now: at },
+      ),
     );
-    run = await regularRun(ctx, group.id, month);
+    run = await find();
     tally.add('runs made');
   } else if (run.status === target || (target === 'locked' && run.status === 'paid')) {
     tally.add('runs kept');
@@ -303,25 +321,33 @@ async function advance(
     target === 'draft' ? v.month === 'current' && index === 3 : v.month === index,
   );
   if (run.status === 'draft') {
-    await variety(ctx, tally, { id: run.id, legalEntityId: group.legalEntityId }, plans, at);
+    if (kind === 'regular')
+      await variety(ctx, tally, { id: run.id, legalEntityId: group.legalEntityId }, plans, at);
     if (target === 'draft') return;
     await decideWaiting(ctx, run.id, at);
-    // A hold of an earlier month is released in this run (paid once, without recalculating).
-    const releasable = await ctx.as(PREPARER, (s) => releasableHolds(s, { payGroupId: group.id }));
-    for (const hold of releasable.filter((h) => h.periodFrom < `${month}-01`)) {
-      await part(tally, `release of a held salary in ${month}`, async () => {
+    if (kind === 'supplementary') {
+      // The held salary of the month is released here (paid once, as computed then). Released in a
+      // supplementary run rather than the next regular one: a release added to the person's own
+      // row of a regular run gets no payslip (payroll outputs makes release slips only for release
+      // rows), so the slips would not add up to the run.
+      const releasable = await ctx.as(PREPARER, (s) =>
+        releasableHolds(s, { payGroupId: group.id }),
+      );
+      for (const hold of releasable.filter((h) => h.periodFrom === `${month}-01`)) {
         await ctx.as(PREPARER, (s) => selectRelease(s, { runId: run!.id, holdId: hold.id }));
         tally.add('held salaries released');
-      });
+      }
     }
-    await settleLeaver(ctx, tally, month, at);
-    await completeLateRecords(ctx, tally);
-    await excludeIncomplete(ctx, tally, run.id);
+    if (kind === 'regular') {
+      await settleLeaver(ctx, tally, month, at);
+      await completeLateRecords(ctx, tally);
+      await excludeIncomplete(ctx, tally, run.id);
+    }
     await ctx.as(PREPARER, (s) => queueCompute(s, { runId: run!.id }, { now: at }));
     const swept = await runComputeSweep(ctx.db, { now: at });
     if (swept.failed > 0) throw new Error(`the ${group.code} run of ${month} did not compute`);
     await ctx.as(PREPARER, (s) => sendRunForVerification(s, { runId: run!.id }));
-    run = (await regularRun(ctx, group.id, month))!;
+    run = (await find())!;
   }
   if (run.status === 'verifying') {
     const variance = await ctx.as(CHECKER, (s) => getVariance(s, { runId: run!.id }));
@@ -329,22 +355,23 @@ async function advance(
     if (flagged.length > 0)
       await ctx.as(CHECKER, (s) => markReviewed(s, { runId: run!.id, personIds: flagged }));
     await ctx.as(CHECKER, (s) => verifyRun(s, { runId: run!.id }));
-    run = (await regularRun(ctx, group.id, month))!;
+    run = (await find())!;
   }
   if (run.status === 'approving') {
     await ctx.as(APPROVER, (s) => approveRun(s, { runId: run!.id }));
-    run = (await regularRun(ctx, group.id, month))!;
+    run = (await find())!;
   }
   if (run.status === 'approved') {
-    await part(tally, `gratuity provision for ${group.code} ${month}`, async () => {
-      await ctx.as(PREPARER, (s) =>
-        computeAccrual(s, { legalEntityId: group.legalEntityId, month: `${month}-01` }),
-      );
-      tally.add('gratuity provisions');
-    });
+    if (kind === 'regular')
+      await part(tally, `gratuity provision for ${group.code} ${month}`, async () => {
+        await ctx.as(PREPARER, (s) =>
+          computeAccrual(s, { legalEntityId: group.legalEntityId, month: `${month}-01` }),
+        );
+        tally.add('gratuity provisions');
+      });
     await ctx.as(PREPARER, (s) => lockRun(s, { runId: run!.id }));
     tally.add('runs locked');
-    run = (await regularRun(ctx, group.id, month))!;
+    run = (await find())!;
     // Payslips, register and journal: what the worker's outputs job does (the PDFs wait for the worker).
     await runOutputsSweep(ctx.db, { deps: {}, now: at });
     await part(tally, `settlement statement for ${month}`, async () => {
@@ -444,7 +471,20 @@ export const payChapter: Chapter = {
     for (const month of line.months) {
       const target: 'paid' | 'locked' | 'draft' =
         month === line.current ? 'draft' : month === closed.at(-1) ? 'locked' : 'paid';
-      for (const group of groups) await advance(ctx, tally, group, month, target, line);
+      for (const group of groups) {
+        await advance(ctx, tally, group, month, target, line);
+        // A salary held in the month before is released by a supplementary run paid with this one.
+        const previous = addMonths(month, -1);
+        if (target !== 'paid' || !line.months.includes(previous)) continue;
+        const existing = await regularRun(ctx, group.id, previous, 'supplementary');
+        const held = existing
+          ? []
+          : (await ctx.as(PREPARER, (s) => releasableHolds(s, { payGroupId: group.id }))).filter(
+              (h) => h.periodFrom === `${previous}-01`,
+            );
+        if (existing || held.length > 0)
+          await advance(ctx, tally, group, previous, 'paid', line, 'supplementary');
+      }
     }
   },
 };
