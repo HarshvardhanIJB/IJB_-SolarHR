@@ -43,6 +43,9 @@ test('a bank file is made and released by keyboard', async ({ browser, baseURL }
   await maker.page.keyboard.press('Enter');
   await expect(maker.page.getByRole('dialog')).toBeVisible();
   await maker.page.waitForFunction(() => !!document.activeElement?.closest('[role=dialog]'));
+  // The confirm button is available once the dialog has its layouts and debit accounts from the
+  // server; a disabled button is skipped by Tab, so the walk starts only then.
+  await expect(maker.page.getByTestId('make-file-confirm')).toBeEnabled();
   await press(maker.page, 'make-file-confirm');
   await expect(maker.page.getByTestId('bank-file')).toHaveCount(1);
   await expect(maker.page.getByTestId('file-count')).toHaveText('7');

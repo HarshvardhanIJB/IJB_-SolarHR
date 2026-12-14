@@ -46,7 +46,7 @@ import {
   type RunRow,
 } from './gather';
 import { payrollRunPermissions as p } from './permissions';
-import { runsResource } from './resources';
+import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
   fullMonthInput,
@@ -159,7 +159,9 @@ export async function queueCompute(
   options: { now?: Date } = {},
 ): Promise<RunRow> {
   require_(s, p['payroll.run.prepare']);
-  const run = await s.get(runsResource, input.runId);
+  // The run's lock: queueing excludes every writer of its people (and a send) until it commits; the
+  // compute itself then runs without it (see `runCompute`).
+  const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
   if (run.computeState === 'queued' || run.computeState === 'running')
     throw new ConflictError('errors.payrollRun.computing');
@@ -260,7 +262,7 @@ export async function runComputeSweep(
   const queued = await db
     .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
     .from(payrollRuns)
-    .where(eq(payrollRuns.computeState, 'queued'))
+    .where(and(eq(payrollRuns.computeState, 'queued'), eq(payrollRuns.status, 'draft')))
     .orderBy(asc(payrollRuns.updatedAt));
   let computed = 0;
   let failed = 0;
@@ -268,7 +270,13 @@ export async function runComputeSweep(
     const claimed = await db
       .update(payrollRuns)
       .set({ computeState: 'running' })
-      .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'queued')))
+      .where(
+        and(
+          eq(payrollRuns.id, run.id),
+          eq(payrollRuns.computeState, 'queued'),
+          eq(payrollRuns.status, 'draft'),
+        ),
+      )
       .returning({ id: payrollRuns.id });
     if (claimed.length === 0) continue;
     try {
@@ -618,10 +626,26 @@ async function computeInTransaction(
   return { people: built.length, blocked };
 }
 
-/** The net of a held row of an earlier run (decrypts: the caller has checked permission). */
+/**
+ * The net of a held row of an earlier run (decrypts: the caller has checked permission), counted only
+ * while its hold is approved, not yet released: a release that is no longer this run's to pay carries
+ * nothing, and the lock refuses it (`holdReleasedElsewhere`). Another live run cannot release the same
+ * row: `payroll_rp_release_once_uq` forbids it.
+ */
 async function heldNet(s: ScopedSession, rowId: string): Promise<bigint> {
   const [row] = await s.tx.select().from(payrollRunPeople).where(eq(payrollRunPeople.id, rowId));
   if (!row?.resultEnc) return 0n;
+  const [hold] = await s.tx
+    .select({ id: payrollHolds.id })
+    .from(payrollHolds)
+    .where(
+      and(
+        eq(payrollHolds.runId, row.runId),
+        eq(payrollHolds.personId, row.personId),
+        eq(payrollHolds.status, 'approved'),
+      ),
+    );
+  if (!hold) return 0n;
   const result = fromJson<EmployeeResult>(
     await getFieldCipher().decrypt(row.resultEnc, { orgId: s.actor.orgId, purpose: SEAL.result }),
   );
@@ -633,7 +657,7 @@ async function releaseNets(
   rows: readonly (typeof payrollRunPeople.$inferSelect)[],
 ): Promise<Map<string, bigint>> {
   const out = new Map<string, bigint>();
-  for (const r of rows) if (r.releasesRowId) out.set(r.id, await heldNet(s, r.releasesRowId));
+  for (const r of rows) if (paysRelease(r)) out.set(r.id, await heldNet(s, r.releasesRowId));
   return out;
 }
 

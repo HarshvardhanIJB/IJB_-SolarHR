@@ -6,6 +6,7 @@ import { AUDIT, SEAL } from './constants';
 import { can, namesOf, require_, unseal } from './context';
 import type { RowExtras } from './gather';
 import { payrollRunPermissions as p } from './permissions';
+import { paidReleaseWhere, paysRelease } from './release-check';
 import { runsResource } from './resources';
 import {
   blockWords,
@@ -94,7 +95,7 @@ export async function listRunPeople(
       reason: r.reason,
       resultStatus: (r.resultStatus as PersonRowView['resultStatus']) ?? null,
       issueCodes: r.issueCodes,
-      releasesHold: r.releasesRowId !== null,
+      releasesHold: paysRelease(r),
       gross: null,
       deductions: null,
       net: null,
@@ -134,7 +135,7 @@ export async function listRunPeople(
       view.flags = [...flags];
     }
     if (r.state === 'held') view.flags.push('held');
-    if (r.releasesRowId) view.flags.push('release');
+    if (paysRelease(r)) view.flags.push('release');
     out.push(view);
   }
   return out.sort((a, b) =>
@@ -313,7 +314,7 @@ export async function getPersonSheet(
     metadata: { runId: run.id, personId: row.personId },
   });
   let releasedNet: string | null = null;
-  if (row.releasesRowId) {
+  if (paysRelease(row)) {
     const [held] = await s.tx
       .select()
       .from(payrollRunPeople)
@@ -605,7 +606,8 @@ export async function runPeopleLocked(
       result = fromJson<EmployeeResult>(await unsealText(s, SEAL.result, r.resultEnc));
     let released = 0n;
     let releasedFrom: LockedPerson['releasedFrom'] = null;
-    if (r.releasesRowId) {
+    // Released pay is shown only where it was paid: the one definition (`paysRelease`).
+    if (paysRelease(r)) {
       const [held] = await s.tx
         .select()
         .from(payrollRunPeople)
@@ -628,6 +630,7 @@ export async function runPeopleLocked(
         .where(
           and(
             eq(payrollRunPeople.releasesRowId, r.id),
+            paidReleaseWhere(payrollRunPeople),
             inArray(payrollRuns.status, ['locked', 'paid']),
           ),
         )
@@ -674,7 +677,7 @@ export async function runPeopleLocked(
           )
         : null,
       versionIds: result ? [...result.pin.versionIds] : [],
-      releasesRowId: r.releasesRowId,
+      releasesRowId: paysRelease(r) ? r.releasesRowId : null,
       paidOn: run.paidOn ?? null,
       ownNet: T(computed),
       heldNet: T(r.state === 'held' ? computed : 0n),

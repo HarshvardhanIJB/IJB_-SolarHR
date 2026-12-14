@@ -7,11 +7,13 @@ import {
   CardHeader,
   CheckDraw,
   ConfirmDialog,
+  DatePicker,
   Dialog,
   DialogContent,
   Field,
   HOLD_TO_CONFIRM_MS,
   Input,
+  Skeleton,
   SolarBloom,
   Textarea,
   m,
@@ -22,6 +24,7 @@ import { Lock, Send, Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useDayLabel, useErrorText, useRunAccess, type RunDetail } from './hooks';
 
 /**
@@ -383,10 +386,14 @@ function PayDialog({
 }) {
   const t = useTranslations('payrollRun.actions');
   const errorText = useErrorText();
+  // The organisation's today, from the server: the default and the latest payment date. Nothing is
+  // filled in before it answers; a failed answer says so with a retry, never a silently disabled button.
   const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
-  const [date, setDate] = useState('');
+  const today = clock.data?.today;
+  /** The chosen date; undefined until the payer picks one (then today is the default). */
+  const [date, setDate] = useState<string | null | undefined>(undefined);
   const [reference, setReference] = useState('');
-  const paidOn = date || clock.data?.today || '';
+  const paidOn = date === undefined ? (today ?? null) : date;
   const pay = trpc.payrollRun.stages.pay.useMutation({
     onSuccess: () => {
       toast({ title: t('done.paid'), tone: 'positive' });
@@ -406,9 +413,11 @@ function PayDialog({
             <Button onClick={onClose}>{t('cancelDialog')}</Button>
             <Button
               variant="primary"
-              disabled={!paidOn || reference.trim().length < 3}
+              disabled={!today || !paidOn || reference.trim().length < 3}
               loading={pay.isPending}
-              onClick={() => pay.mutate({ runId, paidOn, bankReference: reference.trim() })}
+              onClick={() =>
+                paidOn && pay.mutate({ runId, paidOn, bankReference: reference.trim() })
+              }
               data-testid="pay-confirm"
             >
               {t('payAction')}
@@ -417,14 +426,21 @@ function PayDialog({
         }
       >
         <div className="flex flex-col gap-4">
-          <Field label={t('paidOn')}>
-            <Input
-              type="date"
-              value={paidOn}
-              max={clock.data?.today}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </Field>
+          {clock.isError ? (
+            <LoadError query={clock}>{t('clockFailed')}</LoadError>
+          ) : (
+            <Field label={t('paidOn')}>
+              {today ? (
+                <div data-testid="pay-date">
+                  <DatePicker value={paidOn} onValueChange={setDate} max={today} today={today} />
+                </div>
+              ) : (
+                <div data-testid="pay-date-loading" aria-busy="true">
+                  <Skeleton className="h-10" />
+                </div>
+              )}
+            </Field>
+          )}
           <Field label={t('reference')}>
             <Input
               value={reference}

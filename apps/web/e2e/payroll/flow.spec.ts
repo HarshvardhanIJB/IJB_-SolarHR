@@ -199,8 +199,24 @@ test('the preparer locks by holding a button, someone else records the payment, 
   ).toBeVisible();
 
   await open(payer.page, `/staff/payroll/runs/${octRunId}`);
+  // Today's date cannot be read: the dialog says so with a retry, fills in no date, and the payment
+  // cannot be confirmed; the retry brings the date and the button becomes available.
+  const clockRequest = '**/api/trpc/*payrollRun.clock*';
+  await payer.page.route(clockRequest, (route) => route.abort());
   await payer.page.getByTestId('pay').click();
-  await payer.page.getByRole('dialog').getByLabel('Bank reference').fill('UTR-FLOW-0001');
+  const payDialog = payer.page.getByRole('dialog');
+  await expect(payDialog.getByText('This could not be loaded')).toBeVisible();
+  await expect(payDialog.getByTestId('pay-date')).toHaveCount(0);
+  await payDialog.getByLabel('Bank reference').fill('UTR-FLOW-0001');
+  await expect(payer.page.getByTestId('pay-confirm')).toBeDisabled();
+  await payer.page.unroute(clockRequest);
+  await payDialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(payDialog.getByText('This could not be loaded')).toHaveCount(0);
+  await expect(payDialog.getByTestId('pay-date').locator('[data-date-value]')).toHaveAttribute(
+    'data-date-value',
+    /^\d{4}-\d{2}-\d{2}$/,
+  );
+  await expect(payer.page.getByTestId('pay-confirm')).toBeEnabled();
   await payer.page.getByTestId('pay-confirm').click();
   await expect(payer.page.getByTestId('paid-panel')).toBeVisible();
   await expect(payer.page.getByTestId('run-status')).toHaveText('Paid');

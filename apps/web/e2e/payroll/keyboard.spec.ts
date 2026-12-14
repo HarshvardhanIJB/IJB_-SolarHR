@@ -69,6 +69,9 @@ test('the verifier, the approver, the preparer and the payer take a run through 
   const dialog = payer.page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Bank reference').fill('UTR-KEY-0001');
+  // The confirm button is available once the dialog has today's date from the server; a disabled
+  // button is skipped by Tab, so the walk starts only then.
+  await expect(payer.page.getByTestId('pay-confirm')).toBeEnabled();
   await tabTo(payer.page, focusTestId('pay-confirm'));
   await payer.page.keyboard.press('Enter');
   await expect(payer.page.getByTestId('run-status')).toHaveText('Paid');

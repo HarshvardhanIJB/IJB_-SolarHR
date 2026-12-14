@@ -57,7 +57,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 37 | F&F, bonus, gratuity | O | 32, 33 | PAY-13, 14; STAT-05, 06 | Golden settlement cases pass | done |
 | 38 | Revisions, loans, increment planning | S | 33 | CMP-08..10 | Arrears computed across a revision; loan EMIs deducted | ready |
 | 39 | Payments to former employees | O | 33, 33h, 37 | A bonus or other amount that falls due after exit is paid outside the monthly run, with tax and a payment record. Until then the bonus run stays `approved` and the screen says so | A post-exit bonus reaches `paid` for a leaver, by a separate approver | ready |
-| 33h | Payroll run: one release per hold under concurrency | O | 37 | Hardening found while verifying WP-37: two draft runs can choose the same held pay; the release-row insert surfaces a raw unique error; `lockRun` does not lock the run row; expenses reads releases with its own filter | Two runs racing for one hold: exactly one wins, the other gets a clear refusal (tested) | ready |
+| 33h | Payroll run: one release per hold under concurrency | O | 37 | Hardening found while verifying WP-37: two draft runs can choose the same held pay; the release-row insert surfaces a raw unique error; `lockRun` does not lock the run row; expenses reads releases with its own filter | Two runs racing for one hold: exactly one wins, the other gets a clear refusal (tested) | done |
 
 ## Phase 4 — Requests and rewards
 
@@ -78,7 +78,7 @@ Feature IDs refer to [FEATURES.md](FEATURES.md).
 | 51 | Recognition, surveys, announcements | S | 24 | PRF-05; ENG-01..03 | Pulse survey with anonymous results; policy acknowledgement tracked | ready |
 | 52 | Learning and skills | S | 12 | LRN-01..04; PPL-08 | Mandatory training assigned by grade and tracked | ready |
 | 53 | Helpdesk, grievance, POSH | S+R | 02 | HLP-01..03 | Restricted cases invisible outside the committee (tested) | ready |
-| 54 | Offboarding | S | 37, 55 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | ready |
+| 54 | Offboarding | S | 37, 55 | OFF-01..06 | Exit → clearance → settlement → letters → seat reopens as vacant | running |
 | 55 | Assets, transfers, change requests | S | 12 | AST-01; PPL-06, 07, 10 | Asset recovery appears in clearance; promotion updates timeline | done |
 
 ## Phase 6 — Insight and extend
@@ -101,7 +101,8 @@ Small changes that are not a package of their own. Each has a handoff in `docs/h
 | Small fixes 1 | Defects found by the date-proofing run | `small-product-fixes.md` | done |
 | Small fixes 2 | Day-first dates in the shared date picker and text helpers; failed lists show an error with a retry; hiring settings forms cannot save defaults over saved values; org chart says a moved holder moved | `small-product-fixes-2.md` | done |
 | Settlements and seat moves | A person who moved seats stays in bonus claims and gratuity accruals; one definition of continuous service | `WP-37.md` (WP-55 follow-up) | done |
-| Small fixes 3 | About 33 native date and month inputs still print the browser's own format (move them to the shared date picker); attendance shift and pattern sheets start with an empty "Effective from"; a replacement requisition says a moved holder "left"; older pages hide a loaded list when a background refresh fails; lists with no error state or retry; an untitled load error cannot tell "no access" from a failure; calendar day names west of UTC; "Sep" and "Sept" | `small-product-fixes-2.md`, open items | ready |
+| Message guard and links | The notification guard read part of a link (a letter followed by nine or more digits in an identifier) as a bank account number and refused about one candidate message in sixty, with no reason recorded | `claude/notification-guard-links` | running |
+| Small fixes 3 | About 33 native date and month inputs still print the browser's own format (move them to the shared date picker); attendance shift and pattern sheets start with an empty "Effective from"; a replacement requisition says a moved holder "left"; older pages hide a loaded list when a background refresh fails; lists with no error state or retry; an untitled load error cannot tell "no access" from a failure; calendar day names west of UTC; "Sep" and "Sept"; the payment dialog replaces a loaded date with the error on a failed background refresh; the bank-file dialog has no failed state; the org-chart performance tests fail at exactly 100 ms on a busy machine | `small-product-fixes-2.md` and `payroll-release-races.md`, open items | ready |
 
 ## Dispatch order
 
