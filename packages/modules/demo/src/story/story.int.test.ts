@@ -88,6 +88,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         DEMO_MODE: 'true',
         NODE_ENV: 'development',
         DEMO_STORY_TODAY: today,
+        DEMO_STORY_RENDER: 'true',
         ...extra,
       },
       timeout: 900_000,

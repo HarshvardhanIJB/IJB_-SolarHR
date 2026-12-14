@@ -1,5 +1,5 @@
 import { expensesChapter } from './expenses';
-import { joinerChapter } from './joiner';
+import { hiringChapter } from './hiring';
 import { leaverChapter } from './leaver';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
@@ -19,11 +19,11 @@ export type { Chapter } from './shared';
  */
 export const CHAPTERS: Chapter[] = [
   peopleChapter,
-  joinerChapter,
   leaverChapter,
   timeChapter,
   expensesChapter,
   payChapter,
   statutoryChapter,
   recordsChapter,
+  hiringChapter,
 ];

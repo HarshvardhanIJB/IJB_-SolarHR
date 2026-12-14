@@ -685,7 +685,7 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
-  dependsOn: ['people', 'joiner', 'leaver'],
+  dependsOn: ['people', 'leaver'],
   order: ['periods closed', 'periods kept', 'punches added', 'leave requests added', 'corrections added'],
   async run(ctx, tally) {
     registerLeaveSeams();
