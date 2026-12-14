@@ -92,7 +92,9 @@ const LEAVE_PLAN: LeavePlan[] = [
   { month: 2, who: 'employee', type: 'CL', day: 17, days: 1, outcome: 'rejected', reason: 'Personal work' },
   { month: 2, who: 'itsupport', type: 'CL', day: 4, days: 1, outcome: 'approved', reason: 'Moving house' },
   { month: 'current', who: 'interviewer', type: 'CL', day: 7, days: 1, outcome: 'pending', reason: 'Sister\'s wedding preparations' },
-  { month: 'current', who: 'hrexec', type: 'EL', day: 14, days: 2, outcome: 'pending', reason: 'Trip home for the festival' },
+  { month: 'current', who: 'hrexec', type: 'EL', day: 14, days: 2, outcome: 'approved', reason: 'Trip home for the festival' },
+  { month: 'current', who: 'officeadmin', type: 'EL', day: 18, days: 2, outcome: 'pending', reason: 'Visiting family in Kolhapur' },
+  { month: 'current', who: 'manager', type: 'CL', day: 9, days: 1, outcome: 'pending', reason: 'School admission interview for my son' },
 ];
 
 /** Days nobody explained (no punch, no leave): they become loss of pay when the period closes. */

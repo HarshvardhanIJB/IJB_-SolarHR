@@ -27,6 +27,7 @@ import {
 import {
   debitAccounts,
   generateBankFiles,
+  listBankFiles,
   listLayouts,
   listPayments,
   recordPaymentStatus,
@@ -334,6 +335,29 @@ async function advance(
         await ctx.as(PREPARER, (s) => requestStatement(s, { id: row.id }));
     });
   }
+  if (target === 'locked' && run.status === 'locked') {
+    // The newest locked month: its bank file is made and waits for a second payroll person to release it.
+    await part(tally, `the bank file of ${group.code} ${month}`, async () => {
+      const layout = (await ctx.as(PREPARER, (s) => listLayouts(s))).find(
+        (l) => l.key === 'demo_delimited',
+      );
+      const [account] = await ctx.as(PREPARER, (s) =>
+        debitAccounts(s, { runId: run!.id, onDate: payDate }),
+      );
+      if (!layout || !account) return;
+      const files = await ctx.as(PREPARER, (s) => listBankFiles(s, { runId: run!.id }));
+      if (files.length > 0) return;
+      const result = await ctx.as(PREPARER, (s) =>
+        generateBankFiles(s, {
+          runId: run!.id,
+          layoutId: layout.id,
+          debitAccountId: account.id,
+          valueDate: payDate,
+        }),
+      );
+      if (result.ok) tally.add('bank files waiting');
+    });
+  }
   if (target === 'paid' && run.status === 'locked') {
     const paidAt = ctx.clock.at(payDate, '11:00');
     ctx.clock.pin(paidAt);
@@ -350,12 +374,12 @@ async function advance(
         valueDate: payDate,
       }),
     );
-    if (result.ok) {
-      for (const file of result.files)
-        await ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id }));
-    } else if (result.reason !== 'nothing_to_pay') {
+    if (!result.ok && result.reason !== 'nothing_to_pay')
       throw new Error(`bank file for ${group.code} ${month}: ${result.reason}`);
-    }
+    // Every file still waiting (this one, or one made when the month was the newest) is released.
+    const waiting = await ctx.as(PREPARER, (s) => listBankFiles(s, { runId: run!.id }));
+    for (const file of waiting.filter((f) => f.status === 'generated'))
+      await ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id }));
     const payments = await ctx.as(CHECKER, (s) => listPayments(s, { runId: run!.id }));
     for (const payment of payments.filter((p) => p.status !== 'paid'))
       await ctx.as(CHECKER, (s) =>

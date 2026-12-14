@@ -26,6 +26,9 @@ import { seedSteps } from './seed-steps';
  *   3. Only when DEMO_MODE=true: the idempotent demo seed (the packages listed in the root
  *      `db:seed` script, in that order), the suggestion permissions, and no second factor on the
  *      demo organisation. With DEMO_MODE off nothing is seeded, ever.
+ *   4. Only when DEMO_MODE=true and DEMO_STORY is not `false`: the demo story (`src/story/run.ts`,
+ *      its own process): months of invented history and work waiting for every demo role. A failed
+ *      chapter is reported and the release goes on, like a failed seed step.
  * The seed scripts refuse to run when NODE_ENV is production; this step runs them as development
  * on purpose, and only after checking DEMO_MODE here.
  * Every way this step can stop early ends with ONE plain last line `[release] STOPPED: <what stopped
@@ -210,6 +213,22 @@ async function main(): Promise<void> {
     console.info(`[release] demo ready: ${granted} permissions added; staff second factor off`);
   } finally {
     await client.close();
+  }
+
+  if (process.env['DEMO_STORY'] === 'false') {
+    console.info('[release] demo story: switched off (DEMO_STORY=false)');
+    return;
+  }
+  console.info('[release] demo story (invented history)');
+  try {
+    run(process.execPath, ['--import', 'tsx', 'src/story/run.ts'], join(root, 'packages/modules/demo'), seedEnv);
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    console.warn(
+      status === 2
+        ? '[release] DEMO STORY: some chapters failed (continuing; their lines say which). The site still goes live.'
+        : '[release] DEMO STORY FAILED (continuing): the error is printed just above. The site still goes live.',
+    );
   }
 }
 
