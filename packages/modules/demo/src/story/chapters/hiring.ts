@@ -19,6 +19,7 @@ import {
   createRequisition,
   enterApplication,
   getRequisition,
+  listJdTemplates,
   listRejectionReasons,
   moveApplication,
   proposeDecision,
@@ -210,8 +211,14 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
     .where(and(eq(jobOpenings.orgId, ctx.orgId), eq(jobOpenings.requisitionId, requisitionId)));
   let openingId = opening?.id;
   if (!openingId) {
+    // The job description starts from the seeded "Design Engineer" template of the JD library.
+    const templates = await ctx.as(HR, (s) => listJdTemplates(s));
+    const templateVersionId = templates.find((t) => t.name === 'Design Engineer')?.latest?.id;
     const made = await ctx.as(HR, (s) =>
-      createOpening(s, { requisitionId: requisitionId!, jd: { source: 'none' } }),
+      createOpening(s, {
+        requisitionId: requisitionId!,
+        jd: templateVersionId ? { source: 'template', templateVersionId } : { source: 'none' },
+      }),
     );
     openingId = made.id;
   }

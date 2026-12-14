@@ -819,7 +819,14 @@ async function closePeriod(
       for (const key of next) {
         const group = overview.groups.find((g) => g.key === key);
         if (key === 'hr' || !group?.managerPersonId) {
-          await ctx.as(HR, (s) => signOff(s, { periodId: period.id, groupKey: 'hr' }, { now: at }));
+          await ctx
+            .as(HR, (s) => signOff(s, { periodId: period.id, groupKey: 'hr' }, { now: at }))
+            .catch((error: { code?: string }) => {
+              if (error.code !== 'errors.periodClose.nothingToConfirm') throw error;
+              return ctx.as(HR_CHECKER, (s) =>
+                signOff(s, { periodId: period.id, groupKey: 'hr' }, { now: at }),
+              );
+            });
           continue;
         }
         const [manager] = await ctx.db
@@ -841,7 +848,9 @@ async function closePeriod(
             );
         }
         if (!signed) {
-          await ctx.as(HR, (s) =>
+          // HR confirms for the manager; the second HR person does when the first is the one left
+          // unconfirmed in that group (nobody confirms their own days).
+          await ctx.as(HR_CHECKER, (s) =>
             signOff(
               s,
               {

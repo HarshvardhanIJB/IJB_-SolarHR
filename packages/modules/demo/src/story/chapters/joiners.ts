@@ -469,7 +469,15 @@ async function approveEach(
         refusals.push(`${key}: ${reasonOf(error)}`);
       }
     }
-    if (!decided) throw new Error(`nobody could approve it (${refusals.join('; ')})`);
+    if (!decided) {
+      // Nobody named could: the approvers the engine assigned to the step act (StoryContext.approveAll).
+      try {
+        await ctx.approveAll(entityType, entityId, [], now);
+        decided = true;
+      } catch {
+        throw new Error(`nobody could approve it (${refusals.join('; ')})`);
+      }
+    }
   }
   return (await ctx.requestOf(entityType, entityId))?.status ?? 'none';
 }
