@@ -79,8 +79,8 @@ export interface Story {
   /** Employees with a login of their own (they open their own payslips). */
   employees: { asha: Actor; bala: Actor; chetan: Actor };
   clock: Date;
-  periods: { aug?: string; sep?: string };
-  runs: { aug?: string; sep?: string; supp?: string };
+  periods: { aug?: string; sep?: string; oct?: string };
+  runs: { aug?: string; sep?: string; supp?: string; oct?: string };
   holdId?: string;
   debitAccountId?: string;
 }
@@ -361,6 +361,25 @@ export async function lockSeptember(
     );
     await as(st, st.preparer, (s) => selectRelease(s, { runId: run.id, holdId: hold!.id }));
   }
+  await compute(st, run.id);
+  await stages(st, run.id);
+  return run.id;
+}
+
+/** October 2026: an ordinary month after September (the year to date of later slips). */
+export async function lockOctober(st: Story): Promise<string> {
+  const { team } = st;
+  setClock(st, at('2026-10-28'));
+  st.periods.oct = await closeAttendancePeriod(st.t, team, {
+    from: '2026-09-26',
+    to: '2026-10-25',
+    holidays: ['2026-10-02'],
+    now: st.clock,
+  });
+  const run = await as(st, st.preparer, (s) =>
+    createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-10' }),
+  );
+  st.runs.oct = run.id;
   await compute(st, run.id);
   await stages(st, run.id);
   return run.id;

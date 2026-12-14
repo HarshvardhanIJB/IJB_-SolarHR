@@ -8,10 +8,24 @@
   - no tax summary (the run's tax summary belongs to its own period).
 
   The slip for the run's own month is unchanged, made at lock. Statutory attribution stays with the held month: the held row's lines are counted in that month, and release rows carry none.
-- **Schema:** `payroll_payslips.released_from_run_id` (nullable, references `payroll_runs`). The unique key is now `(run_id, person_id, released_from_run_id)`, NULLS NOT DISTINCT, so a run holds at most one slip of its own and one release slip per person. Release slips made before this have null there and are the only slip of a release-only row; `createSlips` treats them as made. **Migration 0032 is still to be generated** (`pnpm db:generate`) at the start of the next machine slot.
-- **Kit:** `lockSeptember(st, { releaseHeld, beforeRun })` in `payroll-outputs/src/testing.ts`.
+- **Schema:** `payroll_payslips.released_from_run_id` (nullable, references `payroll_runs`). The unique key is now `(run_id, person_id, released_from_run_id)`, NULLS NOT DISTINCT, so a run holds at most one slip of its own and one release slip per person. Release slips made before this have null there and are the only slip of a release-only row; `createSlips` treats them as made. **The migration is still to be generated** (`pnpm db:generate`), numbered after offboarding's 0032, once main has moved. Drizzle writes the key as `UNIQUE NULLS NOT DISTINCT` (as for `sequence_formats_scope_uq` in 0002); Postgres 17 supports it.
+- **Kit:** `lockSeptember(st, { releaseHeld, beforeRun })` and `lockOctober(st)` in `payroll-outputs/src/testing.ts`.
 - **Tests:** `release-slips.int.test.ts`.
   - A: Dev is paid for September and August is released on the same row: two slips, August named. Fails on main.
   - B: Dev left on 31 August, so the release is a row of its own: one release slip. Passes on main, as a guard.
   - In both, each payable person's slips add up to register net and bank amount to the paisa.
-- **Existing data:** a paid run with a release on a `full` or `one_off` row has no release slip for that person. The data can complete it without recomputation, but it needs an agreed, audited action (see the report). No data fix is written.
+  - Year to date:
+    - October made after the release slip counts August exactly once.
+    - October made before September is paid (story C) counts September and October only, which is right as of then: nothing had been paid for August. Its figures stay as made.
+    - A slip's year to date is the sum of the person's slips locked earlier in the tax year, so the release slip, which has the releasing run's lock time, counts from the next run on.
+- **Seeds and demo:** nothing on main makes a hold released in a regular run. The payroll and payout browser setups release through a supplementary run, onto a release-only row, so no picture or count changes.
+
+## Before any live use (decided, not yet done)
+
+There is no live data now; the hosted demo is rebuilt from seeds. A database used before this fix may hold releases with no slip.
+- **Find them:** included `payroll_run_people` rows with `releases_row_id` set and `mode` not `release`, in a paid run, with no `payroll_payslips` row for that run and person whose `released_from_run_id` is set.
+- **Complete them:** an audited one-off action, run by someone with `payroll.payslip.regenerate`.
+  - Set `slips_pending = true` on `payroll_outputs` for those runs. The worker's next sweep makes the missing release slips from the stored register rows (nothing is recomputed) and notifies the person as usual.
+  - Audit each slip as `payroll.payslip.release_completed` (run, person, held run), plus one summary entry naming the runs.
+  - The same pass may set `released_from_run_id` on older release-only slips; the code does not need it.
+- **Not corrected by this:** later slips made before the completion keep a year to date without the held month, because reissuing re-renders stored figures. List them to HR; correcting them would be a separate decision.

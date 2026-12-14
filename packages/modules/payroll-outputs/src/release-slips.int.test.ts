@@ -12,6 +12,7 @@ import {
   addDebitAccount,
   as,
   lockAugust,
+  lockOctober,
   lockSeptember,
   pinClocks,
   runOutputsSweep,
@@ -31,6 +32,10 @@ import { loadRegisterPeople } from './register';
  * own. In both, once the run is paid, every rupee that reaches Dev's bank is on a slip: the sum of Dev's
  * slips for the run equals the register's net and the bank amount to the paisa, and the slip of the
  * held pay is for August and says so.
+ *
+ * The year to date of later slips (story A, then story C): a slip made after the release slip counts
+ * August once; a slip made before it (October locked while September is not yet paid) leaves August
+ * out, as nothing had been paid for August when it was made.
  */
 
 const gate = await databaseTestGate();
@@ -41,6 +46,7 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
   let store: TestObjectStore;
   let a: Story;
   let b: Story;
+  let c: Story;
   const db = () => t.client.db;
   const sweep = () => runOutputsSweep(db(), { deps: { store: store.store } });
 
@@ -50,7 +56,8 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     await seedPayrollOutputsForTest(t);
     a = await startStory(t, { prefix: 'RSA' });
     b = await startStory(t, { prefix: 'RSB' });
-    for (const st of [a, b]) {
+    c = await startStory(t, { prefix: 'RSC' });
+    for (const st of [a, b, c]) {
       await addDebitAccount(st);
       await lockAugust(st);
     }
@@ -65,6 +72,7 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
           .where(eq(employments.personId, b.team.fx.persons.dev));
       },
     });
+    await lockSeptember(c, { releaseHeld: true });
     expect(await sweep()).toMatchObject({ failed: 0 });
   }, 900_000);
   afterAll(async () => {
@@ -184,5 +192,60 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     expect(view.releasedFrom).toBe('2026-08-01');
     expect(T(view.totals.net)).toBe(september.releasedNet);
     await expectEveryRupeeOnASlip(b, runId);
+  }, 300_000);
+
+  /** The person's slip of the run's own period, opened. */
+  const ownSlip = async (st: Story, runId: string, personId: string) => {
+    const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId === null)!;
+    return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
+  };
+  const releaseSlip = async (st: Story, runId: string, personId: string) => {
+    const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId !== null)!;
+    return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
+  };
+  const basicOf = (view: Awaited<ReturnType<typeof ownSlip>>) =>
+    view.earnings.find((l) => l.key === 'earning.basic')!;
+
+  it('A later: October, made after the release slip, counts August exactly once in its year to date', async () => {
+    const dev = a.team.fx.persons.dev;
+    const aug = await releaseSlip(a, a.runs.sep!, dev);
+    const sep = await ownSlip(a, a.runs.sep!, dev);
+    await lockOctober(a);
+    expect(await sweep()).toMatchObject({ failed: 0 });
+    const oct = await ownSlip(a, a.runs.oct!, dev);
+    expect(oct.period.from).toBe('2026-10-01');
+    // Three months paid on slips so far: August (on its release slip), September and October.
+    const months = [aug, sep, oct];
+    const total = (key: 'gross' | 'deductions' | 'net') =>
+      months.reduce((n, v) => n + T(v.totals[key]), 0n);
+    expect(T(oct.totals.ytdGross)).toBe(total('gross'));
+    expect(T(oct.totals.ytdDeductions)).toBe(total('deductions'));
+    expect(T(oct.totals.ytdNet)).toBe(total('net'));
+    // August once, not twice: what is left after September and October is August's net exactly.
+    expect(T(oct.totals.ytdNet) - T(sep.totals.net) - T(oct.totals.net)).toBe(T(aug.totals.net));
+    expect(T(basicOf(oct).ytd)).toBe(months.reduce((n, v) => n + T(basicOf(v).amount), 0n));
+    // The release slip's own year to date is August alone (nothing was paid to Dev before it), and
+    // September's slip, made at its lock before August was paid, does not count August.
+    expect(T(aug.totals.ytdNet)).toBe(T(aug.totals.net));
+    expect(T(sep.totals.ytdNet)).toBe(T(sep.totals.net));
+  }, 300_000);
+
+  it('C: October locked before September is paid leaves August out of its year to date, as of then', async () => {
+    const dev = c.team.fx.persons.dev;
+    await lockOctober(c);
+    expect(await sweep()).toMatchObject({ failed: 0 });
+    const sep = await ownSlip(c, c.runs.sep!, dev);
+    const oct = await ownSlip(c, c.runs.oct!, dev);
+    // When October was made, nothing had been paid for August: September and October only.
+    expect(T(oct.totals.ytdNet)).toBe(T(sep.totals.net) + T(oct.totals.net));
+    expect(T(oct.totals.ytdGross)).toBe(T(sep.totals.gross) + T(oct.totals.gross));
+    // September is paid afterwards: the release slip is made then; October's slip keeps its figures.
+    await payRun(c, c.runs.sep!);
+    const aug = await releaseSlip(c, c.runs.sep!, dev);
+    expect(aug.releasedFrom).toBe('2026-08-01');
+    expect(T(aug.totals.ytdNet)).toBe(T(aug.totals.net));
+    const octAfter = await ownSlip(c, c.runs.oct!, dev);
+    expect(octAfter.totals).toEqual(oct.totals);
+    await expectEveryRupeeOnASlip(c, c.runs.sep!);
   }, 300_000);
 });
