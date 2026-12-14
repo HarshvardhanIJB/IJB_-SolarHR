@@ -17,7 +17,14 @@ import { EXPENSES_CLOCK_FILE } from '../expenses/env';
 import { CLOSE_CLOCK_FILE } from '../period-close/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
-import { OFF_ENV_FILE, OFF_IMPORT_REF, OFF_CLOCKS_SAVED, addDays, type OffRunEnv } from './env';
+import {
+  OFF_ENV_FILE,
+  OFF_IMPORT_REF,
+  OFF_CLOCKS_SAVED,
+  addDays,
+  OFF_PEOPLE,
+  type OffRunEnv,
+} from './env';
 
 /*
  * Database helpers of the offboarding browser tests (the e2e database only): people and seats of this
@@ -216,6 +223,12 @@ export async function restoreOffData(): Promise<void> {
       [],
     );
     await run(`delete from positions where code like 'OFF-%'`, []);
+    // Earlier runs' sign-ins stay, as the audit names them, but are no longer offered to choose:
+    // two signatories of one name would make the choice ambiguous.
+    await run(
+      `update users set status = 'disabled' where name = any($1) and email like 'org-e2e-%'`,
+      [Object.values(OFF_PEOPLE)],
+    );
     await c.query('commit');
   } catch (error) {
     await c.query('rollback');
