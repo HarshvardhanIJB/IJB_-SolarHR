@@ -14,6 +14,7 @@ import {
   lockSeptember,
   lockSupplementary,
   pinClocks,
+  runOutputsSweep,
   seedPayrollOutputsForTest,
   startStory,
   type Story,
@@ -64,6 +65,9 @@ describe.skipIf(!gate.available)('bank file references across pay groups (databa
     await lockSeptember(b);
     await lockSupplementary(a);
     await lockSupplementary(b);
+    // The worker makes each run's register (no renderer needed: no payslip PDFs here).
+    const swept = await runOutputsSweep(db(), { deps: { store: store.store } });
+    expect(swept).toMatchObject({ generated: 6, failed: 0 });
     layoutId = (await as(a, a.preparer, (s) => listLayouts(s))).find(
       (l) => l.key === 'demo_delimited',
     )!.id;
