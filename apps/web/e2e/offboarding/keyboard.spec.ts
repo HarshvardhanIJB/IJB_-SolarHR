@@ -26,11 +26,14 @@ test('keyboard: resign and withdraw before approval', async ({ page }) => {
   await note.waitFor();
   await tabTo(page, note);
   await page.keyboard.type('Leaving to study.');
+  // A disabled button is skipped by Tab: wait for it before walking to it.
+  await expect(page.getByTestId('resign-send')).toBeEnabled();
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('resign-send')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('my-exit')).toBeVisible();
   const withdraw = page.getByTestId('withdraw-resignation');
+  await expect(withdraw).toBeEnabled();
   await tabTo(page, withdraw);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('resign')).toBeVisible();
