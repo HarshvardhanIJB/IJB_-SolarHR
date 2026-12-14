@@ -33,6 +33,7 @@ const SOURCES: [file: string, declaration: string | null][] = [
   ['payroll-run/src/release-check.ts', 'export async function guardRelease'],
   ['payroll-run/src/adjustments.ts', 'export function registerAdjustmentApproval'],
   ['payroll-run/src/stages.ts', 'export function registerStageApprovals'],
+  ['payroll-run/src/stages.ts', 'async function move('],
   ['payroll-run/src/pure/states.ts', 'export function refuseActor'],
   ['settlements/src/approvals.ts', null],
   ['settlements/src/pure/states.ts', 'export function refuseActor'],
@@ -59,7 +60,9 @@ describe('approval refusals are worded for the approver', () => {
     expect(codes).toEqual(
       expect.arrayContaining([
         'payrollRun.holdOnRelease',
+        'payrollRun.holdRunMovedOn',
         'payrollRun.releaseChanged',
+        'payrollRun.runChanged',
         'payrollRun.stage.approverActedBefore',
         'settlements.ownBonusRun',
         'settlements.ownSettlement',
