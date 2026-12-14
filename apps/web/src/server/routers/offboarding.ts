@@ -3,6 +3,7 @@ import {
   answerInput,
   caseOfChange,
   changeInput,
+  clearTypedExitDate,
   clearanceQueue,
   decideInput,
   dismissProposal,
@@ -141,6 +142,12 @@ export const offboardingRouter = router({
   restoreAccess: authedProcedure
     .input(caseId.extend({ reason }))
     .mutation(({ ctx, input }) => ctx.scope((s) => restoreAccessAfterReinstatement(s, input))),
+  clearTypedExit: authedProcedure
+    .input(z.object({ personId: id, reason }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => clearTypedExitDate(s, input));
+      return ok;
+    }),
   settlement: router({
     open: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => reopenSettlementFor(s, input.caseId));

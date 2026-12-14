@@ -73,6 +73,8 @@ export function ExitPage({ caseId }: { caseId: string }) {
       )}
       <div className="flex flex-col gap-6">
         {v.reopened && <Reopened view={v} />}
+        {v.accessProblem && <AccessProblem problem={v.accessProblem} />}
+        {v.onlyAdministrator && <AccessProblem problem="blocks_approval" />}
         {v.can.decide && <Decide view={v} />}
         <Notice view={v} />
         {v.stage === 'proposed' && <Proposal view={v} />}
@@ -97,6 +99,18 @@ function useRefresh() {
     void utils.home.invalidate();
     void utils.approvals.invalidate();
   };
+}
+
+/** What the account change could not do or left alone, or why approval is blocked. */
+function AccessProblem({ problem }: { problem: string }) {
+  const t = useNs('offboarding.access');
+  return (
+    <div data-testid="access-problem">
+      <Banner tone="warning" title={t(`${problem}.title`)}>
+        {t(`${problem}.body`)}
+      </Banner>
+    </div>
+  );
 }
 
 /** The employment this exit ended is open again: said plainly, with the one action that follows. */

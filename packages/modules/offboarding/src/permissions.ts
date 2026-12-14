@@ -1,4 +1,4 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, type RoleSpec } from '@solarhr/core';
 
 /**
  * Permission catalogue of offboarding (WP-54). The person leaving needs only `offboarding.exit.own`
@@ -68,6 +68,14 @@ export const FORMER_ROLE_GRANTS: string[] = [
   'payroll.payslip.own',
   'settlements.statement.own',
 ];
+
+/** The former-employee role as data: the seed creates it, and the access job does if it is gone. */
+export const FORMER_ROLE_SPEC: RoleSpec = {
+  key: FORMER_ROLE,
+  name: 'Former employee',
+  description: 'Someone who has left: reads their own payslips, settlement statement and letters.',
+  permissions: FORMER_ROLE_GRANTS.map((permission) => [permission, null] as const),
+};
 
 /** The clearance permissions a checklist item may name (anything else in the pack is refused). */
 export const CLEARANCE_PERMISSIONS = [

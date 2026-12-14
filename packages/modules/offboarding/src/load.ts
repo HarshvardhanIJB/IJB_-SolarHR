@@ -8,7 +8,7 @@ import {
   settlements,
   type ExitCaseRow,
 } from '@solarhr/db';
-import { NotFoundError, type ScopedSession } from '@solarhr/core';
+import { isOnlyAdministrator, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { employedOn } from '@solarhr/module-settlements';
 import {
   employmentFactsList,
@@ -16,6 +16,7 @@ import {
   type EmploymentFacts,
 } from '@solarhr/module-compensation';
 import { delegated, trustedSession } from './context';
+import { addDays } from './pure/dates';
 
 /** The live employment of a person on a date (a closed seat period of a mover is never it). */
 export async function liveJob(
@@ -172,4 +173,15 @@ export async function liveCaseOf(s: ScopedSession, employmentId: string) {
     .from(exitCases)
     .where(and(eq(exitCases.employmentId, employmentId), inArray(exitCases.stage, [...LIVE])));
   return row ?? null;
+}
+
+/** True when this person leaving after `lastDay` would leave no administrator to give roles. */
+export async function leavesNoAdministrator(
+  s: ScopedSession,
+  personId: string,
+  lastDay: string,
+): Promise<boolean> {
+  const userId = await personUser(s, personId);
+  if (!userId) return false;
+  return isOnlyAdministrator(trustedSession(s).tx, s.actor.orgId, userId, addDays(lastDay, 1));
 }

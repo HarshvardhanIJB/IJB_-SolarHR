@@ -61,6 +61,7 @@ export {
 } from './read';
 export { reopenSettlementFor } from './settle';
 export { restoreAccessAfterReinstatement } from './reinstate';
+export { clearTypedExitDate } from './typed-exit';
 export { setOffboardingClockOverride } from './clock';
 export { registerOffboardingModule };
 

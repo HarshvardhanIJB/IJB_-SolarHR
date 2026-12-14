@@ -27,6 +27,7 @@ import {
   caseRow,
   event,
   gradeNoticeDays,
+  leavesNoAdministrator,
   liveCaseOf,
   liveJob,
   personUser,
@@ -431,6 +432,8 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   if (row.stage !== 'pending') throw new ConflictError('errors.offboarding.notPending');
   if (!reasonOk(row.reason)) throw new ConflictError('errors.offboarding.badReason');
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
+  if (await leavesNoAdministrator(session, row.personId, lastDay))
+    throw new ConflictError('errors.offboarding.onlyAdministrator');
   const ended = await endFor(session, row, lastDay);
   let approved = await updateCase(session, row, {
     stage: 'approved',

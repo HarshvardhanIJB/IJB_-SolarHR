@@ -1,16 +1,17 @@
 import { and, desc, eq } from '@solarhr/db/orm';
 import { auditLog, type ExitCaseRow } from '@solarhr/db';
 import {
-  changeExitAccess,
   ConflictError,
   ValidationError,
   type ScopedSession,
 } from '@solarhr/core';
+import { writeTypedExit } from './apply';
 import { requireInScope } from './cases';
+import { restoreAccess } from './changes';
 import { AUDIT } from './constants';
 import { orgToday, requireUser, trustedSession } from './context';
 import { caseRow, employmentRow, event, personUser, updateCase } from './load';
-import { FORMER_ROLE, offboardingPermissions as p } from './permissions';
+import { offboardingPermissions as p } from './permissions';
 import { employmentReopened } from './pure/stages';
 
 /*
@@ -56,7 +57,13 @@ export async function reopenedState(s: ScopedSession, row: ExitCaseRow): Promise
 /** Moves a case whose employment is open again to `reinstated` (idempotent). */
 export async function markReinstated(s: ScopedSession, row: ExitCaseRow): Promise<ExitCaseRow> {
   if (row.stage === 'reinstated') return row;
-  const updated = await updateCase(s, row, { stage: 'reinstated' });
+  // Nothing is left to try on a login the exit never changed.
+  const updated = await updateCase(s, row, {
+    stage: 'reinstated',
+    accessProblem: row.accessState === 'staff' ? null : row.accessProblem,
+  });
+  // The exit no longer counts, so neither does the date it wrote on the job facts.
+  await writeTypedExit(s, row.employmentId, null);
   await event(s, row, 'reinstated');
   await s.audit({
     action: 'offboarding.exit.reinstated',
@@ -89,14 +96,7 @@ export async function restoreAccessAfterReinstatement(
     throw new ConflictError('errors.offboarding.notReopened');
   row = await markReinstated(s, row);
   if (row.accessState === 'staff') return { restored: false };
-  if (subject)
-    await changeExitAccess(s.tx, s.actor, {
-      mode: 'restore',
-      userId: subject,
-      formerRoleKey: FORMER_ROLE,
-      endedAssignments: row.endedAssignments ?? [],
-    });
-  await updateCase(s, row, { accessState: 'staff', accessUntil: null, endedAssignments: null });
+  await restoreAccess(s, row);
   await event(s, row, 'access_restored', { comment: reason });
   await s.audit({
     action: 'offboarding.exit.access_restored',

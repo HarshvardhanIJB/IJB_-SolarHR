@@ -121,6 +121,7 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
               value: (
                 <ExitSummary
                   personId={personId}
+                  typedExit={Boolean(s.exitDate)}
                   fallback={
                     (s.exitDate ?? s.endDate) ? (
                       <span className="num">{formatDate((s.exitDate ?? s.endDate)!)}</span>

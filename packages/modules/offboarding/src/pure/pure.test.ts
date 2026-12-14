@@ -10,6 +10,7 @@ import {
   daysInclusive,
   letterBlock,
   lettersOffered,
+  mergeAccessRecord,
   monthEnd,
   noticeEnds,
   noticeSummary,
@@ -256,5 +257,40 @@ describe('policy tables', () => {
     expect(answersProblem(questions, { why: 'x', score: '4', again: 'no', extra: 'y' })).toBe(
       'unknownQuestion',
     );
+  });
+});
+
+describe('what an exit keeps about the login it changed', () => {
+  const first = {
+    ended: [{ id: 'a', effectiveTo: null, endedOn: '2027-01-31' }],
+    removed: [],
+    former: { id: 'f', effectiveTo: '2027-07-31' },
+    disabled: false,
+  };
+  const nothing = { ended: [], removed: [], former: null, disabled: false };
+
+  it('is never written over by a later step that found nothing left to change', () => {
+    expect(mergeAccessRecord(first, nothing)).toEqual(first);
+    expect(mergeAccessRecord(null, nothing)).toEqual(nothing);
+  });
+
+  it('adds what a later step did, keeping the first end a role had', () => {
+    expect(
+      mergeAccessRecord(first, {
+        ...nothing,
+        ended: [
+          { id: 'a', effectiveTo: '2027-03-31', endedOn: '2027-02-28' },
+          { id: 'b', effectiveTo: '2028-01-01', endedOn: '2027-02-28' },
+        ],
+        disabled: true,
+      }),
+    ).toEqual({
+      ...first,
+      ended: [
+        { id: 'a', effectiveTo: null, endedOn: '2027-02-28' },
+        { id: 'b', effectiveTo: '2028-01-01', endedOn: '2027-02-28' },
+      ],
+      disabled: true,
+    });
   });
 });

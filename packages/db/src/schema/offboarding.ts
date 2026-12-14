@@ -14,6 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
+import type { roleAssignments } from './access';
 import { departments, legalEntities, orgs } from './org';
 import { employments, people } from './org-structure';
 
@@ -61,10 +62,40 @@ export const REHIRE_STATUSES = ['eligible', 'not_eligible', 'conditional'] as co
 
 const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
 
-/** A role assignment the exit ended, kept so a withdrawal can put it back as it was. */
-export interface EndedAssignment {
-  id: string;
-  effectiveTo: string | null;
+/**
+ * Why a case's account change needs a look: `not_changed`, `only_administrator` and `former_access`
+ * are tried again by the daily job, `not_closed` while the sign-in is still to be disabled;
+ * `still_employed` and `changed_by_hand` say what was deliberately left alone.
+ */
+export const EXIT_ACCESS_PROBLEMS = [
+  'not_changed',
+  'only_administrator',
+  'former_access',
+  'not_closed',
+  'still_employed',
+  'changed_by_hand',
+] as const;
+export type ExitAccessProblem = (typeof EXIT_ACCESS_PROBLEMS)[number];
+
+type ScopeType = (typeof roleAssignments.$inferSelect)['scopeType'];
+
+/** What an exit itself changed on the person's login, kept so that only that is ever undone. */
+export interface ExitAccessRecord {
+  /** Role assignments given an earlier end: the end they had, and the one the exit set. */
+  ended: { id: string; effectiveTo: string | null; endedOn: string }[];
+  /** Assignments that would have started after the person left: removed, kept here whole. */
+  removed: {
+    id: string;
+    roleId: string;
+    scopeType: ScopeType;
+    scopeRef: string | null;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+  }[];
+  /** The former-employee assignment the exit gave. */
+  former: { id: string; effectiveTo: string } | null;
+  /** True when the exit itself disabled the login. */
+  disabled: boolean;
 }
 
 export const exitCases = pgTable(
@@ -111,7 +142,8 @@ export const exitCases = pgTable(
     accessState: text('access_state').notNull().default('staff'),
     accessUntil: date('access_until'),
     accessChangedAt: timestamp('access_changed_at', { withTimezone: true }),
-    endedAssignments: jsonb('ended_assignments').$type<EndedAssignment[]>(),
+    accessRecord: jsonb('access_record').$type<ExitAccessRecord>(),
+    accessProblem: text('access_problem'),
     /** What a proposal was made from (`contract_end` or `retirement`) and for which date. */
     proposalKey: text('proposal_key'),
     ...scopeColumns(),
@@ -134,6 +166,10 @@ export const exitCases = pgTable(
       sql`${t.release} = 'none' or ${t.releaseReason} is not null`,
     ),
     check('exit_cases_access_ck', sql`${t.accessState} in (${sql.raw(list(EXIT_ACCESS_STATES))})`),
+    check(
+      'exit_cases_access_problem_ck',
+      sql`${t.accessProblem} is null or ${t.accessProblem} in (${sql.raw(list(EXIT_ACCESS_PROBLEMS))})`,
+    ),
     check(
       'exit_cases_rehire_ck',
       sql`${t.rehireStatus} is null or ${t.rehireStatus} in (${sql.raw(list(REHIRE_STATUSES))})`,

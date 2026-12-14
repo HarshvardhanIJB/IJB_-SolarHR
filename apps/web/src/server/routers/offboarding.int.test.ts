@@ -49,6 +49,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.offboarding.clearance.signOff({ itemId: ID, status: 'cleared' }),
   'offboarding.clearance.override': (c) =>
     c.offboarding.clearance.override({ caseId: ID, reason: 'Paying before clearance' }),
+  'offboarding.clearTypedExit': (c) =>
+    c.offboarding.clearTypedExit({ personId: ID, reason: 'Typed by mistake' }),
   'offboarding.settlement.open': (c) => c.offboarding.settlement.open({ caseId: ID }),
   'offboarding.restoreAccess': (c) =>
     c.offboarding.restoreAccess({ caseId: ID, reason: 'Reinstated after appeal' }),

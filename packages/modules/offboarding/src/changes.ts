@@ -23,13 +23,14 @@ import {
   reopenFor,
   reversalProblem,
   settleFor,
+  writeTypedExit,
 } from './apply';
 import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
 import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase } from './load';
 import { exitEvents, notifyQuietly } from './notify';
-import { FORMER_ROLE, offboardingPermissions as p } from './permissions';
+import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
 import { releaseProblem, type Release } from './pure/notice';
 import { changeBlock } from './pure/stages';
@@ -178,26 +179,37 @@ async function applyWithdrawal(s: ScopedSession, caseId: string, why: string): P
   const lastDay = row.approvedLastDay!;
   assertReversible(await reversalProblem(s, row, null));
   await reopenFor(s, row, lastDay);
+  await writeTypedExit(s, row.employmentId, null);
   await cancelSettlementFor(s, row, why);
   await restoreAccess(s, row);
   await updateCase(s, row, { stage: 'withdrawn', employmentEnded: false, settlementId: null });
 }
 
-/** Restores a login an exit had already changed (withdrawn, or the employment reopened). */
+/**
+ * Puts back what the exit changed on the login (withdrawn, or the employment reopened), and only
+ * that; what was changed by hand since is left and said on the case.
+ */
 export async function restoreAccess(
   s: ScopedSession,
   row: Awaited<ReturnType<typeof caseRow>>,
 ): Promise<void> {
-  if (row.accessState === 'staff') return;
   const userId = await personUser(s, row.personId);
-  if (userId)
-    await changeExitAccess(s.tx, s.actor, {
-      mode: 'restore',
-      userId,
-      formerRoleKey: FORMER_ROLE,
-      endedAssignments: row.endedAssignments ?? [],
-    });
-  await updateCase(s, row, { accessState: 'staff', accessUntil: null, endedAssignments: null });
+  let skipped: string[] = [];
+  if (row.accessState !== 'staff' && userId && row.accessRecord)
+    skipped = (
+      await changeExitAccess(s.tx, s.actor, {
+        mode: 'restore',
+        userId,
+        record: row.accessRecord,
+      })
+    ).skipped;
+  if (row.accessState === 'staff' && !row.accessProblem) return;
+  await updateCase(s, row, {
+    accessState: 'staff',
+    accessUntil: null,
+    accessRecord: null,
+    accessProblem: skipped.length > 0 ? 'changed_by_hand' : null,
+  });
 }
 
 async function applyNewDate(

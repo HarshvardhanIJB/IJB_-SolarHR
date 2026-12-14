@@ -10,6 +10,7 @@ import {
 } from '@solarhr/db';
 import { ConflictError, DomainError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
+import { updateEmploymentDetails } from '@solarhr/module-people';
 import { cancelSettlement, openSettlement } from '@solarhr/module-settlements';
 import type { SeparationReason } from '@solarhr/payroll';
 import { ASSETS_ITEM, endReasonOf } from './constants';
@@ -48,6 +49,26 @@ export function translateRefusal(error: unknown): never {
 
 const orgSession = (s: ScopedSession) => delegated(s, ['org.position.manage']);
 
+/**
+ * The exit date and reason on the job facts belong to the exit case (one truth): written in the
+ * case's own transaction when it ends the employment, cleared when the exit is taken back. The
+ * reason is a neutral marker, never the kind of exit (the employee export carries the column).
+ */
+export const EXIT_REASON_MARKER = 'Exit case';
+
+export async function writeTypedExit(
+  s: ScopedSession,
+  employmentId: string,
+  lastDay: string | null,
+): Promise<void> {
+  await updateEmploymentDetails(
+    delegated(s, ['people.profile.read', 'people.employment.manage']),
+    employmentId,
+    { exitDate: lastDay, exitReason: lastDay ? EXIT_REASON_MARKER : null },
+    { fromExitCase: true },
+  );
+}
+
 /** Ends the employment on the last working day; true when this case recorded the end. */
 export async function endFor(
   s: ScopedSession,
@@ -56,16 +77,19 @@ export async function endFor(
 ): Promise<boolean> {
   const job = await employmentRow(s, row.employmentId);
   if (job.continuedByEmploymentId) throw new ConflictError('errors.offboarding.movedSeat');
-  if (job.endDate === lastDay) return false;
-  try {
-    await endEmployment(orgSession(s), row.employmentId, {
-      endDate: lastDay,
-      reason: endReasonOf(row.reason),
-    });
-  } catch (error) {
-    translateRefusal(error);
+  const already = job.endDate === lastDay;
+  if (!already) {
+    try {
+      await endEmployment(orgSession(s), row.employmentId, {
+        endDate: lastDay,
+        reason: endReasonOf(row.reason),
+      });
+    } catch (error) {
+      translateRefusal(error);
+    }
   }
-  return true;
+  await writeTypedExit(s, row.employmentId, lastDay);
+  return !already;
 }
 
 /** Takes back the end this case recorded (refused, with words, when it can no longer be). */

@@ -11,7 +11,7 @@ import {
   ruleVersions,
   type Database,
 } from '@solarhr/db';
-import { insertWorkflowVersion, systemActor, withScope } from '@solarhr/core';
+import { ensureRole, insertWorkflowVersion, systemActor, withScope } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
 import { ruleRepository } from '@solarhr/module-rules';
 import {
@@ -23,7 +23,7 @@ import {
   SEPARATION_ENTITY,
   TERMINATION_ENTITY,
 } from './constants';
-import { FORMER_ROLE, FORMER_ROLE_GRANTS, ROLE_GRANTS } from './permissions';
+import { FORMER_ROLE, FORMER_ROLE_GRANTS, FORMER_ROLE_SPEC, ROLE_GRANTS } from './permissions';
 import { demoOffboardingPolicy, offboardingPolicyPack } from './policy';
 import { registerOffboardingModule } from './register';
 
@@ -130,19 +130,10 @@ export async function seedOffboarding(
   const demoData = options.demoData ?? true;
   const summary = { permissions: 0, templates: 0, versions: 0 };
 
-  const roleId = demoOffboardingId(`role:${orgId}:${FORMER_ROLE}`);
-  await db
-    .insert(roles)
-    .values({
-      id: roleId,
-      orgId,
-      key: FORMER_ROLE,
-      name: 'Former employee',
-      description:
-        'Someone who has left: reads their own payslips, settlement statement and letters.',
-      isSystem: true,
-    })
-    .onConflictDoNothing();
+  await ensureRole(db, orgId, FORMER_ROLE_SPEC, {
+    role: demoOffboardingId(`role:${orgId}:${FORMER_ROLE}`),
+    permission: (name) => demoOffboardingId(`role-permission:${orgId}:${FORMER_ROLE}:${name}`),
+  });
   const grants: Record<string, (string | [string, string])[]> = {
     ...ROLE_GRANTS,
     [FORMER_ROLE]: FORMER_ROLE_GRANTS,

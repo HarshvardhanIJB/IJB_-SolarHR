@@ -346,18 +346,22 @@ export interface ExitWorkFact {
   waitingOnClearance: number;
   letters: number;
   interview: { caseId: string } | null;
+  /** Exits whose account change could not be made. */
+  access: number;
 }
 
 /**
  * Exits waiting on this person (WP-54): contract ends and retirements proposed to HR, clearance
- * items their department signs off, settlements waiting on clearance, letters to sign, and their
- * own exit interview. Deciding an exit arrives as an approval.
+ * items their department signs off, settlements waiting on clearance, letters to sign, account
+ * changes that did not go through, and their own exit interview. Deciding an exit arrives as an
+ * approval.
  */
 export function exitRows(work: ExitWorkFact): NeedRow[] {
   const rows: NeedRow[] = [];
   const add = (kind: NeedRow['kind'], count: number, href: string) => {
     if (count > 0) rows.push({ id: `${kind}:desk`, kind, count, href });
   };
+  add('exit_access', work.access, '/staff/people/exits');
   add('exit_proposal', work.proposals, '/staff/people/exits');
   add('exit_clearance', work.clearance, '/staff/people/exits/clearance');
   add('exit_settlement_waiting', work.waitingOnClearance, '/staff/people/exits');

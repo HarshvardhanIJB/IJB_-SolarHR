@@ -248,6 +248,11 @@
     "interview_recorded": "Exit interview recorded by HR",
     "rehire_set": "Hiring-again decision recorded",
     "left": "Left: staff access ended",
+    "left_unchanged": "Left: staff access not changed",
+    "access_problem": "Access change did not go through",
+    "access_changed": "Access changed",
+    "access_ended": "Sign-in closed",
+    "access_kept": "Sign-in left open",
     "settlement_opened": "Settlement opened",
     "reinstated": "Employment open again: no longer an exit",
     "access_restored": "Staff access restored"
@@ -269,7 +274,11 @@
   "summary": {
     "leavingOn": "Leaving on {date}",
     "lastDay": "Last working day {date}",
-    "open": "Open the exit"
+    "open": "Open the exit",
+    "clearTyped": "Clear typed exit date",
+    "clearTypedBody": "Removes a date typed on the job facts when there is no exit case. Status, handovers and moves follow the employment again. Recorded with your reason.",
+    "reason": "Reason",
+    "cleared": "Typed exit date cleared"
   },
   "mine": {
     "title": "Leaving",
@@ -316,6 +325,36 @@
     "send": "Resign",
     "sent": "Your resignation is sent"
   },
+  "access": {
+    "blocks_approval": {
+      "title": "Cannot be approved yet",
+      "body": "This person is the organisation’s only administrator: give the role to someone else first."
+    },
+    "only_administrator": {
+      "title": "Access not changed",
+      "body": "This person is the organisation’s only administrator: give the role to someone else first. The change is tried again every day."
+    },
+    "not_changed": {
+      "title": "Access not changed",
+      "body": "This person still has their staff access. The change is tried again every day: if this stays, ask an organisation administrator to remove their roles."
+    },
+    "former_access": {
+      "title": "Former-employee access not given",
+      "body": "Staff access has ended, but the person cannot yet read their own documents. It is tried again every day."
+    },
+    "not_closed": {
+      "title": "Sign-in not closed",
+      "body": "The former-employee access has run out and the sign-in could not be disabled. It is tried again every day."
+    },
+    "still_employed": {
+      "title": "Access left as it is",
+      "body": "This person has another job or staff roles since this exit, so their sign-in was not changed."
+    },
+    "changed_by_hand": {
+      "title": "Some access left as it is",
+      "body": "Roles changed by hand after the exit were not overwritten. Check this person’s roles."
+    }
+  },
   "errors": {
     "generic": "That could not be done.",
     "noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio.",
@@ -347,6 +386,7 @@
     "positionClosed": "The position is closed. An organisation administrator must reopen it first.",
     "endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
     "endedEarlier": "The employment already ends on an earlier day. An organisation administrator must correct it first.",
+    "onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first.",
     "movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat.",
     "settlementFailed": "The settlement could not be opened. Open it again once the cause is fixed.",
     "payrollLocked": "Payroll has already locked or paid a month this change touches. It cannot change; payroll corrects it in a later run.",
@@ -374,7 +414,9 @@
     "beforeJoining": "The last working day is before the person joined.",
     "beforeSeatMove": "The last working day is before the person’s latest seat move.",
     "notDraft": "The settlement is beyond a draft.",
-    "notReopened": "The employment is not open again, so there is no access to restore."
+    "notReopened": "The employment is not open again, so there is no access to restore.",
+    "exitFromCase": "This employment has an approved exit: its exit date changes only through the exit.",
+    "noTypedExit": "There is no typed exit date to clear."
   },
   "reopened": {
     "title": "Employment reopened",

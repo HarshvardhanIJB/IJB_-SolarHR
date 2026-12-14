@@ -13,8 +13,17 @@ import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession }
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
 import { letterBlocks } from './letters';
-import { caseRow, gradeNoticeDays, jobOf, liveJob, pendingChangeOf, settlementOf } from './load';
+import {
+  caseRow,
+  gradeNoticeDays,
+  jobOf,
+  leavesNoAdministrator,
+  liveJob,
+  pendingChangeOf,
+  settlementOf,
+} from './load';
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
+import { ACCESS_NEEDS_ACTION } from './pure/access';
 import { noticeSummary, type Release } from './pure/notice';
 import { changeBlock, shownToPerson, visibilityOf } from './pure/stages';
 import { waitingOnClearance } from './pure/clearance';
@@ -237,6 +246,10 @@ export interface ExitView {
   changeBlock: string | null;
   /** The employment this exit ended is open again (shown plainly; the case is `reinstated`). */
   reopened: { on: string | null; accessState: string } | null;
+  /** What the account change of this exit could not do, or left alone on purpose. */
+  accessProblem: string | null;
+  /** The person is the organisation's only administrator: it cannot be approved as it stands. */
+  onlyAdministrator: boolean;
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
   can: {
     decide: boolean;
@@ -448,6 +461,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       : null,
     changeBlock: changeProblem,
     reopened: reopened.reopened ? { on: reopened.reopenedOn, accessState: row.accessState } : null,
+    accessProblem: full ? row.accessProblem : null,
+    onlyAdministrator:
+      full &&
+      ['proposed', 'pending', 'sent_back'].includes(row.stage) &&
+      (await leavesNoAdministrator(s, row.personId, lastDay)),
     trail: visibleEvents.map((e) => ({
       action: e.action,
       at: e.createdAt.toISOString(),
@@ -717,6 +735,8 @@ export async function exitWork(s: ScopedSession): Promise<{
   waitingOnClearance: number;
   interview: { caseId: string } | null;
   letters: number;
+  /** Exits whose account change needs someone to act. */
+  access: number;
 }> {
   const userId = requireUser(s);
   const t = trustedSession(s);
@@ -727,8 +747,22 @@ export async function exitWork(s: ScopedSession): Promise<{
     waitingOnClearance: 0,
     interview: null as { caseId: string } | null,
     letters: 0,
+    access: 0,
   };
   if (hasPermission(s.actor, p['offboarding.case.raise'])) {
+    const stuck = await t.tx
+      .select()
+      .from(exitCases)
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          inArray(exitCases.stage, ['approved', 'left']),
+          inArray(exitCases.accessProblem, [...ACCESS_NEEDS_ACTION]),
+          or(isNull(exitCases.personUserId), ne(exitCases.personUserId, userId)),
+        ),
+      );
+    for (const row of stuck)
+      if (await covers(s, row, p['offboarding.case.raise'])) out.access += 1;
     const proposed = await t.tx
       .select()
       .from(exitCases)

@@ -278,7 +278,7 @@ describe('settlement rows (WP-37)', () => {
   });
   it('words exit work: proposals, clearance, waiting settlements, letters and the own interview', () => {
     expect(
-      exitRows({ proposals: 0, clearance: 0, waitingOnClearance: 0, letters: 0, interview: null }),
+      exitRows({ proposals: 0, clearance: 0, waitingOnClearance: 0, letters: 0, interview: null, access: 0 }),
     ).toEqual([]);
     expect(
       exitRows({
@@ -289,6 +289,7 @@ describe('settlement rows (WP-37)', () => {
         interview: { caseId: 'c1' },
       }).map((r) => [r.kind, r.count, r.href]),
     ).toEqual([
+      ['exit_access', 1, '/staff/people/exits'],
       ['exit_proposal', 1, '/staff/people/exits'],
       ['exit_clearance', 3, '/staff/people/exits/clearance'],
       ['exit_settlement_waiting', 2, '/staff/people/exits'],
