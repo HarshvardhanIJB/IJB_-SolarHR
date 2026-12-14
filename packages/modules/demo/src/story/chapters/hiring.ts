@@ -30,7 +30,13 @@ import {
   updateOpening,
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
-import { acceptOffer, runLetterSweep, saveProposal, sendOffer, submitProposal } from '@solarhr/module-offers';
+import {
+  acceptOffer,
+  runLetterSweep,
+  saveProposal,
+  sendOffer,
+  submitProposal,
+} from '@solarhr/module-offers';
 import { decideItem, getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
@@ -60,17 +66,65 @@ interface Applicant {
 }
 
 const QUALITY_APPLICANTS: Applicant[] = [
-  { name: 'Arvind Demo-Rawat', phone: '9000030001', stage: 'new', experience: 3, location: 'Vadodara' },
-  { name: 'Bhavna Demo-Soni', phone: '9000030002', stage: 'screening', experience: 4, location: 'Ahmedabad' },
-  { name: 'Chetan Demo-Ghosh', phone: '9000030003', stage: 'interview', experience: 5, location: 'Surat' },
-  { name: 'Deepa Demo-Nanda', phone: '9000030004', stage: 'on_hold', experience: 2, location: 'Rajkot' },
-  { name: 'Eknath Demo-Pande', phone: '9000030005', stage: 'rejected', experience: 1, location: 'Nagpur' },
-  { name: 'Farida Demo-Khan', phone: '9000030006', stage: 'withdrawn', experience: 6, location: 'Ahmedabad' },
+  {
+    name: 'Arvind Demo-Rawat',
+    phone: '9000030001',
+    stage: 'new',
+    experience: 3,
+    location: 'Vadodara',
+  },
+  {
+    name: 'Bhavna Demo-Soni',
+    phone: '9000030002',
+    stage: 'screening',
+    experience: 4,
+    location: 'Ahmedabad',
+  },
+  {
+    name: 'Chetan Demo-Ghosh',
+    phone: '9000030003',
+    stage: 'interview',
+    experience: 5,
+    location: 'Surat',
+  },
+  {
+    name: 'Deepa Demo-Nanda',
+    phone: '9000030004',
+    stage: 'on_hold',
+    experience: 2,
+    location: 'Rajkot',
+  },
+  {
+    name: 'Eknath Demo-Pande',
+    phone: '9000030005',
+    stage: 'rejected',
+    experience: 1,
+    location: 'Nagpur',
+  },
+  {
+    name: 'Farida Demo-Khan',
+    phone: '9000030006',
+    stage: 'withdrawn',
+    experience: 6,
+    location: 'Ahmedabad',
+  },
 ];
 
 const DESIGN_APPLICANTS: Applicant[] = [
-  { name: 'Gaurav Demo-Bhatt', phone: '9000030011', stage: 'interview', experience: 4, location: 'Pune' },
-  { name: 'Hema Demo-Iyengar', phone: '9000030012', stage: 'new', experience: 2, location: 'Mumbai' },
+  {
+    name: 'Gaurav Demo-Bhatt',
+    phone: '9000030011',
+    stage: 'interview',
+    experience: 4,
+    location: 'Pune',
+  },
+  {
+    name: 'Hema Demo-Iyengar',
+    phone: '9000030012',
+    stage: 'new',
+    experience: 2,
+    location: 'Mumbai',
+  },
 ];
 
 const ratings = (rating: number, note: string) =>
@@ -143,14 +197,21 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
   }
   const view = await ctx.as(HR, (s) => getRequisition(s, requisitionId!));
   if (view.state === 'submitted' && view.approvalRequestId)
-    await ctx.approveAll('recruitment.requisition', requisitionId, ['manager', HR_CHECKER, 'director'], ctx.clock.now);
+    await ctx.approveAll(
+      'recruitment.requisition',
+      requisitionId,
+      ['manager', HR_CHECKER, 'director'],
+      ctx.clock.now,
+    );
   const [opening] = await ctx.db
     .select({ id: jobOpenings.id, status: jobOpenings.status })
     .from(jobOpenings)
     .where(and(eq(jobOpenings.orgId, ctx.orgId), eq(jobOpenings.requisitionId, requisitionId)));
   let openingId = opening?.id;
   if (!openingId) {
-    const made = await ctx.as(HR, (s) => createOpening(s, { requisitionId: requisitionId!, jd: { source: 'position' } }));
+    const made = await ctx.as(HR, (s) =>
+      createOpening(s, { requisitionId: requisitionId!, jd: { source: 'position' } }),
+    );
     openingId = made.id;
   }
   if (opening?.status !== 'published') {
@@ -299,7 +360,12 @@ async function candidateApplies(ctx: StoryContext, openingId: string): Promise<s
 }
 
 /** A completed final round with both scorecards, a hire decision approved by HR. */
-async function interviewedAndDecided(ctx: StoryContext, tally: Tally, applicationId: string, candidate: string) {
+async function interviewedAndDecided(
+  ctx: StoryContext,
+  tally: Tally,
+  applicationId: string,
+  candidate: string,
+) {
   const interviewId = await schedule(ctx, applicationId, {
     date: workingDayAhead(ctx.today, 1),
     time: '10:00',
@@ -370,12 +436,17 @@ async function offerFor(
     if (!input.send) return;
     for (const key of [HR, 'director']) {
       await ctx
-        .as(key, (s: ScopedSession) => approveRequest(s, submitted.approvalRequestId, { comment: null }))
+        .as(key, (s: ScopedSession) =>
+          approveRequest(s, submitted.approvalRequestId, { comment: null }),
+        )
         .catch(() => undefined);
     }
   }
   if (!input.send || !offerId) return;
-  const [now] = await ctx.db.select({ state: offers.state }).from(offers).where(eq(offers.id, offerId));
+  const [now] = await ctx.db
+    .select({ state: offers.state })
+    .from(offers)
+    .where(eq(offers.id, offerId));
   if (now?.state === 'accepted') return;
   if (now?.state === 'approved') {
     if (process.env['DEMO_STORY_RENDER'] === 'true') {
@@ -446,7 +517,8 @@ export const hiringChapter: Chapter = {
     if (!quality || quality.status !== 'published') {
       tally.skip('the Quality Engineer opening is not published');
     } else {
-      for (const person of QUALITY_APPLICANTS) await part(tally, person.name, () => enter(ctx, tally, quality.id, person));
+      for (const person of QUALITY_APPLICANTS)
+        await part(tally, person.name, () => enter(ctx, tally, quality.id, person));
       const chetan = await applicationOf(ctx, quality.id, 'Chetan Demo-Ghosh');
       if (chetan)
         await part(tally, 'the interview in the coming week', async () => {
@@ -457,7 +529,7 @@ export const hiringChapter: Chapter = {
             panel: ['interviewer', 'manager'],
           });
         });
-      await part(tally, 'the candidate login\'s application, offer and onboarding', async () => {
+      await part(tally, "the candidate login's application, offer and onboarding", async () => {
         const applicationId = await candidateApplies(ctx, quality.id);
         if (!applicationId) return;
         const [row] = await ctx.db
@@ -465,8 +537,12 @@ export const hiringChapter: Chapter = {
           .from(applications)
           .where(eq(applications.id, applicationId));
         if (row?.status === 'new') {
-          await ctx.as(HR, (s) => moveApplication(s, { applicationId, toKind: 'screening' } as never));
-          await ctx.as(HR, (s) => moveApplication(s, { applicationId, toKind: 'interview' } as never));
+          await ctx.as(HR, (s) =>
+            moveApplication(s, { applicationId, toKind: 'screening' } as never),
+          );
+          await ctx.as(HR, (s) =>
+            moveApplication(s, { applicationId, toKind: 'interview' } as never),
+          );
         }
         await interviewedAndDecided(ctx, tally, applicationId, 'the candidate login');
         await offerFor(ctx, tally, applicationId, { pay: '72000000', joiningIn: 21, send: true });

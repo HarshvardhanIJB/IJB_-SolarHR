@@ -2,10 +2,22 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from '@solarhr/db/orm';
-import { businessDate, findOrgIdBySlug, getEnv, listInbox, loadActor, withScope } from '@solarhr/core';
+import {
+  businessDate,
+  findOrgIdBySlug,
+  getEnv,
+  listInbox,
+  loadActor,
+  withScope,
+} from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
-import { getRegister, listBankFiles, listRunPayslips, openPayslip } from '@solarhr/module-payroll-outputs';
+import {
+  getRegister,
+  listBankFiles,
+  listRunPayslips,
+  openPayslip,
+} from '@solarhr/module-payroll-outputs';
 import { addDays } from './clock';
 
 /*
@@ -94,7 +106,11 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       timeout: 900_000,
       maxBuffer: 64 * 1024 * 1024,
     });
-    return { status: result.status, out: `${result.stdout}\n${result.stderr}`, ms: Date.now() - started };
+    return {
+      status: result.status,
+      out: `${result.stdout}\n${result.stderr}`,
+      ms: Date.now() - started,
+    };
   };
   const storyLines = (run: Run) => run.out.split('\n').filter((l) => l.startsWith('Demo story:'));
   const counts = async () => {
@@ -155,11 +171,17 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
 
   it('every person is visibly invented', async () => {
     const rows = await one<{ full_name: string }>(`select full_name from people`);
-    for (const row of rows) expect(row.full_name.split(' ').at(-1), row.full_name).toMatch(/^Demo-/);
+    for (const row of rows)
+      expect(row.full_name.split(' ').at(-1), row.full_name).toMatch(/^Demo-/);
   });
 
   it('nobody waits on a request they made or one about themselves', async () => {
-    const rows = await one<{ approver: string; maker: string; subject: string | null; person: string | null }>(
+    const rows = await one<{
+      approver: string;
+      maker: string;
+      subject: string | null;
+      person: string | null;
+    }>(
       `select a.approver_id as approver, r.maker_id as maker, r.subject_id as subject,
               (select p.id from people p where p.user_id = a.approver_id limit 1) as person
          from approval_assignments a join approval_requests r on r.id = a.request_id
@@ -176,8 +198,13 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     for (const key of ['hradmin', 'manager', 'director', 'payroll']) {
       const me = await actor(key);
       const items = await withScope(t.client.db, me, (s) => listInbox(s, { at: new Date() }));
-      expect(items.length, `${key}: ${items.map((i) => i.title).join('; ')}`).toBeGreaterThanOrEqual(2);
-      expect(items.length, `${key}: ${items.map((i) => i.title).join('; ')}`).toBeLessThanOrEqual(4);
+      expect(
+        items.length,
+        `${key}: ${items.map((i) => i.title).join('; ')}`,
+      ).toBeGreaterThanOrEqual(2);
+      expect(items.length, `${key}: ${items.map((i) => i.title).join('; ')}`).toBeLessThanOrEqual(
+        4,
+      );
       for (const item of items) expect(item.makerId).not.toBe(me.userId);
     }
   });
@@ -192,7 +219,9 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         let slips = 0n;
         for (const slip of await listRunPayslips(s, { runId: run.id }))
           slips += BigInt((await openPayslip(s, { slipId: slip.id })).totals.net);
-        const files = (await listBankFiles(s, { runId: run.id })).filter((f) => f.status === 'released');
+        const files = (await listBankFiles(s, { runId: run.id })).filter(
+          (f) => f.status === 'released',
+        );
         const bank = files.reduce((sum, f) => sum + BigInt(f.total ?? '0'), 0n);
         expect(register.ready).toBe(true);
         expect(slips, `slips of ${register.run.groupName} ${register.run.periodFrom}`).toBe(
@@ -232,7 +261,8 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       expect(later.status, later.out.slice(-4000)).toBe(0);
       const after = await counts();
       for (const table of STORY_TABLES) {
-        if (TIME_TABLES.has(table)) expect(after[table], table).toBeGreaterThanOrEqual(before[table]!);
+        if (TIME_TABLES.has(table))
+          expect(after[table], table).toBeGreaterThanOrEqual(before[table]!);
         else expect(after[table], `${table} after ${days} days`).toBe(before[table]);
       }
       expect(after['attendance_punches']).toBeGreaterThan(before['attendance_punches']!);

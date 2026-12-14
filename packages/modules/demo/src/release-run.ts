@@ -221,7 +221,12 @@ async function main(): Promise<void> {
   }
   console.info('[release] demo story (invented history)');
   try {
-    run(process.execPath, ['--import', 'tsx', 'src/story/run.ts'], join(root, 'packages/modules/demo'), seedEnv);
+    run(
+      process.execPath,
+      ['--import', 'tsx', 'src/story/run.ts'],
+      join(root, 'packages/modules/demo'),
+      seedEnv,
+    );
   } catch (error) {
     const status = (error as { status?: number }).status;
     console.warn(

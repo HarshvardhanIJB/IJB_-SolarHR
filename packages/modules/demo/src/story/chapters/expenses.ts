@@ -17,7 +17,7 @@ import {
   type BillInput,
 } from '@solarhr/module-expenses';
 import { addDays, addMonths } from '../clock';
-import type { StoryContext, Tally } from '../context';
+import type { StoryContext } from '../context';
 import { timeline } from '../timeline';
 import { part, type Chapter } from './shared';
 
@@ -99,8 +99,18 @@ const CLAIMS: ClaimPlan[] = [
     when: 'first',
     stage: 'salary_paid',
     bills: [
-      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cab to the site and back', amountPaise: 140_000n },
-      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Lunch at the site', amountPaise: 45_000n },
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab to the site and back',
+        amountPaise: 140_000n,
+      },
+      {
+        categoryCode: 'MEALS',
+        vendor: 'Demo Cafe',
+        description: 'Lunch at the site',
+        amountPaise: 45_000n,
+      },
     ],
   },
   {
@@ -110,8 +120,18 @@ const CLAIMS: ClaimPlan[] = [
     when: 'first',
     stage: 'salary_paid',
     bills: [
-      { categoryCode: 'LODGING', vendor: 'Demo Lodge', description: 'One night near the branch', amountPaise: 260_000n },
-      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Dinner during the review', amountPaise: 60_000n },
+      {
+        categoryCode: 'LODGING',
+        vendor: 'Demo Lodge',
+        description: 'One night near the branch',
+        amountPaise: 260_000n,
+      },
+      {
+        categoryCode: 'MEALS',
+        vendor: 'Demo Cafe',
+        description: 'Dinner during the review',
+        amountPaise: 60_000n,
+      },
     ],
   },
   {
@@ -121,7 +141,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'second',
     stage: 'paid_separately',
     bills: [
-      { categoryCode: 'OFFICE', vendor: 'Demo Electronics', description: 'Laptop charger', amountPaise: 180_000n },
+      {
+        categoryCode: 'OFFICE',
+        vendor: 'Demo Electronics',
+        description: 'Laptop charger',
+        amountPaise: 180_000n,
+      },
     ],
   },
   {
@@ -131,7 +156,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'approved',
     bills: [
-      { categoryCode: 'OFFICE', vendor: 'Demo Stationers', description: 'Files and printer paper', amountPaise: 95_000n },
+      {
+        categoryCode: 'OFFICE',
+        vendor: 'Demo Stationers',
+        description: 'Files and printer paper',
+        amountPaise: 95_000n,
+      },
     ],
   },
   {
@@ -141,7 +171,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'with_manager',
     bills: [
-      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cab to the client and back', amountPaise: 85_000n },
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab to the client and back',
+        amountPaise: 85_000n,
+      },
     ],
   },
   {
@@ -151,7 +186,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'at_desk',
     bills: [
-      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Working lunch', amountPaise: 70_000n },
+      {
+        categoryCode: 'MEALS',
+        vendor: 'Demo Cafe',
+        description: 'Working lunch',
+        amountPaise: 70_000n,
+      },
     ],
   },
   {
@@ -161,7 +201,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'sent_back',
     bills: [
-      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Dinner during the move', amountPaise: 40_000n },
+      {
+        categoryCode: 'MEALS',
+        vendor: 'Demo Cafe',
+        description: 'Dinner during the move',
+        amountPaise: 40_000n,
+      },
     ],
   },
   {
@@ -171,7 +216,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'rejected',
     bills: [
-      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cab home', amountPaise: 65_000n },
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab home',
+        amountPaise: 65_000n,
+      },
     ],
   },
   {
@@ -181,7 +231,12 @@ const CLAIMS: ClaimPlan[] = [
     when: 'now',
     stage: 'draft',
     bills: [
-      { categoryCode: 'OFFICE', vendor: 'Demo Nursery', description: 'Two potted plants', amountPaise: 120_000n },
+      {
+        categoryCode: 'OFFICE',
+        vendor: 'Demo Nursery',
+        description: 'Two potted plants',
+        amountPaise: 120_000n,
+      },
     ],
   },
 ];
@@ -240,9 +295,13 @@ export const expensesChapter: Chapter = {
       }
       const month = plan.when === 'first' ? line.start : addMonths(line.start, 1);
       const billDate =
-        plan.when === 'now' ? addDays(ctx.today, -3) : `${month}-${plan.when === 'first' ? '06' : '09'}`;
-      const submitted = plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 2), '10:00');
-      const decided = plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 5), '12:00');
+        plan.when === 'now'
+          ? addDays(ctx.today, -3)
+          : `${month}-${plan.when === 'first' ? '06' : '09'}`;
+      const submitted =
+        plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 2), '10:00');
+      const decided =
+        plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 5), '12:00');
       ctx.clock.pin(submitted);
       await part(tally, `the claim "${plan.purpose}"`, async () => {
         const claim = await ctx.as(plan.who, (s) => createClaim(s, { purpose: plan.purpose }));
@@ -264,15 +323,28 @@ export const expensesChapter: Chapter = {
         }
         if (plan.stage === 'rejected') {
           await ctx.as(verifier, (s) =>
-            rejectClaim(s, claim.id, 'A cab home after work is not a business expense under the policy.'),
+            rejectClaim(
+              s,
+              claim.id,
+              'A cab home after work is not a business expense under the policy.',
+            ),
           );
           return;
         }
         await verifyAll(ctx, claim.id, verifier, decided);
         if (plan.stage === 'with_manager') return;
-        await ctx.approveAll('expenses.claim', claim.id, [plan.manager, 'payroll', 'director'], decided);
+        await ctx.approveAll(
+          'expenses.claim',
+          claim.id,
+          [plan.manager, 'payroll', 'director'],
+          decided,
+        );
         if (plan.stage === 'approved') return;
-        await ctx.as(PAYER, (s) => recordOriginals(s, claim.id, { receivedOn: billDate > ctx.today ? ctx.today : addDays(billDate, 5) }));
+        await ctx.as(PAYER, (s) =>
+          recordOriginals(s, claim.id, {
+            receivedOn: billDate > ctx.today ? ctx.today : addDays(billDate, 5),
+          }),
+        );
         if (plan.stage === 'salary_paid') {
           await ctx.as(PAYER, (s) => chooseRoute(s, claim.id, 'salary'));
           return;

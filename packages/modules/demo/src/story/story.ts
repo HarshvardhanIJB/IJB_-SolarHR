@@ -62,9 +62,7 @@ export async function runStory(db: Database, options: StoryOptions): Promise<Sto
     : CHAPTERS;
   for (const chapter of chapters) {
     const t0 = Date.now();
-    const missing = chapter.dependsOn.filter(
-      (key) => !options.only && outcome.get(key) !== 'done',
-    );
+    const missing = chapter.dependsOn.filter((key) => !options.only && outcome.get(key) !== 'done');
     if (missing.length > 0) {
       const line = `not run: it needs ${missing.join(', ')}, which did not finish`;
       warn(`Demo story: ${chapter.key}: ${line}`);

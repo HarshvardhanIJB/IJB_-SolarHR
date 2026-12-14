@@ -32,9 +32,30 @@ interface Handover {
 }
 
 const HANDOVERS: Handover[] = [
-  { holder: 'employee', holderName: 'Sameer Demo-Patil', by: 'itsupport', tags: ['DHE-LT-001'], daysAgo: 70, sign: true },
-  { holder: 'itsupport', holderName: 'Kiran Demo-Shetty', by: 'officeadmin', tags: ['DHE-PH-001', 'DHE-SIM-001'], daysAgo: 60, sign: true },
-  { holder: 'interviewer', holderName: 'Lakshmi Demo-Menon', by: 'itsupport', tags: ['DHE-LT-002'], daysAgo: 2, sign: false },
+  {
+    holder: 'employee',
+    holderName: 'Sameer Demo-Patil',
+    by: 'itsupport',
+    tags: ['DHE-LT-001'],
+    daysAgo: 70,
+    sign: true,
+  },
+  {
+    holder: 'itsupport',
+    holderName: 'Kiran Demo-Shetty',
+    by: 'officeadmin',
+    tags: ['DHE-PH-001', 'DHE-SIM-001'],
+    daysAgo: 60,
+    sign: true,
+  },
+  {
+    holder: 'interviewer',
+    holderName: 'Lakshmi Demo-Menon',
+    by: 'itsupport',
+    tags: ['DHE-LT-002'],
+    daysAgo: 2,
+    sign: false,
+  },
 ];
 
 async function handovers(ctx: StoryContext, tally: Tally) {
@@ -45,7 +66,9 @@ async function handovers(ctx: StoryContext, tally: Tally) {
     const [done] = await ctx.db
       .select({ id: assetHandovers.id })
       .from(assetHandovers)
-      .where(and(eq(assetHandovers.orgId, ctx.orgId), eq(assetHandovers.personId, person.personId)));
+      .where(
+        and(eq(assetHandovers.orgId, ctx.orgId), eq(assetHandovers.personId, person.personId)),
+      );
     if (done) {
       tally.add('handovers kept');
       continue;
@@ -57,7 +80,9 @@ async function handovers(ctx: StoryContext, tally: Tally) {
         .where(and(eq(assets.orgId, ctx.orgId), inArray(assets.tag, plan.tags)));
       const free = items.filter((i) => i.status === 'in_stock');
       if (free.length !== plan.tags.length) {
-        tally.skip(`the handover to ${plan.holderName}: ${plan.tags.join(', ')} is no longer in stock`);
+        tally.skip(
+          `the handover to ${plan.holderName}: ${plan.tags.join(', ')} is no longer in stock`,
+        );
         return;
       }
       const issuedOn = addDays(ctx.today, -plan.daysAgo);
@@ -169,7 +194,8 @@ async function moves(ctx: StoryContext, tally: Tally) {
         }),
       );
       tally.add(plan.approver ? 'moves applied' : 'moves waiting');
-      if (plan.approver) await ctx.approve(proposed.approvalRequestId, plan.approver, ctx.clock.now);
+      if (plan.approver)
+        await ctx.approve(proposed.approvalRequestId, plan.approver, ctx.clock.now);
     });
   }
 }
@@ -180,7 +206,12 @@ async function recordChanges(ctx: StoryContext, tally: Tally) {
       who: 'itsupport',
       name: 'Kiran Demo-Shetty',
       section: 'emergency' as const,
-      values: { fullName: 'Shalini Demo-Shetty', relation: 'Sister', phone: '+919000021901', priority: 1 },
+      values: {
+        fullName: 'Shalini Demo-Shetty',
+        relation: 'Sister',
+        phone: '+919000021901',
+        priority: 1,
+      },
       note: 'Adding my sister as the first person to call.',
       decide: true,
     },

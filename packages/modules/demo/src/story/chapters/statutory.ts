@@ -64,7 +64,10 @@ export const statutoryChapter: Chapter = {
           .select({ id: statutoryChallans.id, status: statutoryChallans.status })
           .from(statutoryChallans)
           .where(
-            and(eq(statutoryChallans.orgId, ctx.orgId), eq(statutoryChallans.obligationId, obligationId)),
+            and(
+              eq(statutoryChallans.orgId, ctx.orgId),
+              eq(statutoryChallans.obligationId, obligationId),
+            ),
           );
         if (!challan) {
           const recorded = await ctx.as(PREPARER, (s) =>

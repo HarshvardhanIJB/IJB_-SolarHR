@@ -10,7 +10,7 @@ import {
 } from '@solarhr/core';
 import { and, desc, eq } from '@solarhr/db/orm';
 import { approvalRequests, users, type Database } from '@solarhr/db';
-import { StoryClock } from './clock';
+import type { StoryClock } from './clock';
 
 /*
  * What every chapter of the demo story works with: the database, the organisation, the clock, and

@@ -83,18 +83,114 @@ interface LeavePlan {
 }
 
 const LEAVE_PLAN: LeavePlan[] = [
-  { month: 0, who: 'employee', type: 'CL', day: 8, days: 1, outcome: 'approved', reason: 'Family function in Satara' },
-  { month: 0, who: 'hrexec', type: 'SL', day: 15, days: 1, outcome: 'approved', reason: 'Fever, resting at home' },
-  { month: 1, who: 'interviewer', type: 'EL', day: 6, days: 3, outcome: 'approved', reason: 'Short holiday with family' },
-  { month: 1, who: HR, type: 'CL', day: 20, days: 1, outcome: 'approved', reason: 'Bank and house paperwork' },
-  { month: 1, who: 'officeadmin', type: 'SL', day: 12, days: 2, outcome: 'approved', reason: 'Viral fever' },
-  { month: 2, who: 'payroll', type: 'EL', day: 9, days: 2, outcome: 'approved', reason: 'Visiting parents' },
-  { month: 2, who: 'employee', type: 'CL', day: 17, days: 1, outcome: 'rejected', reason: 'Personal work' },
-  { month: 2, who: 'itsupport', type: 'CL', day: 4, days: 1, outcome: 'approved', reason: 'Moving house' },
-  { month: 'current', who: 'interviewer', type: 'CL', day: 7, days: 1, outcome: 'pending', reason: 'Sister\'s wedding preparations' },
-  { month: 'current', who: 'hrexec', type: 'EL', day: 14, days: 2, outcome: 'approved', reason: 'Trip home for the festival' },
-  { month: 'current', who: 'officeadmin', type: 'EL', day: 18, days: 2, outcome: 'pending', reason: 'Visiting family in Kolhapur' },
-  { month: 'current', who: 'manager', type: 'CL', day: 9, days: 1, outcome: 'pending', reason: 'School admission interview for my son' },
+  {
+    month: 0,
+    who: 'employee',
+    type: 'CL',
+    day: 8,
+    days: 1,
+    outcome: 'approved',
+    reason: 'Family function in Satara',
+  },
+  {
+    month: 0,
+    who: 'hrexec',
+    type: 'SL',
+    day: 15,
+    days: 1,
+    outcome: 'approved',
+    reason: 'Fever, resting at home',
+  },
+  {
+    month: 1,
+    who: 'interviewer',
+    type: 'EL',
+    day: 6,
+    days: 3,
+    outcome: 'approved',
+    reason: 'Short holiday with family',
+  },
+  {
+    month: 1,
+    who: HR,
+    type: 'CL',
+    day: 20,
+    days: 1,
+    outcome: 'approved',
+    reason: 'Bank and house paperwork',
+  },
+  {
+    month: 1,
+    who: 'officeadmin',
+    type: 'SL',
+    day: 12,
+    days: 2,
+    outcome: 'approved',
+    reason: 'Viral fever',
+  },
+  {
+    month: 2,
+    who: 'payroll',
+    type: 'EL',
+    day: 9,
+    days: 2,
+    outcome: 'approved',
+    reason: 'Visiting parents',
+  },
+  {
+    month: 2,
+    who: 'employee',
+    type: 'CL',
+    day: 17,
+    days: 1,
+    outcome: 'rejected',
+    reason: 'Personal work',
+  },
+  {
+    month: 2,
+    who: 'itsupport',
+    type: 'CL',
+    day: 4,
+    days: 1,
+    outcome: 'approved',
+    reason: 'Moving house',
+  },
+  {
+    month: 'current',
+    who: 'interviewer',
+    type: 'CL',
+    day: 7,
+    days: 1,
+    outcome: 'pending',
+    reason: "Sister's wedding preparations",
+  },
+  {
+    month: 'current',
+    who: 'hrexec',
+    type: 'EL',
+    day: 14,
+    days: 2,
+    outcome: 'approved',
+    reason: 'Trip home for the festival',
+  },
+  {
+    month: 'current',
+    who: 'officeadmin',
+    type: 'EL',
+    day: 18,
+    days: 2,
+    outcome: 'pending',
+    reason: 'Visiting family in Kolhapur',
+  },
+  {
+    month: 'current',
+    who: 'manager',
+    type: 'CL',
+    day: 9,
+    days: 1,
+    outcome: 'pending',
+    reason: 'School admission interview for my son',
+  },
 ];
 
 /** Days nobody explained (no punch, no leave): they become loss of pay when the period closes. */
@@ -198,7 +294,10 @@ async function ensureCalendars(ctx: StoryContext, tally: Tally, line: Timeline) 
       tally.add('calendars kept');
       continue;
     }
-    const decided = ctx.clock.at(`${year - 1}-11-20`) < ctx.clock.now ? ctx.clock.at(`${year - 1}-11-20`) : ctx.clock.now;
+    const decided =
+      ctx.clock.at(`${year - 1}-11-20`) < ctx.clock.now
+        ? ctx.clock.at(`${year - 1}-11-20`)
+        : ctx.clock.now;
     ctx.clock.pin(decided);
     let calendarId = mine?.id;
     if (!calendarId) {
@@ -215,7 +314,9 @@ async function ensureCalendars(ctx: StoryContext, tally: Tally, line: Timeline) 
     const detail = (await ctx.as(HR, (s) => listCalendars(s))).find((c) => c.id === calendarId);
     const draft = detail?.open;
     if (draft && draft.status === 'draft') {
-      await ctx.as(HR, (s) => saveHolidays(s, { versionId: draft.id, holidays: demoHolidays(year) }));
+      await ctx.as(HR, (s) =>
+        saveHolidays(s, { versionId: draft.id, holidays: demoHolidays(year) }),
+      );
       await ctx.as(HR, (s) => submitCalendar(s, draft.id, { now: decided }));
     }
     const open = (await ctx.as(HR, (s) => listCalendars(s))).find((c) => c.id === calendarId)?.open;
@@ -240,7 +341,8 @@ async function leaveTypeIds(ctx: StoryContext): Promise<Map<string, string>> {
 
 async function accrue(ctx: StoryContext, line: Timeline, upTo: string) {
   const from = `${Number(line.start.slice(0, 4)) - 1}-04-01`;
-  const at = ctx.clock.at(upTo, '23:00') < ctx.clock.now ? ctx.clock.at(upTo, '23:00') : ctx.clock.now;
+  const at =
+    ctx.clock.at(upTo, '23:00') < ctx.clock.now ? ctx.clock.at(upTo, '23:00') : ctx.clock.now;
   ctx.clock.pin(at);
   await ctx.asSystem((s) => runAccrual(s, { from, to: upTo }, { now: at }));
 }
@@ -280,7 +382,8 @@ async function leaveOfMonth(
       tally.add('leave requests kept');
       continue;
     }
-    const applied = plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(from, -5), '11:00');
+    const applied =
+      plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(from, -5), '11:00');
     ctx.clock.pin(applied);
     await part(tally, `leave of ${plan.who} from ${from}`, async () => {
       const request = await ctx.as(plan.who, (s) =>
@@ -304,7 +407,12 @@ async function leaveOfMonth(
       const approval = await ctx.requestOf(REQUEST_ENTITY, request.id);
       if (!approval) return;
       if (plan.outcome === 'approved')
-        await ctx.approveAll(REQUEST_ENTITY, request.id, [MANAGER_OF[plan.who]!, HR, HR_CHECKER], decided);
+        await ctx.approveAll(
+          REQUEST_ENTITY,
+          request.id,
+          [MANAGER_OF[plan.who]!, HR, HR_CHECKER],
+          decided,
+        );
       else
         await ctx.reject(
           approval.id,
@@ -319,7 +427,11 @@ async function leaveOfMonth(
 /** Days covered by leave that is approved or still waiting (no punches are made on them). */
 async function leaveDays(ctx: StoryContext, from: string, to: string): Promise<Set<string>> {
   const rows = await ctx.db
-    .select({ personId: leaveRequests.personId, from: leaveRequests.fromDate, to: leaveRequests.toDate })
+    .select({
+      personId: leaveRequests.personId,
+      from: leaveRequests.fromDate,
+      to: leaveRequests.toDate,
+    })
     .from(leaveRequests)
     .where(
       and(
@@ -420,7 +532,10 @@ async function punchDays(
     ))
     touched.add(`${row.personId}:${businessDateOf(row.at, ctx.clock.timeZone)}`);
   for (const row of await ctx.db
-    .select({ personId: attendanceRegularisations.personId, date: attendanceRegularisations.workDate })
+    .select({
+      personId: attendanceRegularisations.personId,
+      date: attendanceRegularisations.workDate,
+    })
     .from(attendanceRegularisations)
     .where(
       and(
@@ -443,8 +558,21 @@ async function punchDays(
       const late = h % 17 === 0;
       const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 25);
       const outAt = what === 'sunday' ? 930 : 1080 + (h % 45);
-      const kind = what === 'sunday' ? 'office' : !person.site && h % 23 === 0 ? 'wfh' : !person.site && h % 29 === 0 ? 'on_duty' : 'office';
-      const punches: ['in' | 'out', number][] = what === 'in_only' ? [['in', inAt]] : [['in', inAt], ['out', outAt]];
+      const kind =
+        what === 'sunday'
+          ? 'office'
+          : !person.site && h % 23 === 0
+            ? 'wfh'
+            : !person.site && h % 29 === 0
+              ? 'on_duty'
+              : 'office';
+      const punches: ['in' | 'out', number][] =
+        what === 'in_only'
+          ? [['in', inAt]]
+          : [
+              ['in', inAt],
+              ['out', outAt],
+            ];
       for (const [direction, minutes] of punches)
         rows.push({
           orgId: ctx.orgId,
@@ -479,12 +607,38 @@ interface CorrectionPlan {
 }
 
 const CORRECTIONS: CorrectionPlan[] = [
-  { month: 2, who: 'interviewer', kind: 'missed_punch', day: 10, outcome: 'approved', reason: 'Forgot to check out after the design review' },
-  { month: 2, who: 'hrexec', kind: 'wfh', day: 22, outcome: 'rejected', reason: 'Worked from home on the joining letters' },
-  { month: 'current', who: 'employee', kind: 'missed_punch', day: -1, outcome: 'pending', reason: 'Phone battery died before checking out' },
+  {
+    month: 2,
+    who: 'interviewer',
+    kind: 'missed_punch',
+    day: 10,
+    outcome: 'approved',
+    reason: 'Forgot to check out after the design review',
+  },
+  {
+    month: 2,
+    who: 'hrexec',
+    kind: 'wfh',
+    day: 22,
+    outcome: 'rejected',
+    reason: 'Worked from home on the joining letters',
+  },
+  {
+    month: 'current',
+    who: 'employee',
+    kind: 'missed_punch',
+    day: -1,
+    outcome: 'pending',
+    reason: 'Phone battery died before checking out',
+  },
 ];
 
-function correctionDate(ctx: StoryContext, plan: CorrectionPlan, month: string, holidays: Set<string>) {
+function correctionDate(
+  ctx: StoryContext,
+  plan: CorrectionPlan,
+  month: string,
+  holidays: Set<string>,
+) {
   if (plan.month === 'current') {
     let d = ctx.clock.yesterday;
     while (!isWorkingDay(d, holidays)) d = addDays(d, -1);
@@ -505,7 +659,12 @@ async function corrections(
     const personId = places.personOf.get(plan.who);
     if (!personId) continue;
     const date = correctionDate(ctx, plan, month, holidays);
-    if (date < `${month}-01` && plan.month === 'current' && date < ctx.clock.yesterday.slice(0, 8) + '01') continue;
+    if (
+      date < `${month}-01` &&
+      plan.month === 'current' &&
+      date < ctx.clock.yesterday.slice(0, 8) + '01'
+    )
+      continue;
     const [existing] = await ctx.db
       .select({ id: attendanceRegularisations.id })
       .from(attendanceRegularisations)
@@ -519,7 +678,8 @@ async function corrections(
       tally.add('corrections kept');
       continue;
     }
-    const asked = plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(date, 1), '10:00');
+    const asked =
+      plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(date, 1), '10:00');
     ctx.clock.pin(asked);
     await part(tally, `correction of ${plan.who} on ${date}`, async () => {
       const row = await ctx.as(plan.who, (s) =>
@@ -542,7 +702,8 @@ async function corrections(
       ctx.clock.pin(decided);
       const approval = await ctx.requestOf(REGULARISATION_ENTITY, row.id);
       if (!approval) return;
-      if (plan.outcome === 'approved') await ctx.approve(approval.id, MANAGER_OF[plan.who]!, decided);
+      if (plan.outcome === 'approved')
+        await ctx.approve(approval.id, MANAGER_OF[plan.who]!, decided);
       else
         await ctx.reject(
           approval.id,
@@ -617,7 +778,9 @@ async function closePeriod(
   const { from, to } = line.period(month);
   const at = ctx.clock.at(addDays(to, 3), '11:00');
   ctx.clock.pin(at);
-  const [period] = await ctx.as(HR, (s) => periodsFor(s, { legalEntityId: entity.id, from, to: from }));
+  const [period] = await ctx.as(HR, (s) =>
+    periodsFor(s, { legalEntityId: entity.id, from, to: from }),
+  );
   if (!period) throw new Error(`no attendance period for ${entity.code} ${month}`);
   if (period.status === 'closed') {
     tally.add('periods kept');
@@ -644,9 +807,14 @@ async function closePeriod(
       ),
     );
     for (let round = 0; round < 12; round += 1) {
-      const overview = await ctx.as(HR, (s) => lineOverview(s, { periodId: period.id }, { now: at }));
+      const overview = await ctx.as(HR, (s) =>
+        lineOverview(s, { periodId: period.id }, { now: at }),
+      );
       if (overview.allConfirmed) break;
-      const next = overview.stuckAt.length > 0 ? overview.stuckAt : overview.groups.filter((g) => g.state !== 'confirmed' && g.total > 0).map((g) => g.key);
+      const next =
+        overview.stuckAt.length > 0
+          ? overview.stuckAt
+          : overview.groups.filter((g) => g.state !== 'confirmed' && g.total > 0).map((g) => g.key);
       if (next.length === 0) break;
       for (const key of next) {
         const group = overview.groups.find((g) => g.key === key);
@@ -664,7 +832,11 @@ async function closePeriod(
           await ctx.as(HR, (s) =>
             signOff(
               s,
-              { periodId: period.id, groupKey: key, reason: 'Confirmed for the manager, who was on site.' },
+              {
+                periodId: period.id,
+                groupKey: key,
+                reason: 'Confirmed for the manager, who was on site.',
+              },
               { now: at },
             ),
           );
@@ -686,7 +858,13 @@ async function closePeriod(
 export const timeChapter: Chapter = {
   key: 'time',
   dependsOn: ['people', 'leaver'],
-  order: ['periods closed', 'periods kept', 'punches added', 'leave requests added', 'corrections added'],
+  order: [
+    'periods closed',
+    'periods kept',
+    'punches added',
+    'leave requests added',
+    'corrections added',
+  ],
   async run(ctx, tally) {
     registerLeaveSeams();
     const line = await timeline(ctx);
@@ -699,7 +877,9 @@ export const timeChapter: Chapter = {
       const { from, to } = line.period(month);
       // Leave, the variety of the month and its punches up to yesterday.
       await accrue(ctx, line, isCurrent ? ctx.clock.yesterday : to);
-      const leavePlans = LEAVE_PLAN.filter((p) => (isCurrent ? p.month === 'current' && index === HISTORY_INDEX : p.month === index));
+      const leavePlans = LEAVE_PLAN.filter((p) =>
+        isCurrent ? p.month === 'current' && index === HISTORY_INDEX : p.month === index,
+      );
       await leaveOfMonth(ctx, tally, leavePlans, month, holidays, places);
       const taken = await leaveDays(ctx, from, to);
       const lastDay = isCurrent || to >= ctx.today ? ctx.clock.yesterday : to;
@@ -709,14 +889,23 @@ export const timeChapter: Chapter = {
       const special: Special = { days: new Map() };
       for (const absence of ABSENCES.filter((a) => a.month === index)) {
         const person = team.find((t) => t.fullName === absence.name);
-        if (person) special.days.set(`${person.personId}:${workingOnOrAfter(dayInMonth(month, absence.day), holidays)}`, 'absent');
+        if (person)
+          special.days.set(
+            `${person.personId}:${workingOnOrAfter(dayInMonth(month, absence.day), holidays)}`,
+            'absent',
+          );
       }
-      const correctionPlans = CORRECTIONS.filter((c) => (isCurrent ? c.month === 'current' && index === HISTORY_INDEX : c.month === index));
+      const correctionPlans = CORRECTIONS.filter((c) =>
+        isCurrent ? c.month === 'current' && index === HISTORY_INDEX : c.month === index,
+      );
       for (const plan of correctionPlans) {
         const personId = places.personOf.get(plan.who);
         if (!personId) continue;
         const date = correctionDate(ctx, plan, month, holidays);
-        special.days.set(`${personId}:${date}`, plan.kind === 'missed_punch' ? 'in_only' : 'absent');
+        special.days.set(
+          `${personId}:${date}`,
+          plan.kind === 'missed_punch' ? 'in_only' : 'absent',
+        );
       }
       if (index === 1) {
         const sameer = places.personOf.get('employee');
@@ -725,10 +914,16 @@ export const timeChapter: Chapter = {
       }
       ctx.clock.pin(ctx.clock.now);
       await punchDays(ctx, tally, team, days, holidays, taken, special);
-      const computedAt = isCurrent || to >= ctx.today ? ctx.clock.now : ctx.clock.at(addDays(to, 1), '06:00');
+      const computedAt =
+        isCurrent || to >= ctx.today ? ctx.clock.now : ctx.clock.at(addDays(to, 1), '06:00');
       ctx.clock.pin(computedAt);
       await ctx.asSystem((s) =>
-        recomputeDays(s, { personIds: team.map((t) => t.personId), from, to: lastDay, now: computedAt }),
+        recomputeDays(s, {
+          personIds: team.map((t) => t.personId),
+          from,
+          to: lastDay,
+          now: computedAt,
+        }),
       );
       await corrections(ctx, tally, correctionPlans, month, holidays, places);
       // The Sunday worked: the manager approves the claim; the leave job credits the comp-off.

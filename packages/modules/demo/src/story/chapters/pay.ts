@@ -117,7 +117,9 @@ async function payGroups(ctx: StoryContext, line: Timeline) {
     .from(payrollPayGroups)
     .where(and(eq(payrollPayGroups.orgId, ctx.orgId), eq(payrollPayGroups.active, true)));
   const ours = line.entities.map((e) => e.id);
-  return rows.filter((r) => ours.includes(r.legalEntityId)).sort((a, b) => (a.code < b.code ? -1 : 1));
+  return rows
+    .filter((r) => ours.includes(r.legalEntityId))
+    .sort((a, b) => (a.code < b.code ? -1 : 1));
 }
 
 async function regularRun(ctx: StoryContext, payGroupId: string, month: string) {
@@ -264,7 +266,10 @@ async function advance(
 ) {
   const index = monthIndex(line, month);
   const payDate = lastDayOf(month);
-  const prepareAt = ctx.clock.at(target === 'draft' ? ctx.today : addDays(line.period(month).to, 3), '10:00');
+  const prepareAt = ctx.clock.at(
+    target === 'draft' ? ctx.today : addDays(line.period(month).to, 3),
+    '10:00',
+  );
   const at = target === 'draft' ? ctx.clock.now : prepareAt;
   ctx.clock.pin(at);
   let run = await regularRun(ctx, group.id, month);
@@ -328,9 +333,15 @@ async function advance(
     await runOutputsSweep(ctx.db, { deps: {}, now: at });
     await part(tally, `settlement statement for ${month}`, async () => {
       const rows = await ctx.db
-        .select({ id: settlements.id, last: settlements.lastWorkingDay, state: settlements.statementState })
+        .select({
+          id: settlements.id,
+          last: settlements.lastWorkingDay,
+          state: settlements.statementState,
+        })
         .from(settlements)
-        .where(and(eq(settlements.orgId, ctx.orgId), eq(settlements.legalEntityId, group.legalEntityId)));
+        .where(
+          and(eq(settlements.orgId, ctx.orgId), eq(settlements.legalEntityId, group.legalEntityId)),
+        );
       for (const row of rows.filter((r) => r.last.startsWith(month) && r.state === 'none'))
         await ctx.as(PREPARER, (s) => requestStatement(s, { id: row.id }));
     });
@@ -364,7 +375,9 @@ async function advance(
     const layout = (await ctx.as(PREPARER, (s) => listLayouts(s))).find(
       (l) => l.key === 'demo_delimited',
     );
-    const [account] = await ctx.as(PREPARER, (s) => debitAccounts(s, { runId: run!.id, onDate: payDate }));
+    const [account] = await ctx.as(PREPARER, (s) =>
+      debitAccounts(s, { runId: run!.id, onDate: payDate }),
+    );
     if (!layout || !account) throw new Error(`no bank layout or debit account for ${group.code}`);
     const result = await ctx.as(PREPARER, (s) =>
       generateBankFiles(s, {
@@ -383,7 +396,11 @@ async function advance(
     const payments = await ctx.as(CHECKER, (s) => listPayments(s, { runId: run!.id }));
     for (const payment of payments.filter((p) => p.status !== 'paid'))
       await ctx.as(CHECKER, (s) =>
-        recordPaymentStatus(s, { paymentId: payment.id, status: 'paid', date: payDate }, { now: paidAt }),
+        recordPaymentStatus(
+          s,
+          { paymentId: payment.id, status: 'paid', date: payDate },
+          { now: paidAt },
+        ),
       );
     tally.add('runs paid');
   }

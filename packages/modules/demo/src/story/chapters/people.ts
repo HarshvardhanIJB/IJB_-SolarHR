@@ -68,8 +68,12 @@ async function references(ctx: StoryContext): Promise<Refs> {
   const { db, orgId } = ctx;
   const byCode = async (table: typeof departments | typeof designations | typeof grades) =>
     new Map(
-      (await db.select({ id: table.id, code: table.code }).from(table).where(eq(table.orgId, orgId)))
-        .map((r) => [r.code, r.id] as const),
+      (
+        await db
+          .select({ id: table.id, code: table.code })
+          .from(table)
+          .where(eq(table.orgId, orgId))
+      ).map((r) => [r.code, r.id] as const),
     );
   return {
     department: await byCode(departments),
@@ -165,7 +169,9 @@ async function ensureSeat(
     isDepartmentHead: member.seat.head ?? false,
   };
   if (!values.departmentId || !values.gradeId) {
-    tally.skip(`${member.name}: department ${member.seat.dept} or grade ${member.seat.grade} is gone`);
+    tally.skip(
+      `${member.name}: department ${member.seat.dept} or grade ${member.seat.grade} is gone`,
+    );
     return null;
   }
   let proposal;

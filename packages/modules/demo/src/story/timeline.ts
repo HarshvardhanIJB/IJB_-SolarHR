@@ -51,7 +51,8 @@ export async function timeline(ctx: StoryContext): Promise<Timeline> {
   let start = addMonths(current, -HISTORY_MONTHS);
   if (first?.at) {
     const date = businessDateOf(new Date(first.at), ctx.clock.timeZone);
-    const month = Number(date.slice(8, 10)) >= startDay ? addMonths(monthOf(date), 1) : monthOf(date);
+    const month =
+      Number(date.slice(8, 10)) >= startDay ? addMonths(monthOf(date), 1) : monthOf(date);
     if (month < start) start = month;
   }
   const months = monthsBetween(start, current);
