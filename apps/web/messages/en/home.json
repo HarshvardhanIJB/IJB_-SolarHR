@@ -407,7 +407,8 @@
       "approved": "Approved",
       "rejected": "Rejected",
       "sent_back": "Sent back",
-      "withdrawn": "Taken back"
+      "withdrawn": "Taken back",
+      "closed_by_hr": "Closed by HR"
     },
     "mine": {
       "emptyTitle": "You have not asked for anything",
