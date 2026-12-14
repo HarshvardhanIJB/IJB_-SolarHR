@@ -46,8 +46,7 @@ export function registerSettlementGate(key: string, gate: SettlementGate): () =>
 /** For a process's start-up: stops it when a gate it relies on was never registered. */
 export function requireSettlementGates(keys: readonly string[]): void {
   const missing = keys.filter((key) => !gates.has(key));
-  if (missing.length > 0)
-    throw new Error(`Settlement gates not registered: ${missing.join(', ')}`);
+  if (missing.length > 0) throw new Error(`Settlement gates not registered: ${missing.join(', ')}`);
 }
 
 /** For tests of settlements alone, which run with no module in front of them: said explicitly. */

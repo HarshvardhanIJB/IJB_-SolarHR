@@ -101,7 +101,10 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     try {
       await client.query('begin');
       await client.query(`set local session_replication_role = replica`);
-      await client.query(`update settlements set recoverable = $2 where id = $1`, [id, recoverable]);
+      await client.query(`update settlements set recoverable = $2 where id = $1`, [
+        id,
+        recoverable,
+      ]);
       await client.query(`set local session_replication_role = origin`);
       try {
         await client.query(`update settlements set ${change} where id = $1`, [id]);
@@ -259,11 +262,7 @@ describe.skipIf(!gate.available)('a recovery approved too late (database)', () =
     expect(base).toBeGreaterThan(0n);
     const receive = (reference: string) =>
       as(st, st.preparer, (s) =>
-        recordRecovery(
-          s,
-          { id, receivedOn: '2026-09-20', reference },
-          { now: at('2026-09-20') },
-        ),
+        recordRecovery(s, { id, receivedOn: '2026-09-20', reference }, { now: at('2026-09-20') }),
       );
     await receive('CASH-RCPT-6');
     expect((await view()).can.recordRecovery).toBe(false);

@@ -1,5 +1,5 @@
 {
-  "id": "d2b12116-293c-4bce-8beb-5f3d9eafff75",
+  "id": "b09a4038-eea2-4345-81c9-71921ad1f4ca",
   "prevId": "8d413570-5932-46bc-ac8b-1a0bb59b87e7",
   "version": "7",
   "dialect": "postgresql",
@@ -46979,6 +46979,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "received_on": {
+          "name": "received_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_enc": {
+          "name": "amount_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "at": {
           "name": "at",
           "type": "timestamp with time zone",
@@ -48112,6 +48124,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "set_aside_by_case_id": {
+          "name": "set_aside_by_case_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "set_aside_on": {
+          "name": "set_aside_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "proposal_key": {
           "name": "proposal_key",
           "type": "text",
@@ -48304,6 +48328,19 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "exit_cases_set_aside_by_case_id_exit_cases_id_fk": {
+          "name": "exit_cases_set_aside_by_case_id_exit_cases_id_fk",
+          "tableFrom": "exit_cases",
+          "tableTo": "exit_cases",
+          "columnsFrom": [
+            "set_aside_by_case_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "exit_cases_legal_entity_id_legal_entities_id_fk": {
           "name": "exit_cases_legal_entity_id_legal_entities_id_fk",
           "tableFrom": "exit_cases",
@@ -48348,7 +48385,7 @@
       "checkConstraints": {
         "exit_cases_stage_ck": {
           "name": "exit_cases_stage_ck",
-          "value": "\"exit_cases\".\"stage\" in ('proposed', 'pending', 'sent_back', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')"
+          "value": "\"exit_cases\".\"stage\" in ('proposed', 'pending', 'sent_back', 'set_aside', 'approved', 'left', 'withdrawn', 'rejected', 'dismissed', 'reinstated')"
         },
         "exit_cases_origin_ck": {
           "name": "exit_cases_origin_ck",

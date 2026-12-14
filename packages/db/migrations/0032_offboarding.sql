@@ -155,9 +155,9 @@ CREATE TABLE "exit_letters" (
 );
 --> statement-breakpoint
 ALTER TABLE "exit_letters" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-ALTER TABLE "settlements" ADD COLUMN "late_recovery_lines" jsonb;--> statement-breakpoint
 ALTER TABLE "settlement_events" ADD COLUMN "received_on" date;--> statement-breakpoint
 ALTER TABLE "settlement_events" ADD COLUMN "amount_enc" text;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "late_recovery_lines" jsonb;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_case_id_exit_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."exit_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -166,11 +166,11 @@ ALTER TABLE "exit_case_changes" ADD CONSTRAINT "exit_case_changes_department_id_
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_employment_id_employments_id_fk" FOREIGN KEY ("employment_id") REFERENCES "public"."employments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_set_aside_by_case_id_exit_cases_id_fk" FOREIGN KEY ("set_aside_by_case_id") REFERENCES "public"."exit_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_person_user_id_users_id_fk" FOREIGN KEY ("person_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_raised_by_users_id_fk" FOREIGN KEY ("raised_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_approval_request_id_approval_requests_id_fk" FOREIGN KEY ("approval_request_id") REFERENCES "public"."approval_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_settlement_id_settlements_id_fk" FOREIGN KEY ("settlement_id") REFERENCES "public"."settlements"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_set_aside_by_case_id_exit_cases_id_fk" FOREIGN KEY ("set_aside_by_case_id") REFERENCES "public"."exit_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD CONSTRAINT "exit_cases_department_id_departments_id_fk" FOREIGN KEY ("department_id") REFERENCES "public"."departments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "exit_clearance_items" ADD CONSTRAINT "exit_clearance_items_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

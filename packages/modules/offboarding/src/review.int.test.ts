@@ -157,7 +157,11 @@ describe.skipIf(!gate.available)('second review guards (database)', { timeout: 1
     const grade = rows[0]!.code;
     const read = () => as(hr, (s) => gradeNoticeDays(s, grade, today));
     expect(await read()).toBeGreaterThan(0);
-    const { rows: kept } = await t.client.pool.query<{ id: string; values: unknown; status: string }>(
+    const { rows: kept } = await t.client.pool.query<{
+      id: string;
+      values: unknown;
+      status: string;
+    }>(
       `select id, "values", status from rule_versions where org_id = $1 and pack_key = 'grade_policy'`,
       [t.orgId],
     );
@@ -389,9 +393,9 @@ describe.skipIf(!gate.available)('second review guards (database)', { timeout: 1
     );
     await link('POS-0008', 'director');
     const director = await t.actor('director');
-    expect(
-      await refusal(as(director, (s) => getRequestDetail(s, rows[0]!.request))),
-    ).toBe('errors.core.notFound');
+    expect(await refusal(as(director, (s) => getRequestDetail(s, rows[0]!.request)))).toBe(
+      'errors.core.notFound',
+    );
     const found = await as(director, (s) => searchRequests(s, { limit: 500 }));
     expect(found.map((r) => r.id)).not.toContain(rows[0]!.request);
   });

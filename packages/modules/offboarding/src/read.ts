@@ -27,7 +27,19 @@ import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession }
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
 import { letterBlocks } from './letters';
-import { caseRow, gradeNoticeDays, jobOf, jobsOf, leavesNoAdministrator, liveCaseOf, liveJob, pendingChangeOf, personUser, settlementOf, setAsideOf } from './load';
+import {
+  caseRow,
+  gradeNoticeDays,
+  jobOf,
+  jobsOf,
+  leavesNoAdministrator,
+  liveCaseOf,
+  liveJob,
+  pendingChangeOf,
+  personUser,
+  settlementOf,
+  setAsideOf,
+} from './load';
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
 import { ACCESS_NEEDS_ACTION } from './pure/access';
 import { noticeSummary, type Release } from './pure/notice';
@@ -451,8 +463,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   const visibleEvents = events.filter((e) => full || !e.restricted);
   const isRaiser = row.raisedBy === userId;
   const aside = row.stage === 'set_aside';
-  const resignation =
-    aside && row.setAsideByCaseId ? await caseRow(s, row.setAsideByCaseId) : null;
+  const resignation = aside && row.setAsideByCaseId ? await caseRow(s, row.setAsideByCaseId) : null;
   const handles = aside && (await covers(s, row, p['offboarding.case.raise']));
   const heldBy =
     full && row.reason === 'resignation'
@@ -979,11 +990,7 @@ export async function exitWork(s: ScopedSession): Promise<{
       .select()
       .from(exitCases)
       .where(
-        and(
-          eq(exitCases.orgId, s.actor.orgId),
-          eq(exitCases.stage, 'set_aside'),
-          notAbout(userId),
-        ),
+        and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.stage, 'set_aside'), notAbout(userId)),
       );
     for (const row of waiting) {
       if (!(await covers(s, row, p['offboarding.case.raise']))) continue;

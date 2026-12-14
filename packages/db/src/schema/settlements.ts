@@ -123,9 +123,10 @@ export const settlements = pgTable(
      * as due from the person (WP-54): the clearance line, its amount in paise (sealed like the other
      * figures) and when it was approved, as they stood when recorded. Only ever added to.
      */
-    lateRecoveryLines: jsonb('late_recovery_lines').$type<
-      { lineId: string; amountEnc: string; approvedAt: string }[]
-    >(),
+    lateRecoveryLines:
+      jsonb('late_recovery_lines').$type<
+        { lineId: string; amountEnc: string; approvedAt: string }[]
+      >(),
     /** This settlement recorded the end of the employment (cancelling it undoes exactly that). */
     endedEmployment: boolean('ended_employment').notNull().default(false),
     statementState: text('statement_state').notNull().default('none'),

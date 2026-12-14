@@ -116,9 +116,7 @@ export async function signOffItem(
   await trustedSession(s)
     .tx.update(exitClearanceItems)
     .set(
-      changed
-        ? { status: input.status, note, decidedBy: userId, decidedAt: new Date() }
-        : { note },
+      changed ? { status: input.status, note, decidedBy: userId, decidedAt: new Date() } : { note },
     )
     .where(where);
   await event(s, row, input.status === 'cleared' ? 'item_cleared' : 'item_not_cleared', {

@@ -118,10 +118,7 @@ export async function hasAssetClearance(
   s: ScopedSession,
   settlement: { personId: string; employmentId: string },
 ): Promise<boolean> {
-  const view = await clearanceView(
-    delegated(s, ['assets.recovery.read']),
-    settlement.personId,
-  );
+  const view = await clearanceView(delegated(s, ['assets.recovery.read']), settlement.personId);
   const from = await employmentStart(s, settlement.employmentId);
   return view.clearance !== null && (from === null || view.clearance.clearanceDate >= from);
 }

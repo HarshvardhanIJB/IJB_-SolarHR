@@ -28,7 +28,16 @@ import {
 import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
-import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase, personToTell, refuseFutureDeath } from './load';
+import {
+  caseRow,
+  event,
+  pendingChangeOf,
+  personUser,
+  settlementOf,
+  updateCase,
+  personToTell,
+  refuseFutureDeath,
+} from './load';
 import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';

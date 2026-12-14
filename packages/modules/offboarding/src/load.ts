@@ -1,5 +1,14 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
-import { employments, exitCaseChanges, exitCases, exitEvents, people, settlements, type ExitCaseRow, approvalRequests } from '@solarhr/db';
+import {
+  employments,
+  exitCaseChanges,
+  exitCases,
+  exitEvents,
+  people,
+  settlements,
+  type ExitCaseRow,
+  approvalRequests,
+} from '@solarhr/db';
 import {
   ConflictError,
   DomainError,
