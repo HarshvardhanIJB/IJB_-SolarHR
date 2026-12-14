@@ -264,9 +264,19 @@ anything.
   open with a draft run. Each later deploy tops up what time moved: attendance up to yesterday, and once
   a month has ended its period closed and its payroll run made, the month before it paid. Nothing
   already written is rewritten.
-- **Offer letters** are PDFs drawn by the worker. On this host the release step has no browser, so the
-  first deploy leaves the offer letter queued; once the worker has drawn it (it does when someone uses
-  the site), the next deploy sends the offer and the demo candidate accepts it.
+- **The first deploy takes two steps.** Some documents are PDFs that only the worker draws (it has a
+  browser; the release step has none). On the very first deploy the story stops where it needs one and
+  says so in plain words, for example `Demo story: hiring: ...; offer letters are waiting for the worker
+  to draw them; the next deploy sends the offers and continues with onboarding and joining`. Then:
+  1. let the deploy finish and open the site once (that wakes the worker, which draws the letters
+     within a minute or two);
+  2. press **Redeploy** on the `web` service once. The story continues where it stopped, with every
+     date where the first deploy meant it to be (each storyline keeps its own first day).
+  What waits for the worker and what does not: **offer letters** (the story waits for them),
+  **appointment and confirmation letters, joining documents and movement letters** (drawn by the
+  worker; the screens say "being prepared" until then, nothing waits), **payslip PDFs and the
+  settlement statement** (the figures, register and journal are there at once; the PDFs follow when
+  the worker wakes). **Bank files** are text files the story makes itself: nothing waits.
 - **Switch it off:** set `DEMO_STORY` = `false` on `web` and deploy (the log says `demo story: switched
   off`). Remove the variable to switch it on again.
 - **Where the rules end.** The demo income-tax pack ends on 31 March 2027: from April 2027 the pay chapter
