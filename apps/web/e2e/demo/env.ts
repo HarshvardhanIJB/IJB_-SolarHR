@@ -21,11 +21,14 @@ export const PEOPLE = [
   ['hradmin', 'HR admin'],
   ['hrexec', 'HR executive'],
   ['payroll', 'Payroll'],
+  ['payrollexec', 'Payroll executive'],
   ['manager', 'Manager'],
   ['employee', 'Employee'],
   ['director', 'Director'],
   ['admin', 'System administrator'],
   ['interviewer', 'Interviewer'],
+  ['itsupport', 'IT support'],
+  ['officeadmin', 'Office administration'],
   ['candidate', 'Candidate'],
 ] as const;
 

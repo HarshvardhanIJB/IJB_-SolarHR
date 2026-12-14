@@ -1,4 +1,5 @@
-import { approveRequest, loadActor, type ScopedSession } from '@solarhr/core';
+import { loadActor } from '@solarhr/core';
+import { salaryBandFor } from '@solarhr/module-compensation';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq } from '@solarhr/db/orm';
@@ -40,7 +41,7 @@ import {
 import { decideItem, getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
-import { HR, HR_CHECKER, part, type Chapter } from './shared';
+import { HR, part, type Chapter } from './shared';
 
 /*
  * Hiring: candidates at every stage of the published Quality Engineer opening and of a second opening
@@ -180,7 +181,7 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
       return null;
     }
     const manager = await ctx.userId('manager');
-    const made = await ctx.as(HR, (s) =>
+    const made = await ctx.as('hrexec', (s) =>
       createRequisition(s, {
         positionId: seat.id,
         reason: 'replacement',
@@ -191,7 +192,7 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
         hiringManagerUserId: manager,
       }),
     );
-    await ctx.as(HR, (s) => submitRequisition(s, made.id));
+    await ctx.as('hrexec', (s) => submitRequisition(s, made.id));
     requisitionId = made.id;
     tally.add('requisitions raised');
   }
@@ -200,7 +201,7 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
     await ctx.approveAll(
       'recruitment.requisition',
       requisitionId,
-      ['manager', HR_CHECKER, 'director'],
+      ['manager', HR, 'director'],
       ctx.clock.now,
     );
   const [opening] = await ctx.db
@@ -394,7 +395,7 @@ async function interviewedAndDecided(
     .where(eq(applications.id, applicationId));
   if (row?.status === 'offer') return;
   await part(tally, `the hire decision for ${candidate}`, async () => {
-    const decision = await ctx.as(HR, (s) =>
+    const decision = await ctx.as('hrexec', (s) =>
       proposeDecision(s, {
         applicationId,
         decision: 'hire',
@@ -402,7 +403,7 @@ async function interviewedAndDecided(
       }),
     );
     const requestId = (decision as { requestId?: string | null }).requestId;
-    if (requestId) await ctx.approve(requestId, HR_CHECKER, ctx.clock.now);
+    if (requestId) await ctx.approve(requestId, HR, ctx.clock.now);
     tally.add('hire decisions approved');
   });
 }
@@ -411,7 +412,7 @@ async function offerFor(
   ctx: StoryContext,
   tally: Tally,
   applicationId: string,
-  input: { pay: string; joiningIn: number; send: boolean },
+  input: { grade: string; aboveBand: boolean; joiningIn: number; send: boolean },
 ) {
   const [existing] = await ctx.db
     .select({ id: offers.id, state: offers.state })
@@ -423,24 +424,30 @@ async function offerFor(
       .select({ id: locations.id })
       .from(locations)
       .where(and(eq(locations.orgId, ctx.orgId), eq(locations.code, 'AMD-BR')));
+    const joiningDate = workingDayAhead(ctx.today, input.joiningIn);
+    const band = await ctx.as('hrexec', (s) => salaryBandFor(s, input.grade, joiningDate));
+    if (!band) throw new Error(`no salary band for ${input.grade}`);
+    // Inside the band (its middle), or a little above it with a reason (the director then approves too).
+    const raw = input.aboveBand
+      ? (band.maxPaise * 105n) / 100n
+      : (band.minPaise + band.maxPaise) / 2n;
     await ctx.as('hrexec', (s) =>
       saveProposal(s, applicationId, {
-        annualPay: input.pay,
-        joiningDate: workingDayAhead(ctx.today, input.joiningIn),
+        annualPay: ((raw / 100_000n) * 100_000n).toString(),
+        joiningDate,
         locationId: place?.id ?? null,
+        ...(input.aboveBand
+          ? { exceptionReason: 'Strong PV design portfolio; matches the pay of the current role.' }
+          : {}),
       }),
     );
     const submitted = await ctx.as('hrexec', (s) => submitProposal(s, applicationId));
     offerId = submitted.offerId;
     tally.add('offers proposed');
-    if (!input.send) return;
-    for (const key of [HR, 'director']) {
-      await ctx
-        .as(key, (s: ScopedSession) =>
-          approveRequest(s, submitted.approvalRequestId, { comment: null }),
-        )
-        .catch(() => undefined);
-    }
+    // HR reviews; a director step (grade rank or an exception) waits unless the offer goes out now.
+    await ctx.approve(submitted.approvalRequestId, HR, ctx.clock.now);
+    if (input.send)
+      await ctx.approveAll('offers.offer_version', submitted.versionId, ['director'], ctx.clock.now);
   }
   if (!input.send || !offerId) return;
   const [now] = await ctx.db
@@ -463,6 +470,9 @@ async function offerFor(
     } catch (error) {
       if ((error as { code?: string }).code === 'errors.offers.letterNotReady') {
         tally.add('offer letters waiting for the worker');
+        tally.note(
+          'offer letters are waiting for the worker to draw them; the next deploy sends the offers and continues with onboarding and joining',
+        );
         return;
       }
       throw error;
@@ -545,7 +555,7 @@ export const hiringChapter: Chapter = {
           );
         }
         await interviewedAndDecided(ctx, tally, applicationId, 'the candidate login');
-        await offerFor(ctx, tally, applicationId, { pay: '72000000', joiningIn: 21, send: true });
+        await offerFor(ctx, tally, applicationId, { grade: 'L6', aboveBand: false, joiningIn: 21, send: true });
         await onboardingPartWay(ctx, tally);
       });
     }
@@ -556,7 +566,7 @@ export const hiringChapter: Chapter = {
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
       await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt');
-      await offerFor(ctx, tally, gaurav.id, { pay: '66000000', joiningIn: 30, send: false });
+      await offerFor(ctx, tally, gaurav.id, { grade: 'L6', aboveBand: true, joiningIn: 30, send: false });
     });
   },
 };

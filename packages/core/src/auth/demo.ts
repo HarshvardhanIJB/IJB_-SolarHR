@@ -23,11 +23,16 @@ export const DEMO_PEOPLE_ORDER = [
   'hradmin',
   'hrexec',
   'payroll',
+  // Added by the demo story (packages/modules/demo): the second payroll person (maker and checker),
+  // IT support and office administration. Listed only when the story has made them.
+  'payrollexec',
   'manager',
   'employee',
   'director',
   'admin',
   'interviewer',
+  'itsupport',
+  'officeadmin',
   'candidate',
 ] as const;
 export type DemoPersonKey = (typeof DEMO_PEOPLE_ORDER)[number];

@@ -17,6 +17,7 @@ import {
   personIdentifiers,
   positionChangeRequests,
   positions,
+  positionVersions,
   roleAssignments,
   roles,
 } from '@solarhr/db';
@@ -34,7 +35,7 @@ import {
   updateDetails,
   updateEmploymentDetails,
 } from '@solarhr/module-people';
-import { addDays } from '../clock';
+import { addDays, weekday } from '../clock';
 import { CAST, identifiersOf, type CastMember } from '../cast';
 import { DEMO_DOMAIN, storyId, type StoryContext, type Tally } from '../context';
 import { HR, HR_CHECKER, personBySeat, type Chapter } from './shared';
@@ -295,6 +296,19 @@ async function ensureRecords(
     await ctx.approve(proposal.approvalRequestId, HR_CHECKER, decide);
     tally.add('identifiers recorded');
   }
+  if (member.bankLater) return;
+  await ensureBank(ctx, tally, member, n, personId);
+}
+
+async function ensureBank(
+  ctx: StoryContext,
+  tally: Tally,
+  member: CastMember,
+  n: number,
+  personId: string,
+) {
+  const ids = identifiersOf(member, n);
+  const decide = ctx.clock.at(member.joined, '16:00');
   const [bank] = await ctx.db
     .select({ id: personBankAccounts.id })
     .from(personBankAccounts)
@@ -414,6 +428,148 @@ async function ensureLogin(ctx: StoryContext, tally: Tally, member: CastMember, 
     .where(and(eq(people.id, personId), isNull(people.userId)));
 }
 
+/** The first working day of the story's month (today at the latest), for a joiner of this month. */
+function thisMonthsFirstDay(ctx: StoryContext): string {
+  let d = `${ctx.clock.month}-01`;
+  while (weekday(d) === 0 || weekday(d) === 6) d = addDays(d, 1);
+  return d > ctx.today ? ctx.today : d;
+}
+
+/** A cast member with their joining date settled (a joiner of "this month" keeps the day first given). */
+export async function resolveMember(ctx: StoryContext, member: CastMember): Promise<CastMember> {
+  if (member.joined !== 'this-month') return member;
+  const [row] = await ctx.db
+    .select({ start: employments.startDate })
+    .from(employments)
+    .innerJoin(people, eq(people.id, employments.personId))
+    .where(and(eq(people.orgId, ctx.orgId), eq(people.fullName, member.name)));
+  return { ...member, joined: row?.start ?? thisMonthsFirstDay(ctx) };
+}
+
+/**
+ * Before a run is computed: the bank account of the joiner left incomplete on purpose is recorded
+ * (proposed by HR, approved by a second HR person), unless someone already did.
+ */
+export async function completeLateRecords(ctx: StoryContext, tally: Tally): Promise<void> {
+  for (const [index, raw] of CAST.entries()) {
+    if (!raw.bankLater) continue;
+    const member = await resolveMember(ctx, raw);
+    const [person] = await ctx.db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.orgId, ctx.orgId), eq(people.fullName, member.name)));
+    if (person) await ensureBank(ctx, tally, member, index + 1, person.id);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The people of the core seed: only what is empty is filled, never a value already there.
+
+interface SeededFill {
+  seat: string;
+  dob?: string;
+  gender?: 'female' | 'male';
+  bandAt: number;
+}
+
+/** Invented values for the empty fields of the core seed's people (by seat). */
+const SEEDED_FILL: SeededFill[] = [
+  { seat: 'POS-0001', bandAt: 0.5 },
+  { seat: 'POS-0002', bandAt: 0.5 },
+  { seat: 'POS-0003', bandAt: 0.5 },
+  { seat: 'POS-0004', bandAt: 0.5 },
+  { seat: 'POS-0005', bandAt: 0.5 },
+  { seat: 'POS-0007', dob: '1994-10-21', gender: 'female', bandAt: 0.5 },
+  { seat: 'POS-0008', bandAt: 0.5 },
+  { seat: 'POS-0009', bandAt: 0.5 },
+  { seat: 'POS-0011', bandAt: 0.55 },
+  { seat: 'POS-0012', bandAt: 0.45 },
+];
+
+async function fillSeeded(ctx: StoryContext, tally: Tally): Promise<void> {
+  for (const fill of SEEDED_FILL) {
+    const [row] = await ctx.db
+      .select({
+        personId: people.id,
+        name: people.fullName,
+        employmentId: employments.id,
+        start: employments.startDate,
+        grade: grades.code,
+        entity: legalEntities.code,
+        state: locations.stateCode,
+      })
+      .from(employments)
+      .innerJoin(people, eq(people.id, employments.personId))
+      .innerJoin(positions, eq(positions.id, employments.positionId))
+      .innerJoin(
+        positionVersions,
+        and(eq(positionVersions.positionId, positions.id), isNull(positionVersions.effectiveTo)),
+      )
+      .innerJoin(grades, eq(grades.id, positionVersions.gradeId))
+      .leftJoin(legalEntities, eq(legalEntities.id, positionVersions.legalEntityId))
+      .leftJoin(locations, eq(locations.id, positionVersions.locationId))
+      .where(
+        and(
+          eq(positions.orgId, ctx.orgId),
+          eq(positions.code, fill.seat),
+          isNull(employments.endDate),
+        ),
+      );
+    if (!row) {
+      tally.skip(`filling ${fill.seat}: nobody holds that seat now`);
+      continue;
+    }
+    const n = 300 + Number(fill.seat.slice(-2));
+    const [details] = await ctx.db
+      .select({ gender: personDetails.gender, dob: personDetails.dateOfBirth })
+      .from(personDetails)
+      .where(eq(personDetails.personId, row.personId));
+    const member: CastMember = {
+      key: fill.seat,
+      ref: '',
+      name: row.name,
+      gender: (details?.gender ?? fill.gender ?? 'female') === 'male' ? 'male' : 'female',
+      dob: details?.dob ?? fill.dob ?? '1990-01-01',
+      joined: row.start,
+      seat: {
+        title: '',
+        designation: 'EXEC',
+        dept: '',
+        grade: row.grade,
+        entity: row.entity === 'DHP' ? 'DHP' : 'DHE',
+        location: '',
+        reportsTo: '',
+        costCentre: 'CC-100',
+      },
+      bandAt: fill.bandAt,
+    };
+    const empty: Record<string, string> = {};
+    if (!details?.dob && fill.dob) empty['dateOfBirth'] = fill.dob;
+    if (!details?.gender && fill.gender) empty['gender'] = fill.gender;
+    if (Object.keys(empty).length > 0) {
+      await ctx.as(HR, (s) => updateDetails(s, row.personId, empty));
+      tally.add('seeded fields filled', Object.keys(empty).length);
+    }
+    const [code] = await ctx.db
+      .select({ code: employmentDetails.employeeCode })
+      .from(employmentDetails)
+      .where(eq(employmentDetails.employmentId, row.employmentId));
+    if (code && !code.code) {
+      await ctx.as(HR, (s) => issueEmployeeCode(s, row.employmentId));
+      tally.add('seeded fields filled');
+    }
+    const before = tally.get('identifiers recorded') + tally.get('bank accounts recorded');
+    // PAN, UAN and a bank account where missing (no ESIC number: the seeded grades are above it).
+    await ensureRecords(ctx, tally, { ...member, seat: { ...member.seat, grade: 'L1' } }, n, row.personId);
+    const payBefore = tally.get('pay approved');
+    await ensurePay(ctx, tally, member, row.employmentId, row.state ?? 'MH');
+    const filled =
+      tally.get('identifiers recorded') + tally.get('bank accounts recorded') - before +
+      (tally.get('pay approved') - payBefore);
+    if (filled > 0) tally.add('seeded fields filled', filled);
+  }
+}
+
 export const peopleChapter: Chapter = {
   key: 'people',
   dependsOn: [],
@@ -422,7 +578,8 @@ export const peopleChapter: Chapter = {
     const refs = await references(ctx);
     const made = new Map<string, string>();
     const persons = new Map<string, { personId: string; employmentId: string }>();
-    for (const [index, member] of CAST.entries()) {
+    for (const [index, raw] of CAST.entries()) {
+      const member = await resolveMember(ctx, raw);
       ctx.clock.pin(ctx.clock.at(member.joined));
       const positionId = await ensureSeat(ctx, tally, member, refs, made);
       if (!positionId) continue;
@@ -436,6 +593,7 @@ export const peopleChapter: Chapter = {
       await ensureLogin(ctx, tally, member, placed.personId);
     }
     ctx.shared.set('cast', persons);
+    await fillSeeded(ctx, tally);
     const current = await ctx.db
       .select({ id: employments.id })
       .from(employments)

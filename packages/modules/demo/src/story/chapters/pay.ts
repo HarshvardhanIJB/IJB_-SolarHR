@@ -46,7 +46,8 @@ import { addDays, lastDayOf } from '../clock';
 import { CAST } from '../cast';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, timeline, type Timeline } from '../timeline';
-import { HR_CHECKER, part, personByName, type Chapter } from './shared';
+import { completeLateRecords } from './people';
+import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
  * Pay: a monthly run for each pay group, month by month in order. The two oldest months are computed,
@@ -64,6 +65,8 @@ import { HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 export const PREPARER = 'payrollexec';
 export const CHECKER = 'payroll';
+/** Approves runs, adjustments and holds: the HR administrator (never the preparer or the verifier). */
+export const APPROVER = HR;
 
 interface Variety {
   month: number | 'current';
@@ -182,7 +185,7 @@ async function variety(
     if (!id || !plan.decided) continue;
     const entity = plan.kind === 'hold' ? 'payroll.hold' : 'payroll.adjustment';
     const request = await ctx.requestOf(entity, id);
-    if (request?.status === 'pending') await ctx.approve(request.id, HR_CHECKER, at);
+    if (request?.status === 'pending') await ctx.approve(request.id, APPROVER, at);
   }
 }
 
@@ -198,7 +201,7 @@ async function decideWaiting(ctx: StoryContext, runId: string, at: Date) {
       .where(and(eq(table.runId, runId), eq(table.status, 'pending')));
     for (const row of rows) {
       const request = await ctx.requestOf(entity, row.id);
-      if (request?.status === 'pending') await ctx.approve(request.id, HR_CHECKER, at);
+      if (request?.status === 'pending') await ctx.approve(request.id, APPROVER, at);
     }
   }
 }
@@ -249,7 +252,10 @@ async function settleLeaver(ctx: StoryContext, tally: Tally, month: string, at: 
     if ((await status()) === 'verifying')
       await ctx.as(CHECKER, (s) => verifySettlement(s, { id: row.id }));
     if ((await status()) === 'verified') {
-      await ctx.as(HR_CHECKER, (s) => approveSettlement(s, { id: row.id }));
+      // The HR administrator approves; the second HR person only if the first may not (opened it).
+      await ctx
+        .as(HR, (s) => approveSettlement(s, { id: row.id }))
+        .catch(() => ctx.as(HR_CHECKER, (s) => approveSettlement(s, { id: row.id })));
       tally.add('settlements approved');
     }
   }
@@ -300,6 +306,7 @@ async function advance(
       });
     }
     await settleLeaver(ctx, tally, month, at);
+    await completeLateRecords(ctx, tally);
     await excludeIncomplete(ctx, tally, run.id);
     await ctx.as(PREPARER, (s) => queueCompute(s, { runId: run!.id }, { now: at }));
     const swept = await runComputeSweep(ctx.db, { now: at });
@@ -316,7 +323,7 @@ async function advance(
     run = (await regularRun(ctx, group.id, month))!;
   }
   if (run.status === 'approving') {
-    await ctx.as(HR_CHECKER, (s) => approveRun(s, { runId: run!.id }));
+    await ctx.as(APPROVER, (s) => approveRun(s, { runId: run!.id }));
     run = (await regularRun(ctx, group.id, month))!;
   }
   if (run.status === 'approved') {
@@ -358,7 +365,9 @@ async function advance(
       if (!layout || !account) return;
       const files = await ctx.as(PREPARER, (s) => listBankFiles(s, { runId: run!.id }));
       if (files.length > 0) return;
-      const result = await ctx.as(PREPARER, (s) =>
+      // One file made by each payroll person, so each has one waiting for the other to release.
+      const maker = group.code.startsWith('DHP') ? CHECKER : PREPARER;
+      const result = await ctx.as(maker, (s) =>
         generateBankFiles(s, {
           runId: run!.id,
           layoutId: layout.id,
@@ -391,8 +400,14 @@ async function advance(
       throw new Error(`bank file for ${group.code} ${month}: ${result.reason}`);
     // Every file still waiting (this one, or one made when the month was the newest) is released.
     const waiting = await ctx.as(PREPARER, (s) => listBankFiles(s, { runId: run!.id }));
-    for (const file of waiting.filter((f) => f.status === 'generated'))
-      await ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id }));
+    for (const file of waiting.filter((f) => f.status === 'generated')) {
+      // Released by the payroll person who did not make it.
+      try {
+        await ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id }));
+      } catch {
+        await ctx.as(PREPARER, (s) => releaseBankFile(s, { fileId: file.id }));
+      }
+    }
     const payments = await ctx.as(CHECKER, (s) => listPayments(s, { runId: run!.id }));
     for (const payment of payments.filter((p) => p.status !== 'paid'))
       await ctx.as(CHECKER, (s) =>

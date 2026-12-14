@@ -144,6 +144,8 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(first.status, first.out.slice(-4000)).toBe(0);
     const lines = storyLines(first);
     expect(lines.some((l) => /chapters done/.test(l))).toBe(true);
+    // The story's shifted process clock is put back after every chapter.
+    expect(lines).toContain('Demo story: clock: the real clock is back');
     expect(lines.filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
     expect(first.out).not.toContain('SEED FAILED');
     expect(first.out).not.toContain('DEMO STORY');

@@ -1,7 +1,7 @@
 import { assertDemoDatabase, findOrgIdBySlug } from '@solarhr/core';
 import { eq } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
-import { StoryClock, storyToday } from './clock';
+import { realClockIsOn, resetStoryTime, StoryClock, storyToday } from './clock';
 import { StoryContext, Tally } from './context';
 import { CHAPTERS, type Chapter } from './chapters';
 
@@ -99,8 +99,10 @@ export async function runStory(db: Database, options: StoryOptions): Promise<Sto
       });
     } finally {
       clock.pin(null);
+      resetStoryTime();
       ctx.forgetActors();
     }
   }
+  log(`Demo story: clock: ${realClockIsOn() ? 'the real clock is back' : 'STILL SHIFTED'}`);
   return { today: clock.today, chapters: results, ms: Date.now() - started };
 }

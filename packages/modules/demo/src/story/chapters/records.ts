@@ -13,12 +13,12 @@ import { proposeMovement } from '@solarhr/module-movements';
 import { requestMyChange } from '@solarhr/module-people';
 import { addDays, addMonths } from '../clock';
 import type { StoryContext, Tally } from '../context';
-import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
+import { HR, part, personByName, type Chapter } from './shared';
 
 /*
  * Things and records: equipment issued through handovers (signed by the holder, and one still waiting
  * for a signature) and one item the holder reported damaged; a promotion applied today (its letter is
- * drawn by the worker) and a transfer to another site waiting for HR; a change to someone's own record
+ * drawn by the worker) and a transfer from the rooftop site to the head office waiting for HR; a change to someone's own record
  * waiting for HR and one already approved. Everything through the services the screens use.
  */
 
@@ -143,15 +143,15 @@ async function moves(ctx: StoryContext, tally: Tally) {
       reason: 'Led the electrical design of the Rajasthan plant and mentors the new engineers.',
     },
     {
-      who: 'Kavya Demo-Patel',
-      by: HR,
+      who: 'Vivek Demo-Jadhav',
+      by: 'hrexec',
       approver: null,
       kind: 'transfer' as const,
       effectiveOn: `${addMonths(ctx.clock.month, 1)}-01`,
       grade: null,
       title: null,
-      location: 'RJ-SITE-01',
-      reason: 'The Rajasthan block needs a second site engineer for commissioning.',
+      location: 'PUN-HO',
+      reason: 'Joins the Pune design office to support the rooftop designs from there.',
     },
   ];
   for (const plan of plans) {
@@ -257,7 +257,7 @@ async function recordChanges(ctx: StoryContext, tally: Tally) {
         }),
       );
       tally.add(plan.decide ? 'record changes approved' : 'record changes waiting');
-      if (plan.decide) await ctx.approve(made.approvalRequestId, HR_CHECKER, ctx.clock.now);
+      if (plan.decide) await ctx.approve(made.approvalRequestId, HR, ctx.clock.now);
     });
   }
 }

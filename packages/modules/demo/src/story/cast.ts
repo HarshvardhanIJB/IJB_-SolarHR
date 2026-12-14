@@ -16,9 +16,15 @@ export interface CastMember {
   name: string;
   gender: 'female' | 'male';
   dob: string;
+  /** First day; `this-month` = the first working day of the story's month (fixed once the person exists). */
   joined: string;
   /** Joined on probation, not yet confirmed (the others are confirmed six months after joining). */
   onProbation?: boolean;
+  /**
+   * No bank account recorded yet: the current draft run's checks flag them (on purpose, so the checks
+   * can be shown); the story records it before a run that is computed.
+   */
+  bankLater?: boolean;
   seat: {
     title: string;
     designation: 'HEAD' | 'MGR' | 'SR-ENG' | 'ENG' | 'EXEC' | 'ANALYST';
@@ -531,7 +537,31 @@ export const CAST: CastMember[] = [
     },
     bandAt: 0.4,
   },
+  {
+    key: 'tanvi',
+    ref: 'GP-26',
+    name: 'Tanvi Demo-Kale',
+    gender: 'female',
+    dob: '1999-03-07',
+    joined: 'this-month',
+    onProbation: true,
+    bankLater: true,
+    seat: {
+      title: 'Quality Inspector',
+      designation: 'EXEC',
+      dept: 'QA',
+      grade: 'L8',
+      entity: 'DHP',
+      location: 'AMD-BR',
+      reportsTo: 'anjali',
+      costCentre: 'CC-300',
+    },
+    bandAt: 0.4,
+  },
 ];
+
+/** The recent joiner whose bank account is still to be recorded (the draft run's checks show it). */
+export const INCOMPLETE_KEY = 'tanvi';
 
 /** The person who leaves in the month before today (the settlements chapter takes them out). */
 export const LEAVER_KEY = 'bharat';
@@ -549,14 +579,15 @@ export const SEEDED_PAID_SEATS = [
 /**
  * Invented identifiers of a cast member (n = position in the cast, from 1). PAN: `ZZZP` + the surname
  * initial + `2` + three digits + a letter (format only; the PAN has no public check). UAN `1000000020nn`,
- * ESIC `00000020nn`, bank account `000556` + six digits on the invented IFSC of the entity.
+ * ESIC `00000020nn`
+ * (n up to 999: the seeded people use 301 to 312), bank account `000556` + six digits on the invented IFSC of the entity.
  */
 export function identifiersOf(member: CastMember, n: number) {
   const initial = member.name.split('Demo-')[1]!.charAt(0).toUpperCase();
   return {
     pan: `ZZZP${initial}2${String(n).padStart(3, '0')}${String.fromCharCode(65 + (n % 26))}`,
-    uan: `1000000020${String(n).padStart(2, '0')}`,
-    esic: `00000020${String(n).padStart(2, '0')}`,
+    uan: `100000002${String(n).padStart(3, '0')}`,
+    esic: `0000002${String(n).padStart(3, '0')}`,
     bank: `000556${String(200000 + n * 7919).slice(-6)}`,
     ifsc: member.seat.entity === 'DHE' ? 'DEMO0001234' : 'DEMO0005678',
     phone: `+9190000${String(20000 + n).padStart(5, '0')}`,

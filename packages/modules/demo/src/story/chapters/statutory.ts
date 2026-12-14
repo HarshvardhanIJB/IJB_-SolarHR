@@ -12,7 +12,7 @@ import { addMonths } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { timeline } from '../timeline';
 import { PREPARER } from './pay';
-import { HR_CHECKER, part, type Chapter } from './shared';
+import { HR, part, type Chapter } from './shared';
 
 /*
  * Statutory filings for the paid months: the provident fund return of the projects company for the
@@ -80,7 +80,7 @@ export const statutoryChapter: Chapter = {
               bankReference: `UTR-DEMO-PF-${oldest.replace('-', '')}`,
             }),
           );
-          await ctx.as(HR_CHECKER, (s) => confirmChallan(s, { challanId: recorded.id }));
+          await ctx.as(HR, (s) => confirmChallan(s, { challanId: recorded.id }));
           tally.add('returns filed');
         } else tally.add('returns kept');
       });

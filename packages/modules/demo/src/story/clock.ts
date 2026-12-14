@@ -131,3 +131,54 @@ export class StoryClock {
     setSettlementsClockOverride(fn);
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Story time for the services that read the JS clock themselves (recruitment, offers, onboarding,
+// joining): only inside the story's own process, only around one step, always put back. The same
+// technique the pinned-date browser runs use (apps/web/e2e/pin-date/preload.mjs). Rows the database
+// stamps itself (created_at, audit rows) keep the real time.
+
+const RealDate = globalThis.Date;
+let shiftMs = 0;
+let installed = false;
+
+function installStoryDate(): void {
+  if (installed) return;
+  installed = true;
+  class StoryDate extends RealDate {
+    constructor(...args: unknown[]) {
+      if (args.length === 0) super(RealDate.now() + shiftMs);
+      else super(...(args as [string | number | Date]));
+    }
+    static override now(): number {
+      return RealDate.now() + shiftMs;
+    }
+    // A date made before the shift (or by a library holding the real constructor) is still a Date.
+    static [Symbol.hasInstance](value: unknown): boolean {
+      return value instanceof RealDate;
+    }
+  }
+  globalThis.Date = StoryDate as DateConstructor;
+}
+
+/** Runs one step with the process clock at a story instant, and puts the real clock back after. */
+export async function atStoryTime<R>(instant: Date, work: () => Promise<R>): Promise<R> {
+  installStoryDate();
+  const before = shiftMs;
+  shiftMs = instant.getTime() - RealDate.now();
+  try {
+    return await work();
+  } finally {
+    shiftMs = before;
+  }
+}
+
+/** Puts the real process clock back (after every chapter, whatever happened in it). */
+export function resetStoryTime(): void {
+  shiftMs = 0;
+}
+
+/** True when the process clock is the real one. */
+export function realClockIsOn(): boolean {
+  return shiftMs === 0;
+}

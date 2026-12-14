@@ -1,3 +1,4 @@
+import { bonusChapter } from './bonus';
 import { expensesChapter } from './expenses';
 import { hiringChapter } from './hiring';
 import { leaverChapter } from './leaver';
@@ -24,6 +25,7 @@ export const CHAPTERS: Chapter[] = [
   expensesChapter,
   payChapter,
   statutoryChapter,
+  bonusChapter,
   recordsChapter,
   hiringChapter,
 ];

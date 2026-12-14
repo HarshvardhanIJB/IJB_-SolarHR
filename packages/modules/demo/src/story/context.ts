@@ -49,11 +49,18 @@ export class Tally {
     this.skipped.push(reason);
   }
 
+  /** Something the chapter is waiting for, said in plain words on its line (not a skip, not a failure). */
+  readonly notes: string[] = [];
+  note(text: string): void {
+    if (!this.notes.includes(text)) this.notes.push(text);
+  }
+
   /** "3 periods kept, 12 days added" in the order the counts were first made. */
   line(order: string[] = []): string {
     const keys = [...new Set([...order, ...this.counts.keys()])];
     const parts = keys.map((k) => `${this.counts.get(k) ?? 0} ${k}`);
-    return parts.length > 0 ? parts.join(', ') : 'nothing to do';
+    const counts = parts.length > 0 ? parts.join(', ') : 'nothing to do';
+    return this.notes.length > 0 ? `${counts}; ${this.notes.join('; ')}` : counts;
   }
 }
 

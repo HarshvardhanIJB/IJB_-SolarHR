@@ -72,6 +72,7 @@ function receiptPng(seed = 0): Buffer {
 }
 
 type Stage =
+  | 'with_finance'
   | 'salary_paid'
   | 'paid_separately'
   | 'approved'
@@ -162,6 +163,17 @@ const CLAIMS: ClaimPlan[] = [
         description: 'Files and printer paper',
         amountPaise: 95_000n,
       },
+    ],
+  },
+  {
+    who: 'officeadmin',
+    manager: 'director',
+    purpose: 'Site audit trip to the Nashik rooftop',
+    when: 'now',
+    stage: 'with_finance',
+    bills: [
+      { categoryCode: 'LODGING', vendor: 'Demo Lodge', description: 'Two nights near the site', amountPaise: 480_000n },
+      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cabs between the lodge and the site', amountPaise: 120_000n },
     ],
   },
   {
@@ -333,6 +345,12 @@ export const expensesChapter: Chapter = {
         }
         await verifyAll(ctx, claim.id, verifier, decided);
         if (plan.stage === 'with_manager') return;
+        if (plan.stage === 'with_finance') {
+          // Above the finance threshold: the manager approves, payroll (finance) still has to.
+          const request = await ctx.requestOf('expenses.claim', claim.id);
+          if (request) await ctx.approve(request.id, plan.manager, decided);
+          return;
+        }
         await ctx.approveAll(
           'expenses.claim',
           claim.id,
