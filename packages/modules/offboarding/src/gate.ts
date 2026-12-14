@@ -10,12 +10,11 @@ import { levelOf } from './read';
  * Rule 7, where it binds: the final settlement of a person with an approved exit goes no further
  * than a draft until every clearance item is cleared or the override is recorded on the case.
  *
- * Lock order, everywhere two of these are held: the settlement row, then the exit case, then its
- * clearance items. Asked on the way forward the gate holds the settlement row and takes the case
- * `for share`; a sign-off takes the case `for update` then its item, so an item cannot be taken
- * back between the gate's answer and the approval it allowed; a withdrawal or a new last day takes
- * the settlement row before the case (changes.ts). The asset register's own records are read, not
- * locked: they are that module's.
+ * Lock order: see the LOCK ORDER comment in settlements/src/gates.ts. Asked on the way forward the
+ * gate holds the settlement row and takes the case `for share`; a sign-off takes the case `for
+ * update` then its item, so an item cannot be taken back between the gate's answer and the approval
+ * it allowed; a withdrawal or a new last day takes the settlement row before the case (changes.ts).
+ * The asset register's own records are read, not locked: they are that module's.
  */
 export async function clearanceBlocks(
   s: ScopedSession,

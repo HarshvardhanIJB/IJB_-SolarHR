@@ -9,9 +9,14 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
  * with no recompute. With no gate registered at all nothing goes forward: an import that was lost
  * must not open every settlement.
  *
- * Lock order, wherever two are held: the settlement row, then what the gate locks (offboarding:
- * the exit case, then its clearance items). A gate asked with `lock` runs with the settlement row
- * already locked and must hold its own facts still until the transaction ends.
+ * LOCK ORDER (settlements and offboarding; both point here). Whoever holds two of these takes them
+ * in this order, or two people acting at once deadlock:
+ *   1. the approval request (the engine decides so: it locks the request, its handler the record);
+ *   2. the settlement row;
+ *   3. the exit case (a gate takes it `for share`, every writer of its clearance `for update`);
+ *   4. its clearance item.
+ * A gate asked with `lock` runs with the settlement row already locked and must hold its own facts
+ * still until the transaction ends.
  */
 
 export interface SettlementBlock {

@@ -385,7 +385,7 @@
     "resume": "Take up again",
     "resumed": "Sent for approval again",
     "heldTitle": "A request about this person is set aside",
-    "heldBody": "Withdraw it, or reject this resignation and take it up again, before approving.",
+    "heldBody": "This resignation cannot be approved while this request is set aside: withdraw it first.",
     "heldOpen": "Open it"
   },
   "errors": {
@@ -425,7 +425,7 @@
     "lastDayPaid": "Payroll has already locked or paid the month of that last working day. Choose a later day, or payroll corrects it in a later run.",
     "notSetAside": "This request is not set aside.",
     "resignationOpen": "The resignation still stands: reject it, or wait for it to be withdrawn, first.",
-    "setAsideOpen": "A request about this person is set aside. Withdraw it, or reject this resignation and take the request up again, before approving.",
+    "setAsideOpen": "This resignation cannot be approved while a request about this person is set aside: withdraw that request first. Open this exit to reach it.",
     "anotherDecides": "Someone else in HR takes this decision.",
     "onlyAdministrator": "This person is the organisation’s only administrator: give the role to someone else first.",
     "movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat.",

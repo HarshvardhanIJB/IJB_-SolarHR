@@ -230,10 +230,8 @@ export function refuseFutureDeath(reason: string, lastDay: string, today: string
 }
 
 /**
- * A case locked together with its approval request, in the one order: the request, then the case.
- * The engine decides in that order (it locks the request, its handler the case), so everything that
- * holds both takes them so. With the settlement's order (gate.ts): approval request, settlement
- * row, exit case, clearance item.
+ * A case locked together with its approval request: the request first. Lock order: see the LOCK
+ * ORDER comment in settlements/src/gates.ts.
  */
 export async function lockWithRequest(s: ScopedSession, caseId: string): Promise<ExitCaseRow> {
   const peek = await caseRow(s, caseId);

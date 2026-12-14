@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from '@solarhr/db/orm';
-import { approvalRequests, exitCases, people } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
+import { approvalRequests, auditLog, exitCases, people } from '@solarhr/db';
 import {
   approveRequest,
   getRequestDetail,
   listInbox,
   listMyRequests,
   loadActor,
+  withdrawRequestAsSystem,
   withScope,
   type Actor,
   type ScopedSession,
@@ -167,6 +168,33 @@ describe.skipIf(!gate.available)(
       expect(await refusal(as(employee, (s) => getRequestDetail(s, closed.id)))).toBe(
         'errors.core.notFound',
       );
+      // Its maker and the approver it was with still read its trail; the audit says why.
+      const { rows } = await t.client.pool.query<{ id: string }>(
+        `select approver_id as id from approval_assignments where request_id = $1 limit 1`,
+        [closed.id],
+      );
+      const was = await loadActor(t.client.db, { orgId: t.orgId, userId: rows[0]!.id });
+      for (const reader of [hrExec, was])
+        await expect(as(reader, (s) => getRequestDetail(s, closed.id))).resolves.toBeDefined();
+      const [trail] = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, request), eq(auditLog.action, 'approval.withdraw')));
+      expect(trail!.metadata).toMatchObject({
+        reason: 'Set aside: the person resigned.',
+        causedByEntityId: resignation,
+      });
+      // Only module code on a system session may close a request its maker did not.
+      expect(
+        await refusal(
+          as(hrAdmin, (s) =>
+            withdrawRequestAsSystem(s, closed.id, {
+              comment: 'Not from a person',
+              causedBy: { entityType: 'x', entityId: resignation },
+            }),
+          ),
+        ),
+      ).toBe('errors.core.accessDenied');
       expect((await as(hrAdmin, (s) => exitWork(s))).setAside).toBe(1);
       expect(await refusal(as(hrAdmin, (s) => resumeExit(s, request)))).toBe(
         'errors.offboarding.resignationOpen',

@@ -173,8 +173,8 @@ async function changeRow(s: ScopedSession, id: string): Promise<ExitCaseChangeRo
 }
 
 /**
- * The case, locked for a change that touches its settlement: the settlement row is locked first,
- * which is the one order (gate.ts).
+ * The case, locked for a change that touches its settlement: the settlement row is locked first.
+ * Lock order: see the LOCK ORDER comment in settlements/src/gates.ts.
  */
 async function lockForChange(s: ScopedSession, caseId: string) {
   const peek = await caseRow(s, caseId);

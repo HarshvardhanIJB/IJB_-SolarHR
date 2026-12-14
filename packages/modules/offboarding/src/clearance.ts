@@ -94,7 +94,7 @@ export async function signOffItem(
     .from(exitClearanceItems)
     .where(where);
   if (!found) throw new NotFoundError();
-  // Lock order (gate.ts): the exit case, then its item.
+  // Lock order (LOCK ORDER, settlements/src/gates.ts): the exit case, then its item.
   const row = await caseRow(s, found.caseId, { lock: true });
   const [item] = await trustedSession(s)
     .tx.select()

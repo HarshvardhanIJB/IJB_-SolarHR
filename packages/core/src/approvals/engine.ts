@@ -1053,13 +1053,17 @@ export async function withdrawRequest(
 
 /**
  * Closes an open request whose matter fell away by someone else's act, not its maker's (an exit
- * request set aside for the person's own resignation, WP-54). Only for module code holding a system
- * session, which answers for the authority; recorded as a withdrawal by the system, with the reason.
+ * request set aside for the person's own resignation, WP-54). Refused to any session but the system
+ * actor's: the calling module answers for the authority. Recorded as a withdrawal by the system,
+ * with the reason and the record that caused it, in the trail and the audit log. Who could read the
+ * request before still can: its maker, its approvers (their assignments stay, cancelled) and the
+ * holders of the reading permissions; as with any withdrawal, a delegate of a pending approver no
+ * longer does.
  */
 export async function withdrawRequestAsSystem(
   s: ScopedSession,
   id: string,
-  input: { comment: string },
+  input: { comment: string; causedBy: { entityType: string; entityId: string } },
   options: ActionOptions = {},
 ): Promise<ApprovalRequestRow> {
   if (s.actor.kind !== 'system') throw new AccessDeniedError();
@@ -1073,6 +1077,11 @@ export async function withdrawRequestAsSystem(
     at,
     system: true,
     comment: input.comment,
+    metadata: {
+      reason: input.comment,
+      causedByEntityType: input.causedBy.entityType,
+      causedByEntityId: input.causedBy.entityId,
+    },
     status: { before: request.status, after: 'withdrawn' },
   });
   await closeRound(s, request, 'cancelled', at);

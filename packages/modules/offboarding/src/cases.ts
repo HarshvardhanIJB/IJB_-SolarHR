@@ -127,6 +127,7 @@ async function closeSetAside(
   if (aside.approvalRequestId)
     await withdrawRequestAsSystem(trustedSession(s), aside.approvalRequestId, {
       comment: 'Set aside: the person resigned.',
+      causedBy: { entityType: AUDIT.case, entityId: resignationId },
     });
   await event(s, aside, 'set_aside', { restricted: true });
   await s.audit({
