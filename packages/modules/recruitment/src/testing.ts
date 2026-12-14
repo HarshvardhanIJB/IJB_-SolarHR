@@ -1,14 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { loadActor, provisionStaffUser, systemActor, type Actor } from '@solarhr/core';
-import type { SeededTestDatabase } from '@solarhr/core/testing';
+import { nextTestPhone, type SeededTestDatabase } from '@solarhr/core/testing';
 import { seedRecruitment } from './seed';
 
 /*
  * Helpers for tests and browser tests (the test database only): staff with a chosen role and
  * scope, candidate accounts, and moving a login onto a seat so the approval resolvers find it.
  */
-
-const digits = (n: number) => Array.from(randomBytes(n), (b) => b % 10).join('');
 
 export type StaffScope = 'all' | { department: string } | { entity: string };
 
@@ -30,12 +28,11 @@ export async function createStaffWithRole(
   input: { name: string; roleKey: string; scope?: StaffScope; password?: string },
 ): Promise<TestStaff> {
   const { db, pool } = t.client;
-  const suffix = randomBytes(4).toString('hex');
-  const email = `rec-${suffix}@demo.solarhr.test`;
+  const email = `rec-${randomUUID()}@demo.solarhr.test`;
   const { id } = await provisionStaffUser(db, systemActor(t.orgId), {
     name: input.name,
     email,
-    phoneNumber: `+919${digits(9)}`,
+    phoneNumber: await nextTestPhone(pool),
     ...(input.password ? { password: input.password } : {}),
   });
   const scope = input.scope ?? 'all';
@@ -67,14 +64,14 @@ export async function createStaffWithRole(
 export async function createCandidate(
   t: Pick<SeededTestDatabase, 'client' | 'orgId'>,
   name = 'Chitra Demo-Candidate',
-  phone = `+919${digits(9)}`,
+  phoneOrNone?: string,
 ) {
   const { db, pool } = t.client;
-  const suffix = randomBytes(4).toString('hex');
+  const phone = phoneOrNone ?? (await nextTestPhone(pool));
   const { rows } = await pool.query<{ id: string }>(
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate') returning id`,
-    [t.orgId, name, `cand-${suffix}@candidates.demo.solarhr.test`, phone],
+    [t.orgId, name, `cand-${randomUUID()}@candidates.demo.solarhr.test`, phone],
   );
   const id = rows[0]!.id;
   await pool.query(

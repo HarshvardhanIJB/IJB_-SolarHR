@@ -69,6 +69,10 @@ import { BREAKDOWN_PURPOSE } from './permissions';
 import { pdfText } from './pdf-text';
 
 registerOrgModule();
+
+/** An offer id whose last block is a letter and eleven digits (see the send test). */
+const LINK_LIKE_OFFER_ID = 'c41f6b20-9a7e-4d13-b2c8-a12345678901';
+
 const gate = await databaseTestGate();
 
 const errorOf = (promise: Promise<unknown>) =>
@@ -325,7 +329,15 @@ describe.skipIf(!gate.available)('offers (database)', () => {
 
   it('seals the pay at rest and never shows it unmasked in a view', async () => {
     const id = apps.main!.id;
-    await as(maker, (s) => saveProposal(s, id, input(INSIDE, { currentPay: rupees(600_000) })));
+    // The main offer gets an id whose last block reads as a letter and eleven digits: the guard once
+    // took such a link for a bank account and refused the offer e-mail (about one offer in sixty). The
+    // send test below pins that it goes out. Only around this one insert, in this test database.
+    await q(`alter table offers alter column id set default '${LINK_LIKE_OFFER_ID}'::uuid`);
+    try {
+      await as(maker, (s) => saveProposal(s, id, input(INSIDE, { currentPay: rupees(600_000) })));
+    } finally {
+      await q(`alter table offers alter column id set default gen_random_uuid()`);
+    }
     const rows = await q<Record<string, string>>(
       `select annual_pay_enc, current_pay_enc, breakdown_enc from offer_versions v join offers o on o.id = v.offer_id where o.application_id = $1`,
       [id],
@@ -548,9 +560,11 @@ describe.skipIf(!gate.available)('offers (database)', () => {
 
   it('sends the offer through the message service and gives a link to copy; only the letter-ready offer can be sent', async () => {
     const offer = await as('hradmin', (s) => getOfferForApplication(s, apps.main!.id));
+    expect(offer!.id).toBe(LINK_LIKE_OFFER_ID);
     const sent = await as(maker, (s) => sendOffer(s, offer!.id, deps()));
     expect(sent.link).toContain(`/candidate/offers/${offer!.id}`);
-    expect(sent.email).toBe('sent');
+    // The link's last block is a letter and eleven digits; the message still goes out.
+    expect(sent).toMatchObject({ email: 'sent', refusedReason: null });
     const mail = await q<{ body: string; channel: string }>(
       `select body, channel from notification_deliveries where event_key = 'recruitment.candidate.message' order by created_at desc limit 2`,
     );
