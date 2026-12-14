@@ -29,12 +29,14 @@ export const isOpen = (stage: string): boolean =>
 
 /**
  * Whether the person sees the case in self-service: their own resignation always; an exit HR
- * raised only once it is approved.
+ * raised only once it is approved; a death never (there is nobody to show it to).
  */
-export const shownToPerson = (c: { reason: string; stage: string }): boolean =>
-  c.reason === 'resignation'
+export const shownToPerson = (c: { reason: string; stage: string }): boolean => {
+  if (c.reason === 'death') return false;
+  return c.reason === 'resignation'
     ? c.stage !== 'proposed'
     : c.stage === 'approved' || c.stage === 'left';
+};
 
 /**
  * Why a withdrawal or a new last working day cannot be asked for now (null when it can): only an
@@ -58,8 +60,16 @@ export function changeBlock(input: {
 /** What a reader who may see the person, but not read exit cases, sees of an exit. */
 export type ExitVisibility = 'full' | 'date_only';
 
-export const visibilityOf = (input: { canReadCase: boolean; isSelf: boolean }): ExitVisibility =>
-  input.canReadCase || input.isSelf ? 'full' : 'date_only';
+/**
+ * The person sees the kind of an exit they raised themself; of one HR raised, their own pages say
+ * only that the employment ends and when. Everyone else needs to read the case.
+ */
+export const visibilityOf = (input: {
+  canReadCase: boolean;
+  isSelf: boolean;
+  raisedBySelf: boolean;
+}): ExitVisibility =>
+  (input.isSelf ? input.raisedBySelf : input.canReadCase) ? 'full' : 'date_only';
 
 /**
  * Whether the employment an approved exit ended is open again: its end was taken back (the

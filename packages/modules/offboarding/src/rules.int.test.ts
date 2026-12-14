@@ -179,9 +179,16 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     await approveAs(hrAdmin, id, addDays(today, 30));
     expect((await caseOf(id)).stage).toBe('approved');
     // Now the person sees it; the manager sees "leaving on" and nothing of the kind or grounds.
+    // Only that it ends, and when: no kind, no notice figures.
     expect((await as(lakshmi, (s) => myExit(s))).exit).toMatchObject({
-      reason: 'termination',
+      reason: null,
+      noticeStart: null,
       stage: 'approved',
+      lastDay: addDays(today, 30),
+    });
+    expect(await as(lakshmi, (s) => exitOfPerson(s, person('POS-0007')))).toMatchObject({
+      visibility: 'date_only',
+      reason: null,
     });
     expect(await as(manager, (s) => exitOfPerson(s, person('POS-0007')))).toEqual({
       visibility: 'date_only',

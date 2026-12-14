@@ -16,8 +16,8 @@ export const LETTER_TEMPLATES = {
   experience: 'offboarding_experience_letter',
 } as const;
 
-/** The end reason offboarding writes on the employment it ends (and looks for when it takes it back). */
-export const endReasonOf = (reason: string) => `Exit: ${reason}`;
+/** The employment end reason an exit writes: neutral, any employment read may return it. */
+export const EXIT_END_REASON = 'Exit';
 
 /** The pseudo item of the checklist that is WP-55's asset clearance, never a tick box. */
 export const ASSETS_ITEM = 'assets';

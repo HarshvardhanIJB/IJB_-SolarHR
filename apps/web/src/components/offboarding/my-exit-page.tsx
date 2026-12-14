@@ -51,7 +51,7 @@ export function MyExitPage() {
         meta={
           data.exit && (
             <>
-              <Badge tone="neutral">{tr(data.exit.reason)}</Badge>
+              {data.exit.reason && <Badge tone="neutral">{tr(data.exit.reason)}</Badge>}
               <Badge tone={stageTone[data.exit.stage as keyof typeof stageTone]}>
                 {ts(data.exit.stage)}
               </Badge>
@@ -75,7 +75,7 @@ export function MyExitPage() {
             <ul>
               {data.history.map((h) => (
                 <Row key={h.id} actions={<Badge tone="neutral">{ts(h.stage)}</Badge>}>
-                  <p className="text-body">{tr(h.reason)}</p>
+                  {h.reason && <p className="text-body">{tr(h.reason)}</p>}
                   <p className="text-callout text-text-2">{day(h.lastDay)}</p>
                 </Row>
               ))}
@@ -187,33 +187,43 @@ function Exit({ data }: { data: Data }) {
   const [asking, setAsking] = useState<'withdraw' | 'change_date' | null>(null);
   const [newLastDay, setNewLastDay] = useState(exit.lastDay);
   const ends = exit.noticeEnds;
-  const early = newLastDay < ends;
+  const early = ends !== null && newLastDay < ends;
   return (
     <>
       <Card data-testid="my-exit">
         <CardHeader
-          title={exit.approved ? t('lastDayApproved') : t('lastDayAsked')}
+          title={
+            exit.reason === null
+              ? t('endsOn')
+              : exit.approved
+                ? t('lastDayApproved')
+                : t('lastDayAsked')
+          }
           subtitle={day(exit.lastDay)}
         />
         {exit.waitingOn && (
           <p className="text-callout text-text-2">{t('waitingOn', { step: exit.waitingOn })}</p>
         )}
-        <dl className="mt-2 flex flex-col text-callout">
-          <div className="flex gap-2">
-            <dt className="text-text-2">{t('noticeStart')}</dt>
-            <dd>{day(exit.noticeStart)}</dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="text-text-2">{t('noticeEnds')}</dt>
-            <dd>{day(exit.noticeEnds)}</dd>
-          </div>
-          {exit.shortfallDays > 0 && (
+        {exit.noticeStart === null ? (
+          <p className="text-callout text-text-2">{t('hrWillShare')}</p>
+        ) : (
+          <dl className="mt-2 flex flex-col text-callout">
             <div className="flex gap-2">
-              <dt className="text-text-2">{t('shortfall')}</dt>
-              <dd>{t('days', { count: exit.shortfallDays })}</dd>
+              <dt className="text-text-2">{t('noticeStart')}</dt>
+              <dd>{day(exit.noticeStart!)}</dd>
             </div>
-          )}
-        </dl>
+            <div className="flex gap-2">
+              <dt className="text-text-2">{t('noticeEnds')}</dt>
+              <dd>{day(exit.noticeEnds!)}</dd>
+            </div>
+            {exit.shortfallDays > 0 && (
+              <div className="flex gap-2">
+                <dt className="text-text-2">{t('shortfall')}</dt>
+                <dd>{t('days', { count: exit.shortfallDays })}</dd>
+              </div>
+            )}
+          </dl>
+        )}
         {exit.change && (
           <Banner
             tone="info"
@@ -246,7 +256,7 @@ function Exit({ data }: { data: Data }) {
           <p className="mt-2 text-callout text-text-2">{blockText(te, exit.changeBlock)}</p>
         )}
       </Card>
-      {exit.approved && (
+      {exit.approved && exit.reason !== null && (
         <Card>
           <CardHeader title={t('clearance')} subtitle={t('clearanceHint')} />
           <ul>

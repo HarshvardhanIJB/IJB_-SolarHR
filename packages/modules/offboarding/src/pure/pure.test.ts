@@ -121,6 +121,7 @@ describe('stages', () => {
     expect(shownToPerson({ reason: 'termination', stage: 'rejected' })).toBe(false);
     expect(shownToPerson({ reason: 'termination', stage: 'approved' })).toBe(true);
     expect(shownToPerson({ reason: 'end_of_contract', stage: 'proposed' })).toBe(false);
+    expect(shownToPerson({ reason: 'death', stage: 'approved' })).toBe(false);
   });
   it('allows a change only to an approved exit before its last day with a draft settlement', () => {
     const base = {
@@ -146,9 +147,13 @@ describe('stages', () => {
     expect(employmentReopened({ ...base, stage: 'pending', endDate: null })).toBe(false);
   });
   it('shows the full exit only to case readers and the person', () => {
-    expect(visibilityOf({ canReadCase: true, isSelf: false })).toBe('full');
-    expect(visibilityOf({ canReadCase: false, isSelf: true })).toBe('full');
-    expect(visibilityOf({ canReadCase: false, isSelf: false })).toBe('date_only');
+    const who = (canReadCase: boolean, isSelf: boolean, raisedBySelf = false) =>
+      visibilityOf({ canReadCase, isSelf, raisedBySelf });
+    expect(who(true, false)).toBe('full');
+    expect(who(false, false)).toBe('date_only');
+    // Their own resignation in full; an exit HR raised as a date, even to one who reads cases.
+    expect(who(false, true, true)).toBe('full');
+    expect(who(true, true, false)).toBe('date_only');
   });
 });
 

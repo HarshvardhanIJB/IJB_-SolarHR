@@ -78,6 +78,7 @@
     "sent": "Sent for approval"
   },
   "case": {
+    "leavingOn": "Leaving on {date}",
     "back": "Exits"
   },
   "decide": {
@@ -284,6 +285,8 @@
   },
   "mine": {
     "title": "Leaving",
+    "endsOn": "Your employment ends on this day",
+    "hrWillShare": "HR will share the details with you.",
     "subtitle": "Your resignation and what happens until your last day.",
     "noneTitle": "Nothing to show",
     "noneBody": "You have no exit in progress.",

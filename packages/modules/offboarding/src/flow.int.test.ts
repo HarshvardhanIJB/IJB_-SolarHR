@@ -41,6 +41,7 @@ import {
   letterLink,
   listExits,
   myExit,
+  openExit,
   prepareLetters,
   rehireEligibility,
   resign,
@@ -208,7 +209,7 @@ describe.skipIf(!gate.available)(
         .select()
         .from(employments)
         .where(eq(employments.id, row!.employmentId));
-      expect(job).toMatchObject({ endDate: lastDay, endReason: 'Exit: resignation' });
+      expect(job).toMatchObject({ endDate: lastDay, endReason: 'Exit' });
       // The settlement was opened with what the case knows and does not claim the end as its own.
       const [settlement] = await t.client.db
         .select()
@@ -255,8 +256,17 @@ describe.skipIf(!gate.available)(
       const it = queue.find((q) => q.caseId === caseId)!;
       expect(it).toMatchObject({ department: 'IT', status: 'pending' });
       // The IT desk sees the checklist but not the kind of exit.
-      const seen = await as(itDesk, (s) => getExit(s, caseId));
-      expect(seen).toMatchObject({ level: 'clearance', reason: null, note: null });
+      const seen = await as(itDesk, (s) => openExit(s, caseId));
+      expect(Object.keys(seen).sort()).toEqual([
+        'id',
+        'items',
+        'lastDay',
+        'level',
+        'person',
+        'today',
+      ]);
+      expect(seen.level === 'clearance' && seen.items.map((i) => i.department)).toEqual(['IT']);
+      expect(await refusal(as(itDesk, (s) => getExit(s, caseId)))).toBe('errors.core.notFound');
       expect(
         await refusal(
           as(itDesk, (s) => signOffItem(s, { itemId: it.itemId, status: 'not_cleared' })),
@@ -464,7 +474,7 @@ describe.skipIf(!gate.available)(
       await as(hrAdmin, (s) =>
         reopenEmployment(s, row!.employmentId, {
           endDate: lastDay,
-          endReason: 'Exit: resignation',
+          endReason: 'Exit',
         }),
       );
       const view = await as(hrAdmin, (s) => getExit(s, caseId));

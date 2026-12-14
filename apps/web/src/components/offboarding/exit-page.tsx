@@ -16,7 +16,7 @@ import {
   Timeline,
   toast,
 } from '@solarhr/ui';
-import type { ExitView } from '@solarhr/module-offboarding';
+import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -54,7 +54,8 @@ export function ExitPage({ caseId }: { caseId: string }) {
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('back')} />;
   const v = query.data;
-  const back = v.level === 'clearance' ? '/staff/people/exits/clearance' : '/staff/people/exits';
+  if (v.level === 'clearance') return <ClearanceCase view={v} />;
+  const back = '/staff/people/exits';
   return (
     <Page width="reading">
       <PageHeader
@@ -91,6 +92,91 @@ export function ExitPage({ caseId }: { caseId: string }) {
 }
 
 type View = ExitView;
+
+/** The clearance desk's page: who is leaving, when, and the desk's own items. */
+function ClearanceCase({ view }: { view: ClearanceExitView }) {
+  const t = useNs('offboarding.case');
+  const tc = useNs('offboarding.clearance');
+  const ti = useNs('offboarding.item');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const signOff = trpc.offboarding.clearance.signOff.useMutation();
+  const [refusing, setRefusing] = useState<string | null>(null);
+  return (
+    <Page width="reading">
+      <PageHeader
+        back={{ href: '/staff/people/exits/clearance', label: t('back') }}
+        title={view.person.name}
+        subtitle={[view.person.title, view.person.department, view.person.code]
+          .filter(Boolean)
+          .join(' · ')}
+      />
+      <Card data-testid="clearance">
+        <CardHeader title={tc('title')} subtitle={t('leavingOn', { date: day(view.lastDay) })} />
+        <ul>
+          {view.items.map((item) => (
+            <Row
+              key={item.id}
+              testId="clearance-item"
+              actions={
+                <>
+                  <Badge tone={itemTone[item.status as keyof typeof itemTone]}>
+                    {ti(item.status)}
+                  </Badge>
+                  {item.canSignOff && item.status !== 'cleared' && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={signOff.isPending && signOff.variables?.itemId === item.id}
+                      onClick={() =>
+                        signOff.mutate(
+                          { itemId: item.id, status: 'cleared' },
+                          { onSuccess: refresh, onError: fail },
+                        )
+                      }
+                    >
+                      {tc('clear')}
+                    </Button>
+                  )}
+                  {item.canSignOff && item.status === 'pending' && (
+                    <Button size="sm" onClick={() => setRefusing(item.id)}>
+                      {tc('notClear')}
+                    </Button>
+                  )}
+                </>
+              }
+            >
+              <p className="text-body">
+                {item.department}: {item.label}
+              </p>
+              {(item.decidedBy || item.note) && (
+                <p className="text-callout text-text-2">
+                  {[item.decidedBy, item.note].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </Row>
+          ))}
+        </ul>
+      </Card>
+      <ReasonDialog
+        open={refusing !== null}
+        onOpenChange={(o) => !o && setRefusing(null)}
+        title={tc('notClearTitle')}
+        label={tc('note')}
+        confirm={tc('notClear')}
+        minLength={3}
+        loading={signOff.isPending}
+        onConfirm={(note) =>
+          refusing &&
+          signOff.mutate(
+            { itemId: refusing, status: 'not_cleared', note },
+            { onSuccess: () => (setRefusing(null), refresh()), onError: fail },
+          )
+        }
+      />
+    </Page>
+  );
+}
 
 function useRefresh() {
   const utils = trpc.useUtils();

@@ -10,7 +10,7 @@ import {
   exitCandidates,
   exitOfPerson,
   exitOptions,
-  getExit,
+  openExit,
   interviewFor,
   letterLink,
   listExits,
@@ -78,7 +78,7 @@ export const offboardingRouter = router({
     .query(({ ctx, input }) => ctx.scope((s) => listExits(s, input ?? {}))),
   get: authedProcedure
     .input(caseId)
-    .query(({ ctx, input }) => ctx.scope((s) => getExit(s, input.caseId))),
+    .query(({ ctx, input }) => ctx.scope((s) => openExit(s, input.caseId))),
   forPerson: authedProcedure
     .input(z.object({ personId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => exitOfPerson(s, input.personId))),

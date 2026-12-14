@@ -167,7 +167,7 @@ export async function resign(
     action: 'offboarding.exit.raised',
     entityType: AUDIT.case,
     entityId: row!.id,
-    after: { reason: 'resignation', stage: 'pending', lastDay },
+    after: { stage: 'pending', lastDay },
   });
   return { id: row!.id };
 }
@@ -260,7 +260,7 @@ export async function raiseExit(
     action: 'offboarding.exit.raised',
     entityType: AUDIT.case,
     entityId: row.id,
-    after: { reason: input.reason, stage: 'pending', lastDay: input.lastDay },
+    after: { stage: 'pending', lastDay: input.lastDay },
   });
   return { id: row.id };
 }

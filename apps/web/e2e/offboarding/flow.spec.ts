@@ -371,7 +371,8 @@ test('a termination: its person sees nothing before approval; its raiser and its
   const after = await open(browser, baseURL!, OFF_TARGET_STATE);
   await after.goto('/staff/me/exit');
   await expect(after.getByTestId('my-exit')).toBeVisible();
-  await expect(after.getByRole('main')).toContainText('Termination');
+  await expect(after.getByRole('main')).toContainText('HR will share the details');
+  await expect(after.getByRole('main')).not.toContainText('Termination');
   // The grounds stay with HR.
   await expect(after.getByRole('main')).not.toContainText('breach');
   await after.context().close();

@@ -25,6 +25,7 @@ import {
   leavesNoAdministrator,
   liveJob,
   pendingChangeOf,
+  personUser,
   settlementOf,
 } from './load';
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
@@ -181,7 +182,7 @@ async function departmentName(s: ScopedSession, id: string | null): Promise<stri
 
 export interface ExitView {
   today: string;
-  level: ExitLevel;
+  level: 'full' | 'review';
   id: string;
   person: {
     id: string;
@@ -276,12 +277,82 @@ export interface ExitView {
   };
 }
 
+/**
+ * What a department that clears sees of an exit: who, "leaving on", and its own items. No kind, no
+ * grounds, no notice, no dates of raising and nobody who raised it.
+ */
+export interface ClearanceExitView {
+  today: string;
+  level: 'clearance';
+  id: string;
+  person: ExitView['person'];
+  lastDay: string;
+  items: NonNullable<ExitView['clearance']>['items'];
+}
+
+/** The case as this reader gets it: the whole one, or the clearance desk's. */
+export async function openExit(
+  s: ScopedSession,
+  caseId: string,
+): Promise<ExitView | ClearanceExitView> {
+  requireUser(s);
+  const level = await levelOf(s, await caseRow(s, caseId));
+  return level === 'clearance' ? getClearanceExit(s, caseId) : getExit(s, caseId);
+}
+
+export async function getClearanceExit(
+  s: ScopedSession,
+  caseId: string,
+): Promise<ClearanceExitView> {
+  requireUser(s);
+  const row = await caseRow(s, caseId);
+  if ((await levelOf(s, row)) !== 'clearance') throw new NotFoundError();
+  const lastDay = row.approvedLastDay ?? row.proposedLastDay;
+  const job = await jobOf(s, row.employmentId, lastDay).catch(() => null);
+  const [person] = await trustedSession(s)
+    .tx.select({ name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, row.personId)));
+  const { items } = await clearanceOf(s, row);
+  const own = [];
+  for (const item of items) if (await covers(s, row, item.permission)) own.push(item);
+  const who = await names(
+    s,
+    own.map((i) => i.decidedBy),
+  );
+  const liveUser = await personUser(s, row.personId);
+  return {
+    today: await orgToday(s.tx, s.actor.orgId),
+    level: 'clearance',
+    id: row.id,
+    person: {
+      id: row.personId,
+      name: person?.name ?? '',
+      code: job?.employeeCode ?? null,
+      title: job?.title ?? '',
+      department: job ? await departmentName(s, job.departmentId) : null,
+    },
+    lastDay,
+    items: await Promise.all(
+      own.map(async (i) => ({
+        id: i.id,
+        department: i.department,
+        label: i.label,
+        status: i.status,
+        note: i.note,
+        decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
+        canSignOff: await maySignOff(s, i, liveUser),
+      })),
+    ),
+  };
+}
+
 /** One case, as much as the reader may see. */
 export async function getExit(s: ScopedSession, caseId: string): Promise<ExitView> {
   const userId = requireUser(s);
   const row = await caseRow(s, caseId);
   const level = await levelOf(s, row);
-  if (!level) throw new NotFoundError();
+  if (!level || level === 'clearance') throw new NotFoundError();
   const full = level === 'full';
   const today = await orgToday(s.tx, s.actor.orgId);
   const lastDay = row.approvedLastDay ?? row.proposedLastDay;
@@ -298,7 +369,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     release: row.release as Release,
   });
   let detail: Awaited<ReturnType<typeof getRequestDetail>> | null = null;
-  if (row.approvalRequestId && level !== 'clearance')
+  if (row.approvalRequestId)
     detail = await getRequestDetail(s, row.approvalRequestId).catch(() => null);
   const approvedish = ['approved', 'left'].includes(row.stage);
   const clearance = approvedish && level !== 'review' ? await clearanceOf(s, row) : null;
@@ -325,10 +396,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     ...(clearance?.items.map((i) => i.decidedBy) ?? []),
     ...letters.map((l) => l.signerUserId),
   ]);
-  const visibleEvents =
-    level === 'clearance'
-      ? events.filter((e) => e.action.startsWith('item_'))
-      : events.filter((e) => full || !e.restricted);
+  const visibleEvents = events.filter((e) => full || !e.restricted);
   const isRaiser = row.raisedBy === userId;
   const items =
     clearance &&
@@ -366,12 +434,12 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       title: job?.title ?? '',
       department: job ? await departmentName(s, job.departmentId) : null,
     },
-    reason: level === 'clearance' ? null : row.reason,
+    reason: row.reason,
     origin: row.origin,
     stage: row.stage,
     raisedOn: row.raisedOn,
     raisedBy: row.raisedBy ? (who.get(row.raisedBy) ?? null) : null,
-    note: level === 'clearance' ? null : row.note,
+    note: row.note,
     notice: {
       start: row.noticeStart,
       requiredDays: row.noticeRequiredDays,
@@ -382,10 +450,10 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       shortfallDays: notice.shortfallDays,
     },
     release:
-      level === 'clearance' || row.release === 'none'
+      row.release === 'none'
         ? null
         : { kind: row.release as Release, reason: full ? row.releaseReason : null },
-    approvalRequestId: level === 'clearance' ? null : row.approvalRequestId,
+    approvalRequestId: row.approvalRequestId,
     noOtherApprover: detail?.noOtherApprover ?? false,
     waitingOn:
       row.stage === 'pending' && detail
@@ -482,7 +550,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       action: e.action,
       at: e.createdAt.toISOString(),
       actor: e.actorId ? (who.get(e.actorId) ?? null) : null,
-      comment: level === 'clearance' || (e.restricted && !full) ? null : e.comment,
+      comment: e.restricted && !full ? null : e.comment,
     })),
     can: {
       decide,
@@ -533,11 +601,12 @@ export interface MyExit {
   noticeDays: number | null;
   exit: {
     id: string;
-    reason: string;
+    /** Null for an exit HR raised: their own pages say only that it ends, and when. */
+    reason: string | null;
     stage: string;
-    raisedOn: string;
-    noticeStart: string;
-    noticeEnds: string;
+    raisedOn: string | null;
+    noticeStart: string | null;
+    noticeEnds: string | null;
     lastDay: string;
     approved: boolean;
     shortfallDays: number;
@@ -552,7 +621,7 @@ export interface MyExit {
     letters: { id: string; kind: string; status: string }[];
     can: { withdraw: boolean; requestChange: boolean; answerInterview: boolean };
   } | null;
-  history: { id: string; reason: string; stage: string; lastDay: string }[];
+  history: { id: string; reason: string | null; stage: string; lastDay: string }[];
 }
 
 /** The signed-in person's own exit (and earlier ones), as self-service shows it. */
@@ -609,17 +678,18 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
           .orderBy(asc(exitLetters.kind))
       : [];
     const answered = await interviewAnswered(s, current.id);
+    const own = current.origin === 'employee';
     exit = {
       id: current.id,
-      reason: current.reason,
+      reason: own ? current.reason : null,
       stage: current.stage,
-      raisedOn: current.raisedOn,
-      noticeStart: current.noticeStart,
-      noticeEnds: notice.noticeEnds,
+      raisedOn: own ? current.raisedOn : null,
+      noticeStart: own ? current.noticeStart : null,
+      noticeEnds: own ? notice.noticeEnds : null,
       lastDay,
       approved: approvedish,
-      shortfallDays: notice.shortfallDays,
-      release: current.release as Release,
+      shortfallDays: own ? notice.shortfallDays : 0,
+      release: own ? (current.release as Release) : 'none',
       waitingOn,
       approvalRequestId: current.raisedBy === userId ? current.approvalRequestId : null,
       change:
@@ -627,12 +697,12 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
           ? { id: change.id, kind: change.kind, newLastDay: change.newLastDay }
           : null,
       changeBlock: current.reason === 'resignation' ? block : 'notOwn',
-      clearance: (clearance?.items ?? []).map((i) => ({
+      clearance: (own ? (clearance?.items ?? []) : []).map((i) => ({
         department: i.department,
         label: i.label,
         status: i.status,
       })),
-      assetsCleared: clearance
+      assetsCleared: own && clearance
         ? clearance.assets.outstanding === 0 && clearance.assets.clearanceStatus !== 'pending'
         : null,
       interview: answered,
@@ -654,7 +724,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       .filter((r) => r !== current)
       .map((r) => ({
         id: r.id,
-        reason: r.reason,
+        reason: r.origin === 'employee' ? r.reason : null,
         stage: r.stage,
         lastDay: r.approvedLastDay ?? r.proposedLastDay,
       })),
@@ -695,7 +765,11 @@ export async function exitOfPerson(
   const level = await levelOf(s, row);
   const self = access.self;
   if (self && !shownToPerson(row)) return null;
-  const visibility = visibilityOf({ canReadCase: level === 'full', isSelf: self });
+  const visibility = visibilityOf({
+    canReadCase: level === 'full',
+    isSelf: self,
+    raisedBySelf: row.origin === 'employee',
+  });
   // Before approval nobody but case readers learns an exit is coming.
   if (visibility === 'date_only' && !['approved', 'left'].includes(row.stage)) return null;
   return {

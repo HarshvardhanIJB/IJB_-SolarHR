@@ -13,7 +13,7 @@ import { endEmployment, reopenEmployment } from '@solarhr/module-org';
 import { updateEmploymentDetails } from '@solarhr/module-people';
 import { cancelSettlement, openSettlement } from '@solarhr/module-settlements';
 import type { SeparationReason } from '@solarhr/payroll';
-import { ASSETS_ITEM, endReasonOf } from './constants';
+import { ASSETS_ITEM, EXIT_END_REASON } from './constants';
 import { delegated, trustedSession } from './context';
 import { employmentRow, settlementOf, updateCase } from './load';
 import { policyOn } from './policy';
@@ -82,7 +82,7 @@ export async function endFor(
     try {
       await endEmployment(orgSession(s), row.employmentId, {
         endDate: lastDay,
-        reason: endReasonOf(row.reason),
+        reason: EXIT_END_REASON,
       });
     } catch (error) {
       translateRefusal(error);
@@ -102,7 +102,7 @@ export async function reopenFor(
   try {
     await reopenEmployment(orgSession(s), row.employmentId, {
       endDate: lastDay,
-      endReason: endReasonOf(row.reason),
+      endReason: EXIT_END_REASON,
     });
   } catch (error) {
     translateRefusal(error);
