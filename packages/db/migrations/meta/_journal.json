@@ -218,13 +218,6 @@
       "when": 1796818809549,
       "tag": "0030_assets_movements",
       "breakpoints": true
-    },
-    {
-      "idx": 31,
-      "version": "7",
-      "when": 1796985458419,
-      "tag": "0031_offboarding",
-      "breakpoints": true
     }
   ]
 }
