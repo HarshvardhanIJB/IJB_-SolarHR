@@ -30,6 +30,7 @@ import {
   getSettlement,
   myStatements,
   recomputeSettlement,
+  settlementBlocks,
 } from '@solarhr/module-settlements';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
 import {
@@ -232,6 +233,11 @@ describe.skipIf(!gate.available)(
       ]);
       expect(full.clearance!.assets).toMatchObject({ cleared: false, outstanding: 1 });
       expect(full.settlement).toMatchObject({ status: 'draft', waitingOnClearance: true });
+      const held = () =>
+        as(hrAdmin, (s) =>
+          settlementBlocks(s, { personId: sameer(), employmentId: row!.employmentId }),
+        );
+      expect(await held()).toMatchObject([{ code: 'CLEARANCE_PENDING' }]);
       // The deadline is settlements' own.
       expect(full.settlement!.dueOn).toBe(settlement!.dueOn);
       // The seat is vacant from the day after the last working day, not before.
@@ -291,6 +297,13 @@ describe.skipIf(!gate.available)(
       const after = await as(hrAdmin, (s) => getExit(s, caseId));
       expect(after.clearance).toMatchObject({ pending: 1, complete: false });
       expect(after.settlement!.waitingOnClearance).toBe(true);
+      // Still held where it binds, with one item (the assets) open.
+      const [kase] = await t.client.db.select().from(exitCases).where(eq(exitCases.id, caseId));
+      expect(
+        await as(hrAdmin, (s) =>
+          settlementBlocks(s, { personId: sameer(), employmentId: kase!.employmentId }),
+        ),
+      ).toHaveLength(1);
     });
 
     it('the asset clearance is approved with one recovery: the settlement shows it once payroll recomputes', async () => {
