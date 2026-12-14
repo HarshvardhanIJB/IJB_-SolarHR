@@ -28,6 +28,8 @@ import {
   resignInput,
   resubmitExit,
   resumeExit,
+  resumeInput,
+  closeSentBack,
   restoreAccessAfterReinstatement,
   decideExit,
   requestChange,
@@ -112,12 +114,19 @@ export const offboardingRouter = router({
       await ctx.scope((s) => resubmitExit(s, input));
       return ok;
     }),
-  withdraw: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => withdrawExit(s, input.caseId));
+  withdraw: authedProcedure
+    // The reason is asked of HR ending a set-aside request; the service holds the rule.
+    .input(caseId.extend({ reason: z.string().max(1000).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => withdrawExit(s, input.caseId, input.reason));
+      return ok;
+    }),
+  resume: authedProcedure.input(resumeInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => resumeExit(s, input));
     return ok;
   }),
-  resume: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => resumeExit(s, input.caseId));
+  close: authedProcedure.input(caseId.extend({ reason })).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => closeSentBack(s, input));
     return ok;
   }),
   dismiss: authedProcedure.input(caseId.extend({ reason })).mutation(async ({ ctx, input }) => {

@@ -5,6 +5,7 @@ import { approvalRequests, people } from '@solarhr/db';
 import {
   approveRequest,
   createDelegation,
+  loadActor,
   sendBackRequest,
   withScope,
   type Actor,
@@ -20,6 +21,7 @@ import {
   requestRegularisation,
 } from '@solarhr/module-attendance';
 import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
+import { raiseExit, resign, withdrawExit } from '@solarhr/module-offboarding';
 import { addEmployeeLogin, grantRole, ist, pinClocks, seedHomeForTest } from './testing';
 import {
   delegateCandidates,
@@ -486,5 +488,28 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
     expect(await proposals()).toEqual([]);
     await propose(t.id('person:POS-0011'));
     expect(await proposals()).toMatchObject([{ count: 1 }]);
+  });
+
+  it('shows a leaver the same home when a request they cannot see stands beside their resignation', async () => {
+    // The day offboarding reads is the real one; this home's own clock stays pinned.
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = day.format(new Date());
+    const far = day.format(new Date(Date.now() + 150 * 86_400_000));
+    const leaver = await loadActor(t.client.db, { orgId: t.orgId, userId: lakshmi.userId! });
+    const needs = async () => (await as(leaver, (s) => loadHome(s, { now: NOW }))).needsOrdered;
+    const plain = await as(leaver, (s) => resign(s, {}));
+    const ordinary = await needs();
+    await as(leaver, (s) => withdrawExit(s, plain.id));
+    await as(await t.actor('hrexec'), (s) =>
+      raiseExit(s, {
+        personId: t.id('person:POS-0007'),
+        reason: 'termination',
+        noticeStart: today,
+        lastDay: far,
+        release: 'none',
+      }),
+    );
+    await as(leaver, (s) => resign(s, {}));
+    expect(await needs()).toEqual(ordinary);
   });
 });

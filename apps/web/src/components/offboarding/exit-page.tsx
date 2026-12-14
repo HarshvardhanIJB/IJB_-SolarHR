@@ -87,6 +87,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
         {v.setAside && <SetAside view={v} />}
         {v.heldBy.length > 0 && <Held view={v} />}
         {v.can.decide && <Decide view={v} />}
+        {v.can.close && <CloseSentBack view={v} />}
         <Notice view={v} />
         {v.stage === 'proposed' && <Proposal view={v} />}
         {v.settlement && <Settlement view={v} />}
@@ -263,7 +264,8 @@ function SetAside({ view }: { view: View }) {
   const t = useNs('offboarding.setAside');
   const fail = useExitFail();
   const refresh = useRefresh();
-  const resume = trpc.offboarding.resume.useMutation();
+  const withdraw = trpc.offboarding.withdraw.useMutation();
+  const [asking, setAsking] = useState<'resume' | 'withdraw' | null>(null);
   const aside = view.setAside!;
   const ended = ['withdrawn', 'rejected'].includes(aside.resignationStage);
   return (
@@ -272,25 +274,19 @@ function SetAside({ view }: { view: View }) {
         tone="warning"
         title={t('title', { date: day(aside.on) })}
         action={
-          view.can.resume ? (
-            <Button
-              size="sm"
-              loading={resume.isPending}
-              onClick={() =>
-                resume.mutate(
-                  { caseId: view.id },
-                  {
-                    onSuccess: () => {
-                      toast({ title: t('resumed'), tone: 'positive' });
-                      refresh();
-                    },
-                    onError: fail,
-                  },
-                )
-              }
-            >
-              {t('resume')}
-            </Button>
+          view.can.resume || view.can.withdraw ? (
+            <div className="flex flex-wrap gap-2">
+              {view.can.resume && (
+                <Button size="sm" onClick={() => setAsking('resume')}>
+                  {t('resume')}
+                </Button>
+              )}
+              {view.can.withdraw && (
+                <Button size="sm" onClick={() => setAsking('withdraw')}>
+                  {t('withdraw')}
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       >
@@ -299,23 +295,162 @@ function SetAside({ view }: { view: View }) {
           {t('open')}
         </Link>
       </Banner>
+      {asking === 'resume' && <ResumeDialog view={view} onClose={() => setAsking(null)} />}
+      <ReasonDialog
+        open={asking === 'withdraw'}
+        onOpenChange={(o) => !o && setAsking(null)}
+        title={t('withdrawTitle')}
+        description={t('withdrawBody')}
+        label={t('reason')}
+        confirm={t('withdraw')}
+        minLength={3}
+        loading={withdraw.isPending}
+        onConfirm={(reason) =>
+          withdraw.mutate(
+            { caseId: view.id, reason },
+            {
+              onSuccess: () => {
+                setAsking(null);
+                toast({ title: t('withdrawn'), tone: 'positive' });
+                refresh();
+              },
+              onError: fail,
+            },
+          )
+        }
+      />
     </div>
+  );
+}
+
+/** Taking a request up again: the last day confirmed or typed anew, any release, and why. */
+function ResumeDialog({ view, onClose }: { view: View; onClose: () => void }) {
+  const t = useNs('offboarding.setAside');
+  const td = useNs('offboarding.decide');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const resume = trpc.offboarding.resume.useMutation();
+  const [lastDay, setLastDay] = useState(view.notice.lastDay);
+  const [release, setRelease] = useState<Release>(view.release?.kind ?? 'none');
+  const [releaseReason, setReleaseReason] = useState(view.release?.reason ?? '');
+  const short = view.notice.requiredDays > 0 && lastDay < view.notice.ends;
+  return (
+    <ReasonDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('resume')}
+      description={t('resumeBody')}
+      label={t('reason')}
+      confirm={t('resume')}
+      minLength={3}
+      loading={resume.isPending}
+      extra={
+        <>
+          <Field label={td('lastDay')}>
+            <ExitDate
+              value={lastDay}
+              onChange={setLastDay}
+              today={view.today}
+              testId="resume-last-day"
+            />
+          </Field>
+          {short && (
+            <>
+              <ReleaseField
+                reason={view.reason!}
+                lastDay={lastDay}
+                value={release}
+                onChange={setRelease}
+                label={td('release')}
+              />
+              {release !== 'none' && (
+                <Field label={td('releaseReason')}>
+                  <Input
+                    value={releaseReason}
+                    onChange={(e) => setReleaseReason(e.target.value)}
+                    maxLength={300}
+                    data-testid="resume-release-reason"
+                  />
+                </Field>
+              )}
+            </>
+          )}
+        </>
+      }
+      onConfirm={(reason) =>
+        resume.mutate(
+          {
+            caseId: view.id,
+            reason,
+            lastDay,
+            release: short ? release : 'none',
+            releaseReason: short && release !== 'none' ? releaseReason : null,
+          },
+          {
+            onSuccess: () => {
+              onClose();
+              toast({ title: t('resumed'), tone: 'positive' });
+              refresh();
+            },
+            onError: fail,
+          },
+        )
+      }
+    />
   );
 }
 
 /** On a resignation: what is set aside for it, which its last approval waits for. */
 function Held({ view }: { view: View }) {
   const t = useNs('offboarding.setAside');
+  const tr = useNs('offboarding.reason');
   return (
     <div data-testid="held-by">
       <Banner tone="warning" title={t('heldTitle')}>
         {t('heldBody')}{' '}
         {view.heldBy.map((h) => (
-          <Link key={h.id} href={`/staff/people/exits/${h.id}`} className="underline">
-            {t('heldOpen')}
+          <Link key={h.id} href={`/staff/people/exits/${h.id}`} className="mr-2 underline">
+            {t('heldOpen', { kind: tr(h.reason) })}
           </Link>
         ))}
       </Banner>
+    </div>
+  );
+}
+
+/** A resignation left sent back: HR may close it, with a reason its person reads. */
+function CloseSentBack({ view }: { view: View }) {
+  const t = useNs('offboarding.close');
+  const fail = useExitFail();
+  const refresh = useRefresh();
+  const close = trpc.offboarding.close.useMutation();
+  const [asking, setAsking] = useState(false);
+  return (
+    <div data-testid="close-sent-back">
+      <Button onClick={() => setAsking(true)}>{t('action')}</Button>
+      <ReasonDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('title')}
+        description={t('body')}
+        label={t('reason')}
+        confirm={t('action')}
+        minLength={3}
+        loading={close.isPending}
+        onConfirm={(reason) =>
+          close.mutate(
+            { caseId: view.id, reason },
+            {
+              onSuccess: () => {
+                setAsking(false);
+                toast({ title: t('done'), tone: 'positive' });
+                refresh();
+              },
+              onError: fail,
+            },
+          )
+        }
+      />
     </div>
   );
 }
@@ -477,7 +612,7 @@ function Notice({ view }: { view: View }) {
           {view.note}
         </p>
       )}
-      {view.can.withdraw && (
+      {view.can.withdraw && view.stage !== 'set_aside' && (
         <div className="mt-4">
           <Button
             loading={withdraw.isPending}

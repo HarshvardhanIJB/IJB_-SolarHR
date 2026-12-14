@@ -28,16 +28,7 @@ import {
 import { AUDIT, CHANGE_ENTITY } from './constants';
 import { can, orgToday, requireUser, trustedSession } from './context';
 import { requireInScope } from './cases';
-import {
-  caseRow,
-  event,
-  pendingChangeOf,
-  personUser,
-  settlementOf,
-  updateCase,
-  personToTell,
-  refuseFutureDeath,
-} from './load';
+import { caseRow, event, pendingChangeOf, personUser, settlementOf, updateCase, personToTell, refuseFutureDeath, RowMoved, whileMoving } from './load';
 import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
@@ -181,36 +172,24 @@ async function changeRow(s: ScopedSession, id: string): Promise<ExitCaseChangeRo
   return row;
 }
 
-/** The case's settlement changed between reading it and locking the case. */
-class SettlementMoved extends Error {}
-
 /**
  * The case, locked for a change that touches its settlement: the settlement row is locked first.
- * Which settlement that is was read before the case was locked, so it is compared again, and if the
- * case has another by then, both locks are given back and taken anew. Lock order: see the LOCK
- * ORDER comment in settlements/src/gates.ts.
+ * Which settlement that is was read before the case was locked, so it is compared again. Lock order:
+ * see the LOCK ORDER comment in settlements/src/gates.ts.
  */
 async function lockForChange(s: ScopedSession, caseId: string) {
-  // Each further try follows another transaction's committed change, so this ends.
-  for (;;) {
-    try {
-      // A savepoint: rolling it back releases the row locks taken inside it.
-      return await s.tx.transaction(async () => {
-        const peek = await caseRow(s, caseId);
-        if (peek.settlementId)
-          await trustedSession(s)
-            .tx.select({ id: settlements.id })
-            .from(settlements)
-            .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, peek.settlementId)))
-            .for('update');
-        const row = await caseRow(s, caseId, { lock: true });
-        if (row.settlementId !== peek.settlementId) throw new SettlementMoved();
-        return row;
-      });
-    } catch (error) {
-      if (!(error instanceof SettlementMoved)) throw error;
-    }
-  }
+  return whileMoving(s, async () => {
+    const peek = await caseRow(s, caseId);
+    if (peek.settlementId)
+      await trustedSession(s)
+        .tx.select({ id: settlements.id })
+        .from(settlements)
+        .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, peek.settlementId)))
+        .for('update');
+    const row = await caseRow(s, caseId, { lock: true });
+    if (row.settlementId !== peek.settlementId) throw new RowMoved();
+    return row;
+  });
 }
 
 /**

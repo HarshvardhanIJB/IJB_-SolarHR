@@ -32,6 +32,15 @@ export const exitEvents = {
       body: 'Open your exit page for the details.',
     },
   }),
+  closed: defineNotificationEvent({
+    key: 'offboarding.exit.closed',
+    variables: ['reason'],
+    defaultChannels: [...inApp],
+    english: {
+      title: 'HR closed your resignation',
+      body: 'Reason: {{reason}}',
+    },
+  }),
   letterToSign: defineNotificationEvent({
     key: 'offboarding.letter.to_sign',
     variables: ['personName'],

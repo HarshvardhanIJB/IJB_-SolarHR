@@ -97,6 +97,16 @@ describe.skipIf(!gate.available)('clearance holds the settlement (database)', ()
         roleKey: 'test',
       })),
     };
+    // A sign-off desk has its own queue, not the case's page: it is told, with no link to follow.
+    const { rows: jobs } = await t.client.pool.query<{ id: string }>(
+      `select id from employments where person_id = $1`,
+      [person('POS-0005')],
+    );
+    expect(
+      await as(desk, (s) =>
+        settlementBlocks(s, { personId: person('POS-0005'), employmentId: jobs[0]!.id }),
+      ),
+    ).toEqual([{ code: 'CLEARANCE_PENDING', href: null }]);
     for (const [index, item] of items.entries()) {
       await as(desk, (s) => signOffItem(s, { itemId: item.id, status: 'cleared' }));
       expect((await blocks('POS-0005')).length).toBe(index === items.length - 1 ? 0 : 1);

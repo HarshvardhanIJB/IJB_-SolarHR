@@ -5,13 +5,17 @@ import {
   auditLog,
   exitCases,
   exitClearanceItems,
+  exitEvents,
   people,
 } from '@solarhr/db';
+import { clearRuleBookCache } from '@solarhr/module-rules';
 import {
   approveRequest,
   getRequestDetail,
   listInbox,
   listMyRequests,
+  listNotifications,
+  reassignApproval,
   loadActor,
   systemActor,
   withdrawRequestAsSystem,
@@ -26,9 +30,11 @@ import {
 } from '@solarhr/core/testing';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
 import {
+  closeSentBack,
   decideExit,
   exitOfPerson,
   exitWork,
+  getExit,
   myExit,
   raiseExit,
   resign,
@@ -48,6 +54,8 @@ import { seedOffboardingForTest } from './testing';
 const gate = await databaseTestGate();
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const farDay = addDays(today, 120);
+/** HR's words, wherever a reason is asked for. */
+const why = 'Looked at again (invented)';
 const refusal = async (promise: PromiseLike<unknown>) => {
   try {
     await promise;
@@ -160,7 +168,21 @@ describe.skipIf(!gate.available)(
         managerInbox: inbox.filter((r) => r.entityId === caseId),
         managerDetail: await as(manager, (s) => getRequestDetail(s, requestId)),
         managerSummary: await as(manager, (s) => exitOfPerson(s, person('POS-0005'))),
+        myInbox: await as(employee, (s) => listInbox(s, {})),
+        myWork: await as(employee, (s) => exitWork(s)),
       });
+    };
+    /** What the person has been told, newest first. */
+    const notices = async () =>
+      (await as(employee, (s) => listNotifications(s, { limit: 200 }))).map(
+        (n) => `${n.eventKey}|${n.title}|${n.body}`,
+      );
+    /** The notices added while `act` ran. */
+    const told = async (act: () => Promise<unknown>) => {
+      const before = await notices();
+      await act();
+      const after = await notices();
+      return after.slice(0, after.length - before.length);
     };
 
     beforeAll(async () => {
@@ -180,12 +202,23 @@ describe.skipIf(!gate.available)(
     let resignation = '';
     let request = '';
     it('is, to the person and the manager, a resignation like any other', async () => {
-      const plain = await as(employee, (s) => resign(s, {}));
-      const ordinary = await seen(plain.id);
-      await as(employee, (s) => withdrawExit(s, plain.id));
+      let plain: { id: string } | undefined;
+      const plainNotices = await told(async () => {
+        plain = await as(employee, (s) => resign(s, {}));
+      });
+      const second = await refusal(as(employee, (s) => resign(s, {})));
+      const ordinary = await seen(plain!.id);
+      await as(employee, (s) => withdrawExit(s, plain!.id));
 
-      request = await terminate('POS-0005');
-      resignation = (await as(employee, (s) => resign(s, {}))).id;
+      let beside: { id: string } | undefined;
+      const besideNotices = await told(async () => {
+        request = await terminate('POS-0005');
+        beside = await as(employee, (s) => resign(s, {}));
+      });
+      resignation = beside!.id;
+      expect(shape(beside)).toEqual(shape(plain));
+      expect(besideNotices).toEqual(plainNotices);
+      expect(await refusal(as(employee, (s) => resign(s, {})))).toBe(second);
       expect(await seen(resignation)).toEqual(ordinary);
     });
 
@@ -216,6 +249,22 @@ describe.skipIf(!gate.available)(
         reason: 'Set aside: the person resigned.',
         causedByEntityId: resignation,
       });
+      // Set aside by the system because of the resignation, never in the person's name.
+      const [said] = await t.client.db
+        .select()
+        .from(exitEvents)
+        .where(and(eq(exitEvents.caseId, request), eq(exitEvents.action, 'set_aside')));
+      expect(said!.actorId).toBeNull();
+      const [written] = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.entityId, request), eq(auditLog.action, 'offboarding.exit.set_aside')),
+        );
+      expect(written).toMatchObject({
+        actorUserId: null,
+        metadata: { causedByEntityId: resignation },
+      });
       // Only module code on a system session may close a request its maker did not.
       expect(
         await refusal(
@@ -228,7 +277,7 @@ describe.skipIf(!gate.available)(
         ),
       ).toBe('errors.core.accessDenied');
       expect((await as(hrAdmin, (s) => exitWork(s))).setAside).toBe(1);
-      expect(await refusal(as(hrAdmin, (s) => resumeExit(s, request)))).toBe(
+      expect(await refusal(as(hrAdmin, (s) => resumeExit(s, { caseId: request, reason: why, lastDay: farDay })))).toBe(
         'errors.offboarding.resignationOpen',
       );
     });
@@ -269,6 +318,39 @@ describe.skipIf(!gate.available)(
         await refusal(as(hr, (s) => decideExit(s, { caseId: resignation, action: 'approve' }))),
       ).toBe('errors.offboarding.setAsideOpen');
       expect((await caseRow(resignation)).stage).toBe('pending');
+      const pending = await requestOf(resignation);
+      expect(pending.status).toBe('pending');
+      const waiting = async () =>
+        (
+          await t.client.pool.query<{ id: string; approver: string }>(
+            `select id, approver_id as approver from approval_assignments
+              where request_id = $1 and status = 'pending'`,
+            [pending.id],
+          )
+        ).rows;
+      const [mine] = (await waiting()).filter((a) => a.approver === hr.userId);
+      expect(mine).toBeDefined();
+      // An approver who may not read exits is told only that someone else decides.
+      const blind: Actor = {
+        ...hr,
+        grants: hr.grants.filter((g) => g.permission !== 'offboarding.case.read'),
+      };
+      expect(await refusal(as(blind, (s) => approveRequest(s, pending.id)))).toBe(
+        'errors.offboarding.anotherDecides',
+      );
+      // Moving the step to someone else does not get round it.
+      const admin = await t.actor('admin');
+      await as(admin, (s) =>
+        reassignApproval(s, {
+          requestId: pending.id,
+          assignmentId: mine!.id,
+          toUserId: admin.userId!,
+        }),
+      );
+      expect(await refusal(as(admin, (s) => approveRequest(s, pending.id)))).toBe(
+        'errors.offboarding.setAsideOpen',
+      );
+      expect((await caseRow(resignation)).stage).toBe('pending');
     });
 
     it('is taken up again once the resignation is rejected, and not before', async () => {
@@ -292,7 +374,7 @@ describe.skipIf(!gate.available)(
       // A proposal nobody raised does not stand in the way of taking the request up.
       const proposal = '00000000-0000-4000-8000-00000000a51e';
       await t.client.pool.query(copy, [request, proposal, 'proposed', null, null]);
-      await as(hrAdmin, (s) => resumeExit(s, request));
+      await as(hrAdmin, (s) => resumeExit(s, { caseId: request, reason: why, lastDay: farDay }));
       expect((await caseRow(proposal)).stage).toBe('dismissed');
       expect(await caseRow(request)).toMatchObject({
         stage: 'pending',
@@ -373,6 +455,368 @@ describe.skipIf(!gate.available)(
       await resigning;
       expect(await approving).toBe('errors.approvals.notPending');
       expect((await caseRow(id)).stage).toBe('set_aside');
+    });
+
+    /** Writes with the guards off, for a state the services never make. */
+    const rewrite = async (text: string, values: unknown[]) => {
+      const client = await t.client.pool.connect();
+      try {
+        await client.query('begin');
+        await client.query(`set local session_replication_role = replica`);
+        await client.query(text, values);
+        await client.query('commit');
+      } finally {
+        client.release();
+      }
+      clearRuleBookCache(t.orgId);
+    };
+    const give = (userKey: string, roleKey: string) =>
+      t.client.pool.query(
+        `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
+         select $1, $2, r.id, 'all', '2024-04-01' from roles r where r.org_id = $1 and r.key = $3`,
+        [t.orgId, t.userId(userKey), roleKey],
+      );
+    /** The next approver of a case's request decides it on the exit's screen. */
+    const decide = async (id: string, action: 'approve' | 'reject' | 'send_back') => {
+      const approver = await approverFor((await caseRow(id)).approvalRequestId!);
+      await as(approver, (s) =>
+        decideExit(s, {
+          caseId: id,
+          action,
+          comment: action === 'approve' ? null : 'Look again (invented)',
+        }),
+      );
+    };
+
+    it('sets aside a sent-back request of the other kinds, which HR withdraws with a reason', async () => {
+      // A second HR approver, there before the resignation is submitted.
+      await give('director', 'hr_admin');
+      await link('POS-0011', 'employee');
+      const id = (
+        await as(hrExec, (s) =>
+          raiseExit(s, {
+            personId: person('POS-0011'),
+            reason: 'end_of_contract',
+            noticeStart: today,
+            lastDay: farDay,
+            release: 'none',
+          }),
+        )
+      ).id;
+      await decide(id, 'send_back');
+      resignation = (await as(employee, (s) => resign(s, {}))).id;
+      expect((await caseRow(id)).stage).toBe('set_aside');
+      expect((await requestOf(id)).status).toBe('withdrawn');
+      // The person can neither take it up nor end it.
+      for (const act of [
+        as(employee, (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay })),
+        as(employee, (s) => withdrawExit(s, id, why)),
+      ])
+        expect(await refusal(act)).toBe('errors.core.accessDenied');
+      expect(await refusal(as(hrAdmin, (s) => withdrawExit(s, id)))).toBe(
+        'errors.offboarding.reasonRequired',
+      );
+      await as(hrAdmin, (s) => withdrawExit(s, id, why));
+      expect(await caseRow(id)).toMatchObject({ stage: 'withdrawn', setAsideOn: null });
+      const [said] = await t.client.db
+        .select()
+        .from(exitEvents)
+        .where(and(eq(exitEvents.caseId, id), eq(exitEvents.action, 'withdrawn')));
+      expect(said).toMatchObject({ comment: why, actorId: hrAdmin.userId });
+      const [written] = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, id), eq(auditLog.action, 'offboarding.exit.withdrawn')));
+      expect(written!.metadata).toMatchObject({ reason: why });
+    });
+
+    it('takes the resignation’s last approval from someone other than who withdrew the request', async () => {
+      await decide(resignation, 'approve');
+      const approve = (s: ScopedSession) =>
+        decideExit(s, { caseId: resignation, action: 'approve' });
+      expect(await refusal(as(hrAdmin, approve))).toBe('errors.offboarding.withdrewSetAside');
+      expect((await requestOf(resignation)).status).toBe('pending');
+      // Whoever else is asked at this step may.
+      const { rows } = await t.client.pool.query<{ approver: string }>(
+        `select approver_id as approver from approval_assignments
+          where request_id = $1 and status = 'pending' and approver_id <> $2 limit 1`,
+        [(await requestOf(resignation)).id, hrAdmin.userId],
+      );
+      const other = await loadActor(t.client.db, { orgId: t.orgId, userId: rows[0]!.approver });
+      await as(other, approve);
+      expect((await caseRow(resignation)).stage).toBe('approved');
+    });
+
+    let stranded = '';
+    it('lets HR close a resignation left sent back, with a reason its person reads', async () => {
+      await link('POS-0012', 'employee');
+      stranded = await terminate('POS-0012');
+      const id = (await as(employee, (s) => resign(s, {}))).id;
+      const close = (reason: string) => (s: ScopedSession) =>
+        closeSentBack(s, { caseId: id, reason });
+      expect(await refusal(as(hrAdmin, close(why)))).toBe('errors.offboarding.notSentBack');
+      await decide(id, 'send_back');
+      expect(
+        await refusal(
+          as(hrAdmin, (s) => resumeExit(s, { caseId: stranded, reason: why, lastDay: farDay })),
+        ),
+      ).toBe('errors.offboarding.resignationOpen');
+      expect(await refusal(as(employee, close(why)))).toBe('errors.core.accessDenied');
+      expect(await refusal(as(hrAdmin, close(' ')))).toBe('errors.offboarding.reasonRequired');
+      const requestId = (await caseRow(id)).approvalRequestId!;
+      const news = await told(() => as(hrAdmin, close(why)));
+      expect((await caseRow(id)).stage).toBe('withdrawn');
+      expect(news).toEqual([`offboarding.exit.closed|HR closed your resignation|Reason: ${why}`]);
+      const detail = await as(employee, (s) => getRequestDetail(s, requestId));
+      expect(JSON.stringify(detail)).toContain(why);
+      const [written] = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, id), eq(auditLog.action, 'offboarding.exit.closed')));
+      expect(written).toMatchObject({ actorUserId: hrAdmin.userId, metadata: { reason: why } });
+      expect((await as(hrAdmin, (s) => exitWork(s))).setAsideEnded).toBe(1);
+    });
+
+    it('checks a request taken up again as it would a new one', async () => {
+      const resume =
+        (change: Partial<{ reason: string; lastDay: string; release: 'waiver' | 'in_lieu' }>) =>
+        (s: ScopedSession) =>
+          resumeExit(s, {
+            caseId: stranded,
+            reason: why,
+            lastDay: farDay,
+            releaseReason: change.release ? 'Said at the desk (invented)' : null,
+            ...change,
+          });
+      const tried = (change: Parameters<typeof resume>[0]) => refusal(as(hrAdmin, resume(change)));
+      const soon = addDays(today, 5);
+      expect(await tried({ reason: 'no' })).toBe('errors.offboarding.reasonRequired');
+      expect(await tried({ lastDay: addDays(today, -1) })).toBe(
+        'errors.offboarding.lastDayBeforeNotice',
+      );
+      expect(await tried({ lastDay: soon })).toBe('errors.offboarding.releaseNeeded');
+
+      // The policy no longer pays notice in lieu.
+      const policy = (paid: boolean) =>
+        rewrite(
+          `update rule_versions set "values" = jsonb_set("values", '{pay_notice_shortfall,value}', $2)
+            where org_id = $1 and pack_key = 'settlement_policy'`,
+          [t.orgId, String(paid)],
+        );
+      await policy(false);
+      expect(await tried({ lastDay: soon, release: 'in_lieu' })).toBe(
+        'errors.offboarding.inLieuNotPaid',
+      );
+      await policy(true);
+
+      // The grade has no notice period to look up.
+      const { rows: versions } = await t.client.pool.query<{ id: string; status: string }>(
+        `select id, status from rule_versions where org_id = $1 and pack_key = 'grade_policy'`,
+        [t.orgId],
+      );
+      await rewrite(
+        `update rule_versions set status = 'draft'
+          where org_id = $1 and pack_key = 'grade_policy'`,
+        [t.orgId],
+      );
+      expect(await tried({})).toBe('errors.offboarding.noNotice');
+      for (const v of versions)
+        await rewrite(`update rule_versions set status = $2 where id = $1`, [v.id, v.status]);
+
+      // Payroll has closed the month of that last day.
+      const row = await caseRow(stranded);
+      const { rows: group } = await t.client.pool.query<{ id: string; le: string }>(
+        `select id, legal_entity_id as le from payroll_pay_groups where org_id = $1 limit 1`,
+        [t.orgId],
+      );
+      const { rows: run } = await t.client.pool.query<{ id: string }>(
+        `insert into payroll_runs (org_id, pay_group_id, legal_entity_id, period_from, period_to, pay_date, status)
+         values ($1, $2, $3, $4, $5, $5, 'approved') returning id`,
+        [t.orgId, group[0]!.id, group[0]!.le, `${today.slice(0, 8)}01`, addDays(today, 40)],
+      );
+      await t.client.pool.query(
+        `insert into payroll_run_people (org_id, run_id, person_id, employment_id, legal_entity_id)
+         values ($1, $2, $3, $4, $5)`,
+        [t.orgId, run[0]!.id, row.personId, row.employmentId, group[0]!.le],
+      );
+      await t.client.pool.query(`update payroll_runs set status = 'locked' where id = $1`, [
+        run[0]!.id,
+      ]);
+      expect(await tried({ lastDay: soon, release: 'waiver' })).toBe(
+        'errors.offboarding.lastDayPaid',
+      );
+
+      // The case is about an employment that is no longer the person's.
+      const elsewhere = await t.client.pool.query<{ id: string }>(
+        `select id from employments where person_id = $1 and end_date is null limit 1`,
+        [person('POS-0003')],
+      );
+      await rewrite(`update exit_cases set employment_id = $2 where id = $1`, [
+        stranded,
+        elsewhere.rows[0]!.id,
+      ]);
+      expect(await tried({})).toBe('errors.offboarding.employmentChanged');
+      await rewrite(`update exit_cases set employment_id = $2 where id = $1`, [
+        stranded,
+        row.employmentId,
+      ]);
+
+      // With all of that out of the way it waits for approval again, with the day confirmed.
+      await as(hrAdmin, resume({}));
+      expect(await caseRow(stranded)).toMatchObject({
+        stage: 'pending',
+        proposedLastDay: farDay,
+        setAsideOn: null,
+      });
+      const again = await requestOf(stranded);
+      const { rows: asked } = await t.client.pool.query<{ approver: string }>(
+        `select approver_id as approver from approval_assignments
+          where request_id = $1 and status = 'pending'`,
+        [again.id],
+      );
+      const approvers = asked.map((a) => a.approver);
+      expect(approvers.length).toBeGreaterThan(0);
+      // Neither its raiser nor whoever took it up is asked.
+      expect(approvers).not.toContain(hrExec.userId);
+      expect(approvers).not.toContain(hrAdmin.userId);
+      const [said] = await t.client.db
+        .select()
+        .from(exitEvents)
+        .where(and(eq(exitEvents.caseId, stranded), eq(exitEvents.action, 'resumed')));
+      expect(said).toMatchObject({ comment: why, actorId: hrAdmin.userId });
+      const [written] = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(
+          and(eq(auditLog.entityId, stranded), eq(auditLog.action, 'offboarding.exit.resumed')),
+        );
+      expect(written!.metadata).toMatchObject({ reason: why });
+      await as(hrExec, (s) => withdrawExit(s, stranded));
+    });
+
+    /** A second account with the employee's rights, sitting on the person of that code. */
+    const employeeAt = async (code: string): Promise<Actor> => {
+      await link(code, 'interviewer');
+      return { ...(await t.actor('interviewer')), grants: employee.grants };
+    };
+    /** Holds `first` open while `second` runs into it; gives back what `second` came to. */
+    const overtaken = async <A, B>(
+      first: { actor: Actor; work: (s: ScopedSession) => Promise<A> },
+      second: () => Promise<B>,
+    ): Promise<{ first: A; second: B }> => {
+      const done = latch();
+      const held = latch();
+      let value!: A;
+      const running = as(first.actor, async (s) => {
+        value = await first.work(s);
+        done.open();
+        await held.done;
+      });
+      await done.done;
+      let settled = false;
+      const following = second().finally(() => (settled = true));
+      following.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(settled).toBe(false);
+      held.open();
+      await running;
+      return { first: value, second: await following };
+    };
+    const raiseFor = (code: string, proposalId?: string) => (s: ScopedSession) =>
+      raiseExit(s, {
+        personId: person(code),
+        reason: 'end_of_contract',
+        noticeStart: today,
+        lastDay: farDay,
+        release: 'none',
+        ...(proposalId ? { proposalId } : {}),
+      });
+
+    it('tells nobody "a case is open" when HR’s request lands while they resign', async () => {
+      const other = await employeeAt('POS-0003');
+      const { first, second } = await overtaken(
+        { actor: hrExec, work: raiseFor('POS-0003') },
+        () => as(other, (s) => resign(s, {})),
+      );
+      expect(await caseRow(first.id)).toMatchObject({
+        stage: 'set_aside',
+        setAsideByCaseId: second.id,
+      });
+    });
+
+    it('refuses HR, not the person, when the resignation is the one that lands first', async () => {
+      const other = await employeeAt('POS-0007');
+      await rewrite(
+        `update exit_cases set stage = 'withdrawn', set_aside_on = null
+          where person_id = $1 and stage not in ('withdrawn', 'rejected', 'dismissed')`,
+        [person('POS-0007')],
+      );
+      const { second } = await overtaken(
+        { actor: other, work: (s) => resign(s, {}) },
+        () => refusal(as(hrExec, raiseFor('POS-0007'))),
+      );
+      expect(second).toBe('errors.offboarding.caseOpen');
+    });
+
+    it('sets aside a request taken up again while the person resigns once more', async () => {
+      const other = await employeeAt('POS-0004');
+      const id = await terminate('POS-0004');
+      const before = (await as(other, (s) => resign(s, {}))).id;
+      await decide(before, 'reject');
+      const { second } = await overtaken(
+        {
+          actor: hrAdmin,
+          work: (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay }),
+        },
+        () => as(other, (s) => resign(s, {})),
+      );
+      expect(await caseRow(id)).toMatchObject({
+        stage: 'set_aside',
+        setAsideByCaseId: second.id,
+      });
+    });
+
+    it('sets aside a proposal HR raised while the person resigned', async () => {
+      const other = await employeeAt('POS-0001');
+      const proposal = '00000000-0000-4000-8000-00000000a51f';
+      await t.client.pool.query(
+        `insert into exit_cases (id, org_id, person_id, employment_id, reason, origin, stage,
+           raised_on, notice_start, proposed_last_day, legal_entity_id, department_id)
+         select $1, e.org_id, e.person_id, e.id, 'end_of_contract', 'proposed', 'proposed', $3, $3,
+                $4, v.legal_entity_id, v.department_id
+           from employments e
+           join position_versions v on v.position_id = e.position_id and v.effective_to is null
+          where e.person_id = $2 and e.end_date is null`,
+        [proposal, person('POS-0001'), today, farDay],
+      );
+      const { second } = await overtaken(
+        { actor: hrExec, work: raiseFor('POS-0001', proposal) },
+        () => as(other, (s) => resign(s, {})),
+      );
+      expect(await caseRow(proposal)).toMatchObject({
+        stage: 'set_aside',
+        setAsideByCaseId: second.id,
+      });
+    });
+
+    // Last: it moves the HR admin's own account onto the person concerned.
+    it('gives the person concerned none of HR’s handles, whatever rights they hold', async () => {
+      await link('POS-0009', 'hradmin');
+      const id = await terminate('POS-0009');
+      const own = (await as(hrAdmin, (s) => resign(s, {}))).id;
+      expect(await caseRow(id)).toMatchObject({ stage: 'set_aside', setAsideByCaseId: own });
+      expect(await refusal(as(hrAdmin, (s) => getExit(s, id)))).toBe('errors.core.notFound');
+      const director = await t.actor('director');
+      const mineAndTheirs = [
+        (await as(hrAdmin, (s) => exitWork(s))).setAside,
+        (await as(director, (s) => exitWork(s))).setAside,
+      ];
+      expect(mineAndTheirs[1]! - mineAndTheirs[0]!).toBe(1);
+      for (const act of [
+        as(hrAdmin, (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay })),
+        as(hrAdmin, (s) => withdrawExit(s, id, why)),
+      ])
+        expect(await refusal(act)).toBe('errors.offboarding.ownExit');
     });
   },
 );

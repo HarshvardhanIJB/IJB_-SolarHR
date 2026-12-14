@@ -51,7 +51,10 @@ export function ReleaseField({
       <Field label={label} {...(hint ? { hint } : {})}>
         <Select
           value={value}
-          onValueChange={(x) => onChange(x as Release)}
+          onValueChange={(x) => {
+            setCleared(false);
+            onChange(x as Release);
+          }}
           options={options.map((r) => ({ value: r, label: tl(r) }))}
           aria-label={label}
         />

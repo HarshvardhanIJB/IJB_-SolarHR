@@ -1,6 +1,7 @@
 import { expect, setTheme, test } from '../auth/fixtures';
+import { pickDate } from '../rules/helpers';
 import { OFF_KEYBOARD_STATE, OFF_PEOPLE, OFF_SCREENS_STATE, addDays, dayFirst } from './env';
-import { readEnv } from './support';
+import { readEnv, today } from './support';
 import { check, sessionOf, THEMES } from './screens.shared';
 
 /*
@@ -114,3 +115,28 @@ for (const theme of THEMES) {
     });
   });
 }
+
+test('a release the kind no longer offers is cleared and said, until one is chosen', async ({
+  page,
+}) => {
+  const choose = async (label: string, option: string) => {
+    await page.getByRole('combobox', { name: label }).first().click();
+    await page.getByRole('option', { name: option }).click();
+  };
+  await page.goto('/staff/people/exits/new');
+  await page.getByRole('searchbox', { name: 'Find a person by name' }).fill('Tarun Demo-Ex');
+  await page.getByTestId('person-option').filter({ hasText: OFF_PEOPLE.target }).click();
+  await choose('Kind of exit', 'Termination');
+  await pickDate(page, page.getByTestId('last-day').getByRole('button').first(), addDays(today(), 1));
+  await choose('Why the notice is shorter', 'Company pays in lieu of the rest');
+  await expect(page.getByTestId('release-cleared')).toHaveCount(0);
+  // A contract end is never paid in lieu.
+  await choose('Kind of exit', 'End of contract');
+  await expect(page.getByTestId('release-cleared')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Why the notice is shorter' })).toContainText(
+    'No release',
+  );
+  await choose('Why the notice is shorter', 'Notice waived by the company');
+  await expect(page.getByTestId('release-cleared')).toHaveCount(0);
+});
+

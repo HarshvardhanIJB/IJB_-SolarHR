@@ -337,6 +337,8 @@ export interface ExitView {
     restoreAccess: boolean;
     dismiss: boolean;
     resume: boolean;
+    /** Close a resignation left sent back. */
+    close: boolean;
     raiseProposal: boolean;
   };
 }
@@ -465,8 +467,9 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   const aside = row.stage === 'set_aside';
   const resignation = aside && row.setAsideByCaseId ? await caseRow(s, row.setAsideByCaseId) : null;
   const handles = aside && (await covers(s, row, p['offboarding.case.raise']));
+  // Only while the resignation waits: a finished one is held by nothing.
   const heldBy =
-    full && row.reason === 'resignation'
+    full && row.reason === 'resignation' && ['pending', 'sent_back'].includes(row.stage)
       ? (await setAsideOf(s, row.employmentId)).map((r) => ({ id: r.id, reason: r.reason }))
       : [];
   const standing = aside ? await liveCaseOf(s, row.employmentId) : null;
@@ -640,6 +643,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
       withdraw: (isRaiser && ['pending', 'sent_back'].includes(row.stage)) || handles,
       resume: handles && open && liveUser !== userId,
+      close:
+        row.reason === 'resignation' &&
+        row.stage === 'sent_back' &&
+        liveUser !== userId &&
+        (await covers(s, row, p['offboarding.case.raise'])),
       resubmit: isRaiser && row.stage === 'sent_back',
       requestChange:
         full && changeProblem === null && (await covers(s, row, p['offboarding.case.raise'])),

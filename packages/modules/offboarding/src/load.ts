@@ -238,24 +238,47 @@ export function refuseFutureDeath(reason: string, lastDay: string, today: string
     throw new ValidationError('errors.offboarding.badDate');
 }
 
+/** What was read before a row was locked is no longer so: give the locks back and take them anew. */
+export class RowMoved extends Error {}
+
 /**
- * A case locked together with its approval request: the request first. Lock order: see the LOCK
- * ORDER comment in settlements/src/gates.ts.
+ * Runs `attempt` in a savepoint until it stops throwing `RowMoved`; rolling the savepoint back
+ * releases the row locks taken inside it. Each further try follows another transaction's committed
+ * change, so this ends.
+ */
+export async function whileMoving<T>(s: ScopedSession, attempt: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      return await s.tx.transaction(attempt);
+    } catch (error) {
+      if (!(error instanceof RowMoved)) throw error;
+    }
+  }
+}
+
+/**
+ * A case locked together with its approval request: the request first. A case taken up again has
+ * another request, so it is compared once the case is held. Lock order: see the LOCK ORDER comment
+ * in settlements/src/gates.ts.
  */
 export async function lockWithRequest(s: ScopedSession, caseId: string): Promise<ExitCaseRow> {
-  const peek = await caseRow(s, caseId);
-  if (peek.approvalRequestId)
-    await trustedSession(s)
-      .tx.select({ id: approvalRequests.id })
-      .from(approvalRequests)
-      .where(
-        and(
-          eq(approvalRequests.orgId, s.actor.orgId),
-          eq(approvalRequests.id, peek.approvalRequestId),
-        ),
-      )
-      .for('update');
-  return caseRow(s, caseId, { lock: true });
+  return whileMoving(s, async () => {
+    const peek = await caseRow(s, caseId);
+    if (peek.approvalRequestId)
+      await trustedSession(s)
+        .tx.select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.orgId, s.actor.orgId),
+            eq(approvalRequests.id, peek.approvalRequestId),
+          ),
+        )
+        .for('update');
+    const row = await caseRow(s, caseId, { lock: true });
+    if (row.approvalRequestId !== peek.approvalRequestId) throw new RowMoved();
+    return row;
+  });
 }
 
 /** A request that stepped aside for this employment's resignation, if one waits. */

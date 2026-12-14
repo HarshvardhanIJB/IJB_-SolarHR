@@ -219,8 +219,11 @@ BEGIN
   IF OLD.stage = 'set_aside' THEN
     moves := CASE NEW.stage
       WHEN 'set_aside' THEN ARRAY['set_aside_by_case_id', 'set_aside_on']
+      -- Taking up also settles the dates, the release, the seat and the sign-in as they are now.
       WHEN 'pending' THEN
-        ARRAY['stage', 'set_aside_by_case_id', 'set_aside_on', 'approved_last_day', 'decided_at']
+        ARRAY['stage', 'set_aside_by_case_id', 'set_aside_on', 'approved_last_day', 'decided_at',
+              'proposed_last_day', 'notice_start', 'notice_required_days', 'release',
+              'release_reason', 'legal_entity_id', 'department_id', 'person_user_id']
       ELSE ARRAY['stage', 'set_aside_on', 'decided_at']
     END || ARRAY['updated_at', 'updated_by'];
     IF to_jsonb(NEW) - moves IS DISTINCT FROM to_jsonb(OLD) - moves THEN

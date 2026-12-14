@@ -256,6 +256,7 @@
     "left": "Left: staff access ended",
     "set_aside": "Set aside: the person resigned",
     "resumed": "Taken up again",
+    "closed_by_hr": "Closed by HR",
     "superseded": "Proposal closed: a resignation was received",
     "left_unchanged": "Left: staff access not changed",
     "access_problem": "Access change did not go through",
@@ -377,6 +378,13 @@
       "body": "Roles changed by hand after the exit were not overwritten. Check this person’s roles."
     }
   },
+  "close": {
+    "action": "Close this resignation",
+    "title": "Close this resignation",
+    "body": "It was sent back and has not been sent again. The person reads your reason and is told.",
+    "reason": "Reason for the person",
+    "done": "Closed"
+  },
   "setAside": {
     "title": "Set aside: the person resigned on {date}",
     "live": "Nothing here moves while the resignation stands. It can be taken up again once the resignation is rejected or withdrawn.",
@@ -386,7 +394,13 @@
     "resumed": "Sent for approval again",
     "heldTitle": "A request about this person is set aside",
     "heldBody": "This resignation cannot be approved while this request is set aside: withdraw it first.",
-    "heldOpen": "Open it"
+    "heldOpen": "Open the request: {kind}",
+    "withdraw": "Withdraw the request",
+    "withdrawTitle": "Withdraw this request",
+    "withdrawBody": "It ends here. Someone else then approves the resignation.",
+    "withdrawn": "Withdrawn",
+    "resumeBody": "Check the last working day: it is checked again as for a new request.",
+    "reason": "Reason"
   },
   "errors": {
     "generic": "That could not be done.",
@@ -424,6 +438,8 @@
     "inLieuNotPaid": "The settlement would pay nothing in lieu of notice for this exit: the settlement policy does not pay it on that day. Choose another release.",
     "lastDayPaid": "Payroll has already locked or paid the month of that last working day. Choose a later day, or payroll corrects it in a later run.",
     "notSetAside": "This request is not set aside.",
+    "employmentChanged": "This person’s employment has changed since the request was made: withdraw it and record a new one.",
+    "withdrewSetAside": "You withdrew the request that was set aside for this resignation, so another approver must approve it.",
     "setAsideWaiting": "A request about this person is already set aside: take it up again or withdraw it first.",
     "resignationOpen": "The resignation still stands: reject it, or wait for it to be withdrawn, first.",
     "setAsideOpen": "This resignation cannot be approved while a request about this person is set aside: withdraw that request first. Open this exit to reach it.",

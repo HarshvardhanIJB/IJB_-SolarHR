@@ -248,6 +248,8 @@ describe.skipIf(!gate.available)('second review guards (database)', { timeout: 1
     await as(employee, (s) => withdrawExit(s, beside.id));
   });
 
+  // One live case per employment is held by the unique index; the service's own look first only
+  // spares a failed insert, and gives the same words.
   it('refuses a second case, and a case for someone already leaving', async () => {
     const id = await raise('POS-0007', 'end_of_contract');
     expect(await refusal(raise('POS-0007', 'end_of_contract'))).toBe('errors.offboarding.caseOpen');

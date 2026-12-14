@@ -18,6 +18,8 @@ export {
   resignInput,
   resubmitExit,
   resumeExit,
+  resumeInput,
+  closeSentBack,
   withdrawExit,
 } from './cases';
 export { caseOfChange, changeInput, requestChange, withdrawChange } from './changes';

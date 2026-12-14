@@ -34,8 +34,10 @@ export async function clearanceBlocks(
   for (const row of options.lock ? await query.for('share') : await query) {
     if (row.clearanceOverrideAt) continue;
     if ((await clearanceOf(s, row)).state.complete) continue;
-    // The link is only for someone who can open the case; others are told whom to ask.
-    const href = (await levelOf(s, row)) ? `/staff/people/exits/${row.id}` : null;
+    // The link is only for someone who can open the case (a sign-off desk has its queue, not the
+    // case's page); others are told whom to ask.
+    const level = await levelOf(s, row);
+    const href = level === 'full' || level === 'review' ? `/staff/people/exits/${row.id}` : null;
     return [{ code: 'CLEARANCE_PENDING', href }];
   }
   return [];

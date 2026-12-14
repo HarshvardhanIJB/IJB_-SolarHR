@@ -3,6 +3,7 @@ import { decideExit, raiseExit, resign } from '@solarhr/module-offboarding';
 import { expect, expectNoAxeViolations, test } from '../auth/fixtures';
 import { ready } from '../hiring/session';
 import {
+  OFF_APPROVER_STATE,
   OFF_ASIDE_STATE,
   OFF_ENDED_STATE,
   OFF_HR_STATE,
@@ -18,8 +19,9 @@ import { actorById, as, closeOffDb, query, readEnv, today } from './support';
  * A resignation received while a request its person cannot see waits for approval, as each of the
  * three sees it. The person and the manager see an ordinary resignation. HR is told on Home, finds
  * the request set aside with a link to the resignation, and cannot approve the resignation until
- * the request is withdrawn. In the other story HR does not approve the resignation and takes the
- * request up again. Withdraw and resume are done by keyboard. HR's screens are pictured at 1440 and
+ * the request is withdrawn, with a reason, and someone other than who withdrew it approves. In the
+ * other stories HR does not approve the resignation and takes the request up again, and HR closes a
+ * resignation left sent back. Withdraw, resume and close are done by keyboard. HR's screens are pictured at 1440 and
  * 360 px, light and dark, at the moment the story reaches them. Nothing is left waiting at the end.
  */
 
@@ -28,7 +30,21 @@ test.setTimeout(240_000);
 test.afterAll(closeOffDb);
 
 const HIDDEN = /terminat|set aside/i;
+const WHY = 'Looked at again with the manager (invented).';
 const exitUrl = (id: string) => `/staff/people/exits/${id}`;
+
+/** Gives the reason an action asks for, and confirms it, by keyboard alone. */
+async function confirmByKeyboard(page: Page, confirm: string, name: string) {
+  const dialog = page.getByRole('dialog');
+  const reason = dialog.getByLabel('Reason');
+  await tabTo(page, reason);
+  await page.keyboard.type(WHY);
+  await ready(page);
+  await expectNoAxeViolations(page, name);
+  await tabTo(page, dialog.getByRole('button', { name: confirm, exact: true }));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
 
 /** The two cases of a person: HR's hidden termination and their own resignation. */
 async function casesOf(personId: string) {
@@ -186,7 +202,7 @@ test('HR cannot approve the resignation while the request is set aside', async (
   const page = await openAs(browser, baseURL!, OFF_HR_STATE);
   await page.goto(exitUrl(resignation.id));
   await expect(
-    page.getByTestId('held-by').getByRole('link', { name: 'Open it' }),
+    page.getByTestId('held-by').getByRole('link', { name: 'Open the request: Termination' }),
   ).toHaveAttribute('href', exitUrl(termination.id));
   await page.getByTestId('approve-exit').click();
   await expect(
@@ -199,7 +215,7 @@ test('HR cannot approve the resignation while the request is set aside', async (
   expect((await casesOf(readEnv().persons.aside)).resignation.stage).toBe('pending');
 });
 
-test('HR withdraws the set-aside request by keyboard, then approves', async ({
+test('HR withdraws the set-aside request with a reason, and someone else approves', async ({
   browser,
   baseURL,
 }) => {
@@ -207,22 +223,37 @@ test('HR withdraws the set-aside request by keyboard, then approves', async ({
   const { termination, resignation } = await casesOf(env.persons.aside);
   const page = await openAs(browser, baseURL!, OFF_HR_STATE);
   await page.goto(exitUrl(resignation.id));
-  const link = page.getByTestId('held-by').getByRole('link', { name: 'Open it' });
+  const link = page
+    .getByTestId('held-by')
+    .getByRole('link', { name: 'Open the request: Termination' });
   await tabTo(page, link);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`${termination.id}$`));
-  await expect(page.getByTestId('set-aside')).toBeVisible();
-  await tabTo(page, page.getByRole('button', { name: 'Withdraw', exact: true }));
+  await tabTo(
+    page,
+    page.getByTestId('set-aside').getByRole('button', { name: 'Withdraw the request' }),
+  );
   await page.keyboard.press('Enter');
+  await confirmByKeyboard(page, 'Withdraw the request', 'withdrawing a set-aside request');
   await expect(page.getByTestId('set-aside')).toHaveCount(0);
   await expect(page.getByRole('main')).toContainText('Withdrawn');
 
+  // Whoever ended the request does not also let the person go.
   await page.goto(exitUrl(resignation.id));
   await expect(page.getByTestId('held-by')).toHaveCount(0);
   await page.getByTestId('approve-exit').click();
-  await expect(page.getByTestId('decide')).toHaveCount(0);
-  await expect(page.getByRole('main')).toContainText('Serving notice');
+  await expect(
+    page.getByText('You withdrew the request that was set aside for this resignation'),
+  ).toBeVisible();
+  await expect(page.getByTestId('decide')).toBeVisible();
   await page.context().close();
+
+  const approver = await openAs(browser, baseURL!, OFF_APPROVER_STATE);
+  await approver.goto(exitUrl(resignation.id));
+  await approver.getByTestId('approve-exit').click();
+  await expect(approver.getByTestId('decide')).toHaveCount(0);
+  await expect(approver.getByRole('main')).toContainText('Serving notice');
+  await approver.context().close();
 
   const person = await openAs(browser, baseURL!, OFF_ASIDE_STATE);
   await person.goto('/staff/me/exit');
@@ -271,6 +302,9 @@ test('HR takes the request up again by keyboard, and it waits for approval once 
   await page.goto(exitUrl(termination.id));
   await tabTo(page, page.getByRole('button', { name: 'Take up again' }));
   await page.keyboard.press('Enter');
+  // The last working day is shown to be confirmed, and why is asked.
+  await expect(page.getByTestId('resume-last-day')).toBeVisible();
+  await confirmByKeyboard(page, 'Take up again', 'taking a request up again');
   await expect(page.getByText('Sent for approval again')).toBeVisible();
   await expect(page.getByTestId('set-aside')).toHaveCount(0);
   await expect(page.getByRole('main')).toContainText('Waiting for approval');
@@ -279,6 +313,53 @@ test('HR takes the request up again by keyboard, and it waits for approval once 
   await tabTo(page, page.getByRole('button', { name: 'Withdraw', exact: true }));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toContainText('Withdrawn');
+  await page.context().close();
+
+  const person = await openAs(browser, baseURL!, OFF_ENDED_STATE);
+  await person.goto('/staff/me/exit');
+  await expect(person.getByTestId('resign')).toBeVisible();
+  await expect(person.getByRole('main')).not.toContainText(HIDDEN);
+  await person.context().close();
+});
+
+test('HR closes a resignation left sent back, and can then take the request up', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  await terminate(env.persons.ended);
+  const actor = await actorById(env.users.ended);
+  const raised = await as(actor, (s) => resign(s, {}));
+  await as(await actorById(env.users.manager), (s) =>
+    decideExit(s, { caseId: raised.id, action: 'send_back', comment: 'Name the handover' }),
+  );
+  const cases = await query<{ id: string }>(
+    `select id from exit_cases where person_id = $1 and stage = 'set_aside'`,
+    [env.persons.ended],
+  );
+
+  const page = await openAs(browser, baseURL!, OFF_HR_STATE);
+  await page.goto(exitUrl(raised.id));
+  await tabTo(page, page.getByRole('button', { name: 'Close this resignation' }));
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await tabTo(page, dialog.getByLabel('Reason for the person'));
+  await page.keyboard.type(WHY);
+  await ready(page);
+  await expectNoAxeViolations(page, 'closing a sent-back resignation');
+  await tabTo(page, dialog.getByRole('button', { name: 'Close this resignation' }));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('main')).toContainText('Withdrawn');
+  await expect(page.getByTestId('close-sent-back')).toHaveCount(0);
+  await page.goto(exitUrl(cases[0]!.id));
+  await expect(page.getByTestId('set-aside')).toContainText('The resignation no longer stands.');
+  await expect(page.getByRole('button', { name: 'Take up again' })).toBeVisible();
+  // End it here, so nothing of this story is left waiting.
+  await page.getByRole('button', { name: 'Withdraw the request' }).click();
+  await page.getByRole('dialog').getByLabel('Reason').fill(WHY);
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw the request' }).click();
+  await expect(page.getByTestId('set-aside')).toHaveCount(0);
   await page.context().close();
 
   const person = await openAs(browser, baseURL!, OFF_ENDED_STATE);
