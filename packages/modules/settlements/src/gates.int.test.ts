@@ -4,13 +4,20 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { approveRequest, systemActor, withdrawRequestAsSystem, withScope } from '@solarhr/core';
+import {
+  approveRequest,
+  sendBackRequest,
+  systemActor,
+  withdrawRequestAsSystem,
+  withScope,
+} from '@solarhr/core';
 import { allowNoSettlementGates } from './gates';
 import {
   approveSettlement,
   getSettlement,
   registerSettlementGate,
   requireSettlementGates,
+  sendBackSettlement,
   sendForVerification,
   startSettlement,
   verifySettlement,
@@ -105,15 +112,19 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
    * The screen's action beside someone holding the request's lock, as the inbox does first: it
    * waits, and holds nothing of the settlement row meanwhile, so the inbox can go on to take it.
    */
-  const besideTheInbox = async (entityType: string, act: () => Promise<unknown>) => {
+  const besideTheInbox = async (
+    entityType: string,
+    act: () => Promise<unknown>,
+    held: 'pending' | 'sent_back' = 'pending',
+  ) => {
     const client = await t.client.pool.connect();
     let acting: Promise<unknown>;
     try {
       await client.query('begin');
       await client.query(
         `select id from approval_requests
-          where entity_id = $1 and entity_type = $2 and status = 'pending' for update`,
-        [id, entityType],
+          where entity_id = $1 and entity_type = $2 and status = $3 for update`,
+        [id, entityType, held],
       );
       let settled = false;
       acting = act().finally(() => (settled = true));
@@ -133,6 +144,24 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     open();
     expect(await view()).toMatchObject({ blocks: [], can: { send: true } });
     await as(st, st.preparer, (s) => sendForVerification(s, { id }));
+    // Sent back from the settlement's own screen.
+    const verification = 'settlements.settlement_verification';
+    await besideTheInbox(verification, () =>
+      as(st, st.verifier, (s) => sendBackSettlement(s, { id, comment: 'Look again' })),
+    );
+    // Sent back from the inbox, and sent again from the settlement.
+    await as(st, st.preparer, (s) => sendForVerification(s, { id }));
+    const { rows } = await t.client.pool.query<{ id: string }>(
+      `select id from approval_requests
+        where entity_id = $1 and entity_type = $2 and status = 'pending'`,
+      [id, verification],
+    );
+    await as(st, st.verifier, (s) => sendBackRequest(s, rows[0]!.id, { comment: 'Once more' }));
+    await besideTheInbox(
+      verification,
+      () => as(st, st.preparer, (s) => sendForVerification(s, { id })),
+      'sent_back',
+    );
     shut();
     expect((await viewAs(st.verifier)).can.verify).toBe(false);
     await expect(as(st, st.verifier, (s) => verifySettlement(s, { id }))).rejects.toMatchObject({

@@ -150,7 +150,8 @@ describe.skipIf(!gate.available)('notice releases and the held settlement (datab
     expect(await view()).toMatchObject({
       status: 'draft',
       resultStatus: 'ok',
-      blocks: [{ code: 'CLEARANCE_PENDING', href: `/staff/people/exits/${caseId}` }],
+      // Payroll has its sign-off queue, not the case's page: it is told, with no link to follow.
+      blocks: [{ code: 'CLEARANCE_PENDING', href: null }],
       can: { send: false },
     });
     expect(

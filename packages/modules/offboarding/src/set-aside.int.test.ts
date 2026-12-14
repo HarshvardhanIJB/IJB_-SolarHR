@@ -495,6 +495,9 @@ describe.skipIf(!gate.available)(
     it('sets aside a sent-back request of the other kinds, which HR withdraws with a reason', async () => {
       // A second HR approver, there before the resignation is submitted.
       await give('director', 'hr_admin');
+      // The stories below raise for people outside the HR executive's own reach.
+      await give('hrexec', 'hr_admin');
+      hrExec = await t.actor('hrexec');
       await link('POS-0011', 'employee');
       const id = (
         await as(hrExec, (s) =>
