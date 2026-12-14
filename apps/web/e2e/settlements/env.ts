@@ -24,9 +24,15 @@ export const PREFIX = 'WPF';
 
 /**
  * WP-39: the after-exit story's own legal entity, seats and people (a team of its own, paid from
- * February 2026, so its 2025-26 bonus run has wages to work on).
+ * April 2026; its bonus year is the calendar year while the after-exit project runs).
  */
 export const AX_PREFIX = 'WPX';
+
+/**
+ * WP-39: the after-exit project's own day (Thursday 28 January 2027, 10:00 in India). Its setup moves the
+ * server's clocks there; the package's cleanup puts them back.
+ */
+export const AX_NOW = '2027-01-28T04:30:00.000Z';
 
 /** Invented logins of this package. */
 export const LOGINS = {

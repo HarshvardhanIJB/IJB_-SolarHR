@@ -120,8 +120,6 @@ export async function startStory(
     prefix: string;
     noBank?: ('dev' | 'chetan' | 'asha' | 'bala')[];
     clock?: Date;
-    /** First day of the team's approved pay (default 1 April 2026; WP-39's browser story: earlier). */
-    payFrom?: string;
     /** Existing logins to act as (browser tests sign these in); otherwise new ones are made. */
     logins?: {
       preparer: Actor;
@@ -134,11 +132,7 @@ export async function startStory(
   registerLeaveSeams();
   const clock = options.clock ?? at('2026-09-28');
   pinClocks(clock);
-  const team = await createPayrollTeam(t, {
-    prefix: options.prefix,
-    joinerStart: '2026-08-10',
-    ...(options.payFrom ? { payFrom: options.payFrom } : {}),
-  });
+  const team = await createPayrollTeam(t, { prefix: options.prefix, joinerStart: '2026-08-10' });
   const staff = async (name: string, roleKey: string) =>
     (await createCompStaff(t, { name, roleKey })).actor();
   const st: Story = {

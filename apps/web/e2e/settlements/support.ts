@@ -53,7 +53,7 @@ import {
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
-import { ASHA_REVISED_ANNUAL, AX_PREFIX, NOW, PREFIX } from './env';
+import { ASHA_REVISED_ANNUAL, AX_NOW, AX_PREFIX, NOW, PREFIX } from './env';
 
 /*
  * Database access for the settlement browser tests only (the e2e database, never production).
@@ -192,6 +192,61 @@ export async function removeAfterExitData(): Promise<void> {
     await tx.execute(sql`set local session_replication_role = replica`);
     await tx.execute(
       sql`delete from payroll_ledger_mappings where org_id = ${org} and ledger_name like '% Demo-Fnf'`,
+    );
+  });
+  await calendarYearBonus(false);
+}
+
+/**
+ * The after-exit story's bonus year is the calendar year (as the claims kit's): its 2026 bonus is paid in
+ * January 2027, inside a seeded tax year, from wages of months the seeded policies cover. The settlement
+ * policy is read for the whole organisation, so this version exists only while the after-exit project
+ * runs: `calendarYearBonus(false)` (the spec's afterAll, and the package's cleanup) removes it and gives
+ * the seeded version its open end back. Rule books are cached by revision, so each change moves it.
+ */
+const CALENDAR_POLICY = `settlement_policy:${AX_PREFIX.toLowerCase()}:calendar-year`;
+export async function calendarYearBonus(on: boolean): Promise<void> {
+  const org = await orgId();
+  await database().db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    const mine = sql`(select id from rule_versions where org_id = ${org} and version_key = ${CALENDAR_POLICY})`;
+    const had = await tx.execute(sql`select 1 from rule_versions where id in ${mine}`);
+    if (!on && had.rows.length === 0) return;
+    await tx.execute(sql`delete from rule_field_provenance where version_id in ${mine}`);
+    await tx.execute(
+      sql`delete from rule_pins where org_id = ${org} and version_keys ? ${CALENDAR_POLICY}`,
+    );
+    await tx.execute(sql`delete from rule_versions where id in ${mine}`);
+    await tx.execute(
+      sql`update rule_versions set effective_to = ${on ? sql`'2025-12-31'::date` : sql`null`}
+           where org_id = ${org} and pack_key = 'settlement_policy' and effective_from = '2025-04-01'`,
+    );
+    if (on) {
+      const made = await tx.execute<{ id: string }>(
+        sql`insert into rule_versions (org_id, version_key, pack_key, effective_from, effective_to, scope_country,
+              scope_state, scope_entity, scope_grade, regime, status, verified, source, change_note, values,
+              submission, origin, approved_by, approved_at)
+            select org_id, ${CALENDAR_POLICY}, pack_key, '2026-01-01', null, scope_country, scope_state,
+                   scope_entity, scope_grade, regime, status, verified, source,
+                   'Invented test policy (WP-39 browser story): bonus year is the calendar year.',
+                   jsonb_set(values, '{bonus_year_start_month}', '{"kind": "count", "value": "1"}'),
+                   submission, origin, approved_by, approved_at
+              from rule_versions
+             where org_id = ${org} and pack_key = 'settlement_policy' and effective_from = '2025-04-01'
+            returning id`,
+      );
+      const id = made.rows[0]?.id;
+      if (!id) throw new Error('No seeded settlement policy to copy');
+      await tx.execute(
+        sql`insert into rule_field_provenance (org_id, version_id, field, sources, confidence, review, note,
+              verification, value_hash)
+            select p.org_id, ${id}, p.field, p.sources, p.confidence, p.review, p.note, p.verification, p.value_hash
+              from rule_field_provenance p join rule_versions v on v.id = p.version_id
+             where v.org_id = ${org} and v.pack_key = 'settlement_policy' and v.effective_from = '2025-04-01'`,
+      );
+    }
+    await tx.execute(
+      sql`update rule_revisions set revision = revision + 1, updated_at = now() where org_id = ${org}`,
     );
   });
 }
@@ -445,7 +500,7 @@ export interface AfterExitIds {
   entityId: string;
   payGroupId: string;
   bonusRunId: string;
-  /** Dev left on 31 March 2026, after February and March were paid. */
+  /** Dev left on 15 December 2026, after September and October were paid. */
   devPersonId: string;
 }
 
@@ -484,11 +539,13 @@ async function payRegular(
 let afterExitStory: Awaited<ReturnType<typeof startStory>> | undefined;
 
 /**
- * The after-exit story (invented): a team of its own paid from 1 February 2026; February and March
- * 2026 paid; Dev leaves on 31 March 2026 (never settled through the system) and keeps a sign-in of
- * his own; the 2025-26 bonus run (ex-gratia above the eligibility wage), paid with September 2026, is
- * computed and sent for approval. The browser approves it; `payAfterExitSeptember` then pays September
- * for everyone still employed, which leaves Dev's row to a supplementary run.
+ * The after-exit story (invented), on the claims kit's lines: a team of its own paid from 1 April 2026;
+ * September and October 2026 paid; the bonus year is the calendar year (`calendarYearBonus`); Dev
+ * leaves on 15 December 2026 (never settled through the system) and keeps a sign-in of his own; the
+ * 2026 bonus run (ex-gratia above the eligibility wage), paid with January 2027, is computed and sent
+ * for approval; January's attendance is closed. The browser approves the bonus run;
+ * `payAfterExitJanuary` then pays January for everyone still employed, which leaves Dev's row to a
+ * supplementary run. The server's clocks stand on the story's day, 28 January 2027 (`AX_NOW`).
  */
 export async function createAfterExitStory(logins: {
   preparer: string;
@@ -498,19 +555,18 @@ export async function createAfterExitStory(logins: {
 }): Promise<AfterExitIds> {
   const t = await handle();
   const { db, pool } = database();
-  const [preparer, verifier, approver] = await Promise.all([
-    actorOf(logins.preparer),
-    actorOf(logins.verifier),
-    actorOf(logins.approver),
-  ]);
+  pinServerClocks(AX_NOW);
+  await calendarYearBonus(true);
+  // One after another: the pool has three connections and gives up waiting for one after 3 s.
+  const preparer = await actorOf(logins.preparer);
+  const verifier = await actorOf(logins.verifier);
+  const approver = await actorOf(logins.approver);
   const employee = async (name: string) =>
     (
       await createCompStaff(t as never, { name: `${name} Wpx Demo-Fnf`, roleKey: 'employee' })
     ).actor();
   const st = await startStory(t as never, {
     prefix: AX_PREFIX,
-    clock: at('2026-02-27'),
-    payFrom: '2026-02-01',
     logins: {
       preparer,
       verifier,
@@ -526,45 +582,55 @@ export async function createAfterExitStory(logins: {
   afterExitStory = st;
   const salt = [...AX_PREFIX].reduce((a, c) => a + c.charCodeAt(0), 0);
   await addBank(st, 'dev', 7, salt);
+  pinAllClocks(at('2026-09-28'));
   await closeAttendancePeriod(st.t, st.team, {
-    from: '2026-01-26',
-    to: '2026-02-25',
-    now: at('2026-02-27'),
+    from: '2026-08-26',
+    to: '2026-09-25',
+    now: at('2026-09-28'),
   });
-  await payRegular(st, '2026-02', at('2026-02-27'), 'WPX-E2E-FEB');
+  await payRegular(st, '2026-09', at('2026-09-28'), 'WPX-E2E-SEP');
+  // Period close judges "ready" by its own clock, not the `now` passed in: move every clock first.
+  pinAllClocks(at('2026-10-28'));
   await closeAttendancePeriod(st.t, st.team, {
-    from: '2026-02-26',
-    to: '2026-03-25',
-    now: at('2026-03-27'),
+    from: '2026-09-26',
+    to: '2026-10-25',
+    holidays: ['2026-10-02'],
+    now: at('2026-10-28'),
   });
-  await payRegular(st, '2026-03', at('2026-03-27'), 'WPX-E2E-MAR');
+  await payRegular(st, '2026-10', at('2026-10-28'), 'WPX-E2E-OCT');
   await runOutputsSweep(db, { deps: {} });
 
-  // Dev leaves on 31 March 2026 and keeps a sign-in of his own (as an employee).
+  // Dev leaves on 15 December 2026 and keeps a sign-in of his own (as an employee).
   const dev = st.team.fx.persons.dev;
   await pool.query(
-    `update employments set end_date = '2026-03-31', end_reason = 'resignation' where person_id = $1 and end_date is null and continued_by_employment_id is null`,
+    `update employments set end_date = '2026-12-15', end_reason = 'resignation' where person_id = $1 and end_date is null and continued_by_employment_id is null`,
     [dev],
   );
   await pool.query(`update people set user_id = null where user_id = $1`, [logins.former]);
   await pool.query(`update people set user_id = $1 where id = $2`, [logins.former, dev]);
 
-  // The 2025-26 bonus run, paid with September 2026: computed and sent for approval.
-  pinAllClocks(at('2026-04-10'));
+  // The 2026 bonus run, paid with January 2027: computed and sent for approval.
+  pinAllClocks(at('2027-01-05'));
   const bonus = await withScope(db, preparer, (s) =>
     createBonusRun(
       s,
       {
         legalEntityId: st.team.fx.entityId,
-        yearOf: '2025-06-01',
+        yearOf: '2026-06-01',
         ratePercent: '8.33',
         exGratia: true,
-        payMonth: '2026-09-01',
+        payMonth: '2027-01-01',
       },
-      { now: at('2026-04-10') },
+      { now: at('2027-01-05') },
     ),
   );
   await withScope(db, preparer, (s) => sendBonusRun(s, { runId: bonus.id }));
+  pinAllClocks(at('2027-01-27'));
+  await closeAttendancePeriod(st.t, st.team, {
+    from: '2026-12-26',
+    to: '2027-01-25',
+    now: at('2027-01-27'),
+  });
 
   // For the run's journal and bank file: the entity's salary account and ledgers for the keys of a
   // payment after exit (named for this package; removed with it).
@@ -576,10 +642,10 @@ export async function createAfterExitStory(logins: {
         ledger: `${key === 'net_payable' ? 'Salaries payable' : key === 'tds' ? 'TDS payable' : 'Bonus and ex-gratia'} Demo-Fnf`,
         splitDepartment: false,
         splitCostCentre: false,
-        effectiveFrom: '2026-09-29',
+        effectiveFrom: '2027-01-01',
       }),
     );
-  pinAllClocks(new Date(NOW));
+  pinAllClocks(new Date(AX_NOW));
   setSettlementsClockOverride(null);
   return {
     entityId: st.team.fx.entityId,
@@ -590,26 +656,21 @@ export async function createAfterExitStory(logins: {
 }
 
 /**
- * September 2026 for everyone still employed (after the browser approved the bonus run): it takes
- * their bonus rows; Dev's is left to a supplementary run.
+ * January 2027 for everyone still employed (after the browser approved the bonus run): it takes their
+ * bonus rows; Dev's is left to a supplementary run.
  */
-export async function payAfterExitSeptember(): Promise<string> {
+export async function payAfterExitJanuary(): Promise<string> {
   const st = afterExitStory;
   if (!st) throw new Error('The after-exit story was not made in this process.');
-  await closeAttendancePeriod(st.t, st.team, {
-    from: '2026-08-26',
-    to: '2026-09-25',
-    now: at('2026-09-28'),
-  });
-  const run = await payRegular(st, '2026-09', at('2026-09-28'), 'WPX-E2E-SEP');
-  pinAllClocks(new Date(NOW));
+  const run = await payRegular(st, '2027-01', new Date(AX_NOW), 'WPX-E2E-JAN');
+  pinAllClocks(new Date(AX_NOW));
   setSettlementsClockOverride(null);
   return run;
 }
 
 /** Computes every queued run, as the worker would (the story's own instant). */
 export async function computeQueuedRuns(): Promise<void> {
-  const result = await runComputeSweep(database().db, { now: new Date(NOW) });
+  const result = await runComputeSweep(database().db, { now: new Date(AX_NOW) });
   if (result.failed > 0) throw new Error('A queued payroll run failed to compute.');
 }
 
