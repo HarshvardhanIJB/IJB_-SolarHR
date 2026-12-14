@@ -9,7 +9,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, users, type Database } from '@solarhr/db';
+import { approvalAssignments, approvalRequests, users, type Database } from '@solarhr/db';
 import type { StoryClock } from './clock';
 
 /*
@@ -179,6 +179,27 @@ export class StoryContext {
           break;
         } catch {
           // Not this person's step (or refused as maker or subject): try the next.
+        }
+      }
+      if (!decided) {
+        // Nobody named could: the approvers the engine itself assigned to the step act.
+        const assigned = await this.db
+          .select({ approverId: approvalAssignments.approverId })
+          .from(approvalAssignments)
+          .where(
+            and(
+              eq(approvalAssignments.requestId, request.id),
+              eq(approvalAssignments.status, 'pending'),
+            ),
+          );
+        for (const { approverId } of assigned) {
+          try {
+            await this.asUser(approverId, (s) => approveRequest(s, request.id, { comment: null }, { now }));
+            decided = true;
+            break;
+          } catch {
+            // Try the next one assigned.
+          }
         }
       }
       if (!decided) throw new Error(`nobody of ${by.join(', ')} could approve ${entityType}`);

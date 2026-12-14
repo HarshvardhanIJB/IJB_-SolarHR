@@ -272,6 +272,11 @@ anything.
      within a minute or two);
   2. press **Redeploy** on the `web` service once. The story continues where it stopped, with every
      date where the first deploy meant it to be (each storyline keeps its own first day).
+  The two joiners (the joiners chapter) may need the worker to wake **twice**: first for their offer
+  letters, then for the undertakings they sign before joining. Then open the site and press
+  **Redeploy** a second time: the joiners appear after the second Redeploy (their joining day is moved,
+  if needed, to the first day whose attendance period and pay month are still open, and the deploy log
+  says so). Nothing else in the story waits for them.
   What waits for the worker and what does not: **offer letters** (the story waits for them),
   **appointment and confirmation letters, joining documents and movement letters** (drawn by the
   worker; the screens say "being prepared" until then, nothing waits), **payslip PDFs and the

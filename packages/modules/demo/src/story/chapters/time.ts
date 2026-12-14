@@ -826,9 +826,21 @@ async function closePeriod(
           .select({ userId: people.userId })
           .from(people)
           .where(eq(people.id, group.managerPersonId));
+        // The manager confirms their own team when their role lets them (period.verify.team); a
+        // manager who signs in under another role (the director, HR) is confirmed for by HR.
+        let signed = false;
         if (manager?.userId && overview.stuckAt.includes(key)) {
-          await ctx.asUser(manager.userId, (s) => signOff(s, { periodId: period.id }, { now: at }));
-        } else {
+          signed = await ctx
+            .asUser(manager.userId, (s) => signOff(s, { periodId: period.id }, { now: at }))
+            .then(
+              () => true,
+              (error: { code?: string }) => {
+                if (error.code === 'errors.core.accessDenied') return false;
+                throw error;
+              },
+            );
+        }
+        if (!signed) {
           await ctx.as(HR, (s) =>
             signOff(
               s,

@@ -41,7 +41,7 @@ import {
 import { decideItem, getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
-import { HR, part, type Chapter } from './shared';
+import { HR, HR_CHECKER, part, type Chapter } from './shared';
 
 /*
  * Hiring: candidates at every stage of the published Quality Engineer opening and of a second opening
@@ -211,7 +211,7 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
   let openingId = opening?.id;
   if (!openingId) {
     const made = await ctx.as(HR, (s) =>
-      createOpening(s, { requisitionId: requisitionId!, jd: { source: 'position' } }),
+      createOpening(s, { requisitionId: requisitionId!, jd: { source: 'none' } }),
     );
     openingId = made.id;
   }
@@ -258,7 +258,7 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
       solarExperience: person.experience > 2,
       solarExperienceYears: person.experience > 2 ? person.experience - 1 : null,
       experienceSummary: 'Invented summary for the demo.',
-      sourceKey: person.experience % 2 === 0 ? 'referral' : 'walk_in',
+      sourceKey: person.experience % 2 === 0 ? 'job_board' : 'walk_in',
       consentMethod: 'verbal',
       consentConfirmed: true,
     } as never),
@@ -361,11 +361,20 @@ async function candidateApplies(ctx: StoryContext, openingId: string): Promise<s
 }
 
 /** A completed final round with both scorecards, a hire decision approved by HR. */
+/** Who prepares and who checks: HR executive and HR admin in Pune (DHE), HR admin and the second HR person elsewhere. */
+interface Team {
+  maker: string;
+  checker: string;
+}
+const PUNE: Team = { maker: 'hrexec', checker: HR };
+const AHMEDABAD: Team = { maker: HR, checker: HR_CHECKER };
+
 async function interviewedAndDecided(
   ctx: StoryContext,
   tally: Tally,
   applicationId: string,
   candidate: string,
+  team: Team,
 ) {
   const interviewId = await schedule(ctx, applicationId, {
     date: workingDayAhead(ctx.today, 1),
@@ -395,7 +404,7 @@ async function interviewedAndDecided(
     .where(eq(applications.id, applicationId));
   if (row?.status === 'offer') return;
   await part(tally, `the hire decision for ${candidate}`, async () => {
-    const decision = await ctx.as('hrexec', (s) =>
+    const decision = await ctx.as(team.maker, (s) =>
       proposeDecision(s, {
         applicationId,
         decision: 'hire',
@@ -403,7 +412,7 @@ async function interviewedAndDecided(
       }),
     );
     const requestId = (decision as { requestId?: string | null }).requestId;
-    if (requestId) await ctx.approve(requestId, HR, ctx.clock.now);
+    if (requestId) await ctx.approve(requestId, team.checker, ctx.clock.now);
     tally.add('hire decisions approved');
   });
 }
@@ -412,8 +421,9 @@ async function offerFor(
   ctx: StoryContext,
   tally: Tally,
   applicationId: string,
-  input: { grade: string; aboveBand: boolean; joiningIn: number; send: boolean },
+  input: { grade: string; aboveBand: boolean; joiningIn: number; send: boolean; team: Team },
 ) {
+  const { maker, checker } = input.team;
   const [existing] = await ctx.db
     .select({ id: offers.id, state: offers.state })
     .from(offers)
@@ -425,13 +435,13 @@ async function offerFor(
       .from(locations)
       .where(and(eq(locations.orgId, ctx.orgId), eq(locations.code, 'AMD-BR')));
     const joiningDate = workingDayAhead(ctx.today, input.joiningIn);
-    const band = await ctx.as('hrexec', (s) => salaryBandFor(s, input.grade, joiningDate));
+    const band = await ctx.as(maker, (s) => salaryBandFor(s, input.grade, joiningDate));
     if (!band) throw new Error(`no salary band for ${input.grade}`);
     // Inside the band (its middle), or a little above it with a reason (the director then approves too).
     const raw = input.aboveBand
       ? (band.maxPaise * 105n) / 100n
       : (band.minPaise + band.maxPaise) / 2n;
-    await ctx.as('hrexec', (s) =>
+    await ctx.as(maker, (s) =>
       saveProposal(s, applicationId, {
         annualPay: ((raw / 100_000n) * 100_000n).toString(),
         joiningDate,
@@ -441,11 +451,11 @@ async function offerFor(
           : {}),
       }),
     );
-    const submitted = await ctx.as('hrexec', (s) => submitProposal(s, applicationId));
+    const submitted = await ctx.as(maker, (s) => submitProposal(s, applicationId));
     offerId = submitted.offerId;
     tally.add('offers proposed');
     // HR reviews; a director step (grade rank or an exception) waits unless the offer goes out now.
-    await ctx.approve(submitted.approvalRequestId, HR, ctx.clock.now);
+    await ctx.approve(submitted.approvalRequestId, checker, ctx.clock.now);
     if (input.send)
       await ctx.approveAll(
         'offers.offer_version',
@@ -470,7 +480,7 @@ async function offerFor(
       }
     }
     try {
-      await ctx.as('hrexec', (s) => sendOffer(s, offerId!));
+      await ctx.as(maker, (s) => sendOffer(s, offerId!));
       tally.add('offers sent');
     } catch (error) {
       if ((error as { code?: string }).code === 'errors.offers.letterNotReady') {
@@ -519,7 +529,7 @@ async function onboardingPartWay(ctx: StoryContext, tally: Tally) {
     firstJob: false,
   });
   await submitMyItem(ctx.db, candidate, 'personal');
-  await ctx.as('hrexec', (s) => decideItem(s, view.caseId, 'personal', { decision: 'accept' }));
+  await ctx.as(HR, (s) => decideItem(s, view.caseId, 'personal', { decision: 'accept' }));
   tally.add('onboarding steps checked');
 }
 
@@ -559,12 +569,13 @@ export const hiringChapter: Chapter = {
             moveApplication(s, { applicationId, toKind: 'interview' } as never),
           );
         }
-        await interviewedAndDecided(ctx, tally, applicationId, 'the candidate login');
+        await interviewedAndDecided(ctx, tally, applicationId, 'the candidate login', AHMEDABAD);
         await offerFor(ctx, tally, applicationId, {
           grade: 'L6',
           aboveBand: false,
           joiningIn: 21,
           send: true,
+          team: AHMEDABAD,
         });
         await onboardingPartWay(ctx, tally);
       });
@@ -575,12 +586,13 @@ export const hiringChapter: Chapter = {
       for (const person of DESIGN_APPLICANTS) await enter(ctx, tally, openingId, person);
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
-      await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt');
+      await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt', PUNE);
       await offerFor(ctx, tally, gaurav.id, {
         grade: 'L6',
         aboveBand: true,
         joiningIn: 30,
         send: false,
+        team: PUNE,
       });
     });
   },

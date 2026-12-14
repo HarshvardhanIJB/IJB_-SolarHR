@@ -12,7 +12,7 @@ import {
 import { storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
-import { and, eq, isNull } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNull } from '@solarhr/db/orm';
 import { proposeIdentifier } from '@solarhr/module-people';
 import {
   applications,
@@ -25,6 +25,9 @@ import {
   joiningConversions,
   joiningReports,
   joinings,
+  legalEntities,
+  payrollRuns,
+  periodClosePeriods,
   joiningTasks,
   locations,
   offers,
@@ -53,6 +56,7 @@ import {
   listMyAcknowledgements,
   openAcknowledgement,
   openJoining,
+  postponeJoining,
   prepareConversion,
   prepareUndertaking,
   probationEndFor,
@@ -108,7 +112,7 @@ import {
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
 import type { CastMember } from '../cast';
-import { addDays, atRealTime, atStoryTime, hashOf, weekday } from '../clock';
+import { addDays, addMonths, atRealTime, atStoryTime, hashOf, monthOf, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
 import { ensureVacantSeat } from './people';
 import { HR, HR_CHECKER, type Chapter } from './shared';
@@ -116,7 +120,8 @@ import { HR, HR_CHECKER, type Chapter } from './shared';
 /*
  * Joiners: two invented candidates taken the whole real way from a vacant seat to an employee, each
  * step by the person who would take it and every approval by someone other than its maker:
- *   - a new joiner part-way through probation, joined about a month ago, with two joining tasks open;
+ *   - a new joiner part-way through probation, joined about a month ago (one joining task may still
+ *     be open, see `tasksBeforeJoining`);
  *   - a joiner whose confirmation falls due in the coming two weeks (the probation months are the
  *     grade policy's, read from the rule packs, never written here).
  * Seat (plan reference) → requisition → opening → the candidate's own sign-up by phone code → the
@@ -131,8 +136,15 @@ import { HR, HR_CHECKER, type Chapter } from './shared';
  * offer about J-42, onboarding J-36 to J-6, the conversion on J). The services that read the clock
  * themselves run at the story instant (`atStoryTime`); object storage always signs with the real
  * clock (`atRealTime` through the documents' store). J is computed on the first run and read back
- * afterwards (the offer's joining date, else the requisition's target date), so a later run continues
- * where the first stopped without moving anything.
+ * afterwards (the joining record's date, else the offer's joining date, else the requisition's target
+ * date), so a later run continues where the first stopped.
+ *
+ * The host rule: a joiner never joins inside an attendance period that is already closed, or in a pay
+ * month whose regular run is already locked or paid, for the joiner's legal entity (`joiningFloor`).
+ * When the storyline reaches the joining after those were closed (the letters waited for the worker
+ * while the time and pay chapters closed months), the joining day moves to the floor through the
+ * joining module's own postponement; what was done keeps its day, what is still to do follows the new
+ * day, and the chapter's line says so.
  *
  * Drawing letters and undertakings needs Chromium: only with DEMO_STORY_RENDER=true; otherwise the
  * storyline stops with the hiring chapter's note and the next release continues it.
@@ -187,8 +199,10 @@ interface Joiner {
   experience: { employer: string; designation: string; reasonForLeaving: string }[];
   references: { fullName: string; relationship: string; organisation: string; phone: string }[];
   emergency: { fullName: string; relation: string; phone: string };
-  /** Tasks left open after joining (the new joiner); the other joiner has none open. */
+  /** May keep one joining task open (the new joiner); the other joiner has every task done. */
   leaveOpen: boolean;
+  /** The joiner whose confirmation falls due soon (the chapter says when it does if the day moved). */
+  confirmationDue: boolean;
 }
 
 const JOINERS: Joiner[] = [
@@ -287,6 +301,7 @@ const JOINERS: Joiner[] = [
     ],
     emergency: { fullName: 'Mahendra Demo-Saini', relation: 'Father', phone: '9000040013' },
     leaveOpen: true,
+    confirmationDue: false,
   },
   {
     key: 'j2',
@@ -389,6 +404,7 @@ const JOINERS: Joiner[] = [
     ],
     emergency: { fullName: 'Kamla Demo-Prajapati', relation: 'Mother', phone: '9000040023' },
     leaveOpen: false,
+    confirmationDue: true,
   },
 ];
 
@@ -647,6 +663,7 @@ async function joiningOf(ctx: StoryContext, applicationId: string) {
     .select({
       id: joinings.id,
       status: joinings.status,
+      joiningDate: joinings.joiningDate,
       employmentId: joinings.employmentId,
       personId: joinings.personId,
       facts: joinings.facts,
@@ -715,6 +732,8 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
   if (requisition) {
     const opening = await openingOf(ctx, requisition.id);
     const application = opening ? await applicationOf(ctx, opening.id, joiner.name) : undefined;
+    const joining = application ? await joiningOf(ctx, application.id) : undefined;
+    if (joining) return joining.joiningDate;
     const offer = application ? await offerOf(ctx, application.id) : undefined;
     if (offer?.version) return offer.version.joiningDate;
     return requisition.target;
@@ -733,6 +752,136 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
   return day;
 }
 
+// ---------------------------------------------------------------------------- the host rule (floor)
+
+interface Floor {
+  /** The first day a joiner of the entity may join. */
+  day: string;
+  /** The day of the month a pay period starts on (1, or 26 in the demo's cycle). */
+  startDay: number;
+}
+
+/**
+ * The first day a joiner of the legal entity may join: the day after its last closed attendance
+ * period, and the first day of the month after its last locked or paid regular run, whichever is
+ * later. Null while nothing of the entity is closed (the chapter ran before time and pay).
+ */
+async function joiningFloor(ctx: StoryContext, entityCode: string): Promise<Floor | null> {
+  const [entity] = await ctx.db
+    .select({ id: legalEntities.id })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, ctx.orgId), eq(legalEntities.code, entityCode)));
+  if (!entity) return null;
+  const [period] = await ctx.db
+    .select({ to: periodClosePeriods.toDate })
+    .from(periodClosePeriods)
+    .where(
+      and(
+        eq(periodClosePeriods.orgId, ctx.orgId),
+        eq(periodClosePeriods.legalEntityId, entity.id),
+        eq(periodClosePeriods.status, 'closed'),
+      ),
+    )
+    .orderBy(desc(periodClosePeriods.toDate))
+    .limit(1);
+  const [run] = await ctx.db
+    .select({ to: payrollRuns.periodTo })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, ctx.orgId),
+        eq(payrollRuns.legalEntityId, entity.id),
+        eq(payrollRuns.kind, 'regular'),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+      ),
+    )
+    .orderBy(desc(payrollRuns.periodTo))
+    .limit(1);
+  const days: string[] = [];
+  if (period) days.push(addDays(period.to, 1));
+  // A run pays the month its period ends in.
+  if (run) days.push(`${addMonths(monthOf(run.to), 1)}-01`);
+  const day = days.sort().at(-1);
+  const end = period?.to ?? run?.to;
+  if (!day || !end) return null;
+  return { day, startDay: Number(addDays(end, 1).slice(8, 10)) };
+}
+
+/** The pay month whose period holds a date (a period starting on the 26th belongs to the next month). */
+function payMonthOf(date: string, startDay: number): string {
+  if (startDay === 1 || Number(date.slice(8, 10)) < startDay) return monthOf(date);
+  return addMonths(monthOf(date), 1);
+}
+
+const longDate = (date: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+
+const longMonth = (month: string) =>
+  new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    new Date(`${month}-01T00:00:00Z`),
+  );
+
+/**
+ * The host rule, checked when the storyline reaches the joining (after the offer is accepted): a
+ * joiner not yet converted whose joining day falls before the entity's floor joins on the floor's
+ * first working day instead (never after the story's today). The joining record moves through the
+ * joining module's own postponement, by HR, on a day before the new date (right after the acceptance
+ * while onboarding is still to do, else after the desk checks); everything still to do follows the
+ * new day. Returns the run with the joining day it has now.
+ */
+async function settleJoiningDay(run: Run, applicationId: string): Promise<Run> {
+  const { ctx, tally, joiner } = run;
+  let joining = await joiningOf(ctx, applicationId);
+  if (joining && joining.status !== 'preparing') return run;
+  const floor = await joiningFloor(ctx, joiner.seat.entity);
+  if (!floor || run.j >= floor.day) return run;
+  let day = floor.day;
+  while (!isWorkingDay(day) && addDays(day, 1) <= ctx.today) day = addDays(day, 1);
+  if (day > ctx.today)
+    refuse('the joining day', `no day before today is open (the first open day is ${floor.day})`);
+  const moved: Run = { ...run, j: day };
+  if (!joining) {
+    await step('opening the joining', () =>
+      at(run, -37, '10:00', () => ctx.as(HR, (s) => openJoining(s, applicationId))),
+    );
+    joining = await joiningOf(ctx, applicationId);
+  }
+  if (!joining) refuse('the joining', 'it was not opened');
+  const joiningId = joining.id;
+  if (joining.joiningDate !== day) {
+    const kase = await caseOf(ctx, applicationId);
+    const when = (work: () => Promise<unknown>) =>
+      kase?.status === 'verified' ? at(moved, -6, '17:30', work) : at(run, -37, '11:30', work);
+    await step('postponing the joining', () =>
+      when(() =>
+        ctx.as(HR, (s) =>
+          postponeJoining(s, joiningId, {
+            newDate: day,
+            reason: 'The candidate joins after the current pay period closes.',
+          }),
+        ),
+      ),
+    );
+  }
+  tally.note(
+    `${joiner.name} joins on ${longDate(day)} (after the letters were drawn); in pay from the ${longMonth(payMonthOf(day, floor.startDay))} run`,
+  );
+  if (joiner.confirmationDue) {
+    const months = await probationMonths(ctx, joiner.seat.grade, day);
+    const end = months ? probationEndFor(day, months) : null;
+    if (end && end > addDays(ctx.today, 14))
+      tally.note(
+        `${joiner.name}'s confirmation falls due on ${longDate(end)} (the joining day moved past the closed months)`,
+      );
+  }
+  return moved;
+}
+
 // ---------------------------------------------------------------------------------- the storyline
 
 interface Run {
@@ -744,8 +893,19 @@ interface Run {
   render: () => Promise<Parameters<typeof runLetterSweep>[1]['renderer'] | null>;
 }
 
-const instant = (run: Run, offset: number, hhmm: string) =>
-  run.ctx.clock.at(dayOf(run.j, offset), hhmm);
+/** The instant of a step `offset` days from J; a day after J is never later than the story's today. */
+function instant(run: Run, offset: number, hhmm: string): Date {
+  const day = dayOf(run.j, offset);
+  return run.ctx.clock.at(offset > 0 && day > run.ctx.today ? run.ctx.today : day, hhmm);
+}
+
+/** One step on a given date (a weekend moves back to Friday), at its story instant. */
+function onDay<R>(run: Run, date: string, hhmm: string, work: (now: Date) => Promise<R>) {
+  let day = date;
+  while (!isWorkingDay(day)) day = addDays(day, -1);
+  const now = run.ctx.clock.at(day, hhmm);
+  return atStoryTime(now, () => work(now));
+}
 
 /** One step at its story instant: the process clock reads it, and `now` is passed where taken. */
 function at<R>(run: Run, offset: number, hhmm: string, work: (now: Date) => Promise<R>) {
@@ -1526,8 +1686,65 @@ async function signPolicies(
 
 type Task = Awaited<ReturnType<typeof tasksOf>>[number];
 
+/*
+ * The joining tasks. The seeded templates (joining seed: laptop, email account, SIM card, identity
+ * card, desk or protective equipment, induction, team introduction, first-week goals, buddy welcome,
+ * bringing the originals) are all due between three days before the joining day and the day itself;
+ * none is due after it, and the plan templates are a first-day and first-week agenda, not tasks. So
+ * every task is done by its owner on its due date (the working day before, for a weekend), and the
+ * new joiner keeps at most ONE open: a task that does not block the conversion whose due date is two
+ * to five days before the story's today (the reporting manager's first-week goals first, then the
+ * team introduction, then any other), so it reads "a few days overdue". With the joining day about a
+ * month back (or moved to the first open day of the entity) no due date is that recent, and then no
+ * task stays open: one a month late would only read as neglect. A task kept open on one run that is
+ * more than five days overdue on a later run is done then, three days after it was due.
+ */
+function keptOpen(run: Run, tasks: readonly Task[]): string | null {
+  if (!run.joiner.leaveOpen) return null;
+  const from = addDays(run.ctx.today, -5);
+  const to = addDays(run.ctx.today, -2);
+  const rank = (t: Task) =>
+    t.key === 'first_week_plan' ? 0 : t.key === 'team_introduction' ? 1 : 2;
+  const fits = tasks
+    .filter(
+      (t) =>
+        t.status === 'open' &&
+        !t.blocksConversion &&
+        t.ownerKind !== 'joiner' &&
+        t.dueDate >= from &&
+        t.dueDate <= to,
+    )
+    .sort((a, b) => rank(a) - rank(b));
+  return fits[0]?.id ?? null;
+}
+
+/** Before the conversion: every open task but the one kept open, by its owner, on its due date. */
+async function tasksBeforeJoining(run: Run, joiningId: string, candidate: Actor) {
+  const tasks = await tasksOf(run.ctx, joiningId);
+  const keep = keptOpen(run, tasks);
+  let early = 0;
+  let onTheDay = 0;
+  for (const task of tasks) {
+    if (task.status !== 'open' || task.id === keep) continue;
+    const day = task.dueDate < run.j ? task.dueDate : run.j;
+    // On the joining day itself, before the joining report (09:30).
+    const hhmm = day === run.j ? timeOf(9, onTheDay++, 4) : timeOf(11, early++);
+    await closeTask(run, task, candidate, day, hhmm);
+  }
+}
+
+/** After joining: a task left open that is now more than five days overdue is done (late). */
+async function overdueTasks(run: Run, joiningId: string, candidate: Actor) {
+  const limit = addDays(run.ctx.today, -5);
+  const late = (await tasksOf(run.ctx, joiningId)).filter(
+    (t) => t.status === 'open' && t.dueDate < limit,
+  );
+  for (const [i, task] of late.entries())
+    await closeTask(run, task, candidate, addDays(task.dueDate, 3), timeOf(16, i, 10));
+}
+
 /** A joining task closed by its owner: the role's login, the assignee, the joiner, else HR. */
-async function closeTask(run: Run, task: Task, actor: Actor, offset: number, hhmm: string) {
+async function closeTask(run: Run, task: Task, actor: Actor, date: string, hhmm: string) {
   const { ctx, tally } = run;
   const roleLogin: Record<string, string> = {
     it_support: 'itsupport',
@@ -1535,7 +1752,7 @@ async function closeTask(run: Run, task: Task, actor: Actor, offset: number, hhm
   };
   const note = 'Done (demo story).';
   await step(`the task ${task.key}`, () =>
-    at(run, offset, hhmm, async () => {
+    onDay(run, date, hhmm, async () => {
       if (task.ownerKind === 'joiner') {
         await withScope(ctx.db, actor, (s) => completeMyTask(s, task.id));
         return;
@@ -1577,15 +1794,8 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
   if (joining.status === 'preparing') {
     await signPolicies(run, candidate, 'before_joining', -5);
 
-    // Before the day: what must be done before converting, by its owners; the joiner brings the
-    // originals on the day. The joiner who is long past joining has everything done.
-    const tasks = (await tasksOf(ctx, joiningId)).filter((t) => t.status === 'open');
-    let i = 0;
-    for (const task of tasks) {
-      if (task.ownerKind === 'joiner') await closeTask(run, task, candidate, 0, '09:00');
-      else if (task.blocksConversion) await closeTask(run, task, candidate, -4, timeOf(11, i++));
-      else if (!joiner.leaveOpen) await closeTask(run, task, candidate, -1, timeOf(15, i++));
-    }
+    // Every task by its owner on its due date; the new joiner may keep one open (see `keptOpen`).
+    await tasksBeforeJoining(run, joiningId, candidate);
 
     const [report] = await ctx.db
       .select({ signState: joiningReports.signState, confirmedAt: joiningReports.confirmedAt })
@@ -1733,25 +1943,16 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
     await signPolicies(run, employee, 'after_joining', 2);
   }
 
-  // The new joiner: two tasks done by their owners on the day, the reporting manager's left open.
-  if (joiner.leaveOpen) {
-    const open = (await tasksOf(ctx, joiningId)).filter((t) => t.status === 'open');
-    const keep = new Set(
-      open
-        .filter((t) => t.ownerKind === 'reporting_manager')
-        .slice(0, 2)
-        .map((t) => t.id),
-    );
-    for (const [i, task] of open.filter((t) => !keep.has(t.id)).entries())
-      await closeTask(run, task, candidate, 0, timeOf(16, i, 10));
-  }
+  await overdueTasks(run, joiningId, candidate);
 }
 
-async function storyline(run: Run) {
-  const { ctx, joiner } = run;
-  const openingId = await openingFor(run);
-  const { applicationId, candidateUserId } = await applied(run, openingId);
-  await offered(run, applicationId, candidateUserId);
+async function storyline(first: Run) {
+  const { ctx, joiner } = first;
+  const openingId = await openingFor(first);
+  const { applicationId, candidateUserId } = await applied(first, openingId);
+  await offered(first, applicationId, candidateUserId);
+  // What is done keeps its day; what is still to do follows the joining day the host rule allows.
+  const run = await settleJoiningDay(first, applicationId);
   const candidate = await candidateActor(ctx, candidateUserId, joiner);
 
   let kase = await caseOf(ctx, applicationId);
