@@ -1,5 +1,6 @@
 import { joinerChapter } from './joiner';
 import { leaverChapter } from './leaver';
+import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import type { Chapter } from './shared';
 import { timeChapter } from './time';
@@ -13,4 +14,10 @@ export type { Chapter } from './shared';
  * Exit cases (offboarding) are not on main yet: a chapter `exits` belongs after `settlements` once
  * the offboarding module lands (an exit case opened, its clearances and a relieving letter).
  */
-export const CHAPTERS: Chapter[] = [peopleChapter, joinerChapter, leaverChapter, timeChapter];
+export const CHAPTERS: Chapter[] = [
+  peopleChapter,
+  joinerChapter,
+  leaverChapter,
+  timeChapter,
+  payChapter,
+];

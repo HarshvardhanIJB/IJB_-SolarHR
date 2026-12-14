@@ -114,6 +114,8 @@ export const CAST: CastMember[] = [
       costCentre: 'CC-100',
     },
     bandAt: 0.45,
+    // A second payroll person: a run and a settlement need a preparer and a different checker.
+    login: { key: 'payrollexec', role: 'payroll' },
   },
   {
     key: 'nandini',
