@@ -137,6 +137,28 @@ test('HR approves with the last working day', async ({ browser, baseURL }) => {
   await page.context().close();
 });
 
+test('the draft settlement says why it cannot be sent, with the exit, before anyone presses', async ({
+  browser,
+  baseURL,
+}) => {
+  const env = readEnv();
+  const { id } = await caseOf(env.persons.story);
+  const [row] = await query<{ settlement_id: string }>(
+    `select settlement_id from exit_cases where id = $1`,
+    [id],
+  );
+  const page = await open(browser, baseURL!, OFF_PAYROLL_STATE);
+  await page.goto(`/staff/payroll/settlements/${row!.settlement_id}`);
+  const blocked = page.getByTestId('blocked');
+  await expect(blocked).toContainText('Exit clearance is not complete.');
+  await expect(blocked.getByRole('link', { name: 'Open the exit' })).toHaveAttribute(
+    'href',
+    `/staff/people/exits/${id}`,
+  );
+  await expect(page.getByTestId('send')).toBeDisabled();
+  await page.context().close();
+});
+
 for (const [desk, state, item] of [
   ['IT', OFF_IT_STATE, 'IT'],
   ['administration', OFF_OFFICE_STATE, 'Administration'],
