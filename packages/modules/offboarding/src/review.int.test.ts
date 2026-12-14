@@ -4,6 +4,7 @@ import { exitCases, exitEvents, people } from '@solarhr/db';
 import {
   approveRequest,
   getRequestDetail,
+  insertWorkflowVersion,
   loadActor,
   searchRequests,
   withScope,
@@ -430,5 +431,37 @@ describe.skipIf(!gate.available)('second review guards (database)', { timeout: 1
       'errors.offboarding.endChanged',
     );
     expect((await caseRow(row.id)).stage).toBe('approved');
+  });
+
+  // Last in the file: it changes the termination route for whatever is raised after it.
+  it('refuses unpaid pay in lieu at HR’s own step, where the route has a step after it', async () => {
+    await insertWorkflowVersion(t.client.db, t.orgId, {
+      entityType: 'offboarding.termination',
+      name: 'HR, then a director (a test route)',
+      effectiveFrom: new Date(),
+      fallbackRoleKey: 'hr_admin',
+      steps: [
+        { name: 'HR', approver: { kind: 'role', ref: 'hr_admin' } },
+        { name: 'Director', approver: { kind: 'role', ref: 'director' } },
+      ],
+    });
+    await rewrite(
+      `update rule_versions set "values" = jsonb_set("values", '{pay_notice_shortfall,value}', 'false')
+        where org_id = $1 and pack_key = 'settlement_policy'`,
+      [t.orgId],
+    );
+    // The one refused above, taken back and raised again so that it takes the new route.
+    await as(hr, (s) => withdrawExit(s, held.decision!));
+    const id = await raise('POS-0001', 'termination');
+    expect(
+      await refusal(
+        decide(id, 'approve', {
+          lastDay: soon,
+          release: 'in_lieu',
+          releaseReason: 'Said at the desk (invented)',
+        }),
+      ),
+    ).toBe('errors.offboarding.inLieuNotPaid');
+    expect(await caseRow(id)).toMatchObject({ stage: 'pending', release: 'waiver' });
   });
 });
