@@ -420,6 +420,57 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-expenses':
+        specifier: workspace:*
+        version: link:../expenses
+      '@solarhr/module-joining':
+        specifier: workspace:*
+        version: link:../joining
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../movements
+      '@solarhr/module-offers':
+        specifier: workspace:*
+        version: link:../offers
+      '@solarhr/module-onboarding':
+        specifier: workspace:*
+        version: link:../onboarding
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-payroll-outputs':
+        specifier: workspace:*
+        version: link:../payroll-outputs
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
+      '@solarhr/module-recruitment':
+        specifier: workspace:*
+        version: link:../recruitment
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../settlements
+      '@solarhr/module-statutory':
+        specifier: workspace:*
+        version: link:../statutory
       pg:
         specifier: 8.23.1
         version: 8.23.1

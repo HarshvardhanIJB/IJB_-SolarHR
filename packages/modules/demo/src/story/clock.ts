@@ -1,0 +1,133 @@
+import { businessDate } from '@solarhr/core';
+import { setClockOverride } from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { setExpensesClockOverride } from '@solarhr/module-expenses';
+import { setLeaveClockOverride } from '@solarhr/module-leave';
+import { setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
+import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { setSettlementsClockOverride } from '@solarhr/module-settlements';
+
+/*
+ * One clock for the whole demo story. "Today" is the organisation's business date when the story runs
+ * (DEMO_STORY_TODAY=YYYY-MM-DD pins it, for tests and for a local run). Every event is placed relative
+ * to it, and the modules whose services read a clock of their own are pinned to the instant of the
+ * event being written (their exported clock overrides), so a service sees the day the story is at.
+ * Pure date arithmetic on YYYY-MM-DD strings (UTC days: no time zone enters a date here).
+ */
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The story's today: the pinned date, or the organisation's date now. */
+export function storyToday(timeZone: string, pinned = process.env['DEMO_STORY_TODAY']): string {
+  if (pinned) {
+    if (!DATE.test(pinned) || Number.isNaN(Date.parse(`${pinned}T00:00:00Z`)))
+      throw new Error(`DEMO_STORY_TODAY is not a date (YYYY-MM-DD): ${pinned}`);
+    return pinned;
+  }
+  return businessDate(timeZone);
+}
+
+/** The date of an instant in a time zone. */
+export const businessDateOf = (at: Date, timeZone: string): string => businessDate(timeZone, at);
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** YYYY-MM of a date. */
+export const monthOf = (date: string): string => date.slice(0, 7);
+
+/** A month moved by n (YYYY-MM). */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  const index = y * 12 + (m - 1) + n;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+export function lastDayOf(month: string): string {
+  return addDays(`${addMonths(month, 1)}-01`, -1);
+}
+
+/** Months from `from` to `to`, both included. */
+export function monthsBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let m = from; m <= to; m = addMonths(m, 1)) out.push(m);
+  return out;
+}
+
+/** 0 = Sunday. */
+export const weekday = (date: string): number => new Date(`${date}T00:00:00Z`).getUTCDay();
+
+export function eachDay(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/**
+ * The attendance period a pay month reads (the demo cycle starts on `startDay`, 26 in the seed): for
+ * December with start day 26 it is 26 November to 25 December.
+ */
+export function periodOfMonth(month: string, startDay: number): { from: string; to: string } {
+  if (startDay === 1) return { from: `${month}-01`, to: lastDayOf(month) };
+  const previous = addMonths(month, -1);
+  return {
+    from: `${previous}-${String(startDay).padStart(2, '0')}`,
+    to: `${month}-${String(startDay - 1).padStart(2, '0')}`,
+  };
+}
+
+/** A small stable number from a text (spreading variety over people and days without randomness). */
+export function hashOf(text: string): number {
+  let h = 2166136261;
+  for (const ch of text) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export class StoryClock {
+  constructor(
+    readonly timeZone: string,
+    readonly today: string,
+  ) {}
+
+  /** The instant of a wall-clock time on a date, in the organisation's zone. */
+  at(date: string, hhmm = '10:00'): Date {
+    return new Date(zonedMs(date, hhmm, this.timeZone));
+  }
+
+  /**
+   * The story's "now" for things that happen today: a fixed morning time on today, or the real time
+   * when that is earlier (so nothing is stamped ahead of the real clock on a real-time run).
+   */
+  get now(): Date {
+    const morning = this.at(this.today, '09:30');
+    const real = new Date();
+    return businessDate(this.timeZone, real) === this.today && real < morning
+      ? new Date(real.getTime() - 60_000)
+      : morning;
+  }
+
+  get yesterday(): string {
+    return addDays(this.today, -1);
+  }
+
+  get month(): string {
+    return monthOf(this.today);
+  }
+
+  /** Pins the clocks of the modules that read one of their own (null puts the real clock back). */
+  pin(instant: Date | null): void {
+    const fn = instant ? () => instant : null;
+    setClockOverride(fn);
+    setLeaveClockOverride(fn);
+    setPeriodCloseClockOverride(fn);
+    setPayrollRunClockOverride(fn);
+    setExpensesClockOverride(fn);
+    setSettlementsClockOverride(fn);
+  }
+}
