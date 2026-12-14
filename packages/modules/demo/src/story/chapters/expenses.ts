@@ -1,0 +1,296 @@
+import { crc32, deflateSync } from 'node:zlib';
+import { and, eq } from '@solarhr/db/orm';
+import { expenseBills, expenseClaims } from '@solarhr/db';
+import {
+  addBill,
+  chooseRoute,
+  completeBillUpload,
+  createClaim,
+  decideLine,
+  finishVerification,
+  paySeparately,
+  recordOriginals,
+  rejectClaim,
+  requestBillUpload,
+  sendClaimBack,
+  submitClaim,
+  type BillInput,
+} from '@solarhr/module-expenses';
+import { addDays, addMonths } from '../clock';
+import type { StoryContext, Tally } from '../context';
+import { timeline } from '../timeline';
+import { part, type Chapter } from './shared';
+
+/*
+ * Money out: expense claims at every stage, each made by the claimant through the claim screens'
+ * services (bills typed, a receipt image uploaded through a signed address, submitted), checked at the
+ * desk, decided by the reporting manager and paid by payroll. Two claims of the first history month
+ * are approved with their originals in before that month's run, which pays them with the salary;
+ * one is paid separately by bank transfer; the rest wait at each stage today. Expenses has no
+ * advances yet, so the story has none.
+ */
+
+const VERIFIER = 'hrexec';
+const PAYER = 'payrollexec';
+
+/** A small, plain PNG of a receipt-like page (the expenses browser tests' image): the same bytes each time. */
+function receiptPng(seed = 0): Buffer {
+  const w = 240;
+  const h = 360;
+  const raw = Buffer.alloc((w * 3 + 1) * h, 0xf2);
+  for (let y = 0; y < h; y += 1) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x += 1) {
+      const line =
+        y > 30 && y < 330 && (y - 30) % 18 < 6 && x > 24 && x < 216 - ((y * 7 + seed * 13) % 90);
+      const v = line || y === 20 || y === 340 ? 0x2a : 0xf2;
+      const o = y * (w * 3 + 1) + 1 + x * 3;
+      raw[o] = v;
+      raw[o + 1] = v;
+      raw[o + 2] = v;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(w, 0);
+  header.writeUInt32BE(h, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+type Stage =
+  | 'salary_paid'
+  | 'paid_separately'
+  | 'approved'
+  | 'with_manager'
+  | 'at_desk'
+  | 'sent_back'
+  | 'rejected'
+  | 'draft';
+
+interface ClaimPlan {
+  who: string;
+  manager: string;
+  purpose: string;
+  /** 'first' = the first month of the history (paid with its salary), 'second' = the next, 'now' = this week. */
+  when: 'first' | 'second' | 'now';
+  stage: Stage;
+  bills: Omit<BillInput, 'billDate'>[];
+}
+
+const CLAIMS: ClaimPlan[] = [
+  {
+    who: 'employee',
+    manager: 'manager',
+    purpose: 'Site visit to the Nashik rooftop project',
+    when: 'first',
+    stage: 'salary_paid',
+    bills: [
+      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cab to the site and back', amountPaise: 140_000n },
+      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Lunch at the site', amountPaise: 45_000n },
+    ],
+  },
+  {
+    who: 'interviewer',
+    manager: 'manager',
+    purpose: 'Design review at the Ahmedabad branch',
+    when: 'first',
+    stage: 'salary_paid',
+    bills: [
+      { categoryCode: 'LODGING', vendor: 'Demo Lodge', description: 'One night near the branch', amountPaise: 260_000n },
+      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Dinner during the review', amountPaise: 60_000n },
+    ],
+  },
+  {
+    who: 'itsupport',
+    manager: 'director',
+    purpose: 'Replacement charger for a site laptop',
+    when: 'second',
+    stage: 'paid_separately',
+    bills: [
+      { categoryCode: 'OFFICE', vendor: 'Demo Electronics', description: 'Laptop charger', amountPaise: 180_000n },
+    ],
+  },
+  {
+    who: 'officeadmin',
+    manager: 'director',
+    purpose: 'Courier and stationery for the office',
+    when: 'now',
+    stage: 'approved',
+    bills: [
+      { categoryCode: 'OFFICE', vendor: 'Demo Stationers', description: 'Files and printer paper', amountPaise: 95_000n },
+    ],
+  },
+  {
+    who: 'employee',
+    manager: 'manager',
+    purpose: 'Cab to the client office in Hinjewadi',
+    when: 'now',
+    stage: 'with_manager',
+    bills: [
+      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cab to the client and back', amountPaise: 85_000n },
+    ],
+  },
+  {
+    who: 'interviewer',
+    manager: 'manager',
+    purpose: 'Lunch with the module vendor team',
+    when: 'now',
+    stage: 'at_desk',
+    bills: [
+      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Working lunch', amountPaise: 70_000n },
+    ],
+  },
+  {
+    who: 'itsupport',
+    manager: 'director',
+    purpose: 'Meal during the night server move',
+    when: 'now',
+    stage: 'sent_back',
+    bills: [
+      { categoryCode: 'MEALS', vendor: 'Demo Cafe', description: 'Dinner during the move', amountPaise: 40_000n },
+    ],
+  },
+  {
+    who: 'manager',
+    manager: 'director',
+    purpose: 'Taxi home after the late design review',
+    when: 'now',
+    stage: 'rejected',
+    bills: [
+      { categoryCode: 'LOCAL_TRAVEL', vendor: 'Demo Cabs', description: 'Cab home', amountPaise: 65_000n },
+    ],
+  },
+  {
+    who: 'officeadmin',
+    manager: 'director',
+    purpose: 'Plants for the reception',
+    when: 'now',
+    stage: 'draft',
+    bills: [
+      { categoryCode: 'OFFICE', vendor: 'Demo Nursery', description: 'Two potted plants', amountPaise: 120_000n },
+    ],
+  },
+];
+
+async function attach(ctx: StoryContext, who: string, billId: string, seed: number) {
+  const bytes = receiptPng(seed);
+  const ticket = await ctx.as(who, (s) =>
+    requestBillUpload(s, billId, {
+      fileName: 'receipt.png',
+      mediaType: 'image/png',
+      sizeBytes: bytes.length,
+    }),
+  );
+  const response = await fetch(ticket.url, {
+    method: 'PUT',
+    headers: ticket.headers,
+    body: new Uint8Array(bytes),
+  });
+  if (!response.ok) throw new Error(`receipt upload refused by the storage (${response.status})`);
+  await ctx.as(who, (s) => completeBillUpload(s, billId, ticket.intentId));
+}
+
+async function verifyAll(ctx: StoryContext, claimId: string, verifier: string, at: Date) {
+  const bills = await ctx.db
+    .select({ id: expenseBills.id })
+    .from(expenseBills)
+    .where(eq(expenseBills.claimId, claimId));
+  for (const bill of bills)
+    await ctx.as(verifier, (s) => decideLine(s, bill.id, { decision: 'accept' }));
+  await ctx.as(verifier, (s) => finishVerification(s, claimId, { now: at }));
+}
+
+export const expensesChapter: Chapter = {
+  key: 'expenses',
+  dependsOn: ['people'],
+  order: ['claims added', 'claims kept'],
+  async run(ctx, tally) {
+    const line = await timeline(ctx);
+    let seed = 0;
+    for (const plan of CLAIMS) {
+      if (!(await ctx.hasUser(plan.who))) continue;
+      const userId = await ctx.userId(plan.who);
+      const [existing] = await ctx.db
+        .select({ id: expenseClaims.id })
+        .from(expenseClaims)
+        .where(
+          and(
+            eq(expenseClaims.orgId, ctx.orgId),
+            eq(expenseClaims.purpose, plan.purpose),
+            eq(expenseClaims.createdBy, userId),
+          ),
+        );
+      if (existing) {
+        tally.add('claims kept');
+        continue;
+      }
+      const month = plan.when === 'first' ? line.start : addMonths(line.start, 1);
+      const billDate =
+        plan.when === 'now' ? addDays(ctx.today, -3) : `${month}-${plan.when === 'first' ? '06' : '09'}`;
+      const submitted = plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 2), '10:00');
+      const decided = plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 5), '12:00');
+      ctx.clock.pin(submitted);
+      await part(tally, `the claim "${plan.purpose}"`, async () => {
+        const claim = await ctx.as(plan.who, (s) => createClaim(s, { purpose: plan.purpose }));
+        for (const bill of plan.bills) {
+          const view = await ctx.as(plan.who, (s) => addBill(s, claim.id, { ...bill, billDate }));
+          await attach(ctx, plan.who, view.id, (seed += 1));
+        }
+        tally.add('claims added');
+        if (plan.stage === 'draft') return;
+        await ctx.as(plan.who, (s) => submitClaim(s, claim.id, { now: submitted }));
+        const verifier = plan.who === VERIFIER ? 'payroll' : VERIFIER;
+        if (plan.stage === 'at_desk') return;
+        ctx.clock.pin(decided);
+        if (plan.stage === 'sent_back') {
+          await ctx.as(verifier, (s) =>
+            sendClaimBack(s, claim.id, 'Please add the bill number from the restaurant receipt.'),
+          );
+          return;
+        }
+        if (plan.stage === 'rejected') {
+          await ctx.as(verifier, (s) =>
+            rejectClaim(s, claim.id, 'A cab home after work is not a business expense under the policy.'),
+          );
+          return;
+        }
+        await verifyAll(ctx, claim.id, verifier, decided);
+        if (plan.stage === 'with_manager') return;
+        await ctx.approveAll('expenses.claim', claim.id, [plan.manager, 'payroll', 'director'], decided);
+        if (plan.stage === 'approved') return;
+        await ctx.as(PAYER, (s) => recordOriginals(s, claim.id, { receivedOn: billDate > ctx.today ? ctx.today : addDays(billDate, 5) }));
+        if (plan.stage === 'salary_paid') {
+          await ctx.as(PAYER, (s) => chooseRoute(s, claim.id, 'salary'));
+          return;
+        }
+        await ctx.as(PAYER, (s) => chooseRoute(s, claim.id, 'separate'));
+        await ctx.as(PAYER, (s) =>
+          paySeparately(
+            s,
+            {
+              claimIds: [claim.id],
+              paidOn: addDays(billDate, 7),
+              mode: 'bank_transfer',
+              reference: `UTR-DEMO-EXP-${billDate.replaceAll('-', '')}`,
+            },
+            { now: ctx.clock.at(addDays(billDate, 7), '15:00') },
+          ),
+        );
+      });
+    }
+  },
+};
