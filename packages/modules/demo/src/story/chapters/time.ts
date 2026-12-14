@@ -355,6 +355,7 @@ async function leaveOfMonth(
   month: string,
   holidays: Set<string>,
   places: Places,
+  beforeApply: () => Promise<void>,
 ): Promise<void> {
   const types = await leaveTypeIds(ctx);
   for (const plan of plans) {
@@ -384,6 +385,8 @@ async function leaveOfMonth(
     }
     const applied =
       plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(from, -5), '11:00');
+    ctx.clock.pin(applied);
+    await beforeApply();
     ctx.clock.pin(applied);
     await part(tally, `leave of ${plan.who} from ${from}`, async () => {
       const request = await ctx.as(plan.who, (s) =>
@@ -897,11 +900,18 @@ export const timeChapter: Chapter = {
       const isCurrent = month === line.current;
       const { from, to } = line.period(month);
       // Leave, the variety of the month and its punches up to yesterday.
-      await accrue(ctx, line, isCurrent ? ctx.clock.yesterday : to);
+      // Accrual runs (as the leave job would) only before the story applies for leave, so a later
+      // release that applies for none writes nothing, not even an empty accrual entry.
+      let accrued = false;
+      const accrueFirst = async () => {
+        if (accrued) return;
+        accrued = true;
+        await accrue(ctx, line, isCurrent ? ctx.clock.yesterday : to);
+      };
       const leavePlans = LEAVE_PLAN.filter((p) =>
         isCurrent ? p.month === 'current' && index === HISTORY_INDEX : p.month === index,
       );
-      await leaveOfMonth(ctx, tally, leavePlans, month, holidays, places);
+      await leaveOfMonth(ctx, tally, leavePlans, month, holidays, places, accrueFirst);
       const taken = await leaveDays(ctx, from, to);
       const lastDay = isCurrent || to >= ctx.today ? ctx.clock.yesterday : to;
       if (lastDay < from) continue;

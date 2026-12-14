@@ -1,9 +1,11 @@
-import { and, eq, ne } from '@solarhr/db/orm';
+import { and, eq, isNull, ne } from '@solarhr/db/orm';
 import {
+  employments,
   payrollAdjustments,
   payrollHolds,
   payrollPayGroups,
   payrollRuns,
+  positionVersions,
   settlements,
 } from '@solarhr/db';
 import {
@@ -151,6 +153,13 @@ async function variety(
   for (const plan of plans) {
     const person = await personByName(ctx, plan.who);
     if (!person) continue;
+    // Only on the run of the person's own legal entity (each pay group pays one entity).
+    const [seat] = await ctx.db
+      .select({ legalEntityId: positionVersions.legalEntityId })
+      .from(employments)
+      .innerJoin(positionVersions, eq(positionVersions.positionId, employments.positionId))
+      .where(and(eq(employments.id, person.employmentId), isNull(positionVersions.effectiveTo)));
+    if (seat?.legalEntityId !== run.legalEntityId) continue;
     const table = plan.kind === 'hold' ? payrollHolds : payrollAdjustments;
     const [existing] = await ctx.db
       .select({ id: table.id, status: table.status })

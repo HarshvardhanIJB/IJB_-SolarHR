@@ -5,6 +5,7 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq } from '@solarhr/db/orm';
 import {
   applications,
+  interviewScorecards,
   interviews,
   jobOpenings,
   locations,
@@ -393,6 +394,16 @@ async function interviewedAndDecided(
     ['manager', 4, 'Clear on string sizing and earthing; asked good questions about the site.'],
     ['interviewer', 4, 'Walked through a real layout and its trade-offs calmly.'],
   ] as const) {
+    const [mine] = await ctx.db
+      .select({ status: interviewScorecards.status })
+      .from(interviewScorecards)
+      .where(
+        and(
+          eq(interviewScorecards.interviewId, interviewId),
+          eq(interviewScorecards.interviewerUserId, await ctx.userId(key)),
+        ),
+      );
+    if (mine?.status === 'submitted') continue;
     await part(tally, `the scorecard of ${key} for ${candidate}`, async () => {
       await ctx.as(key, (s) =>
         submitScorecard(s, {
