@@ -479,7 +479,7 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
         [personId, TODAY],
       );
     const proposals = async () =>
-      (await as(kavita, (s) => loadHome(s, { now: NOW }))).needs.filter(
+      (await as(kavita, (s) => loadHome(s, { now: NOW }))).needsOrdered.filter(
         (n) => n.kind === 'exit_proposal',
       );
     await propose(own);
