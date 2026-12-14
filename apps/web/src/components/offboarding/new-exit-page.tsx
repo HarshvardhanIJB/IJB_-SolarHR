@@ -156,19 +156,12 @@ export function NewExitPage({
                     value={start}
                     onChange={setNoticeStart}
                     today={data.today}
-                    label={t('noticeStart')}
                     testId="notice-start"
                   />
                 </Field>
               )}
               <Field label={noNotice ? t('lastDayNoNotice') : t('lastDay')}>
-                <ExitDate
-                  value={last}
-                  onChange={setLastDay}
-                  today={data.today}
-                  label={noNotice ? t('lastDayNoNotice') : t('lastDay')}
-                  testId="last-day"
-                />
+                <ExitDate value={last} onChange={setLastDay} today={data.today} testId="last-day" />
               </Field>
               {short && (
                 <>

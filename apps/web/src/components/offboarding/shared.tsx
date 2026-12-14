@@ -64,21 +64,20 @@ export function blockText(t: T, code: string | null): string | null {
 
 /**
  * A date field of the offboarding screens: the design system's picker (day first), with "today"
- * the organisation's date the server sent, never the browser's.
+ * the organisation's date the server sent, never the browser's. It takes its name from the `Field`
+ * around it: a label of its own would replace the date the button shows.
  */
 export function ExitDate({
   value,
   onChange,
   today,
   min,
-  label,
   testId,
 }: {
   value: string;
   onChange: (value: string) => void;
   today: string;
   min?: string | undefined;
-  label: string;
   testId?: string;
 }) {
   return (
@@ -87,7 +86,6 @@ export function ExitDate({
         value={value || null}
         onValueChange={(v) => onChange(v ?? '')}
         today={today}
-        aria-label={label}
         {...(min ? { min } : {})}
       />
     </div>

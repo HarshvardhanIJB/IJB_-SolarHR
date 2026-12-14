@@ -146,15 +146,17 @@ for (const [desk, state, item] of [
   test(`the ${desk} desk clears its item`, async ({ browser, baseURL }) => {
     const page = await open(browser, baseURL!, state);
     await page.goto('/staff/people/exits/clearance');
-    await page
-      .getByRole('button', { name: `Cleared: ${item} for ${OFF_PEOPLE.story}`, exact: true })
-      .click();
+    const sign = page.getByRole('button', {
+      name: `Sign off: ${item} for ${OFF_PEOPLE.story}`,
+      exact: true,
+    });
+    await sign.click();
+    // The button goes once the sign-off is saved; the row then says so.
+    await expect(sign).toHaveCount(0);
     const row = page
       .getByTestId('queue-item')
       .filter({ hasText: `${item}:` })
-      .filter({
-        hasText: OFF_PEOPLE.story,
-      });
+      .filter({ hasText: OFF_PEOPLE.story });
     await expect(row.getByText('Cleared', { exact: true })).toBeVisible();
     await page.context().close();
   });
@@ -298,9 +300,13 @@ test('the former employee signs in again, sees only her own things and downloads
   const letters = page.getByTestId('my-letters');
   await expect(letters).toContainText('Relieving letter');
   await expect(letters).toContainText('Experience letter');
-  const popup = page.context().waitForEvent('page');
+  const answer = page.waitForResponse((r) => r.url().includes('offboarding.mine.letter'));
   await page.getByTestId('download-relieving').click();
-  expect((await popup).url()).toContain('http');
+  // The signed link the page was given opens the PDF itself.
+  const link = /"url":("(?:[^"\\]|\\.)*")/.exec(await (await answer).text())?.[1];
+  const file = await page.request.get(JSON.parse(link ?? '""') as string);
+  expect(file.ok()).toBe(true);
+  expect((await file.body()).subarray(0, 5).toString()).toBe('%PDF-');
   // No staff screen is hers any more.
   await page.goto('/staff/people/exits');
   await expect(page.getByTestId('exit-row')).toHaveCount(0);

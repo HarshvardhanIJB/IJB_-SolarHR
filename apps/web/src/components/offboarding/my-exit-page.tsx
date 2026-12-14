@@ -112,7 +112,6 @@ function Resign({ today, noticeDays }: { today: string; noticeDays: number }) {
             onChange={setLastDay}
             today={today}
             min={today}
-            label={t('lastDay')}
             testId="resign-last-day"
           />
         </Field>
@@ -332,7 +331,6 @@ function Exit({ data }: { data: Data }) {
                 onChange={setNewLastDay}
                 today={data.today}
                 min={data.today}
-                label={t('newLastDay')}
                 testId="change-last-day"
               />
             </Field>

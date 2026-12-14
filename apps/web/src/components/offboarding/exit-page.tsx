@@ -192,7 +192,6 @@ function Decide({ view }: { view: View }) {
                 value={lastDay}
                 onChange={setLastDay}
                 today={view.today}
-                label={t('lastDay')}
                 testId="approve-last-day"
               />
             </Field>
@@ -448,7 +447,7 @@ function Clearance({ view }: { view: View }) {
             {view.level !== 'review' && (
               <Link
                 href={`/staff/assets/clearance/${view.person.id}`}
-                className="rounded-control text-accent-ink hover:underline"
+                className="rounded-control text-accent-ink underline"
               >
                 {t('assetsLink')}
               </Link>
@@ -800,7 +799,7 @@ function Change({ view }: { view: View }) {
           {view.changeBlock === 'settlementMoved' && view.settlement?.id && (
             <Link
               href={`/staff/payroll/settlements/${view.settlement.id}`}
-              className="rounded-control text-accent-ink hover:underline"
+              className="rounded-control text-accent-ink underline"
             >
               {t('openSettlement')}
             </Link>
@@ -828,7 +827,6 @@ function Change({ view }: { view: View }) {
                   onChange={setNewLastDay}
                   today={view.today}
                   min={view.today}
-                  label={t('newLastDay')}
                   testId="change-last-day"
                 />
               </Field>
