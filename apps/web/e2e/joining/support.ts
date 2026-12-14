@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hashPassword } from 'better-auth/crypto';
@@ -334,5 +334,6 @@ export async function setPassword(userId: string, password: string): Promise<voi
   );
 }
 
-export const uniqueEmail = (name: string) => `jng-${name}-${randomUUID()}@demo.solarhr.test`;
+export const uniqueEmail = (name: string) =>
+  `jng-${name}-${randomBytes(3).toString('hex')}@demo.solarhr.test`;
 export { JOINERS };
