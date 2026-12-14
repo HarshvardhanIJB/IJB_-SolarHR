@@ -38,6 +38,38 @@ test.afterAll(async () => {
   await closeHiringDb();
 });
 
+/*
+ * What offboarding (WP-54) adds to the navigation, per kind of signed-in person, by label. The
+ * pictures alone cannot see one short entry at the end of a list (it changes fewer pixels than the
+ * tolerance allows), so the entries are also asserted in words. "Exits" opens with
+ * `offboarding.case.read` or `offboarding.resignation.review`, "Exit clearance" with any
+ * `offboarding.clearance.*`, "Leaving" with `offboarding.exit.own` and a person record.
+ */
+const EXIT_ENTRY_LABELS = ['Leaving', 'Exits', 'Exit clearance'];
+const EXIT_ENTRIES: Record<string, string[]> = {
+  admin: ['Exits', 'Exit clearance'],
+  hr_admin: ['Exits', 'Exit clearance'],
+  hr_executive: ['Exits', 'Exit clearance'],
+  payroll: ['Exit clearance'],
+  director: ['Exits'],
+  hiring_manager: ['Exits'],
+  interviewer: [],
+  it_support: ['Exit clearance'],
+  office_admin: ['Exit clearance'],
+  employee: [],
+  former_employee: [],
+};
+/** A login linked to a person also gets their own exit page. */
+const EXIT_ENTRIES_WITH_PERSON = ['Leaving'];
+
+/** The offboarding entries shown: the sidebar, or on a phone the tab bar with "More" open. */
+async function exitEntries(page: Page, phone: boolean): Promise<string[]> {
+  const links = await page
+    .locator(phone ? '[role="dialog"] a[href], nav[data-sh-chrome] a[href]' : 'aside a[href]')
+    .allInnerTexts();
+  return links.map((text) => text.trim()).filter((text) => EXIT_ENTRY_LABELS.includes(text));
+}
+
 /** Makes the window taller until the scrolling list inside `root` fits (at most a few rounds). */
 async function growToFit(page: Page, root: string) {
   for (let round = 0; round < 4; round += 1) {
@@ -91,6 +123,32 @@ async function takePictures(page: Page, phone: boolean, name: string) {
   ).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await expect(page).toHaveScreenshot(`${name}-more.png`);
+}
+
+test('every staff role has its exit entries written down', () => {
+  expect(Object.keys(EXIT_ENTRIES).sort()).toEqual(ROLES.map((r) => r.role).sort());
+});
+
+for (const { role, name } of ROLES) {
+  test(`the navigation for ${role} lists its exit entries`, async ({
+    page,
+    context,
+    baseURL,
+  }, info) => {
+    const phone = info.project.name.endsWith('phone');
+    await signInAs(context, baseURL!, name, [role]);
+    await page.goto('/staff');
+    await settle(page);
+    if (phone) {
+      await page.getByRole('button', { name: 'More' }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    }
+    // The list is there before it is read: every staff member has the home entry.
+    await expect(
+      page.locator(phone ? '[role="dialog"] a[href]' : 'aside a[href]').first(),
+    ).toBeVisible();
+    expect((await exitEntries(page, phone)).sort()).toEqual([...EXIT_ENTRIES[role]!].sort());
+  });
 }
 
 for (const { role, name, themes } of ROLES) {
@@ -147,6 +205,7 @@ for (const { key, name, seat, flag } of PERSON_CASES) {
         wanted.filter((href) => shown.includes(href)),
         `no ${flag} entry (${wanted.join(', ')}) is in the navigation`,
       ).not.toEqual([]);
+      expect(await exitEntries(page, phone)).toEqual(EXIT_ENTRIES_WITH_PERSON);
       if (phone) {
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
         await expect(page.getByRole('dialog')).toHaveCount(0);
