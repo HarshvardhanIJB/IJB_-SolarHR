@@ -62,8 +62,8 @@ export function MyExitPage() {
       <div className="flex flex-col gap-6">
         {data.exit ? (
           <Exit data={data} />
-        ) : data.canResign ? (
-          <Resign today={data.today} noticeDays={data.noticeDays ?? 0} />
+        ) : data.canResign && data.noticeDays !== null ? (
+          <Resign today={data.today} noticeDays={data.noticeDays} />
         ) : (
           <Card>
             <EmptyState illustration="done" title={t('noneTitle')} description={t('noneBody')} />

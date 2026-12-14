@@ -9,6 +9,16 @@ export const NO_NOTICE_REASONS = ['death', 'disablement'] as const;
 
 export type Release = 'none' | 'early_release' | 'waiver';
 
+/**
+ * The grade policy's notice period as days, or null when it says nothing usable. Never zero in
+ * place of a value that is missing or wrong: a zero would raise no shortfall.
+ */
+export function noticeDaysOf(value: string | null): number | null {
+  if (value === null || !/^\d{1,3}$/.test(value.trim())) return null;
+  const days = Number(value.trim());
+  return days <= 365 ? days : null;
+}
+
 /** The day the notice would end: the required days counted from the start, the start included. */
 export function noticeEnds(start: string, requiredDays: number): string {
   return requiredDays > 0 ? addDays(start, requiredDays - 1) : start;

@@ -8,7 +8,14 @@ import {
   settlements,
   type ExitCaseRow,
 } from '@solarhr/db';
-import { isOnlyAdministrator, NotFoundError, type ScopedSession } from '@solarhr/core';
+import {
+  ConflictError,
+  DomainError,
+  isOnlyAdministrator,
+  NotFoundError,
+  type ScopedSession,
+} from '@solarhr/core';
+import { RulesError } from '@solarhr/rules';
 import { employedOn } from '@solarhr/module-settlements';
 import {
   employmentFactsList,
@@ -17,6 +24,7 @@ import {
 } from '@solarhr/module-compensation';
 import { delegated, trustedSession } from './context';
 import { addDays } from './pure/dates';
+import { noticeDaysOf } from './pure/notice';
 
 /** The live employment of a person on a date (a closed seat period of a mover is never it). */
 export async function liveJob(
@@ -53,23 +61,27 @@ export async function jobOf(
   return job;
 }
 
-/** Days of notice the grade policy requires (the same source `openSettlement` uses). */
+/**
+ * Days of notice the grade policy requires (the same source `openSettlement` uses). Refused when
+ * the policy gives none: nobody resigns, is raised or is shown a date on an assumed zero.
+ */
 export async function gradeNoticeDays(
   s: ScopedSession,
   gradeCode: string,
   asOf: string,
 ): Promise<number> {
+  let value: string | null;
   try {
-    const policy = await gradePolicyFor(
-      delegated(s, ['compensation.policy.read']),
-      gradeCode,
-      asOf,
-    );
-    const days = Math.trunc(Number(policy.noticeDays ?? 0));
-    return Number.isFinite(days) && days >= 0 && days <= 365 ? days : 0;
-  } catch {
-    return 0;
+    value = (await gradePolicyFor(delegated(s, ['compensation.policy.read']), gradeCode, asOf))
+      .noticeDays;
+  } catch (error) {
+    if (error instanceof DomainError || error instanceof RulesError)
+      throw new ConflictError('errors.offboarding.noNotice');
+    throw error;
   }
+  const days = noticeDaysOf(value);
+  if (days === null) throw new ConflictError('errors.offboarding.noNotice');
+  return days;
 }
 
 /** A case by id as trusted code (the caller checks who may see it). */

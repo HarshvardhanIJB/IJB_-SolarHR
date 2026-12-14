@@ -357,6 +357,7 @@
   },
   "errors": {
     "generic": "That could not be done.",
+    "noNotice": "The notice period for this person’s grade could not be read, so nothing was assumed. Someone who manages policies sets it for the grade, then try again.",
     "noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio.",
     "noEmployment": "No current employment was found for this person.",
     "alreadyLeaving": "An end date is already recorded for this employment.",

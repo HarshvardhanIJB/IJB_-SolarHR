@@ -12,6 +12,7 @@ import {
   lettersOffered,
   mergeAccessRecord,
   monthEnd,
+  noticeDaysOf,
   noticeEnds,
   noticeSummary,
   parseChecklist,
@@ -42,6 +43,12 @@ describe('dates', () => {
 });
 
 describe('notice', () => {
+  it('reads the policy value, and never turns a missing or wrong one into zero', () => {
+    expect(noticeDaysOf('60')).toBe(60);
+    expect(noticeDaysOf('0')).toBe(0);
+    for (const bad of [null, '', 'sixty', '-1', '30.5', '366', '3000'])
+      expect(noticeDaysOf(bad)).toBeNull();
+  });
   it('ends the notice the required days after it starts, the start counted', () => {
     expect(noticeEnds('2026-12-01', 60)).toBe('2027-01-29');
     expect(noticeEnds('2026-12-01', 0)).toBe('2026-12-01');

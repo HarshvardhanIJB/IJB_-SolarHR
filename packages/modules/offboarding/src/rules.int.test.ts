@@ -95,6 +95,20 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
       .update(people)
       .set({ userId: t.userId(user) })
       .where(eq(people.id, person(code)));
+  /** The same user, also holding the permission to approve exits. */
+  const mayApprove = (actor: Actor): Actor => ({
+    ...actor,
+    grants: [
+      ...actor.grants,
+      {
+        permission: 'offboarding.case.approve',
+        scopeType: 'all',
+        scopeRef: null,
+        departmentIds: [],
+        roleKey: 'test',
+      },
+    ],
+  });
   /** Approves a pending case with the last day the case asks for (release named when needed). */
   const approveAs = async (actor: Actor, caseId: string, lastDay: string) => {
     const view = await as(actor, (s) => getExit(s, caseId));
@@ -154,13 +168,13 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     expect(await refusal(as(lakshmi, (s) => getExit(s, id)))).toBe('errors.core.notFound');
     expect(await refusal(as(lakshmi, (s) => listExits(s)))).toBe('errors.core.accessDenied');
     expect(await as(manager, (s) => exitOfPerson(s, person('POS-0007')))).toBeNull();
-    // The raiser and the person are refused by the engine; the case stays pending.
-    expect(await refusal(as(hrExec, (s) => approveRequest(s, row.approvalRequestId!)))).not.toBe(
-      'NOT REFUSED',
-    );
-    expect(await refusal(as(lakshmi, (s) => approveRequest(s, row.approvalRequestId!)))).not.toBe(
-      'NOT REFUSED',
-    );
+    // The raiser and the person are refused as such, though both hold the approving permission.
+    expect(
+      await refusal(as(mayApprove(hrExec), (s) => approveRequest(s, row.approvalRequestId!))),
+    ).toBe('errors.approvals.makerChecker');
+    expect(
+      await refusal(as(mayApprove(lakshmi), (s) => approveRequest(s, row.approvalRequestId!))),
+    ).toBe('errors.core.notFound');
     expect((await caseOf(id)).stage).toBe('pending');
     await approveAs(hrAdmin, id, addDays(today, 30));
     expect((await caseOf(id)).stage).toBe('approved');
@@ -192,8 +206,8 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
       }),
     );
     const row = await caseOf(id);
-    expect(await refusal(as(hrAdmin, (s) => approveRequest(s, row.approvalRequestId!)))).not.toBe(
-      'NOT REFUSED',
+    expect(await refusal(as(hrAdmin, (s) => approveRequest(s, row.approvalRequestId!)))).toBe(
+      'errors.approvals.makerChecker',
     );
     const other = await approverOfCase(id);
     expect(other.userId).not.toBe(hrAdmin.userId);
@@ -201,7 +215,7 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     expect(await caseOf(id)).toMatchObject({ stage: 'approved', approvedBy: other.userId });
   });
 
-  it('a termination of an HR person stays out of every read of theirs until decided', async () => {
+  it('a termination of an HR person stays out of every read of theirs unless it is approved', async () => {
     // Rohan holds HR rights (case reading, approvals reading): none of them shows his own termination.
     await t.client.db.insert(roleAssignments).values({
       orgId: t.orgId,
@@ -230,7 +244,7 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     expect((await as(reader, (s) => listExits(s))).rows.map((r) => r.id)).not.toContain(id);
     expect(await refusal(as(reader, (s) => getExit(s, id)))).toBe('errors.core.notFound');
     expect((await as(reader, (s) => myExit(s))).exit).toBeNull();
-    // Another HR reader sees it; once rejected the ordinary reads apply.
+    // Another HR reader sees it; rejected, it stays hidden from the person it was about.
     expect((await as(admin, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
       row.approvalRequestId,
     );
@@ -238,7 +252,13 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     await as(decider, (s) =>
       decideExit(s, { caseId: id, action: 'reject', comment: 'Not proven' }),
     );
-    expect((await as(reader, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
+    expect(await refusal(as(reader, (s) => getRequestDetail(s, row.approvalRequestId!)))).toBe(
+      'errors.core.notFound',
+    );
+    const after = await as(reader, (s) => searchRequests(s, { limit: 500 }));
+    expect(after.map((r) => r.id)).not.toContain(row.approvalRequestId);
+    expect((await as(reader, (s) => myExit(s))).exit).toBeNull();
+    expect((await as(admin, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
       row.approvalRequestId,
     );
   });
@@ -289,8 +309,8 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
       )
     ).rows;
     // The employee cannot approve their own change.
-    expect(await refusal(as(employee, (s) => approveRequest(s, request!.id)))).not.toBe(
-      'NOT REFUSED',
+    expect(await refusal(as(employee, (s) => approveRequest(s, request!.id)))).toBe(
+      'errors.approvals.makerChecker',
     );
     await as(hrAdmin, (s) => approveRequest(s, request!.id));
     const after = await caseOf(id);
@@ -370,17 +390,18 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
       ),
     ).toBe('errors.offboarding.seatTaken');
     // An earlier day is still possible: the seat stays free before the new holder starts.
+    const short = addDays(today, 18) < (await as(rohan, (s) => myExit(s))).exit!.noticeEnds;
     const change = await as(rohan, (s) =>
       requestChange(s, {
         caseId: rohanCase,
         kind: 'change_date',
         newLastDay: addDays(today, 18),
-        release: addDays(today, 18) < row.noticeStart ? 'none' : 'early_release',
-        releaseReason: 'Leaving a week sooner',
+        release: short ? 'early_release' : 'none',
+        releaseReason: short ? 'Leaving a week sooner' : null,
         reason: 'Leaving a week sooner.',
       }),
-    ).catch((e: { code?: string }) => ({ id: e.code ?? 'failed' }));
-    expect(change.id).not.toBe('errors.offboarding.seatTaken');
+    );
+    expect(change.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('refuses a change when the position is closed, when payroll locked the month, when the settlement moved on, and after the last day', async () => {
@@ -495,7 +516,11 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
   it('proposes a retirement ahead of the date, once, and never approves it by itself', async () => {
     // Tarun (POS-0011) reaches the pack's retirement age (58) in 20 days.
     const birthday = addDays(today, 20);
-    const dob = `${Number(birthday.slice(0, 4)) - 58}${birthday.slice(4)}`;
+    // 58 years before a 29 February is never a leap year: born on the 28th then.
+    const dob = `${Number(birthday.slice(0, 4)) - 58}${birthday.slice(4)}`.replace(
+      /-02-29$/,
+      '-02-28',
+    );
     await t.client.pool.query(
       `insert into person_details (org_id, person_id, date_of_birth) values ($1, $2, $3)
        on conflict (person_id) do update set date_of_birth = excluded.date_of_birth`,
