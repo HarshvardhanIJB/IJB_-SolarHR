@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import {
   approvalWorkflows,
+  documentTypes,
   documentTemplates,
   documentTemplateVersions,
   rulePacks,
@@ -196,13 +197,19 @@ export async function seedOffboarding(
   }
 
   await withScope(db, systemActor(orgId), async (s) => {
-    await upsertDocumentType(s, {
-      key: LETTER_DOCUMENT_TYPE,
-      name: 'Exit letter',
-      allowedMediaTypes: ['application/pdf'],
-      maxSizeBytes: 5 * 1024 * 1024,
-      sensitive: false,
-    });
+    // Only when missing: core's upsert rewrites and audits the row on every call.
+    const [type] = await s.tx
+      .select({ id: documentTypes.id })
+      .from(documentTypes)
+      .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.key, LETTER_DOCUMENT_TYPE)));
+    if (!type)
+      await upsertDocumentType(s, {
+        key: LETTER_DOCUMENT_TYPE,
+        name: 'Exit letter',
+        allowedMediaTypes: ['application/pdf'],
+        maxSizeBytes: 5 * 1024 * 1024,
+        sensitive: false,
+      });
     const repo = ruleRepository(s);
     const [pack] = await s.tx
       .select({ key: rulePacks.key })
