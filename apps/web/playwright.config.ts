@@ -1397,6 +1397,22 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // WP-39: a payment to a former employee. A team of its own (legal entity `WPX`, made in the spec's
+    // beforeAll and removed by `fnf-cleanup`): the bonus run approved, September paid, Dev paid after exit
+    // in a supplementary run by four people, the outputs and his payment advice. Signs in Dev himself.
+    {
+      name: 'fnf-after-exit',
+      testMatch: /settlements\/after-exit\.spec\.ts/,
+      dependencies: ['fnf-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: FNF_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
     // ── Assets, record changes, moves and celebrations (WP-55; AST-01, PPL-06, PPL-07, PPL-10). Need the
     // database and MinIO. `ast-setup` makes five invented people on seats of their own (AST-*), their own
     // equipment and kit, and signs in two HR people and one employee; the screens run first (1440 and 360 px,
@@ -1407,7 +1423,7 @@ export default defineConfig({
       name: 'ast-setup',
       testMatch: /assets\/setup\.spec\.ts/,
       teardown: 'ast-cleanup',
-      dependencies: process.env.E2E_AST_ONLY ? [] : ['fnf-keyboard'],
+      dependencies: process.env.E2E_AST_ONLY ? [] : ['fnf-after-exit'],
     },
     { name: 'ast-cleanup', testMatch: /assets\/cleanup\.spec\.ts/ },
     {

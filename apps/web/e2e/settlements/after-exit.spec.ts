@@ -1,0 +1,240 @@
+import { expect, test, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { closeOrgDb } from '../org/db';
+import { signInAs } from '../org/session';
+import {
+  APPROVER_STATE,
+  AX_IDS_FILE,
+  FORMER_STATE,
+  LOGINS,
+  MAKER_STATE,
+  PEOPLE,
+  VERIFIER_STATE,
+} from './env';
+import { expectNoRawKeys, open, session } from './helpers';
+import {
+  closeFnfDb,
+  computeQueuedRuns,
+  createAfterExitStory,
+  loginIdByName,
+  makeOutputs,
+  payAfterExitSeptember,
+  removeAfterExitData,
+  type AfterExitIds,
+} from './support';
+
+/*
+ * WP-39, told on screen by four people: an HR administrator approves the 2025-26 bonus run of a team
+ * whose Dev left on 31 March 2026 (before the September pay month); once September is paid for
+ * everyone else, "Not yet paid" shows Dev with the action, not a dead end. The payroll maker follows
+ * it: opens a supplementary run for September, adds Dev as a former employee (the page says a
+ * recovery he owes is not netted), computes and sends it; a second payroll person verifies, the HR
+ * administrator approves, the maker locks and the second person records the payment. The bonus row
+ * and the bonus run are then paid; the register, the bank file and the journal carry his net to the
+ * paisa; Dev opens his payment advice under his own payslips. Dates are the story's own (the server's
+ * payroll clock), so nothing here depends on today.
+ */
+
+let ids: AfterExitIds;
+const bonusPath = () => `/staff/payroll/bonus/${ids.bonusRunId}`;
+let runPath = '';
+/** Dev's net from the run's people list (paise as text on screen, e.g. "₹12,345.00"). */
+let devNet = '';
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async ({ browser, baseURL }) => {
+  test.setTimeout(900_000);
+  await removeAfterExitData();
+  const [a, b, c] = randomBytes(3);
+  const context = await browser.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` },
+  });
+  const former = await signInAs(context, baseURL!, LOGINS.former, ['employee']);
+  await context.storageState({ path: FORMER_STATE });
+  await context.close();
+  ids = await createAfterExitStory({
+    preparer: await loginIdByName(LOGINS.maker),
+    verifier: await loginIdByName(LOGINS.verifier),
+    approver: await loginIdByName(LOGINS.approver),
+    former: former.id,
+  });
+  writeFileSync(AX_IDS_FILE, JSON.stringify(ids));
+});
+
+test.afterAll(async () => {
+  await closeFnfDb();
+  await closeOrgDb();
+});
+
+const unpaid = (page: Page) => page.getByTestId('bonus-unpaid');
+const devRow = (page: Page) =>
+  unpaid(page).getByTestId('unpaid-row').filter({ hasText: PEOPLE.dev });
+
+test('HR approves the bonus run; Dev, who left before the pay month, is offered a supplementary run', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(300_000);
+  ids ??= JSON.parse(readFileSync(AX_IDS_FILE, 'utf8')) as AfterExitIds;
+  const hr = await session(browser, baseURL!, APPROVER_STATE);
+  await open(hr.page, bonusPath());
+  await hr.page.getByTestId('bonus-approve').click();
+  await expect(unpaid(hr.page)).toBeVisible();
+  // September is not locked yet: Dev waits for it (said in words), never "cannot be paid".
+  await expect(devRow(hr.page)).toHaveAttribute('data-cannot', 'after_exit_month_open');
+  await expect(devRow(hr.page)).toContainText('Left before September 2026');
+
+  // September is paid for everyone still employed; only Dev is left.
+  await payAfterExitSeptember();
+  await hr.page.reload();
+  await expect(unpaid(hr.page).getByTestId('unpaid-row')).toHaveCount(1);
+  await expect(devRow(hr.page)).toHaveAttribute('data-action', 'after_exit_start_run');
+  await expect(devRow(hr.page)).toContainText('payroll pays it after exit');
+  await expect(devRow(hr.page).getByTestId('unpaid-start-run')).toHaveText(
+    'Start the supplementary run',
+  );
+  await expectNoRawKeys(hr.page, 'bonus run, not yet paid');
+  await hr.context.close();
+});
+
+test('payroll opens the supplementary run from that link, adds Dev as a former employee and computes', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(300_000);
+  const hr = await session(browser, baseURL!, APPROVER_STATE);
+  await open(hr.page, bonusPath());
+  const href = await devRow(hr.page).getByTestId('unpaid-start-run').getAttribute('href');
+  await hr.context.close();
+  expect(href).toMatch(
+    /^\/staff\/payroll\?new=supplementary&group=[0-9a-f-]{36}&month=2026-09&add=/,
+  );
+
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  const page = maker.page;
+  await open(page, href!);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Pay month')).toHaveValue('2026-09');
+  await dialog.getByLabel('Name of the run').fill('Bonus after leaving');
+  await page.getByTestId('open-run-confirm').click();
+  await page.waitForURL(/\/staff\/payroll\/runs\/[0-9a-f-]{36}\?tab=people&add=/);
+  runPath = new URL(page.url()).pathname;
+
+  const panel = page.getByTestId('former-panel');
+  await expect(panel).toContainText('Pay a former employee');
+  await expect(panel).toContainText('is not taken from this payment');
+  const option = panel.getByTestId('former-option').filter({ hasText: PEOPLE.dev });
+  await expect(option).toContainText('Left 31 Mar 2026');
+  await expect(option.getByRole('checkbox')).toBeChecked();
+  await panel.getByTestId('former-add').click();
+  const row = page.locator('[data-testid=person-row]:visible').filter({ hasText: PEOPLE.dev });
+  await expect(row).toContainText('Paid after leaving');
+  await expect(panel.getByTestId('former-none')).toBeVisible();
+
+  await open(page, runPath);
+  await page.getByTestId('compute').click();
+  await expect(page.getByTestId('computing')).toBeVisible();
+  await computeQueuedRuns();
+  await expect(page.getByTestId('totals')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('check').filter({ hasText: 'Paid after they left' })).toBeVisible();
+
+  // His calculation: no days, no salary; says when he left.
+  await open(page, `${runPath}?tab=people`);
+  await row.getByTestId('open-sheet').click();
+  await expect(page.getByTestId('after-exit')).toContainText('Left on 31 Mar 2026');
+  await expect(page.getByTestId('net-pay')).toBeVisible();
+  devNet = (await page.getByTestId('net-pay').innerText()).trim();
+  expect(devNet).toMatch(/^₹[\d,]+\.\d{2}$/);
+  await expectNoRawKeys(page, 'after-exit sheet');
+  await maker.context.close();
+});
+
+test('three other people verify, approve and record the payment; the maker locks', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(300_000);
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  const ver = await session(browser, baseURL!, VERIFIER_STATE);
+  const hr = await session(browser, baseURL!, APPROVER_STATE);
+  await open(maker.page, runPath);
+  await maker.page.getByTestId('send').click();
+  await expect(maker.page.getByTestId('run-status')).toHaveText('With the verifier');
+
+  await open(ver.page, runPath);
+  const markAll = ver.page.getByTestId('mark-all');
+  if ((await markAll.count()) > 0) await markAll.click();
+  await ver.page.getByTestId('verify').click();
+  await expect(ver.page.getByTestId('run-status')).toHaveText('With the approver');
+
+  await open(hr.page, runPath);
+  await hr.page.getByTestId('approve').click();
+  await expect(hr.page.getByTestId('run-status')).toHaveText('Approved');
+
+  await open(maker.page, runPath);
+  const lock = maker.page.getByTestId('lock');
+  await lock.scrollIntoViewIfNeeded();
+  const box = (await lock.boundingBox())!;
+  await maker.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await maker.page.mouse.down();
+  await expect(maker.page.getByTestId('run-status')).toHaveText('Locked', { timeout: 15_000 });
+  await maker.page.mouse.up();
+  await makeOutputs();
+
+  // The bank file pays Dev his net, to the paisa.
+  await open(maker.page, `${runPath}/bank`);
+  await maker.page.getByTestId('make-file').click();
+  await maker.page.getByTestId('make-file-confirm').click();
+  await expect(maker.page.getByTestId('file-count')).toHaveText('1');
+  await expect(maker.page.getByTestId('file-total')).toHaveText(devNet);
+
+  await open(ver.page, runPath);
+  await ver.page.getByTestId('pay').click();
+  const pay = ver.page.getByRole('dialog');
+  await pay.getByLabel('Bank reference').fill('UTR-AFTER-EXIT-1');
+  await expect(ver.page.getByTestId('pay-confirm')).toBeEnabled();
+  await ver.page.getByTestId('pay-confirm').click();
+  await expect(ver.page.getByTestId('run-status')).toHaveText('Paid');
+  await Promise.all([maker.context.close(), ver.context.close(), hr.context.close()]);
+});
+
+test('the bonus run is paid; the register and journal agree; Dev opens his payment advice', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(300_000);
+  const hr = await session(browser, baseURL!, APPROVER_STATE);
+  await open(hr.page, bonusPath());
+  await expect(unpaid(hr.page)).toHaveCount(0);
+  await expect(hr.page.getByText('Paid', { exact: true }).first()).toBeVisible();
+  await hr.context.close();
+
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  await open(maker.page, `${runPath}/register`);
+  await expect(maker.page.getByTestId('register-table')).toContainText(PEOPLE.dev);
+  await expect(maker.page.getByTestId('total-net')).toHaveText(devNet);
+  await open(maker.page, `${runPath}/journal`);
+  await expect(maker.page.getByTestId('journal-totals')).toBeVisible();
+  const debit = await maker.page.getByTestId('journal-debit').innerText();
+  expect(debit).toBe(await maker.page.getByTestId('journal-credit').innerText());
+  await expect(maker.page.getByTestId('journal-table')).toContainText(devNet);
+  await maker.context.close();
+
+  const dev = await session(browser, baseURL!, FORMER_STATE);
+  await open(dev.page, '/staff/me/payslips');
+  await dev.page
+    .getByRole('link', { name: /September 2026/ })
+    .first()
+    .click();
+  const sheet = dev.page.getByTestId('payslip-sheet');
+  await expect(sheet).toContainText('Payment advice');
+  await expect(sheet).toContainText('31 Mar 2026');
+  await expect(dev.page.getByTestId('slip-net')).toHaveText(devNet);
+  await expect(dev.page.getByTestId('slip-after-exit')).toContainText('You left on 31 Mar 2026');
+  await expectNoRawKeys(dev.page, 'payment advice');
+  await dev.context.close();
+});
