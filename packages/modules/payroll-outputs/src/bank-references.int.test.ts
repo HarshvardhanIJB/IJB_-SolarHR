@@ -192,7 +192,12 @@ describe.skipIf(!gate.available)('bank file references across pay groups (databa
     await as(st, st.verifier, (s) =>
       recordPaymentStatus(
         s,
-        { paymentId: payment!.id, status: 'returned', reason: 'Account closed', date: '2026-09-28' },
+        {
+          paymentId: payment!.id,
+          status: 'returned',
+          reason: 'Account closed',
+          date: '2026-09-28',
+        },
         { now: st.clock },
       ),
     );
