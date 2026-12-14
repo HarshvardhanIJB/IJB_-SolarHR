@@ -154,7 +154,7 @@ function installStoryDate(): void {
       return RealDate.now() + shiftMs;
     }
     // A date made before the shift (or by a library holding the real constructor) is still a Date.
-    static [Symbol.hasInstance](value: unknown): boolean {
+    static override [Symbol.hasInstance](value: unknown): boolean {
       return value instanceof RealDate;
     }
   }

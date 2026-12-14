@@ -197,7 +197,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
   });
 
   it('every demo role that approves has two to four requests it can act on', async () => {
-    for (const key of ['hradmin', 'manager', 'director', 'payroll']) {
+    for (const key of ['hradmin', 'manager', 'director', 'payroll', 'payrollexec']) {
       const me = await actor(key);
       const items = await withScope(t.client.db, me, (s) => listInbox(s, { at: new Date() }));
       expect(
