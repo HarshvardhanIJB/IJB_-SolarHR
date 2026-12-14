@@ -217,8 +217,7 @@
     "masked": "Hidden",
     "fromRegister": "From the asset register",
     "registerLine": "Approved in the asset clearance: change it there, not here",
-    "typed": "Typed here",
-    "assetHint": "Once the person has an asset clearance, an item is recovered through the clearance: add anything never registered to the asset register and the clearance."
+    "typed": "Typed here"
   },
   "recoveryType": {
     "asset": "Company asset not returned",

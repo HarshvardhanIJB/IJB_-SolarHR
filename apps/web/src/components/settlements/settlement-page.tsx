@@ -651,14 +651,20 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
   const [type, setType] = useState<(typeof RECOVERY_TYPES)[number]>('asset');
   const editable = view.status === 'draft' && view.can.compute;
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  // The register is the source once there is a clearance (WP-54): that refusal stays on the card.
+  const [refused, setRefused] = useState<string | null>(null);
   const add = trpc.settlements.settlement.addRecovery.useMutation({
     onSuccess: () => {
+      setRefused(null);
       setLabel('');
       setAmount('');
       toast({ title: t('added'), tone: 'positive' });
       void utils.settlements.invalidate();
     },
-    onError: fail,
+    onError: (error) => {
+      if (error.message === 'errors.settlements.assetInClearance') setRefused(errorText(error));
+      else fail(error);
+    },
   });
   const remove = trpc.settlements.settlement.removeRecovery.useMutation({
     onSuccess: () => void utils.settlements.invalidate(),
@@ -760,7 +766,7 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
                 data-testid="recovery-amount"
               />
             </Field>
-            <Field label={t('type')} {...(type === 'asset' ? { hint: t('assetHint') } : {})}>
+            <Field label={t('type')}>
               <Select
                 value={type}
                 onValueChange={(v) => setType(v as (typeof RECOVERY_TYPES)[number])}
@@ -781,6 +787,7 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
               {t('add')}
             </Button>
           </div>
+          {refused && type === 'asset' && <Banner tone="warning" title={refused} />}
         </div>
       )}
     </Card>
