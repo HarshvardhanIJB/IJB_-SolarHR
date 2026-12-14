@@ -67,7 +67,17 @@ function ChangeLine({ change }: { change: OfferVersion['changes'][number] }) {
   );
 }
 
+/** The refusals of the message service a sent offer can meet, each worded in `offers.record.messageRefused`. */
+const REFUSAL_REASONS = new Set([
+  'consentWithdrawn',
+  'noAddress',
+  'missingField',
+  'tooLong',
+  'sensitiveContent',
+]);
+
 /** The offer once it has been submitted: where it stands, the versions, the history and what can be done next. */
+
 export function OfferRecord({
   offer,
   onEdit,
@@ -82,6 +92,7 @@ export function OfferRecord({
   const tv = loose(useTranslations('offers.versionStatus'));
   const tc = loose(useTranslations('offers.checks'));
   const te = loose(useTranslations('offers.events'));
+  const tr = loose(useTranslations('offers.record.messageRefused'));
   const errorText = useOffersError();
   const approvalTexts = useApprovalTexts();
   const utils = trpc.useUtils();
@@ -99,8 +110,16 @@ export function OfferRecord({
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
   const send = trpc.offers.send.useMutation({
-    onSuccess: (r) =>
-      done(r.email === 'sent' || r.sms === 'sent' ? t('sentToast') : t('sentNoMessageToast')),
+    onSuccess: (r) => {
+      if (r.email === 'sent' || r.sms === 'sent') return done(t('sentToast'));
+      // Why nothing went out, when the message service refused it (its code's last part).
+      const reason = r.refusedReason?.split('.').pop();
+      done(
+        reason && REFUSAL_REASONS.has(reason)
+          ? `${t('sentNoMessageToast')} ${tr(reason)}`
+          : t('sentNoMessageToast'),
+      );
+    },
     onError: fail,
   });
   const share = trpc.offers.shareLink.useMutation({

@@ -1,4 +1,4 @@
-import type { SeededTestDatabase } from '@solarhr/core/testing';
+import { nextTestPhone, type SeededTestDatabase } from '@solarhr/core/testing';
 import { seedStatutoryRules } from '@solarhr/module-rules/seed';
 import { seedCompensation } from './seed';
 
@@ -16,12 +16,10 @@ export async function seedCompensationForTest(
   return seedCompensation(t.client.db, t.orgId, options);
 }
 
-import { randomBytes } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import { users } from '@solarhr/db';
 import { loadActor, provisionStaffUser, systemActor, type Actor } from '@solarhr/core';
-
-const digits = (n: number) => Array.from(randomBytes(n), (b) => b % 10).join('');
 
 export interface TestStaff {
   id: string;
@@ -41,12 +39,11 @@ export async function createCompStaff(
   },
 ): Promise<TestStaff> {
   const { db, pool } = t.client;
-  const suffix = randomBytes(4).toString('hex');
-  const email = `comp-${suffix}@demo.solarhr.test`;
+  const email = `comp-${randomUUID()}@demo.solarhr.test`;
   const { id } = await provisionStaffUser(db, systemActor(t.orgId), {
     name: input.name,
     email,
-    phoneNumber: `+919${digits(9)}`,
+    phoneNumber: await nextTestPhone(pool),
     ...(input.password ? { password: input.password } : {}),
   });
   const scope = input.scope ?? 'all';
