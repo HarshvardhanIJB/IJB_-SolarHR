@@ -74,7 +74,7 @@ export async function runStory(db: Database, options: StoryOptions): Promise<Sto
     try {
       await chapter.run(ctx, tally);
       const line = tally.line(chapter.order);
-      log(`Demo story: ${chapter.key}: ${line}`);
+      log(`Demo story: ${chapter.key}: ${line} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
       for (const skip of tally.skipped) log(`Demo story: ${chapter.key}: skipped ${skip}`);
       outcome.set(chapter.key, 'done');
       results.push({

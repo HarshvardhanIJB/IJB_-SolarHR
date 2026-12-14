@@ -194,7 +194,9 @@ export class StoryContext {
           );
         for (const { approverId } of assigned) {
           try {
-            await this.asUser(approverId, (s) => approveRequest(s, request.id, { comment: null }, { now }));
+            await this.asUser(approverId, (s) =>
+              approveRequest(s, request.id, { comment: null }, { now }),
+            );
             decided = true;
             break;
           } catch {
