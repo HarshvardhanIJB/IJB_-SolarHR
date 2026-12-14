@@ -375,6 +375,12 @@ describe.skipIf(!gate.available)(
         setAsideEnded: 0,
       });
       await as(employee, (s) => withdrawExit(s, again_));
+      // Two requests beside one set aside cannot happen by the services; made so, the resignation
+      // is refused in words that name no request.
+      const extra = '00000000-0000-4000-8000-00000000a520';
+      await t.client.pool.query(copy, [request, extra, 'pending', null, null]);
+      expect(await refusal(as(employee, (s) => resign(s, {})))).toBe('errors.offboarding.notSent');
+      await rewrite(`delete from exit_cases where id = $1`, [extra]);
       // A proposal nobody raised does not stand in the way of taking the request up.
       const proposal = '00000000-0000-4000-8000-00000000a51e';
       await t.client.pool.query(copy, [request, proposal, 'proposed', null, null]);
@@ -554,6 +560,26 @@ describe.skipIf(!gate.available)(
       expect((await caseRow(resignation)).stage).toBe('approved');
     });
 
+    it('asks a second person of that resignation only, not of a later one', async () => {
+      await link('POS-0008', 'employee');
+      const id = await terminate('POS-0008');
+      const first = (await as(employee, (s) => resign(s, {}))).id;
+      await as(hrAdmin, (s) => withdrawExit(s, id, why));
+      await as(employee, (s) => withdrawExit(s, first));
+      const later = (await as(employee, (s) => resign(s, {}))).id;
+      // The manager's step by whoever is asked for it, then HR's by who withdrew the request.
+      const { rows } = await t.client.pool.query<{ approver: string }>(
+        `select approver_id as approver from approval_assignments
+          where request_id = $1 and status = 'pending' and approver_id <> $2 limit 1`,
+        [(await requestOf(later)).id, hrAdmin.userId],
+      );
+      const stepOne = await loadActor(t.client.db, { orgId: t.orgId, userId: rows[0]!.approver });
+      const approve = (s: ScopedSession) => decideExit(s, { caseId: later, action: 'approve' });
+      await as(stepOne, approve);
+      await as(hrAdmin, approve);
+      expect((await caseRow(later)).stage).toBe('approved');
+    });
+
     let stranded = '';
     it('lets HR close a resignation left sent back, with a reason its person reads', async () => {
       await link('POS-0012', 'employee');
@@ -561,7 +587,7 @@ describe.skipIf(!gate.available)(
       const id = (await as(employee, (s) => resign(s, {}))).id;
       const close = (reason: string) => (s: ScopedSession) =>
         closeSentBack(s, { caseId: id, reason });
-      expect(await refusal(as(hrAdmin, close(why)))).toBe('errors.offboarding.notSentBack');
+      expect(await refusal(as(hrAdmin, close(why)))).toBe('errors.offboarding.notCloseable');
       await decide(id, 'send_back');
       expect(
         await refusal(
@@ -574,8 +600,16 @@ describe.skipIf(!gate.available)(
       const news = await told(() => as(hrAdmin, close(why)));
       expect((await caseRow(id)).stage).toBe('withdrawn');
       expect(news).toEqual([`offboarding.exit.closed|HR closed your resignation|Reason: ${why}`]);
+      // The person sees one entry for it, HR's: in the request's trail and on their own page.
       const detail = await as(employee, (s) => getRequestDetail(s, requestId));
-      expect(JSON.stringify(detail)).toContain(why);
+      const closing = detail.trail.filter((e) => e.action === 'withdraw');
+      expect(closing).toMatchObject([{ actorId: null, comment: why }]);
+      expect(closing[0]!.metadata).toMatchObject({ closedBy: 'hr' });
+      const events = await t.client.db.select().from(exitEvents).where(eq(exitEvents.caseId, id));
+      expect(events.map((e) => e.action)).toContain('closed_by_hr');
+      expect(events.map((e) => e.action)).not.toContain('withdrawn');
+      const { history } = await as(employee, (s) => myExit(s));
+      expect(history.find((h) => h.id === id)).toMatchObject({ closedReason: why });
       const [written] = await t.client.db
         .select()
         .from(auditLog)

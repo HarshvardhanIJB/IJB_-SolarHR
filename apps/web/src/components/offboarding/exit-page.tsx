@@ -19,6 +19,7 @@ import {
 import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
 import type { Release } from '@solarhr/module-offboarding/pure';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
@@ -730,6 +731,8 @@ function Clearance({ view }: { view: View }) {
   const refresh = useRefresh();
   const signOff = trpc.offboarding.clearance.signOff.useMutation();
   const override = trpc.offboarding.clearance.override.useMutation();
+  const openAssets = trpc.offboarding.clearance.assets.useMutation();
+  const router = useRouter();
   const [refusing, setRefusing] = useState<string | null>(null);
   const [overriding, setOverriding] = useState(false);
   const c = view.clearance!;
@@ -751,7 +754,7 @@ function Clearance({ view }: { view: View }) {
           <p className="text-body">{t('assets')}</p>
           <p className="text-callout text-text-2">
             {c.assets.cleared ? t('assetsDone') : t('assetsHeld', { count: c.assets.outstanding })}{' '}
-            {view.level !== 'review' && (
+            {view.level !== 'review' && !view.can.openAssetClearance && (
               <Link
                 href={`/staff/assets/clearance/${view.person.id}`}
                 className="rounded-control text-accent-ink underline"
@@ -760,6 +763,25 @@ function Clearance({ view }: { view: View }) {
               </Link>
             )}
           </p>
+          {view.can.openAssetClearance && (
+            <Button
+              size="sm"
+              className="mt-2"
+              loading={openAssets.isPending}
+              data-testid="open-asset-clearance"
+              onClick={() =>
+                openAssets.mutate(
+                  { caseId: view.id },
+                  {
+                    onSuccess: (r) => router.push(`/staff/assets/clearance/${r.personId}`),
+                    onError: fail,
+                  },
+                )
+              }
+            >
+              {t('assetsOpen')}
+            </Button>
+          )}
         </Row>
         {c.items.map((item) => (
           <Row

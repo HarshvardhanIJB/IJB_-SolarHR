@@ -176,6 +176,13 @@ export function RequestDetail({
                     {' · '}
                     {formatDate(item.occurredOn, 'en-IN', 'short')}
                   </span>
+                ) : item.closedByHr ? (
+                  <>
+                    <span className="font-medium">{tt('closed_by_hr')}</span>{' '}
+                    <span className="text-text-2">
+                      · {formatDate(item.occurredOn, 'en-IN', 'short')}
+                    </span>
+                  </>
                 ) : (
                   <>
                     <span className="font-medium">

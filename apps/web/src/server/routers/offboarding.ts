@@ -30,6 +30,7 @@ import {
   resumeExit,
   resumeInput,
   closeSentBack,
+  openExitAssetClearance,
   restoreAccessAfterReinstatement,
   decideExit,
   requestChange,
@@ -153,6 +154,9 @@ export const offboardingRouter = router({
       await ctx.scope((s) => signOffItem(s, input));
       return ok;
     }),
+    assets: authedProcedure
+      .input(caseId)
+      .mutation(({ ctx, input }) => ctx.scope((s) => openExitAssetClearance(s, input.caseId))),
     override: authedProcedure.input(caseId.extend({ reason })).mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => overrideClearance(s, input));
       return ok;

@@ -1,3 +1,4 @@
+import { assetPermissions } from '@solarhr/module-assets';
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   exitCases,
@@ -339,6 +340,7 @@ export interface ExitView {
     resume: boolean;
     /** Close a resignation left sent back. */
     close: boolean;
+    openAssetClearance: boolean;
     raiseProposal: boolean;
   };
 }
@@ -643,6 +645,13 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
       withdraw: (isRaiser && ['pending', 'sent_back'].includes(row.stage)) || handles,
       resume: handles && open && liveUser !== userId,
+      openAssetClearance:
+        full &&
+        approvedish &&
+        !!clearance &&
+        clearance.assets.outstanding > 0 &&
+        liveUser !== userId &&
+        can(s, assetPermissions['assets.recovery.prepare']),
       close:
         row.reason === 'resignation' &&
         row.stage === 'sent_back' &&
@@ -717,7 +726,14 @@ export interface MyExit {
     letters: { id: string; kind: string; status: string }[];
     can: { withdraw: boolean; requestChange: boolean; answerInterview: boolean };
   } | null;
-  history: { id: string; reason: string | null; stage: string; lastDay: string }[];
+  history: {
+    id: string;
+    reason: string | null;
+    stage: string;
+    lastDay: string;
+    /** HR's words, where HR closed a resignation left sent back. */
+    closedReason: string | null;
+  }[];
 }
 
 /** The signed-in person's own exit (and earlier ones), as self-service shows it. */
@@ -817,19 +833,35 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       },
     };
   }
+  const past = rows.filter((r) => r !== current);
+  const closed = past.length
+    ? await trustedSession(s)
+        .tx.select({ caseId: exitEvents.caseId, comment: exitEvents.comment })
+        .from(exitEvents)
+        .where(
+          and(
+            eq(exitEvents.orgId, s.actor.orgId),
+            eq(exitEvents.action, 'closed_by_hr'),
+            inArray(
+              exitEvents.caseId,
+              past.map((r) => r.id),
+            ),
+          ),
+        )
+    : [];
+  const closedWith = new Map(closed.map((e) => [e.caseId, e.comment]));
   return {
     today,
     canResign: !!job && !job.endDate && !current,
     noticeDays,
     exit,
-    history: rows
-      .filter((r) => r !== current)
-      .map((r) => ({
-        id: r.id,
-        reason: r.origin === 'employee' ? r.reason : null,
-        stage: r.stage,
-        lastDay: r.approvedLastDay ?? r.proposedLastDay,
-      })),
+    history: past.map((r) => ({
+      id: r.id,
+      reason: r.origin === 'employee' ? r.reason : null,
+      stage: r.stage,
+      lastDay: r.approvedLastDay ?? r.proposedLastDay,
+      closedReason: closedWith.get(r.id) ?? null,
+    })),
   };
 }
 

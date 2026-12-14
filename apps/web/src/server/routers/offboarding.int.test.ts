@@ -67,6 +67,7 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.clearance.queue': (c) => c.offboarding.clearance.queue(),
   'offboarding.clearance.signOff': (c, i) =>
     c.offboarding.clearance.signOff({ itemId: i.itemId, status: 'cleared' }),
+  'offboarding.clearance.assets': (c, i) => c.offboarding.clearance.assets({ caseId: i.caseId }),
   'offboarding.clearance.override': (c, i) =>
     c.offboarding.clearance.override({ caseId: i.caseId, reason: 'Paying before clearance' }),
   'offboarding.clearTypedExit': (c, i) =>

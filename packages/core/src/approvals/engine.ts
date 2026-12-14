@@ -1064,7 +1064,12 @@ export async function withdrawRequest(
 export async function withdrawRequestAsSystem(
   s: ScopedSession,
   id: string,
-  input: { comment: string; causedBy: { entityType: string; entityId: string } },
+  input: {
+    comment: string;
+    causedBy: { entityType: string; entityId: string };
+    /** Staff closed it by hand: the trail then says HR did, not that its maker took it back. */
+    closedBy?: 'hr';
+  },
   options: ActionOptions = {},
 ): Promise<ApprovalRequestRow> {
   if (s.actor.kind !== 'system') throw new AccessDeniedError();
@@ -1085,6 +1090,7 @@ export async function withdrawRequestAsSystem(
       reason: input.comment,
       causedByEntityType: input.causedBy.entityType,
       causedByEntityId: input.causedBy.entityId,
+      ...(input.closedBy ? { closedBy: input.closedBy } : {}),
     },
     status: { before: request.status, after: 'withdrawn' },
   });

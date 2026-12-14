@@ -148,6 +148,7 @@
     "assets": "Company property",
     "assetsDone": "Nothing is held any more.",
     "assetsHeld": "{count, plural, one {# thing still held.} other {# things still held.}}",
+    "assetsOpen": "Open the asset clearance",
     "assetsLink": "Open the asset clearance",
     "clear": "Sign off",
     "notClear": "Cannot clear",
@@ -291,6 +292,7 @@
     "cleared": "Typed exit date cleared"
   },
   "mine": {
+    "closedByHr": "Closed by HR",
     "noNoticeTitle": "Your notice period is not set",
     "noNoticeBody": "Ask HR to set it for your grade. Until then a resignation cannot be sent from here.",
     "title": "Leaving",
@@ -440,6 +442,8 @@
     "notSetAside": "This request is not set aside.",
     "employmentChanged": "This person’s employment has changed since the request was made: withdraw it and record a new one.",
     "withdrewSetAside": "You withdrew the request that was set aside for this resignation, so another approver must approve it.",
+    "notSent": "Your resignation could not be sent. Ask HR.",
+    "notCloseable": "Only a resignation that was sent back can be closed.",
     "setAsideWaiting": "A request about this person is already set aside: take it up again or withdraw it first.",
     "resignationOpen": "The resignation still stands: reject it, or wait for it to be withdrawn, first.",
     "setAsideOpen": "This resignation cannot be approved while a request about this person is set aside: withdraw that request first. Open this exit to reach it.",

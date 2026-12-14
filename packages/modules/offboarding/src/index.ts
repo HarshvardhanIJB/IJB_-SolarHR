@@ -72,4 +72,6 @@ export { clearTypedExitDate } from './typed-exit';
 export { setOffboardingClockOverride } from './clock';
 export { registerOffboardingModule };
 
+export { openExitAssetClearance } from './asset-clearance';
+
 registerOffboardingModule();

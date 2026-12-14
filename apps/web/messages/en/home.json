@@ -462,6 +462,7 @@
       "reject": "rejected",
       "send_back": "sent back",
       "withdraw": "took it back",
+      "closed_by_hr": "Closed by HR",
       "reassign": "handed over",
       "remind": "was reminded",
       "escalate": "was escalated",

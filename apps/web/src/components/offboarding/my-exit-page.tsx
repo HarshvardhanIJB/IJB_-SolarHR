@@ -82,9 +82,18 @@ export function MyExitPage() {
             <CardHeader title={t('history')} />
             <ul>
               {data.history.map((h) => (
-                <Row key={h.id} actions={<Badge tone="neutral">{ts(h.stage)}</Badge>}>
+                <Row
+                  key={h.id}
+                  testId="exit-history"
+                  actions={
+                    <Badge tone="neutral">
+                      {h.closedReason === null ? ts(h.stage) : t('closedByHr')}
+                    </Badge>
+                  }
+                >
                   {h.reason && <p className="text-body">{tr(h.reason)}</p>}
                   <p className="text-callout text-text-2">{day(h.lastDay)}</p>
+                  {h.closedReason !== null && <p className="text-body">{h.closedReason}</p>}
                 </Row>
               ))}
             </ul>

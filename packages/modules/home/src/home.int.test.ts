@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, people } from '@solarhr/db';
+import { approvalRequests, exitCases, people } from '@solarhr/db';
 import {
   approveRequest,
   createDelegation,
@@ -21,7 +21,13 @@ import {
   requestRegularisation,
 } from '@solarhr/module-attendance';
 import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
-import { raiseExit, resign, withdrawExit } from '@solarhr/module-offboarding';
+import {
+  closeSentBack,
+  decideExit,
+  raiseExit,
+  resign,
+  withdrawExit,
+} from '@solarhr/module-offboarding';
 import { addEmployeeLogin, grantRole, ist, pinClocks, seedHomeForTest } from './testing';
 import {
   delegateCandidates,
@@ -511,5 +517,34 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
     );
     await as(leaver, (s) => resign(s, {}));
     expect(await needs()).toEqual(ordinary);
+  });
+
+  it('shows one entry, HR’s, for a resignation HR closed', async () => {
+    const leaver = await loadActor(t.client.db, { orgId: t.orgId, userId: lakshmi.userId! });
+    const [row] = await t.client.db
+      .select()
+      .from(exitCases)
+      .where(and(eq(exitCases.personUserId, lakshmi.userId!), eq(exitCases.stage, 'pending')));
+    const approverId = (
+      await t.client.pool.query<{ id: string }>(
+        `select approver_id as id from approval_assignments
+          where request_id = $1 and status = 'pending' limit 1`,
+        [row!.approvalRequestId],
+      )
+    ).rows[0]!.id;
+    const approver = await loadActor(t.client.db, { orgId: t.orgId, userId: approverId });
+    await as(approver, (s) =>
+      decideExit(s, { caseId: row!.id, action: 'send_back', comment: 'Name the handover' }),
+    );
+    await as(await t.actor('hradmin'), (s) =>
+      closeSentBack(s, { caseId: row!.id, reason: 'Not sent again (invented)' }),
+    );
+    const view = await as(leaver, (s) =>
+      requestDetailView(s, row!.approvalRequestId!, { now: NOW }),
+    );
+    expect(view.trail.filter((e) => e.action === 'withdraw')).toMatchObject([
+      { closedByHr: true, comment: 'Not sent again (invented)' },
+    ]);
+    expect(view.trail.filter((e) => e.closedByHr)).toHaveLength(1);
   });
 });

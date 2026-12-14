@@ -363,6 +363,10 @@ test('HR closes a resignation left sent back, and can then take the request up',
   const person = await openAs(browser, baseURL!, OFF_ENDED_STATE);
   await person.goto('/staff/me/exit');
   await expect(person.getByTestId('resign')).toBeVisible();
+  // One entry for it, HR's, with the reason.
+  const closed = person.getByTestId('exit-history').filter({ hasText: WHY });
+  await expect(closed).toContainText('Closed by HR');
+  await expect(closed).not.toContainText('Withdrawn');
   await expect(person.getByRole('main')).not.toContainText(HIDDEN);
   await person.context().close();
 });

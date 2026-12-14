@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, eq, isNotNull } from '@solarhr/db/orm';
+import { and, eq } from '@solarhr/db/orm';
 import { exitCases, type ExitCaseRow, EXIT_RELEASES } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -115,6 +115,8 @@ async function oneOpenCase<T>(insert: PromiseLike<T>): Promise<T> {
     const cause = (error as { cause?: { code?: string; constraint?: string } }).cause;
     if (cause?.code === '23505' && cause.constraint === 'exit_cases_live_uq')
       throw new ConflictError('errors.offboarding.caseOpen');
+    if (cause?.code === '23505' && cause.constraint === 'exit_cases_set_aside_uq')
+      throw new ConflictError('errors.offboarding.setAsideWaiting');
     throw error;
   }
 }
@@ -239,8 +241,9 @@ async function refuseWhileSetAside(s: ScopedSession, row: ExitCaseRow): Promise<
 }
 
 /**
- * Whoever withdrew a request set aside for this person does not also approve the resignation that
- * set it aside: ending a dismissal and letting the person go on their own takes two people.
+ * Whoever withdrew a request set aside for a resignation does not also approve that resignation:
+ * ending a dismissal and letting the person go on their own takes two people. A later resignation
+ * of theirs is another matter.
  */
 async function refuseWhoWithdrewSetAside(s: ScopedSession, row: ExitCaseRow): Promise<void> {
   const userId = s.actor.userId;
@@ -251,10 +254,9 @@ async function refuseWhoWithdrewSetAside(s: ScopedSession, row: ExitCaseRow): Pr
     .where(
       and(
         eq(exitCases.orgId, s.actor.orgId),
-        eq(exitCases.employmentId, row.employmentId),
         eq(exitCases.stage, 'withdrawn'),
-        // Only a request that was set aside keeps this link once withdrawn.
-        isNotNull(exitCases.setAsideByCaseId),
+        // Only a request that was set aside keeps its link once withdrawn.
+        eq(exitCases.setAsideByCaseId, row.id),
         eq(exitCases.updatedBy, userId),
       ),
     )
@@ -380,8 +382,11 @@ export async function resign(
   } catch (error) {
     // A case HR raised or took up again may have committed between reading and writing. Read again,
     // once: a hidden one then steps aside, and only one the person can see refuses them.
-    if (!(error instanceof ConflictError && error.code === 'errors.offboarding.caseOpen'))
-      throw error;
+    if (!(error instanceof ConflictError)) throw error;
+    // The raise paths' words would name a request the person cannot see: theirs name none.
+    if (error.code === 'errors.offboarding.setAsideWaiting')
+      throw new ConflictError('errors.offboarding.notSent');
+    if (error.code !== 'errors.offboarding.caseOpen') throw error;
     return attempt();
   }
 }
@@ -415,7 +420,9 @@ async function raiseResignation(
   if (standing?.stage === 'proposed') await supersedeProposal(s, standing.id);
   // Out of the way first: one case per employment is live at a time.
   if (hidden)
-    await updateCase(trustedSession(s), hidden, { stage: 'set_aside', setAsideOn: today });
+    await oneOpenCase(
+      updateCase(trustedSession(s), hidden, { stage: 'set_aside', setAsideOn: today }),
+    );
   const [row] = await oneOpenCase(
     trustedSession(s)
       .tx.insert(exitCases)
@@ -684,12 +691,15 @@ export async function closeSentBack(
   if ((await personUser(s, row.personId)) === userId)
     throw new ConflictError('errors.offboarding.ownExit');
   if (row.reason !== 'resignation' || row.stage !== 'sent_back' || !row.approvalRequestId)
-    throw new ConflictError('errors.offboarding.notSentBack');
+    throw new ConflictError('errors.offboarding.notCloseable');
   const reason = reasonGiven(input.reason);
-  // Its maker is the person, so the system closes it; the case follows through `onWithdrawn`.
+  // The case first, so that the approval's `onWithdrawn` finds nothing to do and the trail says one
+  // thing: HR closed it. Its maker is the person, so the system closes the request.
+  await updateCase(s, row, { stage: 'withdrawn', decidedAt: new Date() });
   await withdrawRequestAsSystem(trustedSession(s), row.approvalRequestId, {
     comment: reason,
     causedBy: { entityType: AUDIT.case, entityId: row.id },
+    closedBy: 'hr',
   });
   await event(s, row, 'closed_by_hr', { comment: reason });
   await s.audit({

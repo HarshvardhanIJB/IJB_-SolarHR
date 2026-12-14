@@ -209,6 +209,50 @@ describe.skipIf(!gate.available)('a gate in front of a final settlement (databas
     expect((await view()).status).toBe('verified');
   });
 
+  it('takes a request made while it waits for the row in the same order', async () => {
+    // A verify finishing at once makes the approval's request after the sender looked for it: said
+    // here by opening the request only once the row is already waited for.
+    const request = await approvalRequest();
+    const status = `update approval_requests set status = $2 where id = $1`;
+    await t.client.pool.query(status, [request, 'withdrawn']);
+    const row = await t.client.pool.connect();
+    const inbox = await t.client.pool.connect();
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 500));
+    let sending: Promise<unknown>;
+    try {
+      await row.query('begin');
+      await row.query('select id from settlements where id = $1 for update', [id]);
+      await row.query(status, [request, 'pending']);
+      await inbox.query('begin');
+      const held = inbox.query('select id from approval_requests where id = $1 for update', [
+        request,
+      ]);
+      await pause();
+      let settled = false;
+      sending = as(st, st.approver, (s) =>
+        sendBackSettlement(s, { id, comment: 'Check the last day' }),
+      ).finally(() => (settled = true));
+      sending.catch(() => undefined);
+      await pause();
+      expect(settled).toBe(false);
+      await row.query('commit');
+      await held;
+      await pause();
+      // The inbox's next step: the row must be free for it.
+      await inbox.query('select id from settlements where id = $1 for update nowait', [id]);
+      await inbox.query('commit');
+    } finally {
+      await row.query('rollback');
+      await inbox.query('rollback');
+      row.release();
+      inbox.release();
+    }
+    await sending;
+    expect((await view()).status).toBe('draft');
+    await as(st, st.preparer, (s) => sendForVerification(s, { id }));
+    await as(st, st.verifier, (s) => verifySettlement(s, { id }));
+  });
+
   it('lets nothing forward with no gate registered at all, unless that was said', async () => {
     open();
     allowNoSettlementGates(false);
