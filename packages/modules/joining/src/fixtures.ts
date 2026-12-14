@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { approveRequest, loadActor, withScope, type Actor } from '@solarhr/core';
 import { storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import type { PdfRenderer } from '@solarhr/core/templates';
@@ -87,12 +87,7 @@ async function candidateAccount(env: FixtureEnv, name: string, phone: string): P
     `insert into users (org_id, name, email, email_verified, phone_number, phone_number_verified, user_type)
      values ($1, $2, $3, false, $4, true, 'candidate')
      on conflict (phone_number) do update set name = excluded.name, status = 'active' returning id`,
-    [
-      env.orgId,
-      name,
-      `cand-${randomBytes(4).toString('hex')}@candidates.demo.solarhr.test`,
-      `+91${phone}`,
-    ],
+    [env.orgId, name, `cand-${randomUUID()}@candidates.demo.solarhr.test`, `+91${phone}`],
   )) as { rows: { id: string }[] };
   await env.pool.query(
     `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)

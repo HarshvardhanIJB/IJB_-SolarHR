@@ -5,7 +5,6 @@ import {
   payrollBankLayouts,
   payrollPayments,
   payrollPaymentEvents,
-  payrollRuns,
 } from '@solarhr/db';
 import {
   approveRequest,
@@ -29,6 +28,9 @@ import {
   layoutSchema,
   monthLabel,
   paymentReference,
+  REFERENCE_MAX,
+  REFERENCE_ORDINAL_AT,
+  REFERENCE_ROWS_MAX,
   renderBankFile,
   validateLayout,
   type FileProblem,
@@ -329,19 +331,12 @@ export async function generateBankFiles(
     .where(eq(payrollBankFiles.runId, input.runId))
     .then((r) => r.map((x) => ({ batch: x.batch ?? 0 })));
   const batchNo = batch + 1;
-  // Runs of the same kind for the same month are told apart by the order they were opened in.
-  const sameMonth = await s.tx
-    .select({ id: payrollRuns.id })
-    .from(payrollRuns)
-    .where(
-      and(
-        eq(payrollRuns.orgId, s.actor.orgId),
-        eq(payrollRuns.kind, run.kind),
-        eq(payrollRuns.periodFrom, run.periodFrom),
-        lte(payrollRuns.createdAt, run.createdAt),
-      ),
-    );
-  const ordinal = Math.max(1, sameMonth.length);
+  const ordinal = await runOrdinal(s, input.runId);
+  // A reference part that does not fit its width is refused here, never cut short or repeated.
+  if (ordinal > REFERENCE_MAX) throw new ConflictError('errors.payrollOutputs.tooManyRuns');
+  if (batchNo > REFERENCE_MAX) throw new ConflictError('errors.payrollOutputs.tooManyFiles');
+  if (chosen.length > REFERENCE_ROWS_MAX)
+    throw new ConflictError('errors.payrollOutputs.tooManyRows');
   const rows: (PayoutRow & { personId: string; attempt: number })[] = chosen.map((p, i) => {
     const a = accountOf.get(p.personId)!;
     return {
@@ -417,39 +412,43 @@ export async function generateBankFiles(
       },
       deps,
     );
-    const [row] = await s.tx
-      .insert(payrollBankFiles)
-      .values({
-        orgId: s.actor.orgId,
-        runId: input.runId,
-        layoutId: layoutRow.id,
-        layoutSnapshot: layoutRow.definition,
-        debitAccountId: debitRow.id,
-        batchNo,
-        part,
-        kind: reissue ? 'reissue' : 'original',
-        status: 'generated',
-        personCount: file.count,
-        totalEnc: await sealJson(s, SEAL.bankTotal, file.total),
-        controlHash: file.controlHash,
-        fileSha256: file.sha256,
-        documentId: stored.document.id,
-        valueDate: input.valueDate,
-        madeBy: s.actor.userId!,
-      })
-      .returning();
+    const [row] = await guardReference(async () =>
+      s.tx
+        .insert(payrollBankFiles)
+        .values({
+          orgId: s.actor.orgId,
+          runId: input.runId,
+          layoutId: layoutRow.id,
+          layoutSnapshot: layoutRow.definition,
+          debitAccountId: debitRow.id,
+          batchNo,
+          part,
+          kind: reissue ? 'reissue' : 'original',
+          status: 'generated',
+          personCount: file.count,
+          totalEnc: await sealJson(s, SEAL.bankTotal, file.total),
+          controlHash: file.controlHash,
+          fileSha256: file.sha256,
+          documentId: stored.document.id,
+          valueDate: input.valueDate,
+          madeBy: s.actor.userId!,
+        })
+        .returning(),
+    );
     for (const r of groups[index]!) {
-      await s.tx.insert(payrollPayments).values({
-        orgId: s.actor.orgId,
-        runId: input.runId,
-        personId: r.personId,
-        bankFileId: row!.id,
-        reference: r.reference,
-        amountEnc: await sealJson(s, SEAL.amount, r.amount),
-        bankAccountId: accountOf.get(r.personId)!.accountId,
-        attempt: r.attempt,
-        status: 'prepared',
-      });
+      await guardReference(async () =>
+        s.tx.insert(payrollPayments).values({
+          orgId: s.actor.orgId,
+          runId: input.runId,
+          personId: r.personId,
+          bankFileId: row!.id,
+          reference: r.reference,
+          amountEnc: await sealJson(s, SEAL.amount, r.amount),
+          bankAccountId: accountOf.get(r.personId)!.accountId,
+          attempt: r.attempt,
+          status: 'prepared',
+        }),
+      );
     }
     await submitForApproval(s, {
       entityType: RELEASE_ENTITY,
@@ -475,6 +474,80 @@ export async function generateBankFiles(
     views.push(await viewOf(s, row!));
   }
   return { ok: true, files: views };
+}
+
+/*
+ * A payment reference names the run by its ordinal: its place among the organisation's runs of the
+ * same kind and month, oldest first (`created_at`, then `id`, so two runs opened in the same instant
+ * still differ). Pay groups and legal entities share the count, because the references share one
+ * unique key per organisation (`payroll_payments_ref_uq`). It is worked out in the database alone; no
+ * timestamp makes a round trip through JavaScript, which keeps milliseconds only.
+ *
+ * Cancelled runs count. A run is never deleted and keeps its place when cancelled, so cancelling one
+ * moves no other run's ordinal. (Only a draft can be cancelled, so a cancelled run never made a file.)
+ *
+ * Once a run has made a file, its ordinal is read back from its own payments (void ones included,
+ * since their references still hold the key), so it never changes afterwards, whatever is opened or
+ * cancelled later. A clash that is still possible (two files of the same run made at the same moment)
+ * meets a unique key and is refused in words by `guardReference`.
+ */
+async function runOrdinal(s: ScopedSession, runId: string): Promise<number> {
+  const { start, length } = REFERENCE_ORDINAL_AT;
+  const result = await s.tx.execute<{ ordinal: number | null }>(
+    sql`select coalesce(
+          (select substring(p.reference from ${start}::int for ${length}::int)::int
+             from payroll_payments p
+            where p.org_id = ${s.actor.orgId}::uuid and p.run_id = ${runId}::uuid
+            order by p.created_at, p.id
+            limit 1),
+          (select ranked.n
+             from (select r.id, row_number() over (order by r.created_at, r.id)::int as n
+                     from payroll_runs r
+                     join payroll_runs me
+                       on me.org_id = r.org_id and me.kind = r.kind and me.period_from = r.period_from
+                    where me.org_id = ${s.actor.orgId}::uuid and me.id = ${runId}::uuid) ranked
+            where ranked.id = ${runId}::uuid)
+        ) as ordinal`,
+  );
+  const ordinal = result.rows[0]?.ordinal;
+  if (ordinal === null || ordinal === undefined) throw new NotFoundError();
+  return Number(ordinal);
+}
+
+/** The database error (or one it wraps) with this SQLSTATE and constraint name, if any. */
+function constraintOf(error: unknown, sqlState: string, name: string): boolean {
+  for (let e: unknown = error, depth = 0; e && depth < 5; depth += 1) {
+    const { code, constraint } = e as { code?: unknown; constraint?: unknown };
+    if (code === sqlState && constraint === name) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+export const PAYMENT_REFERENCE_UNIQUE = 'payroll_payments_ref_uq';
+/** A run's batch and part, and a person's attempt: met when two files of one run are made at once. */
+const SAME_RUN_KEYS = ['payroll_bank_files_batch_uq', 'payroll_payments_attempt_uq'] as const;
+
+/** Whether an error is the one-reference-per-organisation key of payments. */
+export function isReferenceTaken(error: unknown): boolean {
+  return constraintOf(error, '23505', PAYMENT_REFERENCE_UNIQUE);
+}
+
+/**
+ * Runs a bank file or payment insert; a reference, batch or attempt already taken (by a file made at
+ * the same moment, or a reference held by another run) becomes a refusal in words, never a raw error.
+ * The whole file is then not made: the refusal rolls back the transaction.
+ */
+async function guardReference<R>(write: () => Promise<R>): Promise<R> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isReferenceTaken(error) || SAME_RUN_KEYS.some((key) => constraintOf(error, '23505', key)))
+      throw Object.assign(new ConflictError('errors.payrollOutputs.referenceTaken'), {
+        cause: error,
+      });
+    throw error;
+  }
 }
 
 async function viewOf(

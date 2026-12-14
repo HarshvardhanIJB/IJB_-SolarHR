@@ -9,6 +9,7 @@ import {
   withScope,
   type Actor,
 } from '@solarhr/core';
+import { nextTestPhone } from '@solarhr/core/testing';
 import { createDb, roleAssignments, roles, users } from '@solarhr/db';
 import { and, eq } from '@solarhr/db/orm';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
@@ -196,9 +197,9 @@ export async function createCloseData(logins: CloseLogins): Promise<CloseIds> {
       id,
       orgId: org,
       name: manager.name,
-      email: `${id.slice(0, 8)}@demo.solarhr.test`,
+      email: `${id}@demo.solarhr.test`,
       emailVerified: true,
-      phoneNumber: `+91900008${String(Math.floor(Math.random() * 1e4)).padStart(4, '0')}`,
+      phoneNumber: await nextTestPhone(pool),
       phoneNumberVerified: true,
       userType: 'staff',
     });

@@ -128,18 +128,24 @@ export async function notifyQuietly(
 
 export type CandidateNotice = 'sent' | 'no_template' | 'no_address' | 'refused';
 
+/** What happened to a message to the candidate, and for a refusal the error's code (never the text). */
+export interface CandidateMessage {
+  notice: CandidateNotice;
+  reason: string | null;
+}
+
 /**
  * Tells the candidate through WP-14's message service, from the organisation's templates
  * (`<key>` for e-mail, `<key>_sms` for a text). The result says what happened so the screen can tell HR.
  */
-export async function messageCandidate(
+export async function messageCandidateWithReason(
   s: ScopedSession,
   application: { id: string; email: string | null; phone: string | null },
   templateKey: string,
   extra: MergeValues,
-): Promise<CandidateNotice> {
+): Promise<CandidateMessage> {
   const key = application.email ? templateKey : `${templateKey}_sms`;
-  if (!application.email && !application.phone) return 'no_address';
+  if (!application.email && !application.phone) return { notice: 'no_address', reason: null };
   const [template] = await s.tx
     .select({ id: messageTemplates.id })
     .from(messageTemplates)
@@ -150,7 +156,7 @@ export async function messageCandidate(
         eq(messageTemplates.active, true),
       ),
     );
-  if (!template) return 'no_template';
+  if (!template) return { notice: 'no_template', reason: null };
   try {
     await s.tx.transaction((inner) =>
       sendMessage(
@@ -159,11 +165,22 @@ export async function messageCandidate(
         extra,
       ),
     );
-    return 'sent';
+    return { notice: 'sent', reason: null };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
-    return 'refused';
+    // The reason is kept (the error's code, never the text) so HR can be told why.
+    return { notice: 'refused', reason: error.code };
   }
+}
+
+/** The same, when only what happened matters. */
+export async function messageCandidate(
+  s: ScopedSession,
+  application: { id: string; email: string | null; phone: string | null },
+  templateKey: string,
+  extra: MergeValues,
+): Promise<CandidateNotice> {
+  return (await messageCandidateWithReason(s, application, templateKey, extra)).notice;
 }
 
 /** The link a candidate opens: always their own offer page, never a shared secret. */

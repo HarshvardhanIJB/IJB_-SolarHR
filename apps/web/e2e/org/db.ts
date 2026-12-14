@@ -1,6 +1,7 @@
 import { getEnv, provisionStaffUser, systemActor, findOrgIdBySlug } from '@solarhr/core';
 import { createDb } from '@solarhr/db';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { nextTestPhone } from '@solarhr/core/testing';
 
 /*
  * Database access for the organisation browser tests only (the e2e database, never production):
@@ -42,10 +43,10 @@ export async function createOrgStaff(name: string, roleKeys: string[]): Promise<
   const suffix = randomBytes(4).toString('hex');
   const staff = {
     name,
-    email: `org-e2e-${suffix}@demo.solarhr.test`,
+    email: `org-e2e-${randomUUID()}@demo.solarhr.test`,
     password: `Test-pass-${suffix}-${suffix}`,
   };
-  const phone = `+919${Array.from(randomBytes(9), (b) => b % 10).join('')}`;
+  const phone = await nextTestPhone(pool);
   const { id } = await provisionStaffUser(db, systemActor(orgId), { ...staff, phoneNumber: phone });
   for (const key of roleKeys) {
     await pool.query(
