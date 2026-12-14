@@ -11,6 +11,7 @@ import {
 import {
   approveRequest,
   getRequestDetail,
+  loadActor,
   searchRequests,
   systemActor,
   withScope,
@@ -74,6 +75,16 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
   const person = (code: string) => t.id(`person:${code}`);
   const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
     withScope(t.client.db, actor, work);
+  /** Whoever the engine asked (the test database holds more than one HR administrator). */
+  const approverFor = async (requestId: string): Promise<Actor> => {
+    const { rows } = await t.client.pool.query<{ id: string }>(
+      `select a.approver_id as id from approval_assignments a join users u on u.id = a.approver_id
+        where a.request_id = $1 and a.status = 'pending' order by u.email limit 1`,
+      [requestId],
+    );
+    return loadActor(t.client.db, { orgId: t.orgId, userId: rows[0]!.id });
+  };
+  const approverOfCase = async (id: string) => approverFor((await caseOf(id)).approvalRequestId!);
   const caseOf = async (id: string) =>
     (await t.client.db.select().from(exitCases).where(eq(exitCases.id, id)))[0]!;
   const endOf = async (employmentId: string) =>
@@ -184,8 +195,10 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     expect(await refusal(as(hrAdmin, (s) => approveRequest(s, row.approvalRequestId!)))).not.toBe(
       'NOT REFUSED',
     );
-    await approveAs(admin, id, addDays(today, 40));
-    expect(await caseOf(id)).toMatchObject({ stage: 'approved', approvedBy: admin.userId });
+    const other = await approverOfCase(id);
+    expect(other.userId).not.toBe(hrAdmin.userId);
+    await approveAs(other, id, addDays(today, 40));
+    expect(await caseOf(id)).toMatchObject({ stage: 'approved', approvedBy: other.userId });
   });
 
   it('a termination of an HR person stays out of every read of theirs until decided', async () => {
@@ -221,7 +234,10 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     expect((await as(admin, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
       row.approvalRequestId,
     );
-    await as(admin, (s) => decideExit(s, { caseId: id, action: 'reject', comment: 'Not proven' }));
+    const decider = await approverOfCase(id);
+    await as(decider, (s) =>
+      decideExit(s, { caseId: id, action: 'reject', comment: 'Not proven' }),
+    );
     expect((await as(reader, (s) => getRequestDetail(s, row.approvalRequestId!))).request.id).toBe(
       row.approvalRequestId,
     );
@@ -231,23 +247,24 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     // A holder of the HR role whose role lost `offboarding.case.approve` is refused by the handler.
     const { id } = await as(hrExec, (s) =>
       raiseExit(s, {
-        personId: person('POS-0012'),
+        personId: person('POS-0001'),
         reason: 'end_of_contract',
         noticeStart: today,
-        lastDay: addDays(today, 60),
+        lastDay: addDays(today, 200),
       }),
     );
     const row = await caseOf(id);
+    const asked = await approverOfCase(id);
     const stripped: Actor = {
-      ...hrAdmin,
-      grants: hrAdmin.grants.filter(
+      ...asked,
+      grants: asked.grants.filter(
         (g) => !['offboarding.case.approve', 'offboarding.*', '*'].includes(g.permission),
       ),
     };
     expect(await refusal(as(stripped, (s) => approveRequest(s, row.approvalRequestId!)))).toBe(
       'errors.offboarding.notApprover',
     );
-    await approveAs(hrAdmin, id, addDays(today, 60));
+    await approveAs(await approverOfCase(id), id, addDays(today, 200));
   });
 
   it('withdraws a resignation after approval with a second approval: the employment and the seat come back', async () => {
@@ -293,7 +310,7 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
     rohanCase = id;
     // Kavita is Rohan's manager and accepts; HR's step then goes past her (an earlier approver).
     await as(hrAdmin, (s) => decideExit(s, { caseId: id, action: 'approve' }));
-    await approveAs(admin, id, addDays(today, 15));
+    await approveAs(await approverOfCase(id), id, addDays(today, 15));
     const first = await caseOf(id);
     const later = addDays(today, 25);
     const view = await as(rohan, (s) => myExit(s));
@@ -314,7 +331,8 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
         [change.id],
       )
     ).rows[0]!.id;
-    await as(admin, (s) => approveRequest(s, requestId));
+    const changeApprover = await approverFor(requestId);
+    await as(changeApprover, (s) => approveRequest(s, requestId));
     const second = await caseOf(id);
     expect(second.approvedLastDay).toBe(later);
     expect(await endOf(second.employmentId)).toBe(later);
@@ -527,21 +545,14 @@ describe.skipIf(!gate.available)('exit rules (database)', { timeout: 180_000 }, 
   it('a death carries no notice and offers no relieving letter', async () => {
     const { id } = await as(hrAdmin, (s) =>
       raiseExit(s, {
-        personId: person('POS-0013'),
+        personId: person('POS-0009'),
         reason: 'death',
         noticeStart: today,
         lastDay: today,
-      }).catch(async () => {
-        // POS-0013 may be vacant in the demo: use the data analyst's seat instead.
-        return raiseExit(s, {
-          personId: person('POS-0015'),
-          reason: 'death',
-          noticeStart: today,
-          lastDay: today,
-        });
       }),
     );
-    await as(admin, (s) => decideExit(s, { caseId: id, action: 'approve' }));
+    const decider = await approverOfCase(id);
+    await as(decider, (s) => decideExit(s, { caseId: id, action: 'approve' }));
     const view = await as(hrAdmin, (s) => getExit(s, id));
     expect(view.notice).toMatchObject({ requiredDays: 0, shortfallDays: 0 });
     expect(view.letters!.offered).toEqual(['experience']);

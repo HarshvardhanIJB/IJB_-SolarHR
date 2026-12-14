@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-joining": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",

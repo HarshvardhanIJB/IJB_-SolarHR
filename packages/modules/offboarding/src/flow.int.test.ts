@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
 import { auditLog, employments, exitCases, people, settlements, users } from '@solarhr/db';
 import {
@@ -23,6 +23,7 @@ import {
   submitClearance,
 } from '@solarhr/module-assets';
 import { demoAssetId, seedAssetsForTest } from '@solarhr/module-assets/testing';
+import { simplePdf } from '@solarhr/module-joining';
 import { reopenEmployment, vacancies } from '@solarhr/module-org';
 import {
   cancelSettlement,
@@ -46,6 +47,7 @@ import {
   restoreAccessAfterReinstatement,
   runExitLetters,
   runOffboardingDaily,
+  setOffboardingClockOverride,
   setRehire,
   signatories,
   signLetter,
@@ -63,13 +65,14 @@ import { seedOffboardingForTest } from './testing';
  * settlement is already open with the right last day, reason and notice days and carries the
  * recovery once payroll recomputes it; the seat is vacant from the next day; after the last day his
  * staff access is gone while his own letters stay readable; the letters are signed by an authorised
- * signatory and he downloads them. "Today" moves with a faked Date (the database keeps real time).
+ * signatory and he downloads them. "Today" moves with the module’s own test clock (nothing else moves).
  */
 
 const gate = await databaseTestGate();
+// A real (one page) PDF: signing rebuilds it with the signature on it.
 const fakeRenderer = {
   fontCss: '',
-  render: async () => Buffer.from('%PDF-1.4\n% invented test letter\n%%EOF\n'),
+  render: async () => Buffer.from(simplePdf('Test letter', ['An invented exit letter.'])),
 };
 const istToday = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -145,11 +148,11 @@ describe.skipIf(!gate.available)(
     }, 900_000);
 
     afterEach(() => {
-      vi.useRealTimers();
+      setOffboardingClockOverride(null);
     });
 
     afterAll(async () => {
-      vi.useRealTimers();
+      setOffboardingClockOverride(null);
       await store?.cleanup();
       await t?.drop();
     });
@@ -345,8 +348,7 @@ describe.skipIf(!gate.available)(
         ),
       ).toBe('errors.offboarding.beforeLastDay');
       const nextDay = addDays(lastDay, 1);
-      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
-      vi.setSystemTime(istNoon(nextDay));
+      setOffboardingClockOverride(() => istNoon(nextDay));
       const result = await runOffboardingDaily(t.client.db, { now: istNoon(nextDay) });
       expect(result.left).toBeGreaterThanOrEqual(1);
       const [row] = await t.client.db.select().from(exitCases).where(eq(exitCases.id, caseId));
@@ -371,8 +373,7 @@ describe.skipIf(!gate.available)(
 
     it('an authorised signatory (not the leaver) signs the letters and the former employee downloads them', async () => {
       const nextDay = addDays(lastDay, 1);
-      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
-      vi.setSystemTime(istNoon(nextDay));
+      setOffboardingClockOverride(() => istNoon(nextDay));
       const signers = await as(hrExec, (s) => signatories(s, caseId));
       expect(signers.map((x) => x.userId)).toContain(director.userId);
       expect(signers.map((x) => x.userId)).not.toContain(employee.userId);
