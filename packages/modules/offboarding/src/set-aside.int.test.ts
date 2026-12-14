@@ -412,7 +412,7 @@ describe.skipIf(!gate.available)(
         decided.open();
         await held.done;
       });
-      await decided.done;
+      await Promise.race([decided.done, approving]);
       let settled = false;
       const resigning = refusal(as(employee, (s) => resign(s, {}))).finally(() => (settled = true));
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -447,7 +447,7 @@ describe.skipIf(!gate.available)(
         resigned.open();
         await held.done;
       });
-      await resigned.done;
+      await Promise.race([resigned.done, resigning]);
       let settled = false;
       // From the inbox: the engine's own path, which locks the request first.
       const approving = refusal(as(approver, (s) => approveRequest(s, requestId))).finally(
@@ -611,10 +611,13 @@ describe.skipIf(!gate.available)(
           [t.orgId, String(paid)],
         );
       await policy(false);
-      expect(await tried({ lastDay: soon, release: 'in_lieu' })).toBe(
-        'errors.offboarding.inLieuNotPaid',
-      );
-      await policy(true);
+      try {
+        expect(await tried({ lastDay: soon, release: 'in_lieu' })).toBe(
+          'errors.offboarding.inLieuNotPaid',
+        );
+      } finally {
+        await policy(true);
+      }
 
       // The grade has no notice period to look up.
       const { rows: versions } = await t.client.pool.query<{ id: string; status: string }>(
@@ -626,9 +629,12 @@ describe.skipIf(!gate.available)(
           where org_id = $1 and pack_key = 'grade_policy'`,
         [t.orgId],
       );
-      expect(await tried({})).toBe('errors.offboarding.noNotice');
-      for (const v of versions)
-        await rewrite(`update rule_versions set status = $2 where id = $1`, [v.id, v.status]);
+      try {
+        expect(await tried({})).toBe('errors.offboarding.noNotice');
+      } finally {
+        for (const v of versions)
+          await rewrite(`update rule_versions set status = $2 where id = $1`, [v.id, v.status]);
+      }
 
       // Payroll has closed the month of that last day.
       const row = await caseRow(stranded);
@@ -719,7 +725,8 @@ describe.skipIf(!gate.available)(
         done.open();
         await held.done;
       });
-      await done.done;
+      // If the first one fails there is no signal: its error ends the test.
+      await Promise.race([done.done, running]);
       let settled = false;
       const following = second().finally(() => (settled = true));
       following.catch(() => undefined);

@@ -181,7 +181,7 @@ describe.skipIf(!gate.available)('notice releases and the held settlement (datab
       signed();
       await held;
     });
-    await taken;
+    await Promise.race([taken, signing]);
     let settled = false;
     const checking = refusal(
       as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId })),
