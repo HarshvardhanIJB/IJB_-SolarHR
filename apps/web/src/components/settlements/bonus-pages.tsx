@@ -633,9 +633,12 @@ function Register({ run }: { run: BonusRunView }) {
                       className="block text-caption text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
                       data-testid="register-paid-in"
                     >
-                      {t(`paidIn.${row.paidIn.kind === 'supplementary' ? 'supplementary' : 'regular'}`, {
-                        month: month(row.paidIn.month, true),
-                      })}
+                      {t(
+                        `paidIn.${row.paidIn.kind === 'supplementary' ? 'supplementary' : 'regular'}`,
+                        {
+                          month: month(row.paidIn.month, true),
+                        },
+                      )}
                     </Link>
                   )}
                   {row.atExit && (

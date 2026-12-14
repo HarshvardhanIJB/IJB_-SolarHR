@@ -358,8 +358,9 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     // would wait and the barrier is never reached. Measured idle: both wait within 2 s.
     const holder = await pool().connect();
     try {
-      expect((await bounded.pool.query<{ lock_timeout: string }>('show lock_timeout')).rows[0])
-        .toEqual({ lock_timeout: '10s' });
+      expect(
+        (await bounded.pool.query<{ lock_timeout: string }>('show lock_timeout')).rows[0],
+      ).toEqual({ lock_timeout: '10s' });
       expect(
         (await bounded.pool.query<{ statement_timeout: string }>('show statement_timeout')).rows[0],
       ).toEqual({ statement_timeout: '20s' });

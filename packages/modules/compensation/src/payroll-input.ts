@@ -62,20 +62,20 @@ export async function payrollInputFor(
   const assignments = !withSalary
     ? []
     : await s.tx
-    .select({ a: payAssignments, v: salaryStructureVersions })
-    .from(payAssignments)
-    .innerJoin(
-      salaryStructureVersions,
-      eq(salaryStructureVersions.id, payAssignments.structureVersionId),
-    )
-    .where(
-      and(
-        eq(payAssignments.orgId, s.actor.orgId),
-        eq(payAssignments.employmentId, employmentId),
-        inArray(payAssignments.status, ['active', 'superseded']),
-      ),
-    )
-    .orderBy(asc(payAssignments.effectiveFrom));
+        .select({ a: payAssignments, v: salaryStructureVersions })
+        .from(payAssignments)
+        .innerJoin(
+          salaryStructureVersions,
+          eq(salaryStructureVersions.id, payAssignments.structureVersionId),
+        )
+        .where(
+          and(
+            eq(payAssignments.orgId, s.actor.orgId),
+            eq(payAssignments.employmentId, employmentId),
+            inArray(payAssignments.status, ['active', 'superseded']),
+          ),
+        )
+        .orderBy(asc(payAssignments.effectiveFrom));
   const relevant = assignments.filter(
     ({ a }) =>
       a.effectiveFrom <= period.to && (a.effectiveTo === null || a.effectiveTo >= period.from),

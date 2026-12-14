@@ -231,8 +231,9 @@ export async function bonusUnpaid(
         (r) => r.kind === 'regular' && (r.status === 'locked' || r.status === 'paid'),
       ),
       draftRunId:
-        mine.find((r) => r.kind === 'supplementary' && r.status === 'draft' && readableDraft.has(r.id))
-          ?.id ?? null,
+        mine.find(
+          (r) => r.kind === 'supplementary' && r.status === 'draft' && readableDraft.has(r.id),
+        )?.id ?? null,
     };
   };
 

@@ -221,7 +221,10 @@ test('the bonus run is paid; the register and journal agree; Dev opens his payme
   await expect(unpaid(hr.page)).toHaveCount(0);
   // The register names the supplementary run that paid him.
   await expect(
-    hr.page.getByTestId('register-row').filter({ hasText: PEOPLE.dev }).getByTestId('register-paid-in'),
+    hr.page
+      .getByTestId('register-row')
+      .filter({ hasText: PEOPLE.dev })
+      .getByTestId('register-paid-in'),
   ).toHaveText('Paid in a supplementary run for September 2026');
   await expect(hr.page.getByText('Paid', { exact: true }).first()).toBeVisible();
   await hr.context.close();

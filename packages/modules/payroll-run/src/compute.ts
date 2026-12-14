@@ -753,10 +753,7 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
  * claim) for a row that will build no input: as a regular row with no employment, which the sources
  * leave out themselves.
  */
-function sourcePeople(
-  rows: readonly RunPersonRow[],
-  former: ReadonlyMap<string, AfterExitBasis>,
-) {
+function sourcePeople(rows: readonly RunPersonRow[], former: ReadonlyMap<string, AfterExitBasis>) {
   return rows
     .filter((r) => !r.afterExit || (former.get(r.personId)?.problems.length ?? 1) === 0)
     .map((r) => ({
