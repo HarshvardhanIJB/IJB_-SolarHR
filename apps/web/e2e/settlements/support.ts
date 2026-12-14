@@ -193,6 +193,15 @@ export async function removeAfterExitData(): Promise<void> {
     await tx.execute(
       sql`delete from payroll_ledger_mappings where org_id = ${org} and ledger_name like '% Demo-Fnf'`,
     );
+    // Saving ours ended any open mapping of the same key the day before (31 December 2026): give it
+    // its open end back when nothing later follows it, so no later package sees a mapping we ended.
+    await tx.execute(
+      sql`update payroll_ledger_mappings m set effective_to = null
+           where m.org_id = ${org} and m.key in ${sql.raw(`(${AX_LEDGER_KEYS.map((k) => `'${k}'`).join(', ')})`)}
+             and m.effective_to = ${AX_LEDGER_FROM_EVE}::date
+             and not exists (select 1 from payroll_ledger_mappings n
+                              where n.org_id = m.org_id and n.key = m.key and n.effective_from > m.effective_from)`,
+    );
   });
   await calendarYearBonus(false);
 }
@@ -200,10 +209,19 @@ export async function removeAfterExitData(): Promise<void> {
 /**
  * The after-exit story's bonus year is the calendar year (as the claims kit's): its 2026 bonus is paid in
  * January 2027, inside a seeded tax year, from wages of months the seeded policies cover. The settlement
- * policy is read for the whole organisation, so this version exists only while the after-exit project
- * runs: `calendarYearBonus(false)` (the spec's afterAll, and the package's cleanup) removes it and gives
- * the seeded version its open end back. Rule books are cached by revision, so each change moves it.
+ * policy is read for the whole organisation, so this version exists only while the story makes and
+ * sends its bonus run (a `finally` removes it; the spec's afterAll, the next setup and the package's
+ * cleanup remove it too), and the seeded version gets its open end back. Rule books are cached by
+ * revision, so each change moves it.
  */
+const AX_LEDGER_KEYS = [
+  'oneoff.src.bonus.bonus',
+  'oneoff.src.bonus.ex_gratia',
+  'tds',
+  'net_payable',
+];
+const AX_LEDGER_FROM = '2027-01-01';
+const AX_LEDGER_FROM_EVE = '2026-12-31';
 const CALENDAR_POLICY = `settlement_policy:${AX_PREFIX.toLowerCase()}:calendar-year`;
 export async function calendarYearBonus(on: boolean): Promise<void> {
   const org = await orgId();
@@ -246,7 +264,8 @@ export async function calendarYearBonus(on: boolean): Promise<void> {
       );
     }
     await tx.execute(
-      sql`update rule_revisions set revision = revision + 1, updated_at = now() where org_id = ${org}`,
+      sql`insert into rule_revisions (org_id, revision) values (${org}, 1)
+          on conflict (org_id) do update set revision = rule_revisions.revision + 1, updated_at = now()`,
     );
   });
 }
@@ -556,7 +575,6 @@ export async function createAfterExitStory(logins: {
   const t = await handle();
   const { db, pool } = database();
   pinServerClocks(AX_NOW);
-  await calendarYearBonus(true);
   // One after another: the pool has three connections and gives up waiting for one after 3 s.
   const preparer = await actorOf(logins.preparer);
   const verifier = await actorOf(logins.verifier);
@@ -609,22 +627,31 @@ export async function createAfterExitStory(logins: {
   await pool.query(`update people set user_id = null where user_id = $1`, [logins.former]);
   await pool.query(`update people set user_id = $1 where id = $2`, [logins.former, dev]);
 
-  // The 2026 bonus run, paid with January 2027: computed and sent for approval.
+  // The 2026 bonus run, paid with January 2027: computed and sent for approval. The calendar-year
+  // policy is read only while a bonus run is a draft (made, recomputed, checked for staleness, sent),
+  // so it exists for these statements only and is gone before anything else runs.
   pinAllClocks(at('2027-01-05'));
-  const bonus = await withScope(db, preparer, (s) =>
-    createBonusRun(
-      s,
-      {
-        legalEntityId: st.team.fx.entityId,
-        yearOf: '2026-06-01',
-        ratePercent: '8.33',
-        exGratia: true,
-        payMonth: '2027-01-01',
-      },
-      { now: at('2027-01-05') },
-    ),
-  );
-  await withScope(db, preparer, (s) => sendBonusRun(s, { runId: bonus.id }));
+  let bonusId: string;
+  try {
+    await calendarYearBonus(true);
+    const made = await withScope(db, preparer, (s) =>
+      createBonusRun(
+        s,
+        {
+          legalEntityId: st.team.fx.entityId,
+          yearOf: '2026-06-01',
+          ratePercent: '8.33',
+          exGratia: true,
+          payMonth: '2027-01-01',
+        },
+        { now: at('2027-01-05') },
+      ),
+    );
+    bonusId = made.id;
+    await withScope(db, preparer, (s) => sendBonusRun(s, { runId: bonusId }));
+  } finally {
+    await calendarYearBonus(false);
+  }
   pinAllClocks(at('2027-01-27'));
   await closeAttendancePeriod(st.t, st.team, {
     from: '2026-12-26',
@@ -635,14 +662,14 @@ export async function createAfterExitStory(logins: {
   // For the run's journal and bank file: the entity's salary account and ledgers for the keys of a
   // payment after exit (named for this package; removed with it).
   await addDebitAccount(st);
-  for (const key of ['oneoff.src.bonus.bonus', 'oneoff.src.bonus.ex_gratia', 'tds', 'net_payable'])
+  for (const key of AX_LEDGER_KEYS)
     await withScope(db, preparer, (s) =>
       saveMapping(s, {
         key,
         ledger: `${key === 'net_payable' ? 'Salaries payable' : key === 'tds' ? 'TDS payable' : 'Bonus and ex-gratia'} Demo-Fnf`,
         splitDepartment: false,
         splitCostCentre: false,
-        effectiveFrom: '2027-01-01',
+        effectiveFrom: AX_LEDGER_FROM,
       }),
     );
   pinAllClocks(new Date(AX_NOW));
@@ -650,7 +677,7 @@ export async function createAfterExitStory(logins: {
   return {
     entityId: st.team.fx.entityId,
     payGroupId: st.team.payGroupId,
-    bonusRunId: bonus.id,
+    bonusRunId: bonusId,
     devPersonId: dev,
   };
 }
