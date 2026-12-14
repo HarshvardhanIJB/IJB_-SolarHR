@@ -47,6 +47,7 @@ import {
   closeAttendancePeriod,
   lockAugust,
   pinAllClocks,
+  removeStoryLedgerMappings,
   runOutputsSweep,
   startStory,
 } from '@solarhr/module-settlements/testing';
@@ -187,21 +188,12 @@ export async function removeFnfData(): Promise<void> {
 export async function removeAfterExitData(): Promise<void> {
   await removeEntityData(AX_PREFIX);
   const org = await orgId();
-  // Ledgers named for this package, from a date no other package's run reads before this one runs.
-  await database().db.transaction(async (tx) => {
-    await tx.execute(sql`set local session_replication_role = replica`);
-    await tx.execute(
-      sql`delete from payroll_ledger_mappings where org_id = ${org} and ledger_name like '% Demo-Fnf'`,
-    );
-    // Saving ours ended any open mapping of the same key the day before (31 December 2026): give it
-    // its open end back when nothing later follows it, so no later package sees a mapping we ended.
-    await tx.execute(
-      sql`update payroll_ledger_mappings m set effective_to = null
-           where m.org_id = ${org} and m.key in ${sql.raw(`(${AX_LEDGER_KEYS.map((k) => `'${k}'`).join(', ')})`)}
-             and m.effective_to = ${AX_LEDGER_FROM_EVE}::date
-             and not exists (select 1 from payroll_ledger_mappings n
-                              where n.org_id = m.org_id and n.key = m.key and n.effective_from > m.effective_from)`,
-    );
+  // Ledgers named for this package; any mapping of the story's keys that ours ended is open again.
+  await removeStoryLedgerMappings(database().db, {
+    orgId: org,
+    ledgerLike: '% Demo-Fnf',
+    keys: AX_LEDGER_KEYS,
+    from: AX_LEDGER_FROM,
   });
   await calendarYearBonus(false);
 }
@@ -221,7 +213,6 @@ const AX_LEDGER_KEYS = [
   'net_payable',
 ];
 const AX_LEDGER_FROM = '2027-01-01';
-const AX_LEDGER_FROM_EVE = '2026-12-31';
 const CALENDAR_POLICY = `settlement_policy:${AX_PREFIX.toLowerCase()}:calendar-year`;
 export async function calendarYearBonus(on: boolean): Promise<void> {
   const org = await orgId();
