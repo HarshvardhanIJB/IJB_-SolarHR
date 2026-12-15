@@ -62,27 +62,50 @@ async function file(
   ctx.clock.pin(at < ctx.clock.now ? at : ctx.clock.now);
   const { obligationId } = await obligation(ctx, entity.id, month);
   const view = await prepared(ctx, tally, obligationId);
-  const [challan] = await ctx.db
-    .select({ id: statutoryChallans.id })
-    .from(statutoryChallans)
-    .where(
-      and(eq(statutoryChallans.orgId, ctx.orgId), eq(statutoryChallans.obligationId, obligationId)),
-    );
-  if (challan) {
+  const kinds = new Set(
+    (
+      await ctx.db
+        .select({ kind: statutoryChallans.kind })
+        .from(statutoryChallans)
+        .where(
+          and(
+            eq(statutoryChallans.orgId, ctx.orgId),
+            eq(statutoryChallans.obligationId, obligationId),
+          ),
+        )
+    ).map((c) => c.kind),
+  );
+  if (kinds.has('filed') && kinds.has('paid')) {
     tally.add('returns kept');
     return;
   }
-  const recorded = await ctx.as(PREPARER, (s) =>
-    recordChallan(s, {
-      obligationId,
-      kind: 'paid',
-      eventDate: on,
-      referenceNo: `TRRN-DEMO-${entity.code}-${month.replace('-', '')}-01`,
-      amount: view.dueAmount ?? undefined,
-      bankReference: `UTR-DEMO-PF-${entity.code}-${month.replace('-', '')}`,
-    }),
-  );
-  await ctx.as(HR, (s) => confirmChallan(s, { challanId: recorded.id }));
+  const ref = `${entity.code}-${month.replace('-', '')}`;
+  // A PF return is done when both are confirmed: the return filed (its acknowledgement) and the
+  // amount paid (its challan). Payroll records each; HR confirms.
+  if (!kinds.has('filed')) {
+    const filed = await ctx.as(PREPARER, (s) =>
+      recordChallan(s, {
+        obligationId,
+        kind: 'filed',
+        eventDate: on,
+        referenceNo: `ECR-DEMO-${ref}-01`,
+      }),
+    );
+    await ctx.as(HR, (s) => confirmChallan(s, { challanId: filed.id }));
+  }
+  if (!kinds.has('paid')) {
+    const paid = await ctx.as(PREPARER, (s) =>
+      recordChallan(s, {
+        obligationId,
+        kind: 'paid',
+        eventDate: on,
+        referenceNo: `TRRN-DEMO-${ref}-01`,
+        amount: view.dueAmount ?? undefined,
+        bankReference: `UTR-DEMO-PF-${ref}`,
+      }),
+    );
+    await ctx.as(HR, (s) => confirmChallan(s, { challanId: paid.id }));
+  }
   tally.add('returns filed');
 }
 

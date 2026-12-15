@@ -42,6 +42,7 @@ import {
   CLOSE_ENTITY,
   computePeriodOvertime,
   convertRemainingAbsences,
+  OVERTIME_ENTITY,
   lineOverview,
   periodsFor,
   prepareClose,
@@ -579,6 +580,17 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
       ),
     );
     tally.add('overtime worked out', summary.created);
+    // The manager approves the team's overtime so far (an unapproved line would hold the close).
+    const rows = await ctx.db
+      .select({ id: periodCloseOvertime.id })
+      .from(periodCloseOvertime)
+      .where(eq(periodCloseOvertime.periodId, period.id));
+    for (const row of rows) {
+      const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
+      if (request?.status !== 'pending') continue;
+      await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', HR, HR_CHECKER], ctx.clock.now);
+      tally.add('overtime approved');
+    }
   }
 }
 
