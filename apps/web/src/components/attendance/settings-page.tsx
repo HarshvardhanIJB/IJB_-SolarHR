@@ -54,9 +54,11 @@ export function SettingsPage() {
         title={t('title')}
         subtitle={t('subtitle')}
         actions={
-          <Button asChild leading={<ExternalLink />}>
-            <Link href="/staff/settings/rules/attendance_policy">{t('openRules')}</Link>
-          </Button>
+          access.rules ? (
+            <Button asChild leading={<ExternalLink />}>
+              <Link href="/staff/settings/rules/attendance_policy">{t('openRules')}</Link>
+            </Button>
+          ) : undefined
         }
       />
       <AttendanceSectionNav />

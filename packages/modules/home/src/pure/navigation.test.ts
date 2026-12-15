@@ -3,6 +3,7 @@ import {
   HIRING_LINKS,
   NAV_ENTRIES,
   NAV_GROUPS,
+  PALETTE_LINKS,
   buildNavigation,
   canSearchPeople,
   entryVisible,
@@ -10,6 +11,7 @@ import {
   phoneBarIds,
   visibleEntryIds,
   visibleHiringLinks,
+  visiblePaletteLinks,
   type NavAccess,
 } from './navigation';
 
@@ -203,6 +205,69 @@ describe('the hiring screens offered', () => {
       const l = HIRING_LINKS.find((x) => x.id === link)!;
       const e = NAV_ENTRIES.find((x) => x.id === entry)!;
       expect([...l.anyOf], `${link} / ${entry}`).toEqual([...(e.anyOf ?? [])]);
+    }
+  });
+});
+
+describe('the palette commands offered', () => {
+  const grant = (permission: string, scopeType = 'all') => ({ permission, scopeType });
+  const ids = (...permissions: string[]) =>
+    visiblePaletteLinks({ grants: permissions.map((p) => grant(p)) });
+
+  it('offers none to someone with no grants', () => {
+    expect(ids()).toEqual([]);
+  });
+
+  it('offers a screen below a sidebar entry only with that screen’s own permission', () => {
+    // The Payroll entry needs payroll.run.read; the screens below it each need their own.
+    expect(ids('payroll.run.read')).toEqual([]);
+    expect(ids('payroll.group.read')).toEqual(['groups']);
+    expect(ids('payroll.adjustment.read')).toEqual(['payroll-settings']);
+    expect(ids('payroll.bankfile.read')).toEqual(['bank-layouts']);
+    expect(ids('payroll.journal.read')).toEqual(['ledgers']);
+    // The Compensation entry opens with either read; each screen needs its own.
+    expect(ids('compensation.pay.read')).toEqual(['assignments']);
+    expect(ids('compensation.structure.read')).toEqual(['structures']);
+    expect(ids('compensation.policy.read')).toEqual(['policy']);
+    // The Expenses entry opens with any of three; the verification and payment queues need theirs.
+    expect(ids('expenses.spend.read')).toEqual(['expenses-settings']);
+    expect(ids('expenses.claim.verify')).toEqual(['expenses-verify', 'expenses-settings']);
+    expect(ids('statutory.calendar.read')).toEqual(['compliance-settings']);
+    expect(ids('statutory.register.read')).toEqual(['compliance-registers']);
+  });
+
+  it('offers the claims of others only at a scope wider than one’s own', () => {
+    const self = visiblePaletteLinks({ grants: [grant('expenses.claim.read', 'self')] });
+    const team = visiblePaletteLinks({ grants: [grant('expenses.claim.read', 'team')] });
+    expect(self).not.toContain('expenses-claims');
+    expect(team).toContain('expenses-claims');
+  });
+
+  it('puts the hiring commands first, by the same rule as the tabs', () => {
+    expect(ids('recruitment.jd.read', 'recruitment.source.read')).toEqual(['jd', 'sources']);
+    expect(ids('recruitment.opening.read')).toEqual([]);
+  });
+
+  it('honours wildcards', () => {
+    expect(ids('*')).toEqual([
+      ...HIRING_LINKS.filter((l) => l.palette).map((l) => l.id),
+      ...PALETTE_LINKS.map((l) => l.id),
+    ]);
+  });
+
+  it('keeps the registries honest: each entry has a permission, a staff path and an id of its own', () => {
+    const all = [...HIRING_LINKS, ...PALETTE_LINKS];
+    expect(new Set(all.map((l) => l.id)).size).toBe(all.length);
+    expect(new Set(all.map((l) => l.href)).size).toBe(all.length);
+    for (const link of all) {
+      expect(link.anyOf.length, link.id).toBeGreaterThan(0);
+      expect(link.href.startsWith('/staff/'), link.id).toBe(true);
+      for (const permission of link.anyOf)
+        expect(permission, link.id).toMatch(/^[a-z_]+\.[a-z_.]+$/);
+    }
+    for (const link of PALETTE_LINKS) {
+      expect(link.group, link.id).not.toBe('');
+      expect(link.labelKey, link.id).not.toBe('');
     }
   });
 });

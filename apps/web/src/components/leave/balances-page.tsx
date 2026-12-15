@@ -339,6 +339,7 @@ function AdjustmentDialog({ onClose }: { onClose: () => void }) {
 
 function PolicyTab() {
   const t = useTranslations('leave.balances.policy');
+  const access = useAccess();
   const locale = useLocale();
   const errorText = useErrorText();
   const policy = trpc.leave.policy.get.useQuery(undefined, { retry: false });
@@ -361,10 +362,14 @@ function PolicyTab() {
             })}
             {' · '}
             {matrix.verified ? t('verified') : t('unverified')}
-            {' · '}
-            <Link className="text-accent underline" href="/staff/settings/rules/leave_policy">
-              {t('edit')}
-            </Link>
+            {access.rules && (
+              <>
+                {' · '}
+                <Link className="text-accent underline" href="/staff/settings/rules/leave_policy">
+                  {t('edit')}
+                </Link>
+              </>
+            )}
           </p>
           {(data?.shortfalls ?? []).length > 0 && (
             <div className="flex flex-col gap-2" data-testid="shortfalls">
