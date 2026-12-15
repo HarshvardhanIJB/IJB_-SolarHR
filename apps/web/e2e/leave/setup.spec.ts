@@ -1,12 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { test as setup } from '@playwright/test';
-import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import {
-  ATTENDANCE_CLOCK_BACKUP,
   EMPLOYEE_STATE,
   HR2_STATE,
   HR_STATE,
@@ -21,6 +19,7 @@ import {
   recomputeAttendanceDays,
   removeLeaveData,
   restoreLeaveSeed,
+  setAttendanceClock,
   setLeaveClock,
 } from './support';
 
@@ -40,14 +39,8 @@ const own = (baseURL: string) => {
 setup('remove earlier data, create the people and sign in', async ({ browser, baseURL }) => {
   setup.setTimeout(300_000);
   mkdirSync(dirname(HR_STATE), { recursive: true });
-  // Attendance reads the same instant, so its calendar opens in March 2030 (put back by the last test).
-  if (!existsSync(ATTENDANCE_CLOCK_BACKUP)) {
-    writeFileSync(
-      ATTENDANCE_CLOCK_BACKUP,
-      existsSync(ATTENDANCE_CLOCK_FILE) ? readFileSync(ATTENDANCE_CLOCK_FILE, 'utf8') : '',
-    );
-  }
-  writeFileSync(ATTENDANCE_CLOCK_FILE, NOW);
+  // Attendance reads the same instant, so its calendar opens in March 2030 (both put back by the last test).
+  setAttendanceClock(NOW);
   setLeaveClock(NOW);
   await removeLeaveData();
   await restoreLeaveSeed();

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   businessDate,
@@ -17,10 +17,10 @@ import { EXPENSES_CLOCK_FILE } from '../expenses/env';
 import { CLOSE_CLOCK_FILE } from '../period-close/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
+import { restoreClockFile, unpinClockFile } from '../shared/clock-files';
 import {
   OFF_ENV_FILE,
   OFF_IMPORT_REF,
-  OFF_CLOCKS_SAVED,
   addDays,
   OFF_PEOPLE,
   type OffRunEnv,
@@ -253,21 +253,13 @@ const CLOCK_FILES = [
   CLOSE_CLOCK_FILE,
 ];
 
+/** Where the clock files' records are kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = dirname(OFF_ENV_FILE);
+
 export function unpinClocks(): void {
-  if (existsSync(OFF_CLOCKS_SAVED)) return;
-  mkdirSync(dirname(OFF_CLOCKS_SAVED), { recursive: true });
-  const saved = CLOCK_FILES.map((file) => (existsSync(file) ? readFileSync(file, 'utf8') : null));
-  writeFileSync(OFF_CLOCKS_SAVED, JSON.stringify(saved));
-  for (const file of CLOCK_FILES) rmSync(file, { force: true });
+  for (const file of CLOCK_FILES) unpinClockFile(file, CLOCKS_DIR);
 }
 
 export function restoreClocks(): void {
-  if (!existsSync(OFF_CLOCKS_SAVED)) return;
-  const saved = JSON.parse(readFileSync(OFF_CLOCKS_SAVED, 'utf8')) as (string | null)[];
-  CLOCK_FILES.forEach((file, index) => {
-    const value = saved[index];
-    if (value) writeFileSync(file, value);
-    else rmSync(file, { force: true });
-  });
-  rmSync(OFF_CLOCKS_SAVED, { force: true });
+  for (const file of CLOCK_FILES) restoreClockFile(file, CLOCKS_DIR);
 }

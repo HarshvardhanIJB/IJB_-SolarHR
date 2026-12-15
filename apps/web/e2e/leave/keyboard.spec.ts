@@ -1,24 +1,20 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
-import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
-import { ATTENDANCE_CLOCK_BACKUP, EMPLOYEE_STATE } from './env';
-import { closeLeaveDb, removeLeaveData, setLeaveClock } from './support';
+import { EMPLOYEE_STATE } from './env';
+import { closeLeaveDb, removeLeaveData, restoreClocks, setLeaveClock } from './support';
 
 /*
  * The apply-and-withdraw path with the keyboard only: tab to the apply button, open the sheet, choose a
  * type from the list, type the dates, write a reason, send, then open the request and withdraw it. No
- * mouse. This is the last leave project, so it also puts the attendance clock file back as it found it
+ * mouse. This is the last leave project, so it also puts the attendance and leave clock files back as it found them
  * and removes everything this package created (its people, seats, calendar and leave).
  */
 
 test.use({ storageState: EMPLOYEE_STATE });
 
 test.afterAll(async () => {
-  if (existsSync(ATTENDANCE_CLOCK_BACKUP)) {
-    const before = readFileSync(ATTENDANCE_CLOCK_BACKUP, 'utf8');
-    if (before) writeFileSync(ATTENDANCE_CLOCK_FILE, before);
-  }
+  // Both clock files go back exactly as the setup found them (removed when there were none).
+  restoreClocks();
   // Nothing of this package stays behind: other packages' directories and calendars must not see it.
   await removeLeaveData();
   await closeLeaveDb();

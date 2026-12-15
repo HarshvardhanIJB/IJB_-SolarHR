@@ -16,12 +16,6 @@ export const OFF_PAYROLL_STATE = auth('off-payroll.json');
 export const OFF_ASIDE_STATE = auth('off-aside.json');
 export const OFF_ENDED_STATE = auth('off-ended.json');
 export const OFF_ENV_FILE = auth('off-env.json');
-/**
- * The server's test clocks (payroll, attendance, leave) as whatever ran before left them. Saved by
- * off-setup, which removes them so this package reads one date everywhere; put back by off-cleanup.
- */
-export const OFF_CLOCKS_SAVED = auth('off-clocks-saved.json');
-
 /** Invented people of this package. */
 export const OFF_PEOPLE = {
   hr: 'Hemant Demo-Exits',

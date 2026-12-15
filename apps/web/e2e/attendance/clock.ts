@@ -1,10 +1,19 @@
-import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { zonedMs } from '@solarhr/module-attendance/client';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import { ATTENDANCE_CLOCK_FILE } from './env';
 
-/** Sets the server's attendance clock to an instant. */
+/** Where the clock file's record is kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
+/** Sets the server's attendance clock to an instant (the first call remembers what the file held). */
 export function setServerClock(iso: string): void {
-  writeFileSync(ATTENDANCE_CLOCK_FILE, iso);
+  pinClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR, iso);
+}
+
+/** Puts the attendance clock file back exactly as found (removed when there was none). */
+export function restoreServerClock(): void {
+  restoreClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR);
 }
 
 /** Sets the server's clock to a wall-clock time in India (the demo organisation's zone). */
