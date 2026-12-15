@@ -139,6 +139,10 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('company-joiners')).toBeVisible();
       await expect(page.getByText('Approved seats')).toBeVisible();
+      // The directory card offers "Open" (the whole directory) to someone who may open it; the picture
+      // cannot tell the button is there, so it is asserted in words.
+      await expect(page.getByTestId('company-directory-search')).toBeVisible();
+      await expect(page.locator('main a[href="/staff/people"]')).toHaveCount(1);
       await hideOthersData(page);
     },
     mask: (page) => [page.locator('[data-volatile="number"] .text-title-1')],
@@ -149,6 +153,10 @@ const screens: Screen[] = [
     path: '/staff/company',
     prepare: async (page) => {
       await expect(page.getByRole('heading', { name: 'Holidays at your place' })).toBeVisible();
+      // An employee may search colleagues (their own scope) but not open the directory: the card has
+      // its search field and no link to /staff/people. The picture cannot tell the difference.
+      await expect(page.getByTestId('company-directory-search')).toBeVisible();
+      await expect(page.locator('main a[href="/staff/people"]')).toHaveCount(0);
       await hideOthersData(page);
     },
   },
