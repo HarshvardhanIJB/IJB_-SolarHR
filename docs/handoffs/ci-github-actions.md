@@ -1,6 +1,6 @@
 # Checks on GitHub Actions (not a feature package)
 
-**State (15 Dec 2026):** Check is green. All 24 browser groups ran twice in nine parallel lanes; 22 are green. `basics` and `hiring` are red for two product defects (next section), not for the runner. Nothing ran on the laptop. The repository is public since 15 Dec, so standard runners are free and unlimited for now; the budget below also says what changes if it goes private again.
+**State (15 Dec 2026):** Check is green. All 24 browser groups ran twice in nine parallel lanes; 22 are green. On the final workflow (head `037cb32`) Check is green, and `rules` (59 passed, 1 on retry, 4.4 min), `leave` (69, 5.5 min) and `payout` (31, 1 on retry, 24 skipped by design, 6.5 min) are green side by side: 7 minutes on the clock, 19 runner-minutes with the choosing job. `basics` and `hiring` are red for two product defects (next section), not for the runner. Nothing ran on the laptop. The repository is public since 15 Dec, so standard runners are free and unlimited for now; the budget below also says what changes if it goes private again.
 
 ## Two product defects the runners found (not fixed here: no product code in this task)
 
@@ -69,13 +69,13 @@ The 1,411 baselines (`apps/web/e2e/__screenshots__/<project>/<name>.png`, no pla
 
 ## Budget
 
-**Measured** on the runners a public repository gets (4 processors, 16 GB), two full runs, 15 Dec 2026. Minutes are each job's time rounded up.
+**Measured** on the runners a public repository gets (4 processors, 16 GB), 15 Dec 2026: two full browser runs and three green Check runs. Minutes are each job's time rounded up.
 
 | What | On the clock | Runner-minutes |
 | --- | --- | --- |
-| Check: lint, typecheck, build | 12.8 to 14.0 min | 13 to 15 |
-| Check: fresh database and tests | 10.2 to 13.3 min | 11 to 14 |
-| **Check, whole** | **13 to 14 min** | **26 to 27** (target was under 20: **missed**) |
+| Check: lint, typecheck, build | 12.8, 14.0 and 20.1 min | 13, 15 and 21 |
+| Check: fresh database and tests | 13.3, 10.2 and 8.6 min | 14, 11 and 9 |
+| **Check, whole** | **13 to 20 min** | **26 to 30** (target was under 20: **missed**) |
 | Choose groups | under 20 s | 1 |
 | `basics` (red, with retries) | 10.4 to 13.4 min | 11 to 14 |
 | `org rules` | 13.4 to 13.5 min | 14 |
@@ -88,7 +88,7 @@ The 1,411 baselines (`apps/web/e2e/__screenshots__/<project>/<name>.png`, no pla
 | `home off shell demo` | 15.1 to 15.9 min | 16 |
 | **Whole chain** | **20 min** | **123 to 124** |
 
-Typecheck (428 s) and tests (735 s) are the cost of Check; caching the install cannot help (it takes 5 to 9 s). Set-up is 2 to 3 minutes of every browser lane, mostly migrating and seeding twice (65 to 113 s).
+The same work varies a lot from runner to runner (the third run's first job took 20 minutes, its second 8.6). Typecheck (428 s) and tests (735 s) in the first run are the cost of Check; caching the install cannot help (it takes 5 to 9 s). Set-up is 2 to 3 minutes of every browser lane, mostly migrating and seeding twice (65 to 113 s).
 
 Seconds per group, tests only (run 1 / run 2): basics 483/614 (red) · org 443/442 · rules 194/194 · people 273/214 · comp 205/152 · hiring 551/555 (red) · pipeline 256/259 · interviews 220/217 · attendance 160/161 · leave 206 (red)/153 · close 153/152 · offers 166/165 · onboarding 334/351 · joining 294/296 · payroll 207/180 · payout 133/129 · stat 125/122 · exp 179/204 · fnf 124/140 · ast 255/270 · home 192/203 · off 312/326 · shell 88/92 · demo 145/152.
 
@@ -98,18 +98,19 @@ Seconds per group, tests only (run 1 / run 2): basics 483/614 (red) · org 443/4
 
 | Private (estimate) | Runner-minutes each | How many in 2,000 |
 | --- | --- | --- |
-| Check | 40 to 55 | 36 to 50 a month |
+| Check | 40 to 60 | 33 to 50 a month |
 | One lane (package gate, small change) | 15 to 40 | 50 to 130 |
 | Whole chain | 185 to 250 | 8 to 10 |
 
-So privately a nightly chain does not fit (22 nights would need over 4,000 minutes). Plan then: the chain once a week or per batch (about 4 = 1,000 minutes) and about 18 to 25 Check runs, which means pushing only finished work, or a runner on the owner's own machine. Remove the `schedule:` block before going private.
+So privately a nightly chain does not fit (22 nights would need over 4,000 minutes). Plan then: the chain once a week or per batch (about 4 = 1,000 minutes) and about 16 to 25 Check runs, which means pushing only finished work, or a runner on the owner's own machine. Remove the `schedule:` block before going private, and raise `timeout-minutes` (45 today): the slowest job could come close to it on half the processors.
 
 **Artifact storage** (500 MB on the free plan): only failed groups keep their report and traces, for 3 days; the first full run kept 41 MB for three red lanes. Caches: 260 MB of packages and 114 MB of browser per lockfile, inside the separate 10 GB.
 
 ## Tests that passed only on a retry (CI retries twice)
 
 - `orgchart-perf` "pan and zoom 500 seats": a long task of 280 ms against a 100 ms limit, in both runs. A shared runner cannot judge a speed limit; keep that verdict on the laptop. That project allows one retry only, so it may turn `org` red one day.
-- `rules` "packs (light)": both runs; the date-picker flake already described in the WP-54 notes.
+- `rules` "packs (light)": every run on the current settings and the first full one; the date-picker flake already described in the WP-54 notes.
+- `payout` "bank-make (light)": once, in the last run; cause not looked into.
 - Contrast checks on the org chart and showcase pages: a different one each run, with dozens of elements at once. Most likely measured while the page was still fading in (not proven).
 
 ## For the owner
