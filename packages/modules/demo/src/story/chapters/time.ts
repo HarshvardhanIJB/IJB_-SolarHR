@@ -25,7 +25,9 @@ import {
 } from '@solarhr/module-attendance';
 import {
   applyForLeave,
+  completeLeaveUpload,
   convertAbsenceToLossOfPay,
+  requestLeaveUpload,
   createCalendar,
   listCalendars,
   REQUEST_ENTITY,
@@ -49,7 +51,8 @@ import { addDays, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '..
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, PUNCH_KEY, timeline, type Timeline } from '../timeline';
 import { CAST } from '../cast';
-import { JOINER_NAMES } from './joiners';
+import { simplePdf } from '@solarhr/module-joining';
+import { JOINER_NAMES, realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 
 /*
@@ -517,6 +520,32 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
     ctx.clock.pin(decided);
     await ctx.approveAll(REQUEST_ENTITY, request.id, ['manager', HR, HR_CHECKER], decided);
     tally.add('leave requests added');
+    // The doctor's note, sent from the phone the same morning.
+    const store = realTimeStore();
+    const bytes = Buffer.from(
+      simplePdf('Demo document: medical certificate', [
+        'Advised rest for one day.',
+        'Invented for the SolarHR demo. It belongs to no real person.',
+      ]),
+    );
+    const upload = {
+      title: 'Medical certificate',
+      fileName: 'medical-certificate.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: bytes.length,
+    };
+    const ticket = await ctx.as('interviewer', (s) =>
+      requestLeaveUpload(s, request.id, upload, { store }),
+    );
+    const response = await fetch(ticket.url, {
+      method: 'PUT',
+      headers: ticket.headers,
+      body: new Uint8Array(bytes),
+    });
+    if (!response.ok) throw new Error(`the storage refused the upload (${response.status})`);
+    await ctx.as('interviewer', (s) =>
+      completeLeaveUpload(s, request.id, ticket.intentId, { store }),
+    );
   });
 }
 
