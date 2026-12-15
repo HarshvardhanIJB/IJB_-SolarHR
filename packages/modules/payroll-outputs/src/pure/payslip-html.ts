@@ -36,6 +36,18 @@ export const monthLabel = (iso: string) => {
   const [y, m] = iso.split('-') as [string, string];
   return `${MONTHS[Number(m) - 1]} ${y}`;
 };
+
+/**
+ * The slip's document title and file name. A slip of released held pay says so in both, so it never
+ * reads the same as the person's own slip for that month (a supplementary run for the held month has
+ * both).
+ */
+export const slipTitle = (d: Pick<PayslipData, 'period' | 'releasedFrom'>) =>
+  `Payslip ${monthLabel(d.period.from)}${d.releasedFrom ? ' (held pay released)' : ''}`;
+
+export const slipFileName = (d: Pick<PayslipData, 'period' | 'releasedFrom'>) =>
+  `payslip-${d.period.from.slice(0, 7)}${d.releasedFrom ? '-held-pay' : ''}.pdf`;
+
 export const dayLabel = (iso: string) => {
   const [y, m, d] = iso.split('-') as [string, string, string];
   return `${d} ${SHORT[Number(m) - 1]} ${y}`;

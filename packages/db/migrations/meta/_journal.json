@@ -232,6 +232,13 @@
       "when": 1797259927105,
       "tag": "0032_offboarding",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797308946949,
+      "tag": "0033_payroll_release_slips",
+      "breakpoints": true
     }
   ]
 }
