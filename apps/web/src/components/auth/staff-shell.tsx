@@ -104,6 +104,8 @@ const ICONS: Record<string, ReactNode> = {
 /** Extra palette commands, each shown only when the entry that opens it is in the person's navigation. */
 const DEEP_COMMANDS: {
   entry: string;
+  /** A hiring screen: offered only when the server says the person may open that very screen. */
+  hiring?: string;
   id: string;
   href: string;
   group: string;
@@ -146,6 +148,7 @@ const DEEP_COMMANDS: {
   },
   {
     entry: 'requisitions',
+    hiring: 'newRequisition',
     id: 'new-requisition',
     href: '/staff/hiring/requisitions/new',
     group: 'hiring.nav.hiring',
@@ -153,6 +156,7 @@ const DEEP_COMMANDS: {
   },
   {
     entry: 'requisitions',
+    hiring: 'jd',
     id: 'jd',
     href: '/staff/hiring/job-descriptions',
     group: 'hiring.nav.hiring',
@@ -160,6 +164,7 @@ const DEEP_COMMANDS: {
   },
   {
     entry: 'requisitions',
+    hiring: 'sources',
     id: 'sources',
     href: '/staff/hiring/sources',
     group: 'hiring.nav.hiring',
@@ -167,6 +172,7 @@ const DEEP_COMMANDS: {
   },
   {
     entry: 'candidates',
+    hiring: 'pool',
     id: 'pool',
     href: '/staff/hiring/talent-pool',
     group: 'hiring.nav.hiring',
@@ -325,7 +331,11 @@ export function StaffShell({
   }));
   const shown = useMemo(() => groups.flatMap((g) => g.entries.map((e) => e.id)), [groups]);
 
-  const commands: CommandItem[] = DEEP_COMMANDS.filter((c) => shown.includes(c.entry)).map((c) => ({
+  // A hiring screen is offered by the same rule as its tab: the permission that screen itself needs,
+  // not the permission of the entry it hangs under.
+  const commands: CommandItem[] = DEEP_COMMANDS.filter((c) =>
+    c.hiring ? current.hiringLinks.includes(c.hiring) : shown.includes(c.entry),
+  ).map((c) => ({
     id: `${c.entry}-${c.id}`,
     label: tx(c.labelKey as never),
     group: tx(c.group as never),
