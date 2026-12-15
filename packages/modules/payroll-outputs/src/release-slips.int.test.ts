@@ -68,8 +68,22 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
   const renderer = createChromiumPdfRenderer();
   const db = () => t.client.db;
   const sweep = () => runOutputsSweep(db(), { deps: { store: store.store } });
-  /** The worker's pass with the renderer: slips become PDFs and their people are told. */
-  const render = () => runOutputsSweep(db(), { deps: { store: store.store, renderer } });
+  /**
+   * The worker's passes with the renderer until no slip is queued: slips become PDFs and their people
+   * are told. One pass renders at most 50 slips, oldest first, and these stories queue more than that.
+   */
+  const renderAll = async () => {
+    for (let pass = 0; pass < 10; pass += 1) {
+      const done = await runOutputsSweep(db(), { deps: { store: store.store, renderer } });
+      expect(done.failed).toBe(0);
+      const queued = await db()
+        .select({ id: payrollPayslips.id })
+        .from(payrollPayslips)
+        .where(eq(payrollPayslips.status, 'queued'));
+      if (queued.length === 0) return;
+    }
+    throw new Error('Slips are still queued after ten render passes');
+  };
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -112,7 +126,12 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     await lockSeptember(d, { releaseHeld: true });
     // F's Dev is paid in the supplementary run (a one-off award), so needs a bank account, which
     // September gives Dev in the other stories.
-    await addBank(f, 'dev', 7, [...f.prefix].reduce((n, ch) => n + ch.charCodeAt(0), 0));
+    await addBank(
+      f,
+      'dev',
+      7,
+      [...f.prefix].reduce((n, ch) => n + ch.charCodeAt(0), 0),
+    );
     await lockSupplementary(f, { releaseOnOneOff: true });
     expect(await sweep()).toMatchObject({ failed: 0 });
   }, 1_500_000);
@@ -265,7 +284,7 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     await paid(a, a.runs.sep!);
     await paid(b, b.runs.sep!);
     await sweep();
-    expect(await render()).toMatchObject({ failed: 0 });
+    await renderAll();
     // A: two slips for Dev in September's run, two documents with titles that differ.
     const rows = await slipsOf(a.runs.sep!, a.team.fx.persons.dev);
     expect(rows.map((r) => r.status)).toEqual(['ready', 'ready']);
