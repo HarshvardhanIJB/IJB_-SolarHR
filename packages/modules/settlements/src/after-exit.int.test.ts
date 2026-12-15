@@ -44,7 +44,13 @@ import {
   openPayslip,
 } from '@solarhr/module-payroll-outputs';
 import { startClaimsStory, type Kit } from './claims-kit';
-import { approveBonusRun, getBonusRun } from './index';
+import {
+  approveBonusRun,
+  cancelSettlement,
+  getBonusRun,
+  recomputeSettlement,
+  reopenSettlement,
+} from './index';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import {
   addDebitAccount,
@@ -301,6 +307,91 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     } finally {
       await takeDeath(death);
     }
+    expect(await unpaidOfDev()).toMatchObject({ action: 'after_exit_start_run' });
+  });
+
+  it('a former employee with a final settlement: the bonus is paid once and nothing leaves without its levies (both orders)', async () => {
+    const supp = async (label: string) =>
+      (
+        await as(k.st, k.st.preparer, (s) =>
+          createRun(s, {
+            payGroupId: k.st.team.payGroupId,
+            kind: 'supplementary',
+            month: '2027-01',
+            label,
+            payDate: '2027-01-28',
+          }),
+        )
+      ).id;
+    const addDev = (runId: string) =>
+      as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId, personIds: [dev()] }));
+    const oneOffCodes = async (runId: string) =>
+      (await as(k.st, k.st.preparer, (s) => getPersonSheet(s, { runId, personId: dev() }))).sections
+        .flatMap((x) => x.lines.map((l) => l.code))
+        .filter((c) => c.startsWith('oneoff.src.'));
+    const cancel = (runId: string) => as(k.st, k.st.preparer, (s) => cancelRun(s, { runId }));
+
+    // Order 1: the payment after exit first. Its run takes the bonus row.
+    const z = await supp('After exit, then a settlement');
+    await addDev(z);
+    await k.compute(z);
+    expect((await devBonus()).claimRunPersonId).toBe((await rowOf(z))!.id);
+    // A settlement opened for him then (invented, ending on his last day) does not take it from a
+    // live run: the run alone carries the bonus, and no settlement item ever reaches it.
+    const sid = await k.open('dev', '2026-12-15');
+    await as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: sid }));
+    expect(await devBonus()).toMatchObject({
+      claimRunPersonId: (await rowOf(z))!.id,
+      claimSettlementId: null,
+    });
+    await k.compute(z);
+    const carried = await oneOffCodes(z);
+    expect(carried.some((c) => c.startsWith('oneoff.src.bonus.'))).toBe(true);
+    expect(carried.filter((c) => c.startsWith('oneoff.src.settlement.'))).toEqual([]);
+    // Approved and unpaid: a run of the month he left pays the settlement, with its levies; the
+    // payment after exit stops (computed again it is blocked and cannot be sent), so nothing leaves.
+    await k.approveSettlement(sid);
+    await k.compute(z);
+    expect((await rowOf(z))!.issueCodes).toContain('SETTLEMENT_UNPAID');
+    expect(
+      await refusal(as(k.st, k.st.preparer, (s) => sendForVerification(s, { runId: z }))),
+    ).toContain('errors.payrollRun.blockingChecks');
+    expect((await devBonus()).paidRunId).toBeNull();
+    await cancel(z);
+
+    // Order 2: the settlement first. While it is approved and unpaid he is not offered, and adding
+    // him is refused with the run that pays it named.
+    const y = await supp('A settlement, then after exit');
+    expect(await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: y }))).toEqual(
+      [],
+    );
+    expect(await refusal(addDev(y))).toContain('errors.payrollRun.formerSettlementUnpaid');
+    // As a draft (reopened, computed again) it takes the bonus row; he may then be added, and his
+    // run carries neither the bonus nor any settlement item: nothing to pay there.
+    await as(k.st, k.st.preparer, (s) =>
+      reopenSettlement(s, { id: sid, reason: 'Reopened for the test (invented).' }),
+    );
+    await as(k.st, k.st.preparer, (s) => recomputeSettlement(s, { id: sid }));
+    expect((await devBonus()).claimSettlementId).toBe(sid);
+    await addDev(y);
+    await k.compute(y);
+    expect((await rowOf(y))!.issueCodes).toContain('AFTER_EXIT_NOTHING_TO_PAY');
+    expect((await devBonus()).claimSettlementId).toBe(sid);
+    // Approved again: the run after exit is blocked as in order 1.
+    await k.approveSettlement(sid);
+    await k.compute(y);
+    expect((await rowOf(y))!.issueCodes).toContain('SETTLEMENT_UNPAID');
+    expect((await devBonus()).paidRunId).toBeNull();
+
+    // Put back: no run, no settlement (reopened, then cancelled); the row is payroll's again.
+    await cancel(y);
+    await as(k.st, k.st.preparer, (s) =>
+      reopenSettlement(s, { id: sid, reason: 'Reopened for the test (invented).' }),
+    );
+    await as(k.st, k.st.preparer, (s) =>
+      cancelSettlement(s, { id: sid, reason: 'Cancelled for the test (invented).' }),
+    );
+    expect(await devBonus()).toMatchObject({ claimRunPersonId: null, claimSettlementId: null });
     expect(await unpaidOfDev()).toMatchObject({ action: 'after_exit_start_run' });
   });
 

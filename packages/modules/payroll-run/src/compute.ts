@@ -818,7 +818,9 @@ export async function afterExitBasis(
     const former = formers.get(row.personId) ?? null;
     const problems: string[] = [];
     let comp: AfterExitBasis['comp'] = null;
-    if (elsewhere.has(row.personId)) problems.push('NOT_THROUGH_PAYROLL');
+    const notHere = elsewhere.get(row.personId);
+    if (notHere)
+      problems.push(notHere === 'settlement_unpaid' ? 'SETTLEMENT_UNPAID' : 'NOT_THROUGH_PAYROLL');
     else if (members.has(row.personId)) problems.push('EMPLOYED_IN_PERIOD');
     else if (!former || former.employmentId !== row.employmentId)
       problems.push('NOT_FORMER_EMPLOYEE');

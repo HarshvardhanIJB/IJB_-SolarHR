@@ -280,9 +280,10 @@ export async function formerEmployeeOptions(
  * WP-39: adds former employees to a draft supplementary run, to be paid what fell due after they
  * left (one-off items only, in the engine's after-exit mode). Each must be a former employee of the
  * run's legal entity for its period (`notFormerEmployee`), last paid by the run's pay group
- * (`formerOtherGroup`), not already in the run (`alreadyInRun`), and someone whose dues are paid
+ * (`formerOtherGroup`), not already in the run (`alreadyInRun`), someone whose dues are paid
  * through payroll after they left (`formerNotPayable`: not the dues of someone who has died, said
- * without the reason). A recovery still owed by the person is not netted here. Audited per person
+ * without the reason), and with no approved final settlement still unpaid
+ * (`formerSettlementUnpaid`: a run of the month they left pays it, with its levies). A recovery still owed by the person is not netted here. Audited per person
  * (no amounts).
  */
 export async function addFormerEmployees(
@@ -313,8 +314,10 @@ export async function addFormerEmployees(
   if (ids.some((id) => groups.get(id) !== run.payGroupId))
     throw new ConflictError('errors.payrollRun.formerOtherGroup');
   const chosen = ids.map((id) => formers.get(id)!);
-  if ((await notThroughPayroll(s, chosen)).size > 0)
+  const elsewhere = await notThroughPayroll(s, chosen);
+  if ([...elsewhere.values()].includes('not_through_payroll'))
     throw new ConflictError('errors.payrollRun.formerNotPayable');
+  if (elsewhere.size > 0) throw new ConflictError('errors.payrollRun.formerSettlementUnpaid');
   const inserted = await guardRelease(() =>
     s.tx
       .insert(payrollRunPeople)

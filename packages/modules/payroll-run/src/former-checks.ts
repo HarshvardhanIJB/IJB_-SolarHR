@@ -2,12 +2,14 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
 
 /*
  * WP-39: checks another module puts in front of a payment after exit. Each says which of the given
- * people's dues are never paid through payroll after they left (decided: the dues of someone who has
- * died go to a nominee or heirs outside payroll, never to the person's own account under their PAN).
- * Payroll imports no such module: each registers itself (settlements does, from its settlements of
- * reason `death`). With none registered nothing is paid after exit: an import that was lost must not
- * let such a payment through. Payroll words the refusal without the reason (whoever prepares a run
- * may not see how someone left).
+ * people are not paid after exit, and why: `not_through_payroll` (decided: the dues of someone who
+ * has died go to a nominee or heirs outside payroll, never to the person's own account under their
+ * PAN) or `settlement_unpaid` (an approved final settlement not yet paid: it is paid by a run of the
+ * month they left, where its levies are worked out, never as one-off items after exit).
+ * Payroll imports no such module: each registers itself (settlements does, from its final
+ * settlements). With none registered nothing is paid after exit: an import that was lost must not
+ * let such a payment through. Payroll words a death without the reason (whoever prepares a run may
+ * not see how someone left); an unpaid settlement names the run that pays it.
  */
 
 export interface FormerPerson {
@@ -15,11 +17,13 @@ export interface FormerPerson {
   employmentId: string;
 }
 
-/** The people (ids) of `people` whose dues are not paid through payroll after they left. */
+export type FormerPaymentReason = 'not_through_payroll' | 'settlement_unpaid';
+
+/** The people of `people` who are not paid after exit, by person id, with the reason. */
 export type FormerPaymentCheck = (
   s: ScopedSession,
   people: readonly FormerPerson[],
-) => Promise<ReadonlySet<string>>;
+) => Promise<ReadonlyMap<string, FormerPaymentReason>>;
 
 const checks = new Map<string, FormerPaymentCheck>();
 let noneExpected = false;
@@ -40,19 +44,21 @@ export function allowNoFormerPaymentChecks(allowed = true): void {
 }
 
 /**
- * The people of `people` not paid through payroll after they left, by every registered check.
- * Refuses (`formerCheckMissing`) when no check is registered.
+ * The people of `people` not paid after exit, with the reason, by every registered check (a death
+ * wins over an unpaid settlement). Refuses (`formerCheckMissing`) when no check is registered.
  */
 export async function notThroughPayroll(
   s: ScopedSession,
   people: readonly FormerPerson[],
-): Promise<Set<string>> {
-  const out = new Set<string>();
+): Promise<Map<string, FormerPaymentReason>> {
+  const out = new Map<string, FormerPaymentReason>();
   if (people.length === 0) return out;
   if (checks.size === 0) {
     if (noneExpected) return out;
     throw new ConflictError('errors.payrollRun.formerCheckMissing');
   }
-  for (const check of checks.values()) for (const id of await check(s, people)) out.add(id);
+  for (const check of checks.values())
+    for (const [id, reason] of await check(s, people))
+      if (out.get(id) !== 'not_through_payroll') out.set(id, reason);
   return out;
 }

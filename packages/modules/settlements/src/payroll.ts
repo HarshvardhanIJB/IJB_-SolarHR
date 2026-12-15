@@ -144,13 +144,29 @@ export function registerSettlementPayroll(): void {
   if (registered) return;
   registered = true;
 
-  // Payroll asks before anyone is paid after exit; it words the refusal without the reason.
-  registerFormerPaymentCheck(SETTLEMENT_SOURCE, (s, people) =>
-    diedPeople(
-      trustedSession(s),
-      people.map((p) => p.personId),
-    ),
-  );
+  // Payroll asks before anyone is paid after exit (WP-39). A death: never through payroll after
+  // exit. An approved settlement not yet paid: a run of the month they left pays it, with its levies
+  // (`carried` only gives a settlement to a run of its leaving month); never as one-off items after
+  // exit, and never beside them.
+  registerFormerPaymentCheck(SETTLEMENT_SOURCE, async (s, people) => {
+    const t = trustedSession(s);
+    const ids = people.map((p) => p.personId);
+    const out = new Map<string, 'not_through_payroll' | 'settlement_unpaid'>();
+    if (ids.length === 0) return out;
+    const approved = await t.tx
+      .select({ personId: settlements.personId })
+      .from(settlements)
+      .where(
+        and(
+          eq(settlements.orgId, t.actor.orgId),
+          inArray(settlements.personId, ids),
+          eq(settlements.status, 'approved'),
+        ),
+      );
+    for (const r of approved) out.set(r.personId, 'settlement_unpaid');
+    for (const id of await diedPeople(t, ids)) out.set(id, 'not_through_payroll');
+    return out;
+  });
 
   registerPayrollInputSource({
     key: SETTLEMENT_SOURCE,
@@ -159,10 +175,13 @@ export function registerSettlementPayroll(): void {
       const out = new Map<string, PayrollInputItem[]>();
       if (run.kind === 'off_cycle') return out;
       const t = trustedSession(s);
+      // Never to someone the run pays after exit (WP-39): a settlement is paid by a run of its
+      // leaving month, where the leaver is a member and its levies are worked out. `carried` would
+      // not give it to a later month anyway; this says so rather than relying on the dates.
       const rows = await carried(
         t,
         run,
-        people.map((p) => p.personId),
+        people.filter((p) => !p.afterExit).map((p) => p.personId),
       );
       for (const row of rows) {
         if (row.onHold) continue;
