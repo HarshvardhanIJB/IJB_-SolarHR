@@ -14,6 +14,8 @@ on:
   pull_request:
     paths-ignore:
       - 'docs/**'
+  # By hand, once this file is on main: Actions → Check → Run workflow (choose the branch).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,7 +30,7 @@ jobs:
     # A pull request from a branch of this repository was already checked when that branch was pushed
     # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
     if: >-
-      github.event_name == 'push' ||
+      github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     # A hung run stops here instead of spending the month's allowance.
