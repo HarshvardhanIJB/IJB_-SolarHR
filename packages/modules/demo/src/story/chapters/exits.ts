@@ -375,8 +375,13 @@ async function leaveAndLetters(
       tally.note('exit letters wait for the worker to draw them; the next deploy has them signed');
       return;
     }
-    // At the real time (it stores the PDFs); the letters are dated the story's day.
-    await runExitLetters(ctx.db, { renderer, now: () => ctx.clock.at(letterDay, '11:30') });
+    // At the story's day: the sweep asks whether the person has left by the JS clock, so with the
+    // story ahead of the real date (later-clock tests) it would hold the letters back. The PDFs are
+    // stored with requests signed at the real time.
+    const drawnAt = ctx.clock.at(letterDay, '11:30');
+    await atStoryTime(drawnAt, () =>
+      runExitLetters(ctx.db, { renderer, store: realTimeStore(), now: () => drawnAt }),
+    );
   }
   const signDay = onOrAfter(addDays(letterDay, 1));
   if (signDay > ctx.today) return;

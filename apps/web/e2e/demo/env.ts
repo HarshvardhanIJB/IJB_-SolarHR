@@ -98,4 +98,5 @@ export async function seedScreenSuggestions(): Promise<void> {
  * key standing alone (employee), outside page addresses such as /staff/people and the display name "HR admin".
  */
 export const RAW_ROLE_KEY =
-  /\b(hr_admin|hr_executive|hiring_manager)\b|(?<![\w/]|HR )(admin|employee|director|payroll|candidate|interviewer)(?![\w/])/;
+  // "HR admin" and "Former employee" are display names; a raw key (`former_employee` too) is not.
+  /\b(hr_admin|hr_executive|hiring_manager|former_employee)\b|(?<![\w/]|HR |Former )(admin|employee|director|payroll|candidate|interviewer)(?![\w/])/;
