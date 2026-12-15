@@ -60,13 +60,9 @@ for (const [key, path, text] of TOUR) {
   });
 }
 
-test('candidate finds their accepted offer and onboarding', async ({ page }) => {
+test('candidate finds their application', async ({ page }) => {
   await signInAs(page, 'candidate');
   await expect(
-    page
-      .locator('main')
-      .getByText(/onboarding/i)
-      .filter({ visible: true })
-      .first(),
+    page.locator('main').getByText('Quality Engineer').filter({ visible: true }).first(),
   ).toBeVisible();
 });

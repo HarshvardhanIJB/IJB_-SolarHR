@@ -1,3 +1,4 @@
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq, isNull, ne } from '@solarhr/db/orm';
 import {
   employments,
@@ -35,6 +36,7 @@ import {
   recordPaymentStatus,
   releaseBankFile,
   runOutputsSweep,
+  type OutputDeps,
 } from '@solarhr/module-payroll-outputs';
 import {
   approveSettlement,
@@ -373,7 +375,7 @@ async function advance(
     tally.add('runs locked');
     run = (await find())!;
     // Payslips, register and journal: what the worker's outputs job does (the PDFs wait for the worker).
-    await runOutputsSweep(ctx.db, { deps: {}, now: at });
+    await runOutputsSweep(ctx.db, { deps: outputDeps(), now: at });
     await part(tally, `settlement statement for ${month}`, async () => {
       const rows = await ctx.db
         .select({
@@ -455,8 +457,19 @@ async function advance(
       );
     tally.add('runs paid');
     // What the worker does once a run is paid: the payslips of salaries released in it are made.
-    await runOutputsSweep(ctx.db, { deps: {}, now: paidAt });
+    await runOutputsSweep(ctx.db, { deps: outputDeps(), now: paidAt });
   }
+}
+
+/*
+ * Payslip PDFs are drawn by the worker (it has a browser); with DEMO_STORY_RENDER=true (local runs,
+ * the tests, the browser demo database) the story draws them itself, as it does offer letters.
+ */
+let renderer: ReturnType<typeof createChromiumPdfRenderer> | null = null;
+function outputDeps(): OutputDeps {
+  if (process.env['DEMO_STORY_RENDER'] !== 'true') return {};
+  renderer ??= createChromiumPdfRenderer();
+  return { renderer };
 }
 
 export const payChapter: Chapter = {
@@ -464,6 +477,17 @@ export const payChapter: Chapter = {
   dependsOn: ['people', 'time'],
   order: ['runs paid', 'runs locked', 'runs made', 'runs kept'],
   async run(ctx, tally) {
+    try {
+      await payMonths(ctx, tally);
+    } finally {
+      await renderer?.close();
+      renderer = null;
+    }
+  },
+};
+
+async function payMonths(ctx: StoryContext, tally: Tally) {
+  {
     const line = await timeline(ctx);
     const groups = await payGroups(ctx, line);
     if (groups.length === 0) throw new Error('no active pay groups for the demo legal entities');
@@ -486,5 +510,5 @@ export const payChapter: Chapter = {
           await advance(ctx, tally, group, previous, 'paid', line, 'supplementary');
       }
     }
-  },
-};
+  }
+}
