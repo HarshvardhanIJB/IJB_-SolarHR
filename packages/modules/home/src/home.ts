@@ -242,7 +242,10 @@ const periodFact = (p: {
 });
 
 async function probationNeeds(s: ScopedSession, today: string): Promise<NeedRow[]> {
-  const { items } = await probationTracker(s);
+  // Every probation not yet decided; which are ending, due or over is judged against the page's day.
+  const { items, dueSoonDays } = await probationTracker(s, {
+    states: ['on_track', 'ending_soon', 'due', 'overdue'],
+  });
   return probationRows(
     items,
     {
@@ -250,6 +253,7 @@ async function probationNeeds(s: ScopedSession, today: string): Promise<NeedRow[
       decide: hasPermission(s.actor, 'joining.probation.decide'),
     },
     today,
+    dueSoonDays,
   );
 }
 

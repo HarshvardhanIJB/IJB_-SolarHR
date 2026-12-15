@@ -227,10 +227,13 @@ export function verificationRows(
 
 export interface ProbationFact {
   endDate: string;
-  state: string;
   /** A review recorded and waiting for a decision. */
   review: unknown | null;
 }
+
+/** Whole days from one date to the other (YYYY-MM-DD), negative when `to` is earlier. */
+const daysBetween = (from: string, to: string): number =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
 /**
  * Probation work waiting on this person, one row per kind: a review due from the manager (the
@@ -241,8 +244,10 @@ export function probationRows(
   items: readonly ProbationFact[],
   may: { review: boolean; decide: boolean },
   today: string,
+  dueSoonDays: number,
 ): NeedRow[] {
-  const open = items.filter((i) => ['ending_soon', 'due', 'overdue'].includes(i.state));
+  // Ending soon, due or over, on the page's day (not the tracker's own state, which follows the server's).
+  const open = items.filter((i) => daysBetween(today, i.endDate) <= dueSoonDays);
   const row = (work: 'review' | 'decision', list: readonly ProbationFact[]): NeedRow[] => {
     if (list.length === 0) return [];
     const earliest = [...list].map((i) => i.endDate).sort()[0]!;
@@ -268,7 +273,7 @@ export function probationRows(
     ...(may.decide
       ? row(
           'decision',
-          items.filter((i) => i.review !== null),
+          open.filter((i) => i.review !== null),
         )
       : []),
   ];

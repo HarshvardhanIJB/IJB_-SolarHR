@@ -125,9 +125,13 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
     settle(() => listDirectory(s, { limit: 500 })),
     settle(() => teamGrid(s, { from: day.today, to: day.today }, { now: day.now })),
     settle(() => teamCalendar(s, { from: day.today, to: horizon })),
-    settle(() => probationTracker(s, { states: ['on_track', 'ending_soon', 'due'] })),
+    // Every probation not yet decided: which of them end inside the calendar is judged below against
+    // the page's day, not by the tracker's own state, which follows the server's day.
+    settle(() =>
+      probationTracker(s, { states: ['on_track', 'ending_soon', 'due', 'overdue'] }),
+    ),
     settle(() => listInbox(s, { limit: 500, at: day.now })),
-    settle(() => recentPeriods(s, { monthsBack: 2 })),
+    settle(() => recentPeriods(s, { monthsBack: 2 }, { now: day.now })),
   ]);
   const rosterRows = (roster ?? []).filter((row) => teamIds.has(row.personId));
 
@@ -208,7 +212,7 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
 
   // The open period's verification: the latest period not yet closed.
   const open = (periods?.periods ?? []).find((p) => p.status !== 'closed' && p.from <= day.today);
-  const verifyView = open ? await settle(() => myTeam(s, { periodId: open.id })) : null;
+  const verifyView = open ? await settle(() => myTeam(s, { periodId: open.id }, { now: day.now })) : null;
   const verification: TeamVerification | null =
     open && verifyView?.group
       ? {

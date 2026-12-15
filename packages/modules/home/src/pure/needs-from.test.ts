@@ -169,31 +169,34 @@ describe('rows from other modules’ work', () => {
   });
 
   it('probation: reviews for whoever may review, decisions for whoever may decide, the earliest end date, overdue once it has passed', () => {
-    const item = (endDate: string, state: string, review: unknown = null) => ({
-      endDate,
-      state,
-      review,
-    });
+    const item = (endDate: string, review: unknown = null) => ({ endDate, review });
     const items = [
-      item('2026-11-20', 'overdue'),
-      item('2026-11-12', 'ending_soon'),
-      item('2026-11-30', 'ending_soon', { id: 'r' }),
-      item('2027-01-01', 'on_track'),
+      item('2026-11-20'),
+      item('2026-11-12'),
+      item('2026-11-30', { id: 'r' }),
+      item('2027-01-01'),
     ];
-    const both = probationRows(items, { review: true, decide: true }, '2026-11-06');
+    const both = probationRows(items, { review: true, decide: true }, '2026-11-06', 30);
     expect(both.map((r) => [r.id, r.count, r.dueOn, r.overdue])).toEqual([
       ['probation:review', 2, '2026-11-12', false],
       ['probation:decision', 1, '2026-11-30', false],
     ]);
-    expect(probationRows(items, { review: true, decide: false }, '2026-11-13')[0]).toMatchObject({
+    expect(probationRows(items, { review: true, decide: false }, '2026-11-13', 30)[0]).toMatchObject({
       overdue: true,
       href: '/staff/people/probation',
     });
     expect(
-      probationRows(items, { review: false, decide: true }, '2026-11-06').map((r) => r.id),
+      probationRows(items, { review: false, decide: true }, '2026-11-06', 30).map((r) => r.id),
     ).toEqual(['probation:decision']);
-    expect(probationRows(items, { review: false, decide: false }, '2026-11-06')).toEqual([]);
-    expect(probationRows([], { review: true, decide: true }, '2026-11-06')).toEqual([]);
+    expect(probationRows(items, { review: false, decide: false }, '2026-11-06', 30)).toEqual([]);
+    expect(probationRows([], { review: true, decide: true }, '2026-11-06', 30)).toEqual([]);
+    // The page's day decides, whatever day the server is on: on 20 December all four are ending or over.
+    expect(probationRows(items, { review: true, decide: false }, '2026-12-20', 30)[0]).toMatchObject({
+      count: 3,
+      overdue: true,
+    });
+    // And on the day the window opens the far one is still not.
+    expect(probationRows(items, { review: true, decide: false }, '2026-11-06', 30)[0]!.count).toBe(2);
   });
 
   it('expenses: a row for claims at the desk and one for claims to pay, none for zero or for no right', () => {
