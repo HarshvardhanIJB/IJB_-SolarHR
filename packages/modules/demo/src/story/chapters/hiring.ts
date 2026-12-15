@@ -40,7 +40,7 @@ import {
   sendOffer,
   submitProposal,
 } from '@solarhr/module-offers';
-import { decideItem, getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
+import { getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
 import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
@@ -50,7 +50,7 @@ import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
  * the story raises (a Design Engineer, through a requisition approved by the department head and HR);
  * an interview in the coming week and one completed with both scorecards; a hire decision approved and
  * an offer waiting for approval; the seeded candidate login's offer sent and accepted, which opens the
- * onboarding case, where they have filled in the first step and HR has checked it.
+ * onboarding case, where they have filled in the first step and sent it: it waits for HR.
  *
  * Sending an offer needs its letter drawn (a PDF, by Chromium). The release step runs where there is no
  * browser: there the letter is left for the worker, and the next release sends and accepts the offer.
@@ -564,8 +564,8 @@ async function onboardingPartWay(ctx: StoryContext, tally: Tally) {
     firstJob: false,
   });
   await submitMyItem(ctx.db, candidate, 'personal');
-  await ctx.as(HR, (s) => decideItem(s, view.caseId, 'personal', { decision: 'accept' }));
-  tally.add('onboarding steps checked');
+  // Sent this morning: it waits for HR at the onboarding desk.
+  tally.add('onboarding steps waiting for HR');
 }
 
 export const hiringChapter: Chapter = {
