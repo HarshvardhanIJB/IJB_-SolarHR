@@ -8,6 +8,7 @@ import {
   leaveHolidayCalendars,
   leaveHolidayCalendarVersions,
   leaveHolidays,
+  leaveLossOfPay,
   leaveRequests,
   periodCloseOvertime,
   periodCloseRequests,
@@ -24,6 +25,7 @@ import {
 } from '@solarhr/module-attendance';
 import {
   applyForLeave,
+  convertAbsenceToLossOfPay,
   createCalendar,
   listCalendars,
   REQUEST_ENTITY,
@@ -548,6 +550,59 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
       ),
     );
     tally.add('overtime worked out', summary.created);
+  }
+}
+
+/** Who misses a day without notice this month: one of the cast by turn, on the 3rd working day. */
+const ABSENT_BY_TURN = [
+  'Manoj Demo-Yadav',
+  'Suresh Demo-Reddy',
+  'Kavya Demo-Patel',
+  'Jignesh Demo-Parmar',
+  'Imran Demo-Qureshi',
+  'Deepak Demo-Rathod',
+];
+
+function monthsAbsence(
+  month: string,
+  holidays: Set<string>,
+  team: Employed[],
+  yesterday: string,
+): { personId: string; date: string } | null {
+  const name = ABSENT_BY_TURN[Number(month.slice(5, 7)) % ABSENT_BY_TURN.length]!;
+  const person = team.find((t) => t.fullName === name);
+  let date = workingOnOrAfter(`${month}-01`, holidays);
+  for (let n = 0; n < 2; n += 1) date = workingOnOrAfter(addDays(date, 1), holidays);
+  if (!person || date > yesterday) return null;
+  return { personId: person.personId, date };
+}
+
+/** HR records the unexplained absence as loss of pay (left alone when the day was not absent). */
+async function absenceToLossOfPay(
+  ctx: StoryContext,
+  tally: Tally,
+  missed: { personId: string; date: string },
+) {
+  const [entry] = await ctx.db
+    .select({ id: leaveLossOfPay.id })
+    .from(leaveLossOfPay)
+    .where(
+      and(eq(leaveLossOfPay.personId, missed.personId), eq(leaveLossOfPay.workDate, missed.date)),
+    );
+  if (entry) return;
+  ctx.clock.pin(ctx.clock.now);
+  try {
+    await ctx.as(HR, (s) =>
+      convertAbsenceToLossOfPay(
+        s,
+        { ...missed, reason: 'Absent without notice; no leave applied for.' },
+        { now: ctx.clock.now },
+      ),
+    );
+    tally.add('loss of pay recorded');
+  } catch (error) {
+    // A day recorded on an earlier release (not absent then) stays as it is.
+    if ((error as { code?: string }).code !== 'errors.leave.notAbsent') throw error;
   }
 }
 
@@ -1096,6 +1151,9 @@ export const timeChapter: Chapter = {
       const team = everyone.filter((t) => storyIds.has(t.personId));
       const strangers = everyone.length - team.length;
       const special: Special = { days: new Map() };
+      // This month's unexplained absence (one a month), turned into loss of pay by HR below.
+      const missed = isCurrent ? monthsAbsence(month, holidays, team, ctx.clock.yesterday) : null;
+      if (missed) special.days.set(`${missed.personId}:${missed.date}`, 'absent');
       for (const absence of ABSENCES.filter((a) => a.month === index)) {
         const person = team.find((t) => t.fullName === absence.name);
         if (person)
@@ -1135,6 +1193,11 @@ export const timeChapter: Chapter = {
         }),
       );
       await corrections(ctx, tally, correctionPlans, month, holidays, places);
+      if (missed) {
+        await part(tally, `the loss of pay of ${month}`, () =>
+          absenceToLossOfPay(ctx, tally, missed),
+        );
+      }
       // The Sunday worked: the manager approves the claim; the leave job credits the comp-off.
       if (index === 1) {
         const claimAt = ctx.clock.at(addDays(`${month}-07`, 1), '12:00');

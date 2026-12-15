@@ -89,6 +89,7 @@ const STORY_TABLES = [
   'period_close_overtime',
   'requisitions',
   'job_openings',
+  'leave_loss_of_pay',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -114,6 +115,8 @@ const TIME_TABLES = new Set([
   'approval_delegations',
   // The overtime of each open period, worked out once it has days.
   'period_close_overtime',
+  // One unexplained absence a month, recorded as loss of pay.
+  'leave_loss_of_pay',
 ]);
 
 /** `pnpm release` on a database, the way a deployment runs it (the story draws letters itself unless told not to). */
