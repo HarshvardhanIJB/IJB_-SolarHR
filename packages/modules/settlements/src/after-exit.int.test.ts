@@ -332,7 +332,7 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     const cancel = (runId: string) => as(k.st, k.st.preparer, (s) => cancelRun(s, { runId }));
 
     // Order 1: the payment after exit first. Its run takes the bonus row.
-    const z = await supp('After exit, then a settlement');
+    const z = await supp('Settlement order 1: payment after exit first');
     await addDev(z);
     await k.compute(z);
     expect((await devBonus()).claimRunPersonId).toBe((await rowOf(z))!.id);
@@ -361,7 +361,7 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
 
     // Order 2: the settlement first. While it is approved and unpaid he is not offered, and adding
     // him is refused with the run that pays it named.
-    const y = await supp('A settlement, then after exit');
+    const y = await supp('Settlement order 2: settlement first');
     expect(await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: y }))).toEqual(
       [],
     );
