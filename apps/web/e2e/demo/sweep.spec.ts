@@ -369,9 +369,11 @@ class Sweep {
         ?.error;
       const code = String(error?.data?.['code'] ?? response.status());
       if (!error && response.status() < 400) return;
-      // A refusal or a record the sign-in may not see is the screen's own answer, not a failure.
-      if (['FORBIDDEN', 'NOT_FOUND', '403', '404'].includes(code)) return;
+      // A refusal is the screen's own answer, not a failure.
+      if (code === 'FORBIDDEN' || code === '403') return;
       const procedure = String(error?.data?.['path'] ?? procedures[i] ?? procedures.join(','));
+      if (EXPECTED_NOT_FOUND.some((e) => e.procedure === procedure && e.screens.includes(screen)))
+        return;
       const message = (error?.message ?? '').slice(0, 160);
       const line = `request failed | ${screen} | ${procedure} | ${code} ${message}`.trim();
       if (!this.report.failed.includes(line)) this.report.failed.push(line);
@@ -624,6 +626,23 @@ function notice(title: string, message: string) {
   const data = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   console.log(`\n::notice title=${title.replace(/[:,]/g, ' ')}::${data}`);
 }
+
+/**
+ * Calls a screen makes that answer "not found" by design. Every other failed call is a failure: a 404
+ * is also how a dead link or a missing record shows itself.
+ */
+const EXPECTED_NOT_FOUND = [
+  {
+    procedure: 'approvals.request.get',
+    screens: ['/staff/people'],
+    why: 'The list asks for the approval of a row whose request the sign-in may not open.',
+  },
+  {
+    procedure: 'joining.me.welcome',
+    screens: ['/staff/people/probation', '/staff/people/moves'],
+    why: 'The welcome card asks whether the viewer is a recent joiner; staff of a year are not.',
+  },
+];
 
 /** The texts of a screen that refuses the sign-in. */
 const REFUSED = /have access to/;

@@ -42,7 +42,7 @@ const STAFF = [
 
 const NO_ACCESS = "You don't have access to this";
 const NO_ACCESS_FAULT =
-  'Product fault: Payroll and the director reach hiring screens through links and are refused (fixed on its own branch).';
+  'Product fault: hiring tabs are offered to sign-ins the screens refuse (links on offers and requisitions).';
 
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
@@ -471,6 +471,15 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------ product faults (own branch)
   {
+    screen: '/staff/settings/rules/[packKey]',
+    text: "You don't have access to rules",
+    who: ['manager'],
+    sort: 'd',
+    why: 'Product fault: the attendance settings link to a rule pack the manager may not read.',
+    fault: true,
+    branch: 'claude/links-without-access-2',
+  },
+  {
     screen: '/staff',
     text: 'Your home could not be loaded',
     who: ['manager'],
@@ -501,7 +510,7 @@ export const ALLOWED: readonly Allowed[] = [
   ].map((screen): Allowed => ({
     screen,
     text: NO_ACCESS,
-    who: ['payroll', 'director', 'admin'],
+    who: ['payroll', 'payrollexec', 'director', 'admin', 'manager', 'hrexec'],
     sort: 'd',
     why: NO_ACCESS_FAULT,
     fault: true,
