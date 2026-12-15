@@ -55,4 +55,6 @@ export const EVENTS = { slipReady: 'payroll.payslip.ready' } as const;
 export const OUTPUT_ERRORS = {
   totalsMismatch: 'TOTALS_MISMATCH',
   failed: 'GENERATION_FAILED',
+  /** A release slip could not be made: the held month's register row is missing. Tried again each pass. */
+  releaseSlipWaiting: 'RELEASE_SLIP_WAITING',
 } as const;

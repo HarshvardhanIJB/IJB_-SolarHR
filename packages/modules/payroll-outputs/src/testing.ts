@@ -79,8 +79,8 @@ export interface Story {
   /** Employees with a login of their own (they open their own payslips). */
   employees: { asha: Actor; bala: Actor; chetan: Actor };
   clock: Date;
-  periods: { aug?: string; sep?: string };
-  runs: { aug?: string; sep?: string; supp?: string };
+  periods: { aug?: string; sep?: string; oct?: string };
+  runs: { aug?: string; sep?: string; supp?: string; oct?: string };
   holdId?: string;
   debitAccountId?: string;
 }
@@ -246,7 +246,7 @@ async function spotAwardType(st: Story): Promise<string> {
 async function award(
   st: Story,
   runId: string,
-  personKey: 'bala' | 'asha',
+  personKey: 'bala' | 'asha' | 'dev',
   amount: string,
   reason: string,
 ) {
@@ -280,7 +280,13 @@ async function stages(st: Story, runId: string) {
 }
 
 /** August 2026: a joiner, loss of pay, overtime, an approved award and a held person; computed, checked, approved and locked. */
-export async function lockAugust(st: Story): Promise<string> {
+export async function lockAugust(
+  st: Story,
+  options: {
+    /** Also hold these people's August pay (Dev's is always held). */
+    alsoHold?: ('chetan' | 'asha')[];
+  } = {},
+): Promise<string> {
   const { team } = st;
   st.periods.aug = await closeAttendancePeriod(st.t, team, {
     from: '2026-07-26',
@@ -304,13 +310,34 @@ export async function lockAugust(st: Story): Promise<string> {
   );
   st.holdId = hold.id;
   await decide(st, st.approver, 'payroll.hold', hold.id);
+  for (const key of options.alsoHold ?? []) {
+    const more = await as(st, st.preparer, (s) =>
+      requestHold(s, {
+        runId: run.id,
+        personId: team.fx.persons[key],
+        reason: 'Documents awaited from the employee.',
+      }),
+    );
+    await decide(st, st.approver, 'payroll.hold', more.id);
+  }
   await compute(st, run.id);
   await stages(st, run.id);
   return run.id;
 }
 
-/** September 2026: late loss of pay found after August, and the held person's bank account arrives. */
-export async function lockSeptember(st: Story): Promise<string> {
+/**
+ * September 2026: late loss of pay found after August, and the held person's bank account arrives.
+ * With `releaseHeld` the regular run also pays the pay held in August (on the person's own row while
+ * they are still employed, or on a row of its own once they have left).
+ */
+export async function lockSeptember(
+  st: Story,
+  options: {
+    releaseHeld?: boolean;
+    /** Runs after attendance is closed and before the run is opened (a test's own change of facts). */
+    beforeRun?: () => Promise<void>;
+  } = {},
+): Promise<string> {
   const { team } = st;
   setClock(st, at('2026-09-10'));
   const late = await as(st, team.hr, (s) =>
@@ -339,17 +366,52 @@ export async function lockSeptember(st: Story): Promise<string> {
     7,
     [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0),
   );
+  await options.beforeRun?.();
   const run = await as(st, st.preparer, (s) =>
     createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-09' }),
   );
   st.runs.sep = run.id;
+  if (options.releaseHeld) {
+    // Every hold of August is released here.
+    const holds = await as(st, st.preparer, (s) =>
+      releasableHolds(s, { payGroupId: team.payGroupId }),
+    );
+    for (const hold of holds)
+      await as(st, st.preparer, (s) => selectRelease(s, { runId: run.id, holdId: hold.id }));
+  }
   await compute(st, run.id);
   await stages(st, run.id);
   return run.id;
 }
 
-/** A supplementary run for August: releases the held person and pays Bala a late award. */
-export async function lockSupplementary(st: Story): Promise<string> {
+/** October 2026: an ordinary month after September (the year to date of later slips). */
+export async function lockOctober(st: Story): Promise<string> {
+  const { team } = st;
+  setClock(st, at('2026-10-28'));
+  st.periods.oct = await closeAttendancePeriod(st.t, team, {
+    from: '2026-09-26',
+    to: '2026-10-25',
+    holidays: ['2026-10-02'],
+    now: st.clock,
+  });
+  const run = await as(st, st.preparer, (s) =>
+    createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-10' }),
+  );
+  st.runs.oct = run.id;
+  await compute(st, run.id);
+  await stages(st, run.id);
+  return run.id;
+}
+
+/**
+ * A supplementary run for August: releases the held person and pays Bala a late award. With
+ * `releaseOnOneOff` the held person also has a one-off award in it, added first, so the release is
+ * carried by their one-off row instead of a row of its own.
+ */
+export async function lockSupplementary(
+  st: Story,
+  options: { releaseOnOneOff?: boolean } = {},
+): Promise<string> {
   const { team } = st;
   const holds = await as(st, st.preparer, (s) =>
     releasableHolds(s, { payGroupId: team.payGroupId }),
@@ -364,6 +426,12 @@ export async function lockSupplementary(st: Story): Promise<string> {
     }),
   );
   st.runs.supp = run.id;
+  if (options.releaseOnOneOff) {
+    await as(st, st.preparer, (s) =>
+      addOneOffPeople(s, { runId: run.id, personIds: [team.fx.persons.dev] }),
+    );
+    await award(st, run.id, 'dev', '200000', 'Award for the August handover.');
+  }
   await as(st, st.preparer, (s) => selectRelease(s, { runId: run.id, holdId: holds[0]!.id }));
   await as(st, st.preparer, (s) =>
     addOneOffPeople(s, { runId: run.id, personIds: [team.fx.persons.bala] }),
