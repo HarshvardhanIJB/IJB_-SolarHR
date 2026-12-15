@@ -18,6 +18,7 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { getRun } from '@solarhr/module-payroll-run';
 import {
+  addBank,
   addDebitAccount,
   addEmployeeLogin,
   as,
@@ -80,8 +81,14 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     d = await startStory(t, { prefix: 'RSD' });
     f = await startStory(t, { prefix: 'RSF' });
     // Dev signs in with a login of their own in A and B (their slips carry it from when they are made).
-    logins.a = await addEmployeeLogin(t, { name: a.team.fx.names.dev, personId: a.team.fx.persons.dev });
-    logins.b = await addEmployeeLogin(t, { name: b.team.fx.names.dev, personId: b.team.fx.persons.dev });
+    logins.a = await addEmployeeLogin(t, {
+      name: a.team.fx.names.dev,
+      personId: a.team.fx.persons.dev,
+    });
+    logins.b = await addEmployeeLogin(t, {
+      name: b.team.fx.names.dev,
+      personId: b.team.fx.persons.dev,
+    });
     for (const st of [a, b, c, f]) {
       await addDebitAccount(st);
       await lockAugust(st);
@@ -103,6 +110,9 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     });
     await lockSeptember(c, { releaseHeld: true });
     await lockSeptember(d, { releaseHeld: true });
+    // F's Dev is paid in the supplementary run (a one-off award), so needs a bank account, which
+    // September gives Dev in the other stories.
+    await addBank(f, 'dev', 7, [...f.prefix].reduce((n, ch) => n + ch.charCodeAt(0), 0));
     await lockSupplementary(f, { releaseOnOneOff: true });
     expect(await sweep()).toMatchObject({ failed: 0 });
   }, 1_500_000);

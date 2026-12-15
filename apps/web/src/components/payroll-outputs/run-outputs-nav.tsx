@@ -94,7 +94,7 @@ export function WhenOutputsReady({ runId, children }: { runId: string; children:
       <div className="flex flex-col gap-4">
         <div data-testid="release-slip-waiting">
           <Banner tone="warning" title={t('releaseWaitingTitle')}>
-            {t('releaseWaitingText')}
+            {t('failed.RELEASE_SLIP_WAITING')}
           </Banner>
         </div>
         {children}

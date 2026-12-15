@@ -243,7 +243,6 @@ export function selectEarlier<T extends { periodFrom: string; lockedAt: string }
   if (start === null) return [];
   // The end bounds a release slip to its held month's year: slips of a later year are not its.
   const end = current.taxYearEnd ?? null;
-  return candidates.filter(
-    (c) => c.periodFrom >= start && (end === null || c.periodFrom <= end) && c.lockedAt < current.lockedAt,
-  );
+  const inYear = (from: string) => from >= start && (end === null || from <= end);
+  return candidates.filter((c) => inYear(c.periodFrom) && c.lockedAt < current.lockedAt);
 }

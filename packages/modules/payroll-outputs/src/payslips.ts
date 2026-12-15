@@ -258,6 +258,8 @@ async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[
   return checks.checks.find((c) => c.key === 'unverified_rules')?.rules ?? [];
 }
 
+type StoredTaxYear = { taxYearStart?: string; taxYearEnd?: string } | null | undefined;
+
 /** The register row made when the held month was locked (the lines of the pay being released). */
 async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerson) {
   const locked = g.locked.get(person.personId);
@@ -280,9 +282,9 @@ async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerso
   );
   const [fromRun] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, from.runId));
   // The held month's tax year, as the held run's own calculation stored it (never a typed date).
-  const heldSheet = (await runPeopleLocked(s, { runId: from.runId })).find(
-    (p) => p.personId === person.personId,
-  )?.taxSheet as { taxYearStart?: string; taxYearEnd?: string } | null | undefined;
+  const heldPeople = await runPeopleLocked(s, { runId: from.runId });
+  const held = heldPeople.find((p) => p.personId === person.personId);
+  const heldSheet = held?.taxSheet as StoredTaxYear;
   return {
     ...body,
     taxYear: { start: heldSheet?.taxYearStart ?? null, end: heldSheet?.taxYearEnd ?? null },
@@ -723,11 +725,12 @@ export async function listRunPayslips(
       layoutCurrent: r.layoutVersion === PAYSLIP_LAYOUT_VERSION,
       readyAt: r.readyAt?.toISOString() ?? null,
     }))
-    // By person, and a person's own slip before the slip of their released held pay.
-    .sort(
-      (a, b) => a.personName.localeCompare(b.personName) || Number(a.heldPay) - Number(b.heldPay),
-    );
+    .sort(slipOrder);
 }
+
+/** By person, and a person's own slip before the slip of their released held pay. */
+const slipOrder = (a: RunSlipRow, b: RunSlipRow) =>
+  a.personName.localeCompare(b.personName) || Number(a.heldPay) - Number(b.heldPay);
 
 /** Makes a slip again with the current layout; refused when the layout is the one it was made with. The figures are never touched. */
 export async function regeneratePayslip(
