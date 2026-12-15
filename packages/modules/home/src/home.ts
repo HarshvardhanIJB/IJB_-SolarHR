@@ -201,12 +201,10 @@ async function verificationNeeds(s: ScopedSession, today: string, now: Date): Pr
     newest.set(p.legalEntityId, p);
   }
   const waiting = mayVerify ? [...newest.values()].slice(0, VERIFY_ENTITIES) : [];
-  const views = await Promise.all(
-    waiting.map(async (p) => ({
-      p,
-      view: await settle(() => myTeam(s, { periodId: p.id }, { now })),
-    })),
-  );
+  const views = [];
+  for (const p of waiting) {
+    views.push({ p, view: await settle(() => myTeam(s, { periodId: p.id }, { now })) });
+  }
   return [
     ...views.flatMap(({ p, view }) =>
       verificationRows(
@@ -323,7 +321,8 @@ async function celebrationsPart(s: ScopedSession, today: string): Promise<HomeCe
 
 /** What waits on the person from assets and moves: signatures, and reports for asset staff. */
 async function assetAndMoveNeeds(s: ScopedSession): Promise<NeedRow[]> {
-  const [handovers, moves] = await Promise.all([myUnsignedHandovers(s), myMovements(s)]);
+  const handovers = await myUnsignedHandovers(s);
+  const moves = await myMovements(s);
   const reports = hasPermission(s.actor, 'assets.register.manage')
     ? await listReports(s, { status: 'open' })
     : [];
@@ -341,10 +340,12 @@ async function leavePart(
   personId: string,
   today: string,
 ): Promise<NonNullable<HomeData['leave']>> {
-  const [balances, requests] = await Promise.all([
-    balancesFor(s, { personId, asOf: today }),
-    listLeaveRequests(s, { status: ['approved', 'pending'], from: today, personId }),
-  ]);
+  const balances = await balancesFor(s, { personId, asOf: today });
+  const requests = await listLeaveRequests(s, {
+    status: ['approved', 'pending'],
+    from: today,
+    personId,
+  });
   const next = [...requests]
     .filter((r) => (r.effectiveTo ?? r.toDate) >= today)
     .sort((a, b) => a.fromDate.localeCompare(b.fromDate))[0];
@@ -371,10 +372,8 @@ async function leavePart(
 
 async function holidaysPart(s: ScopedSession, personId: string, today: string) {
   const year = Number(today.slice(0, 4));
-  const [thisYear, nextYear] = await Promise.all([
-    holidaysOfPerson(s, { personId, year }),
-    holidaysOfPerson(s, { personId, year: year + 1 }),
-  ]);
+  const thisYear = await holidaysOfPerson(s, { personId, year });
+  const nextYear = await holidaysOfPerson(s, { personId, year: year + 1 });
   return [...thisYear, ...nextYear]
     .filter((h) => h.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -413,10 +412,8 @@ async function organisationPart(
   s: ScopedSession,
   today: string,
 ): Promise<NonNullable<HomeData['organisation']>> {
-  const [headcount, out] = await Promise.all([
-    headcountAsOf(s, { asOf: today }),
-    settle(() => whoIsOut(s, today)),
-  ]);
+  const headcount = await headcountAsOf(s, { asOf: today });
+  const out = await settle(() => whoIsOut(s, today));
   const total = headcount.plan.total;
   return {
     approved: total.approved,
@@ -450,49 +447,26 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
         .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, s.actor.userId)))
     : [];
   const welcomeView = await settle(() => getWelcome(s));
-  const [
-    punch,
-    approvals,
-    sentBack,
-    tasks,
-    acks,
-    onboarding,
-    payroll,
-    filings,
-    leave,
-    holidays,
-    requests,
-    organisation,
-    verification,
-    probation,
-    expenses,
-    settlementsDue,
-    latest,
-    celebrationRows,
-    assetMoves,
-    exits,
-  ] = await Promise.all([
-    settle(() => punchPart(s, day.now)),
-    settle(() => approvalNeeds(s, day.now)),
-    settle(() => sentBackNeeds(s)),
-    settle(() => taskNeeds(s, day.today, welcomeView)),
-    settle(() => acknowledgementNeeds(s, day.today)),
-    settle(() => onboardingNeeds(s)),
-    settle(() => payrollNeeds(s)),
-    settle(() => filingNeeds(s)),
-    person ? settle(() => leavePart(s, person.personId, day.today)) : Promise.resolve(null),
-    person ? settle(() => holidaysPart(s, person.personId, day.today)) : Promise.resolve(null),
-    settle(() => requestsPart(s, day.timeZone)),
-    settle(() => organisationPart(s, day.today)),
-    settle(() => verificationNeeds(s, day.today, day.now)),
-    settle(() => probationNeeds(s, day.today)),
-    settle(() => expenseNeeds(s)),
-    settle(() => settlementNeeds(s, day.now)),
-    person ? settle(() => myLatestPayslip(s)) : Promise.resolve(null),
-    settle(() => celebrationsPart(s, day.today)),
-    settle(() => assetAndMoveNeeds(s)),
-    settle(() => exitNeeds(s)),
-  ]);
+  const punch = await settle(() => punchPart(s, day.now));
+  const approvals = await settle(() => approvalNeeds(s, day.now));
+  const sentBack = await settle(() => sentBackNeeds(s));
+  const tasks = await settle(() => taskNeeds(s, day.today, welcomeView));
+  const acks = await settle(() => acknowledgementNeeds(s, day.today));
+  const onboarding = await settle(() => onboardingNeeds(s));
+  const payroll = await settle(() => payrollNeeds(s));
+  const filings = await settle(() => filingNeeds(s));
+  const leave = person ? await settle(() => leavePart(s, person.personId, day.today)) : null;
+  const holidays = person ? await settle(() => holidaysPart(s, person.personId, day.today)) : null;
+  const requests = await settle(() => requestsPart(s, day.timeZone));
+  const organisation = await settle(() => organisationPart(s, day.today));
+  const verification = await settle(() => verificationNeeds(s, day.today, day.now));
+  const probation = await settle(() => probationNeeds(s, day.today));
+  const expenses = await settle(() => expenseNeeds(s));
+  const settlementsDue = await settle(() => settlementNeeds(s, day.now));
+  const latest = person ? await settle(() => myLatestPayslip(s)) : null;
+  const celebrationRows = await settle(() => celebrationsPart(s, day.today));
+  const assetMoves = await settle(() => assetAndMoveNeeds(s));
+  const exits = await settle(() => exitNeeds(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? { month: latest.month, payDate: latest.payDate, link: latest.link }

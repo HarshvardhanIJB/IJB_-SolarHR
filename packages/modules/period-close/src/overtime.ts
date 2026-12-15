@@ -322,35 +322,33 @@ export async function listOvertime(
   });
   if (rows.length === 0) return [];
   const t = trustedSession(s);
-  const [names, periods, requests] = await Promise.all([
-    namesOf(
-      t,
-      rows.map((r) => r.personId),
-    ),
-    t.tx
-      .select()
-      .from(periodClosePeriods)
-      .where(
-        and(
-          eq(periodClosePeriods.orgId, s.actor.orgId),
-          inArray(periodClosePeriods.id, [...new Set(rows.map((r) => r.periodId))]),
+  const names = await namesOf(
+    t,
+    rows.map((r) => r.personId),
+  );
+  const periods = await t.tx
+    .select()
+    .from(periodClosePeriods)
+    .where(
+      and(
+        eq(periodClosePeriods.orgId, s.actor.orgId),
+        inArray(periodClosePeriods.id, [...new Set(rows.map((r) => r.periodId))]),
+      ),
+    );
+  const requests = await t.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, OVERTIME_ENTITY),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((r) => r.id),
         ),
       ),
-    t.tx
-      .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
-      .from(approvalRequests)
-      .where(
-        and(
-          eq(approvalRequests.orgId, s.actor.orgId),
-          eq(approvalRequests.entityType, OVERTIME_ENTITY),
-          inArray(
-            approvalRequests.entityId,
-            rows.map((r) => r.id),
-          ),
-        ),
-      )
-      .orderBy(asc(approvalRequests.createdAt)),
-  ]);
+    )
+    .orderBy(asc(approvalRequests.createdAt));
   const periodBy = new Map(periods.map((x) => [x.id, x]));
   const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
   return rows

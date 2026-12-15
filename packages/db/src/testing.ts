@@ -3,6 +3,7 @@ import net from 'node:net';
 import pg from 'pg';
 import { createDb, type DbClient } from './client';
 import { migrateDatabase } from './migrate';
+import { watchOverlappingQueries } from './testing-watch';
 
 /*
  * Test isolation: every test file gets its own throwaway database on the shared Postgres server,
@@ -72,7 +73,21 @@ async function dropStale(baseUrl: string): Promise<void> {
   }
 }
 
-/** Creates and migrates a fresh database. Call `drop()` in `afterAll`. */
+/** Waits, at most a few seconds, until no backend is connected to the database any more. */
+async function waitForBackendsGone(baseUrl: string, database: string): Promise<void> {
+  for (let tries = 0; tries < 60; tries += 1) {
+    const [result] = await adminQuery(baseUrl, [
+      `select count(*)::int as n from pg_stat_activity where datname = '${database}'`,
+    ]).catch(() => [undefined]);
+    if (!result || (result.rows[0] as { n: number }).n === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/**
+ * Creates and migrates a fresh database. Call `drop()` in `afterAll` and return its promise: it
+ * fails when a query of this database ran on a connection that was still answering another.
+ */
 export async function createTestDatabase(
   baseUrl: string,
   options: { migrate?: boolean } = {},
@@ -83,13 +98,24 @@ export async function createTestDatabase(
   const url = withDatabase(baseUrl, name);
   if (options.migrate !== false) await migrateDatabase(url);
   const client = createDb(url, { max: 20 });
+  const overlaps = watchOverlappingQueries(client.pool);
   return {
     name,
     url,
     client,
     drop: async () => {
       await client.close().catch(() => undefined);
+      // `pool.end()` returns once it has told each client to end, not once the server has closed the
+      // backend; forcing the drop in that gap terminates a connection that is still closing and the
+      // driver reports it as an uncaught 57P01. So wait (bounded) for the backends to be gone first.
+      await waitForBackendsGone(baseUrl, name);
       await adminQuery(baseUrl, [`drop database if exists "${name}" with (force)`]);
+      const seen = overlaps();
+      if (seen.length > 0) {
+        throw new Error(
+          `${seen.length} query(ies) started on a connection still answering another, or connection errors (run one session's reads one after another):\n${[...new Set(seen)].join('\n')}`,
+        );
+      }
     },
   };
 }

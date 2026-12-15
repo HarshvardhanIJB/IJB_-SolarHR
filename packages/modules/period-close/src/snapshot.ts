@@ -176,35 +176,33 @@ export async function buildSnapshotFigures(
   const periodStartOf = (date: string): string | null =>
     periodContaining(cycle, date)?.from ?? null;
 
-  const [lop, adjustments, overtime, claims, working] = await Promise.all([
-    // The period's own dates. Corrections of its days come in `reversalsOfDays`, whenever they were made.
-    lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds: ids }),
-    t.tx
-      .select()
-      .from(periodCloseAdjustments)
-      .where(
-        and(
-          eq(periodCloseAdjustments.orgId, t.actor.orgId),
-          eq(periodCloseAdjustments.status, 'approved'),
-          inArray(periodCloseAdjustments.personId, ids),
-          gte(periodCloseAdjustments.effectiveOn, period.fromDate),
-          lte(periodCloseAdjustments.effectiveOn, period.toDate),
-        ),
+  // The period's own dates. Corrections of its days come in `reversalsOfDays`, whenever they were made.
+  const lop = await lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds: ids });
+  const adjustments = await t.tx
+    .select()
+    .from(periodCloseAdjustments)
+    .where(
+      and(
+        eq(periodCloseAdjustments.orgId, t.actor.orgId),
+        eq(periodCloseAdjustments.status, 'approved'),
+        inArray(periodCloseAdjustments.personId, ids),
+        gte(periodCloseAdjustments.effectiveOn, period.fromDate),
+        lte(periodCloseAdjustments.effectiveOn, period.toDate),
       ),
-    t.tx
-      .select()
-      .from(periodCloseOvertime)
-      .where(
-        and(
-          eq(periodCloseOvertime.orgId, t.actor.orgId),
-          eq(periodCloseOvertime.periodId, period.id),
-          eq(periodCloseOvertime.status, 'approved'),
-          inArray(periodCloseOvertime.personId, ids),
-        ),
+    );
+  const overtime = await t.tx
+    .select()
+    .from(periodCloseOvertime)
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, t.actor.orgId),
+        eq(periodCloseOvertime.periodId, period.id),
+        eq(periodCloseOvertime.status, 'approved'),
+        inArray(periodCloseOvertime.personId, ids),
       ),
-    exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate }),
-    workingDayFlags(t, state),
-  ]);
+    );
+  const claims = await exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate });
+  const working = await workingDayFlags(t, state);
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);
   const out: BuiltPerson[] = [];

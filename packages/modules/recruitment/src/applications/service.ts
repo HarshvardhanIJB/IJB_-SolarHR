@@ -556,44 +556,39 @@ async function toViews(s: ScopedSession, rows: Row[]): Promise<ApplicationView[]
   const orgId = s.actor.orgId;
   const unmasked = hasPermission(s.actor, p['recruitment.application.contact.read']);
   const ids = rows.map((r) => r.id);
-  const [types, openings, links, agencyRows, referrals] = await Promise.all([
-    s.tx.select().from(sourceTypes).where(eq(sourceTypes.orgId, orgId)),
-    s.tx
-      .select({ id: jobOpenings.id, title: jobOpenings.publicTitle })
-      .from(jobOpenings)
-      .where(
-        and(
-          eq(jobOpenings.orgId, orgId),
-          inArray(
-            jobOpenings.id,
-            rows.map((r) => r.openingId),
-          ),
+  const types = await s.tx.select().from(sourceTypes).where(eq(sourceTypes.orgId, orgId));
+  const openings = await s.tx
+    .select({ id: jobOpenings.id, title: jobOpenings.publicTitle })
+    .from(jobOpenings)
+    .where(
+      and(
+        eq(jobOpenings.orgId, orgId),
+        inArray(
+          jobOpenings.id,
+          rows.map((r) => r.openingId),
         ),
       ),
-    s.tx
-      .select({ id: trackingLinks.id, label: trackingLinks.label })
-      .from(trackingLinks)
-      .where(eq(trackingLinks.orgId, orgId)),
-    s.tx
-      .select({ id: agencies.id, name: agencies.name })
-      .from(agencies)
-      .where(eq(agencies.orgId, orgId)),
-    s.tx
-      .select({
-        applicationId: applicationReferrals.applicationId,
-        personId: applicationReferrals.referrerPersonId,
-        name: people.fullName,
-        rewardState: applicationReferrals.rewardState,
-      })
-      .from(applicationReferrals)
-      .innerJoin(people, eq(people.id, applicationReferrals.referrerPersonId))
-      .where(
-        and(
-          eq(applicationReferrals.orgId, orgId),
-          inArray(applicationReferrals.applicationId, ids),
-        ),
-      ),
-  ]);
+    );
+  const links = await s.tx
+    .select({ id: trackingLinks.id, label: trackingLinks.label })
+    .from(trackingLinks)
+    .where(eq(trackingLinks.orgId, orgId));
+  const agencyRows = await s.tx
+    .select({ id: agencies.id, name: agencies.name })
+    .from(agencies)
+    .where(eq(agencies.orgId, orgId));
+  const referrals = await s.tx
+    .select({
+      applicationId: applicationReferrals.applicationId,
+      personId: applicationReferrals.referrerPersonId,
+      name: people.fullName,
+      rewardState: applicationReferrals.rewardState,
+    })
+    .from(applicationReferrals)
+    .innerJoin(people, eq(people.id, applicationReferrals.referrerPersonId))
+    .where(
+      and(eq(applicationReferrals.orgId, orgId), inArray(applicationReferrals.applicationId, ids)),
+    );
   const typeOf = new Map(types.map((t) => [t.id, t]));
   const openingTitle = new Map(openings.map((o) => [o.id, o.title]));
   const linkLabel = new Map(links.map((l) => [l.id, l.label]));
