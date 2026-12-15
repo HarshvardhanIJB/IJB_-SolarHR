@@ -47,6 +47,13 @@ const NO_ACCESS_FAULT =
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/attendance/verification',
+    text: 'Nobody reports to you in this period',
+    who: ['hradmin'],
+    sort: 'b',
+    why: 'Verification follows the reporting line of the period; the HR administrator verifies none.',
+  },
+  {
     screen: '/staff/payroll/runs/[id]',
     text: 'Not calculated yet',
     view: /Overview/,
@@ -226,6 +233,34 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The record before a first entry of its kind (a first emergency contact) had nothing.',
   },
   // ------------------------------------------------------------------------- someone else's
+  {
+    screen: '/staff/approvals',
+    text: 'Nothing is waiting for you',
+    who: ['hrexec'],
+    sort: 'c',
+    why: 'No approval step goes to the HR executive role; their waiting work is joining and records.',
+  },
+  {
+    screen: '/staff/joining/tasks',
+    text: 'Nothing is waiting for you',
+    who: ['hradmin', 'hrexec'],
+    sort: 'c',
+    why: 'The open joining task is the engineering manager’s first-week goals for the new joiner.',
+  },
+  {
+    screen: '/staff/people/probation',
+    text: 'Nothing needs attention',
+    who: ['manager'],
+    sort: 'c',
+    why: 'The confirmation due is in HR’s team; the manager’s new joiner is weeks into probation.',
+  },
+  {
+    screen: '/staff/people/exits',
+    text: 'Nobody is leaving',
+    who: ['manager'],
+    sort: 'c',
+    why: 'The leavers are in HR, purchase and the projects company, not in engineering.',
+  },
   {
     screen: '/staff/company',
     text: 'No joiners this month or in the coming weeks.',

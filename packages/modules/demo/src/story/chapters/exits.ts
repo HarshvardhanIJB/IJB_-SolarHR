@@ -92,6 +92,8 @@ import { HR, HR_CHECKER, part, personByName, type PersonRef, type Chapter } from
 
 const BHARAT = { key: LEAVER_KEY, login: 'former' } as const;
 const HETAL = { key: 'hetal', login: 'hetal.mehta' } as const;
+/** In the Pune company: resigned three days ago, serving her full notice. */
+const POOJA = { key: 'pooja', login: 'pooja.nair' } as const;
 const CONTRACT_KEY = 'sunil';
 
 const TOOL_KIT_TAG = 'DHP-TK-101';
@@ -112,6 +114,10 @@ const RESIGNATION_NOTES: Record<string, { note: string; early: string }> = {
   [BHARAT.key]: {
     note: 'I have accepted a supervisor role with a solar developer near my home town.',
     early: 'The new employer asked me to join before my notice ends.',
+  },
+  [POOJA.key]: {
+    note: 'I am going back to full-time study for a master’s degree in human resources.',
+    early: 'The course starts before my notice ends.',
   },
   [HETAL.key]: {
     note: 'I am moving to Vadodara to join my family’s trading business.',
@@ -663,19 +669,37 @@ async function bharat(ctx: StoryContext, tally: Tally, render: () => Promise<Ren
 
 /** Resigned a week ago, approved; finance and HR signed off; IT and administration still to do. */
 async function hetal(ctx: StoryContext, tally: Tally, render: () => Promise<Renderer | null>) {
-  const cast = member(HETAL.key);
+  // A week ago, with a last day in the middle of next month (earlier than her notice).
+  await servingNotice(ctx, tally, render, HETAL, 7, () =>
+    onOrAfter(`${addMonths(ctx.clock.month, 1)}-14`),
+  );
+}
+
+/**
+ * A resignation the person gives on their own exit page `daysAgo` days back, accepted by the
+ * manager and approved by HR; the clearance items are signed off on the days they fall due.
+ */
+async function servingNotice(
+  ctx: StoryContext,
+  tally: Tally,
+  render: () => Promise<Renderer | null>,
+  who: { key: string; login: string },
+  daysAgo: number,
+  lastDayOf: (raisedOn: string, required: number) => string,
+) {
+  const cast = member(who.key);
   const person = await personByName(ctx, cast.name);
   if (!person) {
     tally.skip(`${cast.name} is not in the organisation`);
     return;
   }
-  await ensureOwnLogin(ctx, tally, HETAL.login, person, cast.joined);
+  await ensureOwnLogin(ctx, tally, who.login, person, cast.joined);
   let kase = await caseOf(ctx, person.personId, 'resignation');
   if (!kase) {
-    const raisedOn = onOrBefore(addDays(ctx.today, -7));
-    const lastDay = onOrAfter(`${addMonths(ctx.clock.month, 1)}-14`);
-    const required = await noticeDaysOf(ctx, HETAL.login, raisedOn);
-    await resignation(ctx, tally, HETAL, raisedOn, lastDay, required);
+    const raisedOn = onOrBefore(addDays(ctx.today, -daysAgo));
+    const required = await noticeDaysOf(ctx, who.login, raisedOn);
+    const lastDay = lastDayOf(raisedOn, required);
+    await resignation(ctx, tally, who, raisedOn, lastDay, required);
     kase = await caseOf(ctx, person.personId, 'resignation');
   }
   if (!kase) throw new Error('the resignation was not recorded');
@@ -800,6 +824,12 @@ export const exitsChapter: Chapter = {
       );
       await part(tally, `${member(HETAL.key).name}'s exit`, () =>
         hetal(ctx, tally, renderer.render),
+      );
+      // Her whole notice: the last day is the notice's last day.
+      await part(tally, `${member(POOJA.key).name}'s exit`, () =>
+        servingNotice(ctx, tally, renderer.render, POOJA, 3, (raisedOn, required) =>
+          onOrAfter(addDays(raisedOn, Math.max(required, 1) - 1)),
+        ),
       );
       await part(tally, `${member(CONTRACT_KEY).name}'s contract end`, () =>
         contractEnd(ctx, tally),
