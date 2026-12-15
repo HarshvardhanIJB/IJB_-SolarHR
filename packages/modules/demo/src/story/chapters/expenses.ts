@@ -31,10 +31,28 @@ import { part, type Chapter } from './shared';
  */
 
 const VERIFIER = 'hrexec';
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+/** "December 2026" for "2026-12". */
+const monthName = (month: string) =>
+  `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 const PAYER = 'payrollexec';
 
 /** A small, plain PNG of a receipt-like page (the expenses browser tests' image): the same bytes each time. */
-function receiptPng(seed = 0): Buffer {
+export function receiptPng(seed = 0): Buffer {
   const w = 240;
   const h = 360;
   const raw = Buffer.alloc((w * 3 + 1) * h, 0xf2);
@@ -86,13 +104,94 @@ interface ClaimPlan {
   who: string;
   manager: string;
   purpose: string;
-  /** 'first' = the first month of the history (paid with its salary), 'second' = the next, 'now' = this week. */
-  when: 'first' | 'second' | 'now';
+  /**
+   * 'first' = the first month of the history (paid with its salary), 'second' = the next, 'now' =
+   * this week; 'month' = one claim each month (its purpose names the month), paid by today, so the
+   * month's payments are never empty.
+   */
+  when: 'first' | 'second' | 'now' | 'month';
   stage: Stage;
   bills: Omit<BillInput, 'billDate'>[];
 }
 
 const CLAIMS: ClaimPlan[] = [
+  // One a month: the manager's client visits, paid by bank transfer within the month.
+  {
+    who: 'manager',
+    manager: 'director',
+    purpose: 'Client site visits',
+    when: 'month',
+    stage: 'paid_separately',
+    bills: [
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cabs to the client sites',
+        amountPaise: 165_000n,
+      },
+    ],
+  },
+  // Each sign-in that approves or pays has a claim of their own in the history, paid.
+  {
+    who: 'hradmin',
+    manager: 'director',
+    purpose: 'Campus hiring day at the engineering college',
+    when: 'second',
+    stage: 'paid_separately',
+    bills: [
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab to the college and back',
+        amountPaise: 110_000n,
+      },
+    ],
+  },
+  {
+    who: 'hrexec',
+    manager: 'hradmin',
+    purpose: 'Printing of joining kits',
+    when: 'second',
+    stage: 'paid_separately',
+    bills: [
+      {
+        categoryCode: 'OFFICE',
+        vendor: 'Demo Stationers',
+        description: 'Joining kit folders and forms',
+        amountPaise: 75_000n,
+      },
+    ],
+  },
+  {
+    who: 'payrollexec',
+    manager: 'payroll',
+    purpose: 'Visit to the bank branch for the salary account',
+    when: 'second',
+    stage: 'paid_separately',
+    bills: [
+      {
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab to the bank branch',
+        amountPaise: 55_000n,
+      },
+    ],
+  },
+  {
+    who: 'director',
+    manager: 'payroll',
+    purpose: 'Project review at the Jodhpur site',
+    when: 'second',
+    stage: 'paid_separately',
+    bills: [
+      {
+        categoryCode: 'LODGING',
+        vendor: 'Demo Lodge',
+        description: 'One night near the site',
+        amountPaise: 320_000n,
+      },
+    ],
+  },
   {
     who: 'employee',
     manager: 'manager',
@@ -298,8 +397,12 @@ export const expensesChapter: Chapter = {
   async run(ctx, tally) {
     const line = await timeline(ctx);
     let seed = 0;
-    for (const plan of CLAIMS) {
-      if (!(await ctx.hasUser(plan.who))) continue;
+    for (const planned of CLAIMS) {
+      if (!(await ctx.hasUser(planned.who))) continue;
+      const plan =
+        planned.when === 'month'
+          ? { ...planned, purpose: `${planned.purpose}, ${monthName(ctx.clock.month)}` }
+          : planned;
       const userId = await ctx.userId(plan.who);
       const [existing] = await ctx.db
         .select({ id: expenseClaims.id })
@@ -316,14 +419,22 @@ export const expensesChapter: Chapter = {
         continue;
       }
       const month = plan.when === 'first' ? line.start : addMonths(line.start, 1);
-      const billDate =
-        plan.when === 'now'
-          ? addDays(ctx.today, -3)
-          : `${month}-${plan.when === 'first' ? '06' : '09'}`;
+      const recent = plan.when === 'now' || plan.when === 'month';
+      const billDate = recent
+        ? addDays(ctx.today, -3)
+        : `${month}-${plan.when === 'first' ? '06' : '09'}`;
+      // This month's claim was sent two days ago and decided yesterday; it is paid today.
       const submitted =
-        plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 2), '10:00');
+        plan.when === 'now'
+          ? ctx.clock.now
+          : ctx.clock.at(addDays(billDate, plan.when === 'month' ? 1 : 2), '10:00');
       const decided =
-        plan.when === 'now' ? ctx.clock.now : ctx.clock.at(addDays(billDate, 5), '12:00');
+        plan.when === 'now'
+          ? ctx.clock.now
+          : ctx.clock.at(addDays(billDate, plan.when === 'month' ? 2 : 5), '12:00');
+      // Nobody pays their own claim.
+      const payer = plan.who === PAYER ? 'payroll' : PAYER;
+      const paidOn = plan.when === 'month' ? ctx.today : addDays(billDate, 7);
       ctx.clock.pin(submitted);
       await part(tally, `the claim "${plan.purpose}"`, async () => {
         const claim = await ctx.as(plan.who, (s) => createClaim(s, { purpose: plan.purpose }));
@@ -368,26 +479,28 @@ export const expensesChapter: Chapter = {
           decided,
         );
         if (plan.stage === 'approved') return;
-        await ctx.as(PAYER, (s) =>
+        const received = addDays(billDate, 5);
+        await ctx.as(payer, (s) =>
           recordOriginals(s, claim.id, {
-            receivedOn: billDate > ctx.today ? ctx.today : addDays(billDate, 5),
+            receivedOn: received > ctx.today ? ctx.today : received,
           }),
         );
         if (plan.stage === 'salary_paid') {
-          await ctx.as(PAYER, (s) => chooseRoute(s, claim.id, 'salary'));
+          await ctx.as(payer, (s) => chooseRoute(s, claim.id, 'salary'));
           return;
         }
-        await ctx.as(PAYER, (s) => chooseRoute(s, claim.id, 'separate'));
-        await ctx.as(PAYER, (s) =>
+        await ctx.as(payer, (s) => chooseRoute(s, claim.id, 'separate'));
+        const paidAt = plan.when === 'month' ? ctx.clock.now : ctx.clock.at(paidOn, '15:00');
+        await ctx.as(payer, (s) =>
           paySeparately(
             s,
             {
               claimIds: [claim.id],
-              paidOn: addDays(billDate, 7),
+              paidOn,
               mode: 'bank_transfer',
-              reference: `UTR-DEMO-EXP-${billDate.replaceAll('-', '')}`,
+              reference: `UTR-DEMO-EXP-${billDate.replaceAll('-', '')}-${seed}`,
             },
-            { now: ctx.clock.at(addDays(billDate, 7), '15:00') },
+            { now: paidAt },
           ),
         );
       });

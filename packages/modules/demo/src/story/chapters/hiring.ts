@@ -569,7 +569,8 @@ export const hiringChapter: Chapter = {
             date: workingDayAhead(ctx.today, 4),
             time: '11:30',
             roundName: 'Technical interview',
-            panel: ['interviewer', 'manager'],
+            // HR sits on this panel too: the HR administrator has an interview coming up.
+            panel: ['interviewer', 'manager', HR],
           });
         });
       await part(tally, "the candidate login's application, offer and onboarding", async () => {

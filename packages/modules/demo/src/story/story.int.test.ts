@@ -83,6 +83,8 @@ const STORY_TABLES = [
   'person_identifiers',
   'joining_acknowledgements',
   'asset_holdings',
+  'statutory_register_files',
+  'allowance_exceptions',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -98,6 +100,12 @@ const TIME_TABLES = new Set([
   'leave_holiday_calendars',
   'statutory_filings',
   'approval_requests',
+  // One expense claim a month (paid within it), so the month's payments are never empty.
+  'expense_claims',
+  // Last month's registers, made on each release.
+  'statutory_register_files',
+  // Someone of the engineering team is out on each release day.
+  'leave_requests',
 ]);
 
 /** `pnpm release` on a database, the way a deployment runs it (the story draws letters itself unless told not to). */

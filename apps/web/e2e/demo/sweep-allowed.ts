@@ -7,6 +7,8 @@
  *      carry `fault: true` and come off this list when the fix lands.
  * `who` limits an entry to those sign-ins (all of them when left out); `view` to the tabs and options
  * named (a regular expression over the view the sweep reports, e.g. "Possible duplicates" or "phone").
+ * `stale` entries are allowed only six weeks after the release (the sweep's later date), where a
+ * screen about today honestly runs dry until the next release.
  */
 
 export interface Allowed {
@@ -17,7 +19,11 @@ export interface Allowed {
   sort: 'b' | 'c' | 'd';
   why: string;
   fault?: true;
+  stale?: true;
 }
+
+/** The sweep's later date: the site six weeks after its last release. */
+const STALE = process.env['E2E_STORY_AT_REAL_TIME'] === 'true';
 
 const STAFF = [
   'hradmin',
@@ -148,7 +154,73 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'b',
     why: 'Before the period ends there is nothing to verify; every past period is closed.',
   },
+  {
+    screen: '/staff/organisation',
+    text: 'No matches',
+    view: /Lines to confirm/,
+    sort: 'b',
+    why: 'Every reporting line is confirmed; only an import leaves one to confirm.',
+  },
+  {
+    screen: '/staff/people/changes/[id]',
+    text: 'Nothing on record',
+    sort: 'b',
+    why: 'The record before a first entry of its kind (a first emergency contact) had nothing.',
+  },
   // ------------------------------------------------------------------------- someone else's
+  {
+    screen: '/staff/attendance/holiday-work',
+    text: 'No claims',
+    who: ['hrexec', 'itsupport', 'officeadmin'],
+    sort: 'c',
+    why: 'Own claims: the story’s Sunday worked is the employee’s, decided by the manager.',
+  },
+  {
+    screen: '/staff/hiring/my-interviews',
+    text: 'No past interviews yet',
+    who: ['hradmin', 'hrexec', 'payroll', 'payrollexec', 'employee', 'director', 'admin'],
+    sort: 'c',
+    why: 'Past panels were the engineering manager and the interviewer.',
+  },
+  {
+    screen: '/staff/hiring/my-interviews',
+    text: 'Nothing coming up',
+    who: ['hrexec', 'payroll', 'payrollexec', 'employee', 'director', 'admin'],
+    sort: 'c',
+    why: 'The coming interview’s panel is the interviewer, the engineering manager and HR.',
+  },
+  {
+    screen: '/staff/hiring/my-interviews',
+    text: /^(No past interviews yet|Nothing coming up)$/,
+    who: ['itsupport', 'officeadmin', 'former'],
+    sort: 'c',
+    why: 'Not on any interview panel.',
+  },
+  {
+    screen: '/staff/leave/team',
+    text: /^Nobody is out on /,
+    who: ['employee', 'payrollexec', 'itsupport', 'officeadmin', 'interviewer'],
+    sort: 'c',
+    why: 'Without reports a person sees only their own leave; the team’s is seen by the manager and HR.',
+  },
+  {
+    screen: '/staff/me',
+    text: 'No exceptions on record.',
+    sort: 'c',
+    why: 'Pay exceptions are rare: one person has one (Aditya Demo-Kumar’s site allowance).',
+  },
+  {
+    screen: '/staff/people/[id]',
+    text: 'No exceptions on record.',
+    sort: 'c',
+    why: 'Pay exceptions are rare: one person has one (Aditya Demo-Kumar’s site allowance).',
+  },
+  {
+    screen: '/staff/compensation/assignments',
+    text: 'No exceptions on record.',
+    sort: 'c',
+    why: 'Pay exceptions are rare: one person has one (Aditya Demo-Kumar’s site allowance).',
+  },
   {
     screen: '/staff/approvals',
     text: 'Nothing is waiting for you',
@@ -178,6 +250,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Clearance items wait on IT support and office administration, not on the HR executive.',
   },
   // ---------------------------------------------------------------------- cannot be honest
+  {
+    screen: '/staff/leave/team',
+    text: /^Nobody is out on /,
+    stale: true,
+    sort: 'd',
+    why: 'Leave is applied for by the person: the story records someone out on each release day only.',
+  },
   {
     screen: '/staff/attendance/team',
     text: 'Not in yet',
@@ -273,7 +352,8 @@ export function allowedFor(
         entry.screen === row.screen &&
         (typeof entry.text === 'string' ? entry.text === row.text : entry.text.test(row.text)) &&
         (!entry.who || entry.who.includes(person)) &&
-        (!entry.view || entry.view.test(row.view)),
+        (!entry.view || entry.view.test(row.view)) &&
+        (!entry.stale || STALE),
     ) ?? null
   );
 }

@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, like, lte, or, sql } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, like, lte, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceHolidayClaims,
@@ -71,6 +71,8 @@ const MANAGER_OF: Record<string, string> = {
   payroll: 'director',
   itsupport: 'director',
   officeadmin: 'director',
+  payrollexec: 'payroll',
+  director: HR,
 };
 
 interface LeavePlan {
@@ -157,6 +159,24 @@ const LEAVE_PLAN: LeavePlan[] = [
     days: 1,
     outcome: 'approved',
     reason: 'Moving house',
+  },
+  {
+    month: 1,
+    who: 'payrollexec',
+    type: 'EL',
+    day: 22,
+    days: 2,
+    outcome: 'approved',
+    reason: 'Cousin’s wedding in Nagpur',
+  },
+  {
+    month: 2,
+    who: 'director',
+    type: 'CL',
+    day: 11,
+    days: 1,
+    outcome: 'approved',
+    reason: 'School annual day of my daughter',
   },
   {
     month: 'current',
@@ -386,6 +406,22 @@ async function leaveOfMonth(
       tally.add('leave requests kept');
       continue;
     }
+    // A day already recorded without this leave (a site where this month is history already) is
+    // left as it is: the story never rewrites a past day.
+    if (plan.month !== 'current') {
+      const [punched] = await ctx.db
+        .select({ id: attendancePunches.id })
+        .from(attendancePunches)
+        .where(
+          and(
+            eq(attendancePunches.personId, personId),
+            gte(attendancePunches.punchedAt, ctx.clock.at(from, '00:00')),
+            lte(attendancePunches.punchedAt, ctx.clock.at(to, '23:59')),
+          ),
+        )
+        .limit(1);
+      if (punched) continue;
+    }
     const applied =
       plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(from, -5), '11:00');
     ctx.clock.pin(applied);
@@ -428,6 +464,56 @@ async function leaveOfMonth(
         );
     });
   }
+}
+
+/**
+ * Someone of the engineering team is out on the day of each release (the manager and HR see it in
+ * "who is out"): the interviewer, down with a cold, applies in the morning and the manager approves.
+ * Once a day at most; nothing on a holiday or a weekend.
+ */
+async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, places: Places) {
+  if (!isWorkingDay(ctx.today, holidays)) return;
+  const away = ['employee', 'interviewer']
+    .map((key) => places.personOf.get(key))
+    .filter((id): id is string => Boolean(id));
+  if (away.length === 0) return;
+  const [covered] = await ctx.db
+    .select({ id: leaveRequests.id })
+    .from(leaveRequests)
+    .where(
+      and(
+        inArray(leaveRequests.personId, away),
+        sql`${leaveRequests.status} in ('pending', 'approved')`,
+        lte(leaveRequests.fromDate, ctx.today),
+        gte(leaveRequests.toDate, ctx.today),
+      ),
+    );
+  if (covered) return;
+  const typeId = (await leaveTypeIds(ctx)).get('SL');
+  if (!typeId) return;
+  const morning = ctx.clock.at(ctx.today, '08:30');
+  const applied = morning < ctx.clock.now ? morning : ctx.clock.now;
+  const decided = new Date(Math.min(applied.getTime() + 45 * 60_000, ctx.clock.now.getTime()));
+  ctx.clock.pin(applied);
+  await part(tally, `leave of the interviewer on ${ctx.today}`, async () => {
+    const request = await ctx.as('interviewer', (s) =>
+      applyForLeave(
+        s,
+        {
+          leaveTypeId: typeId,
+          fromDate: ctx.today,
+          toDate: ctx.today,
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'Down with a cold, resting at home today',
+        },
+        { now: applied },
+      ),
+    );
+    ctx.clock.pin(decided);
+    await ctx.approveAll(REQUEST_ENTITY, request.id, ['manager', HR, HR_CHECKER], decided);
+    tally.add('leave requests added');
+  });
 }
 
 /** Days covered by leave that is approved or still waiting (no punches are made on them). */
@@ -1063,6 +1149,7 @@ export const timeChapter: Chapter = {
         }
       }
     }
+    await outToday(ctx, tally, holidays, places);
     ctx.clock.pin(ctx.clock.now);
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },
