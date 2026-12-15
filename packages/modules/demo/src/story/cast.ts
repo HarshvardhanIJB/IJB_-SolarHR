@@ -21,6 +21,11 @@ export interface CastMember {
   /** Joined on probation, not yet confirmed (the others are confirmed six months after joining). */
   onProbation?: boolean;
   /**
+   * On a fixed-term contract (the exits chapter raises its end, at the end of the month after the
+   * story's today, for approval).
+   */
+  fixedTerm?: boolean;
+  /**
    * No bank account recorded yet: the current draft run's checks flag them (on purpose, so the checks
    * can be shown); the story records it before a run that is computed.
    */
@@ -485,6 +490,7 @@ export const CAST: CastMember[] = [
     gender: 'male',
     dob: '1999-11-14',
     joined: '2025-06-09',
+    fixedTerm: true,
     seat: {
       title: 'O&M Technician',
       designation: 'EXEC',
@@ -563,7 +569,7 @@ export const CAST: CastMember[] = [
 /** The recent joiner whose bank account is still to be recorded (the draft run's checks show it). */
 export const INCOMPLETE_KEY = 'tanvi';
 
-/** The person who leaves in the month before today (the settlements chapter takes them out). */
+/** The person who resigns and leaves in the second history month (the exits chapter). */
 export const LEAVER_KEY = 'bharat';
 
 /** People of the core seed who are paid in the story: the compensation seed gave them pay. */

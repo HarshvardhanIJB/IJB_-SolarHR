@@ -267,8 +267,13 @@ async function ensurePerson(
     await ctx.as(HR, (s) =>
       updateEmploymentDetails(s, employment.id, {
         dateOfJoining: member.joined,
-        employmentType: member.onProbation ? 'probation' : 'permanent',
-        confirmationDate: member.onProbation ? null : addDays(member.joined, 182),
+        employmentType: member.fixedTerm
+          ? 'fixed_term'
+          : member.onProbation
+            ? 'probation'
+            : 'permanent',
+        confirmationDate:
+          member.onProbation || member.fixedTerm ? null : addDays(member.joined, 182),
       }),
     );
   }

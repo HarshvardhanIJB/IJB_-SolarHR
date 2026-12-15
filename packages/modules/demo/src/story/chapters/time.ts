@@ -881,7 +881,7 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
-  dependsOn: ['people', 'leaver'],
+  dependsOn: ['people', 'exits'],
   order: [
     'periods closed',
     'periods kept',

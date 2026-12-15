@@ -29,6 +29,7 @@ export const PEOPLE = [
   ['interviewer', 'Interviewer'],
   ['itsupport', 'IT support'],
   ['officeadmin', 'Office administration'],
+  ['former', 'Former employee'],
   ['candidate', 'Candidate'],
 ] as const;
 

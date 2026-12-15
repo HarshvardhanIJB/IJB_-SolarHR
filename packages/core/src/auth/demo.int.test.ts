@@ -16,7 +16,7 @@ import { createDevOtpSender, type DevOtpSender } from './otp-sender';
 import { provisionStaffUser } from './provision';
 
 /** The panel keys the core seed makes; the demo story adds the others on a demo deployment. */
-const STORY_KEYS = new Set(['payrollexec', 'itsupport', 'officeadmin']);
+const STORY_KEYS = new Set(['payrollexec', 'itsupport', 'officeadmin', 'former']);
 const SEEDED_KEYS = DEMO_PEOPLE_ORDER.filter((key) => !STORY_KEYS.has(key));
 
 const BASE = 'http://localhost:3000';

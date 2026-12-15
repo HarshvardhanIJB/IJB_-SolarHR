@@ -29,6 +29,7 @@
       "interviewer": "Interviewer",
       "itsupport": "IT support",
       "officeadmin": "Office administration",
+      "former": "Former employee",
       "candidate": "Candidate"
     },
     "signIn": "Sign in"
@@ -87,6 +88,7 @@
       "candidate": "Candidate",
       "it_support": "IT support",
       "office_admin": "Office administration",
+      "former_employee": "Former employee",
       "staff": "Staff"
     }
   },

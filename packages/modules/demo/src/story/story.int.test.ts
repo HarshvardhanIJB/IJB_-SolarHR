@@ -16,9 +16,11 @@ import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
 import {
   getRegister,
   listBankFiles,
+  listPayments,
   listRunPayslips,
   openPayslip,
 } from '@solarhr/module-payroll-outputs';
+import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays } from './clock';
 
 /*
@@ -254,7 +256,9 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     }
   });
 
-  it('every demo role that approves has two to four requests it can act on', async () => {
+  // The HR administrator's bound is five. IT support and office administration are not here: the
+  // clearance items waiting for them (Hetal's) are in their exit-clearance queue, not approvals.
+  it('every demo role that approves has two to four requests it can act on (HR five)', async () => {
     for (const key of ['hradmin', 'manager', 'director', 'payroll', 'payrollexec']) {
       const me = await actor(key);
       const items = await withScope(t.client.db, me, (s) => listInbox(s, { at: new Date() }));
@@ -263,7 +267,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         `${key}: ${items.map((i) => i.title).join('; ')}`,
       ).toBeGreaterThanOrEqual(2);
       expect(items.length, `${key}: ${items.map((i) => i.title).join('; ')}`).toBeLessThanOrEqual(
-        4,
+        key === 'hradmin' ? 5 : 4,
       );
       for (const item of items) expect(item.makerId).not.toBe(me.userId);
     }
@@ -282,6 +286,81 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     );
     expect(releases.length).toBeGreaterThan(0);
     for (const release of releases) expect(release.n).toBe(1);
+  });
+
+  it("the leaver's month ties: payslip, register, bank file and settlement statement", async () => {
+    const [leaver] = await one<{ id: string; person: string; run: string | null; status: string }>(
+      `select s.id, s.person_id as person, s.paid_run_id as run, s.status
+         from settlements s join people p on p.id = s.person_id
+        where p.full_name = 'Bharat Demo-Vaghela' and s.status <> 'cancelled'`,
+    );
+    expect(leaver?.status).toBe('paid');
+    expect(leaver?.run).toBeTruthy();
+    const runId = leaver!.run!;
+    const payroll = await actor('payroll');
+    await withScope(t.client.db, payroll, async (s) => {
+      const register = await getRegister(s, { runId });
+      const row = register.rows.find((r) => r.personId === leaver!.person);
+      expect(row, 'Bharat in the register of his leaving month').toBeDefined();
+      let slips = 0n;
+      for (const slip of (await listRunPayslips(s, { runId })).filter(
+        (x) => x.personId === leaver!.person,
+      ))
+        slips += BigInt((await openPayslip(s, { slipId: slip.id })).totals.net);
+      expect(slips).toBe(BigInt(row!.payNet));
+      const paid = (await listPayments(s, { runId })).filter(
+        (x) => x.personId === leaver!.person && x.latest && x.fileStatus === 'released',
+      );
+      expect(paid.reduce((sum, x) => sum + BigInt(x.amount ?? '0'), 0n)).toBe(BigInt(row!.payNet));
+      // The statement prints the settlement's figures: what the run paid now is what it says.
+      const figures = await getSettlementFigures(s, {
+        id: leaver!.id,
+        reason: 'Checking the demo leaver',
+      });
+      expect(figures.result?.totals.paidNow).toBe(BigInt(row!.payNet));
+    });
+  });
+
+  it('the late recovery from the stock check is recorded on the paid settlement and still due', async () => {
+    const [leaver] = await one<{ id: string }>(
+      `select s.id from settlements s join people p on p.id = s.person_id
+        where p.full_name = 'Bharat Demo-Vaghela' and s.status = 'paid'`,
+    );
+    const payroll = await actor('payroll');
+    const figures = await withScope(t.client.db, payroll, (s) =>
+      getSettlementFigures(s, { id: leaver!.id, reason: 'Checking the late recovery' }),
+    );
+    expect(figures.lateRecoveries.filter((l) => l.recorded)).toHaveLength(1);
+    expect(BigInt(figures.amountDue)).toBeGreaterThan(0n);
+    expect(figures.receipts).toEqual([]);
+  });
+
+  it("Hetal's exit is approved with two of its four clearance items signed off", async () => {
+    const items = await one<{ department: string; status: string; stage: string }>(
+      `select i.department, i.status, c.stage
+         from exit_clearance_items i join exit_cases c on c.id = i.case_id
+         join people p on p.id = c.person_id
+        where p.full_name = 'Hetal Demo-Mehta'`,
+    );
+    expect(items).toHaveLength(4);
+    expect(items.every((i) => i.stage === 'approved')).toBe(true);
+    expect(
+      items
+        .filter((i) => i.status === 'cleared')
+        .map((i) => i.department)
+        .sort(),
+    ).toEqual(['Finance', 'HR']);
+  });
+
+  it('the end of a fixed-term contract is raised by HR and waits for approval', async () => {
+    const rows = await one<{ stage: string; type: string | null; request: string | null }>(
+      `select c.stage, d.employment_type as type, r.status as request
+         from exit_cases c join people p on p.id = c.person_id
+         left join employment_details d on d.employment_id = c.employment_id
+         left join approval_requests r on r.id = c.approval_request_id
+        where p.full_name = 'Sunil Demo-Bhati' and c.reason = 'end_of_contract'`,
+    );
+    expect(rows).toEqual([{ stage: 'pending', type: 'fixed_term', request: 'pending' }]);
   });
 
   it('a second run adds nothing, and is quick', { timeout: 900_000 }, async () => {

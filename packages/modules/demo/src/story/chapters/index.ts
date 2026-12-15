@@ -1,8 +1,8 @@
 import { bonusChapter } from './bonus';
+import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
 import { hiringChapter } from './hiring';
 import { joinersChapter } from './joiners';
-import { leaverChapter } from './leaver';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { recordsChapter } from './records';
@@ -16,17 +16,19 @@ export type { Chapter } from './shared';
  * The chapters in the order they run. A chapter names the chapters it needs; when one of those did
  * not finish in this run, it is reported as not run and the others go on.
  *
- * Exit cases (offboarding) are not on main yet: a chapter `exits` belongs after `settlements` once
- * the offboarding module lands (an exit case opened, its clearances and a relieving letter).
+ * Exits run before time and pay (a leaver's days stop at the last working day, and the pay chapter
+ * settles the leaving month); the stock check's late recovery needs the settlement paid, so it runs
+ * after pay.
  */
 export const CHAPTERS: Chapter[] = [
   peopleChapter,
-  leaverChapter,
+  exitsChapter,
   // Before time and pay: the joiners' days are punched and their months paid like everyone's.
   joinersChapter,
   timeChapter,
   expensesChapter,
   payChapter,
+  exitsLateChapter,
   statutoryChapter,
   bonusChapter,
   recordsChapter,

@@ -13,6 +13,7 @@ const ROLE_NAMES: Record<string, string> = {
   candidate: 'Candidate',
   it_support: 'IT support',
   office_admin: 'Office administration',
+  former_employee: 'Former employee',
   staff: 'Staff',
 };
 

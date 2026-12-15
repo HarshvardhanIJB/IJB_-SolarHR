@@ -24,7 +24,8 @@ export const DEMO_PEOPLE_ORDER = [
   'hrexec',
   'payroll',
   // Added by the demo story (packages/modules/demo): the second payroll person (maker and checker),
-  // IT support and office administration. Listed only when the story has made them.
+  // IT support, office administration and a former employee (the leaver, whose sign-in keeps only
+  // their own exit, payslips and settlement). Listed only when the story has made them.
   'payrollexec',
   'manager',
   'employee',
@@ -33,6 +34,7 @@ export const DEMO_PEOPLE_ORDER = [
   'interviewer',
   'itsupport',
   'officeadmin',
+  'former',
   'candidate',
 ] as const;
 export type DemoPersonKey = (typeof DEMO_PEOPLE_ORDER)[number];
