@@ -13,7 +13,6 @@ import {
   listInterviews,
   listJdTemplates,
   listOpenings,
-  listPipelineTemplates,
   listRequisitions,
   searchPool,
 } from '@solarhr/module-recruitment';
@@ -32,7 +31,13 @@ import { HIRING_LINKS, visibleHiringLinks } from './pure';
 const gate = await databaseTestGate();
 const NOW = ist('2026-11-06', '10:00');
 
-/** The read each screen of the hiring section makes first, and the permission that read needs. */
+/**
+ * The read each screen of the hiring section makes first, and the permission that read needs. The two
+ * settings screens are left out: the list behind the pipeline settings is shared with the board (it
+ * also answers `recruitment.application.read`) and the one behind the interview settings with the
+ * calendar, so those pages close themselves on the settings permission; the registry's rule for them
+ * is held by the pure tests.
+ */
 const SCREENS: { link: string; permission: string; read: Parameters<typeof withScope>[2] }[] = [
   {
     link: 'requisitions',
@@ -49,11 +54,6 @@ const SCREENS: { link: string; permission: string; read: Parameters<typeof withS
   { link: 'jd', permission: 'recruitment.jd.read', read: (s) => listJdTemplates(s) },
   { link: 'sources', permission: 'recruitment.source.read', read: (s) => listAgencies(s) },
   { link: 'interviews', permission: 'recruitment.interview.read', read: (s) => listInterviews(s) },
-  {
-    link: 'settings',
-    permission: 'recruitment.pipeline.settings',
-    read: (s) => listPipelineTemplates(s),
-  },
 ];
 
 const grant = (permission: string, scopeType: Grant['scopeType'] = 'all'): Grant => ({
@@ -189,17 +189,15 @@ describe.skipIf(!gate.available)(
     });
 
     describe('a name that leads to a person record', () => {
-      it('opens for HR and not for IT support or office administration, who read the same asset', async () => {
+      it('opens for HR and not for someone who reads the register and holds only their own record', async () => {
         const person = t.id('person:POS-0007');
         expect((await as(base, (s) => accessTo(s, person))).level).toBe('full');
-        for (const roleKey of ['it_support', 'office_admin']) {
-          const actor = await addEmployeeLogin(t, {
-            name: `Holder Demo-Test ${roleKey}`,
-            personId: t.id('person:POS-0006'),
-            roleKey,
-          });
-          expect((await as(actor, (s) => accessTo(s, person))).level, roleKey).toBeNull();
-        }
+        // What IT support and office administration hold: the asset register, and their own record.
+        const holder: Actor = {
+          ...base,
+          grants: [grant('assets.register.read'), grant('people.profile.read', 'self')],
+        };
+        expect((await as(holder, (s) => accessTo(s, person))).level).toBeNull();
       });
     });
   },

@@ -233,8 +233,9 @@ describe.skipIf(!gate.available)('home router (database)', () => {
     /**
      * The screens along the top of the hiring section: a screen offered must open, and one the server
      * refuses must not be offered. `myInterviews` answers every staff member (it lists their own
-     * panels) and the interview settings are closed by the screen, not by the read behind it, so
-     * those two are only held to "offered means opens".
+     * panels), and the two settings screens are closed by the page, not by the read behind them (the
+     * pipeline templates are also read by the board, the interview templates by the calendar), so
+     * those three are only held to "offered means opens".
      */
     const hiringProbes: Record<string, { read: (c: Caller) => Promise<unknown>; both: boolean }> = {
       requisitions: { read: (c) => c.hiring.requisitions.list({}), both: true },
@@ -247,7 +248,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       offers: { read: (c) => c.offers.list({}), both: true },
       onboarding: { read: (c) => c.onboarding.list({}), both: true },
       sources: { read: (c) => c.hiring.sources.agencies.list(), both: true },
-      settings: { read: (c) => c.pipeline.settings.templates.list(), both: true },
+      settings: { read: (c) => c.pipeline.settings.templates.list(), both: false },
       interviewSettings: { read: (c) => c.interviews.templates.list(), both: false },
     };
 
