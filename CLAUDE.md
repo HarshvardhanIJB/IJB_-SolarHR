@@ -17,7 +17,7 @@ pnpm lint
 pnpm format         # rewrites files
 pnpm test           # Vitest, all projects
 pnpm build          # next build
-pnpm test:e2e       # Playwright; see Tier 3
+pnpm test:e2e       # Playwright; see Tier 3 (slots only) (slots only)
 pnpm dev            # web + worker
 pnpm db:up          # Postgres and MinIO (solarhr compose project only)
 pnpm db:down
@@ -31,8 +31,8 @@ pnpm db:seed
 ## Verification Tiering Rules
 
 - **Tier 1 (Every subtask - Fast <10s):** Run targeted Vitest tests ONLY for the modified package/file (`pnpm --filter <pkg> exec vitest run <path/to/test> --reporter=dot`) and `pnpm --filter <pkg> exec tsc --noEmit`.
-- **Tier 2 (End of feature - Medium):** Run `pnpm check` (type-check, lint, format, unit/integration tests).
-- **Tier 3 (Pre-merge / Final gate ONLY):** Run `pnpm build`. NEVER run `pnpm test:e2e` (Playwright + screenshot baselines + axe checks) or Lighthouse scripts unless explicitly requested by the user or after all feature subtasks and code reviews are 100% complete.
+- **Tier 2 (End of feature - Medium):** Run `pnpm check` (type-check, lint, format, unit/integration tests). GitHub "Check" runs the same plus `pnpm build` on every push.
+- **Tier 3 (Browser tests and build):** These run on GitHub, not on the laptop: put `[e2e]`, `[e2e: <groups>]` or `[e2e: all]` in the last commit message of a push. Run `pnpm test:e2e` here ONLY in a machine slot, for screenshot comparison, speed limits (`orgchart-perf`, `pipeline-perf`) and pinned-date runs; never Lighthouse scripts. Do not rerun here what GitHub ran green on the same commit. `pnpm build` locally only when asked. Details: "The gate" in [docs/CONVENTIONS.md](docs/CONVENTIONS.md).
 
 ## Core Domain Invariants
 

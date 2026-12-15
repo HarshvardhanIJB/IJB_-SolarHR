@@ -44,3 +44,11 @@ docs/handoffs/              one short note per finished package
 ## Definition of done
 
 Typecheck, lint and tests pass · permissions tested · design-system components and motion presets only · keyboard usable · light and dark checked · audit and approval wired · handoff note written.
+
+## The gate (where each check runs)
+
+- **Every push (GitHub, "Check"):** fresh database migrated from zero, `pnpm db:generate` changes nothing, lint, typecheck, all tests with real Postgres and MinIO, build. A package is not offered for merge until this is green on its head.
+- **Per package (GitHub, "Browser tests"):** the browser groups the change affects. Put `[e2e]` in the last commit message of the push (or `[e2e: <groups>]`, or `[e2e: all]`). Pictures are not compared there; flows, keyboard paths and accessibility checks are.
+- **Per batch or nightly (GitHub):** all browser groups, 02:00 IST when `main` changed that day, or by hand from the Actions page. (Nightly only while the repository is public.)
+- **Still on the laptop, in a slot:** picture comparison and new baselines (`<group>` and `<group>-phone` of the groups a batch touched, `--update-snapshots=none`; baselines are macOS only), the performance limits (`orgchart-perf`, `pipeline-perf`), pinned-date runs of the whole chain before a release, and anything exploratory. A run that spans a sleep still does not count.
+- A session does not rerun on the laptop what GitHub already ran green on the same commit.

@@ -15,7 +15,8 @@ import { migrateDatabase, migrationsFolder } from './migrate';
  *   testDb.client.db ...   // migrated, empty
  *
  * Databases are named `solarhr_test_<epoch-seconds>_<random>`; ones older than a day are left over
- * from crashed runs and are dropped opportunistically.
+ * from crashed runs and are dropped opportunistically. The templates they are copied from are dropped
+ * too once unused for a day (see `sweepTemplates`).
  */
 
 const PREFIX = 'solarhr_test_';
@@ -83,6 +84,7 @@ async function dropStale(baseUrl: string): Promise<void> {
  */
 const TEMPLATE_PREFIX = 'solarhr_tpl_';
 const TEMPLATE_LOCK = 7_314_002; // advisory lock key: one template build at a time per server
+const TEMPLATE_RESTAMP_SECONDS = 60 * 60;
 const templates = new Map<string, Promise<string>>();
 
 function migrationsHash(): string {
@@ -94,6 +96,39 @@ function migrationsHash(): string {
     hash.update(file).update('\0').update(readFileSync(full)).update('\0');
   }
   return hash.digest('hex').slice(0, 16);
+}
+
+/*
+ * Postgres does not record when a database was made or last copied, and a template's name only holds
+ * the migrations' hash. So each template carries its last use in its database comment, and one that no
+ * run has asked for in a day is dropped; losing it only costs a rebuild. Call this while holding
+ * TEMPLATE_LOCK: a build happens only under that lock, so any `_building_` database seen here was
+ * left by a crashed one.
+ */
+async function sweepTemplates(admin: pg.Client, current: string): Promise<void> {
+  const { rows } = await admin.query<{ datname: string; note: string | null }>(
+    `select datname, shobj_description(oid, 'pg_database') as note
+       from pg_database where starts_with(datname, $1)`,
+    [TEMPLATE_PREFIX],
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const stamp = (name: string) => `comment on database "${name}" is 'last_used=${now}'`;
+  for (const { datname, note } of rows) {
+    const lastUsed = Number(/^last_used=(\d+)$/.exec(note ?? '')?.[1] ?? Number.NaN);
+    let statement: string | null = null;
+    if (datname.includes('_building_')) {
+      statement = `drop database if exists "${datname}" with (force)`;
+    } else if (datname === current) {
+      // Not on every call: a comment waits for copies of the template that are under way.
+      if (!(now - lastUsed < TEMPLATE_RESTAMP_SECONDS)) statement = stamp(datname);
+    } else if (Number.isNaN(lastUsed)) {
+      statement = stamp(datname); // Made before templates were stamped: its day starts now.
+    } else if (now - lastUsed > STALE_AFTER_SECONDS) {
+      statement = `drop database if exists "${datname}"`;
+    }
+    // One database that cannot be dropped must not keep the others, or the stamp, from being done.
+    if (statement) await admin.query(statement).catch(() => undefined);
+  }
 }
 
 async function buildTemplate(baseUrl: string): Promise<string> {
@@ -119,6 +154,7 @@ async function buildTemplate(baseUrl: string): Promise<string> {
         throw error;
       }
     }
+    await sweepTemplates(admin, template).catch(() => undefined);
     return template;
   } finally {
     await admin.query('select pg_advisory_unlock($1)', [TEMPLATE_LOCK]).catch(() => {});
@@ -136,6 +172,21 @@ function migratedTemplate(baseUrl: string): Promise<string> {
   return template;
 }
 
+async function copyTemplate(baseUrl: string, name: string): Promise<void> {
+  const copy = async () => {
+    const template = await migratedTemplate(baseUrl);
+    await adminQuery(baseUrl, [`create database "${name}" template "${template}"`]);
+  };
+  try {
+    await copy();
+  } catch (error) {
+    // 3D000: the template was swept away after this process looked it up. Build it again, once.
+    if ((error as { code?: string }).code !== '3D000') throw error;
+    templates.delete(baseUrl);
+    await copy();
+  }
+}
+
 /** Creates a fresh, migrated database (a copy of the template). Call `drop()` in `afterAll`. */
 export async function createTestDatabase(
   baseUrl: string,
@@ -146,8 +197,7 @@ export async function createTestDatabase(
   if (options.migrate === false) {
     await adminQuery(baseUrl, [`create database "${name}"`]);
   } else {
-    const template = await migratedTemplate(baseUrl);
-    await adminQuery(baseUrl, [`create database "${name}" template "${template}"`]);
+    await copyTemplate(baseUrl, name);
   }
   const url = withDatabase(baseUrl, name);
   const client = createDb(url, { max: 20 });
