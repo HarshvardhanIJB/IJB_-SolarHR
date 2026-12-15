@@ -383,14 +383,23 @@ async function ensurePay(
     const { minPaise: min, maxPaise: max } = band;
     const raw = min + ((max - min) * BigInt(Math.round(member.bandAt * 1000))) / 1000n;
     const annual = (raw / 100_000n) * 100_000n;
-    const proposal = await ctx.as(HR, (s) =>
-      proposePayAssignment(s, employmentId, {
-        annualPay: annual.toString(),
-        effectiveFrom,
-        reason: member.joined > DEMO_EFFECTIVE_FROM ? 'joining' : 'revision',
-        note: 'Pay on the staff standard structure.',
-      }),
-    );
+    let proposal;
+    try {
+      proposal = await ctx.as(HR, (s) =>
+        proposePayAssignment(s, employmentId, {
+          annualPay: annual.toString(),
+          effectiveFrom,
+          reason: member.joined > DEMO_EFFECTIVE_FROM ? 'joining' : 'revision',
+          note: 'Pay on the staff standard structure.',
+        }),
+      );
+    } catch (error) {
+      // The structure is checked against the statutory rules of its date: a day the demo rule packs
+      // do not cover yet (after 31 March 2027) waits for new packs, said plainly; nothing is invented.
+      if ((error as { code?: string }).code !== 'errors.compensation.structureInvalid') throw error;
+      tally.note(`pay for ${member.name} from ${effectiveFrom} waits for rule packs that cover it`);
+      return;
+    }
     await ctx.approve(proposal.approvalRequestId, HR_CHECKER, decide);
     tally.add('pay approved');
   }
