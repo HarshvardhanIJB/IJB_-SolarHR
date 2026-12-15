@@ -114,7 +114,12 @@ export const BONUS_MOVES: Readonly<Record<BonusRunStatus, readonly BonusRunStatu
 
 /** Why a draft settlement no longer matches the facts (stable keys the screen turns into words). */
 export type StaleReason =
-  'pay_changed' | 'leave_changed' | 'policy_changed' | 'held_changed' | 'bonus_changed';
+  | 'pay_changed'
+  | 'leave_changed'
+  | 'policy_changed'
+  | 'held_changed'
+  | 'bonus_changed'
+  | 'assets_changed';
 
 export interface SettlementFingerprint {
   v: 1;
@@ -123,6 +128,11 @@ export interface SettlementFingerprint {
   policy: string;
   held: string;
   bonus: string;
+  /**
+   * The approved asset-register recoveries (WP-54): absent when there are none, so a fingerprint
+   * stored before this part existed is not stale for a person with nothing to recover.
+   */
+  assets?: string | undefined;
 }
 
 export function staleReasons(
@@ -136,5 +146,6 @@ export function staleReasons(
   if (stored.policy !== current.policy) out.push('policy_changed');
   if (stored.held !== current.held) out.push('held_changed');
   if (stored.bonus !== current.bonus) out.push('bonus_changed');
+  if ((stored.assets ?? null) !== (current.assets ?? null)) out.push('assets_changed');
   return out;
 }

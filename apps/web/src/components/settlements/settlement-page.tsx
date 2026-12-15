@@ -26,6 +26,7 @@ import {
   usePreset,
 } from '@solarhr/ui';
 import { ChevronDown, ChevronUp, Download, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { blockWords, lineWords } from '@solarhr/module-payroll-run/client';
@@ -163,6 +164,7 @@ function Notices({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.detail');
   const tst = useTranslations('settlements.stale');
   const tp = useTranslations('settlements.problem');
+  const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -222,6 +224,27 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.lateRecoveries.length > 0 && <LateRecoveries view={view} />}
+      {view.blocks.length > 0 && (
+        <div data-testid="blocked">
+          <Banner tone="warning" title={t('blockedTitle')}>
+            <ul className="list-disc pl-5">
+              {view.blocks.map((b) => (
+                <li key={b.code}>
+                  {tb.has(b.code as never) ? tb(b.code as never) : tb('other')}{' '}
+                  {b.href ? (
+                    <Link href={b.href} className="underline">
+                      {t('blockedLink')}
+                    </Link>
+                  ) : (
+                    t('blockedAsk')
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
       {view.problems.length > 0 && (
         <div data-testid="problems">
           <Banner tone="negative" title={t('problemsTitle')}>
@@ -247,6 +270,44 @@ function Notices({ view }: { view: SettlementView }) {
         <Banner tone="info" title={t('attendanceOpen')} />
       )}
     </>
+  );
+}
+
+/** Asset recoveries approved after the figures were fixed, and the next step for where it stands. */
+function LateRecoveries({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.detail');
+  const day = useDayLabel();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const record = trpc.settlements.settlement.recordLateRecovery.useMutation({
+    onSuccess: () => void utils.settlements.invalidate(),
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const next =
+    view.status === 'paid' ? 'latePaid' : view.reopenBlocked ? 'lateRunLocked' : 'lateOpen';
+  return (
+    <div data-testid="late-recovery" className="flex flex-col gap-2">
+      {[...new Set(view.lateRecoveries.map((l) => l.approvedOn))].map((on) => (
+        <Banner
+          key={on}
+          tone="warning"
+          title={t('lateTitle', { date: day(on) })}
+          action={
+            view.can.recordLateRecovery ? (
+              <Button
+                size="sm"
+                loading={record.isPending}
+                onClick={() => record.mutate({ id: view.id })}
+              >
+                {t('lateRecord')}
+              </Button>
+            ) : undefined
+          }
+        >
+          {t(next)}
+        </Banner>
+      ))}
+    </div>
   );
 }
 
@@ -651,14 +712,20 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
   const [type, setType] = useState<(typeof RECOVERY_TYPES)[number]>('asset');
   const editable = view.status === 'draft' && view.can.compute;
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  // The register is the source once there is a clearance (WP-54): that refusal stays on the card.
+  const [refused, setRefused] = useState<string | null>(null);
   const add = trpc.settlements.settlement.addRecovery.useMutation({
     onSuccess: () => {
+      setRefused(null);
       setLabel('');
       setAmount('');
       toast({ title: t('added'), tone: 'positive' });
       void utils.settlements.invalidate();
     },
-    onError: fail,
+    onError: (error) => {
+      if (error.message === 'errors.settlements.assetInClearance') setRefused(errorText(error));
+      else fail(error);
+    },
   });
   const remove = trpc.settlements.settlement.removeRecovery.useMutation({
     onSuccess: () => void utils.settlements.invalidate(),
@@ -666,6 +733,8 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
   });
   const paise = rupeesToPaise(amount);
   const list = view.recoveries ?? [];
+  // Lines the asset register decided (WP-54): never typed or removed here, shown apart.
+  const register = view.assetRecoveries ?? [];
   // Amounts arrive with the figures, once a reason was given.
   const figures = trpc.settlements.settlement.figures.useQuery(
     { id: view.id, reason: reason ?? '' },
@@ -678,10 +747,67 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
       r.amount,
     ]),
   );
-  if (!editable && list.length === 0) return null;
+  const registerAmounts = new Map(
+    ((figures.data as unknown as WireFigures | undefined)?.assetRecoveries ?? []).map((r) => [
+      r.id,
+      r.amount,
+    ]),
+  );
+  const late = (figures.data as unknown as WireFigures | undefined)?.lateRecoveries ?? [];
+  const nothing = list.length === 0 && register.length === 0 && late.length === 0;
+  if (!editable && nothing && view.lateRecoveries.length === 0) return null;
   return (
     <Card padding="md" data-testid="recoveries">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {late.length > 0 && (
+        <ul className="mb-4 flex flex-col divide-y divide-border" data-testid="late-lines">
+          {late.map((l) => (
+            <li key={l.id} className="flex items-center gap-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body">{l.label}</span>
+                <span className="block text-caption text-text-2">
+                  {l.recorded ? t('lateDue') : t('lateMissing')}
+                </span>
+              </span>
+              <span className="num">{money(l.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {late.some((l) => l.recorded) && (
+        <p className="mb-4 flex justify-between text-body" data-testid="still-due">
+          <span>{t('stillDue')}</span>
+          <span className="num">
+            {money((figures.data as unknown as WireFigures | undefined)?.amountDue)}
+          </span>
+        </p>
+      )}
+      {register.length > 0 && (
+        <>
+          <h3 className="mb-1 text-callout text-text-2">{t('fromRegister')}</h3>
+          <ul
+            className="mb-4 flex flex-col divide-y divide-border"
+            data-testid="register-recoveries"
+          >
+            {register.map((r) => (
+              <li
+                key={r.id}
+                className="flex items-center gap-3 py-2"
+                data-testid="register-recovery"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body">{r.label}</span>
+                  <span className="block text-caption text-text-2">{t('registerLine')}</span>
+                </span>
+                <span className="num">
+                  {registerAmounts.has(r.id) ? money(registerAmounts.get(r.id)) : t('masked')}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {list.length > 0 && <h3 className="mb-1 text-callout text-text-2">{t('typed')}</h3>}
+        </>
+      )}
       {list.length > 0 && (
         <ul className="mb-4 flex flex-col divide-y divide-border">
           {list.map((r) => (
@@ -747,6 +873,7 @@ function Recoveries({ view, reason }: { view: SettlementView; reason: string | n
               {t('add')}
             </Button>
           </div>
+          {refused && type === 'asset' && <Banner tone="warning" title={refused} />}
         </div>
       )}
     </Card>

@@ -33,6 +33,8 @@ export interface RequestDetailView {
     onBehalfOfName: string | null;
     comment: string | null;
     occurredOn: string;
+    /** Staff closed the request by hand (`withdrawRequestAsSystem`). */
+    closedByHr: boolean;
   }[];
   can: { decide: boolean; onBehalfOf: string[]; withdraw: boolean; resubmit: boolean };
   /** Nobody but people a separate-user rule rules out (maker, subject, …) could take the waiting step. */
@@ -77,6 +79,7 @@ export async function requestDetailView(
       onBehalfOfName: item.onBehalfOfName,
       comment: item.comment,
       occurredOn: on(item.occurredAt),
+      closedByHr: (item.metadata as { closedBy?: string } | null)?.closedBy === 'hr',
     })),
     can: detail.can,
     noOtherApprover: detail.noOtherApprover,

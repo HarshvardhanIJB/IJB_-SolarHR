@@ -19,6 +19,7 @@ export {
   sendBackRequest,
   submitForApproval,
   withdrawRequest,
+  withdrawRequestAsSystem,
   type ActionOptions,
   type AssignmentRow,
   type Decision,

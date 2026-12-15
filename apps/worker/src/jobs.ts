@@ -1,3 +1,5 @@
+import { CLEARANCE_GATE } from '@solarhr/module-offboarding';
+import { requireSettlementGates } from '@solarhr/module-settlements';
 import type { PgBoss } from 'pg-boss';
 import {
   DELIVERY_MAX_ATTEMPTS,
@@ -18,6 +20,7 @@ import { registerJoiningJobs } from './joining-jobs';
 import { registerLeaveJobs } from './leave-jobs';
 import { registerExpensesJobs } from './expenses-jobs';
 import { registerSettlementsJobs } from './settlements-jobs';
+import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerStatutoryJobs } from './statutory-jobs';
@@ -81,6 +84,8 @@ export interface JobDeps {
     movementsApply?: string;
     movementsLetters?: string;
     settlementStatements?: string;
+    offboardingDaily?: string;
+    offboardingLetters?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -141,6 +146,8 @@ export class DeliveryRetry extends Error {
 
 /** Registers every queue, worker and schedule. Logs carry ids and counts, never message text. */
 export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
+  // Start-up: the worker never runs without the gates settlements rely on.
+  requireSettlementGates([CLEARANCE_GATE]);
   const now = deps.now ?? (() => new Date());
   const schedules =
     deps.schedules === undefined
@@ -299,6 +306,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     movementTimer,
   );
   await registerSettlementsJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
+  await registerOffboardingJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

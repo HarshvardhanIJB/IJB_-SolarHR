@@ -73,6 +73,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   { id: 'my-record', group: 'my_space', href: '/staff/me', needsPerson: true, matchPrefix: false },
   { id: 'my-assets', group: 'my_space', href: '/staff/me/assets', needsPerson: true },
   {
+    id: 'my-exit',
+    group: 'my_space',
+    href: '/staff/me/exit',
+    anyOf: ['offboarding.exit.own'],
+    needsPerson: true,
+  },
+  {
     id: 'my-payslips',
     group: 'my_space',
     href: '/staff/me/payslips',
@@ -200,6 +207,23 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'people',
     href: '/staff/people/changes',
     wideAnyOf: ['people.profile.manage'],
+  },
+  {
+    id: 'exits',
+    group: 'people',
+    href: '/staff/people/exits',
+    wideAnyOf: ['offboarding.case.read', 'offboarding.resignation.review'],
+  },
+  {
+    id: 'exit-clearance',
+    group: 'people',
+    href: '/staff/people/exits/clearance',
+    anyOf: [
+      'offboarding.clearance.it',
+      'offboarding.clearance.admin',
+      'offboarding.clearance.finance',
+      'offboarding.clearance.hr',
+    ],
   },
   {
     id: 'compensation',

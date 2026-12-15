@@ -87,6 +87,14 @@
   },
   "detail": {
     "title": "Final settlement",
+    "blockedTitle": "Waiting before verification",
+    "blockedLink": "Open the exit",
+    "blockedAsk": "Ask HR, who look after the exit.",
+    "lateTitle": "An asset recovery approved on {date} is not in this settlement",
+    "lateOpen": "Send the settlement back to draft and compute it again.",
+    "lateRunLocked": "A locked payroll run pays these figures. Once it is paid, record the amount as due from the person.",
+    "latePaid": "The settlement is paid. Record the amount as due from the person, then record it when it is received.",
+    "lateRecord": "Record as due",
     "back": "Settlements",
     "lastDay": "last day {date}",
     "onHold": "On hold",
@@ -106,7 +114,13 @@
     "leave_changed": "The leave balance changed.",
     "policy_changed": "A rule or the company policy changed.",
     "held_changed": "Pay held in an earlier month changed.",
-    "bonus_changed": "The bonus wages of the year changed."
+    "bonus_changed": "The bonus wages of the year changed.",
+    "assets_changed": "The asset register’s approved recoveries changed."
+  },
+  "block": {
+    "GATE_MISSING": "A check that stands in front of settlements is not running, so this one cannot go on. Ask whoever runs the system.",
+    "CLEARANCE_PENDING": "Exit clearance is not complete. It can go on once every item is cleared, or once an override is recorded on the exit.",
+    "other": "Something outside the settlement is still open."
   },
   "problem": {
     "NO_PAY_GROUP": "No pay group pays this legal entity.",
@@ -119,7 +133,8 @@
     "POLICY_MISSING": "No settlement policy is in force on the last working day.",
     "ACCESS_DENIED": "You may not read everything this settlement needs.",
     "FACTS_FAILED": "The facts could not be gathered.",
-    "other": "A fact the settlement needs is missing."
+    "other": "A fact the settlement needs is missing.",
+    "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both."
   },
   "actions": {
     "recompute": "Compute again",
@@ -212,7 +227,13 @@
     "add": "Add recovery",
     "added": "Recovery added",
     "remove": "Remove {what}",
-    "masked": "Hidden"
+    "masked": "Hidden",
+    "fromRegister": "From the asset register",
+    "stillDue": "Still to be received from the person",
+    "lateMissing": "Approved after these figures: not in them",
+    "lateDue": "Recorded as due from the person",
+    "registerLine": "Approved in the asset clearance: change it there, not here",
+    "typed": "Typed here"
   },
   "recoveryType": {
     "asset": "Company asset not returned",
@@ -225,6 +246,7 @@
     "opened": "Opened",
     "computed": "Computed",
     "sent_for_verification": "Sent for checking",
+    "late_recovery": "Late asset recovery recorded as due",
     "verified": "Checked",
     "approved": "Approved",
     "sent_back": "Sent back",
@@ -487,7 +509,12 @@
     "preparing": "Being prepared"
   },
   "errors": {
+    "notEngineApproved": "That asset clearance was not approved through approvals, so nothing can be recorded from it.",
+    "ownRecoveryApproval": "You approved that asset clearance, so someone else records what is due from it.",
+    "gateMissing": "A check that stands in front of settlements is not running. Ask whoever runs the system.",
+    "notPaid": "The settlement is not paid yet: send it back to draft instead.",
     "generic": "That did not work. Try again.",
+    "blocked": "This final settlement is waiting for something outside it: see the note on the settlement.",
     "accessDenied": "You may not do that.",
     "notFound": "That record does not exist or you may not see it.",
     "makerChecker": "Someone else has to decide this.",
@@ -539,7 +566,8 @@
     "runLocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
     "amountTooLarge": "An amount is too large to write exactly in the register file.",
     "bonusClaimLost": "A bonus this run or settlement pays is no longer claimed by it. Send the run back and compute it again, or reopen the settlement and compute it again.",
-    "tryAgain": "Someone else is changing the same records right now: try again in a moment."
+    "tryAgain": "Someone else is changing the same records right now: try again in a moment.",
+    "assetInClearance": "The person has an asset clearance, so asset recoveries come from it. Add the item to the asset register and the clearance instead."
   },
   "reveal": {
     "title": "Figures are hidden",
