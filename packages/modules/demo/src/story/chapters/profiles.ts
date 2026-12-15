@@ -72,7 +72,7 @@ import {
 } from '@solarhr/module-people';
 import { addDays, addMonths, atStoryTime } from '../clock';
 import { CAST } from '../cast';
-import type { StoryContext, Tally } from '../context';
+import { isRefusal, type StoryContext, type Tally } from '../context';
 import { receiptPng } from './expenses';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, SEEDED_NAMES, type Chapter } from './shared';
@@ -901,11 +901,14 @@ async function changeByReason(ctx: StoryContext, reason: string) {
   return row ?? null;
 }
 
-/** A new site engineer seat, approved, whose requisition the engineering manager sent to HR. */
+/**
+ * A new site engineer seat, approved; its requisition, raised by the HR executive and approved by
+ * the head of engineering, waits for HR.
+ */
 const REQUISITION_SEAT = 'Growth plan GP-92: site engineer for rooftop installations';
 
 async function requisitionWaiting(ctx: StoryContext, tally: Tally) {
-  if (!(await ctx.hasUser('manager'))) return;
+  if (!(await ctx.hasUser('manager')) || !(await ctx.hasUser('hrexec'))) return;
   if (!(await changeByReason(ctx, REQUISITION_SEAT))) {
     const values = await engineeringSeat(ctx, 'Site Engineer (Rooftop)', 'L7');
     if (!values) return;
@@ -927,7 +930,7 @@ async function requisitionWaiting(ctx: StoryContext, tally: Tally) {
   if (raised) return;
   const manager = await ctx.userId('manager');
   const positionId = seat.positionId;
-  const made = await ctx.as('manager', (s) =>
+  const made = await ctx.as('hrexec', (s) =>
     createRequisition(s, {
       positionId,
       reason: 'new_seat',
@@ -938,7 +941,16 @@ async function requisitionWaiting(ctx: StoryContext, tally: Tally) {
       hiringManagerUserId: manager,
     }),
   );
-  await ctx.as('manager', (s) => submitRequisition(s, made.id));
+  await ctx.as('hrexec', (s) => submitRequisition(s, made.id));
+  // The head of engineering approves their step; the request then waits for HR.
+  const request = await ctx.requestOf('recruitment.requisition', made.id);
+  if (request?.status === 'pending') {
+    try {
+      await ctx.approve(request.id, 'manager', ctx.clock.now);
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+    }
+  }
   tally.add('requisitions waiting');
 }
 
