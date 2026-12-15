@@ -80,7 +80,9 @@ export function runMayTake(input: {
  * supplementary_run: the pay month's regular run is locked: add them to a supplementary run;
  * after_exit_start_run (WP-39): they left before the pay month: start a supplementary run of the
  *   pay month for the pay group that last paid them and add them as a former employee;
- * after_exit_add_to_run (WP-39): the same, to the draft supplementary run of that group and month.
+ * after_exit_add_to_run (WP-39): the same, to the draft supplementary run of that group and month;
+ * after_exit_compute_run (WP-39): they are in that draft run already: compute it;
+ * after_exit_include_again (WP-39): they are in that draft run but excluded: include them again.
  */
 export type UnpaidActionCode =
   | 'compute_settlement'
@@ -89,7 +91,9 @@ export type UnpaidActionCode =
   | 'pay_month_run'
   | 'supplementary_run'
   | 'after_exit_start_run'
-  | 'after_exit_add_to_run';
+  | 'after_exit_add_to_run'
+  | 'after_exit_compute_run'
+  | 'after_exit_include_again';
 
 /**
  * Why nothing the user can do now gets it paid:
@@ -101,14 +105,17 @@ export type UnpaidActionCode =
  * after_exit_no_pay_group (WP-39): they left before the pay month, and the pay group that last
  *   paid them is inactive or has no settings for the month (or payroll never paid them);
  * after_exit_month_open (WP-39): they left before the pay month; a supplementary run of that
- *   month can be made once the month's regular run of their pay group is locked.
+ *   month can be made once the month's regular run of their pay group is locked;
+ * after_exit_not_through_payroll (WP-39): their dues are not paid through payroll after they left
+ *   (decided: those of someone who has died go to a nominee or heirs outside payroll).
  */
 export type UnpaidCannotCode =
   | 'settlement_blocked'
   | 'settlement_run_locked'
   | 'no_pay_group'
   | 'after_exit_no_pay_group'
-  | 'after_exit_month_open';
+  | 'after_exit_month_open'
+  | 'after_exit_not_through_payroll';
 
 export type UnpaidNext =
   { action: UnpaidActionCode; cannot: null } | { action: null; cannot: UnpaidCannotCode };
@@ -144,6 +151,10 @@ export function unpaidNext(input: {
     payGroupId: string | null;
     monthLocked: boolean;
     draftRunId: string | null;
+    /** Their state in that draft run (`absent` when it has no row for them). */
+    draftPersonState?: 'absent' | 'included' | 'excluded';
+    /** Their dues are not paid through payroll after they left (a death). */
+    notThroughPayroll?: boolean;
   };
 }): UnpaidNext {
   const s = input.should;
@@ -155,8 +166,14 @@ export function unpaidNext(input: {
   }
   if (!input.employedInPayMonth) {
     const after = input.afterExit;
+    if (after?.notThroughPayroll) return cannot('after_exit_not_through_payroll');
     if (!after?.payGroupId) return cannot('after_exit_no_pay_group');
-    if (after.draftRunId) return act('after_exit_add_to_run');
+    if (after.draftRunId) {
+      // Already in it: adding does nothing; say what does (review of 7171b89).
+      if (after.draftPersonState === 'included') return act('after_exit_compute_run');
+      if (after.draftPersonState === 'excluded') return act('after_exit_include_again');
+      return act('after_exit_add_to_run');
+    }
     if (!after.monthLocked) return cannot('after_exit_month_open');
     return act('after_exit_start_run');
   }

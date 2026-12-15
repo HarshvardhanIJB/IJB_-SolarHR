@@ -479,22 +479,29 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
             {/* WP-39: someone who left before the pay month is paid after exit by a supplementary run. */}
             {u.action === 'after_exit_start_run' && u.payGroupId && (
               <Link
-                href={`/staff/payroll?new=supplementary&group=${u.payGroupId}&month=${run.payMonth.slice(0, 7)}&add=${u.personId}`}
+                href={`/staff/payroll?new=supplementary&group=${encodeURIComponent(u.payGroupId)}&month=${run.payMonth.slice(0, 7)}&add=${encodeURIComponent(u.personId)}`}
                 className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
                 data-testid="unpaid-start-run"
               >
                 {t('startRun')}
               </Link>
             )}
-            {u.action === 'after_exit_add_to_run' && u.runId && (
-              <Link
-                href={`/staff/payroll/runs/${u.runId}?tab=people&add=${u.personId}`}
-                className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                data-testid="unpaid-open-run"
-              >
-                {t('openRun')}
-              </Link>
-            )}
+            {(u.action === 'after_exit_add_to_run' ||
+              u.action === 'after_exit_compute_run' ||
+              u.action === 'after_exit_include_again') &&
+              u.runId && (
+                <Link
+                  href={
+                    u.action === 'after_exit_add_to_run'
+                      ? `/staff/payroll/runs/${encodeURIComponent(u.runId)}?tab=people&add=${encodeURIComponent(u.personId)}`
+                      : `/staff/payroll/runs/${encodeURIComponent(u.runId)}?tab=people`
+                  }
+                  className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                  data-testid="unpaid-open-run"
+                >
+                  {t('openRun')}
+                </Link>
+              )}
             {u.settlementId && (
               <Link
                 href={`/staff/payroll/settlements/${u.settlementId}`}
@@ -626,21 +633,30 @@ function Register({ run }: { run: BonusRunView }) {
                       {tx.has(row.exclusion as never) ? tx(row.exclusion as never) : tx('no_wages')}
                     </span>
                   )}
-                  {row.paidIn && (
-                    // WP-39: the payroll run that paid the row.
-                    <Link
-                      href={`/staff/payroll/runs/${row.paidIn.runId}`}
-                      className="block text-caption text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                      data-testid="register-paid-in"
-                    >
-                      {t(
+                  {row.paidIn &&
+                    // WP-39: the payroll run that paid the row (a link only for who may open it).
+                    (() => {
+                      const words = t(
                         `paidIn.${row.paidIn.kind === 'supplementary' ? 'supplementary' : 'regular'}`,
-                        {
-                          month: month(row.paidIn.month, true),
-                        },
-                      )}
-                    </Link>
-                  )}
+                        { month: month(row.paidIn.month, true) },
+                      );
+                      return row.paidIn.runId ? (
+                        <Link
+                          href={`/staff/payroll/runs/${encodeURIComponent(row.paidIn.runId)}`}
+                          className="block text-caption text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                          data-testid="register-paid-in"
+                        >
+                          {words}
+                        </Link>
+                      ) : (
+                        <span
+                          className="block text-caption text-text-2"
+                          data-testid="register-paid-in"
+                        >
+                          {words}
+                        </span>
+                      );
+                    })()}
                   {row.atExit && (
                     // Paid pro rata at exit; this row's figures are at the run's declared rate.
                     <span className="block text-caption text-text-2" data-testid="register-at-exit">

@@ -46,7 +46,10 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
   ];
   return (
     <PdfFrame
-      title={t('docTitle', { name: e.name, period: month(slip.period.from, true) })}
+      title={t(slip.afterExit ? 'docTitleAdvice' : 'docTitle', {
+        name: e.name,
+        period: month(slip.period.from, true),
+      })}
       toolbar={false}
       fit="reflow"
     >
@@ -187,7 +190,7 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
               {t('unverified', { rules: slip.unverifiedRules.join(', ') })}
             </p>
           )}
-          <p>{t('generated')}</p>
+          <p>{t(slip.afterExit ? 'generatedAdvice' : 'generated')}</p>
         </footer>
       </article>
     </PdfFrame>

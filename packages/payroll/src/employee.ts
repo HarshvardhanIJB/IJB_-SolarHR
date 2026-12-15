@@ -301,14 +301,20 @@ function calculate(
   const pins: Pins = { current: ctx.session.pin(), arrears: arrears.pins };
   const pin = unionPin(pins);
   const totals = totalsOf(ordered);
-  // A payment after exit must pay something: nothing left after deductions is not a payment.
-  if (input.afterExit && totals.net <= 0n)
+  // A payment after exit must pay something: nothing left after deductions is not a payment. When
+  // tax still due for the year alone takes the whole payment, that is said on its own (the year's
+  // earlier pay and tax are what to look at, not whether to leave the person out).
+  if (input.afterExit && totals.net <= 0n) {
+    const tds = ordered.filter((l) => l.code === TDS_CODE).reduce((s, l) => s + l.amount, 0n);
+    const taxTakesAll = totals.gross > 0n && tds >= totals.gross;
     issues.push(
-      issue('AFTER_EXIT_NOTHING_TO_PAY', 'blocking', {
+      issue(taxTakesAll ? 'AFTER_EXIT_TAX_TAKES_ALL' : 'AFTER_EXIT_NOTHING_TO_PAY', 'blocking', {
         gross: String(totals.gross),
         deductions: String(totals.deductions),
+        ...(taxTakesAll ? { tax: String(tds) } : {}),
       }),
     );
+  }
   const allIssues = sortIssues([...issues, ...unverified(book, pin)]);
   const facts: Facts = { ...current.facts, ...(taxFacts ? { tax: taxFacts } : {}) };
   const carryForwards: CarryForward[] = outcome.carryForwards;
@@ -354,17 +360,37 @@ function missingPanTds(
   t: { amount: bigint; facts: Readonly<Record<string, string>> },
   taxablePayment: bigint,
 ): { amount: bigint; explain: ExplainBlock; versionIds: readonly string[]; section: string } {
-  const annualText = t.facts['annualTaxWithOneOffs'] ?? t.facts['annualTax'] ?? '0';
-  const annual = /^-?\d+$/.test(annualText) ? BigInt(annualText) : 0n;
-  const out = ctx.formula(AFTER_EXIT.pack, AFTER_EXIT.missingPan, input.period.payDate, {
-    computed_tds: t.amount,
-    taxable_payment: taxablePayment,
-    annual_tax: annual,
-  });
+  // The rule needs the year's tax: a calculator that does not give it (or gives no whole number of
+  // paise) blocks the row, never counts as nothing (that would skip the rule without a word).
+  const annualText = t.facts['annualTaxWithOneOffs'] ?? t.facts['annualTax'];
+  if (annualText === undefined || !/^-?\d+$/.test(annualText))
+    throw new PayrollAbort(
+      issue('INVALID_INPUT', 'blocking', {
+        path: 'tax.annualTax',
+        message: annualText === undefined ? 'missing' : 'not a whole number of paise',
+      }),
+    );
+  const annual = BigInt(annualText);
+  // A failure here is the after-exit pack's, named as such (not income tax's).
+  const fromPack = <T>(field: string, work: () => T): T => {
+    try {
+      return work();
+    } catch (error) {
+      if (error instanceof PayrollAbort) throw error;
+      throw new PayrollAbort(ruleIssue(error, { pack: AFTER_EXIT.pack, field }));
+    }
+  };
+  const out = fromPack(AFTER_EXIT.missingPan, () =>
+    ctx.formula(AFTER_EXIT.pack, AFTER_EXIT.missingPan, input.period.payDate, {
+      computed_tds: t.amount,
+      taxable_payment: taxablePayment,
+      annual_tax: annual,
+    }),
+  );
   const amount = moneyOf(out.value);
-  const section = ctx
-    .resolve(AFTER_EXIT.pack, input.period.payDate)
-    .text(AFTER_EXIT.missingPanSection);
+  const section = fromPack(AFTER_EXIT.missingPanSection, () =>
+    ctx.resolve(AFTER_EXIT.pack, input.period.payDate).text(AFTER_EXIT.missingPanSection),
+  );
   return {
     amount: amount < 0n ? 0n : amount,
     explain: {

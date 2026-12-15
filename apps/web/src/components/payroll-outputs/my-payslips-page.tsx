@@ -61,9 +61,9 @@ export function MyPayslipsPage() {
                       </span>
                     </span>
                   </Link>
-                  {slip.kind !== 'regular' && (
+                  {(slip.afterExit || slip.kind !== 'regular') && (
                     <Badge tone="neutral" icon={false}>
-                      {t(`kind.${slip.kind}`)}
+                      {t(slip.afterExit ? 'kind.paymentAdvice' : `kind.${slip.kind}`)}
                     </Badge>
                   )}
                   <span className="num text-right" title={t('net')}>
@@ -76,7 +76,9 @@ export function MyPayslipsPage() {
                     leading={<Download />}
                     loading={download.isPending && download.variables?.slipId === slip.id}
                     onClick={() => download.mutate({ slipId: slip.id })}
-                    aria-label={t('downloadFor', { month: month(slip.month, true) })}
+                    aria-label={t(slip.afterExit ? 'downloadAdviceFor' : 'downloadFor', {
+                      month: month(slip.month, true),
+                    })}
                   >
                     {t('download')}
                   </Button>

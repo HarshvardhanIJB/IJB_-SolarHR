@@ -212,6 +212,54 @@ describe('payment after exit: golden cases', () => {
     });
   });
 
+  it('no PAN and no year’s tax from the calculator: the row is blocked, never taxed as nil', () => {
+    // A calculator whose facts lack the year's tax (or give it in no whole paise) cannot feed the
+    // no-PAN rule; reading it as nothing would skip the rule without a word.
+    const withFacts = (change: (f: Record<string, string>) => Record<string, string>) => ({
+      taxCalculator: {
+        id: salaryTaxCalculator.id,
+        calculate: (...args: Parameters<typeof salaryTaxCalculator.calculate>) => {
+          const out = salaryTaxCalculator.calculate(...args);
+          return { ...out, facts: change({ ...out.facts }) };
+        },
+      },
+    });
+    const missing = withFacts((f) => {
+      delete f['annualTax'];
+      delete f['annualTaxWithOneOffs'];
+      return f;
+    });
+    const noPan = input({ ...SAME_YEAR, bonus: 50000, pan: false });
+    const blocked = computeEmployee(book(), noPan, missing);
+    expect(blocked.status).toBe('blocked');
+    expect(blocked.issues).toContainEqual(
+      expect.objectContaining({
+        code: 'INVALID_INPUT',
+        params: expect.objectContaining({ path: 'tax.annualTax' }),
+      }),
+    );
+    const malformed = withFacts((f) => ({ ...f, annualTaxWithOneOffs: '12.5' }));
+    expect(computeEmployee(book(), noPan, malformed).status).toBe('blocked');
+    // With a PAN the rule is not used, so the same calculator still computes.
+    const withPan = input({ ...SAME_YEAR, bonus: 50000 });
+    expect(computeEmployee(book(), withPan, missing).status).toBe('ok');
+  });
+
+  it('tax still due for the year that takes the whole payment is said on its own', () => {
+    // Four months of ₹2,00,000 with nothing deducted: the year's tax on ₹8.1 L (₹35,700) is due now
+    // and alone exceeds the ₹10,000 paid.
+    const owed = [
+      record('2026-04', 200000, 0),
+      record('2026-05', 200000, 0),
+      record('2026-06', 200000, 0),
+      record('2026-07', 200000, 0),
+    ];
+    const r = run({ exitDate: '2026-07-31', months: owed, bonus: 10000 });
+    expect(r.status).toBe('blocked');
+    expect(codes(r)).toContain('blocking:AFTER_EXIT_TAX_TAKES_ALL');
+    expect(codes(r)).not.toContain('blocking:AFTER_EXIT_NOTHING_TO_PAY');
+  });
+
   it('a partial recovery: the cap leaves a carry-forward and a positive net', () => {
     // Year: 8,00,000 + 20,000 − 70,000 = 7,50,000 → 35,000 + cess 1,750 = 36,750; deducted 34,650
     // → TDS 2,100. Wages 20,000 are within the cap's ₹30,000 coverage: cap ₹10,000 (50 %), of which

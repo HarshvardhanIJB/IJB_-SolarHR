@@ -274,12 +274,12 @@ export const payrollRunPeople = pgTable(
     ),
     // A row that releases held pay is always paid in its run: never excluded or held (WP-37 reviews
     // 7 and 8; created in migration 0029).
-    // A payment after exit is one-off pay only (WP-39, migration 0032).
-    check('payroll_rp_after_exit_ck', sql`not ${t.afterExit} or ${t.mode} = 'one_off'`),
     check(
       'payroll_rp_release_included_ck',
       sql`${t.releasesRowId} is null or ${t.state} = 'included'`,
     ),
+    // A payment after exit is one-off pay only (WP-39, migration 0034).
+    check('payroll_rp_after_exit_ck', sql`not ${t.afterExit} or ${t.mode} = 'one_off'`),
     // A held row is released by one run at most (payroll release races; migration 0031). Cancelling a
     // run takes its releases off, so a cancelled run never blocks the hold.
     uniqueIndex('payroll_rp_release_once_uq')

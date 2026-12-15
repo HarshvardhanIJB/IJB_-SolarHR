@@ -60,7 +60,8 @@ export function RunsPage() {
           month: /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '')
             ? (params.get('month') ?? '')
             : '',
-          add: params.get('add'),
+          // Only a person's id is taken from the link (anything else is dropped).
+          add: UUID.test(params.get('add') ?? '') ? params.get('add') : null,
         }
       : null;
   const [opening, setOpening] = useState(preset !== null);
@@ -118,7 +119,10 @@ export function RunsPage() {
           </div>
         </>
       )}
-      {opening && <NewRunDialog preset={preset} onClose={() => setOpening(false)} />}
+      {/* The dialog, even from a link, is only for someone who may open a run. */}
+      {opening && access.prepare && (
+        <NewRunDialog preset={preset} onClose={() => setOpening(false)} />
+      )}
     </Page>
   );
 }
@@ -169,6 +173,7 @@ function RunList({ runs }: { runs: RunListItem[] }) {
 }
 
 const KINDS = ['regular', 'supplementary', 'off_cycle'] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface Preset {
   kind: (typeof KINDS)[number];
@@ -194,7 +199,10 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
   const [label, setLabel] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const usable = (groups.data ?? []).filter((g) => g.active);
-  const group = usable.find((g) => g.id === groupId) ?? usable[0];
+  // A group named by the link that is unknown or inactive selects nothing (never the first group
+  // quietly); the dialog says so and the person chooses.
+  const group = usable.find((g) => g.id === groupId) ?? (groupId ? undefined : usable[0]);
+  const linkGroupMissing = !!groups.data && !!groupId && !group;
   const monthValue = month || (today ? today.slice(0, 7) : '');
   const payDateValue = payDate || today;
   const create = trpc.payrollRun.runs.create.useMutation({
@@ -203,7 +211,7 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
       void utils.payrollRun.invalidate();
       router.push(
         preset?.add && run.kind === 'supplementary'
-          ? `/staff/payroll/runs/${run.id}?tab=people&add=${preset.add}`
+          ? `/staff/payroll/runs/${encodeURIComponent(run.id)}?tab=people&add=${encodeURIComponent(preset.add)}`
           : `/staff/payroll/runs/${run.id}`,
       );
     },
@@ -247,6 +255,11 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
         }
       >
         <div className="flex flex-col gap-4">
+          {linkGroupMissing && (
+            <div data-testid="link-group-missing">
+              <Banner tone="warning" title={t('linkGroupMissing')} />
+            </div>
+          )}
           <Field label={t('group')}>
             <Select
               value={group?.id ?? ''}

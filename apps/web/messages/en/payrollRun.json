@@ -27,6 +27,7 @@
     },
     "new": {
       "title": "Open a pay run",
+      "linkGroupMissing": "The pay group named by the link is not an active pay group you can use. Choose one.",
       "text": "A monthly run pays a pay month in full. A supplementary run adds to a month that is already locked. An off-cycle run pays chosen people one-off amounts.",
       "group": "Pay group",
       "kind": "Kind of run",
@@ -283,6 +284,10 @@
       "after_exit_no_pan": {
         "title": "No PAN on record for someone paid after leaving",
         "text": "Tax is deducted from their payment at the higher rate the rules set for a payee without a PAN. Add the PAN to their record and calculate again to avoid it."
+      },
+      "after_exit_no_sign_in": {
+        "title": "No active sign-in for someone paid after leaving",
+        "text": "They cannot open their payment advice themselves: once the run is locked, send it to them by hand."
       }
     },
     "detail": {
@@ -294,7 +299,8 @@
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
       "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
-      "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month"
+      "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
+      "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR"
     }
   },
   "people": {
@@ -753,6 +759,8 @@
     "holdComputing": "The run is being calculated, so the hold cannot be decided now. Wait for the calculation to finish, then decide the hold.",
     "notFormerEmployee": "That person is not a former employee of this legal entity for the month: they left after it began, or are employed in it.",
     "formerOtherGroup": "Another pay group paid that person last: add them to a supplementary run of that group.",
+    "formerNotPayable": "What is due to that person is not paid through payroll after they left: ask HR.",
+    "formerCheckMissing": "A check that stands in front of payments after leaving is not running, so nobody can be added. Ask whoever runs the system.",
     "alreadyInRun": "That person is already in this run."
   },
   "common": {

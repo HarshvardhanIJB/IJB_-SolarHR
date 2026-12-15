@@ -1,5 +1,12 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { payrollAdjustments, payrollHolds, payrollRunPeople, rulePacks } from '@solarhr/db';
+import {
+  payrollAdjustments,
+  payrollHolds,
+  payrollRunPeople,
+  people,
+  rulePacks,
+  users,
+} from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
@@ -34,7 +41,8 @@ export type CheckKey =
   | 'not_in_attendance'
   // WP-39: people paid after they left.
   | 'after_exit'
-  | 'after_exit_no_pan';
+  | 'after_exit_no_pan'
+  | 'after_exit_no_sign_in';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -175,6 +183,32 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       items: former
         .filter((r) => formerRecord.get(r.personId)?.missing.includes('pan'))
         .map((r) => item(r.personId, names, 'pan')),
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
+    // Who cannot open their payment advice themselves (no sign-in linked to them now, or one that is
+    // disabled): the advice must reach them by hand (review of 7171b89).
+    const signIns = former.length
+      ? await s.tx
+          .select({ personId: people.id, status: users.status })
+          .from(people)
+          .leftJoin(users, eq(users.id, people.userId))
+          .where(
+            and(
+              eq(people.orgId, s.actor.orgId),
+              inArray(
+                people.id,
+                former.map((r) => r.personId),
+              ),
+            ),
+          )
+      : [];
+    out({
+      key: 'after_exit_no_sign_in',
+      severity: 'warning',
+      items: former
+        .filter((r) => signIns.find((x) => x.personId === r.personId)?.status !== 'active')
+        .map((r) => item(r.personId, names)),
       count: 0,
       link: { kind: 'person', section: 'record' },
     });

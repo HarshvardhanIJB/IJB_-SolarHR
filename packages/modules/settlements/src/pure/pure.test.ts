@@ -356,6 +356,20 @@ describe('unpaidNext: only an action the code accepts now, else why not (review 
       cannot: 'after_exit_no_pay_group',
     });
     expect(former(null)).toEqual({ action: null, cannot: 'after_exit_no_pay_group' });
+    // Already in the open run: compute it, or include them again; never "add" (review of 7171b89).
+    const inRun = { payGroupId: 'g', monthLocked: true, draftRunId: 'r' } as const;
+    expect(former({ ...inRun, draftPersonState: 'included' }).action).toBe(
+      'after_exit_compute_run',
+    );
+    expect(former({ ...inRun, draftPersonState: 'excluded' }).action).toBe(
+      'after_exit_include_again',
+    );
+    expect(former({ ...inRun, draftPersonState: 'absent' }).action).toBe('after_exit_add_to_run');
+    // Someone who has died: never through payroll after exit, whatever else holds.
+    expect(former({ ...inRun, notThroughPayroll: true })).toEqual({
+      action: null,
+      cannot: 'after_exit_not_through_payroll',
+    });
     // A settlement still pays first (it is never a dead end, never paid twice).
     expect(
       unpaidNext({

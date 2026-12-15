@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, ne, or, sql } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
@@ -10,6 +10,7 @@ import {
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
   paidReleases,
+  registerFormerPaymentCheck,
   registerPayrollInputSource,
   registerRunLockedHook,
   registerRunPaidHook,
@@ -113,11 +114,43 @@ async function employedIn(
 const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
+/**
+ * WP-39 (decided): the people with a final settlement for a death (not cancelled). Their dues go to a
+ * nominee or heirs outside payroll, never through payroll after they left (to their own account
+ * under their PAN). Death is final for a person, so any such settlement of theirs counts.
+ */
+export async function diedPeople(
+  t: ScopedSession,
+  personIds: readonly string[],
+): Promise<Set<string>> {
+  if (personIds.length === 0) return new Set();
+  const rows = await t.tx
+    .select({ personId: settlements.personId })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, t.actor.orgId),
+        inArray(settlements.personId, [...new Set(personIds)]),
+        eq(settlements.reason, 'death'),
+        ne(settlements.status, 'cancelled'),
+      ),
+    );
+  return new Set(rows.map((r) => r.personId));
+}
+
 let registered = false;
 
 export function registerSettlementPayroll(): void {
   if (registered) return;
   registered = true;
+
+  // Payroll asks before anyone is paid after exit; it words the refusal without the reason.
+  registerFormerPaymentCheck(SETTLEMENT_SOURCE, (s, people) =>
+    diedPeople(
+      trustedSession(s),
+      people.map((p) => p.personId),
+    ),
+  );
 
   registerPayrollInputSource({
     key: SETTLEMENT_SOURCE,

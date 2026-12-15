@@ -442,7 +442,9 @@
         "supplementary_run": "Not in any payroll yet: add them to a supplementary run for one-off payments; the bonus comes with them.",
         "include_in_pay_month_run": "Left out of the {month} payroll: send that run back if it has gone on, put them back in it and compute it again.",
         "after_exit_start_run": "Left before {month}: payroll pays it after exit. Start a supplementary run for {month} and add them as a former employee.",
-        "after_exit_add_to_run": "Left before {month}: payroll pays it after exit. Add them as a former employee to the supplementary run for {month} that is open."
+        "after_exit_add_to_run": "Left before {month}: payroll pays it after exit. Add them as a former employee to the supplementary run for {month} that is open.",
+        "after_exit_compute_run": "Left before {month}: they are in the open supplementary run for {month} already. Compute that run; the bonus comes with them.",
+        "after_exit_include_again": "Left before {month}: they are left out of the open supplementary run for {month}. Include them again in that run and compute it."
       },
       "startRun": "Start the supplementary run",
       "openRun": "Open the supplementary run",
@@ -454,7 +456,9 @@
         "after_exit_no_pay_group": "Left before {month}: no pay group can pay it after exit. The pay group that last paid them is inactive or has no settings for {month}, or payroll never paid them.",
         "settlement_elsewhere": "Their final settlement is to pay it: someone who may open final settlements acts on it.",
         "no_pay_group": "Employed in {month}, but no pay group that can run that month includes them (none includes them, or it is inactive or has no settings for the month): fix the pay group first.",
-        "after_exit_for_payroll": "Left before {month}: payroll pays it after exit in a supplementary run for {month}. Someone who prepares payroll adds them to it."
+        "after_exit_for_payroll": "Left before {month}: payroll pays it after exit in a supplementary run for {month}. Someone who prepares payroll adds them to it.",
+        "after_exit_not_through_payroll": "Not paid through payroll after they left: ask HR.",
+        "after_exit_died": "They have died: what is due goes to their nominee or legal heirs outside payroll, not through a payroll run."
       },
       "blockedEngine": "The calculation stopped on a blocking issue: open the settlement to see it.",
       "openToFix": "Open the settlement to fix what blocks it"

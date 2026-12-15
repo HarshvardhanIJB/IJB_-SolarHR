@@ -80,6 +80,8 @@ export const ISSUE_WORDS: Record<string, string> = {
   // WP-39: payments after exit.
   EMPLOYED_IN_PERIOD: 'Employed during this period: pay them as a member, not after exit.',
   AFTER_EXIT_NOTHING_TO_PAY: 'Nothing is left to pay after deductions: leave this person out.',
+  AFTER_EXIT_TAX_TAKES_ALL:
+    'Tax still due for the year takes the whole payment: check the earlier pay and tax of the year before paying.',
   TAX_NO_PAN: 'No PAN on record: tax is deducted at the higher rate the rules set.',
 };
 

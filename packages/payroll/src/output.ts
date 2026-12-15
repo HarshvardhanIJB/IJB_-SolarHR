@@ -85,6 +85,7 @@ export type IssueCode =
   // WP-39: payments after exit.
   | 'EMPLOYED_IN_PERIOD'
   | 'AFTER_EXIT_NOTHING_TO_PAY'
+  | 'AFTER_EXIT_TAX_TAKES_ALL'
   | 'TAX_NO_PAN';
 
 export interface Issue {

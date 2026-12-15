@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   payrollHolds,
   payrollRunEvents,
@@ -28,8 +28,9 @@ import {
 } from '@solarhr/payroll';
 import type { RuleBook, Scope } from '@solarhr/rules';
 import { computeCompleteness } from '@solarhr/module-people';
-import { AFTER_EXIT_PACK, AUDIT, SEAL } from './constants';
+import { AFTER_EXIT_PACK, AUDIT, COUNTRY, SEAL } from './constants';
 import { policyBook } from './policy';
+import { notThroughPayroll } from './former-checks';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
 import {
@@ -321,7 +322,15 @@ export async function buildRows(
   const earlier = await loadEarlier(
     s,
     run,
-    todo.map((r) => r.personId),
+    todo.filter((r) => !r.afterExit).map((r) => r.personId),
+  );
+  // WP-39 (decided): a payment after exit counts this legal entity's own pay and tax only, since each
+  // employer deducts on what it paid. Regular runs read every entity (a question with the CA).
+  const earlierAfterExit = await loadEarlier(
+    s,
+    run,
+    todo.filter((r) => r.afterExit).map((r) => r.personId),
+    { legalEntityId: run.legalEntityId },
   );
   const orgId = s.actor.orgId;
   const out: BuiltRow[] = [];
@@ -331,7 +340,7 @@ export async function buildRows(
     if (row.afterExit) {
       out.push(
         await buildAfterExit(s, row, run, env, former.get(row.personId)!, {
-          earlier: earlier.get(row.personId) ?? [],
+          earlier: earlierAfterExit.get(row.personId) ?? [],
           oneOffs: oneOffs.get(row.personId),
         }),
       );
@@ -799,12 +808,18 @@ export async function afterExitBasis(
   const formers = await loadFormerMembers(s, run, ids);
   const complete = await computeCompleteness(s, ids, { includeExited: true });
   const book = await policyBook(s);
+  const history = await afterExitHistory(s, run, ids, taxYearAt(book, run.payDate));
+  const elsewhere = await notThroughPayroll(
+    s,
+    mine.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+  );
   const orgId = s.actor.orgId;
   for (const row of mine) {
     const former = formers.get(row.personId) ?? null;
     const problems: string[] = [];
     let comp: AfterExitBasis['comp'] = null;
-    if (members.has(row.personId)) problems.push('EMPLOYED_IN_PERIOD');
+    if (elsewhere.has(row.personId)) problems.push('NOT_THROUGH_PAYROLL');
+    else if (members.has(row.personId)) problems.push('EMPLOYED_IN_PERIOD');
     else if (!former || former.employmentId !== row.employmentId)
       problems.push('NOT_FORMER_EMPLOYEE');
     else {
@@ -845,10 +860,81 @@ export async function afterExitBasis(
             }
           : null,
         pan: panOnRecord,
+        // The rows its year to date reads: another run of this entity locked in the tax year makes
+        // this one stale, so it is computed again before it can be locked (review of 7171b89).
+        history: history.get(row.personId) ?? [],
       }),
     });
   }
   return out;
+}
+
+/** The income-tax year around a date, or null when the pack cannot say (the engine names it). */
+function taxYearAt(book: RuleBook, date: string): { start: string; end: string } | null {
+  try {
+    const r = book.resolve('income_tax', { date, scope: { country: COUNTRY } });
+    return { start: r.date('tax_year_start'), end: r.date('tax_year_end') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For each person paid after exit: the ids of their rows in other locked or paid runs of this legal
+ * entity paid in the tax year of this payment, the rows its year to date counts (sorted). Ids only:
+ * nothing is decrypted.
+ */
+async function afterExitHistory(
+  s: ScopedSession,
+  run: RunRow,
+  personIds: readonly string[],
+  year: { start: string; end: string } | null,
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (personIds.length === 0) return out;
+  const rows = await s.tx
+    .select({ id: payrollRunPeople.id, personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.personId, [...personIds]),
+        eq(payrollRuns.legalEntityId, run.legalEntityId),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        ne(payrollRuns.id, run.id),
+        ne(payrollRunPeople.mode, 'release'),
+        ne(payrollRunPeople.state, 'excluded'),
+        ...(year ? [gte(payrollRuns.payDate, year.start), lte(payrollRuns.payDate, year.end)] : []),
+      ),
+    )
+    .orderBy(asc(payrollRunPeople.id));
+  for (const r of rows) out.set(r.personId, [...(out.get(r.personId) ?? []), r.id]);
+  return out;
+}
+
+/**
+ * Holds, until the transaction ends, every person this run pays after exit (in person order, after
+ * the run's own lock): two runs paying the same person lock one after the other, so the second sees
+ * the first locked in its year to date and is refused as stale.
+ */
+export async function holdAfterExitPeople(s: ScopedSession, runId: string): Promise<void> {
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.runId, runId),
+        eq(payrollRunPeople.afterExit, true),
+        ne(payrollRunPeople.state, 'excluded'),
+      ),
+    )
+    .orderBy(asc(payrollRunPeople.personId));
+  for (const r of rows)
+    await s.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`payroll.after-exit:${s.actor.orgId}:${r.personId}`}, 0))`,
+    );
 }
 
 /** One after-exit row's engine input (or the problems that stop it), as the compute stores it. */

@@ -9,6 +9,7 @@ export * from './resources';
 export { now as payrollRunNow, setPayrollRunClockOverride } from './clock';
 export * from './sources';
 export * from './hooks';
+export * from './former-checks';
 export {
   createPayGroup,
   getPayGroup,

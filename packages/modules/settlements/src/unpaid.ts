@@ -8,6 +8,7 @@ import { claimLive, holderOf, type BonusRow } from './claims';
 import { can, delegated, trustedSession, unsealJson } from './context';
 import { settlementPermissions as p } from './permissions';
 import { SEAL } from './constants';
+import { diedPeople } from './payroll';
 import { bonusPayer, unpaidNext, type UnpaidActionCode, type UnpaidCannotCode } from './pure';
 import { settlementsResource } from './resources';
 import { payerSettlements } from './service';
@@ -41,8 +42,11 @@ export type UnpaidAction = UnpaidActionCode;
 /**
  * after_exit_for_payroll (WP-39): payroll pays it after exit in a supplementary run, but the viewer
  * may not prepare payroll runs of the entity: the reason without the pay group, the run or a link.
+ * after_exit_died (WP-39): `after_exit_not_through_payroll` because the person has died, said so to
+ * a viewer who may read final settlements (others get the neutral words).
  */
-export type UnpaidCannot = UnpaidCannotCode | 'settlement_elsewhere' | 'after_exit_for_payroll';
+export type UnpaidCannot =
+  UnpaidCannotCode | 'settlement_elsewhere' | 'after_exit_for_payroll' | 'after_exit_died';
 
 export interface BonusUnpaidRow {
   personId: string;
@@ -220,20 +224,51 @@ export async function bonusUnpaid(
     for (const r of monthRuns)
       if (r.kind === 'supplementary' && r.status === 'draft' && (await mayReadRun(r)))
         readableDraft.add(r.id);
+  // Their rows in those draft runs: someone already in one is told to compute it (or include them
+  // again), never to add them (review of 7171b89).
+  const inDraft = readableDraft.size
+    ? await t.tx
+        .select({
+          runId: payrollRunPeople.runId,
+          personId: payrollRunPeople.personId,
+          state: payrollRunPeople.state,
+        })
+        .from(payrollRunPeople)
+        .where(
+          and(
+            inArray(payrollRunPeople.runId, [...readableDraft]),
+            inArray(payrollRunPeople.personId, notEmployed),
+          ),
+        )
+    : [];
+  // Decided: the dues of someone who has died are not paid through payroll after exit.
+  const died = await diedPeople(t, notEmployed);
+  const mayReadSettlements = can(s, p['settlements.settlement.read']);
   const afterExitOf = (personId: string) => {
     if (!exitGroups.has(personId)) return null;
+    const notThroughPayroll = died.has(personId);
     const payGroupId = exitGroups.get(personId) ?? null;
-    if (!payGroupId) return { payGroupId: null, monthLocked: false, draftRunId: null };
+    if (!payGroupId)
+      return { payGroupId: null, monthLocked: false, draftRunId: null, notThroughPayroll };
     const mine = monthRuns.filter((r) => r.payGroupId === payGroupId);
+    const draftRunId =
+      mine.find(
+        (r) => r.kind === 'supplementary' && r.status === 'draft' && readableDraft.has(r.id),
+      )?.id ?? null;
+    const state = inDraft.find((x) => x.runId === draftRunId && x.personId === personId)?.state;
     return {
       payGroupId,
       monthLocked: mine.some(
         (r) => r.kind === 'regular' && (r.status === 'locked' || r.status === 'paid'),
       ),
-      draftRunId:
-        mine.find(
-          (r) => r.kind === 'supplementary' && r.status === 'draft' && readableDraft.has(r.id),
-        )?.id ?? null,
+      draftRunId,
+      draftPersonState:
+        state === 'excluded'
+          ? ('excluded' as const)
+          : state
+            ? ('included' as const)
+            : ('absent' as const),
+      notThroughPayroll,
     };
   };
 
@@ -323,12 +358,16 @@ export async function bonusUnpaid(
       payMonthRun: payMonthRunOf(row.personId),
       afterExit,
     });
-    const exitAction =
-      mayPrepare &&
-      (next.action === 'after_exit_start_run' || next.action === 'after_exit_add_to_run');
-    const forPayroll =
-      !mayPrepare &&
-      (next.action === 'after_exit_start_run' || next.action === 'after_exit_add_to_run');
+    const runAction =
+      next.action === 'after_exit_add_to_run' ||
+      next.action === 'after_exit_compute_run' ||
+      next.action === 'after_exit_include_again';
+    const exitAction = mayPrepare && (next.action === 'after_exit_start_run' || runAction);
+    const forPayroll = !mayPrepare && (next.action === 'after_exit_start_run' || runAction);
+    const cannotNow =
+      next.cannot === 'after_exit_not_through_payroll' && mayReadSettlements
+        ? ('after_exit_died' as const)
+        : next.cannot;
     out.push({
       ...base,
       claim: null,
@@ -336,13 +375,10 @@ export async function bonusUnpaid(
         ? { action: null, cannot: 'settlement_elsewhere' as const }
         : forPayroll
           ? { action: null, cannot: 'after_exit_for_payroll' as const }
-          : { action: next.action, cannot: next.cannot }),
+          : { action: next.action, cannot: cannotNow }),
       settlementId: shouldId && visible ? shouldId : null,
       payGroupId: exitAction ? (afterExit?.payGroupId ?? null) : null,
-      runId:
-        exitAction && next.action === 'after_exit_add_to_run'
-          ? (afterExit?.draftRunId ?? null)
-          : null,
+      runId: exitAction && runAction ? (afterExit?.draftRunId ?? null) : null,
       blockedBy: visible && next.cannot === 'settlement_blocked' ? blockedBy : [],
     });
   }

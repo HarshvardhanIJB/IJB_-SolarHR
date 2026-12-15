@@ -576,6 +576,8 @@ export async function loadEarlier(
   s: ScopedSession,
   run: Pick<RunRow, 'id' | 'periodFrom'>,
   personIds: readonly string[],
+  /** Only this legal entity's runs (WP-39: a payment after exit counts its own employer's pay). */
+  options: { legalEntityId?: string } = {},
 ): Promise<Map<string, EarlierRow[]>> {
   const out = new Map<string, EarlierRow[]>();
   if (personIds.length === 0) return out;
@@ -590,6 +592,7 @@ export async function loadEarlier(
         inArray(payrollRunPeople.personId, [...personIds]),
         inArray(payrollRuns.status, ['locked', 'paid']),
         gte(payrollRuns.periodFrom, since),
+        ...(options.legalEntityId ? [eq(payrollRuns.legalEntityId, options.legalEntityId)] : []),
       ),
     )
     .orderBy(asc(payrollRuns.periodFrom), asc(payrollRuns.lockedAt));
