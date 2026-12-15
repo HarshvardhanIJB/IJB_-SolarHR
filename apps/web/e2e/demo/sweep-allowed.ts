@@ -205,6 +205,13 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------------------- someone else's
   {
+    screen: '/staff/company',
+    text: 'No joiners this month or in the coming weeks.',
+    who: ['hrexec', 'manager', 'employee', 'interviewer', 'itsupport', 'officeadmin', 'former'],
+    sort: 'c',
+    why: 'This month’s joiner works for the projects company, outside these sign-ins’ view.',
+  },
+  {
     screen: '/staff/approvals',
     text: 'No delegations',
     who: STAFF.filter((key) => key !== 'hradmin' && key !== 'director'),
@@ -356,6 +363,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Clearance items wait on IT support and office administration, not on the HR executive.',
   },
   // ---------------------------------------------------------------------- cannot be honest
+  {
+    screen: '/staff/leave',
+    text: 'No leave yet',
+    stale: true,
+    sort: 'd',
+    why: 'Six weeks on is a new year: nobody has taken leave in it yet.',
+  },
   {
     screen: '/staff/payroll/settings/ledgers',
     text: 'Nothing is mapped yet',
