@@ -57,5 +57,10 @@ for (const [key, path, text] of TOUR) {
 
 test('candidate finds their accepted offer and onboarding', async ({ page }) => {
   await signInAs(page, 'candidate');
-  await expect(page.locator('main').getByText(/onboarding/i).first()).toBeVisible();
+  await expect(
+    page
+      .locator('main')
+      .getByText(/onboarding/i)
+      .first(),
+  ).toBeVisible();
 });
