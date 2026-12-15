@@ -85,6 +85,7 @@ const STORY_TABLES = [
   'asset_holdings',
   'statutory_register_files',
   'allowance_exceptions',
+  'approval_delegations',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -106,6 +107,8 @@ const TIME_TABLES = new Set([
   'statutory_register_files',
   // Someone of the engineering team is out on each release day.
   'leave_requests',
+  // The director's coming week away, made again once it has passed.
+  'approval_delegations',
 ]);
 
 /** `pnpm release` on a database, the way a deployment runs it (the story draws letters itself unless told not to). */

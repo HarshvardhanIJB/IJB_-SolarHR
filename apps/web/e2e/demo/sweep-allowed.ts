@@ -205,6 +205,27 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------------------- someone else's
   {
+    screen: '/staff/approvals',
+    text: 'No delegations',
+    who: STAFF.filter((key) => key !== 'hradmin' && key !== 'director'),
+    sort: 'c',
+    why: 'The director delegates to the HR administrator; nobody else is away.',
+  },
+  {
+    screen: '/staff/approvals',
+    text: 'No delegations',
+    who: ['admin', 'former'],
+    sort: 'c',
+    why: 'The director delegates to the HR administrator; nobody else is away.',
+  },
+  {
+    screen: '/staff/approvals',
+    text: 'No delegations',
+    stale: true,
+    sort: 'd',
+    why: 'The director’s week away was twelve days after the release; six weeks on it has passed.',
+  },
+  {
     screen: '/staff/assets/clearance',
     text: 'No one to clear',
     who: ['hrexec'],

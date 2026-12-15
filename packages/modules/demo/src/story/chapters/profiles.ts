@@ -1,6 +1,7 @@
-import { isValidSensitive, businessDate } from '@solarhr/core';
-import { and, desc, eq, inArray, isNull, lte } from '@solarhr/db/orm';
+import { businessDate, createDelegation, isValidSensitive } from '@solarhr/core';
+import { and, desc, eq, gte, inArray, isNull, lte } from '@solarhr/db/orm';
 import {
+  approvalDelegations,
   assetHoldings,
   assetReports,
   assets,
@@ -768,6 +769,36 @@ async function changeProof(ctx: StoryContext, tally: Tally) {
   tally.add('proofs attached');
 }
 
+/**
+ * The director's coming site visits: their approvals go to the HR administrator for a week, from
+ * twelve days on (made again on a release after it ended).
+ */
+async function delegation(ctx: StoryContext, tally: Tally) {
+  if (!(await ctx.hasUser('director')) || !(await ctx.hasUser(HR))) return;
+  const director = await ctx.userId('director');
+  const delegateId = await ctx.userId(HR);
+  const [ahead] = await ctx.db
+    .select({ id: approvalDelegations.id })
+    .from(approvalDelegations)
+    .where(
+      and(
+        eq(approvalDelegations.orgId, ctx.orgId),
+        eq(approvalDelegations.delegatorId, director),
+        gte(approvalDelegations.endsOn, ctx.today),
+        isNull(approvalDelegations.revokedAt),
+      ),
+    );
+  if (ahead) return;
+  const plan = {
+    delegateId,
+    startsOn: addDays(ctx.today, 12),
+    endsOn: addDays(ctx.today, 18),
+    reason: 'Site visits in Rajasthan with the project lenders.',
+  };
+  await ctx.as('director', (s) => createDelegation(s, plan));
+  tally.add('delegations made');
+}
+
 // ------------------------------------------------------------------------------- pay exception
 
 /** Who has the one approved allowance above the grade's entitlement (a site posting). */
@@ -928,6 +959,7 @@ export const profilesChapter: Chapter = {
       await part(tally, 'the papers of the asset register', () => assetPapers(ctx, tally));
       await part(tally, 'the proof of the address change', () => changeProof(ctx, tally));
       await part(tally, 'the pay exception', () => payException(ctx, tally, list));
+      await part(tally, "the director's delegation", () => delegation(ctx, tally));
       await part(tally, 'the frozen and proposed seats', () => organisation(ctx, tally));
     };
     // Shifted only when the story's today is not the real one (tests that move the clock on).
