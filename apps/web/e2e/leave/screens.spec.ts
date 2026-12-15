@@ -244,7 +244,10 @@ test.describe('a request that could not be made is never read as "nothing"', () 
     const balances = /leave\.me\.balances/;
     await page.route(balances, (route) => route.abort());
     await page.goto('/staff/leave');
-    const failed = page.getByRole('alert').filter({ hasText: 'This could not be loaded' });
+    // The balances banner uses the screen's own words for the error; what it always has is the retry.
+    const failed = page
+      .getByRole('alert')
+      .filter({ has: page.getByRole('button', { name: 'Try again' }) });
     await expect(failed).toBeVisible();
     await settle(page);
     await expect(
