@@ -28,11 +28,13 @@ const TOUR: [string, string, string | RegExp][] = [
   ['hradmin', '/staff/compliance', /Provident fund/i],
   ['hradmin', '/staff/expenses/claims', 'Courier and stationery for the office'],
   ['hradmin', '/staff/hiring/offers', 'Gaurav Demo-Bhatt'],
-  ['hradmin', '/staff/joining', 'Rohit Demo-Saini'],
+  ['hradmin', '/staff/joining', 'Nikhil Demo-Verma'],
+  ['hradmin', '/staff/hiring/onboarding', 'Nikhil Demo-Verma'],
   ['hradmin', '/staff/people/probation', 'Mahesh Demo-Prajapati'],
   ['hradmin', '/staff/people/moves', 'Divya Demo-Pillai'],
   ['hradmin', '/staff/people/changes', 'Sameer Demo-Patil'],
-  ['hrexec', '/staff/hiring/onboarding', 'Nikhil Demo-Verma'],
+  // The HR executive's scope is the Pune company: the Ahmedabad onboarding case is not theirs.
+  ['hrexec', '/staff/people', 'Sameer Demo-Patil'],
   ['payroll', '/staff/payroll', /Locked/],
   ['payrollexec', '/staff/approvals', /bank file/i],
   ['manager', '/staff/approvals', 'Lakshmi Demo-Menon'],
@@ -43,7 +45,7 @@ const TOUR: [string, string, string | RegExp][] = [
   ['interviewer', '/staff/hiring/my-interviews', 'Chetan Demo-Ghosh'],
   ['itsupport', '/staff/assets/handovers', 'Sameer Demo-Patil'],
   ['officeadmin', '/staff/me/claims', 'Plants for the reception'],
-  ['admin', '/staff/organisation', 'Tanvi Demo-Kale'],
+  ['admin', '/staff/people', 'Tanvi Demo-Kale'],
 ];
 
 for (const [key, path, text] of TOUR) {
@@ -51,7 +53,10 @@ for (const [key, path, text] of TOUR) {
     await signInAs(page, key);
     await page.goto(path);
     await hydrated(page);
-    await expect(page.locator('main').getByText(text).first()).toBeVisible();
+    // Tables also render a copy for narrow screens: only a visible match counts.
+    await expect(
+      page.locator('main').getByText(text).filter({ visible: true }).first(),
+    ).toBeVisible();
   });
 }
 
@@ -61,6 +66,7 @@ test('candidate finds their accepted offer and onboarding', async ({ page }) => 
     page
       .locator('main')
       .getByText(/onboarding/i)
+      .filter({ visible: true })
       .first(),
   ).toBeVisible();
 });
