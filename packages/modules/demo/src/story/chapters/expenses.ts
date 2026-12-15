@@ -164,11 +164,12 @@ const CLAIMS: ClaimPlan[] = [
   },
   {
     who: 'payrollexec',
-    // Not payroll: payroll pays this one (nobody pays their own claim), and an approver never pays.
     manager: 'director',
     purpose: 'Visit to the bank branch for the salary account',
     when: 'second',
-    stage: 'paid_separately',
+    // Approved and waiting to be paid: payroll approved it as finance, and an approver never pays;
+    // the payroll executive does not pay their own claim.
+    stage: 'approved',
     bills: [
       {
         categoryCode: 'LOCAL_TRAVEL',

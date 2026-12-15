@@ -139,9 +139,9 @@ export const ALLOWED: readonly Allowed[] = [
   {
     screen: '/staff/attendance/periods/[id]',
     text: /^(No people|Nobody reports here in this period\.)$/,
-    who: ['admin'],
+    who: ['admin', 'payroll'],
     sort: 'b',
-    why: 'The system administrator has no team to verify.',
+    why: 'The system administrator and payroll have no team to verify.',
   },
   {
     screen: '/staff/joining/tasks',
