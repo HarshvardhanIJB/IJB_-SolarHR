@@ -243,6 +243,14 @@ describe('the palette commands offered', () => {
     expect(team).toContain('expenses-claims');
   });
 
+  it('offers the organisation import only to a grant that covers the whole organisation', () => {
+    const at = (scopeType: string) =>
+      visiblePaletteLinks({ grants: [grant('org.import.read', scopeType)] });
+    expect(at('entity')).not.toContain('import');
+    expect(at('team')).not.toContain('import');
+    expect(at('all')).toContain('import');
+  });
+
   it('puts the hiring commands first, by the same rule as the tabs', () => {
     expect(ids('recruitment.jd.read', 'recruitment.source.read')).toEqual(['jd', 'sources']);
     expect(ids('recruitment.opening.read')).toEqual([]);

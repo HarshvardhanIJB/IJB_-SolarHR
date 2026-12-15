@@ -434,6 +434,8 @@ export interface PaletteLinkDef {
   href: string;
   anyOf: readonly string[];
   wide?: boolean;
+  /** Held org-wide (scope "all"): the screen's read refuses a grant limited to an entity or a team. */
+  orgWide?: boolean;
   /** Message keys: the group the command is listed under and its label. */
   group: string;
   labelKey: string;
@@ -458,6 +460,7 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     id: 'import',
     href: '/staff/organisation/import',
     anyOf: ['org.import.read'],
+    orgWide: true,
     group: 'org.nav.organisation',
     labelKey: 'org.nav.import',
   },
@@ -578,7 +581,9 @@ export function visiblePaletteLinks(access: Pick<NavAccess, 'grants'>): string[]
       link.anyOf.some((permission) =>
         access.grants.some(
           (grant) =>
-            covers(grant.permission, permission) && (!link.wide || grant.scopeType !== 'self'),
+            covers(grant.permission, permission) &&
+            (!link.wide || grant.scopeType !== 'self') &&
+            (!link.orgWide || grant.scopeType === 'all'),
         ),
       ),
     ).map((l) => l.id),
