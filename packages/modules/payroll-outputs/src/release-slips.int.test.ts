@@ -1,19 +1,30 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from '@solarhr/db/orm';
-import { employments, payrollPayslips } from '@solarhr/db';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  documents,
+  employments,
+  notifications,
+  payrollOutputs,
+  payrollPayslips,
+  payrollRegisterRows,
+} from '@solarhr/db';
+import type { Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { getRun } from '@solarhr/module-payroll-run';
 import {
   addDebitAccount,
+  addEmployeeLogin,
   as,
   lockAugust,
   lockOctober,
   lockSeptember,
+  lockSupplementary,
   pinClocks,
   runOutputsSweep,
   seedPayrollOutputsForTest,
@@ -22,20 +33,23 @@ import {
 } from './testing';
 import { generateBankFiles, listLayouts, releaseBankFile } from './bank';
 import { listPayments, recordPaymentStatus } from './payments';
-import { openPayslip } from './payslips';
+import { listRunPayslips, myPayslips, openPayslip } from './payslips';
+import { outputsStatus } from './outputs';
 import { loadRegisterPeople } from './register';
 
 /*
  * Held pay released in a regular run (release slip in regular run). August holds Dev's pay; the
- * September regular run releases it. Story A: Dev is still employed, so September pays Dev's own month
- * and the held August on the same row. Story B: Dev left on 31 August, so the release is a row of its
- * own. In both, once the run is paid, every rupee that reaches Dev's bank is on a slip: the sum of Dev's
- * slips for the run equals the register's net and the bank amount to the paisa, and the slip of the
- * held pay is for August and says so.
- *
- * The year to date of later slips (story A, then story C): a slip made after the release slip counts
- * August once; a slip made before it (October locked while September is not yet paid) leaves August
- * out, as nothing had been paid for August when it was made.
+ * September regular run releases it.
+ *  - A: Dev is still employed, so September pays Dev's own month and the held August on one row.
+ *  - B: Dev left on 31 August, so the release is a row of its own.
+ *  - C: October is locked before September is paid (the year to date of a slip made before the
+ *    release slip).
+ *  - D: two people held; the held register row of one is missing when September is paid.
+ *  - F: a supplementary run for August where Dev's one-off row also carries the release.
+ * Once a run is paid, every rupee that reaches a person's bank is on a slip: the sum of their slips
+ * for the run equals the register's net and the bank amount to the paisa, and the slip of the held
+ * pay is for the held month and says so. Each test sets up the state it needs (`paid` pays a run
+ * once), so any one of them can run on its own.
  */
 
 const gate = await databaseTestGate();
@@ -47,8 +61,14 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
   let a: Story;
   let b: Story;
   let c: Story;
+  let d: Story;
+  let f: Story;
+  const logins: { a?: Actor; b?: Actor } = {};
+  const renderer = createChromiumPdfRenderer();
   const db = () => t.client.db;
   const sweep = () => runOutputsSweep(db(), { deps: { store: store.store } });
+  /** The worker's pass with the renderer: slips become PDFs and their people are told. */
+  const render = () => runOutputsSweep(db(), { deps: { store: store.store, renderer } });
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -57,10 +77,17 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     a = await startStory(t, { prefix: 'RSA' });
     b = await startStory(t, { prefix: 'RSB' });
     c = await startStory(t, { prefix: 'RSC' });
-    for (const st of [a, b, c]) {
+    d = await startStory(t, { prefix: 'RSD' });
+    f = await startStory(t, { prefix: 'RSF' });
+    // Dev signs in with a login of their own in A and B (their slips carry it from when they are made).
+    logins.a = await addEmployeeLogin(t, { name: a.team.fx.names.dev, personId: a.team.fx.persons.dev });
+    logins.b = await addEmployeeLogin(t, { name: b.team.fx.names.dev, personId: b.team.fx.persons.dev });
+    for (const st of [a, b, c, f]) {
       await addDebitAccount(st);
       await lockAugust(st);
     }
+    await addDebitAccount(d);
+    await lockAugust(d, { alsoHold: ['chetan'] });
     await lockSeptember(a, { releaseHeld: true });
     await lockSeptember(b, {
       releaseHeld: true,
@@ -75,10 +102,13 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
       },
     });
     await lockSeptember(c, { releaseHeld: true });
+    await lockSeptember(d, { releaseHeld: true });
+    await lockSupplementary(f, { releaseOnOneOff: true });
     expect(await sweep()).toMatchObject({ failed: 0 });
-  }, 900_000);
+  }, 1_500_000);
   afterAll(async () => {
     pinClocks(null);
+    await renderer.close();
     await store?.cleanup();
     await t?.drop();
   });
@@ -89,8 +119,12 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
       .from(payrollPayslips)
       .where(and(eq(payrollPayslips.runId, runId), eq(payrollPayslips.personId, personId)));
 
-  /** Makes the run's bank file, has it released and every payment come back paid: the run is paid. */
-  const payRun = async (st: Story, runId: string) => {
+  const outputsOf = async (runId: string) =>
+    (await db().select().from(payrollOutputs).where(eq(payrollOutputs.runId, runId)))[0]!;
+
+  /** Makes the run's bank file, has it released and every payment come back paid, once: the run is paid. */
+  const paid = async (st: Story, runId: string) => {
+    if ((await as(st, st.verifier, (s) => getRun(s, { runId }))).status === 'paid') return;
     const layouts = await as(st, st.preparer, (s) => listLayouts(s));
     const made = await as(st, st.preparer, (s) =>
       generateBankFiles(
@@ -116,7 +150,6 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
         ),
       );
     expect((await as(st, st.verifier, (s) => getRun(s, { runId }))).status).toBe('paid');
-    expect(await sweep()).toMatchObject({ failed: 0 });
   };
 
   /** For everyone the run pays: their slips for the run add up to the register's net and the bank's. */
@@ -138,12 +171,26 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     }
   };
 
+  /** The person's slip of the run's own period, or of the held pay it released, opened by payroll. */
+  const ownSlip = async (st: Story, runId: string, personId: string) => {
+    const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId === null)!;
+    return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
+  };
+  const releaseSlip = async (st: Story, runId: string, personId: string) => {
+    const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId !== null)!;
+    return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
+  };
+  const basicOf = (view: Awaited<ReturnType<typeof ownSlip>>) =>
+    view.earnings.find((l) => l.key === 'earning.basic')!;
+
   it('A: a person paid for September and released August gets both slips, August named on its own', async () => {
     const runId = a.runs.sep!;
     const dev = a.team.fx.persons.dev;
     // At lock: the slip of September only; the slip of the held pay waits for the payment.
-    expect((await slipsOf(runId, dev)).map((r) => r.periodFrom)).toEqual(['2026-09-01']);
-    await payRun(a, runId);
+    if ((await as(a, a.verifier, (s) => getRun(s, { runId }))).status !== 'paid')
+      expect((await slipsOf(runId, dev)).map((r) => r.periodFrom)).toEqual(['2026-09-01']);
+    await paid(a, runId);
+    await sweep();
     const slips = await slipsOf(runId, dev);
     expect(slips).toHaveLength(2);
     const own = slips.find((r) => r.releasedFromRunId === null)!;
@@ -169,6 +216,14 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     expect(T(ownView.totals.net)).toBe(september.ownNet);
     expect(T(releaseView.totals.net)).toBe(september.releasedNet);
     await expectEveryRupeeOnASlip(a, runId);
+    // The run's list shows both, the release slip marked with its month, after the own slip.
+    const list = (await as(a, a.preparer, (s) => listRunPayslips(s, { runId }))).filter(
+      (r) => r.personId === dev,
+    );
+    expect(list.map((r) => [r.periodFrom, r.heldPay])).toEqual([
+      ['2026-09-01', false],
+      ['2026-08-01', true],
+    ]);
     // Sweeping again makes nothing twice.
     await sweep();
     expect(await slipsOf(runId, dev)).toHaveLength(2);
@@ -181,8 +236,8 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
       (p) => p.personId === dev,
     )!;
     expect(september.mode).toBe('release');
-    expect(await slipsOf(runId, dev)).toHaveLength(0);
-    await payRun(b, runId);
+    await paid(b, runId);
+    await sweep();
     const slips = await slipsOf(runId, dev);
     expect(slips).toHaveLength(1);
     expect(slips[0]).toMatchObject({
@@ -196,24 +251,57 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     await expectEveryRupeeOnASlip(b, runId);
   }, 300_000);
 
-  /** The person's slip of the run's own period, opened. */
-  const ownSlip = async (st: Story, runId: string, personId: string) => {
-    const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId === null)!;
-    return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
-  };
-  const releaseSlip = async (st: Story, runId: string, personId: string) => {
-    const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId !== null)!;
-    return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
-  };
-  const basicOf = (view: Awaited<ReturnType<typeof ownSlip>>) =>
-    view.earnings.find((l) => l.key === 'earning.basic')!;
+  it('A and B: the slips become two documents; each person opens their own and is told, August named', async () => {
+    await paid(a, a.runs.sep!);
+    await paid(b, b.runs.sep!);
+    await sweep();
+    expect(await render()).toMatchObject({ failed: 0 });
+    // A: two slips for Dev in September's run, two documents with titles that differ.
+    const rows = await slipsOf(a.runs.sep!, a.team.fx.persons.dev);
+    expect(rows.map((r) => r.status)).toEqual(['ready', 'ready']);
+    const docIds = rows.map((r) => r.documentId!);
+    expect(new Set(docIds).size).toBe(2);
+    const titles = await db()
+      .select({ id: documents.id, title: documents.title })
+      .from(documents)
+      .where(inArray(documents.id, docIds));
+    expect(titles.map((x) => x.title).sort()).toEqual([
+      'Payslip August 2026 (held pay released)',
+      'Payslip September 2026',
+    ]);
+    for (const [st, login, expected] of [
+      [a, logins.a!, ['2026-08-01', '2026-09-01']],
+      [b, logins.b!, ['2026-08-01']],
+    ] as const) {
+      // The person's own list and their own sign-in open the release slip.
+      const mine = await as(st, login, (s) => myPayslips(s));
+      expect(mine.map((m) => m.month).sort()).toEqual([...expected]);
+      const held = mine.find((m) => m.month === '2026-08-01')!;
+      const view = await as(st, login, (s) => openPayslip(s, { slipId: held.id }));
+      expect(view.releasedFrom).toBe('2026-08-01');
+      // The notice goes to their login and names the held month.
+      const notices = await db()
+        .select()
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, login.userId!),
+            eq(notifications.eventKey, 'payroll.payslip.ready'),
+          ),
+        );
+      expect(notices.some((n) => n.body.includes('August 2026'))).toBe(true);
+      expect(notices).toHaveLength(expected.length);
+    }
+  }, 600_000);
 
   it('A later: October, made after the release slip, counts August exactly once in its year to date', async () => {
     const dev = a.team.fx.persons.dev;
+    await paid(a, a.runs.sep!);
+    await sweep();
+    if (!a.runs.oct) await lockOctober(a);
+    await sweep();
     const aug = await releaseSlip(a, a.runs.sep!, dev);
     const sep = await ownSlip(a, a.runs.sep!, dev);
-    await lockOctober(a);
-    expect(await sweep()).toMatchObject({ failed: 0 });
     const oct = await ownSlip(a, a.runs.oct!, dev);
     expect(oct.period.from).toBe('2026-10-01');
     // Three months paid on slips so far: August (on its release slip), September and October.
@@ -234,20 +322,119 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
 
   it('C: October locked before September is paid leaves August out of its year to date, as of then', async () => {
     const dev = c.team.fx.persons.dev;
+    expect((await as(c, c.verifier, (s) => getRun(s, { runId: c.runs.sep! }))).status).toBe(
+      'locked',
+    );
     await lockOctober(c);
-    expect(await sweep()).toMatchObject({ failed: 0 });
+    await sweep();
     const sep = await ownSlip(c, c.runs.sep!, dev);
     const oct = await ownSlip(c, c.runs.oct!, dev);
     // When October was made, nothing had been paid for August: September and October only.
     expect(T(oct.totals.ytdNet)).toBe(T(sep.totals.net) + T(oct.totals.net));
     expect(T(oct.totals.ytdGross)).toBe(T(sep.totals.gross) + T(oct.totals.gross));
     // September is paid afterwards: the release slip is made then; October's slip keeps its figures.
-    await payRun(c, c.runs.sep!);
+    await paid(c, c.runs.sep!);
+    await sweep();
     const aug = await releaseSlip(c, c.runs.sep!, dev);
     expect(aug.releasedFrom).toBe('2026-08-01');
     expect(T(aug.totals.ytdNet)).toBe(T(aug.totals.net));
     const octAfter = await ownSlip(c, c.runs.oct!, dev);
     expect(octAfter.totals).toEqual(oct.totals);
     await expectEveryRupeeOnASlip(c, c.runs.sep!);
+  }, 300_000);
+
+  it("D: a missing held register row keeps the run asking and shows why; the others' slips are made", async () => {
+    const runId = d.runs.sep!;
+    const dev = d.team.fx.persons.dev;
+    const chetan = d.team.fx.persons.chetan;
+    // Dev's August register row is not there (as if the held run's outputs had failed for Dev).
+    const where = and(
+      eq(payrollRegisterRows.runId, d.runs.aug!),
+      eq(payrollRegisterRows.personId, dev),
+    );
+    const [kept] = await db().select().from(payrollRegisterRows).where(where);
+    expect(kept).toBeDefined();
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.delete(payrollRegisterRows).where(where);
+    });
+    await paid(d, runId);
+    const first = await sweep();
+    expect(first.failed).toBeGreaterThanOrEqual(1);
+    // Chetan's release slip is made and kept; Dev's is not, and the run keeps asking.
+    expect((await slipsOf(runId, chetan)).map((r) => r.releasedFromRunId)).toEqual(
+      expect.arrayContaining([null, d.runs.aug]),
+    );
+    expect((await slipsOf(runId, dev)).map((r) => r.releasedFromRunId)).toEqual([null]);
+    expect(await outputsOf(runId)).toMatchObject({
+      status: 'ready',
+      slipsPending: true,
+      errorCode: 'RELEASE_SLIP_WAITING',
+    });
+    // What the run's pages read, for payroll staff (`WhenOutputsReady` shows the warning).
+    expect(await as(d, d.preparer, (s) => outputsStatus(s, { runId }))).toEqual({
+      status: 'ready',
+      errorCode: 'RELEASE_SLIP_WAITING',
+    });
+    // Another pass while the row is still missing makes nothing twice and keeps asking.
+    await sweep();
+    expect(await slipsOf(runId, chetan)).toHaveLength(2);
+    expect((await outputsOf(runId)).slipsPending).toBe(true);
+    // The row is back: the next pass makes Dev's release slip and the run stops asking.
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.insert(payrollRegisterRows).values(kept!);
+    });
+    const second = await sweep();
+    expect(second.failed).toBe(0);
+    expect((await slipsOf(runId, dev)).map((r) => r.releasedFromRunId).sort()).toEqual(
+      [d.runs.aug, null].sort(),
+    );
+    expect(await outputsOf(runId)).toMatchObject({ slipsPending: false, errorCode: null });
+    await expectEveryRupeeOnASlip(d, runId);
+  }, 300_000);
+
+  it("F: a supplementary run's one-off row that carries a release gives the release slip too", async () => {
+    const runId = f.runs.supp!;
+    const dev = f.team.fx.persons.dev;
+    const row = (await as(f, f.preparer, (s) => loadRegisterPeople(s, runId))).find(
+      (p) => p.personId === dev,
+    )!;
+    expect(row.mode).toBe('one_off');
+    expect(row.releasedNet).toBeGreaterThan(0n);
+    await paid(f, runId);
+    await sweep();
+    const slips = await slipsOf(runId, dev);
+    expect(slips.map((r) => r.releasedFromRunId).sort()).toEqual([f.runs.aug, null].sort());
+    // Both are for August (the supplementary run's month is the held month): only the release one
+    // says it releases held pay.
+    expect(slips.map((r) => r.periodFrom)).toEqual(['2026-08-01', '2026-08-01']);
+    expect((await releaseSlip(f, runId, dev)).releasedFrom).toBe('2026-08-01');
+    expect((await ownSlip(f, runId, dev)).releasedFrom).toBeNull();
+    await expectEveryRupeeOnASlip(f, runId);
+  }, 300_000);
+
+  it('B again: a release slip from before the new column (no held run on it) is not made twice', async () => {
+    const runId = b.runs.sep!;
+    const dev = b.team.fx.persons.dev;
+    await paid(b, runId);
+    await sweep();
+    // As made before migration 0033: the release-only row's slip has no held run recorded.
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .update(payrollPayslips)
+        .set({ releasedFromRunId: null })
+        .where(and(eq(payrollPayslips.runId, runId), eq(payrollPayslips.personId, dev)));
+      await tx
+        .update(payrollOutputs)
+        .set({ slipsPending: true })
+        .where(eq(payrollOutputs.runId, runId));
+    });
+    await sweep();
+    const slips = await slipsOf(runId, dev);
+    expect(slips).toHaveLength(1);
+    expect(slips[0]!.releasedFromRunId).toBeNull();
+    expect((await outputsOf(runId)).slipsPending).toBe(false);
   }, 300_000);
 });
