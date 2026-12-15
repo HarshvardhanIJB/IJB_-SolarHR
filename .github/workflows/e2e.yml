@@ -362,6 +362,8 @@ jobs:
       S3_ACCESS_KEY_ID: solarhr
       S3_SECRET_ACCESS_KEY: solarhr-dev-secret
       E2E_PORT: '3100'
+      # The two speed projects (org chart, pipeline board) are judged on the laptop, not on a shared runner.
+      E2E_SKIP_PERF: 'true'
       # As on the laptop the tests were written on: India time, and day-month-year in the browser's own
       # date fields (they follow the machine's language, not the language a test asks the page for).
       TZ: Asia/Kolkata

@@ -239,6 +239,12 @@ export const payrollRunPeople = pgTable(
     mode: text('mode').notNull().default('full'),
     /** For a release: the held row of the earlier run whose net is paid here. */
     releasesRowId: uuid('releases_row_id'),
+    /**
+     * WP-39: a one-off payment to someone whose employment (`employment_id`, in this run's legal
+     * entity) ended before the run's period. Set only by adding a former employee to a
+     * supplementary run; the engine then computes in its explicit after-exit mode.
+     */
+    afterExit: boolean('after_exit').notNull().default(false),
     inputEnc: text('input_enc'),
     resultEnc: text('result_enc'),
     extrasEnc: text('extras_enc'),
@@ -272,6 +278,8 @@ export const payrollRunPeople = pgTable(
       'payroll_rp_release_included_ck',
       sql`${t.releasesRowId} is null or ${t.state} = 'included'`,
     ),
+    // A payment after exit is one-off pay only (WP-39, migration 0034).
+    check('payroll_rp_after_exit_ck', sql`not ${t.afterExit} or ${t.mode} = 'one_off'`),
     // A held row is released by one run at most (payroll release races; migration 0031). Cancelling a
     // run takes its releases off, so a cancelled run never blocks the hold.
     uniqueIndex('payroll_rp_release_once_uq')

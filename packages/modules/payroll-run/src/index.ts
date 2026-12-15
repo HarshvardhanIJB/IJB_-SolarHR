@@ -9,6 +9,7 @@ export * from './resources';
 export { now as payrollRunNow, setPayrollRunClockOverride } from './clock';
 export * from './sources';
 export * from './hooks';
+export * from './former-checks';
 export {
   createPayGroup,
   getPayGroup,
@@ -24,10 +25,13 @@ export {
   type PayGroupView,
 } from './groups';
 export {
+  addFormerEmployees,
   addOneOffPeople,
+  afterExitPayGroups,
   cancelRun,
   createRun,
   excludePerson,
+  formerEmployeeOptions,
   getRun,
   includePerson,
   listRuns,

@@ -67,6 +67,17 @@ describe('who may act', () => {
     expect(refuseActor('pay', 'a', who)).toBeNull();
   });
 
+  it('never lets a person paid after exit in the run take it through any stage (WP-39)', () => {
+    const paying = { ...who, paidAfterExit: ['d'] };
+    for (const action of ['send', 'verify', 'approve', 'lock', 'pay'] as const) {
+      expect(refuseActor(action, 'd', paying)).toBe('errors.payrollRun.stage.ownPayment');
+      expect(refuseActor(action, 'x', paying)).toBeNull();
+    }
+    // Without anyone paid after exit nothing changes (a regular run's rules as before).
+    expect(refuseActor('send', 'p', who)).toBeNull();
+    expect(refuseActor('approve', 'a', { ...who, paidAfterExit: [] })).toBeNull();
+  });
+
   it('does not refuse anyone before the earlier stages have acted', () => {
     const none = { preparedBy: null, verifiedBy: null, approvedBy: null, lockedBy: null };
     expect(refuseActor('approve', 'x', none)).toBeNull();

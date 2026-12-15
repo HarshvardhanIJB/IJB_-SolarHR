@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { leaveTypes, roleAssignments } from '@solarhr/db';
+import { and, eq, inArray, like, sql } from '@solarhr/db/orm';
+import { leaveTypes, payrollLedgerMappings, roleAssignments, type Database } from '@solarhr/db';
 import { systemActor, withScope, type Actor } from '@solarhr/core';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { postLedgerEntry } from '@solarhr/module-leave';
@@ -90,4 +90,46 @@ export async function grantDepartmentRole(
       effectiveFrom: '2024-04-01',
     })
     .onConflictDoNothing();
+}
+
+/**
+ * Removes the ledger mappings a test story saved (its ledgers are named `ledgerLike`) and gives
+ * back the open end of the mappings its saves ended. Saving a mapping from a date ends the open
+ * mapping of the same key on the day before (`saveMapping`); so, once the story's are gone, a
+ * mapping of one of `keys` that ends on that day and has nothing after it is open again. Test data
+ * only (triggers off).
+ */
+export async function removeStoryLedgerMappings(
+  db: Database,
+  input: { orgId: string; ledgerLike: string; keys: readonly string[]; from: string },
+): Promise<void> {
+  const eve = new Date(`${input.from}T00:00:00Z`);
+  eve.setUTCDate(eve.getUTCDate() - 1);
+  const ended = eve.toISOString().slice(0, 10);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx
+      .delete(payrollLedgerMappings)
+      .where(
+        and(
+          eq(payrollLedgerMappings.orgId, input.orgId),
+          like(payrollLedgerMappings.ledgerName, input.ledgerLike),
+        ),
+      );
+    if (input.keys.length === 0) return;
+    await tx
+      .update(payrollLedgerMappings)
+      .set({ effectiveTo: null })
+      .where(
+        and(
+          eq(payrollLedgerMappings.orgId, input.orgId),
+          inArray(payrollLedgerMappings.key, [...input.keys]),
+          eq(payrollLedgerMappings.effectiveTo, ended),
+          sql`not exists (select 1 from payroll_ledger_mappings later
+                           where later.org_id = ${payrollLedgerMappings.orgId}
+                             and later.key = ${payrollLedgerMappings.key}
+                             and later.effective_from > ${payrollLedgerMappings.effectiveFrom})`,
+        ),
+      );
+  });
 }

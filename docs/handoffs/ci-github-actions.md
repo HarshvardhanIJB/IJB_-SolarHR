@@ -16,6 +16,7 @@ The runner keeps the Inter font on purpose: it is in the product's font list, an
   - **Fresh database and tests**: Postgres 17 and MinIO as service containers with the names, ports and credentials of `docker-compose.yml` / the committed `.env.example`; `pnpm db:migrate` from zero; `pnpm db:generate` must leave the tree unchanged; `pnpm test` with `TEST_REQUIRE_DB=true TEST_REQUIRE_STORAGE=true VITEST_MAX_WORKERS=3`. Headless Chromium is installed because offer letters and other documents are rendered to PDF in tests.
 - Both workflows switch off disk syncing on the throwaway Postgres (speed only).
 - When a step fails, its last 45 lines are written as an annotation, and each browser group writes its result and seconds. Annotations of a public repository can be read without signing in (`https://api.github.com/repos/HarshvardhanIJB/IJB_-SolarHR/check-runs/<job id>/annotations`); full logs and artifacts need a sign-in.
+- **How to read a run from a session:** every session on this machine shares 60 API reads an hour without a sign-in. Read once when the run should be finished (Check about 15 to 20 minutes, one lane 5 to 20), then at most every 10 minutes.
 - `.github/workflows/e2e.yml` ("Browser tests"). A first small job chooses the groups; then one job per lane, side by side. Each lane has its own Postgres and MinIO, a fresh database migrated and seeded twice, and runs its groups one after another, each as its own Playwright run with its own "only" switch, `--workers=3` (2 on a 2-processor runner), CI retries (2) and `--ignore-snapshots`.
 - Nothing outside `.github/` and `docs/handoffs/` changed. No secret, no deploy step, no repository or account setting touched.
 
@@ -106,9 +107,16 @@ So privately a nightly chain does not fit (22 nights would need over 4,000 minut
 
 **Artifact storage** (500 MB on the free plan): only failed groups keep their report and traces, for 3 days; the first full run kept 41 MB for three red lanes. Caches: 260 MB of packages and 114 MB of browser per lockfile, inside the separate 10 GB.
 
+## Speed tests: judged on the laptop only, once per batch
+
+`orgchart-perf` (two tests: no long task over 100 ms) and `pipeline-perf` (one test: 200 cards, p95 frame under 120 ms) do not run on GitHub. Shared runners missed both limits (long tasks of 100 to 280 ms; p95 of 133 to 150 ms) while the laptop holds them, and a failure there left the tests behind it unrun.
+
+- The workflow sets `E2E_SKIP_PERF=true`; `playwright.config.ts` then ignores the two `perf.spec.ts` files. Nothing else sets it, so the laptop chain still runs them.
+- The two projects stay in the chain, empty, so what waits for them still runs in the same order: `orgchart-flow` after `orgchart-perf`; `attendance-setup` and `interviews-setup` after `pipeline-perf` (on GitHub those two start on their own through their "only" switches anyway).
+- Once per batch, in a slot, with nothing else running: `pnpm test:e2e --project=orgchart-perf` (runs the organisation and org chart projects before it) and `E2E_PIPELINE_ONLY=true pnpm test:e2e --project=pipeline-perf` (runs the pipeline projects before it).
+
 ## Tests that passed only on a retry (CI retries twice)
 
-- `orgchart-perf` "pan and zoom 500 seats": a long task of 280 ms against a 100 ms limit, in both runs. A shared runner cannot judge a speed limit; keep that verdict on the laptop. That project allows one retry only, so it may turn `org` red one day.
 - `rules` "packs (light)": every run on the current settings and the first full one; the date-picker flake already described in the WP-54 notes.
 - `payout` "bank-make (light)": once, in the last run; cause not looked into.
 - Contrast checks on the org chart and showcase pages: a different one each run, with dozens of elements at once. Most likely measured while the page was still fading in (not proven).

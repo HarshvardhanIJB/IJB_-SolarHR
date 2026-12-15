@@ -4,12 +4,11 @@ import { dirname } from 'node:path';
 import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
-import { PAYROLL_CLOCK_FILE } from '../payroll/env';
 import { APPROVER_STATE, CHETAN_STATE, IDS_FILE, LOGINS, MAKER_STATE, VERIFIER_STATE } from './env';
 import {
   closeFnfDb,
   createFnfStory,
-  pinServerClock,
+  pinServerClocks,
   removeFnfData,
   restoreFnfSeed,
 } from './support';
@@ -18,7 +17,8 @@ import {
  * Starts the settlement browser tests from nothing of this package's: removes what an earlier run made
  * (by its own entity, seats and names), signs in a payroll maker, a second payroll person, an HR
  * administrator who approves and the leaver Chetan as himself, makes the story through the services
- * (support.ts) and fixes the server's clock on Wednesday 28 October 2026.
+ * (support.ts) and fixes the server's clocks (payroll, attendance, leave) on Wednesday 28 October 2026; the
+ * cleanup puts them back.
  */
 const own = (baseURL: string) => {
   const [a, b, c] = randomBytes(3);
@@ -28,7 +28,7 @@ const own = (baseURL: string) => {
 setup('remove earlier data, make the story and sign in', async ({ browser, baseURL }) => {
   setup.setTimeout(900_000);
   mkdirSync(dirname(MAKER_STATE), { recursive: true });
-  pinServerClock(PAYROLL_CLOCK_FILE);
+  pinServerClocks();
   restoreFnfSeed();
   await removeFnfData();
   const staff: Record<string, { id: string }> = {};

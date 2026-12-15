@@ -78,7 +78,7 @@ function SlipList({
             )}
             {r.kind !== 'regular' && !r.heldPay && (
               <Badge tone="neutral" icon={false}>
-                {t(`kind.${r.kind as 'supplementary'}`)}
+                {t(r.afterExit ? 'kind.paymentAdvice' : `kind.${r.kind as 'supplementary'}`)}
               </Badge>
             )}
             <Badge

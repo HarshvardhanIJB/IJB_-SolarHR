@@ -229,5 +229,44 @@ describe.skipIf(!gate.available)('home router (database)', () => {
         expect({ refused, opened }).toEqual({ refused: [], opened: [] });
       });
     }
+
+    /**
+     * The screens along the top of the hiring section: a screen offered must open, and one the server
+     * refuses must not be offered. `myInterviews` answers every staff member (it lists their own
+     * panels), and the two settings screens are closed by the page, not by the read behind them (the
+     * pipeline templates are also read by the board, the interview templates by the calendar), so
+     * those three are only held to "offered means opens".
+     */
+    const hiringProbes: Record<string, { read: (c: Caller) => Promise<unknown>; both: boolean }> = {
+      requisitions: { read: (c) => c.hiring.requisitions.list({}), both: true },
+      openings: { read: (c) => c.hiring.openings.list(), both: true },
+      candidates: { read: (c) => c.pipeline.candidates.list({}), both: true },
+      interviews: { read: (c) => c.interviews.list({ from: FROM, to: TO }), both: true },
+      myInterviews: { read: (c) => c.interviews.mine.list(), both: false },
+      pool: { read: (c) => c.pipeline.pool.search({}), both: true },
+      jd: { read: (c) => c.hiring.jd.list(), both: true },
+      offers: { read: (c) => c.offers.list({}), both: true },
+      onboarding: { read: (c) => c.onboarding.list({}), both: true },
+      sources: { read: (c) => c.hiring.sources.agencies.list(), both: true },
+      settings: { read: (c) => c.pipeline.settings.templates.list(), both: false },
+      interviewSettings: { read: (c) => c.interviews.templates.list(), both: false },
+    };
+
+    for (const role of ROLES) {
+      it(`${role}: every hiring screen offered opens, and every one refused is not offered`, async () => {
+        const offered = new Set((await as(role).home.nav()).hiringLinks);
+        const c = as(role);
+        const wrong: string[] = [];
+        for (const [link, { read, both }] of Object.entries(hiringProbes)) {
+          const result = await code(read(c));
+          const refused = result === 'FORBIDDEN' || result === 'NOT_FOUND';
+          if (offered.has(link) && refused)
+            wrong.push(`${link} is offered but refused (${result})`);
+          if (both && !offered.has(link) && !refused)
+            wrong.push(`${link} is not offered but opens`);
+        }
+        expect(wrong).toEqual([]);
+      });
+    }
   });
 });

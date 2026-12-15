@@ -1,5 +1,9 @@
-import { CLEARANCE_GATE } from '@solarhr/module-offboarding';
-import { requireSettlementGates } from '@solarhr/module-settlements';
+import { CLEARANCE_GATE, OFFBOARDING_PAYMENT_CHECK } from '@solarhr/module-offboarding';
+import {
+  FORMER_PAYMENT_CHECK,
+  requireFormerPaymentChecks,
+  requireSettlementGates,
+} from '@solarhr/module-settlements';
 import { router } from '../trpc';
 import { approvals } from './approvals';
 import { assetsRouter } from './assets';
@@ -39,6 +43,8 @@ import { templates } from './templates';
 // Start-up: every gate the settlement screens rely on is in front of them (the routers above
 // registered them on import).
 requireSettlementGates([CLEARANCE_GATE]);
+// And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
+requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
 
 export const appRouter = router({
   health,

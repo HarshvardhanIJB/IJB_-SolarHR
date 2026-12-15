@@ -60,6 +60,7 @@ export function fillRegister(book: ExcelJS.Workbook, run: RegisterRun): ExcelJS.
     'Paid at exit (₹)',
     'Rate at exit (%)',
     'Shortfall at declared rate (₹)',
+    'Paid by run',
   ]);
   for (const r of run.register) {
     const row = sheet.addRow([
@@ -77,6 +78,10 @@ export function fillRegister(book: ExcelJS.Workbook, run: RegisterRun): ExcelJS.
       r.atExit ? registerAmount(r.atExit.bonus) : null,
       r.atExit ? Number(r.atExit.ratePercent) : null,
       r.atExit ? registerAmount(r.atExit.shortfall) : null,
+      // WP-39: which payroll run paid the row (kind and pay month, and its name when it has one).
+      r.paidIn
+        ? `${r.paidIn.kind === 'regular' ? 'Regular' : r.paidIn.kind === 'supplementary' ? 'Supplementary' : 'Off-cycle'} ${r.paidIn.month.slice(0, 7)}${r.paidIn.label ? ` (${r.paidIn.label})` : ''}`
+        : null,
     ]);
     for (const c of r.atExit ? [6, 8, 9, 10, 12, 14] : [6, 8, 9, 10]) {
       row.getCell(c).numFmt = RUPEE_FORMAT;

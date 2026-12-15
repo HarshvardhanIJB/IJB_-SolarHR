@@ -4,7 +4,7 @@ Generated from `packages/rules/src/packs` by `signoff.test.ts` (do not edit by h
 
 **Nothing below is verified.** Every version is seeded with `verified: false`. Work pack by pack: confirm or correct each value against the source, then mark the version verified in the rules screen (maker-checker). Payroll for a state cannot be locked while any pack it uses is unverified.
 
-Totals: 16 packs, 120 versions (incl. regime selectors), 572 seeded values — 21 primary confirmed, 217 secondary only, 334 assumed from catalogue / general knowledge.
+Totals: 17 packs, 122 versions (incl. regime selectors), 586 seeded values — 21 primary confirmed, 217 secondary only, 348 assumed from catalogue / general knowledge.
 
 Confidence: **primary confirmed** = read in a gazette, Act or government page; **secondary only** = law-firm, news or payroll-vendor summary; **assumed** = catalogue hint, policy proposal or general knowledge with no source read.
 
@@ -33,7 +33,10 @@ Confidence: **primary confirmed** = read in a gazette, Act or government page; *
 21. Salary for HRA and the employer-NPS limit (WP-35): seeded as basic + DA wage categories. Does the company’s DA form part of retirement benefits, and is any turnover-based commission paid (both change “salary”)?
 22. Motor car perquisite for FY 2025-26 (WP-35): KPMG gives ₹1,800 / ₹2,400 (+ ₹900 driver) as the pre-2026 values; some secondary sources state ₹5,000 / ₹7,000 earlier. Which applied up to 31 Mar 2026?
 23. TDS rounding per pay period (WP-35): seeded nearest rupee; the 2025 Bill’s rounding section (s.516) speaks of any amount payable rounded to ₹10. Confirm the rule for each TDS deduction under both Acts.
-24. Deduction sections under the 2025 Act (WP-35): sources disagree whether pension-fund (80CCC) and own NPS (80CCD(1)) contributions sit in s.123 (Schedule XV) or s.124; donations are taken at the qualifying amount declared (fund-wise limits and the 10 % cap not modelled) — acceptable for TDS?
+24. Payments after leaving (WP-39, pack `after_exit_payments`): an amount paid through payroll after the person left (a statutory bonus or ex-gratia today; arrears, incentives or refunds later). Demo: PF, ESI, professional tax and LWF are NOT worked out on it (`pf_applies`, `esi_applies`, `professional_tax_applies`, `lwf_applies` = false). Decide each; if PF or ESI apply, say for which wage month or contribution period, and whether the Code’s 50 % add-back is tested on the payment alone (a statutory bonus paid on its own would then be half PF wages).
+25. Tax on a payment after leaving (WP-39): the payroll works out the tax for the tax year of payment as if the person left in that month (no months left to spread over), on what this employer (the paying legal entity) paid and deducted that year, decided for the build because each employer deducts on what it paid (another entity’s pay of the year is not counted here, while regular monthly runs still count every entity’s, which is also to confirm), in the last regime on record (else the default regime). With no PAN on record the demo rule deducts the higher of that tax and 20 % of the taxable payment (s.206AA; the 2025-Act reference is blank), but nothing when the year’s income stays below the taxable limit. Confirm, and confirm the quarterly statement and the annual certificate report such a payment under the same section as salary.
+26. Dues of an employee who has died (WP-39): the build never pays them through payroll after exit (to the person’s own account under their PAN); a statutory bonus or other amount due goes to the nominee or legal heirs outside payroll. Confirm, and say how its tax is deducted and reported when it is paid to a nominee or heirs.
+27. Deduction sections under the 2025 Act (WP-35): sources disagree whether pension-fund (80CCC) and own NPS (80CCD(1)) contributions sit in s.123 (Schedule XV) or s.124; donations are taken at the qualifying amount declared (fund-wise limits and the 10 % cap not modelled) — acceptable for TDS?
 
 ## Payroll blockers by state (as of 2026-11-19)
 
@@ -57,6 +60,7 @@ Confidence: **primary confirmed** = read in a gazette, Act or government page; *
 | statutory_calendar | unverified | unverified | unverified | unverified | unverified | unverified |
 | wage_payment | unverified | unverified | unverified | unverified | unverified | unverified |
 | separation_tax | unverified | unverified | unverified | unverified | unverified | unverified |
+| after_exit_payments | unverified | unverified | unverified | unverified | unverified | unverified |
 
 Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, working_hours, leave_statutory) has no data and blocks payroll until seeded.
 
@@ -81,7 +85,7 @@ Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, w
 3. New effective-dated value: close the current version with `effectiveTo` = the day before, add a new version from the change date. Never edit an approved version’s values.
 4. Run `pnpm exec vitest run packages/rules -u` to regenerate this list, then `pnpm check`.
 
-## Low-confidence values (assumed) — 334
+## Low-confidence values (assumed) — 348
 
 - `wages_definition.exclusion_cap_share` — IN old_act 2025-04-01 →
 - `wages_definition.pf_includes_other_allowances` — IN old_act 2025-04-01 →; IN new_code 2025-11-21 →
@@ -208,6 +212,13 @@ Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, w
 - `separation_tax.heirs_payments_exempt` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `separation_tax.gratuity_exemption` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `separation_tax.leave_encashment_exemption` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.missing_pan_section` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.pf_applies` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.esi_applies` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.professional_tax_applies` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.lwf_applies` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.missing_pan_rate` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
+- `after_exit_payments.missing_pan_tds` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `working_hours:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 - `leave_statutory:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 
@@ -1145,6 +1156,31 @@ salary_cap = round_paise(average_monthly_salary * separation_tax.leave_encashmen
 days_counted = min(days_encashed, completed_years * separation_tax.leave_days_per_year)
 cash_value = round_paise(average_monthly_salary * days_counted / 30)
 exempt = max(min(encashment_paid, separation_tax.leave_encashment_exempt_limit, salary_cap, cash_value), ₹0)
+```
+
+### `after_exit_payments` — Payments made after leaving
+
+| Field | Scope | Regime | Effective | Seeded value | Source | Confidence | Reviewer must confirm |
+|---|---|---|---|---|---|---|---|
+| pf_applies | IN |  | 2025-04-01 → 2026-03-31 | no | model_knowledge | assumed from catalogue | Decide whether PF contributions are due on an amount paid after the member left (for the months it relates to, as arrears usually are), and on which wages: under the Code a statutory bonus paid on its own exceeds the 50 % exclusion cap, so the add-back would make half of it PF wages. _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| esi_applies | IN |  | 2025-04-01 → 2026-03-31 | no | model_knowledge | assumed from catalogue | Decide whether ESI contributions are due on an amount paid after the employee left, and for which contribution period. _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| professional_tax_applies | IN |  | 2025-04-01 → 2026-03-31 | no | model_knowledge | assumed from catalogue | Decide, per state, whether professional tax is deducted from an amount paid to a former employee in a month they were not employed. _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| lwf_applies | IN |  | 2025-04-01 → 2026-03-31 | no | model_knowledge | assumed from catalogue | Decide, per state, whether the labour welfare fund is deducted from an amount paid to a former employee (states deduct from employees on the register on the deduction date). _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| missing_pan_section | IN |  | 2025-04-01 → 2026-03-31 | “206AA” | model_knowledge | assumed from catalogue | Confirm the section reference. |
+| missing_pan_rate | IN |  | 2025-04-01 → 2026-03-31 | 20% | model_knowledge | assumed from catalogue | Confirm the lowest rate when the payee has no PAN (20 % under s.206AA of the 1961 Act) and its 2025-Act counterpart. |
+| missing_pan_tds | IN |  | 2025-04-01 → 2026-03-31 | formula (see below) | model_knowledge | assumed from catalogue | Confirm: with no PAN, tax is deducted at the higher of the worked-out tax and the rate on the taxable payment, but nothing when the year’s income is below the taxable limit (no tax for the year); rounded to the rupee. ASSUMPTION to decide: the rate applies even when the year’s tax was already deducted in full, so it can take more than the tax due, and payroll has no refund path for the excess. _Note: For salary the instruction speaks of the average rate of tax for the year or 20 %, whichever is higher; on a single payment after exit the worked-out tax is that payment’s tax. No source was reached in the WP-39 session._ |
+| pf_applies | IN |  | 2026-04-01 → | no | model_knowledge | assumed from catalogue | Decide whether PF contributions are due on an amount paid after the member left (for the months it relates to, as arrears usually are), and on which wages: under the Code a statutory bonus paid on its own exceeds the 50 % exclusion cap, so the add-back would make half of it PF wages. _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| esi_applies | IN |  | 2026-04-01 → | no | model_knowledge | assumed from catalogue | Decide whether ESI contributions are due on an amount paid after the employee left, and for which contribution period. _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| professional_tax_applies | IN |  | 2026-04-01 → | no | model_knowledge | assumed from catalogue | Decide, per state, whether professional tax is deducted from an amount paid to a former employee in a month they were not employed. _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| lwf_applies | IN |  | 2026-04-01 → | no | model_knowledge | assumed from catalogue | Decide, per state, whether the labour welfare fund is deducted from an amount paid to a former employee (states deduct from employees on the register on the deduction date). _Note: Demo value (assumed): not applied, because the payment falls in a month after the last day of employment, for which no contribution or deduction month exists._ |
+| missing_pan_section | IN |  | 2026-04-01 → | (empty) | model_knowledge | assumed from catalogue | Enter the 2025-Act reference for deducting tax from a payee with no PAN (not found in the WP-39 session). |
+| missing_pan_rate | IN |  | 2026-04-01 → | 20% | model_knowledge | assumed from catalogue | Confirm the lowest rate when the payee has no PAN (20 % under s.206AA of the 1961 Act) and its 2025-Act counterpart. |
+| missing_pan_tds | IN |  | 2026-04-01 → | formula (see below) | model_knowledge | assumed from catalogue | Confirm: with no PAN, tax is deducted at the higher of the worked-out tax and the rate on the taxable payment, but nothing when the year’s income is below the taxable limit (no tax for the year); rounded to the rupee. ASSUMPTION to decide: the rate applies even when the year’s tax was already deducted in full, so it can take more than the tax due, and payroll has no refund path for the excess. _Note: For salary the instruction speaks of the average rate of tax for the year or 20 %, whichever is higher; on a single payment after exit the worked-out tax is that payment’s tax. No source was reached in the WP-39 session._ |
+
+Formula — missing_pan_tds: IN 2025-04-01 → 2026-03-31; missing_pan_tds: IN 2026-04-01 →:
+
+```
+if(annual_tax <= ₹0, computed_tds, max(computed_tds, round_rupee(taxable_payment * after_exit_payments.missing_pan_rate)))
 ```
 
 ## Sources

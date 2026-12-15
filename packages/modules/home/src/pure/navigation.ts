@@ -70,7 +70,16 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['leave.balance.read'],
     matchPrefix: false,
   },
-  { id: 'my-record', group: 'my_space', href: '/staff/me', needsPerson: true, matchPrefix: false },
+  {
+    id: 'my-record',
+    group: 'my_space',
+    href: '/staff/me',
+    // The screen is the person's own record, which the server opens only to a grant that reads a
+    // person record (an employee holds it at their own scope). Someone who has left holds none.
+    anyOf: ['people.profile.read', 'people.profile.basic.read'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
   { id: 'my-assets', group: 'my_space', href: '/staff/me/assets', needsPerson: true },
   {
     id: 'my-exit',
@@ -315,6 +324,104 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
 ];
+
+/**
+ * The screens inside the hiring section, as the strip along the top of each of them and the search
+ * palette offer them. Each is offered only to a person who holds what that screen's own read needs
+ * (the read permission of the resource it lists), so nobody is led to a refusal. The same words as
+ * the module's resources: a database test opens every screen's read as people with and without the
+ * permission and compares it with this list.
+ */
+export interface HiringLinkDef {
+  id: string;
+  href: string;
+  /** Held at any scope: the screen applies the scope itself. */
+  anyOf: readonly string[];
+  /** Shown as a tab in the section strip (the rest are only palette commands). */
+  tab: boolean;
+}
+
+export const HIRING_LINKS: readonly HiringLinkDef[] = [
+  {
+    id: 'requisitions',
+    href: '/staff/hiring/requisitions',
+    anyOf: ['recruitment.requisition.read'],
+    tab: true,
+  },
+  {
+    id: 'openings',
+    href: '/staff/hiring/openings',
+    anyOf: ['recruitment.opening.read'],
+    tab: true,
+  },
+  {
+    id: 'candidates',
+    href: '/staff/hiring/candidates',
+    anyOf: ['recruitment.application.read'],
+    tab: true,
+  },
+  {
+    id: 'interviews',
+    href: '/staff/hiring/interviews',
+    anyOf: ['recruitment.interview.read'],
+    tab: true,
+  },
+  {
+    id: 'myInterviews',
+    href: '/staff/hiring/my-interviews',
+    anyOf: ['recruitment.interview.participate'],
+    tab: true,
+  },
+  { id: 'pool', href: '/staff/hiring/talent-pool', anyOf: ['recruitment.pool.read'], tab: true },
+  {
+    id: 'jd',
+    href: '/staff/hiring/job-descriptions',
+    anyOf: ['recruitment.jd.read'],
+    tab: true,
+  },
+  { id: 'offers', href: '/staff/hiring/offers', anyOf: ['offers.offer.read'], tab: true },
+  {
+    id: 'onboarding',
+    href: '/staff/hiring/onboarding',
+    anyOf: ['onboarding.case.read'],
+    tab: true,
+  },
+  { id: 'sources', href: '/staff/hiring/sources', anyOf: ['recruitment.source.read'], tab: true },
+  {
+    id: 'settings',
+    href: '/staff/hiring/pipeline-settings',
+    anyOf: ['recruitment.pipeline.settings'],
+    tab: true,
+  },
+  {
+    id: 'interviewSettings',
+    href: '/staff/hiring/interview-settings',
+    anyOf: ['recruitment.interview.settings'],
+    tab: true,
+  },
+  {
+    id: 'newRequisition',
+    href: '/staff/hiring/requisitions/new',
+    anyOf: ['recruitment.requisition.create'],
+    tab: false,
+  },
+];
+
+/** Ids of the hiring screens this person may open, in the section's order. */
+export function visibleHiringLinks(access: Pick<NavAccess, 'grants'>): string[] {
+  return HIRING_LINKS.filter((link) =>
+    link.anyOf.some((permission) =>
+      access.grants.some((grant) => covers(grant.permission, permission)),
+    ),
+  ).map((link) => link.id);
+}
+
+/** Whether the person may search colleagues: a grant that reads a person record, at any scope. */
+export function canSearchPeople(access: Pick<NavAccess, 'grants'>): boolean {
+  return ['people.profile.read', 'people.profile.basic.read'].some((permission) =>
+    access.grants.some((grant) => covers(grant.permission, permission)),
+  );
+}
 
 function covers(granted: string, wanted: string): boolean {
   if (granted === '*' || granted === wanted) return true;

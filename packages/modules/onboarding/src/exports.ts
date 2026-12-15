@@ -1,4 +1,4 @@
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull } from '@solarhr/db/orm';
 import {
   familyMembers,
   onboardingCases,
@@ -15,7 +15,7 @@ import {
 } from '@solarhr/core';
 import { onboardingCasesResource, requirePermission } from './context';
 import { onboardingPermissions as p, TAX_HEADS_PURPOSE, TAX_PREVIOUS_PURPOSE } from './permissions';
-import type { JoiningTaxDeclaration } from './sections-misc';
+import { taxYearAt, type JoiningTaxDeclaration, type TaxYear } from './sections-misc';
 
 /*
  * What later packages read from a joiner's onboarding without asking the candidate again: the tax
@@ -85,6 +85,8 @@ export async function joiningTaxDeclaration(
   return {
     personId,
     caseId: row.id,
+    joiningDate: row.joiningDate,
+    taxYear: await taxYearAt(s, row.joiningDate),
     regime: tax.regime,
     regimeAsOf: tax.regimeAsOf,
     heads: Object.fromEntries(Object.entries(heads).map(([k, v]) => [k, BigInt(v)])),
@@ -98,6 +100,39 @@ export async function joiningTaxDeclaration(
       : null,
     accepted: (await itemStatus(s, row.id, 'tax')) === 'accepted',
   };
+}
+
+/**
+ * The tax year of each person's joining tax declaration (by the income-tax pack on their joining
+ * date), without any amount: for the payroll run's checks. People with no declared regime are left
+ * out. Needs `onboarding.case.read` in scope; nothing is revealed, so nothing is audited.
+ */
+export async function joiningDeclarationYears(
+  s: ScopedSession,
+  personIds: readonly string[],
+): Promise<Map<string, TaxYear | null>> {
+  const out = new Map<string, TaxYear | null>();
+  if (personIds.length === 0) return out;
+  requirePermission(s, p['onboarding.case.read']);
+  const scope = await s.where(onboardingCasesResource, p['onboarding.case.read']);
+  const rows = await s.tx
+    .select({ personId: onboardingCases.personId, joiningDate: onboardingCases.joiningDate })
+    .from(onboardingCases)
+    .innerJoin(onboardingTax, eq(onboardingTax.caseId, onboardingCases.id))
+    .where(
+      and(
+        scope,
+        inArray(onboardingCases.personId, [...personIds]),
+        isNotNull(onboardingTax.regime),
+      ),
+    );
+  const years = new Map<string, TaxYear | null>();
+  for (const row of rows) {
+    if (!years.has(row.joiningDate))
+      years.set(row.joiningDate, await taxYearAt(s, row.joiningDate));
+    out.set(row.personId, years.get(row.joiningDate)!);
+  }
+  return out;
 }
 
 export interface InsuranceElection {

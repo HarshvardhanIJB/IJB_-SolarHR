@@ -16,4 +16,14 @@ export const outputEvents = {
       body: 'Your slip for {{month}} is ready to open on your Payslips page.',
     },
   }),
+  // WP-39: a payment after the person left is a payment advice, never called a payslip.
+  adviceReady: defineNotificationEvent({
+    key: EVENTS.adviceReady,
+    variables: ['month'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'Your payment advice is ready',
+      body: 'Your payment advice for {{month}} is ready to open on your Payslips page.',
+    },
+  }),
 };

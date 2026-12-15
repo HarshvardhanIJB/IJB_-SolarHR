@@ -239,6 +239,13 @@
       "when": 1797308946949,
       "tag": "0033_payroll_release_slips",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797326206183,
+      "tag": "0034_payroll_after_exit",
+      "breakpoints": true
     }
   ]
 }

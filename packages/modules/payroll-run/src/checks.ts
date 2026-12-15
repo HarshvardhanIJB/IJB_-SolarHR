@@ -1,12 +1,27 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { payrollAdjustments, payrollHolds, payrollRunPeople, rulePacks } from '@solarhr/db';
+import {
+  payrollAdjustments,
+  payrollHolds,
+  payrollRunPeople,
+  people,
+  rulePacks,
+  users,
+} from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
-import { SEAL } from './constants';
-import { currentFingerprint } from './compute';
-import { namesOf, require_ } from './context';
-import { attendancePeriodOf, compensationOf, loadMembers, loadRun } from './gather';
+import { COUNTRY, SEAL } from './constants';
+import { afterExitBasis, currentFingerprint } from './compute';
+import { delegated, namesOf, require_ } from './context';
+import {
+  attendancePeriodOf,
+  compensationOf,
+  declaredForYear,
+  loadMembers,
+  loadRun,
+} from './gather';
+import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
 import { staleFindings, type Fingerprint } from './pure';
@@ -31,7 +46,12 @@ export type CheckKey =
   | 'unverified_rules'
   | 'joiners'
   | 'leavers'
-  | 'not_in_attendance';
+  | 'old_tax_declaration'
+  | 'not_in_attendance'
+  // WP-39: people paid after they left.
+  | 'after_exit'
+  | 'after_exit_no_pan'
+  | 'after_exit_no_sign_in';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -95,6 +115,20 @@ async function unverifiedRuleNames(s: ScopedSession, totalsEnc: string | null): 
     .sort();
 }
 
+/** The income-tax pack's tax year in force on a date (the run's pay date); null when none is. */
+async function taxYearOn(s: ScopedSession, date: string) {
+  try {
+    const r = (await policyBook(s)).resolve('income_tax', { date, scope: { country: COUNTRY } });
+    return {
+      start: r.date('tax_year_start'),
+      end: r.date('tax_year_end'),
+      label: r.text('tax_year'),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** The checks of a run. Needs `payroll.run.read`; no figure is returned. */
 export async function runChecks(s: ScopedSession, input: { runId: string }): Promise<RunChecks> {
   require_(s, p['payroll.run.read']);
@@ -136,27 +170,83 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   // People: completeness and pay set-up, for those still in the calculation.
   const members = await loadMembers(s, run);
   const memberOf = new Map(members.map((m) => [m.personId, m]));
+  // People paid after they left (WP-39): what the compute reads for them, and their record.
+  const former = live.filter((r) => r.afterExit);
   if (draft) {
     const completeness = await computeCompleteness(
       s,
-      live.map((r) => r.personId),
+      live.filter((r) => !r.afterExit).map((r) => r.personId),
+    );
+    // A former employee's record counts too: payment needs a bank account (blocking); with no PAN
+    // the higher tax rule applies (a warning, below).
+    const formerRecord = await computeCompleteness(
+      s,
+      former.map((r) => r.personId),
+      { includeExited: true },
     );
     out({
       key: 'incomplete_people',
       severity: 'blocking',
-      items: live.flatMap((r) =>
-        (completeness.get(r.personId)?.blocking ?? []).map((k) => item(r.personId, names, k)),
-      ),
+      items: [
+        ...live
+          .filter((r) => !r.afterExit)
+          .flatMap((r) =>
+            (completeness.get(r.personId)?.blocking ?? []).map((k) => item(r.personId, names, k)),
+          ),
+        ...former
+          .filter((r) => formerRecord.get(r.personId)?.missing.includes('bankAccount'))
+          .map((r) => item(r.personId, names, 'bankAccount')),
+      ],
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
+    out({
+      key: 'after_exit_no_pan',
+      severity: 'warning',
+      items: former
+        .filter((r) => formerRecord.get(r.personId)?.missing.includes('pan'))
+        .map((r) => item(r.personId, names, 'pan')),
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
+    // Who cannot open their payment advice themselves (no sign-in linked to them now, or one that is
+    // disabled): the advice must reach them by hand (review of 7171b89).
+    const signIns = former.length
+      ? await s.tx
+          .select({ personId: people.id, status: users.status })
+          .from(people)
+          .leftJoin(users, eq(users.id, people.userId))
+          .where(
+            and(
+              eq(people.orgId, s.actor.orgId),
+              inArray(
+                people.id,
+                former.map((r) => r.personId),
+              ),
+            ),
+          )
+      : [];
+    out({
+      key: 'after_exit_no_sign_in',
+      severity: 'warning',
+      items: former
+        .filter((r) => signIns.find((x) => x.personId === r.personId)?.status !== 'active')
+        .map((r) => item(r.personId, names)),
       count: 0,
       link: { kind: 'person', section: 'record' },
     });
     const noPay: CheckItem[] = [];
     for (const r of live) {
+      if (r.afterExit) continue;
       const m = memberOf.get(r.personId);
       if (!m) continue;
       const comp = await compensationOf(s, run, m.employmentId);
       for (const problem of comp.problems) noPay.push(item(r.personId, names, problem));
     }
+    const basis = await afterExitBasis(s, run, former, memberOf);
+    for (const r of former)
+      for (const problem of basis.get(r.personId)?.problems ?? [])
+        noPay.push(item(r.personId, names, problem));
     out({
       key: 'no_pay',
       severity: 'blocking',
@@ -189,6 +279,15 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     });
   }
 
+  // Paid after they left (information: one-off items only, no days).
+  out({
+    key: 'after_exit',
+    severity: 'info',
+    items: counted.filter((r) => r.afterExit).map((r) => item(r.personId, names)),
+    count: 0,
+    link: { kind: 'person', section: 'record' },
+  });
+
   // Joiners and leavers in the period (information: they are prorated).
   out({
     key: 'joiners',
@@ -216,6 +315,29 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     count: 0,
     link: { kind: 'person', section: 'record' },
   });
+
+  // A joining tax declaration from an earlier tax year is not used in this one (an earlier employer's
+  // pay, the declared heads, the regime): the default regime and nothing declared apply until there is
+  // a yearly declaration. Each person is named with the year their declaration is for.
+  const runYear = await taxYearOn(s, run.payDate);
+  if (runYear) {
+    const years = await joiningDeclarationYears(
+      delegated(s, ['onboarding.case.read']),
+      // WP-39: not someone paid after they left. They can no longer declare, and the tax of a payment
+      // after exit is the payment year's: the regime that year's last run used, else the default.
+      live.filter((r) => !r.afterExit).map((r) => r.personId),
+    );
+    out({
+      key: 'old_tax_declaration',
+      severity: 'warning',
+      items: live
+        .filter((r) => !r.afterExit)
+        .filter((r) => years.has(r.personId) && !declaredForYear(years.get(r.personId)!, runYear))
+        .map((r) => item(r.personId, names, years.get(r.personId)?.label ?? null)),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+  }
 
   // Compute state.
   if (draft) {

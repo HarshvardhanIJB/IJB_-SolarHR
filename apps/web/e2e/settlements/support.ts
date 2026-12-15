@@ -35,21 +35,28 @@ import {
   computeAccrual,
   createBonusRun,
   runStatementSweep,
+  sendBonusRun,
   sendForVerification,
   setSettlementsClockOverride,
   startSettlement,
   verifySettlement,
 } from '@solarhr/module-settlements';
+import { saveMapping } from '@solarhr/module-payroll-outputs';
 import {
   addBank,
+  addDebitAccount,
   at,
   closeAttendancePeriod,
   lockAugust,
   pinAllClocks,
+  removeStoryLedgerMappings,
   runOutputsSweep,
   startStory,
 } from '@solarhr/module-settlements/testing';
-import { ASHA_REVISED_ANNUAL, NOW, PREFIX } from './env';
+import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
+import { LEAVE_CLOCK_FILE } from '../leave/env';
+import { PAYROLL_CLOCK_FILE } from '../payroll/env';
+import { ASHA_REVISED_ANNUAL, AX_NOW, AX_PREFIX, NOW, PREFIX } from './env';
 
 /*
  * Database access for the settlement browser tests only (the e2e database, never production).
@@ -98,17 +105,20 @@ export async function closeFnfDb(): Promise<void> {
 }
 const orgId = async () => findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
 
-/** Where the clock file's record is kept (the group's own git-ignored folder). */
+/** Where the clock files' records are kept (the group's own git-ignored folder). */
 const CLOCKS_DIR = join(import.meta.dirname, '.auth');
 
-/** Fixes the server's clock on the story's instant (the payroll run's own file, same instant). */
-export function pinServerClock(file: string, iso = NOW): void {
-  pinClockFile(file, CLOCKS_DIR, iso);
+/** The server's clocks this package reads: payroll (runs, settlements, bonus), attendance and leave. */
+const CLOCKS = [PAYROLL_CLOCK_FILE, ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE] as const;
+
+/** Fixes every server clock on the story's instant (Wednesday 28 October 2026, 10:00 in India). */
+export function pinServerClocks(iso = NOW): void {
+  for (const file of CLOCKS) pinClockFile(file, CLOCKS_DIR, iso);
 }
 
-/** Puts the clock file back exactly as found (removed when there was none). */
-export function restoreServerClock(file: string): void {
-  restoreClockFile(file, CLOCKS_DIR);
+/** Puts every clock back exactly as found before this package pinned it (removed when there was none). */
+export function restoreServerClocks(): void {
+  for (const file of CLOCKS) restoreClockFile(file, CLOCKS_DIR);
 }
 
 async function handle() {
@@ -147,11 +157,110 @@ export const actorOf = async (userId: string): Promise<Actor> =>
 
 /** Removes what an earlier run made: settlements, bonus runs and accruals first, then the outputs and the team. */
 export async function removeFnfData(): Promise<void> {
+  await removeEntityData(PREFIX);
+  await removeAfterExitData();
+  const { pool } = database();
   const org = await orgId();
-  const { db, pool } = database();
+  // The logins of earlier runs keep their accounts but hold no role, so they never become approvers.
+  await pool.query(
+    `delete from role_assignments where org_id = $1 and user_id in (select id from users where org_id = $1 and name like '% Demo-Fnf')`,
+    [org],
+  );
+}
+
+/** WP-39: the after-exit story's entity, team, runs and outputs, and its ledger mappings. */
+export async function removeAfterExitData(): Promise<void> {
+  await removeEntityData(AX_PREFIX);
+  const org = await orgId();
+  // Ledgers named for this package; any mapping of the story's keys that ours ended is open again.
+  await removeStoryLedgerMappings(database().db, {
+    orgId: org,
+    ledgerLike: '% Demo-Fnf',
+    keys: AX_LEDGER_KEYS,
+    from: AX_LEDGER_FROM,
+  });
+  await calendarYearBonus(false);
+}
+
+/**
+ * The after-exit story's bonus year is the calendar year (as the claims kit's): its 2026 bonus is paid in
+ * January 2027, inside a seeded tax year, from wages of months the seeded policies cover. The settlement
+ * policy is read for the whole organisation, so this version exists only while the story makes and
+ * sends its bonus run (a `finally` removes it; the spec's afterAll, the next setup and the package's
+ * cleanup remove it too), and the seeded version gets its open end back. Rule books are cached by
+ * revision, so each change moves it.
+ */
+const AX_LEDGER_KEYS = [
+  'oneoff.src.bonus.bonus',
+  'oneoff.src.bonus.ex_gratia',
+  'tds',
+  'net_payable',
+];
+const AX_LEDGER_FROM = '2027-01-01';
+const CALENDAR_POLICY = `settlement_policy:${AX_PREFIX.toLowerCase()}:calendar-year`;
+export async function calendarYearBonus(on: boolean): Promise<void> {
+  const org = await orgId();
+  await database().db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    const mine = sql`(select id from rule_versions where org_id = ${org} and version_key = ${CALENDAR_POLICY})`;
+    const had = await tx.execute(sql`select 1 from rule_versions where id in ${mine}`);
+    if (!on && had.rows.length === 0) return;
+    await tx.execute(sql`delete from rule_field_provenance where version_id in ${mine}`);
+    await tx.execute(
+      sql`delete from rule_pins where org_id = ${org} and version_keys ? ${CALENDAR_POLICY}`,
+    );
+    await tx.execute(sql`delete from rule_versions where id in ${mine}`);
+    await tx.execute(
+      sql`update rule_versions set effective_to = ${on ? sql`'2025-12-31'::date` : sql`null`}
+           where org_id = ${org} and pack_key = 'settlement_policy' and effective_from = '2025-04-01'`,
+    );
+    if (on) {
+      const made = await tx.execute<{ id: string }>(
+        sql`insert into rule_versions (org_id, version_key, pack_key, effective_from, effective_to, scope_country,
+              scope_state, scope_entity, scope_grade, regime, status, verified, source, change_note, values,
+              submission, origin, approved_by, approved_at)
+            select org_id, ${CALENDAR_POLICY}, pack_key, '2026-01-01', null, scope_country, scope_state,
+                   scope_entity, scope_grade, regime, status, verified, source,
+                   'Invented test policy (WP-39 browser story): bonus year is the calendar year.',
+                   jsonb_set(values, '{bonus_year_start_month}', '{"kind": "count", "value": "1"}'),
+                   submission, origin, approved_by, approved_at
+              from rule_versions
+             where org_id = ${org} and pack_key = 'settlement_policy' and effective_from = '2025-04-01'
+            returning id`,
+      );
+      const id = made.rows[0]?.id;
+      if (!id) throw new Error('No seeded settlement policy to copy');
+      await tx.execute(
+        sql`insert into rule_field_provenance (org_id, version_id, field, sources, confidence, review, note,
+              verification, value_hash)
+            select p.org_id, ${id}, p.field, p.sources, p.confidence, p.review, p.note, p.verification, p.value_hash
+              from rule_field_provenance p join rule_versions v on v.id = p.version_id
+             where v.org_id = ${org} and v.pack_key = 'settlement_policy' and v.effective_from = '2025-04-01'`,
+      );
+    }
+    await tx.execute(
+      sql`insert into rule_revisions (org_id, revision) values (${org}, 1)
+          on conflict (org_id) do update set revision = rule_revisions.revision + 1, updated_at = now()`,
+    );
+  });
+}
+
+/** The newest sign-in with this (invented) name: earlier runs' logins of the same name hold no role. */
+export async function loginIdByName(name: string): Promise<string> {
+  const { rows } = await database().pool.query<{ id: string }>(
+    `select id from users where org_id = $1 and name = $2 order by created_at desc limit 1`,
+    [await orgId(), name],
+  );
+  if (!rows[0]) throw new Error(`No sign-in named ${name}`);
+  return rows[0].id;
+}
+
+async function removeEntityData(prefix: string): Promise<void> {
+  const org = await orgId();
+  const { db } = database();
   await db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
-    const entity = sql`(select id from legal_entities where org_id = ${org} and code = ${PREFIX})`;
+    const entity = sql`(select id from legal_entities where org_id = ${org} and code = ${prefix})`;
     const groups = sql`(select id from payroll_pay_groups where legal_entity_id in ${entity})`;
     const runs = sql`(select id from payroll_runs where pay_group_id in ${groups})`;
     const settled = sql`(select id from settlements where legal_entity_id in ${entity})`;
@@ -172,6 +281,15 @@ export async function removeFnfData(): Promise<void> {
       sql`delete from payroll_payment_events where payment_id in (select id from payroll_payments where run_id in ${runs})`,
     );
     await tx.execute(sql`delete from payroll_payments where run_id in ${runs}`);
+    // WP-39: the after-exit story makes a bank file (released through the approval engine) and a
+    // payment advice (a notice to the former employee).
+    const fileRequests = sql`(select id from approval_requests where entity_type = 'payroll.bank_file_release' and entity_id::text in (select id::text from payroll_bank_files where run_id in ${runs}))`;
+    for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps'])
+      await tx.execute(sql`delete from ${sql.raw(table)} where request_id in ${fileRequests}`);
+    await tx.execute(sql`delete from approval_requests where id in ${fileRequests}`);
+    await tx.execute(
+      sql`delete from notifications where event_key = 'payroll.payslip.ready' and user_id in (select id from users where org_id = ${org} and name like '% Demo-Fnf')`,
+    );
     await tx.execute(sql`delete from payroll_bank_files where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_payslips where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_register_rows where run_id in ${runs}`);
@@ -181,12 +299,7 @@ export async function removeFnfData(): Promise<void> {
     await tx.execute(sql`delete from document_versions where document_id in ${docs}`);
     await tx.execute(sql`delete from documents where id in ${docs}`);
   });
-  await removePayrollTeam(db, org, PREFIX);
-  // The logins of earlier runs keep their accounts but hold no role, so they never become approvers.
-  await pool.query(
-    `delete from role_assignments where org_id = $1 and user_id in (select id from users where org_id = $1 and name like '% Demo-Fnf')`,
-    [org],
-  );
+  await removePayrollTeam(db, org, prefix);
 }
 
 export interface FnfIds {
@@ -372,4 +485,203 @@ export async function createFnfStory(logins: {
     settlements: { chetan: chetan.id, bala: bala.id, dev: dev.id },
     bonusRunId: bonus.id,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// WP-39: a payment to a former employee (its own legal entity, `WPX`)
+
+export interface AfterExitIds {
+  entityId: string;
+  payGroupId: string;
+  bonusRunId: string;
+  /** Dev left on 15 December 2026, after September and October were paid. */
+  devPersonId: string;
+}
+
+/** A regular run computed, checked, approved, locked and paid by three people (services). */
+async function payRegular(
+  st: Awaited<ReturnType<typeof startStory>>,
+  month: string,
+  when: Date,
+  reference: string,
+): Promise<string> {
+  const { db } = database();
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db, actor, work);
+  pinAllClocks(when);
+  const run = await as(st.preparer, (s) =>
+    createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month }),
+  );
+  await as(st.preparer, (s) => queueCompute(s, { runId: run.id }, { now: when }));
+  if ((await runComputeSweep(db, { now: when })).failed > 0)
+    throw new Error(`${month} did not compute`);
+  await as(st.preparer, (s) => sendRun(s, { runId: run.id }));
+  const variance = await as(st.verifier, (s) => getVariance(s, { runId: run.id }));
+  const flagged = variance.people.filter((x) => x.flagged).map((x) => x.personId);
+  if (flagged.length)
+    await as(st.verifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
+  await as(st.verifier, (s) => verifyRun(s, { runId: run.id }));
+  await as(st.approver, (s) => approveRun(s, { runId: run.id }));
+  await as(st.preparer, (s) => lockRun(s, { runId: run.id }));
+  const paidOn = when.toISOString().slice(0, 10);
+  await as(st.verifier, (s) =>
+    recordPayment(s, { runId: run.id, paidOn, bankReference: reference }, { now: when }),
+  );
+  return run.id;
+}
+
+let afterExitStory: Awaited<ReturnType<typeof startStory>> | undefined;
+
+/**
+ * The after-exit story (invented), on the claims kit's lines: a team of its own paid from 1 April 2026;
+ * September and October 2026 paid; the bonus year is the calendar year (`calendarYearBonus`); Dev
+ * leaves on 15 December 2026 (never settled through the system) and keeps a sign-in of his own; the
+ * 2026 bonus run (ex-gratia above the eligibility wage), paid with January 2027, is computed and sent
+ * for approval; January's attendance is closed. The browser approves the bonus run;
+ * `payAfterExitJanuary` then pays January for everyone still employed, which leaves Dev's row to a
+ * supplementary run. The server's clocks stand on the story's day, 28 January 2027 (`AX_NOW`).
+ */
+export async function createAfterExitStory(logins: {
+  preparer: string;
+  verifier: string;
+  approver: string;
+  former: string;
+}): Promise<AfterExitIds> {
+  const t = await handle();
+  const { db, pool } = database();
+  pinServerClocks(AX_NOW);
+  // One after another: the pool has three connections and gives up waiting for one after 3 s.
+  const preparer = await actorOf(logins.preparer);
+  const verifier = await actorOf(logins.verifier);
+  const approver = await actorOf(logins.approver);
+  const employee = async (name: string) =>
+    (
+      await createCompStaff(t as never, { name: `${name} Wpx Demo-Fnf`, roleKey: 'employee' })
+    ).actor();
+  const st = await startStory(t as never, {
+    prefix: AX_PREFIX,
+    logins: {
+      preparer,
+      verifier,
+      releaser: verifier,
+      employees: {
+        asha: await employee('Asha'),
+        bala: await employee('Bala'),
+        chetan: await employee('Chetan'),
+      },
+    },
+  });
+  st.approver = approver;
+  afterExitStory = st;
+  const salt = [...AX_PREFIX].reduce((a, c) => a + c.charCodeAt(0), 0);
+  await addBank(st, 'dev', 7, salt);
+  pinAllClocks(at('2026-09-28'));
+  await closeAttendancePeriod(st.t, st.team, {
+    from: '2026-08-26',
+    to: '2026-09-25',
+    now: at('2026-09-28'),
+  });
+  await payRegular(st, '2026-09', at('2026-09-28'), 'WPX-E2E-SEP');
+  // Period close judges "ready" by its own clock, not the `now` passed in: move every clock first.
+  pinAllClocks(at('2026-10-28'));
+  await closeAttendancePeriod(st.t, st.team, {
+    from: '2026-09-26',
+    to: '2026-10-25',
+    holidays: ['2026-10-02'],
+    now: at('2026-10-28'),
+  });
+  await payRegular(st, '2026-10', at('2026-10-28'), 'WPX-E2E-OCT');
+  await runOutputsSweep(db, { deps: {} });
+
+  // Dev leaves on 15 December 2026 and keeps a sign-in of his own (as an employee).
+  const dev = st.team.fx.persons.dev;
+  await pool.query(
+    `update employments set end_date = '2026-12-15', end_reason = 'resignation' where person_id = $1 and end_date is null and continued_by_employment_id is null`,
+    [dev],
+  );
+  await pool.query(`update people set user_id = null where user_id = $1`, [logins.former]);
+  await pool.query(`update people set user_id = $1 where id = $2`, [logins.former, dev]);
+
+  // The 2026 bonus run, paid with January 2027: computed and sent for approval. The calendar-year
+  // policy is read only while a bonus run is a draft (made, recomputed, checked for staleness, sent),
+  // so it exists for these statements only and is gone before anything else runs.
+  pinAllClocks(at('2027-01-05'));
+  let bonusId: string;
+  try {
+    await calendarYearBonus(true);
+    const made = await withScope(db, preparer, (s) =>
+      createBonusRun(
+        s,
+        {
+          legalEntityId: st.team.fx.entityId,
+          yearOf: '2026-06-01',
+          ratePercent: '8.33',
+          exGratia: true,
+          payMonth: '2027-01-01',
+        },
+        { now: at('2027-01-05') },
+      ),
+    );
+    bonusId = made.id;
+    await withScope(db, preparer, (s) => sendBonusRun(s, { runId: bonusId }));
+  } finally {
+    await calendarYearBonus(false);
+  }
+  pinAllClocks(at('2027-01-27'));
+  await closeAttendancePeriod(st.t, st.team, {
+    from: '2026-12-26',
+    to: '2027-01-25',
+    now: at('2027-01-27'),
+  });
+
+  // For the run's journal and bank file: the entity's salary account and ledgers for the keys of a
+  // payment after exit (named for this package; removed with it).
+  await addDebitAccount(st);
+  for (const key of AX_LEDGER_KEYS)
+    await withScope(db, preparer, (s) =>
+      saveMapping(s, {
+        key,
+        ledger: `${key === 'net_payable' ? 'Salaries payable' : key === 'tds' ? 'TDS payable' : 'Bonus and ex-gratia'} Demo-Fnf`,
+        splitDepartment: false,
+        splitCostCentre: false,
+        effectiveFrom: AX_LEDGER_FROM,
+      }),
+    );
+  pinAllClocks(new Date(AX_NOW));
+  setSettlementsClockOverride(null);
+  return {
+    entityId: st.team.fx.entityId,
+    payGroupId: st.team.payGroupId,
+    bonusRunId: bonusId,
+    devPersonId: dev,
+  };
+}
+
+/**
+ * January 2027 for everyone still employed (after the browser approved the bonus run): it takes their
+ * bonus rows; Dev's is left to a supplementary run.
+ */
+export async function payAfterExitJanuary(): Promise<string> {
+  const st = afterExitStory;
+  if (!st) throw new Error('The after-exit story was not made in this process.');
+  const run = await payRegular(st, '2027-01', new Date(AX_NOW), 'WPX-E2E-JAN');
+  pinAllClocks(new Date(AX_NOW));
+  setSettlementsClockOverride(null);
+  return run;
+}
+
+/** Computes every queued run, as the worker would (the story's own instant). */
+export async function computeQueuedRuns(): Promise<void> {
+  const result = await runComputeSweep(database().db, { now: new Date(AX_NOW) });
+  if (result.failed > 0) throw new Error('A queued payroll run failed to compute.');
+}
+
+/** Makes a locked run's outputs (register, payslips rendered), as the worker would. */
+export async function makeOutputs(): Promise<void> {
+  const renderer = createChromiumPdfRenderer();
+  try {
+    await runOutputsSweep(database().db, { deps: { renderer } });
+  } finally {
+    await renderer.close();
+  }
 }

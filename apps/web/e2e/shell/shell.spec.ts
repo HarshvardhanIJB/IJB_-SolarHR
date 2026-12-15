@@ -216,3 +216,49 @@ for (const { key, name, seat, flag } of PERSON_CASES) {
     }
   });
 }
+
+/*
+ * A person is offered only what they may open: every link of the sidebar, and every tab along the top of a
+ * hiring screen they can reach, opens for someone who has left, for payroll, for a director and for IT support,
+ * and none answers "You don't have access" or "Record not found". (Whether each link is shown is decided by
+ * the permission the screen itself needs: see links-access.int.test.ts in the home package.) Desktop only: the
+ * phone shows the same entries in its "More" list.
+ */
+const OPEN_CHECKS = ['former_employee', 'payroll', 'director', 'it_support'];
+const REFUSED = /You don[’']t have access to|Record not found/;
+
+for (const role of OPEN_CHECKS) {
+  test(`every link in the navigation and the section tabs opens for ${role}`, async ({
+    page,
+    context,
+    baseURL,
+  }, info) => {
+    test.skip(info.project.name.endsWith('phone'), 'the phone lists the same entries under "More"');
+    test.setTimeout(300_000);
+    const name = ROLES.find((r) => r.role === role)!.name;
+    await signInAs(context, baseURL!, name, [role]);
+    await page.goto('/staff');
+    await settle(page);
+    await expect(page.locator('aside a[href]').first()).toBeVisible();
+    const hrefs = await page
+      .locator('aside a[href]')
+      .evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute('href')!))]);
+    expect(hrefs.length, `${role}: the navigation lists nothing`).toBeGreaterThan(1);
+    const seen = new Set<string>();
+    const refused: string[] = [];
+    const visit = async (href: string): Promise<void> => {
+      if (seen.has(href)) return;
+      seen.add(href);
+      await page.goto(href);
+      await settle(page);
+      const text = await page.locator('main').innerText();
+      if (REFUSED.test(text)) refused.push(href);
+      const tabs = await page
+        .locator('nav[aria-label="Hiring sections"] a[href]')
+        .evaluateAll((links) => links.map((a) => a.getAttribute('href')!));
+      for (const tab of tabs) await visit(tab);
+    };
+    for (const href of hrefs) await visit(href);
+    expect(refused, `${role}: links that lead to a refusal`).toEqual([]);
+  });
+}
