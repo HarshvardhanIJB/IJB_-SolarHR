@@ -1,5 +1,5 @@
-import { and, eq, sql } from '@solarhr/db/orm';
-import { employmentDetails, employments, people } from '@solarhr/db';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { employmentDetails, employments, exitCases, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -18,7 +18,8 @@ import { employmentDetailsInput, parseInput } from './validation';
  * Job facts of an employment (PPL-03): employee code, date of joining, employment type,
  * confirmation and exit dates. The code is issued once from the `employee_code` number sequence
  * of the person's legal entity: it is never reused and never renumbered, because a code that
- * exists is returned as it is.
+ * exists is returned as it is. The exit date and reason of an employment with an approved exit case
+ * belong to the case (WP-54): only offboarding writes them then.
  */
 
 export type EmploymentDetailsRow = typeof employmentDetails.$inferSelect;
@@ -58,6 +59,8 @@ export async function updateEmploymentDetails(
   s: ScopedSession,
   employmentId: string,
   input: unknown,
+  /** Set only by offboarding, writing the exit of its own case. */
+  options: { fromExitCase?: boolean } = {},
 ) {
   const employment = await requireEmploymentManage(s, employmentId);
   const data = parseInput(employmentDetailsInput, input);
@@ -88,6 +91,22 @@ export async function updateEmploymentDetails(
   }
   if (merged.exitDate && merged.dateOfJoining && merged.exitDate < merged.dateOfJoining) {
     throw new ValidationError('errors.people.badRange');
+  }
+  const exitChanges =
+    (data.exitDate !== undefined && data.exitDate !== (existing?.exitDate ?? null)) ||
+    (data.exitReason !== undefined && data.exitReason !== (existing?.exitReason ?? null));
+  if (exitChanges && !options.fromExitCase) {
+    const [owned] = await s.tx
+      .select({ id: exitCases.id })
+      .from(exitCases)
+      .where(
+        and(
+          eq(exitCases.orgId, s.actor.orgId),
+          eq(exitCases.employmentId, employmentId),
+          inArray(exitCases.stage, ['approved', 'left']),
+        ),
+      );
+    if (owned) throw new ConflictError('errors.people.exitFromCase');
   }
   const values = Object.fromEntries(
     Object.entries(data).filter(([, value]) => value !== undefined),

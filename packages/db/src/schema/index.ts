@@ -33,3 +33,4 @@ export * from './assets';
 export * from './movements';
 export * from './profile-requests';
 export * from './settlements';
+export * from './offboarding';

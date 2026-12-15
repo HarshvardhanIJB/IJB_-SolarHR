@@ -27,7 +27,8 @@ export type ModuleKey =
   | 'rules'
   | 'templates'
   | 'assets'
-  | 'movements';
+  | 'movements'
+  | 'offboarding';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -192,6 +193,27 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'movements_move',
     module: 'movements',
     screen: (id) => `/staff/people/moves/${id}`,
+  },
+  // An exit is decided on its case, where the notice, the last working day and the release are.
+  'offboarding.resignation': {
+    key: 'offboarding_resignation',
+    module: 'offboarding',
+    screen: (id) => `/staff/people/exits/${id}`,
+  },
+  'offboarding.termination': {
+    key: 'offboarding_termination',
+    module: 'offboarding',
+    screen: (id) => `/staff/people/exits/${id}`,
+  },
+  'offboarding.separation': {
+    key: 'offboarding_separation',
+    module: 'offboarding',
+    screen: (id) => `/staff/people/exits/${id}`,
+  },
+  'offboarding.change': {
+    key: 'offboarding_change',
+    module: 'offboarding',
+    screen: (id) => `/staff/people/exits/changes/${id}`,
   },
   'assets.recovery': {
     key: 'assets_recovery',

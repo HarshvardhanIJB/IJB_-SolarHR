@@ -29,6 +29,8 @@ import {
   Users,
   UsersRound,
   Wallet,
+  DoorOpen,
+  ListChecks,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -52,6 +54,9 @@ const ICONS: Record<string, ReactNode> = {
   'my-leave': <CalendarCheck />,
   'my-record': <UserRound />,
   'my-assets': <Laptop />,
+  'my-exit': <DoorOpen />,
+  exits: <DoorOpen />,
+  'exit-clearance': <ListChecks />,
   assets: <Package />,
   celebrations: <Cake />,
   moves: <ArrowLeftRight />,

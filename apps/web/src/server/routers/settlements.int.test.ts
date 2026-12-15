@@ -59,6 +59,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       receivedOn: '2026-09-01',
       reference: 'REF-001',
     }),
+  'settlements.settlement.recordLateRecovery': (c) =>
+    c.settlements.settlement.recordLateRecovery({ id: ID }),
   'settlements.settlement.reopen': (c) =>
     c.settlements.settlement.reopen({ id: ID, reason: 'Router test' }),
   'settlements.settlement.requestStatement': (c) =>
@@ -113,6 +115,7 @@ const PREPARE = [
   'settlements.settlement.cancel',
   'settlements.settlement.send',
   'settlements.settlement.recordRecovery',
+  'settlements.settlement.recordLateRecovery',
   'settlements.settlement.reopen',
 ];
 const STATEMENT = ['settlements.statement.mine', 'settlements.statement.download'];

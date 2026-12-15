@@ -128,7 +128,8 @@ export function RequestDetail({
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{tk(`${kindKey(type)}.name` as never)}</Badge>
           <RequestStatus
-            status={request.status}
+            // A request HR closed by hand was not taken back by its maker, and says so.
+            status={trail.some((item) => item.closedByHr) ? 'closed_by_hr' : request.status}
             stepName={activeStep?.name ?? null}
             className="max-w-full"
           />
@@ -176,6 +177,13 @@ export function RequestDetail({
                     {' · '}
                     {formatDate(item.occurredOn, 'en-IN', 'short')}
                   </span>
+                ) : item.closedByHr ? (
+                  <>
+                    <span className="font-medium">{tt('closed_by_hr')}</span>{' '}
+                    <span className="text-text-2">
+                      · {formatDate(item.occurredOn, 'en-IN', 'short')}
+                    </span>
+                  </>
                 ) : (
                   <>
                     <span className="font-medium">

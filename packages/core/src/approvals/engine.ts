@@ -26,7 +26,7 @@ import {
   type ApprovalRequestRow,
 } from './registry';
 import { resolveRule, type ApproverRule } from './resolution';
-import { notSubjectOfRequest, subjectUserIds } from './subject';
+import { hiddenFromViewer, notSubjectOfRequest, subjectUserIds } from './subject';
 import { findActiveWorkflow, getWorkflowSteps, type WorkflowRow } from './workflows';
 
 /*
@@ -604,6 +604,8 @@ export async function canViewRequest(
   if (s.actor.kind === 'system') return true;
   if (!me) return false;
   if (request.makerId === me || request.submittedBy === me) return true;
+  // An open request whose type hides it from its subject is not theirs to see, by any right.
+  if (await hiddenFromViewer(s, request, me)) return false;
   const assignments = await s.tx
     .select({
       approverId: approvalAssignments.approverId,
@@ -1046,6 +1048,55 @@ export async function withdrawRequest(
     updated,
     input.comment ?? null,
   );
+  return updated;
+}
+
+/**
+ * Closes an open request whose matter fell away by someone else's act, not its maker's (an exit
+ * request set aside for the person's own resignation, WP-54). Refused to any session but the system
+ * actor's, and for any type that did not declare `systemWithdrawable`: the calling module answers
+ * for the authority, and names the record that caused it. Recorded as a withdrawal by the system,
+ * with the reason and the record that caused it, in the trail and the audit log. Who could read the
+ * request before still can: its maker, its approvers (their assignments stay, cancelled) and the
+ * holders of the reading permissions; as with any withdrawal, a delegate of a pending approver no
+ * longer does.
+ */
+export async function withdrawRequestAsSystem(
+  s: ScopedSession,
+  id: string,
+  input: {
+    comment: string;
+    causedBy: { entityType: string; entityId: string };
+    /** Staff closed it by hand: the trail then says HR did, not that its maker took it back. */
+    closedBy?: 'hr';
+  },
+  options: ActionOptions = {},
+): Promise<ApprovalRequestRow> {
+  if (s.actor.kind !== 'system') throw new AccessDeniedError();
+  if (!input.causedBy.entityType || !input.causedBy.entityId)
+    throw new Error('A system withdrawal names the record that caused it');
+  const at = options.now ?? new Date();
+  const request = await lockRequest(s, id);
+  if (!getApprovalEntity(request.entityType).systemWithdrawable) throw new AccessDeniedError();
+  if (request.status !== 'pending' && request.status !== 'sent_back') {
+    throw new ConflictError('errors.approvals.notOpen');
+  }
+  await record(s, request, {
+    action: 'withdraw',
+    at,
+    system: true,
+    comment: input.comment,
+    metadata: {
+      reason: input.comment,
+      causedByEntityType: input.causedBy.entityType,
+      causedByEntityId: input.causedBy.entityId,
+      ...(input.closedBy ? { closedBy: input.closedBy } : {}),
+    },
+    status: { before: request.status, after: 'withdrawn' },
+  });
+  await closeRound(s, request, 'cancelled', at);
+  const updated = await setRequestStatus(s, request, 'withdrawn', at);
+  await runHandler(s, getApprovalEntity(request.entityType).onWithdrawn, updated, input.comment);
   return updated;
 }
 

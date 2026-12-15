@@ -29,7 +29,7 @@ import {
 } from './engine';
 import { runSlaSweep } from './escalation';
 import type { ApprovalFacts } from './facts';
-import { getRequestDetail, inboxCounts, listInbox } from './queries';
+import { getRequestDetail, inboxCounts, listInbox, searchRequests } from './queries';
 import { defineApprovalEntity, type ApprovalEntityDef, type ApprovalSubjectKind } from './registry';
 import { insertWorkflowVersion, type WorkflowInput } from './workflows';
 import { runner } from './test-fixture';
@@ -1250,6 +1250,116 @@ describe.skipIf(!gate.available)('approval subject rule (database)', () => {
         fallbackRoleKey: 'no_such_role',
       });
       expect(await eventsFor(request.id, 'approvals.request.no_other_approver')).toEqual([]);
+    });
+  });
+
+  /*
+   * `hiddenFromSubject` (WP-54, a termination): while a request of such a type is open, the person
+   * it is about gets nothing of it from any engine read, whatever they hold (the requests' own
+   * reading permission, `approvals.request.read`, managing approvals), unless they made it. Once
+   * decided, the ordinary reads apply. An entity without the option is unchanged.
+   */
+  describe('requests hidden from their subject', () => {
+    const HIDDEN = 'test.hidden_exit';
+    const READ = 'test.hidden_exit.read';
+
+    beforeAll(async () => {
+      defineApprovalEntity({
+        entityType: HIDDEN,
+        subject: 'person',
+        readPermission: READ,
+        hiddenFromSubject: true,
+      });
+      await insertWorkflowVersion(db, t.orgId, ONE_STEP(HIDDEN, 'hr_admin', 'admin'));
+      // Payroll holds the entity's own reading permission (and not approvals.request.read).
+      await db
+        .insert(rolePermissions)
+        .values({ orgId: t.orgId, roleId: t.id('role:payroll'), permission: READ })
+        .onConflictDoNothing();
+    });
+
+    /** Everything the engine reads for `key` about one request. */
+    const seen = async (key: string, requestId: string) => {
+      const detail = await errorOf(r.as(key, (s) => getRequestDetail(s, requestId)));
+      // Search itself needs `approvals.request.read`: without it there is nothing to find.
+      const search = await r
+        .as(key, (s) => searchRequests(s, { limit: 500 }))
+        .catch((error: unknown) => {
+          if (error instanceof AccessDeniedError) return [];
+          throw error;
+        });
+      return {
+        detail: detail instanceof NotFoundError ? 'not found' : 'visible',
+        search: search.some((row) => row.id === requestId),
+        inbox: (await inboxIds(key)).includes(requestId),
+      };
+    };
+    const NOTHING = { detail: 'not found', search: false, inbox: false };
+
+    it.each([
+      ['director', 'holds approvals.request.read'],
+      ['payroll', 'holds the entity’s own reading permission'],
+      ['hradmin', 'manages approvals and holds the deciding role'],
+    ])('a subject who %s (%s) sees nothing while it is open', async (key) => {
+      const counts = await r.as(key, (s) => inboxCounts(s));
+      const request = await submit('employee', HIDDEN, person.get(key)!);
+      expect(await seen(key, request.id)).toEqual(NOTHING);
+      expect(await r.as(key, (s) => inboxCounts(s))).toEqual(counts);
+      // Someone else who may read it still does.
+      const other = key === 'director' ? 'hradmin' : 'director';
+      expect((await seen(other, request.id)).detail).toBe('visible');
+    });
+
+    it('stays hidden when sent back, and the ordinary reads apply once it is approved', async () => {
+      const request = await submit('employee', HIDDEN, person.get('director')!);
+      await r.as('hradmin', (s) => sendBackRequest(s, request.id, { comment: 'Add the dates' }));
+      expect(await seen('director', request.id)).toEqual(NOTHING);
+      await r.as('employee', (s) => resubmitRequest(s, request.id));
+      const approver = (await pendingApprovers(request.id))[0]!;
+      const key = approver === uid('hradmin') ? 'hradmin' : 'hrexec';
+      await r.as(key, (s) => approveRequest(s, request.id));
+      expect((await seen('director', request.id)).detail).toBe('visible');
+      expect((await seen('director', request.id)).search).toBe(true);
+    });
+
+    it('stays hidden when rejected', async () => {
+      const request = await submit('employee', HIDDEN, person.get('director')!);
+      const approver = (await pendingApprovers(request.id))[0]!;
+      const key = approver === uid('hradmin') ? 'hradmin' : 'hrexec';
+      await r.as(key, (s) => rejectRequest(s, request.id, { comment: 'Not this time' }));
+      expect(await seen('director', request.id)).toEqual(NOTHING);
+    });
+
+    it('neither search nor a count of it grows for a subject who reads requests', async () => {
+      const count = async () =>
+        (await r.as('director', (s) => searchRequests(s, { limit: 500 }))).length;
+      const before = await count();
+      await submit('employee', HIDDEN, person.get('director')!);
+      expect(await count()).toBe(before);
+      // The same about an entity without the option is found: the option is what hides it.
+      await submit('employee', 'leave.request', person.get('director')!);
+      expect(await count()).toBe(before + 1);
+    });
+
+    it('a subject who made the request (a resignation) still sees it', async () => {
+      const request = await submit('director', HIDDEN, person.get('director')!);
+      const view = await seen('director', request.id);
+      expect(view.detail).toBe('visible');
+      expect(view.search).toBe(true);
+      expect(view.inbox).toBe(false);
+    });
+
+    it('a subject given as a user id is hidden too', async () => {
+      const request = await submit('employee', HIDDEN, uid('director'));
+      expect(await seen('director', request.id)).toEqual(NOTHING);
+    });
+
+    it('an entity without the option is unchanged: its subject who may read requests sees it', async () => {
+      const request = await submit('employee', 'leave.request', person.get('director')!);
+      const view = await seen('director', request.id);
+      expect(view.detail).toBe('visible');
+      expect(view.search).toBe(true);
+      expect(view.inbox).toBe(false);
     });
   });
 });

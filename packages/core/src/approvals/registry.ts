@@ -81,6 +81,19 @@ export interface ApprovalEntityDef {
   currentSubjects?: (s: ScopedSession, request: ApprovalRequestRow) => Promise<readonly string[]>;
   /** Extra permission whose holders (in scope of the request) may read requests of this type. */
   readPermission?: string;
+  /**
+   * While a request of this type is open (pending or sent back), the person it is about does not
+   * see it through any engine read (detail, search, inbox and counts), whatever they hold, unless
+   * they made or submitted it. Off by default. Once approved, the reads apply as for any request;
+   * a rejected or withdrawn one stays hidden.
+   * For requests whose very existence must not reach their subject early (a termination).
+   */
+  hiddenFromSubject?: boolean;
+  /**
+   * Module code may close an open request of this type that its maker did not take back, as the
+   * system (`withdrawRequestAsSystem`). Off by default: every other type refuses it.
+   */
+  systemWithdrawable?: boolean;
   onApproved?: ApprovalOutcomeHandler;
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;
@@ -122,6 +135,11 @@ export function getApprovalEntity(entityType: string): ApprovalEntityDef {
 
 export function findApprovalEntity(entityType: string): ApprovalEntityDef | undefined {
   return entities.get(entityType);
+}
+
+/** Entity types whose open requests are hidden from their subject (`hiddenFromSubject`). */
+export function entityTypesHiddenFromSubject(): string[] {
+  return [...entities.values()].filter((def) => def.hiddenFromSubject).map((def) => def.entityType);
 }
 
 /** Entity types whose subject can change after submission (they declare `currentSubjects`). */
