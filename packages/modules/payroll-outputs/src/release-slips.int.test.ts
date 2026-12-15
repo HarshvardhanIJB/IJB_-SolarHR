@@ -64,7 +64,9 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     await lockSeptember(a, { releaseHeld: true });
     await lockSeptember(b, {
       releaseHeld: true,
-      // Dev leaves at the end of August (set directly: the exit workflow is not what is tested here).
+      // Dev leaves at the end of August. Set directly in the database: the exit workflow is not what
+      // is tested here (offboarding's exit-case rule is a service check, `errors.people.exitFromCase`,
+      // and no exit case exists for Dev; payroll picks members by employment dates only).
       beforeRun: async () => {
         await db()
           .update(employments)
