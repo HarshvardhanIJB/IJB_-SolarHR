@@ -43,7 +43,9 @@ async function overlapsIn(work: () => Promise<unknown>): Promise<string[]> {
   const original = pg.Client.prototype.query;
   const running = new WeakMap<object, number>();
   const overlaps: string[] = [];
+  let seen = 0;
   pg.Client.prototype.query = function watched(this: pg.Client, ...args: unknown[]) {
+    seen += 1;
     const before = running.get(this) ?? 0;
     const first = args[0] as string | { text?: string };
     if (before > 0) overlaps.push(typeof first === 'string' ? first : (first.text ?? '?'));
@@ -68,6 +70,8 @@ async function overlapsIn(work: () => Promise<unknown>): Promise<string[]> {
   } finally {
     pg.Client.prototype.query = original;
   }
+  // A watch that sees nothing would pass whatever the code does.
+  expect(seen).toBeGreaterThan(0);
   return overlaps;
 }
 

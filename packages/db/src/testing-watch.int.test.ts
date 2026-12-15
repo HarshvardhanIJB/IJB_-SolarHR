@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { describe, expect, it } from 'vitest';
 import { createTestDatabase, isDatabaseReachable } from './testing';
 
@@ -26,5 +27,24 @@ describe.skipIf(!available)('a test database and overlapping queries', () => {
     await Promise.all([connection.query('select 5'), connection.query('select 6')]);
     connection.release();
     await expect(test.drop()).rejects.toThrow(/1 query\(ies\) started[\s\S]*select 6/);
+  });
+
+  it('leaves a patch of the driver’s prototype in charge, so tests that count queries still do', async () => {
+    const test = await createTestDatabase(baseUrl, { migrate: false });
+    const connection = await test.client.pool.connect();
+    const original = pg.Client.prototype.query;
+    let counted = 0;
+    pg.Client.prototype.query = function count(this: pg.Client, ...args: unknown[]) {
+      counted += 1;
+      return (original as (...a: unknown[]) => unknown).apply(this, args);
+    } as typeof original;
+    try {
+      await connection.query('select 7');
+    } finally {
+      pg.Client.prototype.query = original;
+    }
+    connection.release();
+    expect(counted).toBe(1);
+    await expect(test.drop()).resolves.toBeUndefined();
   });
 });

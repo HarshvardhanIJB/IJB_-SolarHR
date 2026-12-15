@@ -342,6 +342,8 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       process.stdout.write(
         `queries: home employee ${employee}, manager ${manager}, hr ${hr}, team ${team}\n`,
       );
+      // The counter must be seeing the queries: a budget is met by counting nothing.
+      expect(employee).toBeGreaterThan(20);
       expect(employee).toBeLessThan(150);
       expect(manager).toBeLessThan(200);
       expect(hr).toBeLessThan(200);

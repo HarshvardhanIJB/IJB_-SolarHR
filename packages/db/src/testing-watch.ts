@@ -37,7 +37,9 @@ export function watchOverlappingQueries(pool: pg.Pool): () => readonly string[] 
   const overlaps: string[] = [];
   pool.on('connect', (client) => {
     const connection = client as unknown as { query: Query };
-    const original = connection.query;
+    // Looked up at each call, not kept: a test that patches `pg.Client.prototype.query` to count or
+    // watch queries must still see them.
+    const prototype = Object.getPrototypeOf(connection) as { query: Query };
     // The queries sent and not yet answered, oldest first.
     const running: string[] = [];
     connection.query = function watched(this: unknown, ...args: unknown[]) {
@@ -57,9 +59,9 @@ export function watchOverlappingQueries(pool: pg.Pool): () => readonly string[] 
           done();
           (last as Query)(...result);
         };
-        return original.apply(this, args);
+        return prototype.query.apply(this, args);
       }
-      const result = original.apply(this, args);
+      const result = prototype.query.apply(this, args);
       const promise = result as Partial<PromiseLike<unknown>> | undefined;
       // A submittable (a cursor or a stream) is handed back as it is: it cannot be followed.
       if (typeof promise?.then === 'function') void promise.then(done, done);
