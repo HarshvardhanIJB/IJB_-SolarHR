@@ -25,6 +25,7 @@
     "@solarhr/module-joining": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-movements": "workspace:*",
+    "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-org": "workspace:*",

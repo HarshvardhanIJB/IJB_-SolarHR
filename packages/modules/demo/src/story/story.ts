@@ -1,3 +1,6 @@
+// Registers offboarding's clearance gate in front of final settlements: without any gate the
+// settlements service lets nothing go forward (as the web server and the worker require it too).
+import '@solarhr/module-offboarding';
 import { assertDemoDatabase, findOrgIdBySlug } from '@solarhr/core';
 import { eq } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
