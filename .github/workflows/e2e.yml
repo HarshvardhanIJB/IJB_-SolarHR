@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home shell demo'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo'
         type: string
         default: all
       pin_now:
@@ -123,7 +123,7 @@ jobs:
             ['offers', 'onboarding', 'joining'],
             ['payroll', 'payout', 'stat'],
             ['exp', 'fnf', 'ast'],
-            ['home', 'shell', 'demo'],
+            ['home', 'off', 'shell', 'demo'],
           ];
           const ALL = LANES.flat();
 
@@ -153,6 +153,7 @@ jobs:
             settlements: ['fnf'],
             assets: ['ast'],
             movements: ['ast'],
+            offboarding: ['off'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -162,8 +163,8 @@ jobs:
           const STAFF_AREA = {
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
             payroll: ['payroll', 'payout', 'fnf'],
-            people: ['people', 'ast', 'joining'],
-            me: ['home', 'ast', 'exp', 'payout'],
+            people: ['people', 'ast', 'joining', 'off'],
+            me: ['home', 'ast', 'exp', 'payout', 'off'],
             company: ['home', 'ast'],
             settings: ['org', 'rules'],
             account: ['basics'],
@@ -406,6 +407,8 @@ jobs:
               fnf) projects='fnf*' only=E2E_FNF_ONLY ;;
               ast) projects='ast*' only=E2E_AST_ONLY ;;
               home) projects='home*' only=E2E_HOME_ONLY ;;
+              # Not `off*`: that pattern is also every `offers` project.
+              off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               demo) projects='demo' only=E2E_DEMO ;;
               *)
