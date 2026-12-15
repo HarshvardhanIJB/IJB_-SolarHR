@@ -98,7 +98,7 @@ export async function createTestDatabase(
       const seen = overlaps();
       if (seen.length > 0) {
         throw new Error(
-          `${seen.length} query(ies) started on a connection still answering another (run one session's reads one after another):\n${[...new Set(seen)].slice(0, 10).join('\n')}`,
+          `${seen.length} query(ies) started on a connection still answering another (run one session's reads one after another):\n${[...new Set(seen)].join('\n')}`,
         );
       }
     },

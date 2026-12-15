@@ -13,7 +13,8 @@ type Query = (...args: unknown[]) => unknown;
 
 function textOf(query: unknown): string {
   const text = typeof query === 'string' ? query : (query as { text?: string } | undefined)?.text;
-  return (text ?? '(unknown query)').replace(/\s+/g, ' ').slice(0, 140);
+  // Long enough to reach the table names, which come after a long column list.
+  return (text ?? '(unknown query)').replace(/\s+/g, ' ').slice(0, 600);
 }
 
 /** The project's own frames of the current stack, to say who started the query. */
@@ -37,12 +38,18 @@ export function watchOverlappingQueries(pool: pg.Pool): () => readonly string[] 
   pool.on('connect', (client) => {
     const connection = client as unknown as { query: Query };
     const original = connection.query;
-    let running = 0;
+    // The queries sent and not yet answered, oldest first.
+    const running: string[] = [];
     connection.query = function watched(this: unknown, ...args: unknown[]) {
-      if (running > 0) overlaps.push(`${textOf(args[0])} [${callers()}]`);
-      running += 1;
+      const text = textOf(args[0]);
+      const busyWith = running[0];
+      if (busyWith !== undefined) {
+        // A lazy query is sent from a microtask, so the stack may name no caller: both texts do.
+        overlaps.push(`${text}\n    while answering: ${busyWith}\n    from: ${callers() || '?'}`);
+      }
+      running.push(text);
       const done = () => {
-        running -= 1;
+        running.shift();
       };
       const last = args.at(-1);
       if (typeof last === 'function') {
