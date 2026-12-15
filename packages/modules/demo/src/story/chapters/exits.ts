@@ -497,9 +497,13 @@ async function equipment(ctx: StoryContext, tally: Tally, person: PersonRef) {
   if (unsigned)
     await on(ctx, issuedOn, '16:00', () =>
       asOn(ctx, BHARAT.login, issuedOn, (s) =>
-        signHandover(s, { handoverId: unsigned.id, method: 'typed', typedName: person.name }, {
-          store,
-        }),
+        signHandover(
+          s,
+          { handoverId: unsigned.id, method: 'typed', typedName: person.name },
+          {
+            store,
+          },
+        ),
       ),
     );
 }
@@ -512,9 +516,7 @@ async function assetClearance(
   personId: string,
   date: string,
 ) {
-  const view = await on(ctx, date, '15:00', () =>
-    ctx.as(HR, (s) => clearanceView(s, personId)),
-  );
+  const view = await on(ctx, date, '15:00', () => ctx.as(HR, (s) => clearanceView(s, personId)));
   let clearance = view.clearance;
   if (view.outstanding.length > 0 && (!clearance || clearance.status === 'approved')) {
     await on(ctx, date, '15:00', () => ctx.as(HR, (s) => openExitAssetClearance(s, caseId)));
@@ -541,9 +543,7 @@ async function assetClearance(
   }
   const now = (await ctx.as(HR, (s) => clearanceView(s, personId))).clearance;
   if (now?.status === 'pending') {
-    await on(ctx, date, '17:00', () =>
-      ctx.as(HR_CHECKER, (s) => approveClearance(s, clearanceId)),
-    );
+    await on(ctx, date, '17:00', () => ctx.as(HR_CHECKER, (s) => approveClearance(s, clearanceId)));
     tally.add('asset clearances approved');
   }
 }

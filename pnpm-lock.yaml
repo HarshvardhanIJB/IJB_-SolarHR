@@ -447,6 +447,9 @@ importers:
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../movements
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../offboarding
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../offers
