@@ -11,3 +11,4 @@ playwright-report/
 test-results/
 **/migrations/meta/
 next-env.d.ts
+.claude/

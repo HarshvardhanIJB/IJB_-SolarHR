@@ -56,3 +56,6 @@ apps/web/e2e/payroll-outputs/.auth/
 apps/web/e2e/settlements/.auth/
 apps/web/e2e/statutory/.auth/
 apps/web/e2e/expenses/.auth/
+
+# Local planning checklist
+PROGRESS.md
