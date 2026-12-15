@@ -40,6 +40,7 @@ import {
   VERIFIER_STATE as FNF_VERIFIER_STATE,
 } from './e2e/settlements/env';
 import { AST_HR_STATE } from './e2e/assets/env';
+import { OFF_HR_STATE } from './e2e/offboarding/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -1481,6 +1482,89 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Offboarding (WP-54; OFF-01..06). Needs the database and MinIO. `off-setup` makes invented people on
+    // seats of their own (OFF-*: a manager and four people reporting to them), desks that clear items and two
+    // HR people, one approved resignation for the screens, and signs everyone in; the screens run first (1440
+    // and 360 px, light and dark), then the story (resign → accept → approve → clearance → settlement →
+    // left → letters → vacant seat and requisition; then a termination), then the set-aside stories, then
+    // the keyboard check.
+    // `off-cleanup` (teardown) removes only this package's rows. E2E_OFF_ONLY=true skips the projects before
+    // it (it uses none of their data).
+    {
+      name: 'off-setup',
+      testMatch: /offboarding\/setup\.spec\.ts/,
+      teardown: 'off-cleanup',
+      dependencies: process.env.E2E_OFF_ONLY ? [] : ['ast-keyboard'],
+    },
+    { name: 'off-cleanup', testMatch: /offboarding\/cleanup\.spec\.ts/ },
+    {
+      name: 'off',
+      testMatch: /offboarding\/screens\.spec\.ts/,
+      dependencies: ['off-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        storageState: OFF_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'off-phone',
+      testMatch: /offboarding\/screens\.spec\.ts/,
+      dependencies: ['off-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        storageState: OFF_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'off-flow',
+      testMatch: /offboarding\/flow\.spec\.ts/,
+      dependencies: ['off', 'off-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      // A resignation beside a hidden request: a story with pictures of its own at both widths.
+      name: 'off-aside',
+      testMatch: /offboarding\/set-aside\.spec\.ts/,
+      dependencies: ['off-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'off-keyboard',
+      testMatch: /offboarding\/keyboard\.spec\.ts/,
+      dependencies: ['off-aside'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1488,7 +1572,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['ast-keyboard'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['off-keyboard'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

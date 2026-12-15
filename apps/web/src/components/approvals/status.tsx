@@ -9,6 +9,7 @@ const TONES = {
   rejected: 'negative',
   sent_back: 'warning',
   withdrawn: 'neutral',
+  closed_by_hr: 'neutral',
 } as const;
 
 /** Where a request stands, in words: a pending one says which step it waits on. */

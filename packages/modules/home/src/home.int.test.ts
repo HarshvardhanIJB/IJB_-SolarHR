@@ -1,10 +1,11 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, people } from '@solarhr/db';
+import { approvalRequests, exitCases, people } from '@solarhr/db';
 import {
   approveRequest,
   createDelegation,
+  loadActor,
   sendBackRequest,
   withScope,
   type Actor,
@@ -20,6 +21,13 @@ import {
   requestRegularisation,
 } from '@solarhr/module-attendance';
 import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
+import {
+  closeSentBack,
+  decideExit,
+  raiseExit,
+  resign,
+  withdrawExit,
+} from '@solarhr/module-offboarding';
 import { addEmployeeLogin, grantRole, ist, pinClocks, seedHomeForTest } from './testing';
 import {
   delegateCandidates,
@@ -462,5 +470,81 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
     expect(rows.length).toBeGreaterThan(5);
     const team = await as(sameer, (s) => loadTeam(s, { now: NOW }));
     expect(team.members.map((m) => m.personId)).not.toContain(sameerPerson);
+  });
+
+  it('never asks HR to raise a proposed exit of their own', async () => {
+    const own = t.id('person:POS-0002');
+    await t.client.db.update(people).set({ userId: null }).where(eq(people.userId, kavita.userId!));
+    await t.client.db.update(people).set({ userId: kavita.userId }).where(eq(people.id, own));
+    const propose = (personId: string) =>
+      t.client.pool.query(
+        `insert into exit_cases (org_id, person_id, employment_id, reason, origin, stage, raised_on,
+                                 notice_start, proposed_last_day, proposal_key)
+         select e.org_id, e.person_id, e.id, 'end_of_contract', 'proposed', 'proposed', $2, $2,
+                '2027-01-31', 'test:' || e.id
+           from employments e
+          where e.person_id = $1 and e.continued_by_employment_id is null`,
+        [personId, TODAY],
+      );
+    const proposals = async () =>
+      (await as(kavita, (s) => loadHome(s, { now: NOW }))).needsOrdered.filter(
+        (n) => n.kind === 'exit_proposal',
+      );
+    await propose(own);
+    expect(await proposals()).toEqual([]);
+    await propose(t.id('person:POS-0011'));
+    expect(await proposals()).toMatchObject([{ count: 1 }]);
+  });
+
+  it('shows a leaver the same home when a request they cannot see stands beside their resignation', async () => {
+    // The day offboarding reads is the real one; this home's own clock stays pinned.
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+    const today = day.format(new Date());
+    const far = day.format(new Date(Date.now() + 150 * 86_400_000));
+    const leaver = await loadActor(t.client.db, { orgId: t.orgId, userId: lakshmi.userId! });
+    const needs = async () => (await as(leaver, (s) => loadHome(s, { now: NOW }))).needsOrdered;
+    const plain = await as(leaver, (s) => resign(s, {}));
+    const ordinary = await needs();
+    await as(leaver, (s) => withdrawExit(s, plain.id));
+    await as(await t.actor('hrexec'), (s) =>
+      raiseExit(s, {
+        personId: t.id('person:POS-0007'),
+        reason: 'termination',
+        noticeStart: today,
+        lastDay: far,
+        release: 'none',
+      }),
+    );
+    await as(leaver, (s) => resign(s, {}));
+    expect(await needs()).toEqual(ordinary);
+  });
+
+  it('shows one entry, HR’s, for a resignation HR closed', async () => {
+    const leaver = await loadActor(t.client.db, { orgId: t.orgId, userId: lakshmi.userId! });
+    const [row] = await t.client.db
+      .select()
+      .from(exitCases)
+      .where(and(eq(exitCases.personUserId, lakshmi.userId!), eq(exitCases.stage, 'pending')));
+    const approverId = (
+      await t.client.pool.query<{ id: string }>(
+        `select approver_id as id from approval_assignments
+          where request_id = $1 and status = 'pending' limit 1`,
+        [row!.approvalRequestId],
+      )
+    ).rows[0]!.id;
+    const approver = await loadActor(t.client.db, { orgId: t.orgId, userId: approverId });
+    await as(approver, (s) =>
+      decideExit(s, { caseId: row!.id, action: 'send_back', comment: 'Name the handover' }),
+    );
+    await as(await t.actor('hradmin'), (s) =>
+      closeSentBack(s, { caseId: row!.id, reason: 'Not sent again (invented)' }),
+    );
+    const view = await as(leaver, (s) =>
+      requestDetailView(s, row!.approvalRequestId!, { now: NOW }),
+    );
+    expect(view.trail.filter((e) => e.action === 'withdraw')).toMatchObject([
+      { closedByHr: true, comment: 'Not sent again (invented)' },
+    ]);
+    expect(view.trail.filter((e) => e.closedByHr)).toHaveLength(1);
   });
 });

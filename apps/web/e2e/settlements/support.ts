@@ -1,3 +1,5 @@
+// The settlement gate of offboarding, registered here as the server registers it.
+import '@solarhr/module-offboarding';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

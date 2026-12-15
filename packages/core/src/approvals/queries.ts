@@ -24,7 +24,7 @@ import type { ScopedSession } from '../access/scope';
 import { AccessDeniedError } from '../errors';
 import { activeDelegationsTo, orgBusinessDate } from './delegations';
 import { getVisibleRequest, NO_OTHER_APPROVER } from './engine';
-import { notSubjectOfRequest, subjectUserIds } from './subject';
+import { notHiddenFromSubject, notSubjectOfRequest, subjectUserIds } from './subject';
 import {
   approvalRequestsResource,
   entityTypesWithCurrentSubjects,
@@ -345,8 +345,10 @@ export async function searchRequests(
     offset?: number | undefined;
   } = {},
 ) {
+  const me = requireUser(s);
   return s.list(approvalRequestsResource, {
     where: and(
+      notHiddenFromSubject(me),
       options.status ? eq(approvalRequests.status, options.status) : undefined,
       options.entityType ? eq(approvalRequests.entityType, options.entityType) : undefined,
     ),

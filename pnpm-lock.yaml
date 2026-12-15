@@ -80,6 +80,9 @@ importers:
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../../packages/modules/movements
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/offboarding
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
@@ -216,6 +219,9 @@ importers:
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../../packages/modules/movements
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../../packages/modules/offboarding
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../../packages/modules/offers
@@ -512,6 +518,9 @@ importers:
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../movements
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../offboarding
       '@solarhr/module-offers':
         specifier: workspace:*
         version: link:../offers
@@ -660,6 +669,67 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
+      '@solarhr/module-payroll-outputs':
+        specifier: workspace:*
+        version: link:../payroll-outputs
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/offboarding:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../settlements
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../payroll
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-joining':
+        specifier: workspace:*
+        version: link:../joining
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-movements':
+        specifier: workspace:*
+        version: link:../movements
       '@solarhr/module-payroll-outputs':
         specifier: workspace:*
         version: link:../payroll-outputs
@@ -965,6 +1035,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-assets':
+        specifier: workspace:*
+        version: link:../assets
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../attendance

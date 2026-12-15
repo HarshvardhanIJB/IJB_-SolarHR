@@ -9,12 +9,14 @@ import {
   type Story,
 } from '@solarhr/module-payroll-outputs/testing';
 import { setSettlementsClockOverride } from './clock';
+import { allowNoSettlementGates } from './gates';
 import { registerSettlementsModule } from './register';
 import { seedSettlements } from './seed';
 
 registerSettlementsModule();
 
 export * from '@solarhr/module-payroll-outputs/testing';
+export { allowNoSettlementGates } from './gates';
 
 /*
  * Test kit for the settlements module: everything the payroll outputs need (payroll run, period
@@ -27,6 +29,8 @@ export async function seedSettlementsForTest(
   options: { demoData?: boolean } = {},
 ) {
   await seedPayrollOutputsForTest(t, options);
+  // Settlements alone: nothing stands in front of them here, said explicitly (gates.ts).
+  allowNoSettlementGates();
   return seedSettlements(t.client.db, t.orgId, options);
 }
 

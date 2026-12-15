@@ -36,6 +36,7 @@ const SOURCES: [file: string, declaration: string | null][] = [
   ['payroll-run/src/stages.ts', 'async function move('],
   ['payroll-run/src/pure/states.ts', 'export function refuseActor'],
   ['settlements/src/approvals.ts', null],
+  ['settlements/src/gates.ts', 'export async function refuseBlocked'],
   ['settlements/src/pure/states.ts', 'export function refuseActor'],
   ['settlements/src/bonus.ts', 'export function registerBonusApproval'],
 ];

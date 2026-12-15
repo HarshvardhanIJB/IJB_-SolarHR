@@ -1,6 +1,13 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
-import { bonusRunPeople, bonusRuns, settlementRecoveries, type SettlementRow } from '@solarhr/db';
+import { and, eq, gt, inArray, or } from '@solarhr/db/orm';
+import {
+  bonusRunPeople,
+  bonusRuns,
+  employments,
+  settlementRecoveries,
+  type SettlementRow,
+} from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import {
@@ -54,7 +61,106 @@ export interface Gathered {
   bonusRows: string[];
   /** Facts that did not stop the calculation but a reader must know (e.g. MINIMUM_WAGE_UNKNOWN). */
   warnings: string[];
+  /** Recoveries taken from the asset register's approved exit clearance (no amount here). */
+  assetRecoveries: AssetRecoveryRef[];
 }
+
+/**
+ * A recovery the asset register decided (WP-54): it carries its clearance line, is never typed or
+ * removed on the settlement, and its amount travels only inside the sealed input.
+ */
+export interface AssetRecoveryRef {
+  code: string;
+  label: string;
+  clearanceId: string;
+  lineId: string;
+}
+
+/** First day of this employment, a mover's earlier seat periods counted (WP-55). */
+async function employmentStart(s: ScopedSession, employmentId: string): Promise<string | null> {
+  const rows = await trustedSession(s)
+    .tx.select({ start: employments.startDate })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        or(eq(employments.id, employmentId), eq(employments.continuedByEmploymentId, employmentId)),
+      ),
+    );
+  return rows.map((r) => r.start).sort()[0] ?? null;
+}
+
+/**
+ * The first day of the person's next employment after this one ended (a rehire), if there is one.
+ * A second job running beside this one starts before its last day and does not count.
+ */
+async function laterEmploymentStart(
+  s: ScopedSession,
+  settlement: { personId: string; lastWorkingDay: string },
+): Promise<string | null> {
+  const [row] = await trustedSession(s)
+    .tx.select({ start: employments.startDate })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        eq(employments.personId, settlement.personId),
+        gt(employments.startDate, settlement.lastWorkingDay),
+      ),
+    )
+    .orderBy(employments.startDate)
+    .limit(1);
+  return row?.start ?? null;
+}
+
+/**
+ * Whether a clearance of that date belongs to the settlement's employment. The register has no
+ * employment of its own, so a clearance belongs to the employment it is dated in: from its first
+ * day (one of an earlier employment, settled then, is never taken again) until a later one starts
+ * (a clearance dated after the last working day is still this one's).
+ */
+async function clearanceFilter(
+  s: ScopedSession,
+  settlement: { personId: string; employmentId: string; lastWorkingDay: string },
+): Promise<(clearanceDate: string) => boolean> {
+  const from = await employmentStart(s, settlement.employmentId);
+  const before = await laterEmploymentStart(s, settlement);
+  return (date) => (from === null || date >= from) && (before === null || date < before);
+}
+
+/**
+ * The asset register's approved recoveries that belong to this employment, in line-id order. One
+ * rule for the figures, the late lines, their recording and payroll's count.
+ */
+export async function employmentRecoveries(
+  s: ScopedSession,
+  settlement: { personId: string; employmentId: string; lastWorkingDay: string },
+): Promise<AssetRecovery[]> {
+  const belongs = await clearanceFilter(s, settlement);
+  const lines = await assetRecoveriesFor(delegated(s, ['assets.recovery.read']), {
+    personId: settlement.personId,
+  });
+  return lines
+    .filter((l) => belongs(l.clearanceDate))
+    .sort((a, b) => a.lineId.localeCompare(b.lineId));
+}
+
+/**
+ * Whether this employment has an asset clearance (open or approved): from then on the register is
+ * the only source of asset recoveries, and a typed one is refused (`addRecovery`) or, typed before
+ * the clearance, blocks the settlement (`ASSET_RECOVERY_TWICE`) until one of the two is gone.
+ */
+export async function hasAssetClearance(
+  s: ScopedSession,
+  settlement: { personId: string; employmentId: string; lastWorkingDay: string },
+): Promise<boolean> {
+  const view = await clearanceView(delegated(s, ['assets.recovery.read']), settlement.personId);
+  const belongs = await clearanceFilter(s, settlement);
+  return view.clearance !== null && belongs(view.clearance.clearanceDate);
+}
+
+/** The recovery code of the n-th register line (lowercase letters, digits and `_`). */
+export const assetRecoveryCode = (index: number): string => `asset_${index + 1}`;
 
 const milliText = (milli: number): string => {
   const neg = milli < 0;
@@ -241,6 +347,31 @@ export async function gatherFacts(
       type: r.recoveryType,
     });
 
+  // Approved recoveries of the asset register's exit clearance: read through a grant of their own,
+  // never typed here (WP-54). A clearance approved after this compute makes the settlement stale.
+  // Numbered in line-id order: the register's own order can tie, and the codes must not move.
+  const assetLines = await employmentRecoveries(s, row);
+  const assetRecoveries: AssetRecoveryRef[] = assetLines.map((a, index) => ({
+    code: assetRecoveryCode(index),
+    label: a.description,
+    clearanceId: a.clearanceId,
+    lineId: a.lineId,
+  }));
+  assetLines.forEach((a, index) =>
+    recoveryList.push({
+      code: assetRecoveryCode(index),
+      label: a.description.slice(0, 80),
+      amount: a.amountPaise,
+      type: 'asset',
+    }),
+  );
+
+  // One source of asset recoveries per person: never a typed one beside the register's clearance.
+  const typedAsset = recoveries.some((r) => r.recoveryType === 'asset');
+  const clearance = typedAsset ? await hasAssetClearance(s, row) : false;
+  const twice = typedAsset && clearance;
+  if (twice) problems.push('ASSET_RECOVERY_TWICE');
+
   const reason = (SEPARATION_REASONS as readonly string[]).includes(row.reason)
     ? (row.reason as SettlementInput['reason'])
     : 'resignation';
@@ -265,11 +396,24 @@ export async function gatherFacts(
     : false;
   const fingerprint: SettlementFingerprint = {
     v: 1,
-    pay: keyedHash(orgId, { preview: preview.signature, problems, serviceFrom, gratuityPaid }),
+    pay: keyedHash(orgId, {
+      preview: preview.signature,
+      // The register conflict is the `assets` part's to report, not a change of pay.
+      problems: problems.filter((p) => p !== 'ASSET_RECOVERY_TWICE'),
+      serviceFrom,
+      gratuityPaid,
+    }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
     held: keyedHash(orgId, held),
     bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),
+    assets:
+      assetLines.length > 0 || twice
+        ? keyedHash(orgId, {
+            lines: assetLines.map((a) => [a.clearanceId, a.lineId, a.amountPaise]),
+            twice,
+          })
+        : undefined,
   };
   const input: SettlementInput | null = preview.input
     ? {
@@ -288,7 +432,17 @@ export async function gatherFacts(
         earlierBonus,
       }
     : null;
-  return { preview, input, problems, fingerprint, policy, held, bonusRows, warnings };
+  return {
+    preview,
+    input,
+    problems,
+    fingerprint,
+    policy,
+    held,
+    bonusRows,
+    warnings,
+    assetRecoveries,
+  };
 }
 
 /**

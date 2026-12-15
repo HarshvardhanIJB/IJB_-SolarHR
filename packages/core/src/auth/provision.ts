@@ -4,10 +4,12 @@ import {
   accounts,
   orgs,
   roleAssignments,
+  rolePermissions,
   roles,
   sessions,
   users,
   type Database,
+  type ExitAccessRecord,
   type Executor,
 } from '@solarhr/db';
 import type { Actor } from '../access/actor';
@@ -180,6 +182,361 @@ export async function provisionEmployeeLogin(
       after: user!,
     });
     return { id: user!.id, phoneNumber: phone };
+  } finally {
+    await tx.execute(sql`set local role solarhr_app`).catch(() => undefined);
+  }
+}
+
+/** A role as data: what `ensureRole` creates when an organisation does not have it. */
+export interface RoleSpec {
+  key: string;
+  name: string;
+  description: string;
+  /** Each permission with the scope it is limited to (null: the assignment's own). */
+  permissions: readonly (readonly [string, 'team' | 'self' | null])[];
+}
+
+/**
+ * The id of the role `spec.key`, creating the role with its permissions when the organisation does
+ * not have it. An existing role is left exactly as it is. Needs the table owner's rights (a seed,
+ * or `changeExitAccess`).
+ */
+export async function ensureRole(
+  ex: Executor,
+  orgId: string,
+  spec: RoleSpec,
+  ids?: { role: string; permission: (permission: string) => string },
+): Promise<string> {
+  const [created] = await ex
+    .insert(roles)
+    .values({
+      ...(ids ? { id: ids.role } : {}),
+      orgId,
+      key: spec.key,
+      name: spec.name,
+      description: spec.description,
+      isSystem: true,
+    })
+    .onConflictDoNothing()
+    .returning({ id: roles.id });
+  if (!created) {
+    const [found] = await ex
+      .select({ id: roles.id })
+      .from(roles)
+      .where(and(eq(roles.orgId, orgId), eq(roles.key, spec.key)));
+    if (!found) throw new NotFoundError('errors.core.roleNotFound');
+    return found.id;
+  }
+  for (const [permission, scopeLimit] of spec.permissions)
+    await ex
+      .insert(rolePermissions)
+      .values({
+        ...(ids ? { id: ids.permission(permission) } : {}),
+        orgId,
+        roleId: created.id,
+        permission,
+        scopeLimit,
+      })
+      .onConflictDoNothing();
+  return created.id;
+}
+
+/** The role whose holders give roles to others (the seed's "System administrator"). */
+const ADMIN_ROLE_KEY = 'admin';
+
+/**
+ * True when the user is an administrator and nobody else would be one on `day`: their exit would
+ * leave the organisation with no one able to give roles.
+ */
+export async function isOnlyAdministrator(
+  ex: Executor,
+  orgId: string,
+  userId: string,
+  day: string,
+): Promise<boolean> {
+  const held = await ex
+    .select({
+      userId: roleAssignments.userId,
+      from: roleAssignments.effectiveFrom,
+      to: roleAssignments.effectiveTo,
+      status: users.status,
+    })
+    .from(roleAssignments)
+    .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+    .innerJoin(users, eq(users.id, roleAssignments.userId))
+    .where(
+      and(
+        eq(roleAssignments.orgId, orgId),
+        eq(roles.key, ADMIN_ROLE_KEY),
+        eq(users.userType, 'staff'),
+      ),
+    );
+  const before = previousDay(day);
+  const mine = held.some((r) => r.userId === userId && (r.to === null || r.to >= before));
+  const another = held.some(
+    (r) =>
+      r.userId !== userId &&
+      r.status === 'active' &&
+      r.from <= day &&
+      (r.to === null || r.to >= day),
+  );
+  return mine && !another;
+}
+
+export type ExitAccessChange =
+  | {
+      /**
+       * The person has left: every role assignment still running after `lastWorkingDay` ends on it,
+       * those that would start later are removed and every session ends. Then `formerRole` (created
+       * if missing) holds from the next day until `accessUntil`.
+       */
+      mode: 'leave';
+      userId: string;
+      lastWorkingDay: string;
+      formerRole: RoleSpec;
+      /** Null when how long the access lasts is not known: no former access is given. */
+      accessUntil: string | null;
+      /** A second try at the former access alone: assignments made since are not touched. */
+      formerOnly?: boolean;
+    }
+  | {
+      /**
+       * The former-employee access is over: the login is disabled and its sessions end, unless the
+       * person holds another role on `today` or later.
+       */
+      mode: 'disable';
+      userId: string;
+      formerRoleKey: string;
+      today: string;
+      /** A death: the sign-in closes whatever roles still run. */
+      evenWithRoles?: boolean;
+    }
+  | {
+      /**
+       * The exit was withdrawn (or the employment reopened): what the exit changed is put back,
+       * and only that. An assignment changed by hand since is left as it is and reported.
+       */
+      mode: 'restore';
+      userId: string;
+      record: ExitAccessRecord;
+    };
+
+export interface ExitAccessResult {
+  /** What this call changed: add it to what is already kept, never write it over that. */
+  record: ExitAccessRecord;
+  /** leave: false when the former access could not be given (everything else was done). */
+  formerGranted: boolean;
+  /** disable: true when the person holds roles again, so the login was left alone. */
+  stillStaff: boolean;
+  /** restore: the assignments left alone because they were changed since the exit. */
+  skipped: string[];
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const shiftDay = (iso: string, days: number) =>
+  new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const nextDay = (iso: string) => shiftDay(iso, 1);
+const previousDay = (iso: string) => shiftDay(iso, -1);
+
+/**
+ * The one place a login changes because its person left the organisation (WP-54). Runs on the
+ * caller's transaction so it commits with the exit work that asked for it, audited as `actor`
+ * (`core.user.exit_access`, mode, assignments and status before and after; never anything personal).
+ * Like `provisionEmployeeLogin`, it switches to the table owner's rights for the work below only (the
+ * application role may not change role assignments of other users), and puts the role back on every
+ * path. The caller must have checked authority (offboarding: an approved exit case of this person).
+ */
+export async function changeExitAccess(
+  tx: Executor,
+  actor: Actor,
+  change: ExitAccessChange,
+): Promise<ExitAccessResult> {
+  if (change.mode === 'leave') {
+    if (!ISO_DAY.test(change.lastWorkingDay)) throw new ValidationError('errors.core.badDate');
+    if (
+      change.accessUntil !== null &&
+      (!ISO_DAY.test(change.accessUntil) || change.accessUntil <= change.lastWorkingDay)
+    )
+      throw new ValidationError('errors.core.badDate');
+  }
+  const result: ExitAccessResult = {
+    record: { ended: [], removed: [], former: null, disabled: false },
+    formerGranted: false,
+    stillStaff: false,
+    skipped: [],
+  };
+  const { record, skipped } = result;
+  await tx.execute(sql`reset role`);
+  try {
+    const [user] = await tx
+      .select()
+      .from(users)
+      .where(and(eq(users.id, change.userId), eq(users.orgId, actor.orgId)));
+    if (!user || user.userType !== 'staff') throw new NotFoundError();
+    const held = await tx
+      .select()
+      .from(roleAssignments)
+      .where(and(eq(roleAssignments.orgId, actor.orgId), eq(roleAssignments.userId, user.id)));
+    const roleIdOf = async (key: string) =>
+      (
+        await tx
+          .select({ id: roles.id })
+          .from(roles)
+          .where(and(eq(roles.orgId, actor.orgId), eq(roles.key, key)))
+      )[0]?.id;
+    let status = user.status;
+
+    if (change.mode === 'leave') {
+      const lwd = change.lastWorkingDay;
+      const from = nextDay(lwd);
+      const formerId = await roleIdOf(change.formerRole.key);
+      if (!change.formerOnly) {
+        if (await isOnlyAdministrator(tx, actor.orgId, user.id, from))
+          throw new ConflictError('errors.core.onlyAdministrator');
+        // The part that must not fail on anything else: staff roles and sessions first.
+        for (const row of held) {
+          if (row.roleId === formerId) continue;
+          if (row.effectiveFrom > lwd) {
+            await tx.delete(roleAssignments).where(eq(roleAssignments.id, row.id));
+            record.removed.push({
+              id: row.id,
+              roleId: row.roleId,
+              scopeType: row.scopeType,
+              scopeRef: row.scopeRef,
+              effectiveFrom: row.effectiveFrom,
+              effectiveTo: row.effectiveTo,
+            });
+            continue;
+          }
+          if (row.effectiveTo !== null && row.effectiveTo <= lwd) continue;
+          await tx
+            .update(roleAssignments)
+            .set({ effectiveTo: lwd, updatedBy: actor.userId })
+            .where(eq(roleAssignments.id, row.id));
+          record.ended.push({ id: row.id, effectiveTo: row.effectiveTo, endedOn: lwd });
+        }
+      }
+      await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      const until = change.accessUntil;
+      if (until !== null) {
+        await tx.execute(sql`savepoint exit_former_access`);
+        try {
+          const roleId = await ensureRole(tx, actor.orgId, change.formerRole);
+          const open = held.find((r) => r.roleId === roleId && r.effectiveFrom === from);
+          let id = open?.id;
+          if (open)
+            await tx
+              .update(roleAssignments)
+              .set({ effectiveTo: until, updatedBy: actor.userId })
+              .where(eq(roleAssignments.id, open.id));
+          else {
+            const [inserted] = await tx
+              .insert(roleAssignments)
+              .values({
+                orgId: actor.orgId,
+                userId: user.id,
+                roleId,
+                scopeType: 'all',
+                effectiveFrom: from,
+                effectiveTo: until,
+                createdBy: actor.userId,
+                updatedBy: actor.userId,
+              })
+              .returning({ id: roleAssignments.id });
+            id = inserted!.id;
+          }
+          await tx.execute(sql`release savepoint exit_former_access`);
+          record.former = { id: id!, effectiveTo: until };
+          result.formerGranted = true;
+        } catch {
+          await tx.execute(sql`rollback to savepoint exit_former_access`);
+        }
+      }
+    } else if (change.mode === 'disable') {
+      const formerId = await roleIdOf(change.formerRoleKey);
+      result.stillStaff =
+        !change.evenWithRoles &&
+        held.some(
+          (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.today),
+        );
+      if (!result.stillStaff) {
+        if (status !== 'disabled') {
+          status = 'disabled';
+          record.disabled = true;
+          await tx.update(users).set({ status: 'disabled' }).where(eq(users.id, user.id));
+        }
+        await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      }
+    } else {
+      const kept = change.record;
+      for (const back of kept.ended) {
+        const row = held.find((r) => r.id === back.id);
+        if (row && row.effectiveTo === back.effectiveTo) continue;
+        if (!row || row.effectiveTo !== back.endedOn) {
+          skipped.push(back.id);
+          continue;
+        }
+        await tx
+          .update(roleAssignments)
+          .set({ effectiveTo: back.effectiveTo, updatedBy: actor.userId })
+          .where(eq(roleAssignments.id, row.id));
+      }
+      for (const back of kept.removed) {
+        if (held.some((r) => r.id === back.id)) continue;
+        // The same role was given again since: that assignment stands.
+        const again = held.some(
+          (r) =>
+            r.roleId === back.roleId &&
+            r.scopeType === back.scopeType &&
+            r.scopeRef === back.scopeRef &&
+            (r.effectiveTo === null || r.effectiveTo >= back.effectiveFrom),
+        );
+        if (again) {
+          skipped.push(back.id);
+          continue;
+        }
+        await tx.insert(roleAssignments).values({
+          ...back,
+          orgId: actor.orgId,
+          userId: user.id,
+          createdBy: actor.userId,
+          updatedBy: actor.userId,
+        });
+      }
+      // Only the former-employee assignment this exit gave, and only as it gave it.
+      const former = held.find((r) => r.id === kept.former?.id);
+      if (former && former.effectiveTo === kept.former!.effectiveTo)
+        await tx.delete(roleAssignments).where(eq(roleAssignments.id, former.id));
+      else if (former) skipped.push(former.id);
+      if (kept.disabled && status === 'disabled') {
+        status = 'active';
+        await tx.update(users).set({ status: 'active' }).where(eq(users.id, user.id));
+      }
+    }
+    const done = change.mode === 'restore' ? change.record : record;
+    await writeAudit(tx, actor, {
+      action: 'core.user.exit_access',
+      entityType: 'core.user',
+      entityId: user.id,
+      before: { status: user.status },
+      after: { status },
+      metadata: {
+        mode: change.mode,
+        assignments: [...done.ended, ...done.removed].map((a) => a.id),
+        ...(change.mode === 'leave'
+          ? {
+              lastWorkingDay: change.lastWorkingDay,
+              accessUntil: change.accessUntil,
+              formerGranted: result.formerGranted,
+            }
+          : {}),
+        ...(change.mode === 'disable'
+          ? { stillStaff: result.stillStaff, evenWithRoles: change.evenWithRoles ?? false }
+          : {}),
+        ...(change.mode === 'restore' ? { skipped } : {}),
+      },
+    });
+    return result;
   } finally {
     await tx.execute(sql`set local role solarhr_app`).catch(() => undefined);
   }

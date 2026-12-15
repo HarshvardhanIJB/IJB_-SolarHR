@@ -63,7 +63,8 @@ test.beforeAll(async ({ browser, baseURL }) => {
     baseURL: baseURL!,
     extraHTTPHeaders: { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` },
   });
-  const former = await signInAs(context, baseURL!, LOGINS.former, ['employee']);
+  // Dev signs in as a former employee (offboarding's role: own payslips, statement and letters).
+  const former = await signInAs(context, baseURL!, LOGINS.former, ['former_employee']);
   await context.storageState({ path: FORMER_STATE });
   await context.close();
   ids = await createAfterExitStory({

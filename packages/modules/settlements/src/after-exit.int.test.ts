@@ -7,6 +7,8 @@ import {
   payrollPayslips,
   payrollRunPeople,
   payrollRuns,
+  rolePermissions,
+  roles,
 } from '@solarhr/db';
 import { createDb } from '@solarhr/db';
 import type { Actor } from '@solarhr/core';
@@ -124,8 +126,25 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
       `update employments set end_date = '2026-12-15', end_reason = 'resignation' where person_id = $1 and continued_by_employment_id is null`,
       [dev()],
     );
-    // He keeps a sign-in of his own (as an employee), to open his payment advice.
-    devLogin = await addEmployeeLogin(k.t, { name: k.st.team.fx.names.dev, personId: dev() });
+    // He keeps a sign-in of his own as a former employee, to open his payment advice. The role is
+    // offboarding's (`former_employee`, made by its seed, which this module's tests do not run;
+    // offboarding depends on settlements, not the other way): here it holds only the one grant the
+    // advice needs, `payroll.payslip.own` (offboarding's own test shows the real role carries it).
+    const formerRole = k.t.id('role:former_employee');
+    await db()
+      .insert(roles)
+      .values({ id: formerRole, orgId: k.t.orgId, key: 'former_employee', name: 'Former employee' })
+      .onConflictDoNothing();
+    await db()
+      .insert(rolePermissions)
+      .values({ orgId: k.t.orgId, roleId: formerRole, permission: 'payroll.payslip.own' })
+      .onConflictDoNothing();
+    devLogin = await addEmployeeLogin(k.t, {
+      name: k.st.team.fx.names.dev,
+      personId: dev(),
+      roleKey: 'former_employee',
+    });
+    expect(devLogin.grants.map((g) => g.permission)).toEqual(['payroll.payslip.own']);
     k.setClock('2027-01-28');
     await k.closeMonth('2026-12-26', '2027-01-25');
     jan = await k.regularRun('2027-01');
