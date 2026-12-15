@@ -5,7 +5,9 @@ import { siteCookie } from './env';
 // of its work and finds invented data there (people, time, pay, hiring, money, things and records),
 // never an empty screen. One screen per test. Runs only with `--project=demo` (its own database,
 // made by the release step with the story on and its clock at the real date).
-test.skip(!process.env.E2E_DEMO_BASE, 'The demo project runs with --project=demo');
+test.skip(!process.env.E2E_DEMO_BASE, 'The tour runs with --project=demo-tour');
+// One screen at a time: every route compiles once on the dev server before the next is opened.
+test.describe.configure({ mode: 'serial' });
 
 const signInAs = async (page: Page, key: string) => {
   await page.goto('/staff/sign-in');
@@ -62,6 +64,9 @@ for (const [key, path, text] of TOUR) {
 
 test('candidate finds their application', async ({ page }) => {
   await signInAs(page, 'candidate');
+  // The candidate's applications are listed on their own page, by the opening's title.
+  await page.goto('/candidate/applications');
+  await hydrated(page);
   await expect(
     page.locator('main').getByText('Quality Engineer').filter({ visible: true }).first(),
   ).toBeVisible();
