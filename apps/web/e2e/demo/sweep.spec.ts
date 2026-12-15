@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Response } from '@playwright/test';
 import { expect, hydrated, test, type Page } from '../auth/fixtures';
 import { PEOPLE, siteCookie } from './env';
 import { allowedFor } from './sweep-allowed';
@@ -75,6 +76,8 @@ interface Row {
 interface Report {
   person: string;
   rows: Row[];
+  /** Requests the screens made that the server answered with an error (refusals left out). */
+  failed: string[];
   screens: string[];
   unreached: string[];
   errors: string[];
@@ -333,7 +336,34 @@ class Sweep {
     private readonly page: Page,
     person: string,
   ) {
-    this.report = { person, rows: [], screens: [], unreached: [], errors: [] };
+    this.report = { person, rows: [], screens: [], unreached: [], errors: [], failed: [] };
+    // Every tRPC answer that is not a plain success: which procedure, its code and its message.
+    page.on('response', (response) => void this.noteFailure(response));
+  }
+
+  private async noteFailure(response: Response) {
+    const url = new URL(response.url());
+    if (!url.pathname.startsWith('/api/trpc/') || response.status() === 200) return;
+    const procedures = decodeURIComponent(url.pathname.slice('/api/trpc/'.length)).split(',');
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      // A body that is not JSON (a crash page): the status says enough.
+    }
+    const items = Array.isArray(body) ? body : [body];
+    const screen = routeOf(this.path()) ?? this.path();
+    items.forEach((item, i) => {
+      const error = (item as { error?: { message?: string; data?: Record<string, unknown> } })
+        ?.error;
+      const code = String(error?.data?.['code'] ?? response.status());
+      if (!error && response.status() < 400) return;
+      if (code === 'FORBIDDEN' || code === 'NOT_FOUND') return;
+      const procedure = String(error?.data?.['path'] ?? procedures[i] ?? procedures.join(','));
+      const message = (error?.message ?? '').slice(0, 160);
+      const line = `request failed | ${screen} | ${procedure} | ${code} ${message}`.trim();
+      if (!this.report.failed.includes(line)) this.report.failed.push(line);
+    });
   }
 
   private late() {
@@ -602,6 +632,7 @@ function unexpected(report: Report): string[] {
     lines.push(`not reached in time: ${unreached.join(' ')}`);
   }
   if (report.errors.length) lines.push(`errors: ${report.errors.join(' ;; ')}`);
+  lines.push(...report.failed);
   return lines;
 }
 
