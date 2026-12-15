@@ -117,6 +117,19 @@ const screens: Screen[] = [
       await expect(page.getByText(PEOPLE.asha).first()).toBeVisible();
       await expect(page.getByTestId('team-calendar')).toBeVisible();
       await expect(page.getByTestId('team-waiting')).toBeVisible();
+      // The verification card names the open period and where the team stands, at every width: the
+      // picture is not the only guard that it is the full card and not the short "no open period" one.
+      const card = page.getByTestId('team-verification');
+      await expect(card).toBeVisible();
+      await expect(card).toContainText(/\d+ of \d+ people confirmed/);
+      await expect(card).toContainText(/Cut-off \w+, \d{1,2} \w+ \d{4}/);
+      // The period is the line under the card's title ("26 Oct to 25 Nov").
+      await expect(
+        page
+          .getByRole('heading', { name: 'Attendance verification' })
+          .locator('xpath=following-sibling::p'),
+      ).toHaveText(/^\d{1,2} [A-Za-z]{3,4} to \d{1,2} [A-Za-z]{3,4}$/);
+      await expect(page.getByText('There is no open period to verify.')).toHaveCount(0);
     },
   },
   {
