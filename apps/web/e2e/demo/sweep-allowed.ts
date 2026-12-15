@@ -19,6 +19,8 @@ export interface Allowed {
   sort: 'b' | 'c' | 'd';
   why: string;
   fault?: true;
+  /** For a product fault: the branch that fixes it (the entry comes off when it lands). */
+  branch?: string;
   stale?: true;
 }
 
@@ -455,6 +457,23 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The bonus year ends on 31 March; the product refuses an open year and a made-up wage history would be dishonest. It fills itself from April 2027.',
   },
   // ------------------------------------------------------------ product faults (own branch)
+  {
+    screen: '/staff',
+    text: 'Your home could not be loaded',
+    who: ['manager'],
+    sort: 'd',
+    why: 'Product fault: on the first day of a period two readers create its row at once and one fails.',
+    fault: true,
+    branch: 'claude/period-create-race',
+  },
+  {
+    screen: '/staff/leave',
+    text: /^(No holiday calendar is published for your place this year\.|No leave yet)$/,
+    sort: 'd',
+    why: 'Product fault: holidays and requests wait on balances; while those load or fail, both read as empty.',
+    fault: true,
+    branch: 'claude/leave-unknown-not-empty',
+  },
   ...[
     '/staff/hiring/candidates',
     '/staff/hiring/interview-settings',
@@ -473,6 +492,7 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: NO_ACCESS_FAULT,
     fault: true,
+    branch: 'claude/links-without-access',
   })),
   {
     screen: '/staff/me',
@@ -489,6 +509,7 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'Product fault: the People entry is shown to the former employee, who has no access.',
     fault: true,
+    branch: 'claude/links-without-access',
   },
   {
     screen: '/staff/people/[id]',
@@ -497,6 +518,7 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'Product fault: links from assets lead to people outside these sign-ins’ scope.',
     fault: true,
+    branch: 'claude/links-without-access',
   },
 ];
 

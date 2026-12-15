@@ -327,6 +327,7 @@ class Sweep {
   private readonly seenPaths = new Set<string>();
   private readonly seenRecords = new Set<string>();
   private queue: Item[] = [];
+  private inflight = 0;
   /** Where the screen being looked at was linked from. */
   private from = 'navigation';
   private cursor = 0;
@@ -339,6 +340,16 @@ class Sweep {
     this.report = { person, rows: [], screens: [], unreached: [], errors: [], failed: [] };
     // Every tRPC answer that is not a plain success: which procedure, its code and its message.
     page.on('response', (response) => void this.noteFailure(response));
+    // Requests to the API still under way: a screen is read only once none is left.
+    const api = (url: string) => new URL(url).pathname.startsWith('/api/trpc/');
+    page.on('request', (request) => {
+      if (api(request.url())) this.inflight += 1;
+    });
+    const done = (request: { url: () => string }) => {
+      if (api(request.url())) this.inflight = Math.max(0, this.inflight - 1);
+    };
+    page.on('requestfinished', done);
+    page.on('requestfailed', done);
   }
 
   private async noteFailure(response: Response) {
@@ -364,6 +375,20 @@ class Sweep {
       const line = `request failed | ${screen} | ${procedure} | ${code} ${message}`.trim();
       if (!this.report.failed.includes(line)) this.report.failed.push(line);
     });
+  }
+
+  /**
+   * The page's data is in: hydrated, no loading placeholder, and no API request under way for half
+   * a second (a list shown before its query answered would read as empty). At most 20 seconds.
+   */
+  private async settle() {
+    await settled(this.page);
+    const until = Date.now() + 20_000;
+    let quiet = 0;
+    while (Date.now() < until && quiet < 500) {
+      await this.page.waitForTimeout(100);
+      quiet = this.inflight === 0 ? quiet + 100 : 0;
+    }
   }
 
   private late() {
@@ -413,7 +438,7 @@ class Sweep {
     await this.page.goto('/staff/sign-in');
     await this.page.locator(`[data-demo-person="${key}"]`).click();
     await expect(this.page).toHaveURL(key === 'candidate' ? /\/candidate$/ : /\/staff$/);
-    await settled(this.page);
+    await this.settle();
   }
 
   /** The sidebar and top bar entries, in order, that the sweep may open. */
@@ -435,7 +460,7 @@ class Sweep {
   private async visit(item: Item) {
     this.from = item.from ?? 'navigation';
     await this.page.goto(item.path, { timeout: 60_000 });
-    await settled(this.page);
+    await this.settle();
     const at = this.path();
     this.report.screens.push(at === item.path ? at : `${item.path}>${at}`);
     await this.record(await viewOf(this.page));
@@ -484,7 +509,7 @@ class Sweep {
       } catch {
         continue;
       }
-      await settled(this.page);
+      await this.settle();
       await this.record(await viewOf(this.page));
     }
   }
@@ -501,7 +526,7 @@ class Sweep {
       return;
     }
     await this.page.waitForTimeout(800);
-    await settled(this.page);
+    await this.settle();
     const after = this.path();
     if (after !== before) {
       const pattern = openable(after);
@@ -529,7 +554,7 @@ class Sweep {
       let screens = candidateScreens;
       if (!screens) {
         await page.goto('/staff', { timeout: 60_000 });
-        await settled(page);
+        await this.settle();
         const bar = await linksIn(page, 'nav[data-sh-chrome] a[href]');
         const more = page.getByRole('button', { name: 'More', exact: true });
         let extra: string[] = [];
@@ -548,7 +573,7 @@ class Sweep {
         }
         try {
           await page.goto(path, { timeout: 60_000 });
-          await settled(page);
+          await this.settle();
           await this.record('phone');
         } catch (error) {
           this.report.errors.push(`phone ${path}: ${firstLine(error)}`);
