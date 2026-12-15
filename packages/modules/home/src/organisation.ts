@@ -61,22 +61,16 @@ export async function loadOrganisation(
   const monthStart = `${day.today.slice(0, 7)}-01`;
   const ahead = addDays(day.today, JOINERS_AHEAD_DAYS);
   const person = await ownPersonOrNull(s);
-  const [roster, holidays, acks, openings, headcount] = await Promise.all([
-    settle(() => listDirectory(s, { limit: 500 })),
-    person
-      ? settle(async () => {
-          const year = Number(day.today.slice(0, 4));
-          const [a, b] = await Promise.all([
-            holidaysOfPerson(s, { personId: person.personId, year }),
-            holidaysOfPerson(s, { personId: person.personId, year: year + 1 }),
-          ]);
-          return [...a, ...b];
-        })
-      : Promise.resolve(null),
-    settle(() => listMyAcknowledgements(s)),
-    settle(() => listPublicOpenings(options.db, s.actor.orgId)),
-    settle(() => headcountAsOf(s, { asOf: day.today })),
-  ]);
+  const roster = await settle(() => listDirectory(s, { limit: 500 }));
+  const holidays = person ? await settle(async () => {
+        const year = Number(day.today.slice(0, 4));
+        const a = await holidaysOfPerson(s, { personId: person.personId, year });
+        const b = await holidaysOfPerson(s, { personId: person.personId, year: year + 1 });
+        return [...a, ...b];
+      }) : null;
+  const acks = await settle(() => listMyAcknowledgements(s));
+  const openings = await settle(() => listPublicOpenings(options.db, s.actor.orgId));
+  const headcount = await settle(() => headcountAsOf(s, { asOf: day.today }));
   const joiners: OrgJoiner[] = (roster ?? [])
     .filter((r) => r.dateOfJoining && r.dateOfJoining >= monthStart && r.dateOfJoining <= ahead)
     .map((r) => ({

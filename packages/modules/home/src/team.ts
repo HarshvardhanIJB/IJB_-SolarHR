@@ -121,14 +121,12 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
   const day = await orgDay(s, options.now);
   const horizon = addDays(day.today, CALENDAR_WEEKS * 7 - 1);
   const teamIds = new Set(await teamPersonIds(s));
-  const [roster, grid, calendar, probation, inbox, periods] = await Promise.all([
-    settle(() => listDirectory(s, { limit: 500 })),
-    settle(() => teamGrid(s, { from: day.today, to: day.today }, { now: day.now })),
-    settle(() => teamCalendar(s, { from: day.today, to: horizon })),
-    settle(() => probationTracker(s, { states: ['on_track', 'ending_soon', 'due'] })),
-    settle(() => listInbox(s, { limit: 500, at: day.now })),
-    settle(() => recentPeriods(s, { monthsBack: 2 })),
-  ]);
+  const roster = await settle(() => listDirectory(s, { limit: 500 }));
+  const grid = await settle(() => teamGrid(s, { from: day.today, to: day.today }, { now: day.now }));
+  const calendar = await settle(() => teamCalendar(s, { from: day.today, to: horizon }));
+  const probation = await settle(() => probationTracker(s, { states: ['on_track', 'ending_soon', 'due'] }));
+  const inbox = await settle(() => listInbox(s, { limit: 500, at: day.now }));
+  const periods = await settle(() => recentPeriods(s, { monthsBack: 2 }));
   const rosterRows = (roster ?? []).filter((row) => teamIds.has(row.personId));
 
   const leaveToday = new Map<string, string>();

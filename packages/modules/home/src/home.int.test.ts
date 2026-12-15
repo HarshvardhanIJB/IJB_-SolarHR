@@ -338,7 +338,7 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       const manager = await countQueries(() => as(farhan, (s) => loadHome(s, { now: NOW })));
       const hr = await countQueries(() => as(kavita, (s) => loadHome(s, { now: NOW })));
       const team = await countQueries(() => as(farhan, (s) => loadTeam(s, { now: NOW })));
-      // Figures reported in the handoff note (docs/handoffs/WP-24.md): one transaction, parallel reads.
+      // Figures reported in the handoff note (docs/handoffs/WP-24.md): one transaction, one read after another.
       process.stdout.write(
         `queries: home employee ${employee}, manager ${manager}, hr ${hr}, team ${team}\n`,
       );

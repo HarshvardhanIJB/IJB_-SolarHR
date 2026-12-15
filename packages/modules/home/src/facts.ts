@@ -206,10 +206,8 @@ export async function rowSummaries(
     (r) => r.entityType === 'leave.request' || r.entityType === 'leave.cancellation',
   );
   const regs = rows.filter((r) => r.entityType === 'attendance.regularisation');
-  const [leaveRows, regRows] = await Promise.all([
-    leave.length ? settle(() => listLeaveRequests(s)) : Promise.resolve(null),
-    regs.length ? settle(() => listRegularisations(s)) : Promise.resolve(null),
-  ]);
+  const leaveRows = leave.length ? await settle(() => listLeaveRequests(s)) : null;
+  const regRows = regs.length ? await settle(() => listRegularisations(s)) : null;
   for (const r of leave) {
     if (r.entityType === 'leave.request') {
       const hit = leaveRows?.find((x) => x.id === r.entityId);
