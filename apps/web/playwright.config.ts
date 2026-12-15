@@ -1584,7 +1584,7 @@ export default defineConfig({
     {
       name: 'demo',
       testMatch: /demo\/.*\.spec\.ts/,
-      testIgnore: /demo\/tour\.spec\.ts/,
+      testIgnore: /demo\/(tour|empty)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${demoPort}`,
@@ -1595,9 +1595,10 @@ export default defineConfig({
     },
     // The demo story's tour of every sign-in and area: after `demo`, one test at a time (the file
     // runs serially), so its many routes do not compile on the dev server beside demo's own tests.
+    // `empty.spec.ts` measures which screens show an empty message to which sign-in (side by side).
     {
       name: 'demo-tour',
-      testMatch: /demo\/tour\.spec\.ts/,
+      testMatch: /demo\/(tour|empty)\.spec\.ts/,
       dependencies: ['demo'],
       fullyParallel: false,
       use: {

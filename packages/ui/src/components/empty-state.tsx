@@ -127,6 +127,7 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <div
+      data-empty="true"
       className={cn(
         'flex flex-col items-center justify-center text-center',
         compact ? 'gap-2 py-8' : 'gap-3 py-16',
