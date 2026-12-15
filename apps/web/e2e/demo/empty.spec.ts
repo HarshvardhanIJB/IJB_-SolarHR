@@ -19,10 +19,11 @@ import { PEOPLE, siteCookie } from './env';
  *     tables with several columns and description values (`dd`) are left out: there "No band" is a value,
  *     not an empty screen. Messages with plural or select forms are left out; `{name}` matches any text.
  *
- * Output: each sign-in's test writes what it found to a file; the last test gathers the files and fails
- * with one compact table per group of sign-ins ("screen | view | text"), because the failure message of
- * a test is what the GitHub annotations show without a sign-in (at most 10 errors per step, so the
- * groups are few). Each sign-in has a time budget; screens it could not open in time are listed.
+ * Output: each sign-in's test writes what it found to a file; the last test gathers the files into
+ * compact lines ("screen | views | text | sign-ins") and shows them as GitHub annotations, which can be
+ * read without a sign-in: GitHub keeps about 4 KB of each and 10 of each kind per step, so the lines
+ * are cut into pieces: the first ones fail this test, the next are warnings, then notices. Each
+ * sign-in has a time budget; screens it could not open in time are listed.
  */
 
 test.skip(!process.env.E2E_DEMO_BASE, 'The sweep runs with --project=demo-tour');
@@ -32,26 +33,19 @@ test.describe.configure({ mode: 'parallel', retries: 0 });
 const MINUTE = 60_000;
 /** Sign-ins with many screens are split: their navigation entries are shared out by position. */
 const PARTS: Record<string, number> = {
-  hradmin: 3,
-  admin: 2,
+  hradmin: 4,
+  admin: 3,
   hrexec: 2,
-  payroll: 2,
+  payroll: 3,
   payrollexec: 2,
   director: 2,
 };
 /** Time each test may spend opening screens (the first part of a sign-in also does the phone pass). */
 const BUDGET = 3.25 * MINUTE;
-const PHONE_SHARE = 0.3;
+const PHONE_SHARE = 0.2;
 /** Tabs and options clicked on one screen at most; links followed from the navigation at most. */
 const MAX_CONTROLS = 16;
 const MAX_DEPTH = 3;
-/** Groups of sign-ins, one failure message each. */
-const GROUPS = [
-  ['hradmin', 'hrexec'],
-  ['payroll', 'payrollexec', 'director'],
-  ['admin', 'manager', 'employee', 'interviewer'],
-  ['itsupport', 'officeadmin', 'former', 'candidate'],
-];
 const CANDIDATE_SCREENS = [
   '/candidate',
   '/candidate/applications',
@@ -279,7 +273,7 @@ async function linksIn(page: Page, selector: string): Promise<string[]> {
 /** Waits for the page's data: hydration, the network, and no loading placeholders in the page. */
 async function settled(page: Page) {
   await hydrated(page).catch(() => undefined);
-  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
+  await page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
   await page
     .locator('main [aria-busy="true"]')
     .first()
@@ -307,7 +301,9 @@ async function listControls(page: Page): Promise<Control[]> {
           el.getAttribute('aria-checked') === 'true' ||
           state === 'active' ||
           state === 'on',
+        // Choices in a form (an exit interview's answers) are answers, not views.
         usable:
+          !(kind === 'radio' && el.closest('form, fieldset')) &&
           el.getClientRects().length > 0 &&
           !el.hasAttribute('disabled') &&
           el.getAttribute('aria-disabled') !== 'true',
@@ -600,11 +596,15 @@ function readReport(person: string, part: number): Report | null {
   }
 }
 
-/** One sign-in's findings as compact text: a heading line, then "screen | view | text" lines. */
-function describePerson(
-  person: string,
-  reports: (Report | null)[],
-): { text: string; count: number } {
+interface Gathered {
+  rows: Row[];
+  heading: string;
+  unreached: string[];
+  errors: string[];
+}
+
+/** One sign-in's parts together: its rows (a phone row the desktop also found is dropped) and a heading. */
+function gather(person: string, reports: (Report | null)[]): Gathered {
   const rows: Row[] = [];
   const screens: string[] = [];
   const unreached: string[] = [];
@@ -624,25 +624,80 @@ function describePerson(
       }
     }
     screens.push(...report.screens.filter((s) => !screens.includes(s)));
-    unreached.push(...report.unreached);
+    unreached.push(
+      ...report.unreached.map((path) => path.replace(/[^ ]+$/, (p) => routeOf(p) ?? p)),
+    );
     errors.push(...report.errors);
   }
-  // A phone row that the desktop sweep found on the same screen adds nothing.
   const kept = rows.filter(
     (row) =>
       row.view !== 'phone' ||
       !rows.some((r) => r.view !== 'phone' && r.screen === row.screen && r.text === row.text),
   );
-  kept.sort((a, b) => a.screen.localeCompare(b.screen) || a.view.localeCompare(b.view));
-  const lines = [
-    `## ${person}: ${kept.length} empty, ${screens.length} screens opened, ${unreached.length} not reached, ${errors.length} errors${states.length ? ` (${states.join('; ')})` : ''}`,
-    ...kept.map((r) => `${r.screen} | ${r.view} | ${r.text}`),
-  ];
-  if (unreached.length) lines.push(`not reached: ${unreached.join(' ')}`);
-  if (errors.length) lines.push(`errors: ${errors.join(' ;; ')}`);
-  lines.push(`opened: ${screens.join(' ')}`);
-  return { text: lines.join('\n'), count: kept.length + unreached.length + errors.length };
+  const empties = new Set(kept.map((r) => `${r.screen}|${r.text}`)).size;
+  const heading = `${person}: ${empties} empty, ${screens.length} opened, ${unreached.length} not reached, ${errors.length} errors${states.length ? ` (${states.join('; ')})` : ''}`;
+  return { rows: kept, heading, unreached, errors };
 }
+
+/**
+ * All findings as compact lines: one per screen and text, with the views it showed in and who saw it
+ * ("screen | views | text | sign-ins"), then each sign-in's counts, screens not reached and errors.
+ */
+function describeAll(everyone: string[], gathered: Gathered[]): string[] {
+  const merged: { screen: string; text: string; views: string[]; people: string[] }[] = [];
+  gathered.forEach((g, i) => {
+    for (const row of g.rows) {
+      let line = merged.find((m) => m.screen === row.screen && m.text === row.text);
+      if (!line) {
+        line = { screen: row.screen, text: row.text, views: [], people: [] };
+        merged.push(line);
+      }
+      if (!line.views.includes(row.view)) line.views.push(row.view);
+      if (!line.people.includes(everyone[i]!)) line.people.push(everyone[i]!);
+    }
+  });
+  merged.sort((a, b) => a.screen.localeCompare(b.screen) || a.text.localeCompare(b.text));
+  const lines = merged.map((m) => {
+    const views = m.views.join(', ');
+    return `${m.screen} | ${views.length > 80 ? `${views.slice(0, 77)}...` : views} | ${m.text} | ${m.people.join(' ')}`;
+  });
+  for (const g of gathered) {
+    lines.push(`## ${g.heading}`);
+    for (let i = 0; i < g.unreached.length; i += 50) {
+      lines.push(`not reached: ${g.unreached.slice(i, i + 50).join(' ')}`);
+    }
+    if (g.errors.length) lines.push(`errors: ${g.errors.join(' ;; ')}`);
+  }
+  return lines;
+}
+
+/** Lines packed into pieces of at most `size` characters (a longer line is cut). */
+function pack(lines: string[], size: number): string[] {
+  const pieces: string[] = [];
+  let current = '';
+  for (const raw of lines) {
+    const line = raw.length > size ? `${raw.slice(0, size - 3)}...` : raw;
+    if (current && current.length + line.length + 1 > size) {
+      pieces.push(current);
+      current = '';
+    }
+    current = current ? `${current}\n${line}` : line;
+  }
+  if (current) pieces.push(current);
+  return pieces;
+}
+
+/** A GitHub workflow command on its own line of the step's output (warning or notice annotation). */
+function annotate(kind: 'warning' | 'notice', title: string, message: string) {
+  const data = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  const property = title.replace(/%/g, '%25').replace(/:/g, '%3A').replace(/,/g, '%2C');
+  console.log(`\n::${kind} title=${property}::${data}`);
+}
+
+/** GitHub keeps about 4 KB of an annotation and 10 of each kind per step: the pieces stay below both. */
+const PIECE = 3_300;
+const ERROR_PIECES = 8;
+const OTHER_PIECES = 8;
 
 test('summary: the empty screens of every sign-in', async () => {
   test.setTimeout(BUDGET + 10 * MINUTE);
@@ -660,13 +715,20 @@ test('summary: the empty screens of every sign-in', async () => {
     await new Promise((resolve) => setTimeout(resolve, 5_000));
     reports = all();
   }
-  for (const group of GROUPS) {
-    const described = group.map((person) =>
-      describePerson(person, reports[everyone.indexOf(person)] ?? []),
-    );
-    let text = described.map((d) => d.text).join('\n');
-    if (text.length > 60_000) text = `${text.slice(0, 60_000)}\n(cut at 60000 characters)`;
-    const count = described.reduce((sum, d) => sum + d.count, 0);
-    expect.soft(count, `Empty screens of ${group.join(', ')}:\n${text}\n`).toBe(0);
+  const gathered = everyone.map((person, i) => gather(person, reports[i] ?? []));
+  const pieces = pack(describeAll(everyone, gathered), PIECE);
+  const count = (n: number) => `${n} of ${pieces.length}`;
+  // Pieces 1-8 as failures of this test, 9-16 as warnings, 17-24 as notices.
+  pieces.forEach((piece, i) => {
+    if (i < ERROR_PIECES) {
+      expect.soft(piece.length, `Empty screens ${count(i + 1)}:\n${piece}\n`).toBe(0);
+    } else if (i < ERROR_PIECES + OTHER_PIECES) {
+      annotate('warning', `Empty screens ${count(i + 1)}`, piece);
+    } else if (i < ERROR_PIECES + 2 * OTHER_PIECES) {
+      annotate('notice', `Empty screens ${count(i + 1)}`, piece);
+    }
+  });
+  if (pieces.length > ERROR_PIECES + 2 * OTHER_PIECES) {
+    expect.soft(pieces.length, 'Some pieces of the summary were not shown').toBe(0);
   }
 });
