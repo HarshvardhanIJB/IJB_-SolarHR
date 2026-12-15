@@ -1,8 +1,8 @@
 // The settlement gate of offboarding, registered here as the server registers it.
 import '@solarhr/module-offboarding';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import {
   approveRequest,
   findOrgIdBySlug,
@@ -98,10 +98,17 @@ export async function closeFnfDb(): Promise<void> {
 }
 const orgId = async () => findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
 
+/** Where the clock file's record is kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
 /** Fixes the server's clock on the story's instant (the payroll run's own file, same instant). */
 export function pinServerClock(file: string, iso = NOW): void {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, iso);
+  pinClockFile(file, CLOCKS_DIR, iso);
+}
+
+/** Puts the clock file back exactly as found (removed when there was none). */
+export function restoreServerClock(file: string): void {
+  restoreClockFile(file, CLOCKS_DIR);
 }
 
 async function handle() {

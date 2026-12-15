@@ -1,12 +1,15 @@
 import { and, eq } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
 import { inboxCounts, type ScopedSession } from '@solarhr/core';
-import { settle } from './context';
+import { pageNow, settle } from './context';
 import { hasReports } from './team';
 import { visibleEntryIds, type NavGrant } from './pure';
 
 /** What the navigation is built from, for the signed-in person (grants plus two live facts). */
-export async function navAccess(s: ScopedSession): Promise<{
+export async function navAccess(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<{
   grants: NavGrant[];
   hasReports: boolean;
   hasPerson: boolean;
@@ -25,7 +28,7 @@ export async function navAccess(s: ScopedSession): Promise<{
           ),
         )
     : [];
-  const counts = await settle(() => inboxCounts(s));
+  const counts = await settle(() => inboxCounts(s, pageNow(options.now)));
   return {
     grants: s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType })),
     hasReports: reports ?? false,
@@ -40,12 +43,16 @@ export async function navAccess(s: ScopedSession): Promise<{
  */
 export async function navigationFor(
   s: ScopedSession,
+  options: { now?: Date } = {},
 ): Promise<{ entries: string[]; approvals: number }> {
-  const access = await navAccess(s);
+  const access = await navAccess(s, options);
   return { entries: visibleEntryIds(access), approvals: access.approvals };
 }
 
 /** The entries this person's navigation shows, flat (for tests and the phone bar). */
-export async function visibleNavigation(s: ScopedSession): Promise<string[]> {
-  return visibleEntryIds(await navAccess(s));
+export async function visibleNavigation(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<string[]> {
+  return visibleEntryIds(await navAccess(s, options));
 }

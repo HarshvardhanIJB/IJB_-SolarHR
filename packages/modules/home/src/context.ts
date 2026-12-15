@@ -42,8 +42,15 @@ export interface OrgDay {
   now: Date;
 }
 
+/**
+ * The instant a screen is read at: the one given, or the server's clock (the attendance clock, which
+ * a browser test may fix). Every read of one screen takes this one instant, so no part of a page
+ * is computed on a different day from the rest.
+ */
+export const pageNow = (at?: Date): Date => at ?? attendanceNow();
+
 export async function orgDay(s: ScopedSession, at?: Date): Promise<OrgDay> {
-  const now = at ?? attendanceNow();
+  const now = pageNow(at);
   const timeZone = await orgTimeZone(s);
   return { today: businessDate(timeZone, now), timeZone, now };
 }

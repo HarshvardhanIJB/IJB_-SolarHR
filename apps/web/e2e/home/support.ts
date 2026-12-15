@@ -27,18 +27,9 @@ import {
 } from '@solarhr/module-period-close/testing';
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import { closeJoiningDb, joinerFor, restoreJoiningData, runDates } from '../joining/support';
-import {
-  ATTENDANCE_CLOCK_BACKUP,
-  DAYS,
-  IDS_FILE,
-  LEAVE_CLOCK_BACKUP,
-  NOW,
-  PEOPLE,
-  PREFIX,
-  SUFFIX,
-  TODAY,
-} from './env';
+import { DAYS, IDS_FILE, NOW, PEOPLE, PREFIX, SUFFIX, TODAY } from './env';
 
 /*
  * Database access for the home browser tests only (the e2e database, never production). Everything
@@ -68,28 +59,17 @@ export async function actorOf(userId: string): Promise<Actor> {
 const asActor = async <R>(userId: string, work: Parameters<typeof withScope<R>>[2]) =>
   withScope(database().db, await actorOf(userId), work);
 
+/** Where the clock files' records are kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
+/** Fixes the attendance and leave clocks on the story's instant, remembering what each held. */
 export function pinClocks(): void {
-  for (const [file, backup] of [
-    [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
-    [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
-  ] as const) {
-    mkdirSync(dirname(backup), { recursive: true });
-    if (!existsSync(backup))
-      writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
-    writeFileSync(file, NOW);
-  }
+  for (const file of [ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE]) pinClockFile(file, CLOCKS_DIR, NOW);
 }
 
+/** Puts both clock files back exactly as found (removed when there was none). */
 export function restoreClocks(): void {
-  for (const [file, backup] of [
-    [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
-    [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
-  ] as const) {
-    if (existsSync(backup)) {
-      const before = readFileSync(backup, 'utf8');
-      if (before) writeFileSync(file, before);
-    }
-  }
+  for (const file of [ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE]) restoreClockFile(file, CLOCKS_DIR);
 }
 
 /**
