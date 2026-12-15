@@ -12,6 +12,7 @@ import { settlementPermissions as p } from './permissions';
 import { refuseActor } from './pure';
 import { digestOf, moveSettlement, resultOf, submitStage, type SettlementRow } from './settlements';
 import { registerBonusApproval } from './bonus';
+import { refuseBlocked } from './gates';
 
 /*
  * The two stages a settlement passes through the approval engine (one-step workflows held as data):
@@ -74,6 +75,7 @@ export function registerSettlementApprovals(): void {
       const row = await load(trusted, request.entityId);
       if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
       refuse('verify', session, row);
+      await refuseBlocked(trusted, row);
       const moved = await moveSettlement(
         session,
         row,
@@ -103,6 +105,7 @@ export function registerSettlementApprovals(): void {
       const row = await load(trusted, request.entityId);
       if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
       refuse('approve', session, row);
+      await refuseBlocked(trusted, row);
       const result = await resultOf(trusted, row);
       if (!result || result.status !== 'ok')
         throw new ConflictError('errors.settlements.notComputed');

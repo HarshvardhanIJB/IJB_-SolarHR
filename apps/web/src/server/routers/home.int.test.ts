@@ -77,6 +77,9 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   assets: (c) => c.assets.register.list(),
   celebrations: (c) => c.records.celebrations.list(),
   moves: (c) => c.movements.list(),
+  'my-exit': (c) => c.offboarding.mine.get(),
+  exits: (c) => c.offboarding.list(),
+  'exit-clearance': (c) => c.offboarding.clearance.queue(),
   'record-changes': (c) => c.records.changes.list(),
   rules: (c) => c.rules.packs.list({ asOf: FROM }),
   grades: (c) => c.org.grades.list(),
@@ -101,6 +104,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-claims',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
+  // Own exit: a login with no person record is told there is nothing to show (so no entry).
+  'my-exit',
 ]);
 
 const ROLES = [

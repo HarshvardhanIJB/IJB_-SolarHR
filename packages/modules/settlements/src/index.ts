@@ -3,6 +3,13 @@ import { registerSettlementsModule } from './register';
 export * from './constants';
 export * from './pure';
 export * from './permissions';
+export {
+  registerSettlementGate,
+  requireSettlementGates,
+  settlementBlocks,
+  type SettlementBlock,
+  type SettlementGate,
+} from './gates';
 export * from './packs';
 export * from './policy';
 export * from './resources';
@@ -18,6 +25,7 @@ export {
   listSettlements,
   openSettlement,
   recomputeSettlement,
+  recordLateRecovery,
   recordRecovery,
   reopenSettlement,
   removeRecovery,
@@ -65,6 +73,7 @@ export {
   runStatementSweep,
   statementData,
 } from './statement';
+export { lateAssetRecoveries, type LateAssetRecovery } from './late';
 export { settlementWork, type SettlementWork, type SettlementWorkItem } from './work';
 export { ensureSettlementPacks } from './seed-packs';
 export { exportBonusRegister } from './register-file';
@@ -87,3 +96,5 @@ export {
   type UnpaidClaim,
 } from './unpaid';
 export { claimLive, holderOf, type ClaimHolder } from './claims';
+/** Employed on a date across seat moves (WP-55): for other modules' raw queries over `employments e`. */
+export { employedOn, serviceSince, SERVICE_SINCE } from './employed';

@@ -2,7 +2,11 @@ import { and, eq, inArray, sql, type SQL } from '@solarhr/db/orm';
 import { approvalRequests, people } from '@solarhr/db';
 import type { AnyPgColumn } from '@solarhr/db/pg-core';
 import type { ScopedSession } from '../access/scope';
-import { findApprovalEntity, type ApprovalRequestRow } from './registry';
+import {
+  entityTypesHiddenFromSubject,
+  findApprovalEntity,
+  type ApprovalRequestRow,
+} from './registry';
 
 /*
  * The subject rule: the person a request is about never approves it. A request names its subject
@@ -36,4 +40,31 @@ export async function subjectUserIds(
  */
 export function notSubjectOfRequest(user: AnyPgColumn | SQL): SQL {
   return sql`(${approvalRequests.subjectId} is null or (${approvalRequests.subjectId} <> ${user} and not exists (select 1 from ${people} where ${people.orgId} = ${approvalRequests.orgId} and ${people.id} = ${approvalRequests.subjectId} and ${people.userId} = ${user})))`;
+}
+
+/** A request of a `hiddenFromSubject` type, not approved, that `user` is the subject of and did not make. */
+export async function hiddenFromViewer(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  user: string,
+): Promise<boolean> {
+  if (!findApprovalEntity(request.entityType)?.hiddenFromSubject) return false;
+  if (request.status === 'approved') return false;
+  if (request.makerId === user || request.submittedBy === user) return false;
+  return (await subjectUserIds(s, request)).has(user);
+}
+
+/**
+ * SQL that holds for every `approval_requests` row `user` may be shown as far as subject hiding is
+ * concerned: any row not of a hidden type, approved, made or submitted by them, or not about them.
+ */
+export function notHiddenFromSubject(user: string): SQL {
+  const hidden = entityTypesHiddenFromSubject();
+  if (hidden.length === 0) return sql`true`;
+  return sql`(${approvalRequests.entityType} not in (${sql.join(
+    hidden.map((type) => sql`${type}`),
+    sql`, `,
+  )}) or ${approvalRequests.status} = 'approved'
+     or ${approvalRequests.makerId} = ${user}::uuid or ${approvalRequests.submittedBy} = ${user}::uuid
+     or ${notSubjectOfRequest(sql`${user}::uuid`)})`;
 }

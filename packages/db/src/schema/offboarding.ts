@@ -1,0 +1,366 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+import { id, makers, orgIsolation, timestamps } from './_shared';
+import type { roleAssignments } from './access';
+import { approvalRequests } from './approvals';
+import { users } from './auth';
+import { settlements } from './settlements';
+import { departments, legalEntities, orgs } from './org';
+import { employments, people } from './org-structure';
+
+/*
+ * Offboarding (WP-54, OFF-01..06). One exit case takes a person from "leaving" to "left": raised,
+ * approved through the engine, notice tracked to a last working day, cleared by every department,
+ * the settlement opened with what the case knows, letters issued, the exit interview and rehire
+ * eligibility recorded. The case stores no money: every amount belongs to settlements or assets.
+ * The reason of an exit is one of the settlement reasons (`SEPARATION_REASONS` of the payroll
+ * package), validated by the service: no second list is declared here.
+ */
+
+const orgRef = () =>
+  uuid('org_id')
+    .notNull()
+    .references(() => orgs.id);
+const personRef = () =>
+  uuid('person_id')
+    .notNull()
+    .references(() => people.id);
+const scopeColumns = () => ({
+  legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id),
+  departmentId: uuid('department_id').references(() => departments.id),
+});
+
+export const EXIT_STAGES = [
+  'proposed',
+  'pending',
+  'sent_back',
+  // Stepped aside for the person's own resignation: not live until HR resumes it.
+  'set_aside',
+  'approved',
+  'left',
+  'withdrawn',
+  'rejected',
+  'dismissed',
+  'reinstated',
+] as const;
+export type ExitStage = (typeof EXIT_STAGES)[number];
+/** Stages of a case that still stands: one per employment. */
+export const EXIT_LIVE_STAGES = ['proposed', 'pending', 'sent_back', 'approved', 'left'] as const;
+
+export const EXIT_ORIGINS = ['employee', 'hr', 'proposed'] as const;
+export const EXIT_RELEASES = ['none', 'early_release', 'waiver', 'in_lieu'] as const;
+export const EXIT_ACCESS_STATES = ['staff', 'former', 'disabled'] as const;
+export const REHIRE_STATUSES = ['eligible', 'not_eligible', 'conditional'] as const;
+
+const list = (values: readonly string[]) => values.map((v) => `'${v}'`).join(', ');
+
+/**
+ * Why a case's account change needs a look: `not_changed`, `only_administrator` and `former_access`
+ * are tried again by the daily job, `not_closed` while the sign-in is still to be disabled;
+ * `still_employed` and `changed_by_hand` say what was deliberately left alone.
+ */
+export const EXIT_ACCESS_PROBLEMS = [
+  'not_changed',
+  'only_administrator',
+  'former_access',
+  'not_closed',
+  'still_employed',
+  'changed_by_hand',
+] as const;
+export type ExitAccessProblem = (typeof EXIT_ACCESS_PROBLEMS)[number];
+
+type ScopeType = (typeof roleAssignments.$inferSelect)['scopeType'];
+
+/** What an exit itself changed on the person's login, kept so that only that is ever undone. */
+export interface ExitAccessRecord {
+  /** Role assignments given an earlier end: the end they had, and the one the exit set. */
+  ended: { id: string; effectiveTo: string | null; endedOn: string }[];
+  /** Assignments that would have started after the person left: removed, kept here whole. */
+  removed: {
+    id: string;
+    roleId: string;
+    scopeType: ScopeType;
+    scopeRef: string | null;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+  }[];
+  /** The former-employee assignment the exit gave. */
+  former: { id: string; effectiveTo: string } | null;
+  /** True when the exit itself disabled the login. */
+  disabled: boolean;
+}
+
+export const exitCases = pgTable(
+  'exit_cases',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    /** The live employment row (a seat move keeps its id: WP-55). */
+    employmentId: uuid('employment_id')
+      .notNull()
+      .references(() => employments.id),
+    /** The person's login when the case was raised (the subject of the approval). */
+    personUserId: uuid('person_user_id').references(() => users.id),
+    /** One of the settlement reasons; the kind of exit and what the settlement is opened with. */
+    reason: text('reason').notNull(),
+    origin: text('origin').notNull(),
+    stage: text('stage').notNull(),
+    raisedOn: date('raised_on').notNull(),
+    raisedBy: uuid('raised_by').references(() => users.id),
+    noticeRequiredDays: integer('notice_required_days').notNull().default(0),
+    noticeStart: date('notice_start').notNull(),
+    proposedLastDay: date('proposed_last_day').notNull(),
+    approvedLastDay: date('approved_last_day'),
+    release: text('release').notNull().default('none'),
+    releaseReason: text('release_reason'),
+    /** The words of whoever raised it (the resignation note, the grounds of a termination). */
+    note: text('note'),
+    approvalRequestId: uuid('approval_request_id').references(() => approvalRequests.id),
+    approvedBy: uuid('approved_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    settlementId: uuid('settlement_id').references(() => settlements.id),
+    /** Why the settlement could not be opened at approval (an error code), until it is. */
+    settlementProblem: text('settlement_problem'),
+    clearanceOverrideReason: text('clearance_override_reason'),
+    clearanceOverrideBy: uuid('clearance_override_by'),
+    clearanceOverrideAt: timestamp('clearance_override_at', { withTimezone: true }),
+    rehireStatus: text('rehire_status'),
+    rehireReason: text('rehire_reason'),
+    rehireBy: uuid('rehire_by'),
+    rehireAt: timestamp('rehire_at', { withTimezone: true }),
+    accessState: text('access_state').notNull().default('staff'),
+    accessUntil: date('access_until'),
+    accessChangedAt: timestamp('access_changed_at', { withTimezone: true }),
+    accessRecord: jsonb('access_record').$type<ExitAccessRecord>(),
+    accessProblem: text('access_problem'),
+    /** A request that stepped aside: the resignation it stepped aside for, and the day. */
+    setAsideByCaseId: uuid('set_aside_by_case_id').references((): AnyPgColumn => exitCases.id),
+    setAsideOn: date('set_aside_on'),
+    /** What a proposal was made from (`contract_end` or `retirement`) and for which date. */
+    proposalKey: text('proposal_key'),
+    ...scopeColumns(),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('exit_cases_live_uq')
+      .on(t.employmentId)
+      .where(sql`${t.stage} in (${sql.raw(list(EXIT_LIVE_STAGES))})`),
+    // One request at a time is set aside for an employment.
+    uniqueIndex('exit_cases_set_aside_uq')
+      .on(t.employmentId)
+      .where(sql`${t.stage} = 'set_aside'`),
+    uniqueIndex('exit_cases_proposal_uq')
+      .on(t.orgId, t.proposalKey)
+      .where(sql`${t.proposalKey} is not null`),
+    index('exit_cases_person_idx').on(t.personId),
+    check('exit_cases_stage_ck', sql`${t.stage} in (${sql.raw(list(EXIT_STAGES))})`),
+    check('exit_cases_origin_ck', sql`${t.origin} in (${sql.raw(list(EXIT_ORIGINS))})`),
+    check('exit_cases_release_ck', sql`${t.release} in (${sql.raw(list(EXIT_RELEASES))})`),
+    check(
+      'exit_cases_release_reason_ck',
+      sql`${t.release} = 'none' or ${t.releaseReason} is not null`,
+    ),
+    check('exit_cases_access_ck', sql`${t.accessState} in (${sql.raw(list(EXIT_ACCESS_STATES))})`),
+    check(
+      'exit_cases_access_problem_ck',
+      sql`${t.accessProblem} is null or ${t.accessProblem} in (${sql.raw(list(EXIT_ACCESS_PROBLEMS))})`,
+    ),
+    check(
+      'exit_cases_rehire_ck',
+      sql`${t.rehireStatus} is null or ${t.rehireStatus} in (${sql.raw(list(REHIRE_STATUSES))})`,
+    ),
+    check(
+      'exit_cases_dates_ck',
+      sql`${t.proposedLastDay} >= ${t.noticeStart} or ${t.reason} in ('death', 'disablement')`,
+    ),
+    check(
+      'exit_cases_notice_ck',
+      sql`${t.noticeRequiredDays} >= 0 and ${t.noticeRequiredDays} <= 365`,
+    ),
+    check(
+      'exit_cases_set_aside_ck',
+      sql`(${t.stage} = 'set_aside') = (${t.setAsideOn} is not null)`,
+    ),
+    check(
+      'exit_cases_set_aside_by_ck',
+      sql`${t.setAsideByCaseId} is null or ${t.setAsideByCaseId} <> ${t.id}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const EXIT_CHANGE_KINDS = ['withdraw', 'change_date'] as const;
+export const EXIT_CHANGE_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
+
+/** A withdrawal or a new last working day asked for after the exit was approved. */
+export const exitCaseChanges = pgTable(
+  'exit_case_changes',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => exitCases.id),
+    personId: personRef(),
+    kind: text('kind').notNull(),
+    newLastDay: date('new_last_day'),
+    release: text('release'),
+    releaseReason: text('release_reason'),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pending'),
+    requestedBy: uuid('requested_by'),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    approvalRequestId: uuid('approval_request_id'),
+    ...scopeColumns(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('exit_case_changes_pending_uq')
+      .on(t.caseId)
+      .where(sql`${t.status} = 'pending'`),
+    check('exit_case_changes_kind_ck', sql`${t.kind} in (${sql.raw(list(EXIT_CHANGE_KINDS))})`),
+    check(
+      'exit_case_changes_status_ck',
+      sql`${t.status} in (${sql.raw(list(EXIT_CHANGE_STATUSES))})`,
+    ),
+    check(
+      'exit_case_changes_date_ck',
+      sql`(${t.kind} = 'change_date') = (${t.newLastDay} is not null)`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const CLEARANCE_ITEM_STATUSES = ['pending', 'cleared', 'not_cleared'] as const;
+
+/** One department's sign-off on a case, copied from the policy pack when the case is approved. */
+export const exitClearanceItems = pgTable(
+  'exit_clearance_items',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => exitCases.id),
+    personId: personRef(),
+    itemKey: text('item_key').notNull(),
+    department: text('department').notNull(),
+    label: text('label').notNull(),
+    /** The permission whose holder signs this item off. */
+    permission: text('permission').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    status: text('status').notNull().default('pending'),
+    note: text('note'),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...scopeColumns(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('exit_clearance_items_case_item_uq').on(t.caseId, t.itemKey),
+    check(
+      'exit_clearance_items_status_ck',
+      sql`${t.status} in (${sql.raw(list(CLEARANCE_ITEM_STATUSES))})`,
+    ),
+    check(
+      'exit_clearance_items_note_ck',
+      sql`${t.status} <> 'not_cleared' or ${t.note} is not null`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** The exit interview of a case. Answers are sealed; who recorded them is kept. */
+export const exitInterviews = pgTable(
+  'exit_interviews',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => exitCases.id),
+    personId: personRef(),
+    answersEnc: text('answers_enc').notNull(),
+    /** The policy version the questions came from. */
+    questionsVersion: text('questions_version'),
+    recordedBy: uuid('recorded_by'),
+    /** True when HR recorded the answers for the person. */
+    onBehalf: boolean('on_behalf').notNull().default(false),
+    ...scopeColumns(),
+    ...timestamps(),
+  },
+  (t) => [unique('exit_interviews_case_uq').on(t.caseId), orgIsolation(t.orgId)],
+);
+
+export const EXIT_LETTER_KINDS = ['relieving', 'experience'] as const;
+export const EXIT_LETTER_STATUSES = ['queued', 'waiting_for_template', 'ready', 'signed'] as const;
+
+/** A relieving or experience letter: made by the worker, signed by an authorised signatory. */
+export const exitLetters = pgTable(
+  'exit_letters',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => exitCases.id),
+    personId: personRef(),
+    kind: text('kind').notNull(),
+    status: text('status').notNull().default('queued'),
+    signerUserId: uuid('signer_user_id').notNull(),
+    requestedBy: uuid('requested_by'),
+    documentId: uuid('document_id'),
+    signingRequestId: uuid('signing_request_id'),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
+    ...scopeColumns(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('exit_letters_case_kind_uq').on(t.caseId, t.kind),
+    check('exit_letters_kind_ck', sql`${t.kind} in (${sql.raw(list(EXIT_LETTER_KINDS))})`),
+    check('exit_letters_status_ck', sql`${t.status} in (${sql.raw(list(EXIT_LETTER_STATUSES))})`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** The trail of a case: append-only. */
+export const exitEvents = pgTable(
+  'exit_events',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => exitCases.id),
+    personId: personRef(),
+    action: text('action').notNull(),
+    actorId: uuid('actor_id'),
+    /** Whether only case readers may see the entry (a termination's grounds, an override). */
+    restricted: boolean('restricted').notNull().default(false),
+    comment: text('comment'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('exit_events_case_idx').on(t.caseId), orgIsolation(t.orgId)],
+);
+
+export type ExitCaseRow = typeof exitCases.$inferSelect;
+export type ExitCaseChangeRow = typeof exitCaseChanges.$inferSelect;
+export type ExitClearanceItemRow = typeof exitClearanceItems.$inferSelect;
+export type ExitLetterRow = typeof exitLetters.$inferSelect;

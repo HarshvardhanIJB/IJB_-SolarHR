@@ -1,3 +1,5 @@
+import { CLEARANCE_GATE } from '@solarhr/module-offboarding';
+import { requireSettlementGates } from '@solarhr/module-settlements';
 import { router } from '../trpc';
 import { approvals } from './approvals';
 import { assetsRouter } from './assets';
@@ -16,6 +18,7 @@ import { interviews } from './interviews';
 import { leave } from './leave';
 import { me } from './me';
 import { movementsRouter } from './movements';
+import { offboardingRouter } from './offboarding';
 import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
@@ -32,6 +35,10 @@ import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
 import { templates } from './templates';
+
+// Start-up: every gate the settlement screens rely on is in front of them (the routers above
+// registered them on import).
+requireSettlementGates([CLEARANCE_GATE]);
 
 export const appRouter = router({
   health,
@@ -66,6 +73,7 @@ export const appRouter = router({
   home,
   assets: assetsRouter,
   movements: movementsRouter,
+  offboarding: offboardingRouter,
   records: recordsRouter,
 });
 
