@@ -67,7 +67,7 @@ jobs:
       count: ${{ steps.choose.outputs.count }}
     steps:
       # Only the module folders: their package.json files say which module uses which.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: packages/modules
           filter: blob:none
@@ -289,6 +289,10 @@ jobs:
     runs-on: ubuntu-latest
     # A hung lane stops here instead of spending the month's allowance.
     timeout-minutes: 60
+    defaults:
+      run:
+        # bash with pipefail: a failing command piped into `tee` still fails the step.
+        shell: bash
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -331,25 +335,27 @@ jobs:
       E2E_PIN_NOW: ${{ inputs.pin_now }}
       E2E_GROUPS: ${{ matrix.groups }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
           cache: pnpm
       - name: Install (frozen lockfile)
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
       - name: Playwright version
         id: playwright
         run: |
           echo "version=$(node -p "require('./apps/web/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
       - name: Browser cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-shell
       - name: Browser (headless Chromium and the system libraries it needs)
-        run: pnpm --filter @solarhr/web exec playwright install --with-deps --only-shell chromium
+        run: |
+          pnpm --filter @solarhr/web exec playwright install --with-deps --only-shell chromium 2>&1 |
+            tee "$RUNNER_TEMP/step.log"
       - name: 'Throwaway database: no disk syncing (speed only, the data dies with the runner)'
         run: >-
           docker exec "${{ job.services.postgres.id }}" psql -U solarhr -d solarhr
@@ -359,9 +365,7 @@ jobs:
           -c "SELECT pg_reload_conf()"
       - name: Fresh database, migrated and seeded twice
         run: |
-          pnpm db:migrate
-          pnpm db:seed
-          pnpm db:seed
+          { pnpm db:migrate && pnpm db:seed && pnpm db:seed; } 2>&1 | tee "$RUNNER_TEMP/step.log"
       - name: Browser tests
         working-directory: apps/web
         run: |
@@ -369,6 +373,7 @@ jobs:
           set -f
           workers=2
           if [ "$(nproc)" -ge 4 ]; then workers=3; fi
+          echo "::notice title=Runner::$(nproc) processors, $workers workers. Pictures not compared."
           {
             echo "Runner: $(nproc) processors, $workers workers. Pictures not compared."
             echo
@@ -415,24 +420,39 @@ jobs:
             report="playwright-report/$group"
             if env ${only:+"$only=true"} PLAYWRIGHT_HTML_OUTPUT_DIR="$report" PLAYWRIGHT_HTML_REPORT="$report" \
               PLAYWRIGHT_HTML_OPEN=never pnpm exec playwright test "${arguments[@]}" --workers="$workers" --ignore-snapshots \
-              --reporter=list,github,html 2>&1 | tee "$RUNNER_TEMP/$group.log"; then
+              --reporter=list,github,html 2>&1 | tee "$RUNNER_TEMP/step.log"; then
               result=passed
               # Only a failed group's report is worth keeping.
               rm -rf "$report"
             else
               result=FAILED
               status=1
+              # The first failed group's output is what the "why it failed" step shows.
+              if [ ! -f "$RUNNER_TEMP/failed.log" ]; then cp "$RUNNER_TEMP/step.log" "$RUNNER_TEMP/failed.log"; fi
             fi
             seconds=$(( $(date +%s) - started ))
             echo "::endgroup::"
-            counts="$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUNNER_TEMP/$group.log" | tr -s ' ' | tr '\n' ',' || true)"
-            echo "$group: $result in $seconds s ($counts)"
+            counts="$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUNNER_TEMP/step.log" | tr -s ' ' | tr '\n' ',' || true)"
+            echo "::notice title=$group::$result in $seconds s ($counts)"
             echo "| $group | $result | $seconds | $counts |" >> "$GITHUB_STEP_SUMMARY"
           done
+          if [ -f "$RUNNER_TEMP/failed.log" ]; then cp "$RUNNER_TEMP/failed.log" "$RUNNER_TEMP/step.log"; fi
           exit $status
+      # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
+      # put on the run page (and in the annotations API), so a session can read why without the log.
+      - name: Why it failed (last lines of the failed step)
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/step.log" ]; then
+            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::error title=Last lines of the failed step::$text"
+          fi
       - name: Keep the report and traces of a failed group (3 days)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-report-${{ matrix.lane }}
           path: apps/web/playwright-report/
