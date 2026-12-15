@@ -310,11 +310,12 @@ export function expenseRows(work: ExpenseWorkFact): NeedRow[] {
 export interface SettlementWorkFact {
   prepare: { count: number; earliestDue: string | null; overdue: boolean } | null;
   pay: { count: number; earliestDue: string | null; overdue: boolean } | null;
+  late: { count: number } | null;
 }
 
 /**
  * Final settlements waiting for this person: drafts to prepare (never their own) and approved ones
- * to pay with the payroll run. One row each, the count and the nearest pay-by date; overdue when
+ * to pay with the payroll run, and those an asset recovery approved since is not in. One row each, the count and the nearest pay-by date; overdue when
  * any is past its statutory deadline. Verification and approval arrive as approvals.
  */
 export function settlementRows(work: SettlementWorkFact): NeedRow[] {
@@ -336,6 +337,77 @@ export function settlementRows(work: SettlementWorkFact): NeedRow[] {
       href: '/staff/payroll/settlements',
       dueOn: work.pay.earliestDue,
       overdue: work.pay.overdue,
+    });
+  if (work.late && work.late.count > 0)
+    rows.push({
+      id: 'settlement_late:desk',
+      kind: 'settlement_late',
+      count: work.late.count,
+      href: '/staff/payroll/settlements',
+    });
+  return rows;
+}
+
+export interface ExitWorkFact {
+  proposals: number;
+  clearance: number;
+  waitingOnClearance: number;
+  letters: number;
+  interview: { caseId: string } | null;
+  /** Exits whose account change could not be made. */
+  access: number;
+  /** The only administrator has died. */
+  noAdministrator: number;
+  /** Grades with no notice period. */
+  noticeMissing: number;
+  /** Set-aside requests: the resignation stands, or no longer does. */
+  setAside: number;
+  setAsideEnded: number;
+}
+
+/**
+ * Exits waiting on this person (WP-54): contract ends and retirements proposed to HR, clearance
+ * items their department signs off, settlements waiting on clearance, letters to sign, account
+ * changes that did not go through, and their own exit interview. Deciding an exit arrives as an
+ * approval.
+ */
+export function exitRows(work: ExitWorkFact): NeedRow[] {
+  const rows: NeedRow[] = [];
+  const add = (kind: NeedRow['kind'], count: number, href: string) => {
+    if (count > 0) rows.push({ id: `${kind}:desk`, kind, count, href });
+  };
+  if (work.noAdministrator > 0)
+    rows.push({
+      id: 'no_administrator:org',
+      kind: 'no_administrator',
+      count: work.noAdministrator,
+      href: '/staff/people',
+      overdue: true,
+    });
+  add('exit_access', work.access, '/staff/people/exits');
+  const urgent = (kind: NeedRow['kind'], count: number) => {
+    if (count > 0)
+      rows.push({
+        id: `${kind}:desk`,
+        kind,
+        count,
+        href: '/staff/people/exits',
+        overdue: true,
+      });
+  };
+  urgent('exit_set_aside', work.setAside);
+  urgent('exit_set_aside_ended', work.setAsideEnded);
+  add('exit_notice_missing', work.noticeMissing, '/staff/settings/grades');
+  add('exit_proposal', work.proposals, '/staff/people/exits');
+  add('exit_clearance', work.clearance, '/staff/people/exits/clearance');
+  add('exit_settlement_waiting', work.waitingOnClearance, '/staff/people/exits');
+  add('exit_letter', work.letters, '/staff/people/exits');
+  if (work.interview)
+    rows.push({
+      id: 'exit_interview:mine',
+      kind: 'exit_interview',
+      count: 1,
+      href: '/staff/me/exit',
     });
   return rows;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  exitRows,
   acknowledgementRows,
   expenseRows,
   onboardingRows,
@@ -250,9 +251,10 @@ describe('filings due', () => {
 describe('settlement rows (WP-37)', () => {
   it('makes one row per waiting stage, overdue when a pay-by date passed', async () => {
     const { settlementRows } = await import('./needs-from');
-    expect(settlementRows({ prepare: null, pay: null })).toEqual([]);
+    expect(settlementRows({ prepare: null, pay: null, late: null })).toEqual([]);
     expect(
       settlementRows({
+        late: null,
         prepare: { count: 2, earliestDue: '2026-09-21', overdue: true },
         pay: { count: 1, earliestDue: '2026-09-23', overdue: false },
       }),
@@ -273,6 +275,47 @@ describe('settlement rows (WP-37)', () => {
         dueOn: '2026-09-23',
         overdue: false,
       },
+    ]);
+  });
+  it('words exit work: proposals, clearance, waiting settlements, letters and the own interview', () => {
+    expect(
+      exitRows({
+        proposals: 0,
+        clearance: 0,
+        waitingOnClearance: 0,
+        letters: 0,
+        interview: null,
+        access: 0,
+        noAdministrator: 0,
+        noticeMissing: 0,
+        setAside: 0,
+        setAsideEnded: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      exitRows({
+        proposals: 1,
+        clearance: 3,
+        waitingOnClearance: 2,
+        letters: 2,
+        interview: { caseId: 'c1' },
+        access: 1,
+        noAdministrator: 1,
+        noticeMissing: 1,
+        setAside: 1,
+        setAsideEnded: 1,
+      }).map((r) => [r.kind, r.count, r.href]),
+    ).toEqual([
+      ['no_administrator', 1, '/staff/people'],
+      ['exit_access', 1, '/staff/people/exits'],
+      ['exit_set_aside', 1, '/staff/people/exits'],
+      ['exit_set_aside_ended', 1, '/staff/people/exits'],
+      ['exit_notice_missing', 1, '/staff/settings/grades'],
+      ['exit_proposal', 1, '/staff/people/exits'],
+      ['exit_clearance', 3, '/staff/people/exits/clearance'],
+      ['exit_settlement_waiting', 2, '/staff/people/exits'],
+      ['exit_letter', 2, '/staff/people/exits'],
+      ['exit_interview', 1, '/staff/me/exit'],
     ]);
   });
 });

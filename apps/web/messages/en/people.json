@@ -35,6 +35,7 @@
     "expiredDocument": "Expired document"
   },
   "errors": {
+    "exitFromCase": "This employment has an approved exit: its exit date comes from the exit case, and changes there.",
     "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
     "accessDenied": "You don't have permission to do that.",
     "invalid": "Some of the values are not valid. Check the form and try again.",

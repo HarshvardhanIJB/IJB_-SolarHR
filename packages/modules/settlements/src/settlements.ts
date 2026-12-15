@@ -32,7 +32,11 @@ import {
   type SettlementResult,
   type SeparationReason,
 } from '@solarhr/payroll';
+import { RECOVERY_ENTITY } from '@solarhr/module-assets';
 import { isBusinessDate, RulesError } from '@solarhr/rules';
+import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
+import { lateAssetRecoveries } from './late';
+import { recoveryAccount } from './receipts';
 import { now as clockNow } from './clock';
 import {
   APPROVE_ENTITY,
@@ -57,7 +61,7 @@ import {
   unsealText,
   userNames,
 } from './context';
-import { deadlineOf, gatherFacts } from './facts';
+import { deadlineOf, gatherFacts, hasAssetClearance, type AssetRecoveryRef } from './facts';
 import { releaseSettlementClaims } from './claims';
 import { employedOn } from './employed';
 import { settlementPermissions as p } from './permissions';
@@ -96,7 +100,13 @@ async function event(
   s: ScopedSession,
   row: Pick<SettlementRow, 'id' | 'personId'>,
   action: string,
-  extra: { from?: string; to?: string; comment?: string | null } = {},
+  extra: {
+    from?: string;
+    to?: string;
+    comment?: string | null;
+    receivedOn?: string;
+    amountEnc?: string;
+  } = {},
 ) {
   await trustedSession(s)
     .tx.insert(settlementEvents)
@@ -109,6 +119,8 @@ async function event(
       toStatus: extra.to ?? null,
       actorId: s.actor.userId,
       comment: extra.comment ?? null,
+      receivedOn: extra.receivedOn ?? null,
+      amountEnc: extra.amountEnc ?? null,
     });
 }
 
@@ -419,6 +431,8 @@ export interface StoredInput {
   /** Bonus-run rows paid by this settlement. */
   bonusRows?: string[];
   warnings?: string[];
+  /** Recoveries taken from the asset register (WP-54); their amounts are in `input.recoveries`. */
+  assetRecoveries?: AssetRecoveryRef[];
   payDate: string;
 }
 
@@ -501,6 +515,7 @@ async function computeRow(
     })),
     bonusRows: carries ? gathered.bonusRows : [],
     warnings: gathered.warnings,
+    assetRecoveries: gathered.assetRecoveries,
   };
   const updated = await update(s, row, {
     inputEnc: await sealJson(s, SEAL.input, stored),
@@ -563,6 +578,10 @@ export async function addRecovery(
     throw new ValidationError('errors.settlements.badAmount');
   if (!(RECOVERY_TYPES as readonly string[]).includes(input.type))
     throw new ValidationError('errors.settlements.badType');
+  // Once the person has an asset clearance the register is the only source of asset recoveries
+  // (WP-54): an item never in the register is added to it and to the clearance instead.
+  if (input.type === 'asset' && (await hasAssetClearance(s, row)))
+    throw new ConflictError('errors.settlements.assetInClearance');
   const existing = await s.tx
     .select({ code: settlementRecoveries.code })
     .from(settlementRecoveries)
@@ -727,6 +746,67 @@ export async function cancelSettlement(
   return { ...updated, employment };
 }
 
+/**
+ * Asset recoveries approved after the settlement was paid: recorded on it as due from the person,
+ * each with the amount approved, so that the receipt is recorded the usual way. The paid figures and
+ * any earlier receipt stay as they are.
+ *
+ * The second person: the amount was approved through the approval engine by someone other than who
+ * prepared the asset clearance. Recording it moves no money and changes no figure, and is refused
+ * for a clearance not approved that way, for its approver and for the person concerned.
+ */
+export async function recordLateRecovery(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
+  refuse('prepare', s, row);
+  if (row.status !== 'paid') throw new ConflictError('errors.settlements.notPaid');
+  const lines = (await lateAssetRecoveries(s, row)).filter((l) => !l.recorded);
+  if (lines.length === 0) throw new ConflictError('errors.settlements.nothingRecoverable');
+  for (const line of lines) {
+    const [approved] = await trustedSession(s)
+      .tx.select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.entityType, RECOVERY_ENTITY),
+          eq(approvalRequests.entityId, line.clearanceId),
+          eq(approvalRequests.status, 'approved'),
+        ),
+      );
+    if (!approved) throw new ConflictError('errors.settlements.notEngineApproved');
+    if (line.approvedBy === s.actor.userId)
+      throw new AccessDeniedError('errors.settlements.ownRecoveryApproval');
+  }
+  // A line is recorded once (the database refuses a repeat too).
+  const ids = [...(row.lateRecoveryLines ?? []), ...lines].map((l) => l.lineId);
+  if (new Set(ids).size !== ids.length)
+    throw new ConflictError('errors.settlements.nothingRecoverable');
+  const added: { lineId: string; amountEnc: string; approvedAt: string }[] = [];
+  for (const line of lines)
+    added.push({
+      lineId: line.lineId,
+      amountEnc: await sealText(s, recoverySeal(line.lineId), line.amount.toString()),
+      approvedAt: line.approvedAt.toISOString(),
+    });
+  const updated = await update(s, row, {
+    lateRecoveryLines: [...(row.lateRecoveryLines ?? []), ...added],
+    recoverable: true,
+  });
+  await event(s, row, 'late_recovery');
+  await s.audit({
+    action: 'settlements.settlement.late_recovery',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    // A person's amounts are never plain in the audit: the same seal as on the row.
+    metadata: { lines: added.map(({ lineId, amountEnc }) => ({ lineId, amountEnc })) },
+  });
+  return updated;
+}
+
 /** Records that the amount recoverable from the person was received. */
 export async function recordRecovery(
   s: ScopedSession,
@@ -739,7 +819,8 @@ export async function recordRecovery(
   if (row.status !== 'approved' && row.status !== 'paid')
     throw new ConflictError('errors.settlements.notApproved');
   if (!row.recoverable) throw new ConflictError('errors.settlements.nothingRecoverable');
-  if (row.recoveredOn) throw new ConflictError('errors.settlements.alreadyRecovered');
+  const { due } = await recoveryAccount(s, row);
+  if (due === 0n) throw new ConflictError('errors.settlements.alreadyRecovered');
   if (!isBusinessDate(input.receivedOn)) throw new ValidationError('errors.settlements.badDate');
   if (input.receivedOn > (await orgToday(s, options.now)))
     throw new ValidationError('errors.settlements.inFuture');
@@ -751,7 +832,11 @@ export async function recordRecovery(
     recoveryReference: reference,
     recoveryRecordedBy: s.actor.userId,
   });
-  await event(s, row, 'recovered', { comment: reference });
+  await event(s, row, 'recovered', {
+    comment: reference,
+    receivedOn: input.receivedOn,
+    amountEnc: await sealText(s, recoverySeal(row.id), due.toString()),
+  });
   await s.audit({
     action: 'settlements.settlement.recovered',
     entityType: AUDIT.settlement,
@@ -770,6 +855,48 @@ export const referenceOf = (row: Pick<SettlementRow, 'id' | 'lastWorkingDay'>): 
   const [y, m] = row.lastWorkingDay.split('-').map(Number) as [number, number];
   return `FNF-${row.id.slice(0, 6).toUpperCase()} (${MONTHS[m - 1]} ${y})`;
 };
+
+/** The settlement's stage approvals still open; with `lock`, held until the transaction ends. */
+async function stageRequests(s: ScopedSession, id: string, lock: boolean): Promise<string[]> {
+  const query = s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        inArray(approvalRequests.entityType, [VERIFY_ENTITY, APPROVE_ENTITY]),
+        eq(approvalRequests.entityId, id),
+        inArray(approvalRequests.status, ['pending', 'sent_back']),
+      ),
+    )
+    .orderBy(approvalRequests.id);
+  return (await (lock ? query.for('update') : query)).map((r) => r.id);
+}
+
+/**
+ * The settlement row locked behind its open stage approvals: the one order (LOCK ORDER in
+ * gates.ts), which the inbox follows too, so a screen and the inbox acting at once wait in turn
+ * instead of deadlocking. A stage's request can be made while the row is waited for (a verify
+ * finishing at once). It is looked for again, without locking, and if there is one both are given
+ * back and taken anew in order.
+ */
+async function lockBehindRequests(
+  s: ScopedSession,
+  id: string,
+  permission: string,
+): Promise<SettlementRow> {
+  await s.tx.execute(sql`savepoint settlements_stage_locks`);
+  const held = await stageRequests(s, id, true);
+  const row = await lockRow(s, id, permission);
+  if ((await stageRequests(s, id, false)).every((open) => held.includes(open))) {
+    await s.tx.execute(sql`release savepoint settlements_stage_locks`);
+    return row;
+  }
+  await s.tx.execute(sql`rollback to savepoint settlements_stage_locks`);
+  await s.tx.execute(sql`release savepoint settlements_stage_locks`);
+  await stageRequests(s, id, true);
+  return lockRow(s, id, permission);
+}
 
 async function openRequest(s: ScopedSession, entityType: string, id: string) {
   const [request] = await s.tx
@@ -846,11 +973,12 @@ export async function sendForVerification(
   input: { id: string },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.prepare']);
-  const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
+  const row = await lockBehindRequests(s, input.id, p['settlements.settlement.prepare']);
   if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
   refuse('prepare', s, row);
   if (row.resultStatus !== 'ok' || !row.resultEnc)
     throw new ConflictError('errors.settlements.notComputed');
+  await refuseBlocked(s, row);
   if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
   const moved = await moveSettlement(
     s,
@@ -880,7 +1008,7 @@ export async function verifySettlement(
   input: { id: string; comment?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.verify']);
-  const row = await lockRow(s, input.id, p['settlements.settlement.verify']);
+  const row = await lockBehindRequests(s, input.id, p['settlements.settlement.verify']);
   if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
   refuse('verify', s, row);
   const request = await openRequest(s, VERIFY_ENTITY, row.id);
@@ -894,7 +1022,7 @@ export async function approveSettlement(
   input: { id: string; comment?: string | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.approve']);
-  const row = await lockRow(s, input.id, p['settlements.settlement.approve']);
+  const row = await lockBehindRequests(s, input.id, p['settlements.settlement.approve']);
   if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
   refuse('approve', s, row);
   const request = await openRequest(s, APPROVE_ENTITY, row.id);
@@ -912,13 +1040,12 @@ export async function sendBackSettlement(
   // Scoped by the grant of the stage being sent back: the checker's at verification, the
   // approver's at approval (a reader of the row is not enough).
   const seen = await loadFor(s, input.id, p['settlements.settlement.read']);
-  const row = await loadFor(
+  const row = await lockBehindRequests(
     s,
-    input.id,
+    seen.id,
     seen.status === 'verified'
       ? p['settlements.settlement.approve']
       : p['settlements.settlement.verify'],
-    { lock: true },
   );
   if (row.status === 'verifying') {
     require_(s, p['settlements.settlement.verify']);
@@ -1029,6 +1156,8 @@ export interface SettlementView extends SettlementListRow {
   stage: number;
   stale: StaleReason[];
   problems: string[];
+  /** What keeps it from going on to verification and approval (another module's gate). */
+  blocks: SettlementBlock[];
   actors: {
     openedBy: string | null;
     preparedBy: string | null;
@@ -1045,6 +1174,7 @@ export interface SettlementView extends SettlementListRow {
     hold: boolean;
     cancel: boolean;
     recordRecovery: boolean;
+    recordLateRecovery: boolean;
     reopen: boolean;
     seeFigures: boolean;
   };
@@ -1062,7 +1192,12 @@ export interface SettlementView extends SettlementListRow {
   approvalRequestId: string | null;
   /** Why the caller cannot act on the waiting stage, when they hold the permission. */
   refusal: string | null;
+  /** Typed on the settlement (removable in a draft). */
   recoveries: { id: string; label: string; type: string }[] | null;
+  /** From the asset register's approved exit clearance: never typed or removed here (WP-54). */
+  assetRecoveries: { id: string; label: string; clearanceId: string }[] | null;
+  /** Asset recoveries approved after these figures were fixed, not yet dealt with (no amount). */
+  lateRecoveries: { approvedOn: string }[];
   warnings: string[];
   recoveredOn: string | null;
   recoveryReference: string | null;
@@ -1141,6 +1276,11 @@ export async function getSettlement(
       ? refuseActor(waiting.action, me, who)
       : null;
   const prepare = can(s, p['settlements.settlement.prepare']) && !refuseActor('prepare', me, who);
+  const blocks = ['draft', 'verifying', 'verified'].includes(status)
+    ? await settlementBlocks(s, row)
+    : [];
+  const open = blocks.length === 0;
+  const late = (await lateAssetRecoveries(s, row)).filter((l) => !l.recorded);
   return {
     id: row.id,
     reference: referenceOf(row),
@@ -1166,6 +1306,7 @@ export async function getSettlement(
     stage: stageIndex(status),
     stale,
     problems: stored?.problems ?? [],
+    blocks,
     actors: {
       openedBy: users.get(row.openedBy) ?? null,
       preparedBy: row.preparedBy ? (users.get(row.preparedBy) ?? null) : null,
@@ -1174,12 +1315,15 @@ export async function getSettlement(
     },
     can: {
       compute: status === 'draft' && prepare,
-      send: status === 'draft' && prepare && row.resultStatus === 'ok' && stale.length === 0,
+      send:
+        status === 'draft' && prepare && row.resultStatus === 'ok' && stale.length === 0 && open,
       verify:
+        open &&
         status === 'verifying' &&
         can(s, p['settlements.settlement.verify']) &&
         !refuseActor('verify', me, who),
       approve:
+        open &&
         status === 'verified' &&
         can(s, p['settlements.settlement.approve']) &&
         !refuseActor('approve', me, who),
@@ -1196,7 +1340,8 @@ export async function getSettlement(
         can(s, p['settlements.settlement.prepare']) &&
         (status === 'approved' || status === 'paid') &&
         row.recoverable &&
-        !row.recoveredOn,
+        (await recoveryAccount(s, row)).due > 0n,
+      recordLateRecovery: status === 'paid' && prepare && late.length > 0,
       reopen: status === 'approved' && prepare && !runLocked,
       seeFigures,
     },
@@ -1204,6 +1349,14 @@ export async function getSettlement(
     approvalRequestId: waitingRequest?.id ?? null,
     refusal,
     recoveries,
+    assetRecoveries: recoveries
+      ? (stored?.assetRecoveries ?? []).map((a) => ({
+          id: a.lineId,
+          label: a.label,
+          clearanceId: a.clearanceId,
+        }))
+      : null,
+    lateRecoveries: late.map((l) => ({ approvedOn: l.approvedOn })),
     recoveredOn: row.recoveredOn,
     recoveryReference: row.recoveryReference,
     sentBackComment: row.sentBackComment,
@@ -1233,6 +1386,19 @@ export async function getSettlementFigures(
   sources: StoredInput['sources'];
   problems: string[];
   recoveries: { id: string; label: string; type: string; amount: string }[];
+  /** The asset register's lines, keyed by clearance line id (WP-54). */
+  assetRecoveries: { id: string; label: string; amount: string }[];
+  /** What is still to be received from the person, and what was. */
+  amountDue: string;
+  receipts: { receivedOn: string; reference: string; amount: string }[];
+  /** Approved after the figures were fixed: not in them. */
+  lateRecoveries: {
+    id: string;
+    label: string;
+    approvedOn: string;
+    amount: string;
+    recorded: boolean;
+  }[];
 }> {
   const reason = input.reason.trim();
   if (reason.length < 3 || reason.length > 200)
@@ -1260,7 +1426,33 @@ export async function getSettlementFigures(
       type: r.recoveryType,
       amount: await unsealText(s, recoverySeal(r.id), r.amountEnc),
     });
-  return { result, sources: stored?.sources ?? [], problems: stored?.problems ?? [], recoveries };
+  const assetRecoveries = (stored?.assetRecoveries ?? []).map((a) => ({
+    id: a.lineId,
+    label: a.label,
+    amount: String(stored?.input?.recoveries.find((r) => r.code === a.code)?.amount ?? 0n),
+  }));
+  const lateRecoveries = (await lateAssetRecoveries(s, row)).map((l) => ({
+    id: l.lineId,
+    label: l.label,
+    approvedOn: l.approvedOn,
+    amount: String(l.amount),
+    recorded: l.recorded,
+  }));
+  const account = await recoveryAccount(s, row);
+  return {
+    amountDue: account.due.toString(),
+    receipts: account.receipts.map((r) => ({
+      receivedOn: r.receivedOn,
+      reference: r.reference,
+      amount: r.amount.toString(),
+    })),
+    lateRecoveries,
+    result,
+    sources: stored?.sources ?? [],
+    problems: stored?.problems ?? [],
+    recoveries,
+    assetRecoveries,
+  };
 }
 
 /** The stored facts of a settlement (held rows, bonus rows), read as trusted code by the payroll seams. */

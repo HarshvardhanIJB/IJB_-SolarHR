@@ -5,6 +5,7 @@ import { listReports, myUnsignedHandovers } from '@solarhr/module-assets';
 import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
+import { exitWork } from '@solarhr/module-offboarding';
 import {
   balancesFor,
   holidaysOfPerson,
@@ -34,6 +35,7 @@ import {
   groupNeeds,
   expenseRows,
   settlementRows,
+  exitRows,
   onboardingRows,
   orderNeeds,
   filingRows,
@@ -259,6 +261,10 @@ async function settlementNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> 
   return settlementRows(await settlementWork(s, { now }));
 }
 
+async function exitNeeds(s: ScopedSession): Promise<NeedRow[]> {
+  return exitRows(await exitWork(s));
+}
+
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
@@ -460,6 +466,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     latest,
     celebrationRows,
     assetMoves,
+    exits,
   ] = await Promise.all([
     settle(() => punchPart(s, day.now)),
     settle(() => approvalNeeds(s, day.now)),
@@ -480,6 +487,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     person ? settle(() => myLatestPayslip(s)) : Promise.resolve(null),
     settle(() => celebrationsPart(s, day.today)),
     settle(() => assetAndMoveNeeds(s)),
+    settle(() => exitNeeds(s)),
   ]);
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
@@ -498,6 +506,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(expenses ?? []),
     ...(assetMoves ?? []),
     ...(settlementsDue ?? []),
+    ...(exits ?? []),
   ];
   return {
     today: day.today,

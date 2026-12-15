@@ -24,6 +24,17 @@ export const NEED_KINDS = [
   'asset_report',
   'settlement_prepare',
   'settlement_pay',
+  'settlement_late',
+  'no_administrator',
+  'exit_access',
+  'exit_set_aside',
+  'exit_set_aside_ended',
+  'exit_notice_missing',
+  'exit_proposal',
+  'exit_clearance',
+  'exit_settlement_waiting',
+  'exit_letter',
+  'exit_interview',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 
