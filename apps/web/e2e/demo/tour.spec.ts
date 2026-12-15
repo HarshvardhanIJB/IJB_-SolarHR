@@ -6,8 +6,9 @@ import { siteCookie } from './env';
 // never an empty screen. One screen per test. Runs only with `--project=demo` (its own database,
 // made by the release step with the story on and its clock at the real date).
 test.skip(!process.env.E2E_DEMO_BASE, 'The tour runs with --project=demo-tour');
-// One screen at a time: every route compiles once on the dev server before the next is opened.
-test.describe.configure({ mode: 'serial' });
+// One screen after another in one worker (the project runs after `demo`, not beside it); a failed
+// screen does not stop the rest, so one run shows every fault.
+test.describe.configure({ mode: 'default' });
 
 const signInAs = async (page: Page, key: string) => {
   await page.goto('/staff/sign-in');
@@ -20,13 +21,14 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([siteCookie(baseURL!)]);
 });
 
-/** [sign-in, screen, text the story put there] */
-const TOUR: [string, string, string | RegExp][] = [
+/** [sign-in, screen, text the story put there, the view to choose first (a filter's option)] */
+const TOUR: [string, string, string | RegExp, string?][] = [
   ['hradmin', '/staff/people', 'Pallavi Demo-Joshi'],
   ['hradmin', '/staff/approvals', 'Vivek Demo-Jadhav'],
   ['hradmin', '/staff/attendance/periods', /Closed/],
   ['hradmin', '/staff/payroll', /Paid/],
-  ['hradmin', '/staff/payroll/settlements', 'Bharat Demo-Vaghela'],
+  // Bharat's settlement is paid: the screen opens on settlements in progress.
+  ['hradmin', '/staff/payroll/settlements', 'Bharat Demo-Vaghela', 'All'],
   ['hradmin', '/staff/compliance', /Provident fund/i],
   ['hradmin', '/staff/expenses/claims', 'Courier and stationery for the office'],
   ['hradmin', '/staff/hiring/offers', 'Gaurav Demo-Bhatt'],
@@ -35,6 +37,9 @@ const TOUR: [string, string, string | RegExp][] = [
   ['hradmin', '/staff/people/probation', 'Mahesh Demo-Prajapati'],
   ['hradmin', '/staff/people/moves', 'Divya Demo-Pillai'],
   ['hradmin', '/staff/people/changes', 'Sameer Demo-Patil'],
+  ['hradmin', '/staff/people/exits', 'Hetal Demo-Mehta'],
+  ['itsupport', '/staff/people/exits/clearance', 'Hetal Demo-Mehta'],
+  ['former', '/staff/me/exit', /resign/i],
   // The HR executive's scope is the Pune company: the Ahmedabad onboarding case is not theirs.
   ['hrexec', '/staff/people', 'Sameer Demo-Patil'],
   ['payroll', '/staff/payroll', /Locked/],
@@ -50,11 +55,12 @@ const TOUR: [string, string, string | RegExp][] = [
   ['admin', '/staff/people', 'Tanvi Demo-Kale'],
 ];
 
-for (const [key, path, text] of TOUR) {
+for (const [key, path, text, view] of TOUR) {
   test(`${key} finds the story's data on ${path}`, async ({ page }) => {
     await signInAs(page, key);
     await page.goto(path);
     await hydrated(page);
+    if (view) await page.locator('main').getByRole('radio', { name: view, exact: true }).click();
     // Tables also render a copy for narrow screens: only a visible match counts.
     await expect(
       page.locator('main').getByText(text).filter({ visible: true }).first(),
