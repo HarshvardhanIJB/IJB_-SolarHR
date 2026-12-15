@@ -1,0 +1,11 @@
+node_modules/
+.next/
+dist/
+coverage/
+playwright-report/
+test-results/
+pnpm-lock.yaml
+*.log
+# Playwright screenshot baselines (this repo keeps them in __screenshots__/)
+*-snapshots/
+__screenshots__/

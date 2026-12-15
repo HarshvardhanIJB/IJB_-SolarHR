@@ -1,8 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import net from 'node:net';
+import { join } from 'node:path';
 import pg from 'pg';
 import { createDb, type DbClient } from './client';
-import { migrateDatabase } from './migrate';
+import { migrateDatabase, migrationsFolder } from './migrate';
 
 /*
  * Test isolation: every test file gets its own throwaway database on the shared Postgres server,
@@ -72,16 +74,82 @@ async function dropStale(baseUrl: string): Promise<void> {
   }
 }
 
-/** Creates and migrates a fresh database. Call `drop()` in `afterAll`. */
+/*
+ * Migrating 260+ tables for every test file was slow and, with several files at once, exhausted
+ * Postgres's lock table. Instead the migrations run once into a template database named after a hash
+ * of the migration files, and each test database is a copy of it (`create database ... template`).
+ * Changed migrations get a new hash, so a new template. Nobody connects to a finished template, which
+ * is what lets many copies be made at the same time.
+ */
+const TEMPLATE_PREFIX = 'solarhr_tpl_';
+const TEMPLATE_LOCK = 7_314_002; // advisory lock key: one template build at a time per server
+const templates = new Map<string, Promise<string>>();
+
+function migrationsHash(): string {
+  const hash = createHash('sha256');
+  const files = readdirSync(migrationsFolder, { recursive: true, encoding: 'utf8' }).sort();
+  for (const file of files) {
+    const full = join(migrationsFolder, file);
+    if (!statSync(full).isFile()) continue;
+    hash.update(file).update('\0').update(readFileSync(full)).update('\0');
+  }
+  return hash.digest('hex').slice(0, 16);
+}
+
+async function buildTemplate(baseUrl: string): Promise<string> {
+  const template = `${TEMPLATE_PREFIX}${migrationsHash()}`;
+  const admin = new pg.Client({
+    connectionString: withDatabase(baseUrl, 'postgres'),
+    connectionTimeoutMillis: 3000,
+  });
+  await admin.connect();
+  try {
+    // Other workers and worktrees wait here while one of them builds the template.
+    await admin.query('select pg_advisory_lock($1)', [TEMPLATE_LOCK]);
+    const exists = await admin.query('select 1 from pg_database where datname = $1', [template]);
+    if (exists.rowCount === 0) {
+      // Build under a temporary name, then rename: a half-built template is never used.
+      const building = `${template}_building_${randomBytes(4).toString('hex')}`;
+      await admin.query(`create database "${building}"`);
+      try {
+        await migrateDatabase(withDatabase(baseUrl, building));
+        await admin.query(`alter database "${building}" rename to "${template}"`);
+      } catch (error) {
+        await admin.query(`drop database if exists "${building}" with (force)`).catch(() => {});
+        throw error;
+      }
+    }
+    return template;
+  } finally {
+    await admin.query('select pg_advisory_unlock($1)', [TEMPLATE_LOCK]).catch(() => {});
+    await admin.end();
+  }
+}
+
+function migratedTemplate(baseUrl: string): Promise<string> {
+  let template = templates.get(baseUrl);
+  if (!template) {
+    template = buildTemplate(baseUrl);
+    templates.set(baseUrl, template);
+    template.catch(() => templates.delete(baseUrl));
+  }
+  return template;
+}
+
+/** Creates a fresh, migrated database (a copy of the template). Call `drop()` in `afterAll`. */
 export async function createTestDatabase(
   baseUrl: string,
   options: { migrate?: boolean } = {},
 ): Promise<TestDatabase> {
   await dropStale(baseUrl).catch(() => undefined);
   const name = `${PREFIX}${Math.floor(Date.now() / 1000)}_${randomBytes(4).toString('hex')}`;
-  await adminQuery(baseUrl, [`create database "${name}"`]);
+  if (options.migrate === false) {
+    await adminQuery(baseUrl, [`create database "${name}"`]);
+  } else {
+    const template = await migratedTemplate(baseUrl);
+    await adminQuery(baseUrl, [`create database "${name}" template "${template}"`]);
+  }
   const url = withDatabase(baseUrl, name);
-  if (options.migrate !== false) await migrateDatabase(url);
   const client = createDb(url, { max: 20 });
   return {
     name,
