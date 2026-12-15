@@ -315,16 +315,23 @@ export async function timeFactsOf(
   };
 }
 
-/** Tax regime and declared amounts: the joining declaration where there is one, else the pack's default regime. */
+/**
+ * Tax regime and declared amounts: the joining declaration in the tax year the person joined in,
+ * else the pack's default regime with nothing declared. The declaration (an earlier employer's pay
+ * and tax, the declared heads, the regime) is for the joining date's tax year only: in a later year
+ * it would count the earlier employer again and assume the deductions for ever. There is no yearly
+ * declaration yet; the run's checks name the people whose declaration is from an earlier year.
+ */
 export async function taxFactsOf(
   s: ScopedSession,
   env: RunEnv,
   member: Member,
   run: Pick<RunRow, 'periodTo'>,
 ): Promise<TaxFacts> {
-  const declaration = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
+  const read = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
     reason: 'Tax set-up for a payroll run',
   });
+  const declaration = read && declaredForYear(read.taxYear, env.taxYear) ? read : null;
   return {
     regime:
       declaration?.regime === 'old' || declaration?.regime === 'new'
@@ -345,6 +352,19 @@ export async function taxFactsOf(
         ]
       : [],
   };
+}
+
+/** Whether a declaration of this tax year applies to a run of that one (both known, the same year). */
+export function declaredForYear(
+  declared: { start: string; end: string } | null,
+  runYear: { start: string; end: string; label: string | null },
+): boolean {
+  return (
+    declared !== null &&
+    runYear.label !== null &&
+    declared.start === runYear.start &&
+    declared.end === runYear.end
+  );
 }
 
 export interface OneOffs {
