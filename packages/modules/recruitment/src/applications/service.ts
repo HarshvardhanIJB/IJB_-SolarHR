@@ -587,10 +587,7 @@ async function toViews(s: ScopedSession, rows: Row[]): Promise<ApplicationView[]
     .from(applicationReferrals)
     .innerJoin(people, eq(people.id, applicationReferrals.referrerPersonId))
     .where(
-      and(
-        eq(applicationReferrals.orgId, orgId),
-        inArray(applicationReferrals.applicationId, ids),
-      ),
+      and(eq(applicationReferrals.orgId, orgId), inArray(applicationReferrals.applicationId, ids)),
     );
   const typeOf = new Map(types.map((t) => [t.id, t]));
   const openingTitle = new Map(openings.map((o) => [o.id, o.title]));

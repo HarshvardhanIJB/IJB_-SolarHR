@@ -331,15 +331,15 @@ export async function getFeedback(s: ScopedSession, applicationId: string): Prom
   const ids = visible.map((i) => i.id);
   const panel = ids.length
     ? await s.tx
-          .select()
-          .from(interviewPanel)
-          .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt)))
+        .select()
+        .from(interviewPanel)
+        .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt)))
     : [];
   const cards = ids.length
     ? await s.tx
-          .select()
-          .from(interviewScorecards)
-          .where(inArray(interviewScorecards.interviewId, ids))
+        .select()
+        .from(interviewScorecards)
+        .where(inArray(interviewScorecards.interviewId, ids))
     : ([] as ScorecardRow[]);
   const amendments = cards.length
     ? await s.tx

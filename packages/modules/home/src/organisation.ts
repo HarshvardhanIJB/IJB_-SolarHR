@@ -62,12 +62,14 @@ export async function loadOrganisation(
   const ahead = addDays(day.today, JOINERS_AHEAD_DAYS);
   const person = await ownPersonOrNull(s);
   const roster = await settle(() => listDirectory(s, { limit: 500 }));
-  const holidays = person ? await settle(async () => {
+  const holidays = person
+    ? await settle(async () => {
         const year = Number(day.today.slice(0, 4));
         const a = await holidaysOfPerson(s, { personId: person.personId, year });
         const b = await holidaysOfPerson(s, { personId: person.personId, year: year + 1 });
         return [...a, ...b];
-      }) : null;
+      })
+    : null;
   const acks = await settle(() => listMyAcknowledgements(s));
   const openings = await settle(() => listPublicOpenings(options.db, s.actor.orgId));
   const headcount = await settle(() => headcountAsOf(s, { asOf: day.today }));

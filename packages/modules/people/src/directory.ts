@@ -74,8 +74,14 @@ export async function listDirectory(
 ): Promise<DirectoryRow[]> {
   const { any, full, contact } = await visibility(s);
   const summaries = await loadSummaries(s, any, { contact: true });
-  const fullIds = full ? await s.tx.execute<{ id: string }>(sql`select ${people.id} as id from people where ${full}`) : { rows: [] as { id: string }[] };
-  const contactIds = contact ? await s.tx.execute<{ id: string }>(sql`select ${people.id} as id from people where ${contact}`) : { rows: [] as { id: string }[] };
+  const fullIds = full
+    ? await s.tx.execute<{ id: string }>(sql`select ${people.id} as id from people where ${full}`)
+    : { rows: [] as { id: string }[] };
+  const contactIds = contact
+    ? await s.tx.execute<{ id: string }>(
+        sql`select ${people.id} as id from people where ${contact}`,
+      )
+    : { rows: [] as { id: string }[] };
   // A person always sees their own contact data.
   const selfIds = await selfPersonIds(s);
   const fullSet = new Set(fullIds.rows.map((row) => row.id));

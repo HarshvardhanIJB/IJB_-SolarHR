@@ -13,7 +13,8 @@ export async function navAccess(s: ScopedSession): Promise<{
   approvals: number;
 }> {
   const reports = await settle(() => hasReports(s));
-  const person = s.actor.userId ? await s.tx
+  const person = s.actor.userId
+    ? await s.tx
         .select({ id: people.id })
         .from(people)
         .where(
@@ -22,7 +23,8 @@ export async function navAccess(s: ScopedSession): Promise<{
             eq(people.userId, s.actor.userId),
             eq(people.active, true),
           ),
-        ) : [];
+        )
+    : [];
   const counts = await settle(() => inboxCounts(s));
   return {
     grants: s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType })),

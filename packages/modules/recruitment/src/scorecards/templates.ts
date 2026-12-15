@@ -148,7 +148,10 @@ export async function listScorecardTemplates(s: ScopedSession): Promise<{
     .from(scorecardCompetencies)
     .where(eq(scorecardCompetencies.orgId, orgId))
     .orderBy(asc(scorecardCompetencies.position));
-  const targets = await s.tx.select().from(scorecardTemplateTargets).where(eq(scorecardTemplateTargets.orgId, orgId));
+  const targets = await s.tx
+    .select()
+    .from(scorecardTemplateTargets)
+    .where(eq(scorecardTemplateTargets.orgId, orgId));
   const gradeRows = await s.tx
     .select({ id: grades.id, name: grades.label })
     .from(grades)

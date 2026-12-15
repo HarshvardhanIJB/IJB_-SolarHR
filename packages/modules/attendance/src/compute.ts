@@ -110,22 +110,25 @@ export async function loadDirectory(
   to: string,
 ): Promise<Directory> {
   const orgId = s.actor.orgId;
-  const empRows = personIds.length === 0 ? [] : await s.tx
-        .select({
-          personId: employments.personId,
-          positionId: employments.positionId,
-          start: employments.startDate,
-          end: employments.endDate,
-        })
-        .from(employments)
-        .where(
-          and(
-            eq(employments.orgId, orgId),
-            inArray(employments.personId, [...personIds]),
-            lte(employments.startDate, to),
-            or(isNull(employments.endDate), gte(employments.endDate, from)),
-          ),
-        );
+  const empRows =
+    personIds.length === 0
+      ? []
+      : await s.tx
+          .select({
+            personId: employments.personId,
+            positionId: employments.positionId,
+            start: employments.startDate,
+            end: employments.endDate,
+          })
+          .from(employments)
+          .where(
+            and(
+              eq(employments.orgId, orgId),
+              inArray(employments.personId, [...personIds]),
+              lte(employments.startDate, to),
+              or(isNull(employments.endDate), gte(employments.endDate, from)),
+            ),
+          );
   const versionRows = await s.tx
     .select({
       positionId: positionVersions.positionId,
@@ -145,7 +148,10 @@ export async function loadDirectory(
         or(isNull(positionVersions.effectiveTo), gte(positionVersions.effectiveTo, from)),
       ),
     );
-  const gradeRows = await s.tx.select({ id: grades.id, code: grades.code }).from(grades).where(eq(grades.orgId, orgId));
+  const gradeRows = await s.tx
+    .select({ id: grades.id, code: grades.code })
+    .from(grades)
+    .where(eq(grades.orgId, orgId));
   const locationRows = await s.tx
     .select({ id: locations.id, stateCode: locations.stateCode })
     .from(locations)

@@ -337,7 +337,11 @@ async function leavePart(
   today: string,
 ): Promise<NonNullable<HomeData['leave']>> {
   const balances = await balancesFor(s, { personId, asOf: today });
-  const requests = await listLeaveRequests(s, { status: ['approved', 'pending'], from: today, personId });
+  const requests = await listLeaveRequests(s, {
+    status: ['approved', 'pending'],
+    from: today,
+    personId,
+  });
   const next = [...requests]
     .filter((r) => (r.effectiveTo ?? r.toDate) >= today)
     .sort((a, b) => a.fromDate.localeCompare(b.fromDate))[0];

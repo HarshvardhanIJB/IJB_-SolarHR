@@ -421,8 +421,16 @@ export async function unresolvedFor(
   const { period } = state;
   const ids = new Set(personIds);
   const lop = await lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds });
-  const regularisations = await listRegularisations(t, { status: ['pending'], from: period.fromDate, to: period.toDate });
-  const leaveRequests = await listLeaveRequests(t, { status: ['pending'], from: period.fromDate, to: period.toDate });
+  const regularisations = await listRegularisations(t, {
+    status: ['pending'],
+    from: period.fromDate,
+    to: period.toDate,
+  });
+  const leaveRequests = await listLeaveRequests(t, {
+    status: ['pending'],
+    from: period.fromDate,
+    to: period.toDate,
+  });
   const claims = await listHolidayWorkClaims(t, {
     from: period.fromDate,
     to: period.toDate,

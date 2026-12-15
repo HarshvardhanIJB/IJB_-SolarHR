@@ -143,33 +143,33 @@ export async function getBoard(
   const candidateIds = [...new Set(visible.map((r) => r.pipe.candidateId))];
   const tagRows = candidateIds.length
     ? await s.tx
-          .select({
-            candidateId: candidateTagLinks.candidateId,
-            id: candidateTags.id,
-            name: candidateTags.name,
-            tint: candidateTags.tint,
-          })
-          .from(candidateTagLinks)
-          .innerJoin(candidateTags, eq(candidateTags.id, candidateTagLinks.tagId))
-          .where(
-            and(
-              eq(candidateTagLinks.orgId, orgId),
-              inArray(candidateTagLinks.candidateId, candidateIds),
-              eq(candidateTags.active, true),
-            ),
-          )
+        .select({
+          candidateId: candidateTagLinks.candidateId,
+          id: candidateTags.id,
+          name: candidateTags.name,
+          tint: candidateTags.tint,
+        })
+        .from(candidateTagLinks)
+        .innerJoin(candidateTags, eq(candidateTags.id, candidateTagLinks.tagId))
+        .where(
+          and(
+            eq(candidateTagLinks.orgId, orgId),
+            inArray(candidateTagLinks.candidateId, candidateIds),
+            eq(candidateTags.active, true),
+          ),
+        )
     : [];
   const dupRows = candidateIds.length
     ? await s.tx
-          .select({ a: candidateDuplicates.candidateAId, b: candidateDuplicates.candidateBId })
-          .from(candidateDuplicates)
-          .where(
-            and(
-              eq(candidateDuplicates.orgId, orgId),
-              eq(candidateDuplicates.status, 'open'),
-              sql`(${candidateDuplicates.candidateAId} in ${candidateIds} or ${candidateDuplicates.candidateBId} in ${candidateIds})`,
-            ),
-          )
+        .select({ a: candidateDuplicates.candidateAId, b: candidateDuplicates.candidateBId })
+        .from(candidateDuplicates)
+        .where(
+          and(
+            eq(candidateDuplicates.orgId, orgId),
+            eq(candidateDuplicates.status, 'open'),
+            sql`(${candidateDuplicates.candidateAId} in ${candidateIds} or ${candidateDuplicates.candidateBId} in ${candidateIds})`,
+          ),
+        )
     : [];
   const tagsOf = new Map<string, CardView['tags']>();
   for (const t of tagRows) {
@@ -589,7 +589,10 @@ export async function listPipelineTemplates(s: ScopedSession): Promise<{
     .from(pipelineTemplateStages)
     .where(eq(pipelineTemplateStages.orgId, orgId))
     .orderBy(asc(pipelineTemplateStages.position));
-  const links = await s.tx.select().from(pipelineTemplateGrades).where(eq(pipelineTemplateGrades.orgId, orgId));
+  const links = await s.tx
+    .select()
+    .from(pipelineTemplateGrades)
+    .where(eq(pipelineTemplateGrades.orgId, orgId));
   const gradeRows = await s.tx
     .select({ id: grades.id, name: sql<string>`${grades.code} || ' · ' || ${grades.label}` })
     .from(grades)

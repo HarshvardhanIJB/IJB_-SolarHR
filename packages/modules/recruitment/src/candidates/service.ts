@@ -463,7 +463,8 @@ export async function getCandidateTimeline(
   const titleOf = new Map(apps.map((a) => [a.a.id, a.title]));
   const numberOf = new Map(apps.map((a) => [a.a.id, a.a.number]));
 
-  const events = appIds.length ? await s.tx
+  const events = appIds.length
+    ? await s.tx
         .select({ e: applicationStageEvents, reason: rejectionReasons.name })
         .from(applicationStageEvents)
         .leftJoin(rejectionReasons, eq(rejectionReasons.id, applicationStageEvents.reasonId))
@@ -472,14 +473,13 @@ export async function getCandidateTimeline(
             eq(applicationStageEvents.orgId, orgId),
             inArray(applicationStageEvents.applicationId, appIds),
           ),
-        ) : [];
+        )
+    : [];
   const messages = await s.tx
     .select({ m: candidateMessages, status: notificationDeliveries.status })
     .from(candidateMessages)
     .leftJoin(notificationDeliveries, eq(notificationDeliveries.id, candidateMessages.deliveryId))
-    .where(
-      and(eq(candidateMessages.orgId, orgId), inArray(candidateMessages.candidateId, family)),
-    );
+    .where(and(eq(candidateMessages.orgId, orgId), inArray(candidateMessages.candidateId, family)));
   const notes = await s.tx
     .select({ n: candidateNotes, author: users.name })
     .from(candidateNotes)

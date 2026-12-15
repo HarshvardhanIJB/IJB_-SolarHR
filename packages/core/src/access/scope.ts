@@ -110,10 +110,7 @@ export class ScopedSession {
             resolver
               .self({ db: this.tx, actor: this.actor })
               .then(async (self) => [
-                ...new Set([
-                  ...self,
-                  ...(await resolver.team({ db: this.tx, actor: this.actor })),
-                ]),
+                ...new Set([...self, ...(await resolver.team({ db: this.tx, actor: this.actor }))]),
               ]);
       this.subjectCache.set(kind, pending);
     }
