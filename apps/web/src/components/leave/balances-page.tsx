@@ -349,8 +349,8 @@ function PolicyTab() {
   const chosen = matrix?.fields.find((f) => f.name === field) ?? matrix?.fields[0];
   return (
     <div className="mt-6 flex flex-col gap-4">
-      {policy.isError && <Banner tone="negative" title={errorText(policy.error)} />}
-      {!matrix ? (
+      {policy.isError && <LoadError query={policy} title={errorText(policy.error)} />}
+      {policy.isError ? null : !matrix ? (
         <FirstRun illustration="documents" title={t('noneTitle')} description={t('noneText')} />
       ) : (
         <>

@@ -232,3 +232,34 @@ test.describe('no console errors', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('a request that could not be made is never read as "nothing"', () => {
+  test.use({ storageState: EMPLOYEE_STATE });
+  test('with the balances request failing My leave claims neither no holidays nor no leave, and a retry fills both', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // The requests and the holidays can only be asked once the balances have named the person and the
+    // server's date, so while that request fails they are not asked at all.
+    const balances = /leave\.me\.balances/;
+    await page.route(balances, (route) => route.abort());
+    await page.goto('/staff/leave');
+    const failed = page.getByRole('alert').filter({ hasText: 'This could not be loaded' });
+    await expect(failed).toBeVisible();
+    await settle(page);
+    await expect(
+      page.getByText('No holiday calendar is published for your place this year.'),
+    ).toHaveCount(0);
+    await expect(page.getByText('No leave yet')).toHaveCount(0);
+    await expect(page.getByText('When you apply for leave it appears here.')).toHaveCount(0);
+    await expect(page.getByText('No leave balances yet.')).toHaveCount(0);
+    await expectNoAxeViolations(page, 'my leave not loaded');
+
+    await page.unroute(balances);
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await expect(failed).toHaveCount(0);
+    await expect(page.getByTestId('balance-days-EL')).toBeVisible();
+    await expect(page.getByTestId('upcoming-requests').getByText('Casual leave')).toBeVisible();
+    await expect(page.getByTestId('holidays-section')).toContainText('Demo Spring Festival');
+  });
+});
