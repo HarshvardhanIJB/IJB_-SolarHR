@@ -17,16 +17,17 @@ import { PREPARER } from './pay';
 import { HR, part, type Chapter } from './shared';
 
 /*
- * Statutory filings: the provident fund return of the projects company for every closed month is
+ * Statutory filings: the provident fund return of each company for every closed month is
  * prepared, its file made, and the payment recorded with its challan by payroll and confirmed by
  * HR on the 12th of the next month (today, when that is still ahead), so the compliance calendar
  * shows this month's return done. Each release also makes the wage register of the projects and
  * Pune companies for last month (the month the registers screen opens on), from its locked run.
- * (The Pune company's return waits on a UAN that the core seed's HR executive has not given: the
- * screens show that block by name, as the product does.)
+ * A return the product blocks (a missing number it names on the screen) is left blocked, with a
+ * note: the story never works around the check.
  */
 
-const ENTITY = 'DHP';
+/** The product refused to prepare a return, for a reason it shows on the screen. */
+class Blocked extends Error {}
 
 async function obligation(ctx: StoryContext, legalEntityId: string, month: string) {
   return ctx.as(PREPARER, (s) =>
@@ -38,7 +39,10 @@ async function prepared(ctx: StoryContext, tally: Tally, obligationId: string) {
   const view = await ctx.as(PREPARER, (s) => getFiling(s, { obligationId }));
   if (view.status === 'open') {
     const result = await ctx.as(PREPARER, (s) => prepareFiling(s, { obligationId }));
-    if (!result.ok) throw new Error(`the return could not be prepared (${result.reason})`);
+    if (!result.ok) {
+      if (result.reason === 'blocked') throw new Blocked('blocked');
+      throw new Error(`the return could not be prepared (${result.reason})`);
+    }
     await ctx.as(PREPARER, (s) => generateFile(s, { obligationId }));
     tally.add('returns prepared');
   }
@@ -46,12 +50,17 @@ async function prepared(ctx: StoryContext, tally: Tally, obligationId: string) {
 }
 
 /** The return of one month, paid with its challan on the 12th of the next (or today, if sooner). */
-async function file(ctx: StoryContext, tally: Tally, legalEntityId: string, month: string) {
+async function file(
+  ctx: StoryContext,
+  tally: Tally,
+  entity: { id: string; code: string },
+  month: string,
+) {
   const due = `${addMonths(month, 1)}-12`;
   const on = due < ctx.today ? due : ctx.today;
   const at = ctx.clock.at(on, '11:00');
   ctx.clock.pin(at < ctx.clock.now ? at : ctx.clock.now);
-  const { obligationId } = await obligation(ctx, legalEntityId, month);
+  const { obligationId } = await obligation(ctx, entity.id, month);
   const view = await prepared(ctx, tally, obligationId);
   const [challan] = await ctx.db
     .select({ id: statutoryChallans.id })
@@ -68,9 +77,9 @@ async function file(ctx: StoryContext, tally: Tally, legalEntityId: string, mont
       obligationId,
       kind: 'paid',
       eventDate: on,
-      referenceNo: `TRRN-DEMO-${month.replace('-', '')}-01`,
+      referenceNo: `TRRN-DEMO-${entity.code}-${month.replace('-', '')}-01`,
       amount: view.dueAmount ?? undefined,
-      bankReference: `UTR-DEMO-PF-${month.replace('-', '')}`,
+      bankReference: `UTR-DEMO-PF-${entity.code}-${month.replace('-', '')}`,
     }),
   );
   await ctx.as(HR, (s) => confirmChallan(s, { challanId: recorded.id }));
@@ -120,15 +129,17 @@ export const statutoryChapter: Chapter = {
   order: ['returns filed', 'returns prepared', 'registers made'],
   async run(ctx, tally) {
     const line = await timeline(ctx);
-    const entity = line.entities.find((e) => e.code === ENTITY);
-    if (!entity) {
-      tally.skip(`the ${ENTITY} legal entity is not there`);
-      return;
-    }
-    for (const month of line.closed) {
-      await part(tally, `the provident fund return of ${month}`, () =>
-        file(ctx, tally, entity.id, month),
-      );
+    for (const entity of line.entities) {
+      for (const month of line.closed) {
+        await part(tally, `the ${entity.code} provident fund return of ${month}`, async () => {
+          try {
+            await file(ctx, tally, entity, month);
+          } catch (error) {
+            if (!(error instanceof Blocked)) throw error;
+            tally.note(`the ${entity.code} return of ${month} stays blocked as the screen says`);
+          }
+        });
+      }
     }
     await part(tally, 'the registers of last month', () => registers(ctx, tally, line.entities));
   },

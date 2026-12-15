@@ -260,7 +260,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-11',
     name: 'Pallavi Demo-Joshi',
     gender: 'female',
-    dob: '1989-11-28',
+    dob: '1989-11-19',
+    dobWas: '1989-11-28',
     joined: '2024-08-12',
     seat: {
       title: 'Administration Manager',
@@ -340,7 +341,7 @@ export const CAST: CastMember[] = [
     ref: 'GP-15',
     name: 'Imran Demo-Qureshi',
     gender: 'male',
-    dob: '1994-07-04',
+    dob: '1994-09-18',
     dobWas: '1994-03-11',
     joined: '2024-10-07',
     seat: {

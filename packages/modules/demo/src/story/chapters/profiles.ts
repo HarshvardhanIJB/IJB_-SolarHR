@@ -78,7 +78,7 @@ import { HR, HR_CHECKER, part, SEEDED_NAMES, type Chapter } from './shared';
  * Profiles: what a visitor opens first on anyone's record, filled where it is empty. For the core
  * seed's people, the cast and the story's joiners (never anyone a visitor added): a current and a
  * permanent address, one family member, an emergency contact, education, earlier work (for those
- * who had a job before), a PF and a gratuity nomination, the Aadhaar consent and number (proposed
+ * who had a job before), PF, gratuity and insurance nominations, the Aadhaar consent and number (proposed
  * by HR, approved by a second HR person, sealed by the service) and an education certificate. A
  * value already there is never changed. Then the company policies each demo sign-in acknowledged
  * (one signed a few weeks ago, one still due), and a laptop and an email account issued to each
@@ -332,7 +332,7 @@ async function fillProfile(ctx: StoryContext, tally: Tally, person: Person) {
         .where(and(eq(nominees.personId, personId), isNull(nominees.effectiveTo)))
     ).map((r) => r.type),
   );
-  for (const nominationType of ['pf', 'gratuity'] as const) {
+  for (const nominationType of ['pf', 'gratuity', 'insurance'] as const) {
     if (nominated.has(nominationType)) continue;
     await ctx.as(maker, (s) =>
       saveNomination(s, personId, {

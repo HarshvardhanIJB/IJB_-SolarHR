@@ -45,6 +45,42 @@ const NO_ACCESS_FAULT =
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/people/[id]',
+    text: 'Nothing is missing',
+    sort: 'b',
+    why: 'The completeness check: good news.',
+  },
+  {
+    screen: '/staff/welcome',
+    text: 'Nothing to show yet',
+    sort: 'b',
+    why: 'The welcome page is a joiner’s first weeks; established staff have nothing on it.',
+  },
+  {
+    screen: '/staff/attendance/periods/[id]/close',
+    text: 'Nothing raised since the close',
+    sort: 'b',
+    why: 'Nothing was raised about a period after it closed: the right state.',
+  },
+  {
+    screen: '/staff/settings/rules/changes',
+    text: 'No changes in progress',
+    sort: 'b',
+    why: 'Rule values come from the packs; no change to them is under way.',
+  },
+  {
+    screen: '/staff/settings/suggestions',
+    text: 'No suggestions yet.',
+    sort: 'b',
+    why: 'Suggestions are the visitors’ own notes on the demo; the story writes none.',
+  },
+  {
+    screen: '/staff/hiring/candidates/[id]',
+    text: /^(No assessment has been sent\.|No background check has been started\.|No references recorded\.|No notes yet\.|Nothing confirmed yet\. Review the resume suggestions or type the details\.)$/,
+    sort: 'b',
+    why: 'The first candidate opened is new to the pipeline: no checks, notes or confirmed details yet.',
+  },
+  {
     screen: '/staff',
     text: 'Not punched in yet',
     who: STAFF,
@@ -169,6 +205,55 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------------------- someone else's
   {
+    screen: '/staff/assets/clearance',
+    text: 'No one to clear',
+    who: ['hrexec'],
+    sort: 'c',
+    why: 'The leaver being cleared works for the projects company, outside the HR executive’s.',
+  },
+  {
+    screen: '/staff/payroll/settlements',
+    text: 'No settlements',
+    who: ['hrexec'],
+    sort: 'c',
+    why: 'The leavers work for the projects company, outside the HR executive’s.',
+  },
+  {
+    screen: '/staff/assets/reports',
+    text: 'Nothing reported',
+    who: ['manager'],
+    sort: 'c',
+    why: 'The damaged phone is IT support’s, outside the engineering team.',
+  },
+  {
+    screen: '/staff/me/claims',
+    text: 'No claims yet',
+    who: ['payroll'],
+    sort: 'c',
+    why: 'Payroll pays the claims; the HR, payroll executive and director claims are their own.',
+  },
+  {
+    screen: '/staff/attendance/holiday-work',
+    text: 'No claims',
+    who: ['interviewer'],
+    sort: 'c',
+    why: 'Own claims: the story’s Sunday worked is the employee’s.',
+  },
+  {
+    screen: '/staff/me/changes',
+    text: 'No requests yet',
+    who: ['hradmin', 'hrexec', 'interviewer', 'manager'],
+    sort: 'c',
+    why: 'Own record changes: the story’s are the employee’s and IT support’s.',
+  },
+  {
+    screen: '/staff/people/moves',
+    text: 'No moves yet',
+    who: ['manager'],
+    sort: 'c',
+    why: 'The moves under way are in HR and on the site, outside the engineering team.',
+  },
+  {
     screen: '/staff/attendance/holiday-work',
     text: 'No claims',
     who: ['hrexec', 'itsupport', 'officeadmin'],
@@ -250,6 +335,47 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Clearance items wait on IT support and office administration, not on the HR executive.',
   },
   // ---------------------------------------------------------------------- cannot be honest
+  {
+    screen: '/staff/payroll/settings/ledgers',
+    text: 'Nothing is mapped yet',
+    sort: 'd',
+    why: 'Ledger codes are the company’s own chart of accounts; invented ones would mislead.',
+  },
+  {
+    screen: '/staff/company/celebrations',
+    text: 'None right now.',
+    stale: true,
+    sort: 'd',
+    why: 'New joiners are the last 30 days: six weeks without a release, nobody joined.',
+  },
+  {
+    screen: '/staff/company',
+    text: 'No joiners this month or in the coming weeks.',
+    stale: true,
+    sort: 'd',
+    why: 'Joiners come with hiring: six weeks without a release, nobody joined.',
+  },
+  {
+    screen: '/staff/compliance/registers',
+    text: 'No register has been made for this month.',
+    stale: true,
+    sort: 'd',
+    why: 'Each release makes last month’s registers; six weeks on, the next month waits for it.',
+  },
+  {
+    screen: '/staff/expenses',
+    text: 'Nothing paid in this period.',
+    stale: true,
+    sort: 'd',
+    why: 'Each release pays one claim of its month; six weeks on, the next month waits for it.',
+  },
+  {
+    screen: '/staff/hiring/interviews',
+    text: 'No interviews in this period',
+    stale: true,
+    sort: 'd',
+    why: 'The coming interview was a week after the release; six weeks on it is past.',
+  },
   {
     screen: '/staff/leave/team',
     text: /^Nobody is out on /,

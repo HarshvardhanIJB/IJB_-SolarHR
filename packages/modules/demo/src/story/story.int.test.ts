@@ -272,7 +272,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         from employments e join people p on p.id = e.person_id
         left join employment_details ed on ed.employment_id = e.id
         left join person_details d on d.person_id = p.id
-       where e.end_date is null and e.start_date <= current_date`);
+       where (e.end_date is null or e.end_date >= current_date) and e.start_date <= current_date`);
     // Day of a (non-leap) year for a month and day, and the widest gap between two listed days.
     const dayOfYear = (iso: string) => {
       const month = Number(iso.slice(5, 7)) - 1;

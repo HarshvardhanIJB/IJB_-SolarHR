@@ -164,7 +164,8 @@ const CLAIMS: ClaimPlan[] = [
   },
   {
     who: 'payrollexec',
-    manager: 'payroll',
+    // Not payroll: payroll pays this one (nobody pays their own claim), and an approver never pays.
+    manager: 'director',
     purpose: 'Visit to the bank branch for the salary account',
     when: 'second',
     stage: 'paid_separately',
@@ -479,7 +480,8 @@ export const expensesChapter: Chapter = {
           decided,
         );
         if (plan.stage === 'approved') return;
-        const received = addDays(billDate, 5);
+        // Originals come in by the fifth day; this month's claim, on the day it was decided.
+        const received = plan.when === 'month' ? addDays(ctx.today, -1) : addDays(billDate, 5);
         await ctx.as(payer, (s) =>
           recordOriginals(s, claim.id, {
             receivedOn: received > ctx.today ? ctx.today : received,
@@ -491,6 +493,7 @@ export const expensesChapter: Chapter = {
         }
         await ctx.as(payer, (s) => chooseRoute(s, claim.id, 'separate'));
         const paidAt = plan.when === 'month' ? ctx.clock.now : ctx.clock.at(paidOn, '15:00');
+        ctx.clock.pin(paidAt);
         await ctx.as(payer, (s) =>
           paySeparately(
             s,
