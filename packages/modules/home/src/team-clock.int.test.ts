@@ -98,4 +98,28 @@ describe.skipIf(!gate.available)('the Team page follows the clock it is given (d
     expect([first.approvals, second.approvals]).toEqual([0, 0]);
     expect(first.entries).toEqual(second.entries);
   });
+
+  describe('with a team in a second legal entity', () => {
+    it('shows the period of the entity the viewer leads, not the first one in sight', async () => {
+      // Two entities with the same cycle. HR sees the periods of both (and of the seeded ones); HR leads
+      // a team in the one whose id sorts last, so the first period in the list is never HR's own.
+      const a = await createTeamFixture(t.client.db, t.orgId, { prefix: 'HMA' });
+      const b = await createTeamFixture(t.client.db, t.orgId, { prefix: 'HMB' });
+      const mine = a.entityId > b.entityId ? a : b;
+      const hr = await addEmployeeLogin(t, {
+        name: 'Hema Demo-Reach',
+        personId: mine.persons.lead,
+        roleKey: 'hr_admin',
+      });
+      const team = await as(hr, (s) => loadTeam(s, { now: ON_THE_LAST_DAY }));
+      expect(team.members.length).toBeGreaterThan(0);
+      expect(team.verification).toMatchObject({ from: '2026-10-26', to: '2026-11-25' });
+      const [period] = await q<{ legal_entity_id: string }>(
+        `select legal_entity_id from period_close_periods where id = $1`,
+        [team.verification!.periodId],
+      );
+      expect(period!.legal_entity_id).toBe(mine.entityId);
+      expect(team.verification!.total).toBe(3);
+    });
+  });
 });
