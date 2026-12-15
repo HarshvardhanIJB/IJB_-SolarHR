@@ -313,7 +313,7 @@ jobs:
           EOF
 
   e2e:
-    name: ${{ matrix.people && format('{0}: {1}{2}', matrix.groups, matrix.people, matrix.later && ' (six weeks on)' || '') || matrix.groups }}
+    name: "${{ matrix.people && format('{0} - {1}{2}', matrix.groups, matrix.people, matrix.later && ' (six weeks on)' || '') || matrix.groups }}"
     needs: plan
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest

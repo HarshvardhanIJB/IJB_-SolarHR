@@ -305,16 +305,14 @@ export const ALLOWED: readonly Allowed[] = [
     '/staff/hiring/requisitions',
     '/staff/hiring/sources',
     '/staff/hiring/talent-pool',
-  ].map(
-    (screen): Allowed => ({
-      screen,
-      text: NO_ACCESS,
-      who: ['payroll', 'director', 'admin'],
-      sort: 'd',
-      why: NO_ACCESS_FAULT,
-      fault: true,
-    }),
-  ),
+  ].map((screen): Allowed => ({
+    screen,
+    text: NO_ACCESS,
+    who: ['payroll', 'director', 'admin'],
+    sort: 'd',
+    why: NO_ACCESS_FAULT,
+    fault: true,
+  })),
   {
     screen: '/staff/me',
     text: 'Record not found',

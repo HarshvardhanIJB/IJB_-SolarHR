@@ -863,10 +863,7 @@ async function changeByReason(ctx: StoryContext, reason: string) {
     })
     .from(positionChangeRequests)
     .where(
-      and(
-        eq(positionChangeRequests.orgId, ctx.orgId),
-        eq(positionChangeRequests.reason, reason),
-      ),
+      and(eq(positionChangeRequests.orgId, ctx.orgId), eq(positionChangeRequests.reason, reason)),
     );
   return row ?? null;
 }

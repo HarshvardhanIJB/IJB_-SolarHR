@@ -57,10 +57,7 @@ async function file(ctx: StoryContext, tally: Tally, legalEntityId: string, mont
     .select({ id: statutoryChallans.id })
     .from(statutoryChallans)
     .where(
-      and(
-        eq(statutoryChallans.orgId, ctx.orgId),
-        eq(statutoryChallans.obligationId, obligationId),
-      ),
+      and(eq(statutoryChallans.orgId, ctx.orgId), eq(statutoryChallans.obligationId, obligationId)),
     );
   if (challan) {
     tally.add('returns kept');
