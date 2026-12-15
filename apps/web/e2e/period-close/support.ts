@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   approveRequest,
@@ -39,17 +38,8 @@ import {
 } from '@solarhr/module-period-close/testing';
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
-import {
-  ATTENDANCE_CLOCK_BACKUP,
-  CLOSE_CLOCK_FILE,
-  CHAIN_LEVELS,
-  CHAIN_PREFIX,
-  DAYS,
-  LEAVE_CLOCK_BACKUP,
-  NOW,
-  PERIOD,
-  PREFIX,
-} from './env';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
+import { CLOSE_CLOCK_FILE, CHAIN_LEVELS, CHAIN_PREFIX, DAYS, NOW, PERIOD, PREFIX } from './env';
 
 /*
  * Database access for the period-close browser tests only (the e2e database, never production).
@@ -81,30 +71,21 @@ async function orgId(): Promise<string> {
 
 const ist = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, 'Asia/Kolkata'));
 
-/** Fixes the clocks of period close, attendance and leave on one instant (and remembers the other two). */
+/** The group's own folder, where the clock files' records are kept (git-ignored). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+const CLOCK_FILES = [CLOSE_CLOCK_FILE, ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE] as const;
+
+/** Fixes the clocks of period close, attendance and leave on one instant, remembering what each held. */
 export function pinClocks(iso = NOW): void {
-  for (const [file, backup] of [
-    [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
-    [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
-  ] as const) {
-    if (!existsSync(backup))
-      writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
-    writeFileSync(file, iso);
-  }
-  writeFileSync(CLOSE_CLOCK_FILE, iso);
+  for (const file of CLOCK_FILES) pinClockFile(file, CLOCKS_DIR, iso);
 }
 
-/** Puts the attendance and leave clocks back as the setup found them. */
+/**
+ * Puts the three clock files back exactly as the setup found them (removed when there was none). Runs
+ * first in the teardown, which Playwright runs also when the group failed half-way.
+ */
 export function restoreClocks(): void {
-  for (const [file, backup] of [
-    [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
-    [LEAVE_CLOCK_FILE, LEAVE_CLOCK_BACKUP],
-  ] as const) {
-    if (existsSync(backup)) {
-      const before = readFileSync(backup, 'utf8');
-      if (before) writeFileSync(file, before);
-    }
-  }
+  for (const file of CLOCK_FILES) restoreClockFile(file, CLOCKS_DIR);
 }
 
 /**

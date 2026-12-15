@@ -9,7 +9,6 @@ export const FINANCE_STATE = join(import.meta.dirname, '.auth', 'finance.json');
 export const PAYER_STATE = join(import.meta.dirname, '.auth', 'payer.json');
 export const HR_STATE = join(import.meta.dirname, '.auth', 'hr.json');
 export const IDS_FILE = join(import.meta.dirname, '.auth', 'ids.json');
-export const CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'payroll-clock.backup');
 
 /**
  * Files holding the instant the web server treats as "now" for expenses and for payroll (the server

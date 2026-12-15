@@ -1,5 +1,6 @@
 import { test as teardown } from '@playwright/test';
-import { closeFnfDb, removeFnfData } from './support';
+import { PAYROLL_CLOCK_FILE } from '../payroll/env';
+import { closeFnfDb, removeFnfData, restoreServerClock } from './support';
 
 /**
  * Runs after every other settlement project, whether or not they passed (the teardown of `fnf-setup`):
@@ -7,6 +8,8 @@ import { closeFnfDb, removeFnfData } from './support';
  * statements, so nothing of ours is left for another package's tests.
  */
 teardown('remove the team, the runs, the settlements and what they produced', async () => {
+  // First, so it happens also when a project failed half-way.
+  restoreServerClock(PAYROLL_CLOCK_FILE);
   await removeFnfData();
   await closeFnfDb();
 });

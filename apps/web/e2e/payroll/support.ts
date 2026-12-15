@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import { execFileSync } from 'node:child_process';
 import {
   approveRequest,
@@ -85,10 +86,17 @@ setNow(NOW);
 const at = (date: string, hhmm = '10:00') =>
   new Date(zonedMs(date, hhmm, 'Asia/Kolkata')).toISOString();
 
-/** Fixes the server's clock on the story's instant. */
+/** Where the clock file's record is kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
+/** Fixes the server's clock on the story's instant (the first call remembers what the file held). */
 export function pinServerClock(iso = NOW): void {
-  mkdirSync(dirname(PAYROLL_CLOCK_FILE), { recursive: true });
-  writeFileSync(PAYROLL_CLOCK_FILE, iso);
+  pinClockFile(PAYROLL_CLOCK_FILE, CLOCKS_DIR, iso);
+}
+
+/** Puts the payroll clock file back exactly as found (removed when there was none). */
+export function restoreServerClock(): void {
+  restoreClockFile(PAYROLL_CLOCK_FILE, CLOCKS_DIR);
 }
 
 /** Restores permissions, workflows, the payroll policy and the catalogue (other packages' tests can reset the rules). All idempotent. */
