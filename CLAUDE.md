@@ -1,50 +1,72 @@
 # SolarHR
 
-HR platform for the salaried staff of an Indian solar EPC company: position-led hiring, candidate portal, onboarding, attendance, leave, payroll and statutory compliance, expenses, performance. Fixed-term employees on the company's own payroll are in scope. Site labour, contractors and contractor-supplied workers are out of scope.
+HR platform for the salaried staff of an Indian solar EPC company. pnpm modular monolith.
 
-## If you are a sub-chat
+**Before editing code, installing anything or using Docker, read [docs/CONVENTIONS.md](docs/CONVENTIONS.md)** (shared-machine limits, sub-chat rules, coding rules, definition of done).
 
-You have one work package. Read your brief, the handoff notes it names, and only the files it lists. Do not read `docs/MASTER_PLAN.md` or `docs/FEATURES.md` unless the brief says so. Stay inside the folders your brief assigns. If you need a change in shared contracts (`packages/db` shared tables, `packages/core`, `packages/rules` public API, `packages/ui`) or another module, stop and report it instead of editing.
+## Commands
 
-Finish by writing `docs/handoffs/WP-<id>.md` (max 20 lines): what exists, exported functions/routes, tables added, deviations from the brief, anything left open.
+Run everything through `pnpm` (it supplies the pinned Node).
 
-## Stack
-
-TypeScript · Next.js App Router + tRPC + zod · Tailwind CSS + Radix + Motion (in `packages/ui`) · PostgreSQL + Drizzle · pg-boss jobs · S3-compatible files · Better Auth · Vitest + Playwright. Exact versions are pinned in the `package.json` files; details in `docs/handoffs/WP-00.md`.
-
-## Tooling (this machine is shared with other projects)
-
-- Run everything through `pnpm` (`pnpm check`, `pnpm test`, `pnpm exec <tool>`, `pnpm node ...`). pnpm supplies the pinned Node 24.22.3; the machine's default `node` is 23 and the project refuses to run on it.
-- Commands: `dev`, `build`, `typecheck`, `lint`, `format`, `test`, `test:e2e`, `db:up`, `db:down`, `db:generate`, `db:migrate`, `check` (typecheck + lint + test).
-- Never change anything machine-wide: no Homebrew, no `npm -g` / `pnpm add -g`, no `corepack enable`, no global config, no shell-profile edits. Add dependencies to the package that needs them, with exact versions.
-- Docker: only the `solarhr` compose project (Postgres on 5433, MinIO on 9000/9001; e2e web on 3100). Never stop, remove or restart another project's containers, volumes or networks. If a port is taken, stop and report.
-- If something seems to need a system-level change, stop and report instead.
-
-## Layout
-
-```
-apps/web  apps/worker
-packages/db  packages/core  packages/ui  packages/rules  packages/payroll
-packages/modules/<module>   services, routers, tests for one module
-data/private/               real company files — git-ignored, never copy into code, tests or docs
-docs/handoffs/              one short note per finished package
+```bash
+pnpm --filter <pkg> exec vitest run <path/to/test> --reporter=dot   # targeted test, path relative to the package
+pnpm --filter <pkg> exec tsc --noEmit                                # type check one package
+pnpm check          # typecheck + lint (ESLint, Prettier check) + test
+pnpm typecheck
+pnpm lint
+pnpm format         # rewrites files
+pnpm test           # Vitest, all projects
+pnpm build          # next build
+pnpm test:e2e       # Playwright; see Tier 3 (slots only)
+pnpm dev            # web + worker
+pnpm db:up          # Postgres and MinIO (solarhr compose project only)
+pnpm db:down
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed
 ```
 
-## Rules that always apply
+`<pkg>` is the `name` in that package's `package.json`, for example `@solarhr/payroll` or `@solarhr/module-leave`.
 
-- Position, person and employment are separate records. A vacancy is a position with no current employment.
-- Money is integer paise (`bigint`). Never floats. Rounding comes from a rule.
-- No statutory or policy value in code. Rates, ceilings, slabs, limits and grade entitlements come from `packages/rules` by effective date.
-- Every table has `org_id`. Every query goes through the scope helper; permission checks live on the server and have tests.
-- Records that change over time are effective-dated rows, not overwrites.
-- "Today" is the organisation's date in its own time zone, computed on the server and passed to screens as data. Never take a date from UTC (`toISOString()` of the current instant) or let a screen invent its own default date. Tests must pass at any hour, including just after local midnight.
-- Any status or money change: write an audit entry; use the approval engine; the creator cannot approve their own record.
-- Aadhaar, PAN, bank numbers and salary: encrypted with the core helper, masked in UI, reveals logged. Never log them. Seed and test data use invented people only.
-- UI: build screens from `packages/ui` components and the page patterns in `docs/DESIGN.md` §5. No raw colours, ad-hoc spacing or custom animation durations in feature code; use tokens and motion presets. Light and dark both checked.
-- All user-facing text goes through translation keys (English at launch).
-- Business logic lives in services, not in components or route handlers. `packages/payroll` and `packages/rules` stay free of database and network code.
-- Tests are part of the package: unit tests for logic, one Playwright test for the main flow.
+## Verification Tiering Rules
 
-## Definition of done
+- **Tier 1 (Every subtask - Fast <10s):** Run targeted Vitest tests ONLY for the modified package/file (`pnpm --filter <pkg> exec vitest run <path/to/test> --reporter=dot`) and `pnpm --filter <pkg> exec tsc --noEmit`.
+- **Tier 2 (End of feature - Medium):** Run `pnpm check` (type-check, lint, format, unit/integration tests). GitHub "Check" runs the same plus `pnpm build` on every push.
+- **Tier 3 (Browser tests and build):** These run on GitHub, not on the laptop: put `[e2e]`, `[e2e: <groups>]` or `[e2e: all]` in the last commit message of a push. Run `pnpm test:e2e` here ONLY in a machine slot, for screenshot comparison, speed limits (`orgchart-perf`, `pipeline-perf`) and pinned-date runs; never Lighthouse scripts. Do not rerun here what GitHub ran green on the same commit. `pnpm build` locally only when asked. Details: "The gate" in [docs/CONVENTIONS.md](docs/CONVENTIONS.md).
 
-Typecheck, lint and tests pass · permissions tested · design-system components and motion presets only · keyboard usable · light and dark checked · audit and approval wired · handoff note written.
+## Core Domain Invariants
+
+- Money is strictly integer paise (never floats).
+- `packages/payroll` and `packages/rules` must remain 100% pure (zero database or network imports).
+- Position, person, and employment are separate effective-dated records; statutory values live in rule packs, never hardcoded.
+- Aadhaar, PAN, bank, and salary fields must stay encrypted/masked; status/money changes require audit logs and separate-user approval.
+
+## Workspace map
+
+| Path | Holds |
+| --- | --- |
+| `apps/web` | Next.js UI and tRPC API |
+| `apps/worker` | pg-boss background jobs |
+| `packages/core` | auth, scope, audit, approvals, encryption, documents |
+| `packages/db` | Drizzle schema and migrations |
+| `packages/ui` | design tokens, components, patterns |
+| `packages/rules` | effective-dated rule packs (pure) |
+| `packages/payroll` | calculation engine (pure) |
+| `packages/modules/*` | one folder per module: services and tests |
+
+## Read only when the task needs it
+
+- Architecture, module map and phases: [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) (sub-chats: only if the brief says so)
+- UI tokens and page patterns: [docs/DESIGN.md](docs/DESIGN.md)
+- Hosting and release: [docs/DEPLOY.md](docs/DEPLOY.md)
+
+## Planning and model handoff
+
+- Keep planning sessions brief. Write the execution checklist to `PROGRESS.md` (git-ignored) so the user can `/clear` and switch models for execution.
+- When starting execution, read `PROGRESS.md` first and tick items as they finish.
+
+## Delegation
+
+- Route all workspace file searches to `scout` (`haiku`). Migrations here are in `packages/db/migrations/`.
+- Route all Vitest, tsc and `pnpm check` runs to `verifier` (`haiku`).
+- Before `reviewer`, write the change to `.claude/review.diff` and name any new files; it cannot run commands.

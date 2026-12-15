@@ -1,5 +1,9 @@
-import { CLEARANCE_GATE } from '@solarhr/module-offboarding';
-import { requireSettlementGates } from '@solarhr/module-settlements';
+import { CLEARANCE_GATE, OFFBOARDING_PAYMENT_CHECK } from '@solarhr/module-offboarding';
+import {
+  FORMER_PAYMENT_CHECK,
+  requireFormerPaymentChecks,
+  requireSettlementGates,
+} from '@solarhr/module-settlements';
 import type { PgBoss } from 'pg-boss';
 import {
   DELIVERY_MAX_ATTEMPTS,
@@ -148,6 +152,8 @@ export class DeliveryRetry extends Error {
 export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   // Start-up: the worker never runs without the gates settlements rely on.
   requireSettlementGates([CLEARANCE_GATE]);
+  // And every check in front of a payment after exit (WP-39): the worker computes runs.
+  requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
   const now = deps.now ?? (() => new Date());
   const schedules =
     deps.schedules === undefined

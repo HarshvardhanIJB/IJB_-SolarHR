@@ -22,7 +22,7 @@ import {
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import {
@@ -49,7 +49,22 @@ export function RunsPage() {
     retry: false,
     enabled: access.groupRead,
   });
-  const [opening, setOpening] = useState(false);
+  // WP-39: the bonus run's "Not yet paid" link opens a supplementary run for a pay group and month,
+  // and names the former employee to add once it is made.
+  const params = useSearchParams();
+  const preset: Preset | null =
+    params.get('new') === 'supplementary'
+      ? {
+          kind: 'supplementary',
+          groupId: params.get('group') ?? '',
+          month: /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month') ?? '')
+            ? (params.get('month') ?? '')
+            : '',
+          // Only a person's id is taken from the link (anything else is dropped).
+          add: UUID.test(params.get('add') ?? '') ? params.get('add') : null,
+        }
+      : null;
+  const [opening, setOpening] = useState(preset !== null);
   return (
     <Page>
       <PageHeader
@@ -104,7 +119,10 @@ export function RunsPage() {
           </div>
         </>
       )}
-      {opening && <NewRunDialog onClose={() => setOpening(false)} />}
+      {/* The dialog, even from a link, is only for someone who may open a run. */}
+      {opening && access.prepare && (
+        <NewRunDialog preset={preset} onClose={() => setOpening(false)} />
+      )}
     </Page>
   );
 }
@@ -155,8 +173,17 @@ function RunList({ runs }: { runs: RunListItem[] }) {
 }
 
 const KINDS = ['regular', 'supplementary', 'off_cycle'] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function NewRunDialog({ onClose }: { onClose: () => void }) {
+interface Preset {
+  kind: (typeof KINDS)[number];
+  groupId: string;
+  month: string;
+  /** A former employee to tick on the new run's people tab. */
+  add: string | null;
+}
+
+function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset | null }) {
   const t = useTranslations('payrollRun.runs.new');
   const errorText = useErrorText();
   const router = useRouter();
@@ -164,22 +191,29 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
   const groups = trpc.payrollRun.groups.list.useQuery(undefined, { retry: false });
   const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
   const tk = useTranslations('payrollRun.runs.kind');
-  const [groupId, setGroupId] = useState('');
-  const [kind, setKind] = useState<(typeof KINDS)[number]>('regular');
+  const [groupId, setGroupId] = useState(preset?.groupId ?? '');
+  const [kind, setKind] = useState<(typeof KINDS)[number]>(preset?.kind ?? 'regular');
   const today = clock.data?.today ?? '';
-  const [month, setMonth] = useState('');
+  const [month, setMonth] = useState(preset?.month ?? '');
   const [payDate, setPayDate] = useState('');
   const [label, setLabel] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const usable = (groups.data ?? []).filter((g) => g.active);
-  const group = usable.find((g) => g.id === groupId) ?? usable[0];
+  // A group named by the link that is unknown or inactive selects nothing (never the first group
+  // quietly); the dialog says so and the person chooses.
+  const group = usable.find((g) => g.id === groupId) ?? (groupId ? undefined : usable[0]);
+  const linkGroupMissing = !!groups.data && !!groupId && !group;
   const monthValue = month || (today ? today.slice(0, 7) : '');
   const payDateValue = payDate || today;
   const create = trpc.payrollRun.runs.create.useMutation({
     onSuccess: (run) => {
       toast({ title: t('opened'), tone: 'positive' });
       void utils.payrollRun.invalidate();
-      router.push(`/staff/payroll/runs/${run.id}`);
+      router.push(
+        preset?.add && run.kind === 'supplementary'
+          ? `/staff/payroll/runs/${encodeURIComponent(run.id)}?tab=people&add=${encodeURIComponent(preset.add)}`
+          : `/staff/payroll/runs/${run.id}`,
+      );
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
@@ -221,6 +255,11 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
         }
       >
         <div className="flex flex-col gap-4">
+          {linkGroupMissing && (
+            <div data-testid="link-group-missing">
+              <Banner tone="warning" title={t('linkGroupMissing')} />
+            </div>
+          )}
           <Field label={t('group')}>
             <Select
               value={group?.id ?? ''}

@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, ne, or, sql } from '@solarhr/db/orm';
 import {
   bonusRunPeople,
   bonusRuns,
@@ -10,7 +10,9 @@ import {
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
   paidReleases,
+  registerFormerPaymentCheck,
   registerPayrollInputSource,
+  type FormerPaymentFinding,
   registerRunLockedHook,
   registerRunPaidHook,
   runPeopleLocked,
@@ -26,7 +28,9 @@ import {
   SETTLEMENT_SOURCE,
   SETTLEMENT_SOURCE_LABEL,
 } from './constants';
-import { delegated, trustedSession, unsealJson } from './context';
+import { can, delegated, trustedSession, unsealJson } from './context';
+import { settlementPermissions as p } from './permissions';
+import { settlementsResource } from './resources';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
 import { claimRows, lockDueRows, markClaimsPaid, releaseRunClaims } from './claims';
 import { serviceSince } from './employed';
@@ -113,11 +117,65 @@ async function employedIn(
 const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
+/** The key settlements registers its former-payment check under (processes require it by name). */
+export const FORMER_PAYMENT_CHECK = 'settlements';
+
+/**
+ * WP-39, for payroll's former-payment registry (decided): a final settlement for a death (not
+ * cancelled) means the dues go to a nominee or heirs outside payroll, never through payroll after
+ * they left; an approved settlement not yet paid is paid by a run of the month they left, with its
+ * levies (`carried` only gives a settlement to a run of its leaving month), never as one-off items
+ * after exit, and never beside them. Death is final for a person, so any such settlement of theirs
+ * counts. `told`: the asking session may read that settlement (its own scope).
+ */
+export async function settlementFindings(
+  s: ScopedSession,
+  personIds: readonly string[],
+): Promise<Map<string, FormerPaymentFinding>> {
+  const out = new Map<string, FormerPaymentFinding>();
+  if (personIds.length === 0) return out;
+  const t = trustedSession(s);
+  const rows = await t.tx
+    .select()
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, t.actor.orgId),
+        inArray(settlements.personId, [...new Set(personIds)]),
+        ne(settlements.status, 'cancelled'),
+        or(eq(settlements.reason, 'death'), eq(settlements.status, 'approved')),
+      ),
+    )
+    .orderBy(settlements.id);
+  const told = async (row: SettlementRow) =>
+    can(s, p['settlements.settlement.read']) &&
+    (await s.allows(settlementsResource, p['settlements.settlement.read'], row));
+  for (const row of rows) {
+    const reason = row.reason === 'death' ? 'not_through_payroll' : 'settlement_unpaid';
+    const had = out.get(row.personId);
+    if (had?.reason === 'not_through_payroll' && reason !== 'not_through_payroll') continue;
+    const seen = await told(row);
+    out.set(row.personId, {
+      reason,
+      told: had?.reason === reason ? had.told || seen : seen,
+    });
+  }
+  return out;
+}
+
 let registered = false;
 
 export function registerSettlementPayroll(): void {
   if (registered) return;
   registered = true;
+
+  // Payroll asks before anyone is paid after exit (WP-39; `settlementFindings`).
+  registerFormerPaymentCheck(FORMER_PAYMENT_CHECK, (s, people) =>
+    settlementFindings(
+      s,
+      people.map((x) => x.personId),
+    ),
+  );
 
   registerPayrollInputSource({
     key: SETTLEMENT_SOURCE,
@@ -126,10 +184,13 @@ export function registerSettlementPayroll(): void {
       const out = new Map<string, PayrollInputItem[]>();
       if (run.kind === 'off_cycle') return out;
       const t = trustedSession(s);
+      // Never to someone the run pays after exit (WP-39): a settlement is paid by a run of its
+      // leaving month, where the leaver is a member and its levies are worked out. `carried` would
+      // not give it to a later month anyway; this says so rather than relying on the dates.
       const rows = await carried(
         t,
         run,
-        people.map((p) => p.personId),
+        people.filter((p) => !p.afterExit).map((p) => p.personId),
       );
       for (const row of rows) {
         if (row.onHold) continue;
@@ -170,10 +231,15 @@ export function registerSettlementPayroll(): void {
         .where(eq(payrollRunPeople.runId, run.id));
       const rowOf = new Map(here.map((h) => [h.personId, h]));
       // Only people the run will compute: an employment that overlaps the period (the run refuses
-      // anyone else, so they must not take a claim either).
-      const employed = await employedIn(t, run, people);
+      // anyone else, so they must not take a claim either), or a former employee the run pays after
+      // exit (WP-39: added to a supplementary run for one-off payments, under the same claim rules).
+      const employed = await employedIn(
+        t,
+        run,
+        people.filter((p) => !p.afterExit),
+      );
       const wanted = new Set(
-        people.filter((p) => employed.has(p.employmentId)).map((p) => p.personId),
+        people.filter((p) => p.afterExit || employed.has(p.employmentId)).map((p) => p.personId),
       );
       // A compute commits: it locks the rows and takes their claims. A read (the fingerprint, the
       // checks, the pay preview) answers what a compute would carry now, and locks and writes nothing.

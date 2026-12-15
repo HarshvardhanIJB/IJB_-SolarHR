@@ -49,7 +49,11 @@ export const RELEASE_ENTITY = 'payroll.bank_file_release';
 /** The queue the worker reads output jobs from. The payload carries nothing: work is read from the database. */
 export const OUTPUTS_QUEUE = 'payroll-outputs.generate';
 
-export const EVENTS = { slipReady: 'payroll.payslip.ready' } as const;
+export const EVENTS = {
+  slipReady: 'payroll.payslip.ready',
+  /** WP-39: the slip of a payment after exit is a payment advice, and the notice says so. */
+  adviceReady: 'payroll.payslip.advice_ready',
+} as const;
 
 /** Stable codes of why generation stopped. */
 export const OUTPUT_ERRORS = {

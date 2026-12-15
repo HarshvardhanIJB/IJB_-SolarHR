@@ -333,6 +333,8 @@ jobs:
       S3_ACCESS_KEY_ID: solarhr
       S3_SECRET_ACCESS_KEY: solarhr-dev-secret
       E2E_PORT: '3100'
+      # The two speed projects (org chart, pipeline board) are judged on the laptop, not on a shared runner.
+      E2E_SKIP_PERF: 'true'
       # As on the laptop the tests were written on: India time, and day-month-year in the browser's own
       # date fields (they follow the machine's language, not the language a test asks the page for).
       TZ: Asia/Kolkata
@@ -426,7 +428,7 @@ jobs:
               # Not `off*`: that pattern is also every `offers` project.
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
-              demo) projects='demo' only=E2E_DEMO ;;
+              demo) projects='demo demo-tour' only=E2E_DEMO ;;
               *)
                 echo "::error::Unknown group: $group"
                 exit 1

@@ -53,6 +53,8 @@ export interface PersonRowView {
   /** What this row pays out in the run (own net unless held, plus a released hold). */
   payNet: string | null;
   flags: string[];
+  /** WP-39: paid one-off items after their employment ended (no days, no salary). */
+  afterExit: boolean;
 }
 
 async function personNames(s: ScopedSession, ids: readonly string[]) {
@@ -96,6 +98,7 @@ export async function listRunPeople(
       resultStatus: (r.resultStatus as PersonRowView['resultStatus']) ?? null,
       issueCodes: r.issueCodes,
       releasesHold: paysRelease(r),
+      afterExit: r.afterExit,
       gross: null,
       deductions: null,
       net: null,
@@ -134,6 +137,7 @@ export async function listRunPeople(
       if (result.facts.time && result.facts.time.employedTo < run.periodTo) flags.add('left');
       view.flags = [...flags];
     }
+    if (r.afterExit) view.flags.push('after_exit');
     if (r.state === 'held') view.flags.push('held');
     if (paysRelease(r)) view.flags.push('release');
     out.push(view);
@@ -198,6 +202,11 @@ export interface PersonSheet {
     reversals: { payPeriodFrom: string; milli: number }[];
   } | null;
   sections: { section: string; heading: string; lines: SheetLine[] }[];
+  /**
+   * WP-39: a payment after exit: the last day of employment, which levies the after-exit pack
+   * applied, and whether a PAN was on record. Null for everyone else.
+   */
+  afterExit: NonNullable<EmployeeResult['facts']['afterExit']> | null;
   totals: {
     gross: string;
     deductions: string;
@@ -367,16 +376,18 @@ export async function getPersonSheet(
     period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
     status: result.status,
     time: result.facts.time ?? null,
-    attendance: extras
-      ? {
-          from: extras.time.attendanceFrom,
-          to: extras.time.attendanceTo,
-          inSnapshot: extras.time.inSnapshot,
-          overtimeMinutes: extras.time.overtimeMinutes,
-          lateLop: extras.time.lateLop,
-          reversals: extras.time.reversals,
-        }
-      : null,
+    afterExit: result.facts.afterExit ?? null,
+    attendance:
+      extras && !row.afterExit
+        ? {
+            from: extras.time.attendanceFrom,
+            to: extras.time.attendanceTo,
+            inSnapshot: extras.time.inSnapshot,
+            overtimeMinutes: extras.time.overtimeMinutes,
+            lateLop: extras.time.lateLop,
+            reversals: extras.time.reversals,
+          }
+        : null,
     sections,
     totals: {
       gross: T(result.totals.gross),
@@ -514,6 +525,9 @@ export interface LockedPerson {
   versionIds: string[];
   /** The earlier run's row this one releases, if any. */
   releasesRowId: string | null;
+  /** WP-39: paid after the employment ended; `exitDate` is its last day (null otherwise). */
+  afterExit: boolean;
+  exitDate: string | null;
   /**
    * Held, released and paid apart, by date paid. `paidOn` is the day this run was paid (null until it
    * is). `ownNet` is the net of this run's own calculation; `heldNet` is the part of it held back (not
@@ -678,6 +692,8 @@ export async function runPeopleLocked(
         : null,
       versionIds: result ? [...result.pin.versionIds] : [],
       releasesRowId: paysRelease(r) ? r.releasesRowId : null,
+      afterExit: r.afterExit,
+      exitDate: result?.facts.afterExit?.exitDate ?? null,
       paidOn: run.paidOn ?? null,
       ownNet: T(computed),
       heldNet: T(r.state === 'held' ? computed : 0n),

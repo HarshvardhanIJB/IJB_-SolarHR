@@ -44,6 +44,11 @@ import { OFF_HR_STATE } from './e2e/offboarding/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
+// Speed limits (`orgchart-perf`, `pipeline-perf`) are judged on the laptop only: a shared GitHub runner is
+// too uneven to hold them. E2E_SKIP_PERF=true, set only by .github/workflows/e2e.yml, leaves their tests
+// out. The two projects stay in the chain, empty, so what waits for them still runs, in the same order.
+const speedTests = process.env.E2E_SKIP_PERF === 'true' ? { testIgnore: /\/perf\.spec\.ts$/ } : {};
+
 // Pinned date: E2E_PIN_NOW="2027-01-03T10:00:00+05:30" runs the whole suite (the web servers and every test
 // worker) as if the real clock showed that instant when the run began, and kept running from there.
 // The pin must lie ahead of the real clock: the database stamps its own rows with its real clock, which
@@ -69,7 +74,9 @@ if (process.env.E2E_PIN_NOW) {
 const demoPort = port + 1;
 const demoRun =
   process.env.E2E_DEMO === 'true' ||
-  process.argv.some((argument) => argument === 'demo' || argument === '--project=demo');
+  process.argv.some((argument) =>
+    ['demo', 'demo-tour', '--project=demo', '--project=demo-tour'].includes(argument),
+  );
 const demoDatabaseUrl = (() => {
   const url = new URL(
     process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
@@ -247,6 +254,7 @@ export default defineConfig({
     {
       name: 'orgchart-perf',
       testMatch: /org-chart\/perf\.spec\.ts/,
+      ...speedTests,
       dependencies: ['orgchart', 'orgchart-phone'],
       // A busy shared machine can stall the browser for seconds: one retry, never more.
       retries: 1,
@@ -496,6 +504,7 @@ export default defineConfig({
     {
       name: 'pipeline-perf',
       testMatch: /pipeline\/perf\.spec\.ts/,
+      ...speedTests,
       dependencies: ['pipeline-safety'],
       use: {
         ...devices['Desktop Chrome'],
@@ -1404,6 +1413,22 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // WP-39: a payment to a former employee. A team of its own (legal entity `WPX`, made in the spec's
+    // beforeAll and removed by `fnf-cleanup`): the bonus run approved, September paid, Dev paid after exit
+    // in a supplementary run by four people, the outputs and his payment advice. Signs in Dev himself.
+    {
+      name: 'fnf-after-exit',
+      testMatch: /settlements\/after-exit\.spec\.ts/,
+      dependencies: ['fnf-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: FNF_MAKER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
     // ── Assets, record changes, moves and celebrations (WP-55; AST-01, PPL-06, PPL-07, PPL-10). Need the
     // database and MinIO. `ast-setup` makes five invented people on seats of their own (AST-*), their own
     // equipment and kit, and signs in two HR people and one employee; the screens run first (1440 and 360 px,
@@ -1414,7 +1439,7 @@ export default defineConfig({
       name: 'ast-setup',
       testMatch: /assets\/setup\.spec\.ts/,
       teardown: 'ast-cleanup',
-      dependencies: process.env.E2E_AST_ONLY ? [] : ['fnf-keyboard'],
+      dependencies: process.env.E2E_AST_ONLY ? [] : ['fnf-after-exit'],
     },
     { name: 'ast-cleanup', testMatch: /assets\/cleanup\.spec\.ts/ },
     {
@@ -1588,6 +1613,22 @@ export default defineConfig({
     {
       name: 'demo',
       testMatch: /demo\/.*\.spec\.ts/,
+      testIgnore: /demo\/tour\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${demoPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The demo story's tour of every sign-in and area: after `demo`, one test at a time (the file
+    // runs serially), so its many routes do not compile on the dev server beside demo's own tests.
+    {
+      name: 'demo-tour',
+      testMatch: /demo\/tour\.spec\.ts/,
+      dependencies: ['demo'],
+      fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${demoPort}`,

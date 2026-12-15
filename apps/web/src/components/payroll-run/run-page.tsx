@@ -32,6 +32,7 @@ import {
   useRunTitle,
   type RunDetail,
 } from './hooks';
+import { FormerPanel } from './former-panel';
 import { PeoplePanel } from './people-panel';
 import { RunActions } from './run-actions';
 import { PayrollSectionNav } from './section-nav';
@@ -130,7 +131,12 @@ export function RunPage({ runId }: { runId: string }) {
               />
             </TabPanel>
             <TabPanel value="people" className="pt-6">
-              <PeoplePanel run={data} />
+              <div className="flex flex-col gap-6">
+                {access.prepare && data.kind === 'supplementary' && data.status === 'draft' && (
+                  <FormerPanel run={data} />
+                )}
+                <PeoplePanel run={data} />
+              </div>
             </TabPanel>
             {showVariance && (
               <TabPanel value="variance" className="pt-6">

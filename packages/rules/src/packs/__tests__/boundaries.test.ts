@@ -239,3 +239,26 @@ describe('regime switch: flipping one state’s selector changes only that state
     expect([pf('2025-11-20'), pf('2025-11-21')]).toEqual(['₹12,000.00', '₹20,000.00']);
   });
 });
+
+describe('after_exit_payments (WP-39): the seeded pack at its one boundary', () => {
+  const at = (date: string) => book.resolve('after_exit_payments', { date, scope: IN });
+  it('1961 Act values to 31 Mar 2026, the 2025 Act version from 1 Apr 2026 (section left blank)', () => {
+    expect(code(() => at('2025-03-31'))).toBe('NO_RULE');
+    expect(at('2025-04-01').versionId).toBe(at('2026-03-31').versionId);
+    expect(at('2026-03-31').versionId).not.toBe(at('2026-04-01').versionId);
+    expect(at('2026-04-01').versionId).toBe(at('2027-01-28').versionId);
+    expect(at('2026-03-31').text('missing_pan_section')).toBe('206AA');
+    expect(at('2026-04-01').text('missing_pan_section')).toBe('');
+    for (const date of ['2026-03-31', '2026-04-01']) {
+      const r = at(date);
+      // Demo values: no levy on a payment after leaving, 20 % with no PAN (all to be confirmed).
+      expect(
+        ['pf_applies', 'esi_applies', 'professional_tax_applies', 'lwf_applies'].map((f) =>
+          r.boolean(f),
+        ),
+      ).toEqual([false, false, false, false]);
+      const rate = r.field('missing_pan_rate');
+      expect(rate.kind === 'rate' ? rate.percent : null).toBe('20');
+    }
+  });
+});

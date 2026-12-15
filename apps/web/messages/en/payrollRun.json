@@ -27,6 +27,7 @@
     },
     "new": {
       "title": "Open a pay run",
+      "linkGroupMissing": "The pay group named by the link is not an active pay group you can use. Choose one.",
       "text": "A monthly run pays a pay month in full. A supplementary run adds to a month that is already locked. An off-cycle run pays chosen people one-off amounts.",
       "group": "Pay group",
       "kind": "Kind of run",
@@ -272,9 +273,25 @@
         "title": "People who left this month",
         "text": "Their pay stops on their last day. Hold them here if their final settlement is to follow."
       },
+      "old_tax_declaration": {
+        "title": "No tax declaration for this tax year",
+        "text": "These people declared their tax when they joined, in the tax year shown beside each name. That declaration is not used this year: no earlier employer's pay, no declared deductions, and the default regime, until they declare for this year."
+      },
       "not_in_attendance": {
         "title": "No attendance record",
         "text": "These people have no record in the attendance period."
+      },
+      "after_exit": {
+        "title": "Paid after they left",
+        "text": "These people left before this month. The run pays them only what fell due after they left: no salary and no days."
+      },
+      "after_exit_no_pan": {
+        "title": "No PAN on record for someone paid after leaving",
+        "text": "Tax is deducted from their payment at the higher rate the rules set for a payee without a PAN. Add the PAN to their record and calculate again to avoid it."
+      },
+      "after_exit_no_sign_in": {
+        "title": "No active sign-in for someone paid after leaving",
+        "text": "They cannot open their payment advice themselves: once the run is locked, send it to them by hand."
       }
     },
     "detail": {
@@ -284,7 +301,11 @@
       "dateOfJoining": "No joining date",
       "NO_PAY_ASSIGNMENT": "No approved pay",
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
-      "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)"
+      "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
+      "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
+      "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
+      "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
+      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid: a run of the month they left pays it. Leave this person out of this run, or cancel the run; any bonus this run held then shows under Not yet paid on its bonus run, for the settlement to take when it is reopened"
     }
   },
   "people": {
@@ -329,7 +350,19 @@
       "late_loss_of_pay": "Late loss of pay",
       "loss_of_pay_taken_back": "Loss of pay taken back",
       "held": "Held",
-      "release": "Releases held pay"
+      "release": "Releases held pay",
+      "after_exit": "Paid after leaving"
+    },
+    "former": {
+      "title": "Pay a former employee",
+      "text": "Someone who left before this month can be paid here what fell due after they left, such as a bonus. Only one-off items are paid: no salary and no days. The run needs a different person at each stage, and never the person being paid.",
+      "recovery": "A recovery they still owe, such as the recoverable balance of their final settlement, is not taken from this payment. Recover it separately.",
+      "death": "If the person has died, do not pay them here: what is due goes to their nominee or heirs outside payroll. Ask HR.",
+      "none": "No former employee of this pay group can be added: nobody it last paid left before this month, or they are already in the run.",
+      "left": "Left {date}",
+      "label": "Former employees",
+      "add": "Add to the run",
+      "added": "{count, plural, one {# former employee added} other {# former employees added}}. Calculate the run again."
     }
   },
   "variance": {
@@ -562,7 +595,12 @@
     },
     "noResult": "This person has not been calculated yet.",
     "held": "Held",
-    "excluded": "Left out"
+    "excluded": "Left out",
+    "afterExit": {
+      "title": "Paid after leaving",
+      "text": "Left on {date}. This is a payment of what fell due after they left: no salary, no days and no attendance.",
+      "noPan": "No PAN on record: tax deducted at the higher rate the rules set."
+    }
   },
   "groups": {
     "title": "Pay groups",
@@ -656,7 +694,8 @@
       "approverActedBefore": "You prepared or verified this run, so someone else must approve it.",
       "lockerIsApprover": "You approved this run, so someone else must lock it.",
       "payerIsLocker": "You locked this run, so someone else must record the payment.",
-      "notThisStage": "The run is not at that stage."
+      "notThisStage": "The run is not at that stage.",
+      "ownPayment": "This run pays you after you left, so someone else must take it through every stage."
     },
     "badDate": "That is not a valid date.",
     "badMonth": "Choose a pay month.",
@@ -723,7 +762,13 @@
     "holdReleasedElsewhere": "Held pay this run would release has already been paid by another run, so paying it here would pay it twice. Send the run back, take that release off, compute again and lock.",
     "holdRunMovedOn": "The run has been sent on since this hold was asked for, so the hold cannot be approved now. Send the run back to draft, then decide the hold.",
     "runChanged": "Someone else moved this run at the same moment: open the run again to see where it stands.",
-    "holdComputing": "The run is being calculated, so the hold cannot be decided now. Wait for the calculation to finish, then decide the hold."
+    "holdComputing": "The run is being calculated, so the hold cannot be decided now. Wait for the calculation to finish, then decide the hold.",
+    "notFormerEmployee": "That person is not a former employee of this legal entity for the month: they left after it began, or are employed in it.",
+    "formerOtherGroup": "Another pay group paid that person last: add them to a supplementary run of that group.",
+    "formerNotPayable": "What is due to that person is not paid through payroll after they left: ask HR.",
+    "formerSettlementUnpaid": "That person's final settlement is approved and not yet paid. A supplementary run of the month they left pays it, with its contributions and taxes worked out; pay it there instead.",
+    "formerCheckMissing": "A check that stands in front of payments after leaving is not running, so nobody can be added. Ask whoever runs the system.",
+    "alreadyInRun": "That person is already in this run."
   },
   "common": {
     "loading": "Loading",

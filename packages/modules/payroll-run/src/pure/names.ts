@@ -77,6 +77,12 @@ export const ISSUE_WORDS: Record<string, string> = {
   TAX_HISTORY_INCOMPLETE: 'Some earlier months of the tax year are not on record.',
   TAX_PROOFS_PENDING: 'Proofs of tax savings are still pending.',
   TAX_EXCESS_DEDUCTED: 'More tax was deducted earlier than is due.',
+  // WP-39: payments after exit.
+  EMPLOYED_IN_PERIOD: 'Employed during this period: pay them as a member, not after exit.',
+  AFTER_EXIT_NOTHING_TO_PAY: 'Nothing is left to pay after deductions: leave this person out.',
+  AFTER_EXIT_TAX_TAKES_ALL:
+    'Tax still due for the year takes the whole payment: check the earlier pay and tax of the year before paying.',
+  TAX_NO_PAN: 'No PAN on record: tax is deducted at the higher rate the rules set.',
 };
 
 export function issueWords(code: string): string {
@@ -199,6 +205,8 @@ export const TAX_SHEET_WORDS: Record<string, string> = {
   'tds.instalment': 'This month’s share of it',
   'tds.one_off': 'Extra tax on one-off pay this month',
   'tds.this_period': 'Tax to deduct this month',
+  // WP-39: a payment after exit with no PAN on record.
+  'tds.no_pan': 'Tax deducted: no PAN on record',
   ...Object.fromEntries(
     Object.entries(DEDUCTION_HEAD_WORDS).map(([head, words]) => [`deduction.${head}`, words]),
   ),

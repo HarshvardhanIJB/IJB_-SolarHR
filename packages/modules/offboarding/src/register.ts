@@ -1,16 +1,26 @@
 import '@solarhr/module-org';
-import { registerSettlementGate } from '@solarhr/module-settlements';
+import { registerFormerPaymentCheck, registerSettlementGate } from '@solarhr/module-settlements';
 import { registerChangeApproval } from './changes';
 import { registerExitApprovals } from './cases';
 import { clearanceBlocks } from './gate';
 import { CLEARANCE_GATE } from './constants';
+import { exitCaseFindings, FORMER_PAYMENT_CHECK } from './former-check';
 
 let done = false;
-/** What the module plugs in: its approval entities and the clearance gate on settlements. */
+/**
+ * What the module plugs in: its approval entities, the clearance gate on settlements, and its check
+ * in front of payments after exit (a death case: never paid through payroll after leaving).
+ */
 export function registerOffboardingModule(): void {
   if (done) return;
   done = true;
   registerExitApprovals();
   registerChangeApproval();
   registerSettlementGate(CLEARANCE_GATE, clearanceBlocks);
+  registerFormerPaymentCheck(FORMER_PAYMENT_CHECK, (s, people) =>
+    exitCaseFindings(
+      s,
+      people.map((x) => x.personId),
+    ),
+  );
 }

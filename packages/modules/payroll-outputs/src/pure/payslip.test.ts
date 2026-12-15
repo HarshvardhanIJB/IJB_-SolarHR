@@ -183,3 +183,33 @@ describe('payslip assembly', () => {
     expect(html).not.toContain('<slabs>');
   });
 });
+
+describe('a payment advice for someone paid after they left (WP-39)', () => {
+  const advice = assemblePayslip({
+    ...source(),
+    kind: 'supplementary',
+    days: { employed: '0', payable: '0', lossOfPay: '0' },
+    afterExit: { exitDate: '2026-07-31' },
+  });
+  it('has no days, keeps the lines and totals, and names the last day', () => {
+    expect(advice.days).toBeNull();
+    expect(advice.afterExit).toEqual({ exitDate: '2026-07-31' });
+    expect(advice.totals.net).toBe(TEAM[1]!.totals.net);
+  });
+  it('prints as a payment advice saying when they left, with no days and no kind mark', () => {
+    const html = payslipBody(advice);
+    expect(html).toContain('<div class="title">Payment advice</div>');
+    expect(html).toContain('Left on');
+    expect(html).toContain('31 Jul 2026');
+    expect(html).toContain('You left on 31 Jul 2026.');
+    expect(html).not.toContain('Days paid');
+    expect(html).not.toContain('Supplementary payslip');
+    expect(payslipBody(assemblePayslip(source()))).toContain('<div class="title">Payslip</div>');
+  });
+  it('is titled and named as a payment advice, apart from a payslip of the same month', () => {
+    const month = advice.period.from.slice(0, 7);
+    expect(slipTitle(advice)).toMatch(/^Payment advice [A-Z][a-z]+ \d{4}$/);
+    expect(slipFileName(advice)).toBe(`payment-advice-${month}.pdf`);
+    expect(slipFileName(assemblePayslip(source()))).toBe(`payslip-${month}.pdf`);
+  });
+});

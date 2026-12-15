@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   payrollHolds,
   payrollRunEvents,
@@ -24,8 +24,13 @@ import {
   type EmployeeInput,
   type EmployeeResult,
   type RunResult,
+  type StatutorySettings,
 } from '@solarhr/payroll';
-import { AUDIT, SEAL } from './constants';
+import type { RuleBook, Scope } from '@solarhr/rules';
+import { computeCompleteness } from '@solarhr/module-people';
+import { AFTER_EXIT_PACK, AUDIT, COUNTRY, SEAL } from './constants';
+import { policyBook } from './policy';
+import { notThroughPayroll } from './former-checks';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
 import {
@@ -34,11 +39,13 @@ import {
   keyedHash,
   loadEarlier,
   loadEnv,
+  loadFormerMembers,
   loadMembers,
   loadOneOffs,
   loadRun,
   taxFactsOf,
   timeFactsOf,
+  type FormerMember,
   type Member,
   type OneOffs,
   type RowExtras,
@@ -310,22 +317,36 @@ export async function buildRows(
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
-  const oneOffs = await loadOneOffs(
-    s,
-    run,
-    todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
-    { purpose: 'compute' },
-  );
+  const former = await afterExitBasis(s, run, todo, byPerson);
+  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo, former), { purpose: 'compute' });
   const earlier = await loadEarlier(
     s,
     run,
-    todo.map((r) => r.personId),
+    todo.filter((r) => !r.afterExit).map((r) => r.personId),
+  );
+  // WP-39 (decided): a payment after exit counts this legal entity's own pay and tax only, since each
+  // employer deducts on what it paid. Regular runs read every entity (a question with the CA).
+  const earlierAfterExit = await loadEarlier(
+    s,
+    run,
+    todo.filter((r) => r.afterExit).map((r) => r.personId),
+    { legalEntityId: run.legalEntityId },
   );
   const orgId = s.actor.orgId;
   const out: BuiltRow[] = [];
   let done = 0;
   for (const row of todo) {
     done += 1;
+    if (row.afterExit) {
+      out.push(
+        await buildAfterExit(s, row, run, env, former.get(row.personId)!, {
+          earlier: earlierAfterExit.get(row.personId) ?? [],
+          oneOffs: oneOffs.get(row.personId),
+        }),
+      );
+      if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
+      continue;
+    }
     const member = byPerson.get(row.personId) ?? null;
     if (!member) {
       out.push({
@@ -677,16 +698,25 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+  const former = await afterExitBasis(s, run, todo, byPerson);
   // A read: the fingerprint is asked by the run page, the checks and the lock (never commits).
-  const oneOffs = await loadOneOffs(
-    s,
-    run,
-    todo.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
-    { purpose: 'read' },
-  );
+  const oneOffs = await loadOneOffs(s, run, sourcePeople(todo, former), { purpose: 'read' });
   const orgId = s.actor.orgId;
   const built: BuiltRow[] = [];
   for (const row of todo) {
+    if (row.afterExit) {
+      const basis = former.get(row.personId)!;
+      built.push({
+        row,
+        member: basis.former,
+        input: null,
+        extras: null,
+        problems: [],
+        paySignature: basis.signature,
+        sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),
+      });
+      continue;
+    }
     const member = byPerson.get(row.personId) ?? null;
     if (!member) {
       built.push({
@@ -720,4 +750,306 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
     });
   }
   return fingerprintOf(s, run, env, rows, built, members);
+}
+
+// ---------------------------------------------------------------------------------------------
+// WP-39: payments after exit
+
+/**
+ * The people of a run as the input sources see them (an after-exit row says so). An after-exit row
+ * the run cannot compute (a problem in its basis: a member again, no longer a former employee, no
+ * contribution settings a levy needs) is not offered at all, so no source commits to it (takes a
+ * claim) for a row that will build no input: as a regular row with no employment, which the sources
+ * leave out themselves.
+ */
+function sourcePeople(rows: readonly RunPersonRow[], former: ReadonlyMap<string, AfterExitBasis>) {
+  return rows
+    .filter((r) => !r.afterExit || (former.get(r.personId)?.problems.length ?? 1) === 0)
+    .map((r) => ({
+      personId: r.personId,
+      employmentId: r.employmentId,
+      ...(r.afterExit ? { afterExit: true } : {}),
+    }));
+}
+
+type RunPersonRow = typeof payrollRunPeople.$inferSelect;
+
+/** What the compute and the staleness test read for one after-exit row. */
+export interface AfterExitBasis {
+  former: FormerMember | null;
+  comp: Awaited<ReturnType<typeof compensationOf>> | null;
+  /** The settings the engine gets: the stored ones, or none-apply settings when no levy applies. */
+  statutory: StatutorySettings | null;
+  panOnRecord: boolean;
+  /** Why the row cannot be computed (stable codes; the checks name them). */
+  problems: string[];
+  signature: string;
+}
+
+/**
+ * For each after-exit row: still a former employee of the run's entity with the same employment
+ * (else a problem: `EMPLOYED_IN_PERIOD` when they are a member again, `NOT_FORMER_EMPLOYEE`
+ * otherwise), their contribution settings and scope as on their last day, and whether a PAN is
+ * on record. The salary is neither read nor decrypted: a payment after exit carries none. A problem
+ * blocks only when the levy it serves applies to this payment (`after_exit_payments` at the pay
+ * date): a missing date of birth only when provident fund applies, missing contribution settings
+ * only when any levy does. When the pack cannot be read every problem blocks (the engine names it).
+ */
+export async function afterExitBasis(
+  s: ScopedSession,
+  run: RunRow,
+  rows: readonly RunPersonRow[],
+  members: ReadonlyMap<string, Member>,
+): Promise<Map<string, AfterExitBasis>> {
+  const out = new Map<string, AfterExitBasis>();
+  const mine = rows.filter((r) => r.afterExit);
+  if (mine.length === 0) return out;
+  const ids = mine.map((r) => r.personId);
+  const formers = await loadFormerMembers(s, run, ids);
+  const complete = await computeCompleteness(s, ids, { includeExited: true });
+  const book = await policyBook(s);
+  const history = await afterExitHistory(s, run, ids, taxYearAt(book, run.payDate));
+  const elsewhere = await notThroughPayroll(
+    s,
+    mine.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+  );
+  const orgId = s.actor.orgId;
+  for (const row of mine) {
+    const former = formers.get(row.personId) ?? null;
+    const problems: string[] = [];
+    let comp: AfterExitBasis['comp'] = null;
+    const notHere = elsewhere.get(row.personId);
+    if (notHere)
+      problems.push(
+        notHere.reason === 'settlement_unpaid' ? 'SETTLEMENT_UNPAID' : 'NOT_THROUGH_PAYROLL',
+      );
+    else if (members.has(row.personId)) problems.push('EMPLOYED_IN_PERIOD');
+    else if (!former || former.employmentId !== row.employmentId)
+      problems.push('NOT_FORMER_EMPLOYEE');
+    else {
+      comp = await compensationOf(
+        s,
+        { periodFrom: former.exitDate, periodTo: former.exitDate, payDate: run.payDate },
+        former.employmentId,
+        undefined,
+        { salary: false },
+      );
+      const levies = afterExitLevies(book, run.payDate, comp.scope);
+      const any = !levies || levies.pf || levies.esi || levies.pt || levies.lwf;
+      for (const p of comp.problems) {
+        if (p === 'MISSING_BIRTH_DATE' && levies && !levies.pf) continue;
+        if (p === 'NO_CONTRIBUTION_SETTINGS' && !any) continue;
+        problems.push(p);
+      }
+      if (!comp.statutory && any && !problems.includes('NO_CONTRIBUTION_SETTINGS'))
+        problems.push('NO_CONTRIBUTION_SETTINGS');
+    }
+    const statutory = comp?.statutory ?? (comp && problems.length === 0 ? NO_LEVIES : null);
+    const panOnRecord = !(complete.get(row.personId)?.missing ?? []).includes('pan');
+    out.set(row.personId, {
+      former,
+      comp,
+      statutory,
+      panOnRecord,
+      problems,
+      signature: keyedHash(orgId, {
+        afterExit: true,
+        comp: comp ? { scope: comp.scope, statutory, problems } : { problems },
+        member: former
+          ? {
+              j: former.joiningDate,
+              x: former.exitDate,
+              b: former.dateOfBirth,
+              e: former.employmentId,
+            }
+          : null,
+        pan: panOnRecord,
+        // The rows its year to date reads: another run of this entity locked in the tax year makes
+        // this one stale, so it is computed again before it can be locked (review of 7171b89).
+        history: history.get(row.personId) ?? [],
+      }),
+    });
+  }
+  return out;
+}
+
+/** The income-tax year around a date, or null when the pack cannot say (the engine names it). */
+function taxYearAt(book: RuleBook, date: string): { start: string; end: string } | null {
+  try {
+    const r = book.resolve('income_tax', { date, scope: { country: COUNTRY } });
+    return { start: r.date('tax_year_start'), end: r.date('tax_year_end') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * For each person paid after exit: the ids of their rows in other locked or paid runs of this legal
+ * entity paid in the tax year of this payment, the rows its year to date counts (sorted). Ids only:
+ * nothing is decrypted.
+ */
+async function afterExitHistory(
+  s: ScopedSession,
+  run: RunRow,
+  personIds: readonly string[],
+  year: { start: string; end: string } | null,
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (personIds.length === 0) return out;
+  const rows = await s.tx
+    .select({ id: payrollRunPeople.id, personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.personId, [...personIds]),
+        eq(payrollRuns.legalEntityId, run.legalEntityId),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        ne(payrollRuns.id, run.id),
+        ne(payrollRunPeople.mode, 'release'),
+        ne(payrollRunPeople.state, 'excluded'),
+        ...(year ? [gte(payrollRuns.payDate, year.start), lte(payrollRuns.payDate, year.end)] : []),
+      ),
+    )
+    .orderBy(asc(payrollRunPeople.id));
+  for (const r of rows) out.set(r.personId, [...(out.get(r.personId) ?? []), r.id]);
+  return out;
+}
+
+/**
+ * Holds, until the transaction ends, every person this run pays (in person order, after the run's
+ * own lock): two runs paying the same person lock one after the other, so the second sees the first
+ * locked in its year to date and is refused as stale. Every person, not only those paid after exit,
+ * so the leaving month's own run cannot lock unseen beside a payment after exit (review of 14e48a4).
+ */
+export async function holdAfterExitPeople(s: ScopedSession, runId: string): Promise<void> {
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.runId, runId),
+        ne(payrollRunPeople.state, 'excluded'),
+      ),
+    )
+    .orderBy(asc(payrollRunPeople.personId));
+  for (const r of rows)
+    await s.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`payroll.after-exit:${s.actor.orgId}:${r.personId}`}, 0))`,
+    );
+}
+
+/** One after-exit row's engine input (or the problems that stop it), as the compute stores it. */
+async function buildAfterExit(
+  s: ScopedSession,
+  row: RunPersonRow,
+  run: RunRow,
+  env: RunEnv,
+  basis: AfterExitBasis,
+  facts: { earlier: EarlierRow[]; oneOffs: OneOffs | undefined },
+): Promise<BuiltRow> {
+  const extra: OneOffs = facts.oneOffs ?? {
+    earnings: [],
+    deductions: [],
+    adjustments: [],
+    sources: [],
+  };
+  const sourceSignature = keyedHash(s.actor.orgId, extra.sources);
+  const former = basis.former;
+  const comp = basis.comp;
+  const statutory = basis.statutory;
+  if (basis.problems.length > 0 || !former || !comp || !statutory)
+    return {
+      row,
+      member: former,
+      input: null,
+      extras: null,
+      problems: basis.problems.length > 0 ? basis.problems : ['NOT_FORMER_EMPLOYEE'],
+      paySignature: basis.signature,
+      sourceSignature,
+    };
+  const tax = await taxFactsOf(s, env, former, run);
+  const assembled = assembleInput({
+    mode: 'one_off',
+    period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
+    employeeId: former.employmentId,
+    joiningDate: former.joiningDate,
+    exitDate: former.exitDate,
+    scope: comp.scope,
+    salary: [],
+    salaryRange: [],
+    statutory,
+    time: null,
+    policy: env.policy.policy,
+    tax,
+    taxYear: env.taxYear,
+    esiPeriodNumber: env.esiPeriodNumber,
+    earlier: facts.earlier,
+    oneOffEarnings: extra.earnings,
+    deductions: extra.deductions,
+    skipMonthlyLevies: env.policy.offCyclePtExempt,
+    afterExit: { panOnRecord: basis.panOnRecord },
+  });
+  const extras: RowExtras = {
+    format: 'solarhr.payroll-run-extras/1',
+    historyRefs: [],
+    reversalsApplied: [],
+    unplaced: [],
+    sources: extra.sources,
+    adjustments: extra.adjustments,
+    priced: [],
+    time: {
+      attendanceFrom: null,
+      attendanceTo: null,
+      inSnapshot: false,
+      daysAfterCutOff: 0,
+      overtimeMinutes: 0,
+      holidayClaims: 0,
+      lateLop: [],
+      reversals: [],
+    },
+    notes: ['after_exit'],
+  };
+  return {
+    row,
+    member: former,
+    input: assembled.input,
+    extras,
+    problems: [],
+    paySignature: basis.signature,
+    sourceSignature,
+  };
+}
+
+/**
+ * Contribution settings for a payment after exit when no levy applies to it and none are on record:
+ * nothing is worked out, so nothing in them is read (the engine skips every levy).
+ */
+const NO_LEVIES: StatutorySettings = {
+  pf: null,
+  esi: { coveredEarlierInPeriod: false, isDisabled: false, withinDisabilityWaiver: false },
+  professionalTax: { isWoman: false, exempt: true },
+  lwf: { applicable: false },
+  minimumWage: null,
+};
+
+/** Which levies `after_exit_payments` applies at a date (null when it cannot be read). */
+function afterExitLevies(
+  book: RuleBook,
+  date: string,
+  scope: Scope,
+): { pf: boolean; esi: boolean; pt: boolean; lwf: boolean } | null {
+  try {
+    const r = book.resolve(AFTER_EXIT_PACK, { date, scope });
+    return {
+      pf: r.boolean('pf_applies'),
+      esi: r.boolean('esi_applies'),
+      pt: r.boolean('professional_tax_applies'),
+      lwf: r.boolean('lwf_applies'),
+    };
+  } catch {
+    return null;
+  }
 }

@@ -179,6 +179,11 @@ export const salaryTaxCalculator: TaxCalculator = {
         basic: sumRole(services, roles, request.fullMonthTaxableCategories, ROLE.basic),
       },
       remaining,
+      // A payment after exit (WP-39): no month after the last day counts, the payment's own month
+      // included; `remaining` is already 0.
+      ...(request.afterExit && request.employment?.exitDate
+        ? { afterExitLastMonth: request.employment.exitDate.slice(0, 7) }
+        : {}),
     });
     // Earlier months without stored records carry no HRA or salary for the HRA test and the
     // employer-NPS limit: say so when either matters.

@@ -61,6 +61,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.payrollRun.runs.exclude({ runId: ID, personId: ID, reason: 'Router test reason' }),
   'payrollRun.runs.include': (c) => c.payrollRun.runs.include({ runId: ID, personId: ID }),
   'payrollRun.runs.addOneOff': (c) => c.payrollRun.runs.addOneOff({ runId: ID, personIds: [ID] }),
+  'payrollRun.runs.formerOptions': (c) => c.payrollRun.runs.formerOptions({ runId: ID }),
+  'payrollRun.runs.addFormer': (c) => c.payrollRun.runs.addFormer({ runId: ID, personIds: [ID] }),
   'payrollRun.stages.send': (c) => c.payrollRun.stages.send({ runId: ID }),
   'payrollRun.stages.markReviewed': (c) =>
     c.payrollRun.stages.markReviewed({ runId: ID, personIds: [ID] }),

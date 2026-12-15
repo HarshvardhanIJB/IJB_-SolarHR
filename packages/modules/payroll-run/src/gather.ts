@@ -1,5 +1,11 @@
-import { and, asc, eq, gte, inArray } from '@solarhr/db/orm';
-import { legalEntities, payrollRunPeople, payrollRuns, type Database } from '@solarhr/db';
+import { and, asc, desc, eq, gte, inArray, ne, sql } from '@solarhr/db/orm';
+import {
+  legalEntities,
+  payrollPayGroups,
+  payrollRunPeople,
+  payrollRuns,
+  type Database,
+} from '@solarhr/db';
 import { NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import {
   employmentFactsList,
@@ -43,6 +49,7 @@ import { settingsOn } from './groups';
 import {
   listPayrollInputSources,
   type PayrollInputItem,
+  type PayrollSourcePerson,
   type PayrollSourcePurpose,
 } from './sources';
 
@@ -132,6 +139,93 @@ export async function loadMembers(
       dateOfBirth: f.dateOfBirth,
     }))
     .sort((a, b) => (a.personName < b.personName ? -1 : a.personName > b.personName ? 1 : 0));
+}
+
+/**
+ * WP-39: a former employee of the run's legal entity: their latest employment in it ended before the
+ * run's period, and no employment in the entity overlaps the period (they are no member of any of
+ * its groups for that month). A later employment elsewhere (another entity, or this one after the
+ * period) does not make them a member. `exitDate` is the last day of the ended employment.
+ */
+export interface FormerMember extends Member {
+  exitDate: string;
+}
+
+/** Former employees of the run's legal entity for its period, by person (all, or the given people). */
+export async function loadFormerMembers(
+  s: ScopedSession,
+  run: Pick<RunRow, 'legalEntityId' | 'periodFrom' | 'periodTo'>,
+  personIds?: readonly string[],
+): Promise<Map<string, FormerMember>> {
+  const out = new Map<string, FormerMember>();
+  if (personIds && personIds.length === 0) return out;
+  const facts = await employmentFactsList(
+    delegated(s, READ_GRANTS.comp),
+    run.periodTo,
+    'compensation.payroll_input.read',
+    personIds
+      ? sql`e.person_id in (${sql.join(
+          personIds.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )})`
+      : undefined,
+  );
+  const inEntity = facts.filter((f) => f.legalEntityId === run.legalEntityId);
+  const member = new Set(
+    inEntity
+      .filter(
+        (f) => f.startDate <= run.periodTo && (f.endDate === null || f.endDate >= run.periodFrom),
+      )
+      .map((f) => f.personId),
+  );
+  for (const f of inEntity) {
+    if (member.has(f.personId) || f.endDate === null || f.endDate >= run.periodFrom) continue;
+    const had = out.get(f.personId);
+    if (had && had.exitDate >= f.endDate) continue;
+    out.set(f.personId, {
+      employmentId: f.employmentId,
+      personId: f.personId,
+      personName: f.personName,
+      employeeCode: f.employeeCode,
+      joiningDate: f.startDate,
+      exitDate: f.endDate,
+      gradeCode: f.gradeCode,
+      departmentId: f.departmentId,
+      dateOfBirth: f.dateOfBirth,
+    });
+  }
+  return out;
+}
+
+/**
+ * WP-39: the pay group of a legal entity that last paid each person: the group of the latest locked
+ * or paid run (by period, then lock time) with a row for them that was not left out. A former
+ * employee is paid after exit through a supplementary run of that group. Reads only.
+ */
+export async function lastPayGroups(
+  s: ScopedSession,
+  input: { legalEntityId: string; personIds: readonly string[] },
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (input.personIds.length === 0) return out;
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId, payGroupId: payrollRuns.payGroupId })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .innerJoin(payrollPayGroups, eq(payrollPayGroups.id, payrollRuns.payGroupId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRuns.legalEntityId, input.legalEntityId),
+        inArray(payrollRunPeople.personId, [...input.personIds]),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        ne(payrollRunPeople.state, 'excluded'),
+        ne(payrollRunPeople.mode, 'release'),
+      ),
+    )
+    .orderBy(desc(payrollRuns.periodFrom), desc(payrollRuns.lockedAt), asc(payrollRuns.id));
+  for (const r of rows) if (!out.has(r.personId)) out.set(r.personId, r.payGroupId);
+  return out;
 }
 
 export interface AttendanceEnv {
@@ -315,16 +409,23 @@ export async function timeFactsOf(
   };
 }
 
-/** Tax regime and declared amounts: the joining declaration where there is one, else the pack's default regime. */
+/**
+ * Tax regime and declared amounts: the joining declaration in the tax year the person joined in,
+ * else the pack's default regime with nothing declared. The declaration (an earlier employer's pay
+ * and tax, the declared heads, the regime) is for the joining date's tax year only: in a later year
+ * it would count the earlier employer again and assume the deductions for ever. There is no yearly
+ * declaration yet; the run's checks name the people whose declaration is from an earlier year.
+ */
 export async function taxFactsOf(
   s: ScopedSession,
   env: RunEnv,
   member: Member,
   run: Pick<RunRow, 'periodTo'>,
 ): Promise<TaxFacts> {
-  const declaration = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
+  const read = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
     reason: 'Tax set-up for a payroll run',
   });
+  const declaration = read && declaredForYear(read.taxYear, env.taxYear) ? read : null;
   return {
     regime:
       declaration?.regime === 'old' || declaration?.regime === 'new'
@@ -347,6 +448,19 @@ export async function taxFactsOf(
   };
 }
 
+/** Whether a declaration of this tax year applies to a run of that one (both known, the same year). */
+export function declaredForYear(
+  declared: { start: string; end: string } | null,
+  runYear: { start: string; end: string; label: string | null },
+): boolean {
+  return (
+    declared !== null &&
+    runYear.label !== null &&
+    declared.start === runYear.start &&
+    declared.end === runYear.end
+  );
+}
+
 export interface OneOffs {
   earnings: OneOffEarning[];
   deductions: DeductionInput[];
@@ -358,7 +472,7 @@ export interface OneOffs {
 export async function loadOneOffs(
   s: ScopedSession,
   run: RunRow,
-  people: readonly { personId: string; employmentId: string }[],
+  people: readonly PayrollSourcePerson[],
   options: { purpose: PayrollSourcePurpose; skipSources?: ReadonlySet<string> },
 ): Promise<Map<string, OneOffs>> {
   const out = new Map<string, OneOffs>();
@@ -462,12 +576,19 @@ export function compensationOf(
   run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'payDate'>,
   employmentId: string,
   range?: { from: string },
+  /** WP-39: `salary: false` reads scope and contribution settings only (no pay is decrypted). */
+  options: { salary?: boolean } = {},
 ): Promise<PayrollInputParts> {
-  return payrollInputFor(delegated(s, READ_GRANTS.comp), employmentId, {
-    from: range?.from ?? run.periodFrom,
-    to: run.periodTo,
-    payDate: run.payDate,
-  });
+  return payrollInputFor(
+    delegated(s, READ_GRANTS.comp),
+    employmentId,
+    {
+      from: range?.from ?? run.periodFrom,
+      to: run.periodTo,
+      payDate: run.payDate,
+    },
+    options,
+  );
 }
 
 /** Earlier locked rows of people, newest periods last, decoded for assembly. */
@@ -475,6 +596,8 @@ export async function loadEarlier(
   s: ScopedSession,
   run: Pick<RunRow, 'id' | 'periodFrom'>,
   personIds: readonly string[],
+  /** Only this legal entity's runs (WP-39: a payment after exit counts its own employer's pay). */
+  options: { legalEntityId?: string } = {},
 ): Promise<Map<string, EarlierRow[]>> {
   const out = new Map<string, EarlierRow[]>();
   if (personIds.length === 0) return out;
@@ -489,6 +612,7 @@ export async function loadEarlier(
         inArray(payrollRunPeople.personId, [...personIds]),
         inArray(payrollRuns.status, ['locked', 'paid']),
         gte(payrollRuns.periodFrom, since),
+        ...(options.legalEntityId ? [eq(payrollRuns.legalEntityId, options.legalEntityId)] : []),
       ),
     )
     .orderBy(asc(payrollRuns.periodFrom), asc(payrollRuns.lockedAt));

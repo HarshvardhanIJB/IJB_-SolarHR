@@ -100,6 +100,12 @@ export interface AssembleArgs {
   deductions: readonly DeductionInput[];
   /** Off-cycle and one-off-only runs: skip the monthly state levies (policy). */
   skipMonthlyLevies: boolean;
+  /**
+   * WP-39: a one-off payment to a former employee (`exitDate` before the period). The engine runs in
+   * its after-exit mode: no salary, no days, no history or carry-forwards (a recovery still owed is
+   * not netted here); the levies follow the `after_exit_payments` pack, not the one-off policy.
+   */
+  afterExit?: { panOnRecord: boolean } | null;
 }
 
 export interface AssemblyNotes {
@@ -206,7 +212,10 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   let lateLop: { periodFrom: string; days: string }[] = [];
   const reversalsNow: { payPeriodFrom: string; milli: number }[] = [];
   const employedDays = employedDaysIn(period, args.joiningDate, args.exitDate);
-  if (args.mode === 'one_off') {
+  const afterExit = args.afterExit ?? null;
+  if (afterExit) {
+    lopText = '0';
+  } else if (args.mode === 'one_off') {
     lopText = String(employedDays);
     workingDays = { inPeriod: String(employedDays), employed: String(employedDays) };
   } else {
@@ -260,11 +269,16 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   }));
 
   // Year to date, from this tax year's earlier results (the same period counts: a supplementary run follows its regular run).
-  const inYear = earlier.filter(
-    (r) =>
-      r.input.period.from >= args.taxYear.start &&
-      r.input.period.from <= args.taxYear.end &&
-      r.input.period.from <= period.from,
+  // A payment after exit is taxed in the year it is paid (WP-39): every earlier locked row paid in
+  // that tax year counts, whatever its period (a later month's run locked first included, and a
+  // period whose month lies in the year before its pay date).
+  const afterExitArgs = args.afterExit ?? null;
+  const inYear = earlier.filter((r) =>
+    afterExitArgs
+      ? r.input.period.payDate >= args.taxYear.start && r.input.period.payDate <= args.taxYear.end
+      : r.input.period.from >= args.taxYear.start &&
+        r.input.period.from <= args.taxYear.end &&
+        r.input.period.from <= period.from,
   );
   const ytdTaxableSalary = inYear.reduce((s, r) => s + taxableOf(r.result), 0n);
   const ytdTds = inYear.reduce((s, r) => s + lineAmount(r.result, 'tds'), 0n);
@@ -306,7 +320,9 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
 
   // Carry-forwards: what the latest earlier result left unrecovered.
   const last = earlier.at(-1);
-  const carryForwards: CarryForwardInput[] = (last?.result.carryForwards ?? []).map((c) => ({
+  const carryForwards: CarryForwardInput[] = (
+    afterExit ? [] : (last?.result.carryForwards ?? [])
+  ).map((c) => ({
     code: c.code,
     amount: c.amount,
     type: c.type,
@@ -314,17 +330,16 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     fromPeriod: last!.input.period.from,
   }));
 
+  // The one-off policy skip does not reach a payment after exit: the after-exit pack decides.
+  const skip = args.mode === 'one_off' && args.skipMonthlyLevies && !afterExit;
   const statutory: StatutorySettings = {
     ...args.statutory,
     professionalTax: {
       ...args.statutory.professionalTax,
-      exempt:
-        args.statutory.professionalTax.exempt ||
-        (args.mode === 'one_off' && args.skipMonthlyLevies),
+      exempt: args.statutory.professionalTax.exempt || skip,
     },
     lwf: {
-      applicable:
-        args.statutory.lwf.applicable && !(args.mode === 'one_off' && args.skipMonthlyLevies),
+      applicable: args.statutory.lwf.applicable && !skip,
     },
     esi: { ...args.statutory.esi, coveredEarlierInPeriod: coveredEarlier },
   };
@@ -344,6 +359,13 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       : {}),
   };
 
+  // After exit: the regime of the last month on record in the tax year of the payment (so a leaver is
+  // never switched between two payments of one year), else what the caller passed: the joining
+  // declaration in the year they joined, else the pack's default. A regime is a choice for one tax
+  // year, so none is carried from an earlier one (joining-tax-year fix).
+  const lastRegime = months.at(-1)?.regime;
+  const regime = afterExit && lastRegime ? lastRegime : args.tax.regime;
+
   const input: EmployeeInput = {
     employeeId: args.employeeId,
     period,
@@ -352,7 +374,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       joiningDate: args.joiningDate,
       ...(args.exitDate ? { exitDate: args.exitDate } : {}),
     },
-    salary: args.salary,
+    salary: afterExit ? [] : args.salary,
     statutory,
     time: {
       lopDays: lopText,
@@ -363,7 +385,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     deductions: [...args.deductions],
     carryForwards,
     tax: {
-      regime: args.tax.regime,
+      regime,
       ageBand: args.tax.ageBand,
       resident: args.tax.resident,
       ytdTaxableSalary,
@@ -373,6 +395,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     ytd: { professionalTax: ytdPt, ptBasisGrossBefore: ptBasis },
     policy: args.policy,
     history,
+    ...(afterExit ? { afterExit: { panOnRecord: afterExit.panOnRecord } } : {}),
   };
   return { input, notes };
 }

@@ -26,6 +26,9 @@ import { seedSteps } from './seed-steps';
  *   3. Only when DEMO_MODE=true: the idempotent demo seed (the packages listed in the root
  *      `db:seed` script, in that order), the suggestion permissions, and no second factor on the
  *      demo organisation. With DEMO_MODE off nothing is seeded, ever.
+ *   4. Only when DEMO_MODE=true and DEMO_STORY is not `false`: the demo story (`src/story/run.ts`,
+ *      its own process): months of invented history and work waiting for every demo role. A failed
+ *      chapter is reported and the release goes on, like a failed seed step.
  * The seed scripts refuse to run when NODE_ENV is production; this step runs them as development
  * on purpose, and only after checking DEMO_MODE here.
  * Every way this step can stop early ends with ONE plain last line `[release] STOPPED: <what stopped
@@ -37,14 +40,28 @@ import { seedSteps } from './seed-steps';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
+/** The longest the demo story may run inside a release step. */
+const STORY_TIME_LIMIT_MS = 10 * 60 * 1000;
+
 /** The last line of every early stop: what stopped it and what to do. Exits non-zero. */
 function stop(reason: string, advice: string): never {
   console.error(`[release] STOPPED: ${reason}. ${advice}`);
   process.exit(1);
 }
 
-function run(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}) {
-  execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...extraEnv } });
+function run(
+  command: string,
+  args: string[],
+  cwd: string,
+  extraEnv: Record<string, string> = {},
+  timeoutMs?: number,
+) {
+  execFileSync(command, args, {
+    cwd,
+    stdio: 'inherit',
+    env: { ...process.env, ...extraEnv },
+    ...(timeoutMs ? { timeout: timeoutMs, killSignal: 'SIGKILL' as const } : {}),
+  });
 }
 
 /** Why a database cannot be reached, in words, from the error code only (never the address or password). */
@@ -210,6 +227,37 @@ async function main(): Promise<void> {
     console.info(`[release] demo ready: ${granted} permissions added; staff second factor off`);
   } finally {
     await client.close();
+  }
+
+  if (process.env['DEMO_STORY'] === 'false') {
+    console.info('[release] demo story: switched off (DEMO_STORY=false)');
+    return;
+  }
+  console.info('[release] demo story (invented history)');
+  try {
+    // At most ten minutes, so a story that hangs cannot keep a deploy from going live. A killed run
+    // leaves whole steps behind (each service call is its own transaction); the next deploy finds
+    // them by their keys and goes on from there.
+    run(
+      process.execPath,
+      ['--import', 'tsx', 'src/story/run.ts'],
+      join(root, 'packages/modules/demo'),
+      seedEnv,
+      STORY_TIME_LIMIT_MS,
+    );
+  } catch (error) {
+    const { status, signal } = error as { status?: number; signal?: string };
+    if (signal === 'SIGKILL') {
+      console.warn(
+        '[release] DEMO STORY STOPPED after ten minutes (continuing): the next deploy continues it. The site still goes live.',
+      );
+      return;
+    }
+    console.warn(
+      status === 2
+        ? '[release] DEMO STORY: some chapters failed (continuing; their lines say which). The site still goes live.'
+        : '[release] DEMO STORY FAILED (continuing): the error is printed just above. The site still goes live.',
+    );
   }
 }
 

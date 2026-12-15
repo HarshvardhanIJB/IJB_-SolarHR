@@ -79,3 +79,19 @@ export const INCOME_TAX = { pack: 'income_tax', field: 'computation', total: 'to
 export const TAX_YEAR_END = 'tax_year_end';
 /** Calendar entry that marks the months a state levy is deducted. */
 export const DEDUCTION_ENTRY = 'deduction';
+
+/**
+ * WP-39: payments after exit. Each levy is worked out on such a payment only when its setting
+ * says so; a missing PAN applies the formula to the worked-out tax.
+ */
+export const AFTER_EXIT = {
+  pack: 'after_exit_payments',
+  applies: {
+    pf: 'pf_applies',
+    esi: 'esi_applies',
+    pt: 'professional_tax_applies',
+    lwf: 'lwf_applies',
+  },
+  missingPan: 'missing_pan_tds',
+  missingPanSection: 'missing_pan_section',
+} as const;

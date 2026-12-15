@@ -522,10 +522,10 @@ describe.skipIf(!gate.available)(
       expect((await requestOf(id)).status).toBe('withdrawn');
       // The person can neither take it up nor end it.
       for (const act of [
-        as(employee, (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay })),
-        as(employee, (s) => withdrawExit(s, id, why)),
+        () => as(employee, (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay })),
+        () => as(employee, (s) => withdrawExit(s, id, why)),
       ])
-        expect(await refusal(act)).toBe('errors.core.accessDenied');
+        expect(await refusal(act())).toBe('errors.core.accessDenied');
       expect(await refusal(as(hrAdmin, (s) => withdrawExit(s, id)))).toBe(
         'errors.offboarding.reasonRequired',
       );
@@ -859,10 +859,10 @@ describe.skipIf(!gate.available)(
       ];
       expect(mineAndTheirs[1]! - mineAndTheirs[0]!).toBe(1);
       for (const act of [
-        as(hrAdmin, (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay })),
-        as(hrAdmin, (s) => withdrawExit(s, id, why)),
+        () => as(hrAdmin, (s) => resumeExit(s, { caseId: id, reason: why, lastDay: farDay })),
+        () => as(hrAdmin, (s) => withdrawExit(s, id, why)),
       ])
-        expect(await refusal(act)).toBe('errors.offboarding.ownExit');
+        expect(await refusal(act())).toBe('errors.offboarding.ownExit');
     });
   },
 );

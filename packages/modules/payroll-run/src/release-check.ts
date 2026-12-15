@@ -16,9 +16,11 @@ import { runsResource } from './resources';
  *
  * Lock order for everything that changes a run's people, releases, holds or exclusions, and for the
  * lock itself (payroll release races): the approval request (when the engine calls in) → the payroll
- * run row (`lockRunRow`, `FOR UPDATE`) → holds (by id) → the run's people rows (by id) → then, at the
- * lock, settlements → bonus run people → bonus run (WP-37). Each writer checks the run's status on the
- * row it locked, never on an earlier read.
+ * run row (`lockRunRow`, `FOR UPDATE`) → holds (by id) → the run's people rows (by id). The lock
+ * itself takes, right after the run row, one transaction advisory lock per person of the run, in
+ * person order (`holdAfterExitPeople`, WP-39: two runs paying the same person lock one after the
+ * other; nothing else takes them), then settlements → bonus run people → bonus run (WP-37). Each
+ * writer checks the run's status on the row it locked, never on an earlier read.
  */
 
 export const RELEASE_INCLUDED_CONSTRAINT = 'payroll_rp_release_included_ck';

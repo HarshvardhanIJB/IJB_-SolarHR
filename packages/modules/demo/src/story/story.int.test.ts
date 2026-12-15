@@ -1,0 +1,531 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql } from '@solarhr/db/orm';
+import {
+  businessDate,
+  findOrgIdBySlug,
+  getEnv,
+  listInbox,
+  loadActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import { databaseTestGate } from '@solarhr/core/testing';
+import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
+import {
+  getRegister,
+  listBankFiles,
+  listPayments,
+  listRunPayslips,
+  openPayslip,
+} from '@solarhr/module-payroll-outputs';
+import { getSettlementFigures } from '@solarhr/module-settlements';
+import { addDays } from './clock';
+
+/*
+ * The demo story on a fresh database, the way a deployment runs it: `pnpm release` with DEMO_MODE=true
+ * and the story's clock pinned. Every area the demo used to leave empty has rows; a second run adds
+ * nothing; moving the clock on adds only what time explains; paid months tie to the paisa; nobody is
+ * asked to approve their own request or one about themselves; every person is visibly invented.
+ * A second database runs the way a host does it: a first release without a browser (offer letters and
+ * undertakings wait for the worker), then a later one that draws them; the joiners then join only on
+ * days that are still open.
+ */
+
+const gate = await databaseTestGate();
+const packageDir = fileURLToPath(new URL('../..', import.meta.url));
+const TODAY = process.env['DEMO_STORY_TEST_TODAY'] ?? businessDate('Asia/Kolkata');
+
+interface Run {
+  status: number | null;
+  out: string;
+  ms: number;
+}
+
+/** Tables the story fills, counted for the "nothing added" and "only time" checks. */
+const STORY_TABLES = [
+  'people',
+  'employments',
+  'positions',
+  'pay_assignments',
+  'attendance_punches',
+  'attendance_regularisations',
+  'leave_requests',
+  'leave_holiday_calendars',
+  'period_close_periods',
+  'payroll_runs',
+  'payroll_adjustments',
+  'payroll_holds',
+  'payroll_payslips',
+  'payroll_bank_files',
+  'statutory_filings',
+  'expense_claims',
+  'settlements',
+  'gratuity_accruals',
+  'applications',
+  'interviews',
+  'offers',
+  'onboarding_cases',
+  'joinings',
+  'asset_handovers',
+  'asset_reports',
+  'movements',
+  'person_change_requests',
+  'approval_requests',
+] as const;
+
+/** What only the passing of time may add to (days worked, periods closed, months paid). */
+const TIME_TABLES = new Set([
+  'attendance_punches',
+  'period_close_periods',
+  'payroll_runs',
+  'payroll_adjustments',
+  'payroll_holds',
+  'payroll_payslips',
+  'payroll_bank_files',
+  'gratuity_accruals',
+  'leave_holiday_calendars',
+  'statutory_filings',
+  'approval_requests',
+]);
+
+/** `pnpm release` on a database, the way a deployment runs it (the story draws letters itself unless told not to). */
+function releaseOn(url: string, today: string, extra: Record<string, string> = {}): Run {
+  const started = Date.now();
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/release-run.ts'], {
+    cwd: packageDir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      DATABASE_URL: url,
+      DEMO_MODE: 'true',
+      NODE_ENV: 'development',
+      DEMO_STORY_TODAY: today,
+      DEMO_STORY_RENDER: 'true',
+      ...extra,
+    },
+    timeout: 900_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return {
+    status: result.status,
+    out: `${result.stdout}\n${result.stderr}`,
+    ms: Date.now() - started,
+  };
+}
+
+const storyLines = (run: Run) => run.out.split('\n').filter((l) => l.startsWith('Demo story:'));
+
+type Db = TestDatabase['client']['db'];
+
+/** Every paid run ties to the paisa: the payslips' net, the register and the released bank files. */
+async function expectPaidRunsTie(db: Db, payroll: Actor): Promise<void> {
+  const runs = (
+    await db.execute<{ id: string }>(sql.raw(`select id from payroll_runs where status = 'paid'`))
+  ).rows;
+  expect(runs.length).toBeGreaterThan(0);
+  for (const run of runs) {
+    await withScope(db, payroll, async (s) => {
+      const register = await getRegister(s, { runId: run.id });
+      let slips = 0n;
+      for (const slip of await listRunPayslips(s, { runId: run.id }))
+        slips += BigInt((await openPayslip(s, { slipId: slip.id })).totals.net);
+      const files = (await listBankFiles(s, { runId: run.id })).filter(
+        (f) => f.status === 'released',
+      );
+      const bank = files.reduce((sum, f) => sum + BigInt(f.total ?? '0'), 0n);
+      expect(register.ready).toBe(true);
+      expect(slips, `slips of ${register.run.groupName} ${register.run.periodFrom}`).toBe(
+        BigInt(register.totals.payNet),
+      );
+      expect(bank, `bank of ${register.run.groupName} ${register.run.periodFrom}`).toBe(
+        BigInt(register.totals.payNet),
+      );
+    });
+  }
+}
+
+describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () => {
+  let t: TestDatabase;
+  let first: Run;
+  let orgId: string;
+
+  const release = (today: string, extra: Record<string, string> = {}): Run =>
+    releaseOn(t.url, today, extra);
+  const counts = async () => {
+    const out: Record<string, number> = {};
+    for (const table of STORY_TABLES) {
+      const result = await t.client.db.execute<{ n: number }>(
+        sql.raw(`select count(*)::int as n from ${table}`),
+      );
+      out[table] = result.rows[0]!.n;
+    }
+    return out;
+  };
+  const one = async <T>(query: string): Promise<T[]> =>
+    (await t.client.db.execute(sql.raw(query))).rows as T[];
+  const actor = async (key: string) => {
+    const [user] = await one<{ id: string }>(
+      `select id from users where email = '${key}@demo.solarhr.test'`,
+    );
+    return loadActor(t.client.db, { orgId, userId: user!.id, on: TODAY });
+  };
+
+  beforeAll(async () => {
+    t = await createTestDatabase(getEnv().DATABASE_URL, { migrate: false });
+    first = release(TODAY);
+    orgId = await findOrgIdBySlug(t.client.db, getEnv().AUTH_ORG_SLUG);
+    console.info(`[story test] first run ${(first.ms / 1000).toFixed(1)} s`);
+  }, 1_200_000);
+  afterAll(() => t?.drop());
+
+  it('every chapter reports and none failed or skipped a part', () => {
+    expect(first.status, first.out.slice(-4000)).toBe(0);
+    const lines = storyLines(first);
+    expect(lines.some((l) => /chapters done/.test(l))).toBe(true);
+    // The story's shifted process clock is put back after every chapter.
+    expect(lines).toContain('Demo story: clock: the real clock is back');
+    expect(lines.filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
+    // Nothing of a visitor's is in a fresh database: no part of the story waits for HR.
+    expect(
+      lines.filter((l) => /waits(:| for HR| for its attendance| for the close)/.test(l)),
+    ).toEqual([]);
+    expect(first.out).not.toContain('SEED FAILED');
+    expect(first.out).not.toContain('DEMO STORY');
+  });
+
+  it('fills every area the demo used to leave empty', async () => {
+    const c = await counts();
+    for (const table of STORY_TABLES) expect(c[table], table).toBeGreaterThan(0);
+    const [people] = await one<{ n: number }>(
+      `select count(distinct person_id)::int as n from employments where end_date is null and continued_by_employment_id is null`,
+    );
+    expect(people!.n).toBeGreaterThanOrEqual(34);
+    const runs = await one<{ status: string; n: number }>(
+      `select status, count(*)::int as n from payroll_runs where kind = 'regular' group by status`,
+    );
+    const by = Object.fromEntries(runs.map((r) => [r.status, r.n]));
+    expect(by['paid']).toBe(4);
+    expect(by['locked']).toBe(2);
+    expect(by['draft']).toBe(2);
+    const [closed] = await one<{ n: number }>(
+      `select count(*)::int as n from period_close_periods where status = 'closed'`,
+    );
+    expect(closed!.n).toBe(6);
+  });
+
+  it('every person is visibly invented', async () => {
+    const rows = await one<{ full_name: string }>(`select full_name from people`);
+    for (const row of rows)
+      expect(row.full_name.split(' ').at(-1), row.full_name).toMatch(/^Demo-/);
+  });
+
+  it('nobody waits on a request they made or one about themselves', async () => {
+    const rows = await one<{
+      approver: string;
+      maker: string;
+      subject: string | null;
+      person: string | null;
+    }>(
+      `select a.approver_id as approver, r.maker_id as maker, r.subject_id as subject,
+              (select p.id from people p where p.user_id = a.approver_id limit 1) as person
+         from approval_assignments a join approval_requests r on r.id = a.request_id
+        where r.status = 'pending' and a.status = 'pending'`,
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.approver).not.toBe(row.maker);
+      if (row.subject) expect([row.approver, row.person]).not.toContain(row.subject);
+    }
+  });
+
+  it('nobody decided a request they made or one about themselves', async () => {
+    const rows = await one<{
+      actor: string;
+      maker: string;
+      subject: string | null;
+      person: string | null;
+      entity: string;
+    }>(
+      `select x.actor_id as actor, r.maker_id as maker, r.subject_id as subject, r.entity_type as entity,
+              (select p.id from people p where p.user_id = x.actor_id limit 1) as person
+         from approval_actions x join approval_requests r on r.id = x.request_id
+        where x.action in ('approve', 'reject') and x.actor_id is not null`,
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.actor, row.entity).not.toBe(row.maker);
+      if (row.subject) expect([row.actor, row.person], row.entity).not.toContain(row.subject);
+    }
+  });
+
+  // The HR administrator's bound is five. IT support and office administration are not here: the
+  // clearance items waiting for them (Hetal's) are in their exit-clearance queue, not approvals.
+  it('every demo role that approves has two to four requests it can act on (HR five)', async () => {
+    for (const key of ['hradmin', 'manager', 'director', 'payroll', 'payrollexec']) {
+      const me = await actor(key);
+      const items = await withScope(t.client.db, me, (s) => listInbox(s, { at: new Date() }));
+      expect(
+        items.length,
+        `${key}: ${items.map((i) => i.title).join('; ')}`,
+      ).toBeGreaterThanOrEqual(2);
+      expect(items.length, `${key}: ${items.map((i) => i.title).join('; ')}`).toBeLessThanOrEqual(
+        key === 'hradmin' ? 5 : 4,
+      );
+      for (const item of items) expect(item.makerId).not.toBe(me.userId);
+    }
+  });
+
+  it('paid months tie to the paisa: payslips, register and bank files', async () => {
+    await expectPaidRunsTie(t.client.db, await actor('payroll'));
+    // A claim paid with the salary is carried by one run; a held salary is released once.
+    const links = await one<{ claim_id: string; n: number }>(
+      `select claim_id, count(*)::int as n from expense_payroll_links group by claim_id`,
+    );
+    expect(links.length).toBe(2);
+    for (const link of links) expect(link.n).toBe(1);
+    const releases = await one<{ releases_row_id: string; n: number }>(
+      `select releases_row_id, count(*)::int as n from payroll_run_people where releases_row_id is not null group by releases_row_id`,
+    );
+    expect(releases.length).toBeGreaterThan(0);
+    for (const release of releases) expect(release.n).toBe(1);
+  });
+
+  it("the leaver's month ties: payslip, register, bank file and settlement statement", async () => {
+    const [leaver] = await one<{ id: string; person: string; run: string | null; status: string }>(
+      `select s.id, s.person_id as person, s.paid_run_id as run, s.status
+         from settlements s join people p on p.id = s.person_id
+        where p.full_name = 'Bharat Demo-Vaghela' and s.status <> 'cancelled'`,
+    );
+    expect(leaver?.status).toBe('paid');
+    expect(leaver?.run).toBeTruthy();
+    const runId = leaver!.run!;
+    const payroll = await actor('payroll');
+    await withScope(t.client.db, payroll, async (s) => {
+      const register = await getRegister(s, { runId });
+      const row = register.rows.find((r) => r.personId === leaver!.person);
+      expect(row, 'Bharat in the register of his leaving month').toBeDefined();
+      let slips = 0n;
+      for (const slip of (await listRunPayslips(s, { runId })).filter(
+        (x) => x.personId === leaver!.person,
+      ))
+        slips += BigInt((await openPayslip(s, { slipId: slip.id })).totals.net);
+      expect(slips).toBe(BigInt(row!.payNet));
+      const paid = (await listPayments(s, { runId })).filter(
+        (x) => x.personId === leaver!.person && x.latest && x.fileStatus === 'released',
+      );
+      expect(paid.reduce((sum, x) => sum + BigInt(x.amount ?? '0'), 0n)).toBe(BigInt(row!.payNet));
+      // The statement prints the settlement's figures: what the run paid now is what it says.
+      const figures = await getSettlementFigures(s, {
+        id: leaver!.id,
+        reason: 'Checking the demo leaver',
+      });
+      expect(figures.result?.totals.paidNow).toBe(BigInt(row!.payNet));
+    });
+  });
+
+  it('the late recovery from the stock check is recorded on the paid settlement and still due', async () => {
+    const [leaver] = await one<{ id: string }>(
+      `select s.id from settlements s join people p on p.id = s.person_id
+        where p.full_name = 'Bharat Demo-Vaghela' and s.status = 'paid'`,
+    );
+    const payroll = await actor('payroll');
+    const figures = await withScope(t.client.db, payroll, (s) =>
+      getSettlementFigures(s, { id: leaver!.id, reason: 'Checking the late recovery' }),
+    );
+    expect(figures.lateRecoveries.filter((l) => l.recorded)).toHaveLength(1);
+    expect(BigInt(figures.amountDue)).toBeGreaterThan(0n);
+    expect(figures.receipts).toEqual([]);
+  });
+
+  it("Hetal's exit is approved with two of its four clearance items signed off", async () => {
+    const items = await one<{ department: string; status: string; stage: string }>(
+      `select i.department, i.status, c.stage
+         from exit_clearance_items i join exit_cases c on c.id = i.case_id
+         join people p on p.id = c.person_id
+        where p.full_name = 'Hetal Demo-Mehta'`,
+    );
+    expect(items).toHaveLength(4);
+    expect(items.every((i) => i.stage === 'approved')).toBe(true);
+    expect(
+      items
+        .filter((i) => i.status === 'cleared')
+        .map((i) => i.department)
+        .sort(),
+    ).toEqual(['Finance', 'HR']);
+  });
+
+  it('the end of a fixed-term contract is raised by HR and waits for approval', async () => {
+    const rows = await one<{ stage: string; type: string | null; request: string | null }>(
+      `select c.stage, d.employment_type as type, r.status as request
+         from exit_cases c join people p on p.id = c.person_id
+         left join employment_details d on d.employment_id = c.employment_id
+         left join approval_requests r on r.id = c.approval_request_id
+        where p.full_name = 'Sunil Demo-Bhati' and c.reason = 'end_of_contract'`,
+    );
+    expect(rows).toEqual([{ stage: 'pending', type: 'fixed_term', request: 'pending' }]);
+  });
+
+  it('a second run adds nothing, and is quick', { timeout: 900_000 }, async () => {
+    const before = await counts();
+    const second = release(TODAY);
+    console.info(`[story test] second run ${(second.ms / 1000).toFixed(1)} s`);
+    expect(second.status, second.out.slice(-4000)).toBe(0);
+    expect(await counts()).toEqual(before);
+    expect(storyLines(second).filter((l) => /FAILED|not run/.test(l))).toEqual([]);
+  });
+
+  it(
+    'moving the clock on 20 and then 40 days adds only what time explains',
+    { timeout: 1_800_000 },
+    async () => {
+      for (const days of [20, 40]) {
+        const before = await counts();
+        const later = release(addDays(TODAY, days));
+        expect(later.status, later.out.slice(-4000)).toBe(0);
+        const after = await counts();
+        for (const table of STORY_TABLES) {
+          if (TIME_TABLES.has(table))
+            expect(after[table], table).toBeGreaterThanOrEqual(before[table]!);
+          else expect(after[table], `${table} after ${days} days`).toBe(before[table]);
+        }
+        expect(after['attendance_punches']).toBeGreaterThan(before['attendance_punches']!);
+        expect(storyLines(later).filter((l) => /FAILED|not run/.test(l))).toEqual([]);
+      }
+    },
+  );
+});
+
+describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later deploy)', () => {
+  let t: TestDatabase;
+  let waiting: Run;
+  let later: Run;
+  const LATER = addDays(TODAY, 10);
+
+  const release = (today: string, extra: Record<string, string> = {}): Run =>
+    releaseOn(t.url, today, extra);
+  const rows = async <T>(query: string): Promise<T[]> =>
+    (await t.client.db.execute(sql.raw(query))).rows as T[];
+
+  beforeAll(async () => {
+    t = await createTestDatabase(getEnv().DATABASE_URL, { migrate: false });
+    // The release step has no browser: offer letters and undertakings wait for the worker.
+    waiting = release(TODAY, { DEMO_STORY_RENDER: 'false' });
+    // Ten days on, the letters are drawn (here the story draws them, as the worker would have).
+    later = release(LATER, { DEMO_STORY_RENDER: 'true' });
+    console.info(
+      `[story test] host path ${(waiting.ms / 1000).toFixed(1)} s + ${(later.ms / 1000).toFixed(1)} s`,
+    );
+  }, 2_400_000);
+  afterAll(() => t?.drop());
+
+  it('the first release waits for the worker and the later one finishes the joiners', async () => {
+    expect(waiting.status, waiting.out.slice(-4000)).toBe(0);
+    expect(later.status, later.out.slice(-4000)).toBe(0);
+    expect(storyLines(waiting).some((l) => /waiting for the worker/.test(l))).toBe(true);
+    expect(storyLines(later).filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
+    const joined = await rows<{ full_name: string }>(
+      `select p.full_name from joinings j join people p on p.id = j.person_id
+        where j.status = 'joined' and p.full_name in ('Rohit Demo-Saini', 'Mahesh Demo-Prajapati')`,
+    );
+    expect(joined.map((r) => r.full_name).sort()).toEqual([
+      'Mahesh Demo-Prajapati',
+      'Rohit Demo-Saini',
+    ]);
+  });
+
+  it('every joiner joins on a day still open: no closed period, no month already locked or paid', async () => {
+    const joiners = await rows<{
+      name: string;
+      joining: string;
+      entity: string;
+      converted: Date | null;
+    }>(
+      `select p.full_name as name, j.joining_date::text as joining, j.legal_entity_id as entity,
+              (select c.created_at from joining_conversions c
+                where c.joining_id = j.id and c.status = 'converted' limit 1) as converted
+         from joinings j join people p on p.id = j.person_id`,
+    );
+    expect(joiners.length).toBeGreaterThan(0);
+    for (const joiner of joiners) {
+      const [closed] = await rows<{ n: number }>(
+        `select count(*)::int as n from period_close_periods
+          where legal_entity_id = '${joiner.entity}' and status = 'closed'
+            and '${joiner.joining}'::date between from_date and to_date`,
+      );
+      expect(closed!.n, `${joiner.name} joins on ${joiner.joining} in a closed period`).toBe(0);
+      if (!joiner.converted) continue;
+      // A run pays the month its period ends in.
+      const [locked] = await rows<{ n: number }>(
+        `select count(*)::int as n from payroll_runs
+          where legal_entity_id = '${joiner.entity}' and kind = 'regular'
+            and status in ('locked', 'paid')
+            and to_char(period_to, 'YYYY-MM') = to_char('${joiner.joining}'::date, 'YYYY-MM')
+            and created_at < '${new Date(joiner.converted).toISOString()}'::timestamptz`,
+      );
+      expect(locked!.n, `${joiner.name} joins on ${joiner.joining} in a month already locked`).toBe(
+        0,
+      );
+    }
+  });
+
+  it("a joiner's first day of time and first run are on or after the joining day", async () => {
+    const joiners = await rows<{
+      name: string;
+      person: string;
+      employment: string;
+      joining: string;
+    }>(
+      `select p.full_name as name, j.person_id as person, j.employment_id as employment,
+              j.joining_date::text as joining
+         from joinings j join people p on p.id = j.person_id
+        where j.status = 'joined' and j.employment_id is not null`,
+    );
+    expect(joiners.length).toBeGreaterThanOrEqual(2);
+    for (const joiner of joiners) {
+      const [day] = await rows<{ first: string | null }>(
+        `select min(work_date)::text as first from attendance_daily_records
+          where person_id = '${joiner.person}'`,
+      );
+      const [punch] = await rows<{ first: string | null }>(
+        `select min((punched_at at time zone 'Asia/Kolkata')::date)::text as first
+           from attendance_punches where person_id = '${joiner.person}'`,
+      );
+      expect(day!.first, `${joiner.name}: no day of time`).not.toBeNull();
+      expect(day!.first! >= joiner.joining, `${joiner.name}: a day before joining`).toBe(true);
+      if (punch!.first)
+        expect(punch!.first >= joiner.joining, `${joiner.name}: a punch before joining`).toBe(true);
+      const runs = await rows<{ from: string; to: string }>(
+        `select r.period_from::text as from, r.period_to::text as to
+           from payroll_run_people x join payroll_runs r on r.id = x.run_id
+          where x.employment_id = '${joiner.employment}' and r.kind = 'regular'
+          order by r.period_from`,
+      );
+      if (runs.length === 0) {
+        // Joined in the open month: its run is still a draft (computed after the period closes).
+        const [computed] = await rows<{ n: number }>(
+          `select count(*)::int as n from payroll_runs
+            where kind = 'regular' and status <> 'draft' and period_to >= '${joiner.joining}'`,
+        );
+        expect(computed!.n, `${joiner.name}: in no run`).toBe(0);
+        continue;
+      }
+      // The first run is the one whose period holds the joining day (or the next one), never earlier.
+      for (const run of runs)
+        expect(run.to >= joiner.joining, `${joiner.name}: in the run of ${run.from}`).toBe(true);
+      expect(runs[0]!.from <= joiner.joining, `${joiner.name}: first run ${runs[0]!.from}`).toBe(
+        true,
+      );
+    }
+  });
+
+  it('paid months still tie to the paisa', async () => {
+    const orgId = await findOrgIdBySlug(t.client.db, getEnv().AUTH_ORG_SLUG);
+    const [user] = await rows<{ id: string }>(
+      `select id from users where email = 'payroll@demo.solarhr.test'`,
+    );
+    const payroll = await loadActor(t.client.db, { orgId, userId: user!.id, on: LATER });
+    await expectPaidRunsTie(t.client.db, payroll);
+  });
+});

@@ -4,6 +4,7 @@ import {
   bonusRunPeople,
   bonusRuns,
   legalEntities,
+  payrollRuns,
   settlements,
   type BonusRunRow,
 } from '@solarhr/db';
@@ -20,7 +21,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { employmentFactsList } from '@solarhr/module-compensation';
-import { wageHistory } from '@solarhr/module-payroll-run';
+import { runsResource, wageHistory } from '@solarhr/module-payroll-run';
 import { computeBonus, type BonusOutcome } from '@solarhr/payroll';
 import { isBusinessDate, parseDecimal, type RuleBook } from '@solarhr/rules';
 import { now as clockNow } from './clock';
@@ -658,6 +659,12 @@ export interface BonusRegisterRow {
   exGratia: string | null;
   paid: boolean;
   /**
+   * WP-39: the payroll run that paid the row (its kind and pay month; its id and name only for a
+   * viewer who may read that run), so the register says which run paid it; null while unpaid. A
+   * settlement's payment names the run that paid it.
+   */
+  paidIn: { runId: string | null; kind: string; month: string; label: string | null } | null;
+  /**
    * A leaver whose final settlement paid this year's bonus: what it paid (paise as text, null while
    * masked), at which rate, and the shortfall against the declared rate's bonus (zero when none).
    */
@@ -721,6 +728,20 @@ export async function getBonusRun(
     people.map((x) => x.personId),
   );
   const users = await userNames(trustedSession(s), [run.preparedBy, run.approvedBy]);
+  const paidRunIds = [...new Set(people.flatMap((x) => (x.paidRunId ? [x.paidRunId] : [])))];
+  const paidRuns = new Map(
+    (paidRunIds.length
+      ? await trustedSession(s)
+          .tx.select()
+          .from(payrollRuns)
+          .where(inArray(payrollRuns.id, paidRunIds))
+      : []
+    ).map((r) => [r.id, r]),
+  );
+  // The paying run's id and name only for whoever may read it (as `unpaid.ts` does for claims).
+  const readableRuns = new Set<string>();
+  for (const r of paidRuns.values())
+    if (await s.allows(runsResource, 'payroll.run.read', r)) readableRuns.add(r.id);
   const register: BonusRegisterRow[] = [];
   for (const person of people) {
     const o = person.resultEnc
@@ -739,6 +760,17 @@ export async function getBonusRun(
       exGratiaWages: shown(o?.exGratiaWages),
       exGratia: shown(o?.exGratia),
       paid: person.paidRunId !== null,
+      paidIn: (() => {
+        const r = person.paidRunId ? paidRuns.get(person.paidRunId) : undefined;
+        if (!r) return null;
+        const open = readableRuns.has(r.id);
+        return {
+          runId: open ? r.id : null,
+          kind: r.kind,
+          month: r.periodFrom,
+          label: open ? r.label : null,
+        };
+      })(),
       atExit: o?.paidAtExit
         ? {
             bonus: shown(BigInt(o.paidAtExit.bonus)),

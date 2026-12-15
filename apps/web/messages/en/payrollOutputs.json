@@ -75,16 +75,20 @@
     "open": "Open",
     "download": "Download",
     "downloadFor": "Download the payslip for {month}",
+    "downloadAdviceFor": "Download the payment advice for {month}",
     "kind": {
       "regular": "Monthly",
       "supplementary": "Supplementary",
-      "off_cycle": "Off-cycle"
+      "off_cycle": "Off-cycle",
+      "paymentAdvice": "Payment advice"
     }
   },
   "slip": {
     "payslip": "Payslip",
     "title": "Payslip for {month}",
+    "titleAdvice": "Payment advice for {month}",
     "docTitle": "Payslip of {name}, {period}",
+    "docTitleAdvice": "Payment advice of {name}, {period}",
     "download": "Download PDF",
     "print": "Print",
     "fileComing": "The PDF is being made. You can read the payslip here meanwhile.",
@@ -103,7 +107,8 @@
       "joined": "Date of joining",
       "pan": "PAN",
       "uan": "UAN",
-      "esic": "ESI number"
+      "esic": "ESI number",
+      "left": "Left on"
     },
     "earnings": "Earnings",
     "deductions": "Deductions",
@@ -140,7 +145,10 @@
     },
     "released": "This payslip releases pay that was held from {month}.",
     "unverified": "A rule used in this calculation is not yet verified: {rules}. Payroll will correct any difference in a later month.",
-    "generated": "This is a computer-generated payslip."
+    "generated": "This is a computer-generated payslip.",
+    "generatedAdvice": "This is a computer-generated payment advice.",
+    "paymentAdvice": "Payment advice",
+    "afterExit": "You left on {date}. This advice pays what fell due after you left: it has no salary, days or attendance."
   },
   "runSlips": {
     "title": "Payslips",
@@ -155,7 +163,8 @@
     },
     "kind": {
       "supplementary": "Supplementary",
-      "off_cycle": "Off-cycle"
+      "off_cycle": "Off-cycle",
+      "paymentAdvice": "Payment advice"
     },
     "oldLayout": "Older layout",
     "regenerate": "Make again",
