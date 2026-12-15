@@ -303,9 +303,11 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const list = await as(st, st.preparer, (s) => listRunPayslips(s, { runId: runId() }));
       expect(list).toHaveLength(6);
       expect(Object.keys(list[0]!).sort()).toEqual([
+        'heldPay',
         'id',
         'kind',
         'layoutCurrent',
+        'periodFrom',
         'personId',
         'personName',
         'readyAt',
