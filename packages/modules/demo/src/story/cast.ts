@@ -340,7 +340,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-15',
     name: 'Imran Demo-Qureshi',
     gender: 'male',
-    dob: '1994-03-11',
+    dob: '1994-07-04',
+    dobWas: '1994-03-11',
     joined: '2024-10-07',
     seat: {
       title: 'Site Engineer',
@@ -417,7 +418,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-19',
     name: 'Deepak Demo-Rathod',
     gender: 'male',
-    dob: '1987-07-24',
+    dob: '1987-09-29',
+    dobWas: '1987-07-24',
     joined: '2024-05-06',
     seat: {
       title: 'HSE Officer',
@@ -437,7 +439,7 @@ export const CAST: CastMember[] = [
     ref: 'GP-20',
     name: 'Anjali Demo-Trivedi',
     gender: 'female',
-    dob: '1989-09-21',
+    dob: '1989-02-05',
     dobWas: '1989-08-30',
     joined: '2024-11-04',
     seat: {
@@ -478,7 +480,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-22',
     name: 'Prakash Demo-Solanki',
     gender: 'male',
-    dob: '1983-10-05',
+    dob: '1983-08-01',
+    dobWas: '1983-10-05',
     joined: '2024-07-08',
     seat: {
       title: 'O&M Manager',

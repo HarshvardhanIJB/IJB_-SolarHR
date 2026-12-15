@@ -286,8 +286,12 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     };
     const old = people.filter((p) => p.joined <= addDays(TODAY, -365)).map((p) => p.joined);
     // Shown up to 14 days ahead: a gap of at most 15 days between two dates leaves no day empty.
-    expect(widestGap(people.flatMap((p) => (p.dob ? [p.dob] : [])))).toBeLessThanOrEqual(15);
-    expect(widestGap(old)).toBeLessThanOrEqual(15);
+    const birthdays = people.flatMap((p) => (p.dob ? [p.dob.slice(5)] : [])).sort();
+    expect(widestGap(birthdays.map((d) => `2001-${d}`)), birthdays.join(' ')).toBeLessThanOrEqual(
+      15,
+    );
+    const days = old.map((d) => d.slice(5)).sort();
+    expect(widestGap(old), days.join(' ')).toBeLessThanOrEqual(15);
   });
 
   it('every person is visibly invented', async () => {
