@@ -21,6 +21,7 @@ import {
   people,
   settlements,
   users,
+  exitInterviews,
 } from '@solarhr/db';
 import {
   approveClearance,
@@ -301,6 +302,12 @@ async function signOff(
 
 /** HR records the exit interview with the person, on the case's interview tab. */
 async function interview(ctx: StoryContext, tally: Tally, caseId: string, date: string) {
+  // Recorded already: nothing to read (opening the interview is an audited read).
+  const [done] = await ctx.db
+    .select({ id: exitInterviews.id })
+    .from(exitInterviews)
+    .where(eq(exitInterviews.caseId, caseId));
+  if (done) return;
   await on(ctx, date, '15:30', async () => {
     const view = await ctx.as(HR, (s) => interviewFor(s, caseId));
     if (view.answered || !view.can.record) return;
