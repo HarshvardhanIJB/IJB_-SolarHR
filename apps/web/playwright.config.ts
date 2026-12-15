@@ -565,8 +565,11 @@ export default defineConfig({
     {
       name: 'attendance-setup',
       testMatch: /attendance\/setup\.spec\.ts/,
+      // Puts the attendance clock file back also when a project of the group failed half-way.
+      teardown: 'attendance-cleanup',
       dependencies: process.env.E2E_ATTENDANCE_ONLY ? [] : ['pipeline-perf'],
     },
+    { name: 'attendance-cleanup', testMatch: /attendance\/cleanup\.spec\.ts/ },
     {
       name: 'attendance',
       testMatch: /attendance\/screens\.spec\.ts/,
@@ -700,8 +703,11 @@ export default defineConfig({
     {
       name: 'leave-setup',
       testMatch: /leave\/setup\.spec\.ts/,
+      // Puts the leave and attendance clock files back also when a project of the group failed half-way.
+      teardown: 'leave-cleanup',
       dependencies: process.env.E2E_LEAVE_ONLY ? [] : ['attendance-keyboard'],
     },
+    { name: 'leave-cleanup', testMatch: /leave\/cleanup\.spec\.ts/ },
     {
       name: 'leave',
       testMatch: /leave\/screens\.spec\.ts/,

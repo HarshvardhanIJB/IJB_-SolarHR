@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   findOrgIdBySlug,
@@ -19,6 +18,8 @@ import {
   runAccrual,
   runCompOffJob,
 } from '@solarhr/module-leave';
+import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import {
   CALENDAR_NAME,
   DAYS,
@@ -64,9 +65,23 @@ export async function restoreLeaveSeed(): Promise<void> {
   });
 }
 
-/** Sets the server's leave clock to an instant. */
+/** Where the clock files' records are kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
+/** Sets the server's leave clock to an instant (the first call remembers what the file held). */
 export function setLeaveClock(iso: string): void {
-  writeFileSync(LEAVE_CLOCK_FILE, iso);
+  pinClockFile(LEAVE_CLOCK_FILE, CLOCKS_DIR, iso);
+}
+
+/** Sets the server's attendance clock to an instant, remembering what the file held. */
+export function setAttendanceClock(iso: string): void {
+  pinClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR, iso);
+}
+
+/** Puts the leave and attendance clock files back exactly as found (removed when there was none). */
+export function restoreClocks(): void {
+  restoreClockFile(LEAVE_CLOCK_FILE, CLOCKS_DIR);
+  restoreClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR);
 }
 
 const ist = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, 'Asia/Kolkata'));

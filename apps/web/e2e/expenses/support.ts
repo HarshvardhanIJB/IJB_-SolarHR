@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { deflateSync, crc32 } from 'node:zlib';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   approveRequest,
   findOrgIdBySlug,
@@ -50,7 +50,8 @@ import {
   type BillInput,
 } from '@solarhr/module-expenses';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
-import { CLOCK_BACKUP, EXPENSES_CLOCK_FILE, IDS_FILE, NOW, PREFIX, SUFFIX, TODAY } from './env';
+import { EXPENSES_CLOCK_FILE, IDS_FILE, NOW, PREFIX, SUFFIX, TODAY } from './env';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 
 /*
  * Database access for the expenses browser tests only (the e2e database, never production).
@@ -98,23 +99,18 @@ setNow(NOW);
 const at = (date: string, hhmm = '10:00') =>
   new Date(zonedMs(date, hhmm, 'Asia/Kolkata')).toISOString();
 
-/** Fixes the server's clocks (expenses and payroll) on the story's instant; the payroll one is put back by the cleanup. */
+/** Where the clock files' records are kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+const CLOCK_FILES = [EXPENSES_CLOCK_FILE, PAYROLL_CLOCK_FILE] as const;
+
+/** Fixes the server's clocks (expenses and payroll) on the story's instant, remembering what each held. */
 export function pinServerClocks(): void {
-  mkdirSync(dirname(EXPENSES_CLOCK_FILE), { recursive: true });
-  writeFileSync(EXPENSES_CLOCK_FILE, NOW);
-  mkdirSync(dirname(CLOCK_BACKUP), { recursive: true });
-  if (!existsSync(CLOCK_BACKUP))
-    writeFileSync(
-      CLOCK_BACKUP,
-      existsSync(PAYROLL_CLOCK_FILE) ? readFileSync(PAYROLL_CLOCK_FILE, 'utf8') : '',
-    );
-  writeFileSync(PAYROLL_CLOCK_FILE, NOW);
+  for (const file of CLOCK_FILES) pinClockFile(file, CLOCKS_DIR, NOW);
 }
+
+/** Puts both clock files back exactly as found (removed when there was none). */
 export function restoreServerClocks(): void {
-  if (existsSync(CLOCK_BACKUP)) {
-    const before = readFileSync(CLOCK_BACKUP, 'utf8');
-    if (before) writeFileSync(PAYROLL_CLOCK_FILE, before);
-  }
+  for (const file of CLOCK_FILES) restoreClockFile(file, CLOCKS_DIR);
 }
 
 /** Permissions, workflows, policies and the demo categories (other packages' tests can reset the rules). All idempotent. */

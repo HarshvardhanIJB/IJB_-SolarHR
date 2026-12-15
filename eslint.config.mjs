@@ -52,6 +52,8 @@ export default tseslint.config(
       '**/next-env.d.ts',
       'data/**',
       'docs/**',
+      // Claude Code worktrees: whole copies of the repo, git-ignored but not by ESLint.
+      '.claude/**',
     ],
   },
   js.configs.recommended,
