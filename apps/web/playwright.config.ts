@@ -70,7 +70,14 @@ const demoPort = port + 1;
 const demoRun =
   process.env.E2E_DEMO === 'true' ||
   process.argv.some((argument) =>
-    ['demo', 'demo-tour', '--project=demo', '--project=demo-tour'].includes(argument),
+    [
+      'demo',
+      'demo-tour',
+      'demo-sweep',
+      '--project=demo',
+      '--project=demo-tour',
+      '--project=demo-sweep',
+    ].includes(argument),
   );
 const demoDatabaseUrl = (() => {
   const url = new URL(
@@ -1584,7 +1591,7 @@ export default defineConfig({
     {
       name: 'demo',
       testMatch: /demo\/.*\.spec\.ts/,
-      testIgnore: /demo\/(tour|empty)\.spec\.ts/,
+      testIgnore: /demo\/(tour|sweep)\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${demoPort}`,
@@ -1595,12 +1602,25 @@ export default defineConfig({
     },
     // The demo story's tour of every sign-in and area: after `demo`, one test at a time (the file
     // runs serially), so its many routes do not compile on the dev server beside demo's own tests.
-    // `empty.spec.ts` measures which screens show an empty message to which sign-in (side by side).
     {
       name: 'demo-tour',
-      testMatch: /demo\/(tour|empty)\.spec\.ts/,
+      testMatch: /demo\/tour\.spec\.ts/,
       dependencies: ['demo'],
       fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${demoPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The sweep of empty screens (its own GitHub group `demo-sweep`, never part of `demo`): every
+    // demo sign-in opens every screen it can reach on the story's untouched data, and any empty
+    // message that is not on the allow-list fails. E2E_SWEEP_PEOPLE picks the sign-ins of one lane.
+    {
+      name: 'demo-sweep',
+      testMatch: /demo\/sweep\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${demoPort}`,

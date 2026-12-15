@@ -30,15 +30,18 @@ try {
   await client.end();
 }
 
-const result = spawnSync('pnpm', ['release'], {
-  cwd: root,
-  stdio: 'inherit',
-  env: {
-    ...process.env,
-    DATABASE_URL: target.toString(),
-    DEMO_MODE: 'true',
-    DEMO_STORY_RENDER: 'true',
-    NODE_ENV: 'development',
-  },
-});
+// The demo sweep's later date (E2E_STORY_AT_REAL_TIME): the servers run at a pinned date weeks
+// ahead, while the story runs at the real one, as on a site nobody has released to since.
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  DATABASE_URL: target.toString(),
+  DEMO_MODE: 'true',
+  DEMO_STORY_RENDER: 'true',
+  NODE_ENV: 'development',
+};
+if (process.env['E2E_STORY_AT_REAL_TIME'] === 'true') {
+  delete env['E2E_PIN_NOW_MS'];
+  delete env['E2E_PIN_REAL_MS'];
+}
+const result = spawnSync('pnpm', ['release'], { cwd: root, stdio: 'inherit', env });
 process.exit(result.status ?? 1);

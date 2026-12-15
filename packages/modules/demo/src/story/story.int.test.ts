@@ -73,6 +73,16 @@ const STORY_TABLES = [
   'movements',
   'person_change_requests',
   'approval_requests',
+  // Profiles: what a visitor opens first on anyone's record.
+  'person_addresses',
+  'family_members',
+  'emergency_contacts',
+  'education_records',
+  'prior_experiences',
+  'person_nominees',
+  'person_identifiers',
+  'joining_acknowledgements',
+  'asset_holdings',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -213,6 +223,63 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       `select count(*)::int as n from period_close_periods where status = 'closed'`,
     );
     expect(closed!.n).toBe(6);
+  });
+
+  it('every demo sign-in opens a full record, policies to acknowledge and something issued', async () => {
+    const rows = await one<Record<string, number | string>>(`
+      select split_part(u.email, '@', 1) as key,
+        (select count(*)::int from person_addresses a
+          where a.person_id = p.id and a.effective_to is null) as addresses,
+        (select count(*)::int from family_members f where f.person_id = p.id and f.active) as family,
+        (select count(*)::int from emergency_contacts c where c.person_id = p.id and c.active) as emergency,
+        (select count(*)::int from education_records r where r.person_id = p.id and r.active) as education,
+        (select count(*)::int from person_nominees n
+          where n.person_id = p.id and n.effective_to is null) as nominees,
+        (select count(*)::int from person_identifiers i
+          where i.person_id = p.id and i.kind = 'aadhaar' and i.status = 'active') as aadhaar,
+        (select count(*)::int from documents d
+          where d.owner_entity_type = 'people.person' and d.owner_entity_id = p.id) as documents,
+        (select count(*)::int from joining_acknowledgements k
+          where k.person_id = p.id and k.status = 'signed') as signed,
+        (select count(*)::int from joining_acknowledgements k
+          where k.person_id = p.id and k.status <> 'signed') as due,
+        (select count(*)::int from asset_holdings h where h.person_id = p.id) as holdings
+      from users u join people p on p.user_id = u.id
+      where split_part(u.email, '@', 1) in ('hradmin', 'hrexec', 'payroll', 'payrollexec',
+        'manager', 'employee', 'director', 'interviewer', 'itsupport', 'officeadmin')`);
+    expect(rows).toHaveLength(10);
+    for (const row of rows) {
+      const { key, ...counts } = row;
+      for (const [what, n] of Object.entries(counts))
+        expect(n, `${key}: ${what}`).toBeGreaterThan(0);
+    }
+  });
+
+  it('a birthday and a work anniversary fall in the next two weeks on any day of the year', async () => {
+    const people = await one<{ dob: string | null; joined: string }>(`
+      select d.date_of_birth::text as dob,
+             coalesce(ed.date_of_joining,
+               (select min(h.start_date) from employments h where h.continued_by_employment_id = e.id),
+               e.start_date)::text as joined
+        from employments e join people p on p.id = e.person_id
+        left join employment_details ed on ed.employment_id = e.id
+        left join person_details d on d.person_id = p.id
+       where e.end_date is null and e.start_date <= current_date`);
+    // Day of a (non-leap) year for a month and day, and the widest gap between two listed days.
+    const dayOfYear = (iso: string) => {
+      const month = Number(iso.slice(5, 7)) - 1;
+      const day = Number(iso.slice(8, 10));
+      return (Date.UTC(2001, month, day) - Date.UTC(2001, 0, 1)) / 86_400_000;
+    };
+    const widestGap = (dates: string[]) => {
+      const days = [...new Set(dates.map(dayOfYear))].sort((a, b) => a - b);
+      const next = (i: number) => days[(i + 1) % days.length]!;
+      return Math.max(...days.map((d, i) => (next(i) - d + 365) % 365 || 365));
+    };
+    const old = people.filter((p) => p.joined <= addDays(TODAY, -365)).map((p) => p.joined);
+    // Shown up to 14 days ahead: a gap of at most 15 days between two dates leaves no day empty.
+    expect(widestGap(people.flatMap((p) => (p.dob ? [p.dob] : [])))).toBeLessThanOrEqual(15);
+    expect(widestGap(old)).toBeLessThanOrEqual(15);
   });
 
   it('every person is visibly invented', async () => {

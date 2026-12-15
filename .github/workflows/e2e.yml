@@ -11,6 +11,11 @@
 #   - A push whose last commit message contains `[e2e]` (the groups the branch's changes against main
 #     affect), `[e2e: people comp]` (those groups) or `[e2e: all]`. For sessions without the website.
 #
+# `demo-sweep` (the demo's empty screens, apps/web/e2e/demo/sweep.spec.ts) is never chosen by `auto`
+# or `all`: it runs nightly, by hand and with `[e2e: demo-sweep]`. It is split into lanes by demo
+# sign-in, each at two dates: the release day, and six weeks later with the story still from the
+# release day (a site nobody has released to for six weeks must still look alive).
+#
 # Pictures: screenshots are not compared here (`--ignore-snapshots`). The baselines were made on
 # macOS and Linux draws text differently; every other assertion runs. Pictures stay a local step.
 #
@@ -21,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep'
         type: string
         default: all
       pin_now:
@@ -126,6 +131,20 @@ jobs:
             ['home', 'off', 'shell', 'demo'],
           ];
           const ALL = LANES.flat();
+          // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
+          const SWEEP = 'demo-sweep';
+          const SWEEP_LANES = [
+            'hradmin',
+            'admin',
+            'payroll',
+            'hrexec',
+            'payrollexec',
+            'director',
+            'manager employee',
+            'interviewer itsupport',
+            'officeadmin former candidate',
+          ];
+          const KNOWN = [...ALL, SWEEP];
 
           // A folder, router, message file or module name → the groups that show it. A name that is
           // itself a group stands for that group; a name not listed and not a group means "everything".
@@ -246,9 +265,9 @@ jobs:
             const words = text.split(/[\s,]+/).filter(Boolean);
             if (words.length === 0 || words.includes('auto')) return auto();
             if (words.includes('all')) return { groups: ALL, note: ['All groups (asked).'] };
-            const unknown = words.filter((word) => !ALL.includes(word));
+            const unknown = words.filter((word) => !KNOWN.includes(word));
             if (unknown.length) {
-              console.error(`::error::Unknown group(s): ${unknown.join(' ')}. Known: ${ALL.join(' ')}`);
+              console.error(`::error::Unknown group(s): ${unknown.join(' ')}. Known: ${KNOWN.join(' ')}`);
               process.exit(1);
             }
             return { groups: words, note: [`Asked for: ${words.join(' ')}.`] };
@@ -256,7 +275,9 @@ jobs:
 
           const event = process.env.EVENT;
           let chosen;
-          if (event === 'schedule') chosen = { groups: ALL, note: ['Nightly: all groups.'] };
+          if (event === 'schedule') {
+            chosen = { groups: [...ALL, SWEEP], note: ['Nightly: all groups and the demo sweep.'] };
+          }
           else if (event === 'workflow_dispatch') chosen = named(process.env.INPUT_GROUPS || 'all');
           else if (event === 'pull_request') {
             chosen = named(process.env.LABEL === 'e2e-all' ? 'all' : 'auto');
@@ -267,7 +288,15 @@ jobs:
 
           const include = LANES.map((lane) => lane.filter((group) => chosen.groups.includes(group)))
             .filter((groups) => groups.length > 0)
-            .map((groups) => ({ lane: groups.join('-'), groups: groups.join(' ') }));
+            .map((groups) => ({ lane: groups.join('-'), groups: groups.join(' '), people: '', later: '' }));
+          if (chosen.groups.includes(SWEEP)) {
+            for (const later of ['', 'true']) {
+              for (const people of SWEEP_LANES) {
+                const lane = `sweep-${people.replace(/ /g, '-')}${later ? '-later' : ''}`;
+                include.push({ lane, groups: SWEEP, people, later });
+              }
+            }
+          }
           fs.appendFileSync(
             process.env.GITHUB_OUTPUT,
             `matrix=${JSON.stringify({ include })}\ncount=${include.length}\n`,
@@ -284,12 +313,12 @@ jobs:
           EOF
 
   e2e:
-    name: ${{ matrix.groups }}
+    name: ${{ matrix.people && format('{0}: {1}{2}', matrix.groups, matrix.people, matrix.later && ' (six weeks on)' || '') || matrix.groups }}
     needs: plan
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
-    # A hung lane stops here instead of spending the month's allowance.
-    timeout-minutes: 45
+    # A hung lane stops here instead of spending the month's allowance (a sweep lane opens every screen).
+    timeout-minutes: ${{ matrix.groups == 'demo-sweep' && 60 || 45 }}
     defaults:
       run:
         # bash with pipefail: a failing command piped into `tee` still fails the step.
@@ -341,6 +370,8 @@ jobs:
       LANGUAGE: en_GB:en
       E2E_PIN_NOW: ${{ inputs.pin_now }}
       E2E_GROUPS: ${{ matrix.groups }}
+      E2E_SWEEP_PEOPLE: ${{ matrix.people }}
+      E2E_SWEEP_MINUTES: '35'
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -380,6 +411,13 @@ jobs:
           -c "ALTER SYSTEM SET synchronous_commit = off"
           -c "ALTER SYSTEM SET full_page_writes = off"
           -c "SELECT pg_reload_conf()"
+      # The sweep's second date: the site six weeks after its last release. The servers run at that
+      # date; the story (the release step) still runs at the real one.
+      - name: Six weeks on (sweep lanes marked later)
+        if: matrix.later == 'true'
+        run: |
+          echo "E2E_PIN_NOW=$(TZ=Asia/Kolkata date -d '+42 days' +%Y-%m-%dT10:00:00+05:30)" >> "$GITHUB_ENV"
+          echo 'E2E_STORY_AT_REAL_TIME=true' >> "$GITHUB_ENV"
       - name: Fresh database, migrated and seeded twice
         run: |
           { pnpm db:migrate && pnpm db:seed && pnpm db:seed; } 2>&1 | tee "$RUNNER_TEMP/step.log"
@@ -427,6 +465,7 @@ jobs:
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
+              demo-sweep) projects='demo-sweep' ;;
               *)
                 echo "::error::Unknown group: $group"
                 exit 1
