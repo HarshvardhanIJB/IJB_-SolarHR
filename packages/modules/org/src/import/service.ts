@@ -78,32 +78,30 @@ async function loadBatch(
 }
 
 export async function loadMasters(ex: Executor, orgId: string): Promise<Masters> {
-  const [deps, grs, ents, seats, ppl] = await Promise.all([
-    ex
-      .select({ id: departments.id, code: departments.code, name: departments.name })
-      .from(departments)
-      .where(eq(departments.orgId, orgId)),
-    ex
-      .select({ id: grades.id, code: grades.code, label: grades.label, rank: grades.rank })
-      .from(grades)
-      .where(eq(grades.orgId, orgId)),
-    ex
-      .select({
-        id: legalEntities.id,
-        code: legalEntities.code,
-        legalName: legalEntities.legalName,
-      })
-      .from(legalEntities)
-      .where(eq(legalEntities.orgId, orgId)),
-    ex
-      .select({ ref: positions.importRef })
-      .from(positions)
-      .where(and(eq(positions.orgId, orgId), isNotNull(positions.importRef))),
-    ex
-      .select({ id: people.id, fullName: people.fullName })
-      .from(people)
-      .where(eq(people.orgId, orgId)),
-  ]);
+  const deps = await ex
+    .select({ id: departments.id, code: departments.code, name: departments.name })
+    .from(departments)
+    .where(eq(departments.orgId, orgId));
+  const grs = await ex
+    .select({ id: grades.id, code: grades.code, label: grades.label, rank: grades.rank })
+    .from(grades)
+    .where(eq(grades.orgId, orgId));
+  const ents = await ex
+    .select({
+      id: legalEntities.id,
+      code: legalEntities.code,
+      legalName: legalEntities.legalName,
+    })
+    .from(legalEntities)
+    .where(eq(legalEntities.orgId, orgId));
+  const seats = await ex
+    .select({ ref: positions.importRef })
+    .from(positions)
+    .where(and(eq(positions.orgId, orgId), isNotNull(positions.importRef)));
+  const ppl = await ex
+    .select({ id: people.id, fullName: people.fullName })
+    .from(people)
+    .where(eq(people.orgId, orgId));
   return {
     departments: deps,
     grades: grs,

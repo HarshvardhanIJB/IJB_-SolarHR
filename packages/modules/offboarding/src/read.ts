@@ -57,6 +57,13 @@ import { lettersOffered } from './pure/letters';
  * raised before it is approved, even if their role could read exits.
  */
 
+/** One at a time: each item's check reads on the session's one connection. */
+async function inTurn<T, R>(items: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (const item of items) out.push(await work(item));
+  return out;
+}
+
 export type ExitLevel = 'full' | 'review' | 'clearance';
 
 const covers = (s: ScopedSession, row: ExitCaseRow, permission: string) =>
@@ -401,17 +408,15 @@ export async function getClearanceExit(
       department: job ? await departmentName(s, job.departmentId) : null,
     },
     lastDay,
-    items: await Promise.all(
-      own.map(async (i) => ({
-        id: i.id,
-        department: i.department,
-        label: i.label,
-        status: i.status,
-        note: i.note,
-        decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
-        canSignOff: await maySignOff(s, i, liveUser),
-      })),
-    ),
+    items: await inTurn(own, async (i) => ({
+      id: i.id,
+      department: i.department,
+      label: i.label,
+      status: i.status,
+      note: i.note,
+      decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
+      canSignOff: await maySignOff(s, i, liveUser),
+    })),
   };
 }
 
@@ -479,17 +484,15 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
   const liveUser = await personUser(s, row.personId);
   const items =
     clearance &&
-    (await Promise.all(
-      clearance.items.map(async (i) => ({
-        id: i.id,
-        department: i.department,
-        label: i.label,
-        status: i.status,
-        note: i.note,
-        decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
-        canSignOff: await maySignOff(s, i, liveUser),
-      })),
-    ));
+    (await inTurn(clearance.items, async (i) => ({
+      id: i.id,
+      department: i.department,
+      label: i.label,
+      status: i.status,
+      note: i.note,
+      decidedBy: i.decidedBy ? (who.get(i.decidedBy) ?? null) : null,
+      canSignOff: await maySignOff(s, i, liveUser),
+    })));
   const changeProblem =
     full || level === 'review'
       ? changeBlock({

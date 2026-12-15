@@ -449,38 +449,35 @@ export async function listRoster(s: ScopedSession): Promise<RosterView[]> {
       desc(attendanceRosterAssignments.effectiveFrom),
     ],
   });
-  const [shiftRows, patternRows, peopleRows, locationRows, gradeRows, positionRows] =
-    await Promise.all([
-      s.tx
-        .select({ id: attendanceShifts.id, code: attendanceShifts.code })
-        .from(attendanceShifts)
-        .where(eq(attendanceShifts.orgId, s.actor.orgId)),
-      s.tx
-        .select({ id: attendanceWeekPatterns.id, code: attendanceWeekPatterns.code })
-        .from(attendanceWeekPatterns)
-        .where(eq(attendanceWeekPatterns.orgId, s.actor.orgId)),
-      s.tx
-        .select({ id: people.id, name: people.fullName })
-        .from(people)
-        .where(eq(people.orgId, s.actor.orgId)),
-      s.tx
-        .select({ id: locations.id, name: locations.name })
-        .from(locations)
-        .where(eq(locations.orgId, s.actor.orgId)),
-      s.tx
-        .select({ id: grades.id, name: grades.code })
-        .from(grades)
-        .where(eq(grades.orgId, s.actor.orgId)),
-      s.tx
-        .select({ id: positions.id, code: positions.code, holder: people.fullName })
-        .from(positions)
-        .leftJoin(
-          employments,
-          and(eq(employments.positionId, positions.id), isNull(employments.endDate)),
-        )
-        .leftJoin(people, eq(people.id, employments.personId))
-        .where(eq(positions.orgId, s.actor.orgId)),
-    ]);
+  const shiftRows = await s.tx
+    .select({ id: attendanceShifts.id, code: attendanceShifts.code })
+    .from(attendanceShifts)
+    .where(eq(attendanceShifts.orgId, s.actor.orgId));
+  const patternRows = await s.tx
+    .select({ id: attendanceWeekPatterns.id, code: attendanceWeekPatterns.code })
+    .from(attendanceWeekPatterns)
+    .where(eq(attendanceWeekPatterns.orgId, s.actor.orgId));
+  const peopleRows = await s.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(eq(people.orgId, s.actor.orgId));
+  const locationRows = await s.tx
+    .select({ id: locations.id, name: locations.name })
+    .from(locations)
+    .where(eq(locations.orgId, s.actor.orgId));
+  const gradeRows = await s.tx
+    .select({ id: grades.id, name: grades.code })
+    .from(grades)
+    .where(eq(grades.orgId, s.actor.orgId));
+  const positionRows = await s.tx
+    .select({ id: positions.id, code: positions.code, holder: people.fullName })
+    .from(positions)
+    .leftJoin(
+      employments,
+      and(eq(employments.positionId, positions.id), isNull(employments.endDate)),
+    )
+    .leftJoin(people, eq(people.id, employments.personId))
+    .where(eq(positions.orgId, s.actor.orgId));
   const shiftCode = new Map(shiftRows.map((r) => [r.id, r.code]));
   const patternCode = new Map(patternRows.map((r) => [r.id, r.code]));
   const names = new Map<string, string>();
@@ -624,20 +621,18 @@ export interface BoundaryView {
 }
 
 export async function listBoundaries(s: ScopedSession): Promise<BoundaryView[]> {
-  const [locs, own] = await Promise.all([
-    s.tx
-      .select({
-        id: locations.id,
-        code: locations.code,
-        name: locations.name,
-        city: locations.city,
-        geofence: locations.geofence,
-      })
-      .from(locations)
-      .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true)))
-      .orderBy(asc(locations.name)),
-    s.list(locationsBoundaryResource),
-  ]);
+  const locs = await s.tx
+    .select({
+      id: locations.id,
+      code: locations.code,
+      name: locations.name,
+      city: locations.city,
+      geofence: locations.geofence,
+    })
+    .from(locations)
+    .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true)))
+    .orderBy(asc(locations.name));
+  const own = await s.list(locationsBoundaryResource);
   const mine = new Map(own.map((r) => [r.locationId, r]));
   return locs.map((l) => {
     const row = mine.get(l.id);
@@ -740,33 +735,31 @@ export interface RosterTargets {
 /** What a roster assignment can point at, for the assign form. Needs the roster permission. */
 export async function rosterTargets(s: ScopedSession): Promise<RosterTargets> {
   await s.list(shiftsResource, { limit: 1 });
-  const [peopleRows, locationRows, gradeRows, positionRows] = await Promise.all([
-    s.tx
-      .select({ id: people.id, name: people.fullName })
-      .from(people)
-      .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
-      .orderBy(asc(people.fullName)),
-    s.tx
-      .select({ id: locations.id, name: locations.name })
-      .from(locations)
-      .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true)))
-      .orderBy(asc(locations.name)),
-    s.tx
-      .select({ id: grades.id, name: grades.code })
-      .from(grades)
-      .where(and(eq(grades.orgId, s.actor.orgId), eq(grades.active, true)))
-      .orderBy(asc(grades.rank)),
-    s.tx
-      .select({ id: positions.id, code: positions.code, holder: people.fullName })
-      .from(positions)
-      .innerJoin(
-        employments,
-        and(eq(employments.positionId, positions.id), isNull(employments.endDate)),
-      )
-      .innerJoin(people, eq(people.id, employments.personId))
-      .where(eq(positions.orgId, s.actor.orgId))
-      .orderBy(asc(people.fullName)),
-  ]);
+  const peopleRows = await s.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
+    .orderBy(asc(people.fullName));
+  const locationRows = await s.tx
+    .select({ id: locations.id, name: locations.name })
+    .from(locations)
+    .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.active, true)))
+    .orderBy(asc(locations.name));
+  const gradeRows = await s.tx
+    .select({ id: grades.id, name: grades.code })
+    .from(grades)
+    .where(and(eq(grades.orgId, s.actor.orgId), eq(grades.active, true)))
+    .orderBy(asc(grades.rank));
+  const positionRows = await s.tx
+    .select({ id: positions.id, code: positions.code, holder: people.fullName })
+    .from(positions)
+    .innerJoin(
+      employments,
+      and(eq(employments.positionId, positions.id), isNull(employments.endDate)),
+    )
+    .innerJoin(people, eq(people.id, employments.personId))
+    .where(eq(positions.orgId, s.actor.orgId))
+    .orderBy(asc(people.fullName));
   return {
     people: peopleRows,
     locations: locationRows,
