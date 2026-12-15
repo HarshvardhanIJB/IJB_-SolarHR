@@ -236,16 +236,14 @@ const calendars = router({
   places: holidayManage.query(({ ctx }) =>
     ctx.scope(async (s) => {
       const t = trustedSession(s);
-      const [entities, places] = await Promise.all([
-        t.tx
-          .select({ id: legalEntities.id, name: legalEntities.legalName })
-          .from(legalEntities)
-          .where(eq(legalEntities.orgId, s.actor.orgId)),
-        t.tx
-          .select({ id: locations.id, name: locations.name, stateCode: locations.stateCode })
-          .from(locations)
-          .where(eq(locations.orgId, s.actor.orgId)),
-      ]);
+      const entities = await t.tx
+        .select({ id: legalEntities.id, name: legalEntities.legalName })
+        .from(legalEntities)
+        .where(eq(legalEntities.orgId, s.actor.orgId));
+      const places = await t.tx
+        .select({ id: locations.id, name: locations.name, stateCode: locations.stateCode })
+        .from(locations)
+        .where(eq(locations.orgId, s.actor.orgId));
       return { entities, locations: places };
     }),
   ),

@@ -55,8 +55,9 @@ export async function personCondition(s: ScopedSession, permission: string): Pro
       pending =
         kind === 'self'
           ? self
-          : Promise.all([self, resolver.team({ db: s.tx, actor: s.actor })]).then(([own, team]) => [
-              ...new Set([...own, ...team]),
+          : // One after another: both read on the session's one connection.
+            self.then(async (own) => [
+              ...new Set([...own, ...(await resolver.team({ db: s.tx, actor: s.actor }))]),
             ]);
       subjects.set(kind, pending);
     }
@@ -175,12 +176,13 @@ async function computeAccess(s: ScopedSession, personId: string): Promise<Person
       sql`exists (select 1 from people where people.id = ${personId}::uuid and ${condition}) as ${alias}`,
     );
   }
-  const self = getSubjectResolver().self({ db: s.tx, actor: s.actor });
+  // One after another: both read on the session's one connection.
+  const self = await getSubjectResolver().self({ db: s.tx, actor: s.actor });
   const result = await s.tx.execute<Record<string, boolean>>(
     sql`select ${sql.join(columns, sql`, `)}`,
   );
   const flags = result.rows[0] ?? {};
-  const isSelf = (await self).includes(personId);
+  const isSelf = self.includes(personId);
   const level = flags.full ? 'full' : flags.basic ? 'basic' : null;
   return {
     level,

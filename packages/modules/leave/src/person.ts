@@ -81,36 +81,34 @@ export async function personFacts(
   const out = new Map<string, PersonFacts>();
   if (personIds.length === 0) return out;
   const ids = [...personIds];
-  const [names, jobs, details] = await Promise.all([
-    s.tx
-      .select({ id: people.id, name: people.fullName })
-      .from(people)
-      .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, ids))),
-    s.tx
-      .select({
-        personId: employments.personId,
-        // The start of continuous service: a seat move keeps the employment and its history rows.
-        start: sql<string>`coalesce((select min(h.start_date) from employments h
-          where h.continued_by_employment_id = "employments"."id"), "employments"."start_date")::text`,
-        end: employments.endDate,
-        joined: employmentDetails.dateOfJoining,
-        type: employmentDetails.employmentType,
-      })
-      .from(employments)
-      .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
-      .where(
-        and(
-          eq(employments.orgId, s.actor.orgId),
-          inArray(employments.personId, ids),
-          isNull(employments.continuedByEmploymentId),
-        ),
-      )
-      .orderBy(sql`${employments.startDate} desc`),
-    s.tx
-      .select({ personId: personDetails.personId, gender: personDetails.gender })
-      .from(personDetails)
-      .where(and(eq(personDetails.orgId, s.actor.orgId), inArray(personDetails.personId, ids))),
-  ]);
+  const names = await s.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, ids)));
+  const jobs = await s.tx
+    .select({
+      personId: employments.personId,
+      // The start of continuous service: a seat move keeps the employment and its history rows.
+      start: sql<string>`coalesce((select min(h.start_date) from employments h
+        where h.continued_by_employment_id = "employments"."id"), "employments"."start_date")::text`,
+      end: employments.endDate,
+      joined: employmentDetails.dateOfJoining,
+      type: employmentDetails.employmentType,
+    })
+    .from(employments)
+    .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        inArray(employments.personId, ids),
+        isNull(employments.continuedByEmploymentId),
+      ),
+    )
+    .orderBy(sql`${employments.startDate} desc`);
+  const details = await s.tx
+    .select({ personId: personDetails.personId, gender: personDetails.gender })
+    .from(personDetails)
+    .where(and(eq(personDetails.orgId, s.actor.orgId), inArray(personDetails.personId, ids)));
   const gender = new Map(details.map((d) => [d.personId, d.gender?.trim().toLowerCase() ?? null]));
   for (const person of names) {
     const mine = jobs.filter((j) => j.personId === person.id);

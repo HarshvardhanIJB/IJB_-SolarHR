@@ -130,34 +130,32 @@ export async function listAdjustments(
   });
   if (rows.length === 0) return [];
   const t = trustedSession(s);
-  const [names, periods, requests] = await Promise.all([
-    namesOf(
-      t,
-      rows.map((r) => r.personId),
-    ),
-    t.tx
-      .select()
-      .from(periodClosePeriods)
-      .where(
-        and(
-          eq(periodClosePeriods.orgId, s.actor.orgId),
-          inArray(periodClosePeriods.id, [...new Set(rows.map((r) => r.periodId))]),
+  const names = await namesOf(
+    t,
+    rows.map((r) => r.personId),
+  );
+  const periods = await t.tx
+    .select()
+    .from(periodClosePeriods)
+    .where(
+      and(
+        eq(periodClosePeriods.orgId, s.actor.orgId),
+        inArray(periodClosePeriods.id, [...new Set(rows.map((r) => r.periodId))]),
+      ),
+    );
+  const requests = await t.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, ADJUSTMENT_ENTITY),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((r) => r.id),
         ),
       ),
-    t.tx
-      .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
-      .from(approvalRequests)
-      .where(
-        and(
-          eq(approvalRequests.orgId, s.actor.orgId),
-          eq(approvalRequests.entityType, ADJUSTMENT_ENTITY),
-          inArray(
-            approvalRequests.entityId,
-            rows.map((r) => r.id),
-          ),
-        ),
-      ),
-  ]);
+    );
   const periodBy = new Map(periods.map((x) => [x.id, x]));
   const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
   return rows.map((row) => ({

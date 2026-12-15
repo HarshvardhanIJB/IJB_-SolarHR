@@ -141,36 +141,36 @@ export async function getBoard(
   const visible = truncated ? rows.slice(0, MAX_CARDS) : rows;
 
   const candidateIds = [...new Set(visible.map((r) => r.pipe.candidateId))];
-  const [tagRows, dupRows] = candidateIds.length
-    ? await Promise.all([
-        s.tx
-          .select({
-            candidateId: candidateTagLinks.candidateId,
-            id: candidateTags.id,
-            name: candidateTags.name,
-            tint: candidateTags.tint,
-          })
-          .from(candidateTagLinks)
-          .innerJoin(candidateTags, eq(candidateTags.id, candidateTagLinks.tagId))
-          .where(
-            and(
-              eq(candidateTagLinks.orgId, orgId),
-              inArray(candidateTagLinks.candidateId, candidateIds),
-              eq(candidateTags.active, true),
-            ),
+  const tagRows = candidateIds.length
+    ? await s.tx
+        .select({
+          candidateId: candidateTagLinks.candidateId,
+          id: candidateTags.id,
+          name: candidateTags.name,
+          tint: candidateTags.tint,
+        })
+        .from(candidateTagLinks)
+        .innerJoin(candidateTags, eq(candidateTags.id, candidateTagLinks.tagId))
+        .where(
+          and(
+            eq(candidateTagLinks.orgId, orgId),
+            inArray(candidateTagLinks.candidateId, candidateIds),
+            eq(candidateTags.active, true),
           ),
-        s.tx
-          .select({ a: candidateDuplicates.candidateAId, b: candidateDuplicates.candidateBId })
-          .from(candidateDuplicates)
-          .where(
-            and(
-              eq(candidateDuplicates.orgId, orgId),
-              eq(candidateDuplicates.status, 'open'),
-              sql`(${candidateDuplicates.candidateAId} in ${candidateIds} or ${candidateDuplicates.candidateBId} in ${candidateIds})`,
-            ),
+        )
+    : [];
+  const dupRows = candidateIds.length
+    ? await s.tx
+        .select({ a: candidateDuplicates.candidateAId, b: candidateDuplicates.candidateBId })
+        .from(candidateDuplicates)
+        .where(
+          and(
+            eq(candidateDuplicates.orgId, orgId),
+            eq(candidateDuplicates.status, 'open'),
+            sql`(${candidateDuplicates.candidateAId} in ${candidateIds} or ${candidateDuplicates.candidateBId} in ${candidateIds})`,
           ),
-      ])
-    : [[], []];
+        )
+    : [];
   const tagsOf = new Map<string, CardView['tags']>();
   for (const t of tagRows) {
     const list = tagsOf.get(t.candidateId) ?? [];
@@ -579,32 +579,33 @@ export async function listPipelineTemplates(s: ScopedSession): Promise<{
     if (!hasPermission(s.actor, p['recruitment.application.read'])) throw new NotFoundError();
   }
   await ensureDefaultTemplate(s.tx, orgId);
-  const [templates, stages, links, gradeRows, used] = await Promise.all([
-    s.tx
-      .select()
-      .from(pipelineTemplates)
-      .where(eq(pipelineTemplates.orgId, orgId))
-      .orderBy(desc(pipelineTemplates.isDefault), asc(pipelineTemplates.name)),
-    s.tx
-      .select()
-      .from(pipelineTemplateStages)
-      .where(eq(pipelineTemplateStages.orgId, orgId))
-      .orderBy(asc(pipelineTemplateStages.position)),
-    s.tx.select().from(pipelineTemplateGrades).where(eq(pipelineTemplateGrades.orgId, orgId)),
-    s.tx
-      .select({ id: grades.id, name: sql<string>`${grades.code} || ' · ' || ${grades.label}` })
-      .from(grades)
-      .where(eq(grades.orgId, orgId))
-      .orderBy(grades.rank),
-    s.tx
-      .select({
-        id: openingStages.sourceTemplateId,
-        n: sql<number>`count(distinct ${openingStages.openingId})::int`,
-      })
-      .from(openingStages)
-      .where(eq(openingStages.orgId, orgId))
-      .groupBy(openingStages.sourceTemplateId),
-  ]);
+  const templates = await s.tx
+    .select()
+    .from(pipelineTemplates)
+    .where(eq(pipelineTemplates.orgId, orgId))
+    .orderBy(desc(pipelineTemplates.isDefault), asc(pipelineTemplates.name));
+  const stages = await s.tx
+    .select()
+    .from(pipelineTemplateStages)
+    .where(eq(pipelineTemplateStages.orgId, orgId))
+    .orderBy(asc(pipelineTemplateStages.position));
+  const links = await s.tx
+    .select()
+    .from(pipelineTemplateGrades)
+    .where(eq(pipelineTemplateGrades.orgId, orgId));
+  const gradeRows = await s.tx
+    .select({ id: grades.id, name: sql<string>`${grades.code} || ' · ' || ${grades.label}` })
+    .from(grades)
+    .where(eq(grades.orgId, orgId))
+    .orderBy(grades.rank);
+  const used = await s.tx
+    .select({
+      id: openingStages.sourceTemplateId,
+      n: sql<number>`count(distinct ${openingStages.openingId})::int`,
+    })
+    .from(openingStages)
+    .where(eq(openingStages.orgId, orgId))
+    .groupBy(openingStages.sourceTemplateId);
   const usedBy = new Map(used.map((u) => [u.id, u.n]));
   return {
     grades: gradeRows,

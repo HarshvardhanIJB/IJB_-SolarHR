@@ -746,43 +746,41 @@ export async function listLeaveRequests(
   if (rows.length === 0) return [];
   const t = trustedSession(s);
   const decorated = await decorateWithApproval(s, rows, REQUEST_ENTITY);
-  const [codes, versions, cancellations, docs] = await Promise.all([
-    t.tx
-      .select({ id: leaveTypes.id, code: leaveTypes.code, category: leaveTypes.category })
-      .from(leaveTypes)
-      .where(eq(leaveTypes.orgId, s.actor.orgId)),
-    t.tx
-      .select({ id: leaveTypeVersions.id, paid: leaveTypeVersions.paid })
-      .from(leaveTypeVersions)
-      .where(eq(leaveTypeVersions.orgId, s.actor.orgId)),
-    t.tx
-      .select()
-      .from(leaveCancellations)
-      .where(
-        and(
-          eq(leaveCancellations.orgId, s.actor.orgId),
-          eq(leaveCancellations.status, 'pending'),
-          inArray(
-            leaveCancellations.requestId,
-            rows.map((r) => r.id),
-          ),
+  const codes = await t.tx
+    .select({ id: leaveTypes.id, code: leaveTypes.code, category: leaveTypes.category })
+    .from(leaveTypes)
+    .where(eq(leaveTypes.orgId, s.actor.orgId));
+  const versions = await t.tx
+    .select({ id: leaveTypeVersions.id, paid: leaveTypeVersions.paid })
+    .from(leaveTypeVersions)
+    .where(eq(leaveTypeVersions.orgId, s.actor.orgId));
+  const cancellations = await t.tx
+    .select()
+    .from(leaveCancellations)
+    .where(
+      and(
+        eq(leaveCancellations.orgId, s.actor.orgId),
+        eq(leaveCancellations.status, 'pending'),
+        inArray(
+          leaveCancellations.requestId,
+          rows.map((r) => r.id),
         ),
       ),
-    t.tx
-      .select({ ownerId: documentsTable.ownerEntityId, n: sql<number>`count(*)::int` })
-      .from(documentsTable)
-      .where(
-        and(
-          eq(documentsTable.orgId, s.actor.orgId),
-          eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
-          inArray(
-            documentsTable.ownerEntityId,
-            rows.map((r) => r.id),
-          ),
+    );
+  const docs = await t.tx
+    .select({ ownerId: documentsTable.ownerEntityId, n: sql<number>`count(*)::int` })
+    .from(documentsTable)
+    .where(
+      and(
+        eq(documentsTable.orgId, s.actor.orgId),
+        eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
+        inArray(
+          documentsTable.ownerEntityId,
+          rows.map((r) => r.id),
         ),
-      )
-      .groupBy(documentsTable.ownerEntityId),
-  ]);
+      ),
+    )
+    .groupBy(documentsTable.ownerEntityId);
   const codeOf = new Map(codes.map((c) => [c.id, c.code]));
   const categoryOf = new Map(codes.map((c) => [c.id, c.category]));
   const paidOf = new Map(versions.map((v) => [v.id, v.paid]));

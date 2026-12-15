@@ -496,28 +496,26 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
   if (rows.length === 0) return [];
   const orgId = s.actor.orgId;
   const ids = rows.map((r) => r.id);
-  const [panel, cards, apps, titles] = await Promise.all([
-    s.tx
-      .select()
-      .from(interviewPanel)
-      .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt))),
-    s.tx
-      .select({
-        interviewId: interviewScorecards.interviewId,
-        status: interviewScorecards.status,
-        userId: interviewScorecards.interviewerUserId,
-      })
-      .from(interviewScorecards)
-      .where(inArray(interviewScorecards.interviewId, ids)),
-    s.tx
-      .select({ id: applications.id, number: applications.number, name: applications.fullName })
-      .from(applications)
-      .where(inArray(applications.id, [...new Set(rows.map((r) => r.applicationId))])),
-    s.tx
-      .select({ id: jobOpenings.id, title: jobOpenings.publicTitle })
-      .from(jobOpenings)
-      .where(inArray(jobOpenings.id, [...new Set(rows.map((r) => r.openingId))])),
-  ]);
+  const panel = await s.tx
+    .select()
+    .from(interviewPanel)
+    .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt)));
+  const cards = await s.tx
+    .select({
+      interviewId: interviewScorecards.interviewId,
+      status: interviewScorecards.status,
+      userId: interviewScorecards.interviewerUserId,
+    })
+    .from(interviewScorecards)
+    .where(inArray(interviewScorecards.interviewId, ids));
+  const apps = await s.tx
+    .select({ id: applications.id, number: applications.number, name: applications.fullName })
+    .from(applications)
+    .where(inArray(applications.id, [...new Set(rows.map((r) => r.applicationId))]));
+  const titles = await s.tx
+    .select({ id: jobOpenings.id, title: jobOpenings.publicTitle })
+    .from(jobOpenings)
+    .where(inArray(jobOpenings.id, [...new Set(rows.map((r) => r.openingId))]));
   const names = await userNames(
     s.tx,
     orgId,
@@ -1454,15 +1452,13 @@ export interface InviteFile {
 export async function getStaffInvite(s: ScopedSession, interviewId: string): Promise<InviteFile> {
   const { row } = await loadInterviewFor(s, interviewId);
   const orgId = s.actor.orgId;
-  const [ctx, panel, organizer] = await Promise.all([
-    loadApplicationUnscoped(s.tx, orgId, row.applicationId),
-    s.tx
-      .select({ name: users.name, email: users.email })
-      .from(interviewPanel)
-      .innerJoin(users, eq(users.id, interviewPanel.userId))
-      .where(and(eq(interviewPanel.interviewId, row.id), isNull(interviewPanel.removedAt))),
-    organiserOf(s.tx, orgId, row),
-  ]);
+  const ctx = await loadApplicationUnscoped(s.tx, orgId, row.applicationId);
+  const panel = await s.tx
+    .select({ name: users.name, email: users.email })
+    .from(interviewPanel)
+    .innerJoin(users, eq(users.id, interviewPanel.userId))
+    .where(and(eq(interviewPanel.interviewId, row.id), isNull(interviewPanel.removedAt)));
+  const organizer = await organiserOf(s.tx, orgId, row);
   const ics = buildInvite({
     uid: row.uid,
     sequence: row.sequence,

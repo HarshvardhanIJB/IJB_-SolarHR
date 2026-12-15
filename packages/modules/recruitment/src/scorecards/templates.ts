@@ -138,34 +138,35 @@ export async function listScorecardTemplates(s: ScopedSession): Promise<{
     throw new NotFoundError();
   }
   const orgId = s.actor.orgId;
-  const [templates, competencies, targets, gradeRows, designationRows, usage] = await Promise.all([
-    s.tx
-      .select()
-      .from(scorecardTemplates)
-      .where(eq(scorecardTemplates.orgId, orgId))
-      .orderBy(asc(scorecardTemplates.name)),
-    s.tx
-      .select()
-      .from(scorecardCompetencies)
-      .where(eq(scorecardCompetencies.orgId, orgId))
-      .orderBy(asc(scorecardCompetencies.position)),
-    s.tx.select().from(scorecardTemplateTargets).where(eq(scorecardTemplateTargets.orgId, orgId)),
-    s.tx
-      .select({ id: grades.id, name: grades.label })
-      .from(grades)
-      .where(eq(grades.orgId, orgId))
-      .orderBy(asc(grades.rank)),
-    s.tx
-      .select({ id: designations.id, name: designations.name })
-      .from(designations)
-      .where(and(eq(designations.orgId, orgId), eq(designations.active, true)))
-      .orderBy(asc(designations.name)),
-    s.tx
-      .select({ id: interviewRounds.scorecardTemplateId, n: sql<number>`count(*)::int` })
-      .from(interviewRounds)
-      .where(and(eq(interviewRounds.orgId, orgId), eq(interviewRounds.active, true)))
-      .groupBy(interviewRounds.scorecardTemplateId),
-  ]);
+  const templates = await s.tx
+    .select()
+    .from(scorecardTemplates)
+    .where(eq(scorecardTemplates.orgId, orgId))
+    .orderBy(asc(scorecardTemplates.name));
+  const competencies = await s.tx
+    .select()
+    .from(scorecardCompetencies)
+    .where(eq(scorecardCompetencies.orgId, orgId))
+    .orderBy(asc(scorecardCompetencies.position));
+  const targets = await s.tx
+    .select()
+    .from(scorecardTemplateTargets)
+    .where(eq(scorecardTemplateTargets.orgId, orgId));
+  const gradeRows = await s.tx
+    .select({ id: grades.id, name: grades.label })
+    .from(grades)
+    .where(eq(grades.orgId, orgId))
+    .orderBy(asc(grades.rank));
+  const designationRows = await s.tx
+    .select({ id: designations.id, name: designations.name })
+    .from(designations)
+    .where(and(eq(designations.orgId, orgId), eq(designations.active, true)))
+    .orderBy(asc(designations.name));
+  const usage = await s.tx
+    .select({ id: interviewRounds.scorecardTemplateId, n: sql<number>`count(*)::int` })
+    .from(interviewRounds)
+    .where(and(eq(interviewRounds.orgId, orgId), eq(interviewRounds.active, true)))
+    .groupBy(interviewRounds.scorecardTemplateId);
   const used = new Map(usage.map((u) => [u.id, u.n]));
   return {
     templates: templates.map((t) => ({
