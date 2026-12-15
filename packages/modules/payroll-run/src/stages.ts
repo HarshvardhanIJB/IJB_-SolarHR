@@ -574,9 +574,9 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   const run = await lockRunRow(s, input.runId);
   if (run.status !== 'approved') throw new ConflictError('errors.payrollRun.notApproved');
   await refuse('lock', s.actor.userId, run, s);
-  // WP-39: two runs paying the same person after exit read each other in the year to date. Held
-  // after the run's lock and before the staleness test, so the second waits for the first, then
-  // sees it locked in its year to date and is refused as stale.
+  // WP-39: two runs paying the same person read each other in the year to date. Every person of the
+  // run is held after the run's lock and before the staleness test, so the second waits for the
+  // first, then sees it locked in its year to date and is refused as stale.
   await holdAfterExitPeople(s, run.id);
   const now = new Date();
   const findings = staleFindings(

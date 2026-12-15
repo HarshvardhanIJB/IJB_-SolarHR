@@ -305,7 +305,7 @@
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
-      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid: a run of the month they left pays it first"
+      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid: a run of the month they left pays it. Leave this person out of this run, or cancel the run; any bonus this run held then shows under Not yet paid on its bonus run, for the settlement to take when it is reopened"
     }
   },
   "people": {
@@ -357,6 +357,7 @@
       "title": "Pay a former employee",
       "text": "Someone who left before this month can be paid here what fell due after they left, such as a bonus. Only one-off items are paid: no salary and no days. The run needs a different person at each stage, and never the person being paid.",
       "recovery": "A recovery they still owe, such as the recoverable balance of their final settlement, is not taken from this payment. Recover it separately.",
+      "death": "If the person has died, do not pay them here: what is due goes to their nominee or heirs outside payroll. Ask HR.",
       "none": "No former employee of this pay group can be added: nobody it last paid left before this month, or they are already in the run.",
       "left": "Left {date}",
       "label": "Former employees",

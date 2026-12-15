@@ -315,7 +315,7 @@ export async function addFormerEmployees(
     throw new ConflictError('errors.payrollRun.formerOtherGroup');
   const chosen = ids.map((id) => formers.get(id)!);
   const elsewhere = await notThroughPayroll(s, chosen);
-  if ([...elsewhere.values()].includes('not_through_payroll'))
+  if ([...elsewhere.values()].some((f) => f.reason === 'not_through_payroll'))
     throw new ConflictError('errors.payrollRun.formerNotPayable');
   if (elsewhere.size > 0) throw new ConflictError('errors.payrollRun.formerSettlementUnpaid');
   const inserted = await guardRelease(() =>

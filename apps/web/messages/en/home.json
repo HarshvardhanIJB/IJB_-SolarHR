@@ -186,6 +186,7 @@
     "payslip": {
       "title": "Your latest payslip",
       "ready": "{month} payslip is ready",
+      "readyAdvice": "{month} payment advice is ready",
       "paidOn": "Paid on {date}",
       "open": "Open"
     },

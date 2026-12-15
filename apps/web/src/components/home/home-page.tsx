@@ -140,7 +140,9 @@ function PayslipCard({ payslip }: { payslip: NonNullable<HomeData['payslip']> })
         <FileText />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-headline">{t('ready', { month: monthLabel(payslip.month) })}</p>
+        <p className="text-headline">
+          {t(payslip.afterExit ? 'readyAdvice' : 'ready', { month: monthLabel(payslip.month) })}
+        </p>
         <p className="text-callout text-text-2">
           {t('paidOn', { date: dayLabel(payslip.payDate) })}
         </p>

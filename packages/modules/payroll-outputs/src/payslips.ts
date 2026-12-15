@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, or } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lt } from '@solarhr/db/orm';
 import {
   people,
   payrollPayslips,
@@ -31,7 +31,7 @@ import {
   personCondition,
 } from '@solarhr/module-people';
 import { runChecks, runPeopleLocked, runsResource } from '@solarhr/module-payroll-run';
-import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
+import { AUDIT, DOC_TYPES, EVENTS, FILE_ACCESS, SEAL } from './constants';
 import {
   can,
   delegated,
@@ -435,7 +435,7 @@ async function renderOne(
   });
   if (firstTime && row.userId && row.notifiedAt === null) {
     await notify(s, {
-      event: 'payroll.payslip.ready',
+      event: data.afterExit ? EVENTS.adviceReady : EVENTS.slipReady,
       recipients: [row.userId],
       vars: { month: monthLabel(data.period.from) },
       link: { path: '/staff/me/payslips' },
@@ -539,8 +539,9 @@ function toView(row: SlipRow, d: PayslipData): PayslipView {
 /** The slip the caller may open: their own, or any in a run they may read. Anything else is "not found". */
 /**
  * The people the signed-in login is linked to now. A person's sign-in can change (a rehire with a new
- * one, WP-39 review): their slips follow the person, so the reader is whoever the person's record
- * names now, besides the sign-in stored when the slip was made. Nobody else gains anything.
+ * one, WP-39 review): their slips follow the person, and only the sign-in the person's record names
+ * now opens them. The sign-in stored on a slip when it was made no longer counts (a login unlinked
+ * from the person, or linked to someone else, sees none of them).
  */
 async function myPeople(s: ScopedSession): Promise<string[]> {
   if (!s.actor.userId) return [];
@@ -551,10 +552,9 @@ async function myPeople(s: ScopedSession): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-/** The slip is the signed-in person's own (stored sign-in, or the person's sign-in now). */
+/** The slip is the signed-in person's own: its person's record names this sign-in now. */
 async function ownSlip(s: ScopedSession, row: SlipRow): Promise<boolean> {
   if (!can(s, 'payroll.payslip.own') || !s.actor.userId) return false;
-  if (row.userId !== null && row.userId === s.actor.userId) return true;
   return (await myPeople(s)).includes(row.personId);
 }
 
@@ -665,15 +665,14 @@ export async function myPayslips(
   require_(s, 'payroll.payslip.own');
   if (!s.actor.userId) return [];
   const mine = await myPeople(s);
+  if (mine.length === 0) return [];
   const rows = await s.tx
     .select()
     .from(payrollPayslips)
     .where(
       and(
         eq(payrollPayslips.orgId, s.actor.orgId),
-        mine.length
-          ? or(eq(payrollPayslips.userId, s.actor.userId), inArray(payrollPayslips.personId, mine))
-          : eq(payrollPayslips.userId, s.actor.userId),
+        inArray(payrollPayslips.personId, mine),
         eq(payrollPayslips.status, 'ready'),
       ),
     )
@@ -700,6 +699,8 @@ export interface LatestPayslip {
   /** First day of the month the slip is for. */
   month: string;
   kind: PayslipData['kind'];
+  /** WP-39: a payment advice (paid after the person left), not a payslip. */
+  afterExit: boolean;
   payDate: string;
   link: string;
 }
@@ -719,6 +720,7 @@ export async function myLatestPayslip(s: ScopedSession): Promise<LatestPayslip |
         id: first.id,
         month: first.month,
         kind: first.kind,
+        afterExit: first.afterExit,
         payDate: first.payDate,
         link: first.link,
       }

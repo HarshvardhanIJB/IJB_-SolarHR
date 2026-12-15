@@ -12,6 +12,7 @@ import {
   paidReleases,
   registerFormerPaymentCheck,
   registerPayrollInputSource,
+  type FormerPaymentFinding,
   registerRunLockedHook,
   registerRunPaidHook,
   runPeopleLocked,
@@ -27,7 +28,9 @@ import {
   SETTLEMENT_SOURCE,
   SETTLEMENT_SOURCE_LABEL,
 } from './constants';
-import { delegated, trustedSession, unsealJson } from './context';
+import { can, delegated, trustedSession, unsealJson } from './context';
+import { settlementPermissions as p } from './permissions';
+import { settlementsResource } from './resources';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
 import { claimRows, lockDueRows, markClaimsPaid, releaseRunClaims } from './claims';
 import { serviceSince } from './employed';
@@ -114,28 +117,50 @@ async function employedIn(
 const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
+/** The key settlements registers its former-payment check under (processes require it by name). */
+export const FORMER_PAYMENT_CHECK = 'settlements';
+
 /**
- * WP-39 (decided): the people with a final settlement for a death (not cancelled). Their dues go to a
- * nominee or heirs outside payroll, never through payroll after they left (to their own account
- * under their PAN). Death is final for a person, so any such settlement of theirs counts.
+ * WP-39, for payroll's former-payment registry (decided): a final settlement for a death (not
+ * cancelled) means the dues go to a nominee or heirs outside payroll, never through payroll after
+ * they left; an approved settlement not yet paid is paid by a run of the month they left, with its
+ * levies (`carried` only gives a settlement to a run of its leaving month), never as one-off items
+ * after exit, and never beside them. Death is final for a person, so any such settlement of theirs
+ * counts. `told`: the asking session may read that settlement (its own scope).
  */
-export async function diedPeople(
-  t: ScopedSession,
+export async function settlementFindings(
+  s: ScopedSession,
   personIds: readonly string[],
-): Promise<Set<string>> {
-  if (personIds.length === 0) return new Set();
+): Promise<Map<string, FormerPaymentFinding>> {
+  const out = new Map<string, FormerPaymentFinding>();
+  if (personIds.length === 0) return out;
+  const t = trustedSession(s);
   const rows = await t.tx
-    .select({ personId: settlements.personId })
+    .select()
     .from(settlements)
     .where(
       and(
         eq(settlements.orgId, t.actor.orgId),
         inArray(settlements.personId, [...new Set(personIds)]),
-        eq(settlements.reason, 'death'),
         ne(settlements.status, 'cancelled'),
+        or(eq(settlements.reason, 'death'), eq(settlements.status, 'approved')),
       ),
-    );
-  return new Set(rows.map((r) => r.personId));
+    )
+    .orderBy(settlements.id);
+  const told = async (row: SettlementRow) =>
+    can(s, p['settlements.settlement.read']) &&
+    (await s.allows(settlementsResource, p['settlements.settlement.read'], row));
+  for (const row of rows) {
+    const reason = row.reason === 'death' ? 'not_through_payroll' : 'settlement_unpaid';
+    const had = out.get(row.personId);
+    if (had?.reason === 'not_through_payroll' && reason !== 'not_through_payroll') continue;
+    const seen = await told(row);
+    out.set(row.personId, {
+      reason,
+      told: had?.reason === reason ? had.told || seen : seen,
+    });
+  }
+  return out;
 }
 
 let registered = false;
@@ -144,29 +169,13 @@ export function registerSettlementPayroll(): void {
   if (registered) return;
   registered = true;
 
-  // Payroll asks before anyone is paid after exit (WP-39). A death: never through payroll after
-  // exit. An approved settlement not yet paid: a run of the month they left pays it, with its levies
-  // (`carried` only gives a settlement to a run of its leaving month); never as one-off items after
-  // exit, and never beside them.
-  registerFormerPaymentCheck(SETTLEMENT_SOURCE, async (s, people) => {
-    const t = trustedSession(s);
-    const ids = people.map((p) => p.personId);
-    const out = new Map<string, 'not_through_payroll' | 'settlement_unpaid'>();
-    if (ids.length === 0) return out;
-    const approved = await t.tx
-      .select({ personId: settlements.personId })
-      .from(settlements)
-      .where(
-        and(
-          eq(settlements.orgId, t.actor.orgId),
-          inArray(settlements.personId, ids),
-          eq(settlements.status, 'approved'),
-        ),
-      );
-    for (const r of approved) out.set(r.personId, 'settlement_unpaid');
-    for (const id of await diedPeople(t, ids)) out.set(id, 'not_through_payroll');
-    return out;
-  });
+  // Payroll asks before anyone is paid after exit (WP-39; `settlementFindings`).
+  registerFormerPaymentCheck(FORMER_PAYMENT_CHECK, (s, people) =>
+    settlementFindings(
+      s,
+      people.map((x) => x.personId),
+    ),
+  );
 
   registerPayrollInputSource({
     key: SETTLEMENT_SOURCE,

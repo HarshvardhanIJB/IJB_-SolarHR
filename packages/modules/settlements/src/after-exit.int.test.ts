@@ -19,6 +19,7 @@ import {
   addFormerEmployees,
   addOneOffPeople,
   approveRun,
+  registerFormerPaymentCheck,
   cancelRun,
   createRun,
   formerEmployeeOptions,
@@ -306,6 +307,92 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
       await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: d }));
     } finally {
       await takeDeath(death);
+    }
+    expect(await unpaidOfDev()).toMatchObject({ action: 'after_exit_start_run' });
+  });
+
+  it('a death known only from the exit case (its settlement refused or cancelled) is not paid either', async () => {
+    // Offboarding registers this check on its exit cases (its own test covers that); settlements
+    // cannot import offboarding, so a stand-in answers here as it would for a death case.
+    let told = false;
+    const stand = () =>
+      registerFormerPaymentCheck(
+        'offboarding',
+        async (_s, people) =>
+          new Map(
+            people
+              .filter((x) => x.personId === dev())
+              .map((x) => [x.personId, { reason: 'not_through_payroll' as const, told }]),
+          ),
+      );
+    let off = stand();
+    const cancelled = async (on: boolean) => {
+      const client = await pool().connect();
+      try {
+        await client.query('begin');
+        await client.query(`set local session_replication_role = replica`);
+        if (on)
+          await client.query(
+            `insert into settlements (org_id, person_id, employment_id, legal_entity_id, reason, last_working_day, status, opened_by)
+               select org_id, person_id, id, $2, 'death', end_date, 'cancelled', $3 from employments
+                where person_id = $1 and end_date = '2026-12-15'`,
+            [dev(), k.st.team.fx.entityId, k.st.preparer.userId],
+          );
+        else
+          await client.query(
+            `delete from settlements where person_id = $1 and status = 'cancelled'`,
+            [dev()],
+          );
+        await client.query('commit');
+      } finally {
+        client.release();
+      }
+    };
+    try {
+      for (const settlement of ['refused', 'cancelled'] as const) {
+        // Refused: no settlement at all. Cancelled: one for the death, cancelled (it no longer says
+        // anything to settlements' own check).
+        if (settlement === 'cancelled') await cancelled(true);
+        told = false;
+        expect(await unpaidOfDev()).toMatchObject({
+          action: null,
+          cannot: 'after_exit_not_through_payroll',
+        });
+        told = true;
+        expect(await unpaidOfDev()).toMatchObject({ action: null, cannot: 'after_exit_died' });
+        const d = (
+          await as(k.st, k.st.preparer, (s) =>
+            createRun(s, {
+              payGroupId: k.st.team.payGroupId,
+              kind: 'supplementary',
+              month: '2027-01',
+              label: `Death case, settlement ${settlement}`,
+              payDate: '2027-01-28',
+            }),
+          )
+        ).id;
+        expect(
+          await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: d })),
+        ).toEqual([]);
+        expect(
+          await refusal(
+            as(k.st, k.st.preparer, (s) => addFormerEmployees(s, { runId: d, personIds: [dev()] })),
+          ),
+        ).toContain('errors.payrollRun.formerNotPayable');
+        // Recorded after he was added: blocked at compute, no claim.
+        off();
+        await as(k.st, k.st.preparer, (s) =>
+          addFormerEmployees(s, { runId: d, personIds: [dev()] }),
+        );
+        off = stand();
+        await k.compute(d);
+        expect((await rowOf(d))!.issueCodes).toContain('NOT_THROUGH_PAYROLL');
+        expect((await devBonus()).claimRunPersonId).toBeNull();
+        await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: d }));
+        if (settlement === 'cancelled') await cancelled(false);
+      }
+    } finally {
+      off();
     }
     expect(await unpaidOfDev()).toMatchObject({ action: 'after_exit_start_run' });
   });
@@ -857,7 +944,7 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     expect(left).toHaveLength(1);
   });
 
-  it('a person with a new sign-in (rehired) keeps their payment advice; nobody else gains it', async () => {
+  it('a slip opens only through the sign-in linked to its person now (a rehire keeps it; an old login loses it)', async () => {
     const run = runs[0]!;
     const [slip] = await db()
       .select()
@@ -869,27 +956,54 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
           isNull(payrollPayslips.releasedFromRunId),
         ),
       );
+    expect(slip!.userId).toBe(devLogin.userId);
     // His record now names a new sign-in (the slip still stores the old one).
     const renewed = await addEmployeeLogin(k.t, {
       name: `${k.st.team.fx.names.dev} (new sign-in)`,
       personId: dev(),
       roleKey: 'former_employee',
     });
-    expect(slip!.userId).toBe(devLogin.userId);
     const mine = await as(k.st, renewed, (s) => myPayslips(s, {}));
-    expect(mine.map((x) => x.id)).toContain(slip!.id);
     expect(mine.find((x) => x.id === slip!.id)?.afterExit).toBe(true);
     expect(
       (await as(k.st, renewed, (s) => openPayslip(s, { slipId: slip!.id }))).afterExit,
     ).toEqual({ exitDate: '2026-12-15' });
-    // The old sign-in, stored on the slip, still opens it; someone else's own right still does not.
-    await expect(
-      as(k.st, devLogin, (s) => openPayslip(s, { slipId: slip!.id })),
-    ).resolves.toBeDefined();
+    // The old sign-in, stored on the slip but linked to nobody now, opens nothing.
+    expect(await as(k.st, devLogin, (s) => myPayslips(s, {}))).toEqual([]);
     expect(
-      await refusal(as(k.st, k.st.employees.bala, (s) => openPayslip(s, { slipId: slip!.id }))),
+      await refusal(as(k.st, devLogin, (s) => openPayslip(s, { slipId: slip!.id }))),
     ).toContain('errors.core.notFound');
-    await pool().query(`update people set user_id = $1 where id = $2`, [devLogin.userId, dev()]);
+    // Linked to someone else, it sees only that person's slips, never Dev's.
+    const bala = k.person('bala');
+    const [balaWas] = (
+      await pool().query<{ user_id: string | null }>(`select user_id from people where id = $1`, [
+        bala,
+      ])
+    ).rows;
+    await pool().query(`update people set user_id = $1 where id = $2`, [devLogin.userId, bala]);
+    try {
+      const balaSlips = new Set(
+        (
+          await db()
+            .select({ id: payrollPayslips.id })
+            .from(payrollPayslips)
+            .where(eq(payrollPayslips.personId, bala))
+        ).map((r) => r.id),
+      );
+      const seen = await as(k.st, devLogin, (s) => myPayslips(s, {}));
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((x) => balaSlips.has(x.id))).toBe(true);
+      expect(seen.map((x) => x.id)).not.toContain(slip!.id);
+      expect(
+        await refusal(as(k.st, devLogin, (s) => openPayslip(s, { slipId: slip!.id }))),
+      ).toContain('errors.core.notFound');
+    } finally {
+      await pool().query(`update people set user_id = $1 where id = $2`, [
+        balaWas?.user_id ?? null,
+        bala,
+      ]);
+      await pool().query(`update people set user_id = $1 where id = $2`, [devLogin.userId, dev()]);
+    }
   });
 
   // ---- Tax: the year to date of a payment after exit (review of 7171b89) ----

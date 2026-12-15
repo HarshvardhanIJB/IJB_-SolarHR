@@ -820,7 +820,9 @@ export async function afterExitBasis(
     let comp: AfterExitBasis['comp'] = null;
     const notHere = elsewhere.get(row.personId);
     if (notHere)
-      problems.push(notHere === 'settlement_unpaid' ? 'SETTLEMENT_UNPAID' : 'NOT_THROUGH_PAYROLL');
+      problems.push(
+        notHere.reason === 'settlement_unpaid' ? 'SETTLEMENT_UNPAID' : 'NOT_THROUGH_PAYROLL',
+      );
     else if (members.has(row.personId)) problems.push('EMPLOYED_IN_PERIOD');
     else if (!former || former.employmentId !== row.employmentId)
       problems.push('NOT_FORMER_EMPLOYEE');
@@ -916,9 +918,10 @@ async function afterExitHistory(
 }
 
 /**
- * Holds, until the transaction ends, every person this run pays after exit (in person order, after
- * the run's own lock): two runs paying the same person lock one after the other, so the second sees
- * the first locked in its year to date and is refused as stale.
+ * Holds, until the transaction ends, every person this run pays (in person order, after the run's
+ * own lock): two runs paying the same person lock one after the other, so the second sees the first
+ * locked in its year to date and is refused as stale. Every person, not only those paid after exit,
+ * so the leaving month's own run cannot lock unseen beside a payment after exit (review of 14e48a4).
  */
 export async function holdAfterExitPeople(s: ScopedSession, runId: string): Promise<void> {
   const rows = await s.tx
@@ -928,7 +931,6 @@ export async function holdAfterExitPeople(s: ScopedSession, runId: string): Prom
       and(
         eq(payrollRunPeople.orgId, s.actor.orgId),
         eq(payrollRunPeople.runId, runId),
-        eq(payrollRunPeople.afterExit, true),
         ne(payrollRunPeople.state, 'excluded'),
       ),
     )

@@ -2,13 +2,17 @@ import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
 import { payrollRunPeople, payrollRuns, settlements, type bonusRuns } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { employmentFactsList } from '@solarhr/module-compensation';
-import { afterExitPayGroups, payGroupsOfPeople, runsResource } from '@solarhr/module-payroll-run';
+import {
+  afterExitPayGroups,
+  notThroughPayroll,
+  payGroupsOfPeople,
+  runsResource,
+} from '@solarhr/module-payroll-run';
 import type { SettlementResult } from '@solarhr/payroll';
 import { claimLive, holderOf, type BonusRow } from './claims';
 import { can, delegated, trustedSession, unsealJson } from './context';
 import { settlementPermissions as p } from './permissions';
 import { SEAL } from './constants';
-import { diedPeople } from './payroll';
 import { bonusPayer, unpaidNext, type UnpaidActionCode, type UnpaidCannotCode } from './pure';
 import { settlementsResource } from './resources';
 import { payerSettlements } from './service';
@@ -241,15 +245,28 @@ export async function bonusUnpaid(
           ),
         )
     : [];
-  // Decided: the dues of someone who has died are not paid through payroll after exit.
-  const died = await diedPeople(t, notEmployed);
-  const mayReadSettlements = can(s, p['settlements.settlement.read']);
+  // Decided: the dues of someone who has died are not paid through payroll after exit. Every
+  // registered check is asked (settlements' own, offboarding's exit cases); "has died" is said only
+  // to someone who may read the record it comes from, everyone else gets the neutral words.
+  const died = new Map(
+    [
+      ...(await notThroughPayroll(
+        s,
+        notEmployed.map((personId) => ({ personId, employmentId: '' })),
+      )),
+    ].filter(([, f]) => f.reason === 'not_through_payroll'),
+  );
   const afterExitOf = (personId: string) => {
     if (!exitGroups.has(personId)) return null;
-    const notThroughPayroll = died.has(personId);
+    const notPaidHere = died.has(personId);
     const payGroupId = exitGroups.get(personId) ?? null;
     if (!payGroupId)
-      return { payGroupId: null, monthLocked: false, draftRunId: null, notThroughPayroll };
+      return {
+        payGroupId: null,
+        monthLocked: false,
+        draftRunId: null,
+        notThroughPayroll: notPaidHere,
+      };
     const mine = monthRuns.filter((r) => r.payGroupId === payGroupId);
     const draftRunId =
       mine.find(
@@ -268,7 +285,7 @@ export async function bonusUnpaid(
           : state
             ? ('included' as const)
             : ('absent' as const),
-      notThroughPayroll,
+      notThroughPayroll: notPaidHere,
     };
   };
 
@@ -365,7 +382,7 @@ export async function bonusUnpaid(
     const exitAction = mayPrepare && (next.action === 'after_exit_start_run' || runAction);
     const forPayroll = !mayPrepare && (next.action === 'after_exit_start_run' || runAction);
     const cannotNow =
-      next.cannot === 'after_exit_not_through_payroll' && mayReadSettlements
+      next.cannot === 'after_exit_not_through_payroll' && died.get(row.personId)?.told
         ? ('after_exit_died' as const)
         : next.cannot;
     out.push({

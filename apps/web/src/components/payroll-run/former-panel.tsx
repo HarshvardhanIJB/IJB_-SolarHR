@@ -37,6 +37,10 @@ export function FormerPanel({ run }: { run: RunDetail }) {
       <CardHeader title={t('title')} subtitle={t('text')} />
       <div className="flex flex-col gap-3">
         <Banner tone="info" title={t('recovery')} />
+        {/* A death recorded outside offboarding (a typed exit reason) is not known to payroll. */}
+        <p className="text-callout text-text-2" data-testid="former-death-note">
+          {t('death')}
+        </p>
         {options.isLoading && <Skeleton className="h-16" rounded="card" />}
         {options.isError && <LoadError query={options} title={errorText(options.error)} />}
         {options.isSuccess && list.length === 0 && (
