@@ -40,10 +40,6 @@ const STAFF = [
   'officeadmin',
 ] as const;
 
-const NO_ACCESS = "You don't have access to this";
-const NO_ACCESS_FAULT =
-  'Product fault: hiring tabs are offered to sign-ins the screens refuse (links on offers and requisitions).';
-
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
@@ -537,52 +533,6 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Product fault: holidays and requests wait on balances; while those load or fail, both read as empty.',
     fault: true,
     branch: 'claude/leave-unknown-not-empty',
-  },
-  ...[
-    '/staff/hiring/candidates',
-    '/staff/hiring/interview-settings',
-    '/staff/hiring/interviews',
-    '/staff/hiring/job-descriptions',
-    '/staff/hiring/onboarding',
-    '/staff/hiring/openings',
-    '/staff/hiring/pipeline-settings',
-    '/staff/hiring/requisitions',
-    '/staff/hiring/sources',
-    '/staff/hiring/talent-pool',
-  ].map((screen): Allowed => ({
-    screen,
-    text: NO_ACCESS,
-    who: ['payroll', 'payrollexec', 'director', 'admin', 'manager', 'hrexec'],
-    sort: 'd',
-    why: NO_ACCESS_FAULT,
-    fault: true,
-    branch: 'claude/links-without-access',
-  })),
-  {
-    screen: '/staff/me',
-    text: 'Record not found',
-    who: ['former'],
-    sort: 'd',
-    why: 'Product fault: “My record” leads the former employee to a record closed to them.',
-    fault: true,
-  },
-  {
-    screen: '/staff/people',
-    text: 'No people yet',
-    who: ['former'],
-    sort: 'd',
-    why: 'Product fault: the People entry is shown to the former employee, who has no access.',
-    fault: true,
-    branch: 'claude/links-without-access',
-  },
-  {
-    screen: '/staff/people/[id]',
-    text: 'Record not found',
-    who: ['itsupport', 'officeadmin'],
-    sort: 'd',
-    why: 'Product fault: links from assets lead to people outside these sign-ins’ scope.',
-    fault: true,
-    branch: 'claude/links-without-access',
   },
 ];
 
