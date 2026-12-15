@@ -124,7 +124,8 @@ const DESIGN_APPLICANTS: Applicant[] = [
   {
     name: 'Hema Demo-Iyengar',
     phone: '9000030012',
-    stage: 'new',
+    // In the interview stage, so the engineering team's "In interview" view has someone.
+    stage: 'interview',
     experience: 2,
     location: 'Mumbai',
   },
