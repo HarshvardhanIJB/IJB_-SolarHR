@@ -265,6 +265,11 @@ async function ensurePerson(
     .from(employmentDetails)
     .where(eq(employmentDetails.employmentId, employment.id));
   if (!details) {
+    // Confirmed when the grade's probation (the grade policy's months) ended.
+    const confirmationDate =
+      member.onProbation || member.fixedTerm
+        ? null
+        : await confirmationOf(ctx, member.seat.grade, member.joined);
     await ctx.as(HR, (s) =>
       updateEmploymentDetails(s, employment.id, {
         dateOfJoining: member.joined,
@@ -273,11 +278,7 @@ async function ensurePerson(
           : member.onProbation
             ? 'probation'
             : 'permanent',
-        // Confirmed when the grade's probation (the grade policy's months) ended.
-        confirmationDate:
-          member.onProbation || member.fixedTerm
-            ? null
-            : await confirmationOf(ctx, member.seat.grade, member.joined),
+        confirmationDate,
       }),
     );
   }
