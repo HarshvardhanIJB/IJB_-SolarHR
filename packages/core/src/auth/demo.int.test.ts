@@ -15,6 +15,10 @@ import {
 import { createDevOtpSender, type DevOtpSender } from './otp-sender';
 import { provisionStaffUser } from './provision';
 
+/** The panel keys the core seed makes; the demo story adds the others on a demo deployment. */
+const STORY_KEYS = new Set(['payrollexec', 'itsupport', 'officeadmin', 'former']);
+const SEEDED_KEYS = DEMO_PEOPLE_ORDER.filter((key) => !STORY_KEYS.has(key));
+
 const BASE = 'http://localhost:3000';
 const gate = await databaseTestGate();
 let ipCounter = 0;
@@ -84,34 +88,31 @@ describe.skipIf(!gate.available)('demo mode (database)', () => {
 
   it('lists the seeded demo people by role, in panel order', async () => {
     const people = await listDemoPeople(t.client.db, t.orgId);
-    expect(people.map((p) => p.key)).toEqual([...DEMO_PEOPLE_ORDER]);
+    expect(people.map((p) => p.key)).toEqual(SEEDED_KEYS);
     expect(people.find((p) => p.key === 'candidate')?.userType).toBe('candidate');
     expect(people.find((p) => p.key === 'hradmin')?.userType).toBe('staff');
   });
 
-  it.each(DEMO_PEOPLE_ORDER)(
-    'signs in as %s from the panel, with an audited session',
-    async (key) => {
-      const result = await call(demoAuth, '/demo/sign-in', { key });
-      expect(result.status).toBe(200);
-      expect(result.json).toMatchObject({
-        ok: true,
-        redirect: key === 'candidate' ? '/candidate' : '/staff',
-      });
-      expect(hasSession(result.cookie)).toBe(true);
-      // The cookie is a real session for that person.
-      const response = await demoAuth.handler(
-        new Request(`${BASE}/api/auth/get-session`, { headers: { cookie: result.cookie } }),
-      );
-      const body = (await response.json()) as { user: { email: string } };
-      expect(body.user.email).toBe(`${key}@demo.solarhr.test`);
-      const audited = await t.client.db
-        .select({ action: auditLog.action })
-        .from(auditLog)
-        .where(eq(auditLog.entityId, t.userId(key)));
-      expect(audited.some((row) => row.action === 'auth.sign_in')).toBe(true);
-    },
-  );
+  it.each(SEEDED_KEYS)('signs in as %s from the panel, with an audited session', async (key) => {
+    const result = await call(demoAuth, '/demo/sign-in', { key });
+    expect(result.status).toBe(200);
+    expect(result.json).toMatchObject({
+      ok: true,
+      redirect: key === 'candidate' ? '/candidate' : '/staff',
+    });
+    expect(hasSession(result.cookie)).toBe(true);
+    // The cookie is a real session for that person.
+    const response = await demoAuth.handler(
+      new Request(`${BASE}/api/auth/get-session`, { headers: { cookie: result.cookie } }),
+    );
+    const body = (await response.json()) as { user: { email: string } };
+    expect(body.user.email).toBe(`${key}@demo.solarhr.test`);
+    const audited = await t.client.db
+      .select({ action: auditLog.action })
+      .from(auditLog)
+      .where(eq(auditLog.entityId, t.userId(key)));
+    expect(audited.some((row) => row.action === 'auth.sign_in')).toBe(true);
+  });
 
   it('refuses anyone who is not a listed demo person, and disabled demo people', async () => {
     expect((await call(demoAuth, '/demo/sign-in', { key: 'someone-else' })).status).toBe(400);

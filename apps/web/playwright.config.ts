@@ -69,7 +69,9 @@ if (process.env.E2E_PIN_NOW) {
 const demoPort = port + 1;
 const demoRun =
   process.env.E2E_DEMO === 'true' ||
-  process.argv.some((argument) => argument === 'demo' || argument === '--project=demo');
+  process.argv.some((argument) =>
+    ['demo', 'demo-tour', '--project=demo', '--project=demo-tour'].includes(argument),
+  );
 const demoDatabaseUrl = (() => {
   const url = new URL(
     process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
@@ -1588,6 +1590,22 @@ export default defineConfig({
     {
       name: 'demo',
       testMatch: /demo\/.*\.spec\.ts/,
+      testIgnore: /demo\/tour\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${demoPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The demo story's tour of every sign-in and area: after `demo`, one test at a time (the file
+    // runs serially), so its many routes do not compile on the dev server beside demo's own tests.
+    {
+      name: 'demo-tour',
+      testMatch: /demo\/tour\.spec\.ts/,
+      dependencies: ['demo'],
+      fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${demoPort}`,

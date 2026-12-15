@@ -426,7 +426,7 @@ jobs:
               # Not `off*`: that pattern is also every `offers` project.
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
-              demo) projects='demo' only=E2E_DEMO ;;
+              demo) projects='demo demo-tour' only=E2E_DEMO ;;
               *)
                 echo "::error::Unknown group: $group"
                 exit 1

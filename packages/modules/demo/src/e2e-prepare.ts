@@ -37,6 +37,7 @@ const result = spawnSync('pnpm', ['release'], {
     ...process.env,
     DATABASE_URL: target.toString(),
     DEMO_MODE: 'true',
+    DEMO_STORY_RENDER: 'true',
     NODE_ENV: 'development',
   },
 });

@@ -21,11 +21,15 @@
       "hradmin": "HR admin",
       "hrexec": "HR executive",
       "payroll": "Payroll",
+      "payrollexec": "Payroll executive",
       "manager": "Manager",
       "employee": "Employee",
       "director": "Director",
       "admin": "System administrator",
       "interviewer": "Interviewer",
+      "itsupport": "IT support",
+      "officeadmin": "Office administration",
+      "former": "Former employee",
       "candidate": "Candidate"
     },
     "signIn": "Sign in"
@@ -82,6 +86,9 @@
       "director": "Director",
       "employee": "Employee",
       "candidate": "Candidate",
+      "it_support": "IT support",
+      "office_admin": "Office administration",
+      "former_employee": "Former employee",
       "staff": "Staff"
     }
   },
