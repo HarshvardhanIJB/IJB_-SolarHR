@@ -9,6 +9,8 @@ import {
   leaveHolidayCalendarVersions,
   leaveHolidays,
   leaveRequests,
+  periodCloseOvertime,
+  periodClosePeriods,
   periodCloseRequests,
   leaveTypes,
   people,
@@ -35,6 +37,7 @@ import {
 } from '@solarhr/module-leave';
 import {
   CLOSE_ENTITY,
+  computePeriodOvertime,
   convertRemainingAbsences,
   lineOverview,
   periodsFor,
@@ -514,6 +517,46 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
     await ctx.approveAll(REQUEST_ENTITY, request.id, ['manager', HR, HR_CHECKER], decided);
     tally.add('leave requests added');
   });
+}
+
+/**
+ * Overtime of the open period, worked out by the engineering manager for their team (the right the
+ * product gives the manager), once a period: the days so far, from the story's punches.
+ */
+async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
+  if (!(await ctx.hasUser('manager'))) return;
+  const yesterday = ctx.clock.yesterday;
+  for (const entity of line.entities) {
+    const [period] = await ctx.db
+      .select({ id: periodClosePeriods.id })
+      .from(periodClosePeriods)
+      .where(
+        and(
+          eq(periodClosePeriods.orgId, ctx.orgId),
+          eq(periodClosePeriods.legalEntityId, entity.id),
+          eq(periodClosePeriods.status, 'open'),
+          lte(periodClosePeriods.fromDate, yesterday),
+          gte(periodClosePeriods.toDate, yesterday),
+        ),
+      );
+    if (!period) continue;
+    const [worked] = await ctx.db
+      .select({ id: periodCloseOvertime.id })
+      .from(periodCloseOvertime)
+      .where(eq(periodCloseOvertime.periodId, period.id))
+      .limit(1);
+    if (worked) continue;
+    const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+    ctx.clock.pin(ctx.clock.now);
+    const summary = await ctx.as('manager', (s) =>
+      computePeriodOvertime(
+        s,
+        { periodId: period.id, personIds: [...storyIds] },
+        { now: ctx.clock.now },
+      ),
+    );
+    tally.add('overtime worked out', summary.created);
+  }
 }
 
 /** Days covered by leave that is approved or still waiting (no punches are made on them). */
@@ -1150,6 +1193,7 @@ export const timeChapter: Chapter = {
       }
     }
     await outToday(ctx, tally, holidays, places);
+    await part(tally, 'the overtime of the open period', () => openOvertime(ctx, tally, line));
     ctx.clock.pin(ctx.clock.now);
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },

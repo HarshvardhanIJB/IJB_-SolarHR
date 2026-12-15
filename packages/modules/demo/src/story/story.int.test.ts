@@ -86,6 +86,7 @@ const STORY_TABLES = [
   'statutory_register_files',
   'allowance_exceptions',
   'approval_delegations',
+  'period_close_overtime',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -109,6 +110,8 @@ const TIME_TABLES = new Set([
   'leave_requests',
   // The director's coming week away, made again once it has passed.
   'approval_delegations',
+  // The overtime of each open period, worked out once it has days.
+  'period_close_overtime',
 ]);
 
 /** `pnpm release` on a database, the way a deployment runs it (the story draws letters itself unless told not to). */
