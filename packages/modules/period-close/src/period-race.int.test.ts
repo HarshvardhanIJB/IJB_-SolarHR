@@ -8,6 +8,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { materialisePeriods } from './index';
+import { lockFor, periodsLock } from './locks';
 import { createTeamFixture, seedPeriodCloseForTest, type TeamFixture } from './testing';
 
 /*
@@ -111,5 +112,44 @@ describe.skipIf(!gate.available)('creating the same period at once (database)', 
     expect(await auditsFor(stored[0]!.id)).toBe(1);
     await as((s) => materialisePeriods(s, { legalEntityId: fx.entityId, ...RANGE(day) }));
     expect(await auditsFor(stored[0]!.id)).toBe(1);
+  });
+  it('does not take the lock when every period already exists: a reader never waits for a writer', async () => {
+    const day = '2026-10-01'; // created by the first test, so nothing is missing
+    expect(await rowsFor('2026-09-26')).toHaveLength(1);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    // Another transaction (a long payroll run, say) holds the entity's period lock.
+    const holder = as(async (s) => {
+      await lockFor(s, periodsLock(t.orgId, fx.entityId));
+      locked();
+      await held;
+    });
+    await lockTaken;
+    const reader = as((s) => materialisePeriods(s, { legalEntityId: fx.entityId, ...RANGE(day) }));
+    // The reader must come back while the lock is still held; if it queues behind it, that is a defect.
+    let stop = false;
+    const queued = (async () => {
+      while (!stop) {
+        const { rows } = await t.client.db.execute<{ n: number }>(
+          sql`select count(*)::int as n from pg_stat_activity
+               where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        if ((rows[0]?.n ?? 0) > 0) return 'waited' as const;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      return 'stopped' as const;
+    })();
+    const outcome = await Promise.race([reader.then(() => 'returned' as const), queued]);
+    stop = true;
+    release();
+    await holder;
+    expect(outcome).toBe('returned');
+    expect((await reader)[0]!.fromDate).toBe('2026-09-26');
   });
 });

@@ -189,10 +189,6 @@ export async function materialisePeriods(
 ): Promise<PeriodRow[]> {
   const spans = await generatedSpans(t, input.legalEntityId, input);
   if (spans.length === 0) return [];
-  // Two requests that find a period missing must not both create it: the second waits here until the
-  // first has committed, then reads the row. (The unique index below is the last line of defence.)
-  await lockFor(t, periodsLock(t.actor.orgId, input.legalEntityId));
-  const out: PeriodRow[] = [];
   const read = async (from: string) => {
     const [row] = await t.tx
       .select()
@@ -206,6 +202,20 @@ export async function materialisePeriods(
       );
     return row ?? null;
   };
+  // Nearly every call only reads: when every period exists nothing is locked and nobody waits.
+  const found: PeriodRow[] = [];
+  for (const span of spans) {
+    const row = await read(span.from);
+    if (!row) break;
+    found.push(row);
+  }
+  if (found.length === spans.length) return found;
+  // Something is missing. Two requests that both find it missing must not both create it: the second
+  // waits here until the first has committed, reads again and inserts only what is still missing. The
+  // lock is held to the end of the transaction, so a caller that goes through several legal entities
+  // does so in a fixed order (sorted by id). The unique index below is the last line of defence.
+  await lockFor(t, periodsLock(t.actor.orgId, input.legalEntityId));
+  const out: PeriodRow[] = [];
   for (const span of spans) {
     const existing = await read(span.from);
     if (existing) {
