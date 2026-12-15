@@ -8,12 +8,20 @@ import {
   users,
 } from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
-import { SEAL } from './constants';
+import { COUNTRY, SEAL } from './constants';
 import { afterExitBasis, currentFingerprint } from './compute';
-import { namesOf, require_ } from './context';
-import { attendancePeriodOf, compensationOf, loadMembers, loadRun } from './gather';
+import { delegated, namesOf, require_ } from './context';
+import {
+  attendancePeriodOf,
+  compensationOf,
+  declaredForYear,
+  loadMembers,
+  loadRun,
+} from './gather';
+import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
 import { staleFindings, type Fingerprint } from './pure';
@@ -38,6 +46,7 @@ export type CheckKey =
   | 'unverified_rules'
   | 'joiners'
   | 'leavers'
+  | 'old_tax_declaration'
   | 'not_in_attendance'
   // WP-39: people paid after they left.
   | 'after_exit'
@@ -104,6 +113,20 @@ async function unverifiedRuleNames(s: ScopedSession, totalsEnc: string | null): 
     .map((k) => labels.get(k) ?? '')
     .filter((x) => x !== '')
     .sort();
+}
+
+/** The income-tax pack's tax year in force on a date (the run's pay date); null when none is. */
+async function taxYearOn(s: ScopedSession, date: string) {
+  try {
+    const r = (await policyBook(s)).resolve('income_tax', { date, scope: { country: COUNTRY } });
+    return {
+      start: r.date('tax_year_start'),
+      end: r.date('tax_year_end'),
+      label: r.text('tax_year'),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** The checks of a run. Needs `payroll.run.read`; no figure is returned. */
@@ -292,6 +315,29 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     count: 0,
     link: { kind: 'person', section: 'record' },
   });
+
+  // A joining tax declaration from an earlier tax year is not used in this one (an earlier employer's
+  // pay, the declared heads, the regime): the default regime and nothing declared apply until there is
+  // a yearly declaration. Each person is named with the year their declaration is for.
+  const runYear = await taxYearOn(s, run.payDate);
+  if (runYear) {
+    const years = await joiningDeclarationYears(
+      delegated(s, ['onboarding.case.read']),
+      // WP-39: not someone paid after they left. They can no longer declare, and the tax of a payment
+      // after exit is the payment year's: the regime that year's last run used, else the default.
+      live.filter((r) => !r.afterExit).map((r) => r.personId),
+    );
+    out({
+      key: 'old_tax_declaration',
+      severity: 'warning',
+      items: live
+        .filter((r) => !r.afterExit)
+        .filter((r) => years.has(r.personId) && !declaredForYear(years.get(r.personId)!, runYear))
+        .map((r) => item(r.personId, names, years.get(r.personId)?.label ?? null)),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+  }
 
   // Compute state.
   if (draft) {

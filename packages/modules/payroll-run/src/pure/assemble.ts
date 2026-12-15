@@ -359,12 +359,11 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       : {}),
   };
 
-  // After exit: the last regime on record (this year's months, else the latest earlier month of any
-  // year), else the declaration or the pack's default the caller passed.
-  const lastRegime =
-    months.at(-1)?.regime ??
-    [...earlier].reverse().find((r) => r.result.taxSheet?.monthRecord)?.result.taxSheet?.monthRecord
-      .regime;
+  // After exit: the regime of the last month on record in the tax year of the payment (so a leaver is
+  // never switched between two payments of one year), else what the caller passed: the joining
+  // declaration in the year they joined, else the pack's default. A regime is a choice for one tax
+  // year, so none is carried from an earlier one (joining-tax-year fix).
+  const lastRegime = months.at(-1)?.regime;
   const regime = afterExit && lastRegime ? lastRegime : args.tax.regime;
 
   const input: EmployeeInput = {

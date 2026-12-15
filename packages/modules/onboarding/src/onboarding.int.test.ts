@@ -49,6 +49,7 @@ import {
   getMyAgreement,
   getMyTaxAmounts,
   insuranceElection,
+  joiningDeclarationYears,
   joiningTaxDeclaration,
   markMyToFollow,
   markOriginalSeen,
@@ -1159,6 +1160,20 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       taxDeductedPaise: 2500000n,
     });
     expect(declared!.joinsMidYear).toBe(true);
+    // The declaration is for the tax year of the joining date (the income-tax pack's year then).
+    const joined = (
+      await q<{ joining_date: string }>(
+        `select to_char(joining_date, 'YYYY-MM-DD') as joining_date from onboarding_cases where id = $1`,
+        [caseId],
+      )
+    )[0]!.joining_date;
+    expect(declared!.joiningDate).toBe(joined);
+    expect(declared!.taxYear).not.toBeNull();
+    expect(declared!.taxYear!.start <= joined && joined <= declared!.taxYear!.end).toBe(true);
+    expect(declared!.taxYear!.label).toMatch(/^\d{4}-\d{2}$/);
+    // The year alone, for the run's checks: no amount, so nothing is revealed or audited.
+    const years = await as(taxReader, (s) => joiningDeclarationYears(s, [personId]));
+    expect(years.get(personId)).toEqual(declared!.taxYear);
     const reveals = await q<{ metadata: { reason: string } }>(
       `select metadata from audit_log where action = 'reveal' and entity_type = 'onboarding.tax' and actor_user_id = $1`,
       [taxReader.id],

@@ -273,6 +273,10 @@
         "title": "People who left this month",
         "text": "Their pay stops on their last day. Hold them here if their final settlement is to follow."
       },
+      "old_tax_declaration": {
+        "title": "No tax declaration for this tax year",
+        "text": "These people declared their tax when they joined, in the tax year shown beside each name. That declaration is not used this year: no earlier employer's pay, no declared deductions, and the default regime, until they declare for this year."
+      },
       "not_in_attendance": {
         "title": "No attendance record",
         "text": "These people have no record in the attendance period."

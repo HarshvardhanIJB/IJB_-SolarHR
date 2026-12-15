@@ -45,8 +45,13 @@ export {
 } from './forms';
 export { mediaTypesFor, type ItemDocument, type UploadTypeInfo } from './files';
 export { runFollowSweep, type FollowSweepResult } from './reminders';
-export { insuranceElection, joiningTaxDeclaration, type InsuranceElection } from './exports';
-export type { JoiningTaxDeclaration, TaxView, ConsentView } from './sections-misc';
+export {
+  insuranceElection,
+  joiningDeclarationYears,
+  joiningTaxDeclaration,
+  type InsuranceElection,
+} from './exports';
+export type { JoiningTaxDeclaration, TaxView, TaxYear, ConsentView } from './sections-misc';
 export type { IdentityView, BankView } from './sections-sealed';
 export { onboardingEvents } from './notify';
 export { consentsInput, taxInput, insuranceInput, taxRegimesAt } from './sections-misc';

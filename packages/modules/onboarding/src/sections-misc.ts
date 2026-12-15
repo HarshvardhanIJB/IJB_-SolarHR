@@ -95,6 +95,28 @@ const consents: SectionModule = {
 /** The country the rule packs are scoped to (the product serves one). */
 const COUNTRY = 'IN';
 
+/** A tax year as the income-tax pack defines it (first day, last day, label such as 2026-27). */
+export interface TaxYear {
+  start: string;
+  end: string;
+  label: string;
+}
+
+/** The income-tax pack's tax year in force on a date; null when no income-tax rule is in force then. */
+export async function taxYearAt(s: ScopedSession, date: string): Promise<TaxYear | null> {
+  const book = await loadRuleBook(trustedSession(s));
+  try {
+    const r = book.resolve('income_tax', { date, scope: { country: COUNTRY } });
+    return {
+      start: r.date('tax_year_start'),
+      end: r.date('tax_year_end'),
+      label: r.text('tax_year'),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** The regimes the income tax pack offers on a date, and its default; null when no rule is in force. */
 export async function taxRegimesAt(
   s: ScopedSession,
@@ -417,6 +439,14 @@ export const miscSections: Record<string, SectionModule> = { consents, tax, insu
 export interface JoiningTaxDeclaration {
   personId: string;
   caseId: string;
+  /** The day the person joined (the onboarding case's joining date). */
+  joiningDate: string;
+  /**
+   * The tax year the declaration is for: the income-tax pack's year in force on the joining date. Its
+   * earlier employer's pay, its declared heads and its regime belong to that year only. Null when no
+   * income-tax rule is in force on the joining date.
+   */
+  taxYear: TaxYear | null;
   regime: string | null;
   regimeAsOf: string | null;
   /** Declared amount per head, paise. */

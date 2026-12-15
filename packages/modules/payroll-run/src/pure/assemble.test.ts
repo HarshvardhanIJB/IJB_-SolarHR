@@ -667,11 +667,17 @@ describe('input assembly for a payment after exit (WP-39)', () => {
     expect(input.tax.ytdTds).toBe(5_000_00n);
   });
 
-  it('uses the last regime on record, from an earlier tax year too, else the given one', () => {
-    // Left in February 2026 (2025-26) under the old regime; paid in November 2026 (2026-27).
+  it('keeps the regime the year’s last run used; in a later tax year, the one given (no carry-over)', () => {
+    // Left in July 2026 under the old regime, paid in November 2026: the same tax year, so the
+    // regime July's run used (a leaver is never switched between two payments of one year).
+    const july = left(period('2026-07-01', '2026-07-31'), 'old');
+    expect(assembleInput(exitArgs({ earlier: [july] })).input.tax.regime).toBe('old');
+    // Left in February 2026 (2025-26) under the old regime, paid in November 2026 (2026-27): a
+    // regime is chosen for one year, so the one given applies (the default, as taxFactsOf gives a
+    // year without a declaration), with nothing of 2025-26 counted.
     const feb = left(period('2026-02-01', '2026-02-28'), 'old');
     const { input } = assembleInput(exitArgs({ exitDate: '2026-02-28', earlier: [feb] }));
-    expect(input.tax.regime).toBe('old');
+    expect(input.tax.regime).toBe('new');
     expect(input.tax.ytdTaxableSalary).toBe(0n);
     expect(input.tax.details?.months).toBeUndefined();
     expect(assembleInput(exitArgs({ earlier: [] })).input.tax.regime).toBe('new');
