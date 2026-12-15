@@ -16,13 +16,6 @@ export const LEAVE_CLOCK_FILE =
   process.env.SOLARHR_E2E_LEAVE_CLOCK ??
   join(tmpdir(), `solarhr-e2e-leave-clock-${process.env.E2E_PORT ?? 3100}.txt`);
 
-/** Where this package remembers what the attendance clock file held before, so it can put it back. */
-export const ATTENDANCE_CLOCK_BACKUP = join(
-  import.meta.dirname,
-  '.auth',
-  'attendance-clock.backup',
-);
-
 /** The time every screen and the story are shot at: Thursday 14 March 2030, 11:30 in India. */
 export const NOW = '2030-03-14T06:00:00.000Z';
 export const TODAY = '2030-03-14';

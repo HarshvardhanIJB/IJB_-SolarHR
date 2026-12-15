@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
-import { setServerClockIst } from './clock';
+import { restoreServerClock, setServerClockIst } from './clock';
 import { closeAttendanceDb, resetAttendanceData } from './db';
 import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
 
@@ -11,6 +11,8 @@ import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
  */
 
 test.afterAll(async () => {
+  // The last attendance project: the clock goes back as the first one found it.
+  restoreServerClock();
   await closeAttendanceDb();
 });
 

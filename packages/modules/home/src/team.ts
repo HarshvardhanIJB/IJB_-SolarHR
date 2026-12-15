@@ -1,6 +1,6 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
-import { getSubjectResolver, listInbox, type ScopedSession } from '@solarhr/core';
+import { getSubjectResolver, hasPermission, listInbox, type ScopedSession } from '@solarhr/core';
 import { teamGrid, type TeamGrid } from '@solarhr/module-attendance';
 import { teamCalendar } from '@solarhr/module-leave';
 import { probationTracker } from '@solarhr/module-joining';
@@ -16,6 +16,8 @@ import {
   type CalendarEntry,
   type Presence,
   type PresenceCounts,
+  type VerifyCandidate,
+  pickVerification,
 } from './pure';
 
 /*
@@ -26,6 +28,9 @@ import {
  */
 
 export const CALENDAR_WEEKS = 6;
+
+/** At most this many legal entities of the viewer's team are asked about (each answer reads a whole line). */
+const TEAM_ENTITIES = 4;
 
 export interface TeamMember {
   personId: string;
@@ -126,11 +131,13 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
     teamGrid(s, { from: day.today, to: day.today }, { now: day.now }),
   );
   const calendar = await settle(() => teamCalendar(s, { from: day.today, to: horizon }));
+  // Every probation not yet decided: which of them end inside the calendar is judged below against
+  // the page's day, not by the tracker's own state, which follows the server's day.
   const probation = await settle(() =>
-    probationTracker(s, { states: ['on_track', 'ending_soon', 'due'] }),
+    probationTracker(s, { states: ['on_track', 'ending_soon', 'due', 'overdue'] }),
   );
   const inbox = await settle(() => listInbox(s, { limit: 500, at: day.now }));
-  const periods = await settle(() => recentPeriods(s, { monthsBack: 2 }));
+  const periods = await settle(() => recentPeriods(s, { monthsBack: 2 }, { now: day.now }));
   const rosterRows = (roster ?? []).filter((row) => teamIds.has(row.personId));
 
   const leaveToday = new Map<string, string>();
@@ -208,24 +215,51 @@ export async function loadTeam(s: ScopedSession, options: { now?: Date } = {}): 
       stepName: item.stepName,
     }));
 
-  // The open period's verification: the latest period not yet closed.
-  const open = (periods?.periods ?? []).find((p) => p.status !== 'closed' && p.from <= day.today);
-  const verifyView = open ? await settle(() => myTeam(s, { periodId: open.id })) : null;
-  const verification: TeamVerification | null =
-    open && verifyView?.group
-      ? {
-          periodId: open.id,
-          from: open.from,
-          to: open.to,
-          cutOffDate: open.cutOffDate,
-          status: open.status,
-          confirmed: verifyView.group.confirmed,
-          stale: verifyView.group.stale,
-          unconfirmed: verifyView.group.unconfirmed,
-          total: verifyView.group.total,
-          blocked: verifyView.blocked,
-        }
-      : null;
+  // The verification of the viewer's own team: in each legal entity the team works in, the newest period
+  // not yet closed that has begun on the page's day; the one that needs the viewer soonest is shown.
+  const teamEntities = new Set(
+    rosterRows.map((row) => row.legalEntityId).filter((id): id is string => id !== null),
+  );
+  const newest = new Map<string, NonNullable<typeof periods>['periods'][number]>();
+  for (const p of periods?.periods ?? []) {
+    // With no entity known for the team (a directory that shows none), the periods the viewer's own
+    // access already limits to are all asked about.
+    if (teamEntities.size > 0 && !teamEntities.has(p.legalEntityId)) continue;
+    if (p.status === 'closed' || p.from > day.today) continue;
+    if (!newest.has(p.legalEntityId)) newest.set(p.legalEntityId, p);
+  }
+  const candidates: VerifyCandidate[] = [];
+  if (hasPermission(s.actor, 'period.verify.team')) {
+    for (const p of [...newest.values()].slice(0, TEAM_ENTITIES)) {
+      const view = await settle(() => myTeam(s, { periodId: p.id }, { now: day.now }));
+      if (!view?.group) continue;
+      candidates.push({
+        periodId: p.id,
+        legalEntityId: p.legalEntityId,
+        from: p.from,
+        to: p.to,
+        cutOffDate: p.cutOffDate,
+        status: p.status,
+        group: view.group,
+        blocked: view.blocked,
+      });
+    }
+  }
+  const chosen = pickVerification(candidates);
+  const verification: TeamVerification | null = chosen
+    ? {
+        periodId: chosen.periodId,
+        from: chosen.from,
+        to: chosen.to,
+        cutOffDate: chosen.cutOffDate,
+        status: chosen.status,
+        confirmed: chosen.group.confirmed,
+        stale: chosen.group.stale,
+        unconfirmed: chosen.group.unconfirmed,
+        total: chosen.group.total,
+        blocked: chosen.blocked,
+      }
+    : null;
 
   return {
     today: day.today,

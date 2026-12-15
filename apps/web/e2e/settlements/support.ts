@@ -1,8 +1,8 @@
 // The settlement gate of offboarding, registered here as the server registers it.
 import '@solarhr/module-offboarding';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import {
   approveRequest,
   findOrgIdBySlug,
@@ -105,38 +105,20 @@ export async function closeFnfDb(): Promise<void> {
 }
 const orgId = async () => findOrgIdBySlug(database().db, getEnv().AUTH_ORG_SLUG);
 
-/**
- * The server's clocks this package sets: payroll (runs, settlements, bonus), attendance and leave. Each
- * is backed up once (what it held, or that it did not exist) beside the saved sessions, so a lane run
- * alone never inherits another package's date and the cleanup puts back exactly what was there.
- */
-const CLOCKS = [
-  [PAYROLL_CLOCK_FILE, join(import.meta.dirname, '.auth', 'payroll-clock.backup')],
-  [ATTENDANCE_CLOCK_FILE, join(import.meta.dirname, '.auth', 'attendance-clock.backup')],
-  [LEAVE_CLOCK_FILE, join(import.meta.dirname, '.auth', 'leave-clock.backup')],
-] as const;
-const ABSENT = '\u0000absent';
+/** Where the clock files' records are kept (the group's own git-ignored folder). */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
+/** The server's clocks this package reads: payroll (runs, settlements, bonus), attendance and leave. */
+const CLOCKS = [PAYROLL_CLOCK_FILE, ATTENDANCE_CLOCK_FILE, LEAVE_CLOCK_FILE] as const;
 
 /** Fixes every server clock on the story's instant (Wednesday 28 October 2026, 10:00 in India). */
 export function pinServerClocks(iso = NOW): void {
-  for (const [file, backup] of CLOCKS) {
-    mkdirSync(dirname(backup), { recursive: true });
-    if (!existsSync(backup))
-      writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : ABSENT);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, iso);
-  }
+  for (const file of CLOCKS) pinClockFile(file, CLOCKS_DIR, iso);
 }
 
-/** Puts every clock back as it was before `pinServerClocks` (a file that did not exist is removed). */
+/** Puts every clock back exactly as found before this package pinned it (removed when there was none). */
 export function restoreServerClocks(): void {
-  for (const [file, backup] of CLOCKS) {
-    if (!existsSync(backup)) continue;
-    const before = readFileSync(backup, 'utf8');
-    if (before === ABSENT) rmSync(file, { force: true });
-    else writeFileSync(file, before);
-    rmSync(backup);
-  }
+  for (const file of CLOCKS) restoreClockFile(file, CLOCKS_DIR);
 }
 
 async function handle() {
