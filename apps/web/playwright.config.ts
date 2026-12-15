@@ -44,6 +44,11 @@ import { OFF_HR_STATE } from './e2e/offboarding/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
+// Speed limits (`orgchart-perf`, `pipeline-perf`) are judged on the laptop only: a shared GitHub runner is
+// too uneven to hold them. E2E_SKIP_PERF=true, set only by .github/workflows/e2e.yml, leaves their tests
+// out. The two projects stay in the chain, empty, so what waits for them still runs, in the same order.
+const speedTests = process.env.E2E_SKIP_PERF === 'true' ? { testIgnore: /\/perf\.spec\.ts$/ } : {};
+
 // Pinned date: E2E_PIN_NOW="2027-01-03T10:00:00+05:30" runs the whole suite (the web servers and every test
 // worker) as if the real clock showed that instant when the run began, and kept running from there.
 // The pin must lie ahead of the real clock: the database stamps its own rows with its real clock, which
@@ -247,6 +252,7 @@ export default defineConfig({
     {
       name: 'orgchart-perf',
       testMatch: /org-chart\/perf\.spec\.ts/,
+      ...speedTests,
       dependencies: ['orgchart', 'orgchart-phone'],
       // A busy shared machine can stall the browser for seconds: one retry, never more.
       retries: 1,
@@ -496,6 +502,7 @@ export default defineConfig({
     {
       name: 'pipeline-perf',
       testMatch: /pipeline\/perf\.spec\.ts/,
+      ...speedTests,
       dependencies: ['pipeline-safety'],
       use: {
         ...devices['Desktop Chrome'],
