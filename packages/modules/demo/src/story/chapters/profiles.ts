@@ -31,6 +31,7 @@ import {
   positions,
   positionVersions,
   priorExperiences,
+  requisitions,
 } from '@solarhr/db';
 import {
   ASSET_OWNER_TYPE,
@@ -46,6 +47,7 @@ import {
 } from '@solarhr/module-assets';
 import { ALLOWANCE_EXCEPTION, requestException } from '@solarhr/module-compensation';
 import { proposeChange } from '@solarhr/module-org';
+import { createRequisition, submitRequisition } from '@solarhr/module-recruitment';
 import {
   openAcknowledgement,
   requestAcknowledgement,
@@ -899,6 +901,47 @@ async function changeByReason(ctx: StoryContext, reason: string) {
   return row ?? null;
 }
 
+/** A new site engineer seat, approved, whose requisition the engineering manager sent to HR. */
+const REQUISITION_SEAT = 'Growth plan GP-92: site engineer for rooftop installations';
+
+async function requisitionWaiting(ctx: StoryContext, tally: Tally) {
+  if (!(await ctx.hasUser('manager'))) return;
+  if (!(await changeByReason(ctx, REQUISITION_SEAT))) {
+    const values = await engineeringSeat(ctx, 'Site Engineer (Rooftop)', 'L7');
+    if (!values) return;
+    const opened = addDays(ctx.today, -10);
+    const proposal = await ctx.as(HR, (s) =>
+      proposeChange(s, { kind: 'create', effectiveFrom: opened, reason: REQUISITION_SEAT, values }),
+    );
+    await ctx.approve(proposal.approvalRequestId, HR_CHECKER, ctx.clock.at(opened, '16:00'));
+    tally.add('seats added');
+  }
+  const seat = await changeByReason(ctx, REQUISITION_SEAT);
+  if (seat?.status !== 'approved' || !seat.positionId) return;
+  const [raised] = await ctx.db
+    .select({ id: requisitions.id })
+    .from(requisitions)
+    .where(
+      and(eq(requisitions.orgId, ctx.orgId), eq(requisitions.justification, REQUISITION_SEAT)),
+    );
+  if (raised) return;
+  const manager = await ctx.userId('manager');
+  const positionId = seat.positionId;
+  const made = await ctx.as('manager', (s) =>
+    createRequisition(s, {
+      positionId,
+      reason: 'new_seat',
+      budgetMinPaise: '42000000',
+      budgetMaxPaise: '54000000',
+      targetJoinDate: addDays(ctx.today, 75),
+      justification: REQUISITION_SEAT,
+      hiringManagerUserId: manager,
+    }),
+  );
+  await ctx.as('manager', (s) => submitRequisition(s, made.id));
+  tally.add('requisitions waiting');
+}
+
 /** A frozen seat and a seat proposal waiting for its approval, through the structure changes. */
 async function organisation(ctx: StoryContext, tally: Tally) {
   const made = await changeByReason(ctx, FROZEN_SEAT);
@@ -961,6 +1004,7 @@ export const profilesChapter: Chapter = {
       await part(tally, 'the pay exception', () => payException(ctx, tally, list));
       await part(tally, "the director's delegation", () => delegation(ctx, tally));
       await part(tally, 'the frozen and proposed seats', () => organisation(ctx, tally));
+      await part(tally, 'the requisition waiting for HR', () => requisitionWaiting(ctx, tally));
     };
     // Shifted only when the story's today is not the real one (tests that move the clock on).
     if (ctx.today === businessDate(ctx.clock.timeZone)) await work();

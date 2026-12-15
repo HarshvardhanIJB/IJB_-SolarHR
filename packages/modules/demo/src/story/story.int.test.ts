@@ -87,6 +87,7 @@ const STORY_TABLES = [
   'allowance_exceptions',
   'approval_delegations',
   'period_close_overtime',
+  'requisitions',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
