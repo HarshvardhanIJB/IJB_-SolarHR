@@ -369,7 +369,8 @@ class Sweep {
         ?.error;
       const code = String(error?.data?.['code'] ?? response.status());
       if (!error && response.status() < 400) return;
-      if (code === 'FORBIDDEN' || code === 'NOT_FOUND') return;
+      // A refusal or a record the sign-in may not see is the screen's own answer, not a failure.
+      if (['FORBIDDEN', 'NOT_FOUND', '403', '404'].includes(code)) return;
       const procedure = String(error?.data?.['path'] ?? procedures[i] ?? procedures.join(','));
       const message = (error?.message ?? '').slice(0, 160);
       const line = `request failed | ${screen} | ${procedure} | ${code} ${message}`.trim();

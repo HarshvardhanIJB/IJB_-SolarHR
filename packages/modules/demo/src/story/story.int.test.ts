@@ -212,6 +212,9 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     // The story's shifted process clock is put back after every chapter.
     expect(lines).toContain('Demo story: clock: the real clock is back');
     expect(lines.filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
+    // Every closed month's PF return is filed: none stays blocked (the line says which would).
+    const statutory = lines.filter((l) => l.startsWith('Demo story: statutory:'));
+    expect(statutory.join('\n')).not.toMatch(/blocked/);
     // Nothing of a visitor's is in a fresh database: no part of the story waits for HR.
     expect(
       lines.filter((l) => /waits(:| for HR| for its attendance| for the close)/.test(l)),

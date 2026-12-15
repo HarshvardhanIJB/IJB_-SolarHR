@@ -47,6 +47,13 @@ const NO_ACCESS_FAULT =
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/payroll/runs/[id]',
+    text: /^(Nobody is held in this run\.|None in this run\.)$/,
+    view: /Adjustments and holds/,
+    sort: 'b',
+    why: 'The run opened first is a month without a hold or an adjustment; the others have them.',
+  },
+  {
     screen: '/staff/people/[id]',
     text: 'Nothing is missing',
     sort: 'b',

@@ -10,7 +10,6 @@ import {
   leaveHolidays,
   leaveRequests,
   periodCloseOvertime,
-  periodClosePeriods,
   periodCloseRequests,
   leaveTypes,
   people,
@@ -527,18 +526,11 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
   if (!(await ctx.hasUser('manager'))) return;
   const yesterday = ctx.clock.yesterday;
   for (const entity of line.entities) {
-    const [period] = await ctx.db
-      .select({ id: periodClosePeriods.id })
-      .from(periodClosePeriods)
-      .where(
-        and(
-          eq(periodClosePeriods.orgId, ctx.orgId),
-          eq(periodClosePeriods.legalEntityId, entity.id),
-          eq(periodClosePeriods.status, 'open'),
-          lte(periodClosePeriods.fromDate, yesterday),
-          gte(periodClosePeriods.toDate, yesterday),
-        ),
-      );
+    // Read through the product (it makes the period's row on first use, as a screen would).
+    const periods = await ctx.as(HR, (s) =>
+      periodsFor(s, { legalEntityId: entity.id, from: yesterday, to: yesterday }),
+    );
+    const period = periods.find((p) => p.status === 'open');
     if (!period) continue;
     const [worked] = await ctx.db
       .select({ id: periodCloseOvertime.id })
