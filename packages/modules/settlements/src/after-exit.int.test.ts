@@ -226,16 +226,25 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
   it('someone who has died is never paid after exit through payroll; the reason only for who may see it', async () => {
     // A paid final settlement for a death (invented, put in for the test with the triggers set
     // aside): paid, so it takes no bonus, and the row would otherwise fall to payroll after exit.
-    const putDeath = async () =>
-      (
-        await pool().query<{ id: string }>(
+    const putDeath = async () => {
+      const client = await pool().connect();
+      try {
+        await client.query('begin');
+        // The settlement guard lets a settlement start only as a draft: set aside for test data.
+        await client.query(`set local session_replication_role = replica`);
+        const made = await client.query<{ id: string }>(
           `insert into settlements (org_id, person_id, employment_id, legal_entity_id, reason, last_working_day, status, opened_by)
              select org_id, person_id, id, $2, 'death', end_date, 'paid', $3 from employments
               where person_id = $1 and end_date = '2026-12-15'
            returning id`,
           [dev(), k.st.team.fx.entityId, k.st.preparer.userId],
-        )
-      ).rows[0]!.id;
+        );
+        await client.query('commit');
+        return made.rows[0]!.id;
+      } finally {
+        client.release();
+      }
+    };
     const takeDeath = async (id: string) => {
       const client = await pool().connect();
       try {
