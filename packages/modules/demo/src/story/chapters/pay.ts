@@ -356,10 +356,9 @@ async function advance(
       return 'waits';
     }
     if (kind === 'supplementary') {
-      // The held salary of the month is released here (paid once, as computed then). Released in a
-      // supplementary run rather than the next regular one: a release added to the person's own
-      // row of a regular run gets no payslip (payroll outputs makes release slips only for release
-      // rows), so the slips would not add up to the run.
+      // The held salary of the month is released here (paid once, as computed then), in a
+      // supplementary run so the demo shows one. The person has only the release row in it, so one
+      // release slip is made when it is paid (payroll outputs' release slips) and no other.
       const releasable = await ctx.as(PREPARER, (s) =>
         releasableHolds(s, { payGroupId: group.id }),
       );
