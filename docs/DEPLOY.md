@@ -289,6 +289,10 @@ anything.
   closed or paid, the chapter says so (`Demo story: time: ...; attendance from <month> waits for HR:
   ...`, `Demo story: pay: ...; the <group> run of <month> waits ...`) and waits; HR finishes it on the
   site, or `DEMO_RESET` starts clean.
+  Once a visitor adds an employed person or leaves such a request open and nobody finishes it, every
+  later month of the story waits too, so the site slowly falls behind the calendar. The remedy is the
+  reset (section 8). **A reset wipes everything, reviewers' suggestions included: export the
+  suggestions first** (Demo suggestions → Export).
 - **One story at a time, at most ten minutes.** A second release that starts while a story still runs
   says `another story run is in progress` and does nothing. A story that runs past ten minutes is
   stopped (`[release] DEMO STORY STOPPED after ten minutes (continuing)`); every step it finished is
