@@ -350,7 +350,8 @@ function PolicyTab() {
   return (
     <div className="mt-6 flex flex-col gap-4">
       {policy.isError && <LoadError query={policy} title={errorText(policy.error)} />}
-      {policy.isError ? null : !matrix ? (
+      {/* Hidden only when there is nothing to show; a policy already on screen stays when a refresh fails. */}
+      {policy.isLoadingError ? null : !matrix ? (
         <FirstRun illustration="documents" title={t('noneTitle')} description={t('noneText')} />
       ) : (
         <>
