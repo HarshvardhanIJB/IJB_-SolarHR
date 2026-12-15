@@ -383,6 +383,32 @@ jobs:
       - name: Fresh database, migrated and seeded twice
         run: |
           { pnpm db:migrate && pnpm db:seed && pnpm db:seed; } 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # TEMPORARY diagnosis, removed in the next commit: which element is wider than the phone.
+      - name: Diagnosis patch (on the runner only)
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-roboto > /dev/null
+          python3 - <<'EOF'
+          p = 'apps/web/e2e/hiring/flow.spec.ts'
+          lines = open(p).read().split('\n')
+          at = next(i for i, l in enumerate(lines) if "getByText('Chitra Demo-Applicant').first()" in l)
+          lines.insert(at + 1, """
+            for (const font of ['', 'Roboto', 'Arial']) {
+              const found = await page.evaluate((f) => {
+                if (f) document.documentElement.style.setProperty('--font-sans', f);
+                const out = [...document.querySelectorAll('body *')]
+                  .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 0.5)
+                  .slice(0, 6)
+                  .map((e) => e.tagName + ' ' + (e.textContent ?? '').trim().slice(0, 30) + ' right=' + e.getBoundingClientRect().right.toFixed(1));
+                const foot = document.querySelector('[data-testid="submit-application"]')!.parentElement!;
+                const kids = [...foot.children].map((e) => e.getBoundingClientRect().width.toFixed(1)).join('+');
+                return 'doc=' + document.documentElement.scrollWidth + ' win=' + window.innerWidth + ' footer=' + foot.clientWidth + ' buttons=' + kids + ' over: ' + out.join(' | ');
+              }, font);
+              console.log('DIAG font=' + (font || 'own') + ' ' + found);
+            }
+            await page.evaluate(() => document.documentElement.style.removeProperty('--font-sans'));
+          """)
+          open(p, 'w').write('\n'.join(lines))
+          EOF
       - name: Browser tests
         working-directory: apps/web
         run: |
@@ -453,6 +479,7 @@ jobs:
             echo "::endgroup::"
             counts="$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run|interrupted)' "$RUNNER_TEMP/step.log" | tr -s ' ' | tr '\n' ',' || true)"
             echo "::notice title=$group::$result in $seconds s ($counts)"
+            echo "::notice title=DIAG::$(grep -h DIAG "$RUNNER_TEMP/step.log" | sort -u | head -6 | tr '\n' '~' | cut -c1-3500)"
             echo "| $group | $result | $seconds | $counts |" >> "$GITHUB_STEP_SUMMARY"
           done
           if [ -f "$RUNNER_TEMP/failed.log" ]; then cp "$RUNNER_TEMP/failed.log" "$RUNNER_TEMP/step.log"; fi
