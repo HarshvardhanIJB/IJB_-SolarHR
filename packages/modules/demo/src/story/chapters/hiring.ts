@@ -269,7 +269,7 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
       sourceKey: person.experience % 2 === 0 ? 'job_board' : 'walk_in',
       consentMethod: 'verbal',
       consentConfirmed: true,
-    } as never),
+    }),
   );
   tally.add('candidates added');
   if (person.stage === 'new') return;
@@ -289,7 +289,7 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
           ? { reasonId: reason.id, note: 'Not enough hands-on inspection experience yet.' }
           : {}),
         ...(toKind === 'withdrawn' ? { note: 'Took another offer closer to home.' } : {}),
-      } as never),
+      }),
     );
   }
 }
@@ -317,7 +317,7 @@ async function schedule(
       mode: 'video',
       videoLink: 'https://meet.example.test/demo-interview',
       panel,
-    } as never),
+    }),
   );
   if (!result.done) throw new Error('the interview clashed with another one');
   return result.id;
@@ -411,7 +411,7 @@ async function interviewedAndDecided(
           ratings: ratings(score, note),
           recommendation: 'hire',
           summary: `${note} Recommend hire.`,
-        } as never),
+        }),
       );
       tally.add('scorecards submitted');
     });
@@ -522,7 +522,7 @@ async function offerFor(
     method: 'typed',
     typedName: user.name,
     consentAccepted: true,
-  } as never);
+  });
   tally.add('offers accepted');
 }
 
@@ -580,12 +580,8 @@ export const hiringChapter: Chapter = {
           .from(applications)
           .where(eq(applications.id, applicationId));
         if (row?.status === 'new') {
-          await ctx.as(HR, (s) =>
-            moveApplication(s, { applicationId, toKind: 'screening' } as never),
-          );
-          await ctx.as(HR, (s) =>
-            moveApplication(s, { applicationId, toKind: 'interview' } as never),
-          );
+          await ctx.as(HR, (s) => moveApplication(s, { applicationId, toKind: 'screening' }));
+          await ctx.as(HR, (s) => moveApplication(s, { applicationId, toKind: 'interview' }));
         }
         await interviewedAndDecided(ctx, tally, applicationId, 'the candidate login', AHMEDABAD);
         await offerFor(ctx, tally, applicationId, {

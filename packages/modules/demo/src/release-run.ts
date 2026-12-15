@@ -40,14 +40,28 @@ import { seedSteps } from './seed-steps';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
+/** The longest the demo story may run inside a release step. */
+const STORY_TIME_LIMIT_MS = 10 * 60 * 1000;
+
 /** The last line of every early stop: what stopped it and what to do. Exits non-zero. */
 function stop(reason: string, advice: string): never {
   console.error(`[release] STOPPED: ${reason}. ${advice}`);
   process.exit(1);
 }
 
-function run(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}) {
-  execFileSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, ...extraEnv } });
+function run(
+  command: string,
+  args: string[],
+  cwd: string,
+  extraEnv: Record<string, string> = {},
+  timeoutMs?: number,
+) {
+  execFileSync(command, args, {
+    cwd,
+    stdio: 'inherit',
+    env: { ...process.env, ...extraEnv },
+    ...(timeoutMs ? { timeout: timeoutMs, killSignal: 'SIGKILL' as const } : {}),
+  });
 }
 
 /** Why a database cannot be reached, in words, from the error code only (never the address or password). */
@@ -221,14 +235,24 @@ async function main(): Promise<void> {
   }
   console.info('[release] demo story (invented history)');
   try {
+    // At most ten minutes, so a story that hangs cannot keep a deploy from going live. A killed run
+    // leaves whole steps behind (each service call is its own transaction); the next deploy finds
+    // them by their keys and goes on from there.
     run(
       process.execPath,
       ['--import', 'tsx', 'src/story/run.ts'],
       join(root, 'packages/modules/demo'),
       seedEnv,
+      STORY_TIME_LIMIT_MS,
     );
   } catch (error) {
-    const status = (error as { status?: number }).status;
+    const { status, signal } = error as { status?: number; signal?: string };
+    if (signal === 'SIGKILL') {
+      console.warn(
+        '[release] DEMO STORY STOPPED after ten minutes (continuing): the next deploy continues it. The site still goes live.',
+      );
+      return;
+    }
     console.warn(
       status === 2
         ? '[release] DEMO STORY: some chapters failed (continuing; their lines say which). The site still goes live.'

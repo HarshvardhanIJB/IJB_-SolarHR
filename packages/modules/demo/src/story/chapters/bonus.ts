@@ -2,6 +2,7 @@ import { and, eq, ne } from '@solarhr/db/orm';
 import { bonusRuns } from '@solarhr/db';
 import {
   approveBonusRun,
+  bonusLimits,
   computeBonusRun,
   createBonusRun,
   sendBonusRun,
@@ -39,27 +40,44 @@ export const bonusChapter: Chapter = {
     const payMonth = `${line.current}-01`;
     for (const entity of line.entities) {
       await part(tally, `the bonus run of ${entity.code}`, async () => {
-        const [existing] = await ctx.db
-          .select({ id: bonusRuns.id, status: bonusRuns.status })
+        const runs = await ctx.db
+          .select({
+            id: bonusRuns.id,
+            status: bonusRuns.status,
+            rate: bonusRuns.ratePercent,
+            payMonth: bonusRuns.payMonth,
+          })
           .from(bonusRuns)
           .where(
             and(
               eq(bonusRuns.orgId, ctx.orgId),
               eq(bonusRuns.legalEntityId, entity.id),
+              eq(bonusRuns.yearFrom, yearOf),
               ne(bonusRuns.status, 'cancelled'),
             ),
           );
-        if (existing && existing.status !== 'draft') {
+        // The rate is the settlement policy's own (as the product's bonus form offers it).
+        const limits = await ctx.as(PREPARER, (s) => bonusLimits(s, { yearTo: yearEnd }));
+        // The story's run is the one of its rate and pay month; any other run of the year is
+        // someone else's, and then the story makes none and touches none.
+        const mine = runs.find((r) => r.rate === limits.defaultRate && r.payMonth === payMonth);
+        if (runs.length > 0 && (!mine || mine.status !== 'draft')) {
           tally.add('bonus runs kept');
           return;
         }
         ctx.clock.pin(ctx.clock.now);
         const run =
-          existing ??
+          mine ??
           (await ctx.as(PREPARER, (s) =>
             createBonusRun(
               s,
-              { legalEntityId: entity.id, yearOf, ratePercent: '8.33', exGratia: false, payMonth },
+              {
+                legalEntityId: entity.id,
+                yearOf,
+                ratePercent: limits.defaultRate,
+                exGratia: false,
+                payMonth,
+              },
               { now: ctx.clock.now },
             ),
           ));

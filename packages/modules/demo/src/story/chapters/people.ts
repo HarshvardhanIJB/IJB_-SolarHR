@@ -22,6 +22,7 @@ import {
   roles,
 } from '@solarhr/db';
 import {
+  gradePolicy,
   policyBook,
   proposeContribution,
   proposePayAssignment,
@@ -272,8 +273,11 @@ async function ensurePerson(
           : member.onProbation
             ? 'probation'
             : 'permanent',
+        // Confirmed when the grade's probation (the grade policy's months) ended.
         confirmationDate:
-          member.onProbation || member.fixedTerm ? null : addDays(member.joined, 182),
+          member.onProbation || member.fixedTerm
+            ? null
+            : await confirmationOf(ctx, member.seat.grade, member.joined),
       }),
     );
   }
@@ -311,8 +315,9 @@ async function ensureRecords(
         .where(eq(personIdentifiers.personId, personId))
     ).map((r) => r.kind),
   );
-  const lowGrade = ['L8', 'L9'].includes(member.seat.grade);
-  for (const kind of ['pan', 'uan', ...(lowGrade ? ['esic' as const] : [])] as const) {
+  // PAN and UAN only: whether someone is covered by ESI (and needs an ESIC number) follows from their
+  // wages under the ESI pack, which the story does not decide.
+  for (const kind of ['pan', 'uan'] as const) {
     if (have.has(kind)) continue;
     const proposal = await ctx.as(HR, (s) =>
       proposeIdentifier(s, personId, { kind, value: ids[kind], effectiveFrom: member.joined }),
@@ -402,7 +407,6 @@ async function ensurePay(
         pfVoluntary: { kind: 'none' },
         stateCode,
         ptIsWoman: member.gender === 'female',
-        lwfApplicable: stateCode === 'MH',
         minWage: null,
         note: 'Standard provident fund membership.',
       }),
@@ -450,6 +454,20 @@ async function ensureLogin(ctx: StoryContext, tally: Tally, member: CastMember, 
     .update(people)
     .set({ userId })
     .where(and(eq(people.id, personId), isNull(people.userId)));
+}
+
+/** The day a grade's probation (the grade policy's months) ends after joining. */
+async function confirmationOf(ctx: StoryContext, grade: string, joined: string): Promise<string> {
+  const months = await ctx.as(HR, async (s) =>
+    Number(gradePolicy(await policyBook(s), grade, joined).probationMonths),
+  );
+  const [y, m, d] = joined.split('-').map(Number) as [number, number, number];
+  const target = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(d, last));
+  return target.toISOString().slice(0, 10);
 }
 
 /** The first working day of the story's month (today at the latest), for a joiner of this month. */

@@ -187,19 +187,47 @@ async function ensureOwnLogin(
     .where(and(eq(people.id, person.personId), isNull(people.userId)));
 }
 
-/** The person's latest exit case that is not withdrawn, rejected or dismissed. */
-async function caseOf(ctx: StoryContext, personId: string, reason?: string) {
-  const rows = await ctx.db
+/**
+ * The story's case of a person: any case of that person and that reason, at any stage. Once one
+ * exists it is the story's, and it is never raised again: a visitor who withdrew, rejected or
+ * dismissed it leaves it so (see `untouched`).
+ */
+async function caseOf(ctx: StoryContext, personId: string, reason: string) {
+  const [row] = await ctx.db
     .select()
     .from(exitCases)
-    .where(and(eq(exitCases.orgId, ctx.orgId), eq(exitCases.personId, personId)))
-    .orderBy(desc(exitCases.createdAt));
-  return rows.find(
-    (r) =>
-      !['withdrawn', 'rejected', 'dismissed'].includes(r.stage) &&
-      (reason === undefined || r.reason === reason),
-  );
+    .where(
+      and(
+        eq(exitCases.orgId, ctx.orgId),
+        eq(exitCases.personId, personId),
+        eq(exitCases.reason, reason),
+      ),
+    )
+    .orderBy(desc(exitCases.createdAt))
+    .limit(1);
+  return row;
 }
+
+/**
+ * Whether a case is still where the story leaves it (waiting for the story's own decisions, or
+ * approved, or left). Any other stage means someone else decided it: the story says so and does
+ * nothing more with it.
+ */
+function untouched(tally: Tally, name: string, stage: string): boolean {
+  if (['pending', 'approved', 'left'].includes(stage)) return true;
+  tally.note(`${name}'s exit is ${stage.replace('_', ' ')}: left as it is`);
+  return false;
+}
+
+/** The engine's refusals that mean "not this approver", for trying the next one assigned. */
+const NOT_THIS_APPROVER = new Set([
+  'errors.approvals.notAnApprover',
+  'errors.approvals.alreadyApproved',
+  'errors.approvals.makerChecker',
+  'errors.approvals.subjectChecker',
+  'errors.offboarding.notApprover',
+  'errors.offboarding.withdrewSetAside',
+]);
 
 async function caseRow(ctx: StoryContext, caseId: string) {
   const [row] = await ctx.db.select().from(exitCases).where(eq(exitCases.id, caseId));
@@ -237,6 +265,8 @@ async function decideStep(ctx: StoryContext, caseId: string, prefer: string[], c
       await ctx.asUser(userId, (s) => decideExit(s, { caseId, action: 'approve', comment }));
       return;
     } catch (error) {
+      // Only "not this approver" moves on to the next one; anything else fails the step.
+      if (!NOT_THIS_APPROVER.has((error as { code?: string }).code ?? '')) throw error;
       refusal = error;
     }
   }
@@ -599,6 +629,7 @@ async function bharat(ctx: StoryContext, tally: Tally, render: () => Promise<Ren
     kase = await caseOf(ctx, person.personId, 'resignation');
   }
   if (!kase) throw new Error('the resignation was not recorded');
+  if (!untouched(tally, cast.name, kase.stage)) return;
   const caseId = kase.id;
   const raised = kase.noticeStart;
   if (kase.stage === 'pending') {
@@ -611,6 +642,7 @@ async function bharat(ctx: StoryContext, tally: Tally, render: () => Promise<Ren
     tally.add('exits approved');
   }
   kase = await caseRow(ctx, caseId);
+  if (!untouched(tally, cast.name, kase.stage)) return;
   if (!['approved', 'left'].includes(kase.stage) || !kase.approvedLastDay)
     throw new Error(`the resignation is ${kase.stage}`);
   const lastDay = kase.approvedLastDay;
@@ -647,6 +679,7 @@ async function hetal(ctx: StoryContext, tally: Tally, render: () => Promise<Rend
     kase = await caseOf(ctx, person.personId, 'resignation');
   }
   if (!kase) throw new Error('the resignation was not recorded');
+  if (!untouched(tally, cast.name, kase.stage)) return;
   const caseId = kase.id;
   const raised = kase.noticeStart;
   if (kase.stage === 'pending') {
@@ -659,6 +692,7 @@ async function hetal(ctx: StoryContext, tally: Tally, render: () => Promise<Rend
     tally.add('exits approved');
   }
   kase = await caseRow(ctx, caseId);
+  if (!untouched(tally, cast.name, kase.stage)) return;
   if (!['approved', 'left'].includes(kase.stage) || !kase.approvedLastDay)
     throw new Error(`the resignation is ${kase.stage}`);
   const lastDay = kase.approvedLastDay;
@@ -694,7 +728,14 @@ async function contractEnd(ctx: StoryContext, tally: Tally) {
     tally.skip(`${cast.name} is not in the organisation`);
     return;
   }
-  // The contract is fixed-term on his record (the people chapter records it so on a new database).
+  // Once the story raised his contract end, it is the story's at whatever stage, and his record is
+  // whatever it is now: nothing here touches either again.
+  if (await caseOf(ctx, person.personId, 'end_of_contract')) {
+    tally.add('exits kept');
+    return;
+  }
+  // Only in the run that raises it: his contract is fixed-term on his record (the people chapter
+  // records it so when it adds him; a database made before that learns it here, once).
   const [details] = await ctx.db
     .select({ type: employmentDetails.employmentType })
     .from(employmentDetails)
@@ -706,10 +747,6 @@ async function contractEnd(ctx: StoryContext, tally: Tally) {
       ),
     );
     tally.add('contracts recorded');
-  }
-  if (await caseOf(ctx, person.personId)) {
-    tally.add('exits kept');
-    return;
   }
   const lastDay = onOrBefore(lastDayOf(addMonths(ctx.clock.month, 1)));
   // Whether the time to the contract's end covers the grade's notice (read from the grade policy).

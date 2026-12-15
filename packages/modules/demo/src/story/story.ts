@@ -1,7 +1,7 @@
 // Registers offboarding's clearance gate in front of final settlements: without any gate the
 // settlements service lets nothing go forward (as the web server and the worker require it too).
 import '@solarhr/module-offboarding';
-import { assertDemoDatabase, findOrgIdBySlug } from '@solarhr/core';
+import { assertDemoDatabase, businessDate, DEMO_ORG_ID, findOrgIdBySlug } from '@solarhr/core';
 import { eq } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
 import { realClockIsOn, resetStoryTime, StoryClock, storyToday } from './clock';
@@ -52,9 +52,20 @@ export async function runStory(db: Database, options: StoryOptions): Promise<Sto
   const log = options.log ?? ((line: string) => console.info(line));
   const warn = options.warn ?? ((line: string) => console.warn(line));
   const orgId = await findOrgIdBySlug(db, options.orgSlug);
+  // Only the demo organisation, and only when it is the database's only one.
+  const all = await db.select({ id: orgs.id }).from(orgs);
+  if (orgId !== DEMO_ORG_ID || all.length !== 1)
+    throw new Error('the demo story runs only on the demo organisation, alone in its database');
   const [org] = await db.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const timeZone = org?.timezone ?? 'Asia/Kolkata';
-  const clock = new StoryClock(timeZone, options.today ?? storyToday(timeZone));
+  const today = options.today ?? storyToday(timeZone);
+  // A date ahead of the real one is for tests and local runs that draw PDFs themselves only: the
+  // hosted site never sets DEMO_STORY_TODAY or DEMO_STORY_RENDER.
+  if (today > businessDate(timeZone) && process.env['DEMO_STORY_RENDER'] !== 'true')
+    throw new Error(
+      `DEMO_STORY_TODAY ${today} is later than today; allowed only with DEMO_STORY_RENDER=true (tests and local runs)`,
+    );
+  const clock = new StoryClock(timeZone, today);
   const ctx = new StoryContext(db, orgId, clock);
   log(`Demo story: today is ${clock.today} (${timeZone})`);
 

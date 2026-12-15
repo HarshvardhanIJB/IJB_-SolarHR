@@ -1,6 +1,7 @@
 import '../../../../../scripts/assert-node.mjs';
 import { findOrgIdBySlug, getEnv, isDemoDatabase } from '@solarhr/core';
 import { createDb } from '@solarhr/db';
+import pg from 'pg';
 import { runStory } from './story';
 
 /*
@@ -27,9 +28,17 @@ if (process.env['DEMO_STORY'] === 'false') {
 }
 
 const client = createDb(env.DATABASE_URL, { max: 2 });
+// One story at a time: a session-level advisory lock on a connection of its own, held to the end.
+const lock = new pg.Client({ connectionString: env.DATABASE_URL });
 let code = 0;
 try {
-  if (!(await isDemoDatabase(client.db))) {
+  await lock.connect();
+  const held = await lock.query<{ ok: boolean }>(
+    `select pg_try_advisory_lock(hashtext('solarhr-demo-story')) as ok`,
+  );
+  if (!held.rows[0]?.ok) {
+    console.info('Demo story: another story run is in progress; this one does nothing.');
+  } else if (!(await isDemoDatabase(client.db))) {
     console.error(
       'Demo story: refused: this database is not marked as a demo database. Nothing was changed.',
     );
@@ -54,5 +63,6 @@ try {
   code = 1;
 } finally {
   await client.close();
+  await lock.end().catch(() => undefined);
 }
 process.exit(code);

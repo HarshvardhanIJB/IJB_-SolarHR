@@ -2038,3 +2038,6 @@ export const joinersChapter: Chapter = {
     }
   },
 };
+
+/** The names of the story's joiners (for the chapters that act only on the story's own people). */
+export const JOINER_NAMES: readonly string[] = JOINERS.map((j) => j.name);

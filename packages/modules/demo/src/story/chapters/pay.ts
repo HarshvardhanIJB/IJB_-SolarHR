@@ -12,7 +12,6 @@ import {
 import {
   approveRun,
   createRun,
-  excludePerson,
   getVariance,
   listAdjustmentTypes,
   lockRun,
@@ -46,8 +45,9 @@ import {
   sendForVerification as sendSettlementForVerification,
   verifySettlement,
 } from '@solarhr/module-settlements';
+import { periodsFor } from '@solarhr/module-period-close';
 import { addDays, addMonths, lastDayOf } from '../clock';
-import { CAST } from '../cast';
+import { CAST, LEAVER_KEY } from '../cast';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, timeline, type Timeline } from '../timeline';
 import { completeLateRecords } from './people';
@@ -66,6 +66,9 @@ import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
  * Who does what: the payroll executive prepares, sends and locks; the payroll manager verifies,
  * releases bank files and records payment; the second HR administrator approves.
  */
+
+/** Rule-engine codes of a month the rule packs do not cover (the pack's own end, never a typed date). */
+const RULE_GAPS = ['NO_RULE', 'NO_REGIME', 'NO_SLAB', 'PIN_VERSION_MISSING'];
 
 export const PREPARER = 'payrollexec';
 export const CHECKER = 'payroll';
@@ -206,52 +209,68 @@ async function variety(
 }
 
 /** Approves what the story left waiting on a run that is now behind today (a reviewer may have decided it). */
-async function decideWaiting(ctx: StoryContext, runId: string, at: Date) {
+async function decideWaiting(ctx: StoryContext, runId: string, at: Date): Promise<number> {
+  // Only the story's own holds and awards (its reasons); anything else pending is a visitor's.
+  const reasons = new Set(VARIETY.map((v) => v.reason));
+  let others = 0;
   for (const [table, entity] of [
     [payrollHolds, 'payroll.hold'],
     [payrollAdjustments, 'payroll.adjustment'],
   ] as const) {
     const rows = await ctx.db
-      .select({ id: table.id })
+      .select({ id: table.id, reason: table.reason })
       .from(table)
       .where(and(eq(table.runId, runId), eq(table.status, 'pending')));
     for (const row of rows) {
+      if (!reasons.has(row.reason)) {
+        others += 1;
+        continue;
+      }
       const request = await ctx.requestOf(entity, row.id);
       if (request?.status === 'pending') await ctx.approve(request.id, APPROVER, at);
     }
   }
+  return others;
 }
 
-/** People who cannot be paid yet (no pay, missing code, PAN or bank): left out of the run, with the reason. */
-async function excludeIncomplete(ctx: StoryContext, tally: Tally, runId: string) {
+/**
+ * What would stop the run that the story did not make: people who cannot be paid yet (no pay, a
+ * missing code, PAN or bank account). The story never leaves anyone out of a run; such a run waits.
+ */
+async function unpaidPeople(ctx: StoryContext, runId: string): Promise<string[]> {
   const checks = await ctx.as(PREPARER, (s) => runChecks(s, { runId }));
-  const castNames = new Set(CAST.map((m) => m.name));
-  const reasons = new Map<string, string>();
-  for (const check of checks.checks) {
-    if (check.key !== 'incomplete_people' && check.key !== 'no_pay') continue;
-    for (const item of check.items) {
-      if (!item.personId || reasons.has(item.personId)) continue;
-      if (castNames.has(item.personName))
-        throw new Error(`${item.personName} cannot be paid (${check.key}: ${item.detail})`);
-      reasons.set(
-        item.personId,
-        check.key === 'no_pay'
-          ? 'No approved pay on record yet; paid once HR records it.'
-          : 'Employee record incomplete (code, PAN or bank account); paid once completed.',
-      );
-    }
-  }
-  for (const [personId, reason] of reasons) {
-    await ctx.as(PREPARER, (s) => excludePerson(s, { runId, personId, reason }));
-    tally.add('people left out');
-  }
+  const names = new Set<string>();
+  for (const check of checks.checks)
+    if (check.key === 'incomplete_people' || check.key === 'no_pay')
+      for (const item of check.items) names.add(item.personName);
+  return [...names];
+}
+
+/** The story's own leaver's settlements (a visitor's settlement is theirs to take forward). */
+async function leaverSettlements(ctx: StoryContext) {
+  const leaver = CAST.find((m) => m.key === LEAVER_KEY);
+  const person = leaver ? await personByName(ctx, leaver.name) : null;
+  if (!person) return [];
+  return ctx.db
+    .select({
+      id: settlements.id,
+      status: settlements.status,
+      last: settlements.lastWorkingDay,
+      state: settlements.statementState,
+      legalEntityId: settlements.legalEntityId,
+    })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, ctx.orgId),
+        eq(settlements.personId, person.personId),
+        ne(settlements.status, 'cancelled'),
+      ),
+    );
 }
 
 async function settleLeaver(ctx: StoryContext, tally: Tally, month: string, at: Date) {
-  const rows = await ctx.db
-    .select({ id: settlements.id, status: settlements.status, last: settlements.lastWorkingDay })
-    .from(settlements)
-    .where(and(eq(settlements.orgId, ctx.orgId), ne(settlements.status, 'cancelled')));
+  const rows = await leaverSettlements(ctx);
   for (const row of rows.filter((r) => r.last.startsWith(month))) {
     ctx.clock.pin(at);
     if (row.status === 'draft') {
@@ -271,7 +290,10 @@ async function settleLeaver(ctx: StoryContext, tally: Tally, month: string, at: 
       // The HR administrator approves; the second HR person only if the first may not (opened it).
       await ctx
         .as(HR, (s) => approveSettlement(s, { id: row.id }))
-        .catch(() => ctx.as(HR_CHECKER, (s) => approveSettlement(s, { id: row.id })));
+        .catch((error: { code?: string }) => {
+          if (!String(error.code ?? '').startsWith('errors.settlements.')) throw error;
+          return ctx.as(HR_CHECKER, (s) => approveSettlement(s, { id: row.id }));
+        });
       tally.add('settlements approved');
     }
   }
@@ -286,7 +308,7 @@ async function advance(
   target: 'paid' | 'locked' | 'draft',
   line: Timeline,
   kind: 'regular' | 'supplementary' = 'regular',
-) {
+): Promise<'done' | 'waits'> {
   const index = monthIndex(line, month);
   // A supplementary run of a month is paid with the next month's salaries.
   const payDate = lastDayOf(kind === 'regular' ? month : addMonths(month, 1));
@@ -316,17 +338,23 @@ async function advance(
     tally.add('runs made');
   } else if (run.status === target || (target === 'locked' && run.status === 'paid')) {
     tally.add('runs kept');
-    return;
+    return 'done';
   }
-  if (!run) return;
+  if (!run) return 'done';
   const plans = VARIETY.filter((v) =>
     target === 'draft' ? v.month === 'current' && index === 3 : v.month === index,
   );
   if (run.status === 'draft') {
     if (kind === 'regular')
       await variety(ctx, tally, { id: run.id, legalEntityId: group.legalEntityId }, plans, at);
-    if (target === 'draft') return;
-    await decideWaiting(ctx, run.id, at);
+    if (target === 'draft') return 'done';
+    const others = await decideWaiting(ctx, run.id, at);
+    if (others > 0) {
+      tally.note(
+        `the ${group.code} run of ${month} waits: ${others} holds or awards HR opened on the site`,
+      );
+      return 'waits';
+    }
     if (kind === 'supplementary') {
       // The held salary of the month is released here (paid once, as computed then). Released in a
       // supplementary run rather than the next regular one: a release added to the person's own
@@ -343,11 +371,49 @@ async function advance(
     if (kind === 'regular') {
       await settleLeaver(ctx, tally, month, at);
       await completeLateRecords(ctx, tally);
-      await excludeIncomplete(ctx, tally, run.id);
+      const unpaid = await unpaidPeople(ctx, run.id);
+      if (unpaid.length > 0) {
+        tally.note(
+          `the ${group.code} run of ${month} waits: ${unpaid.length} people cannot be paid yet (${unpaid.slice(0, 3).join(', ')}${unpaid.length > 3 ? ', …' : ''})`,
+        );
+        return 'waits';
+      }
+    }
+    // A period still open (it waits for HR) cannot be computed: the run waits with it.
+    const [period] = await ctx.as(PREPARER, (s) =>
+      periodsFor(s, {
+        legalEntityId: group.legalEntityId,
+        from: line.period(month).from,
+        to: line.period(month).from,
+      }),
+    );
+    if (period && period.status !== 'closed') {
+      tally.note(`the ${group.code} run of ${month} waits for its attendance period to close`);
+      return 'waits';
     }
     await ctx.as(PREPARER, (s) => queueCompute(s, { runId: run!.id }, { now: at }));
     const swept = await runComputeSweep(ctx.db, { now: at });
-    if (swept.failed > 0) throw new Error(`the ${group.code} run of ${month} did not compute`);
+    const computed = (await find())!;
+    const blockedByRules = async () =>
+      (await ctx.as(PREPARER, (s) => runChecks(s, { runId: computed.id }))).checks.some(
+        (c) =>
+          c.key === 'engine_blocked' &&
+          c.items.some((i) => RULE_GAPS.some((code) => (i.detail ?? '').includes(code))),
+      );
+    if (swept.failed > 0 || computed.computeState === 'failed' || (await blockedByRules())) {
+      if (
+        computed.computeState === 'failed' &&
+        !(await blockedByRules()) &&
+        !computed.computeError?.includes('computeFailed')
+      )
+        throw new Error(
+          `the ${group.code} run of ${month} did not compute (${computed.computeError})`,
+        );
+      // The rule packs end (the demo packs cover tax years to 31 March 2027): the run stays a draft,
+      // computed as far as it goes, and the first deploy after new packs computes it again.
+      tally.note(`the ${group.code} run of ${month} waits for rule packs that cover it`);
+      return 'waits';
+    }
     await ctx.as(PREPARER, (s) => sendRunForVerification(s, { runId: run!.id }));
     run = (await find())!;
   }
@@ -377,16 +443,9 @@ async function advance(
     // Payslips, register and journal: what the worker's outputs job does (the PDFs wait for the worker).
     await runOutputsSweep(ctx.db, { deps: outputDeps(), now: at });
     await part(tally, `settlement statement for ${month}`, async () => {
-      const rows = await ctx.db
-        .select({
-          id: settlements.id,
-          last: settlements.lastWorkingDay,
-          state: settlements.statementState,
-        })
-        .from(settlements)
-        .where(
-          and(eq(settlements.orgId, ctx.orgId), eq(settlements.legalEntityId, group.legalEntityId)),
-        );
+      const rows = (await leaverSettlements(ctx)).filter(
+        (r) => r.legalEntityId === group.legalEntityId,
+      );
       for (const row of rows.filter((r) => r.last.startsWith(month) && r.state === 'none'))
         await ctx.as(PREPARER, (s) => requestStatement(s, { id: row.id }));
     });
@@ -442,7 +501,11 @@ async function advance(
       // Released by the payroll person who did not make it.
       try {
         await ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id }));
-      } catch {
+      } catch (error) {
+        // Only the engine's "you made it" refusal moves the release to the other payroll person.
+        const code = String((error as { code?: string }).code ?? '');
+        if (!code.startsWith('errors.approvals.') && code !== 'errors.core.makerChecker')
+          throw error;
         await ctx.as(PREPARER, (s) => releaseBankFile(s, { fileId: file.id }));
       }
     }
@@ -459,6 +522,7 @@ async function advance(
     // What the worker does once a run is paid: the payslips of salaries released in it are made.
     await runOutputsSweep(ctx.db, { deps: outputDeps(), now: paidAt });
   }
+  return 'done';
 }
 
 /*
@@ -492,11 +556,17 @@ async function payMonths(ctx: StoryContext, tally: Tally) {
     const groups = await payGroups(ctx, line);
     if (groups.length === 0) throw new Error('no active pay groups for the demo legal entities');
     const closed = line.closed;
+    // A group whose run waits (for HR, for a closed period, for rule packs) goes no further this time.
+    const waiting = new Set<string>();
     for (const month of line.months) {
       const target: 'paid' | 'locked' | 'draft' =
         month === line.current ? 'draft' : month === closed.at(-1) ? 'locked' : 'paid';
       for (const group of groups) {
-        await advance(ctx, tally, group, month, target, line);
+        if (waiting.has(group.id)) continue;
+        if ((await advance(ctx, tally, group, month, target, line)) === 'waits') {
+          waiting.add(group.id);
+          continue;
+        }
         // A salary held in the month before is released by a supplementary run paid with this one.
         const previous = addMonths(month, -1);
         if (target !== 'paid' || !line.months.includes(previous)) continue;
@@ -507,7 +577,10 @@ async function payMonths(ctx: StoryContext, tally: Tally) {
               (h) => h.periodFrom === `${previous}-01`,
             );
         if (existing || held.length > 0)
-          await advance(ctx, tally, group, previous, 'paid', line, 'supplementary');
+          if (
+            (await advance(ctx, tally, group, previous, 'paid', line, 'supplementary')) === 'waits'
+          )
+            waiting.add(group.id);
       }
     }
   }

@@ -1,4 +1,4 @@
-import { and, eq, isNull } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull } from '@solarhr/db/orm';
 import { employments, people, positions } from '@solarhr/db';
 import type { StoryContext, Tally } from '../context';
 
@@ -75,4 +75,31 @@ export async function part(tally: Tally, what: string, work: () => Promise<void>
     }
     tally.skip(`${what} (${message.slice(0, 160)})`);
   }
+}
+
+/** The ten people of the core seed (their names, as the seed writes them). */
+export const SEEDED_NAMES: readonly string[] = [
+  'Ananya Demo-Sen',
+  'Kavita Demo-Rao',
+  'Rohan Demo-Iyer',
+  'Farhan Demo-Sheikh',
+  'Sameer Demo-Patil',
+  'Lakshmi Demo-Menon',
+  'Isha Demo-Banerjee',
+  'Vikram Demo-Bose',
+  'Tarun Demo-Joshi',
+  'Neha Demo-Kapoor',
+];
+
+/**
+ * The people the story acts on: the core seed's, the cast and the story's joiners. Anyone a visitor
+ * adds on the site is theirs: the story never punches, closes, pays or decides for them.
+ */
+export async function storyPersonIds(ctx: StoryContext, extraNames: readonly string[]) {
+  const names = [...SEEDED_NAMES, ...extraNames];
+  const rows = await ctx.db
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, ctx.orgId), inArray(people.fullName, names)));
+  return new Set(rows.map((r) => r.id));
 }

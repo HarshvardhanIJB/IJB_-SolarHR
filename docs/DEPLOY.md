@@ -282,6 +282,23 @@ anything.
   worker; the screens say "being prepared" until then, nothing waits), **payslip PDFs and the
   settlement statement** (the figures, register and journal are there at once; the PDFs follow when
   the worker wakes). **Bank files** are text files the story makes itself: nothing waits.
+- **What visitors change stays changed.** The story decides, pays, closes or recreates only what it
+  made itself, found by its own keys: its own leave, corrections, holds, awards, settlement, exits and
+  bonus run. A request a visitor opened, a person a visitor added, an exit a visitor withdrew or
+  rejected are left exactly as they are. Where something of a visitor's stops a month from being
+  closed or paid, the chapter says so (`Demo story: time: ...; attendance from <month> waits for HR:
+  ...`, `Demo story: pay: ...; the <group> run of <month> waits ...`) and waits; HR finishes it on the
+  site, or `DEMO_RESET` starts clean.
+- **One story at a time, at most ten minutes.** A second release that starts while a story still runs
+  says `another story run is in progress` and does nothing. A story that runs past ten minutes is
+  stopped (`[release] DEMO STORY STOPPED after ten minutes (continuing)`); every step it finished is
+  kept, and the next deploy goes on from there.
+- **After 31 March 2027** the demo rule packs end: the pay chapter stops at the first month they do not
+  cover (`the <group> run of <month> waits for rule packs that cover it`), leaving that run a draft;
+  the first deploy after new packs computes it. Nothing is marked failed for this.
+- **Never set `DEMO_STORY_TODAY` or `DEMO_STORY_RENDER` on the hosted services.** They are for tests
+  and local runs: a date later than the real one is refused unless the story may draw PDFs itself,
+  and the hosted release container has no browser to draw them.
 - **Switch it off:** set `DEMO_STORY` = `false` on `web` and deploy (the log says `demo story: switched
   off`). Remove the variable to switch it on again.
 - **Where the rules end.** The demo income-tax pack ends on 31 March 2027: from April 2027 the pay chapter

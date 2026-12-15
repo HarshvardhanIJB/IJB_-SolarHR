@@ -32,6 +32,19 @@ export function storyId(name: string): string {
   ].join('-');
 }
 
+/** The engine's refusals of a person for a step (not theirs, their own, about them, done twice). */
+const REFUSALS = new Set([
+  'errors.approvals.notAnApprover',
+  'errors.approvals.makerChecker',
+  'errors.approvals.subjectChecker',
+  'errors.approvals.alreadyApproved',
+  'errors.core.makerChecker',
+  'errors.core.accessDenied',
+  'errors.core.notFound',
+]);
+export const isRefusal = (error: unknown): boolean =>
+  REFUSALS.has(String((error as { code?: string }).code ?? ''));
+
 /** A chapter's own account of what it did: counts, and the parts it skipped with the reason. */
 export class Tally {
   private readonly counts = new Map<string, number>();
@@ -177,8 +190,9 @@ export class StoryContext {
           await this.approve(request.id, key, now);
           decided = true;
           break;
-        } catch {
-          // Not this person's step (or refused as maker or subject): try the next.
+        } catch (error) {
+          // Not this person's step (or refused as maker, subject or repeat approver): the next.
+          if (!isRefusal(error)) throw error;
         }
       }
       if (!decided) {
@@ -199,8 +213,8 @@ export class StoryContext {
             );
             decided = true;
             break;
-          } catch {
-            // Try the next one assigned.
+          } catch (error) {
+            if (!isRefusal(error)) throw error;
           }
         }
       }

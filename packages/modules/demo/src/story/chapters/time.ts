@@ -9,6 +9,7 @@ import {
   leaveHolidayCalendarVersions,
   leaveHolidays,
   leaveRequests,
+  periodCloseRequests,
   leaveTypes,
   people,
   positionVersions,
@@ -43,7 +44,9 @@ import {
 import { addDays, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, PUNCH_KEY, timeline, type Timeline } from '../timeline';
-import { HR, HR_CHECKER, part, type Chapter } from './shared';
+import { CAST } from '../cast';
+import { JOINER_NAMES } from './joiners';
+import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 
 /*
  * Time: punches for every person on every working day of the story's months up to yesterday (with
@@ -722,9 +725,26 @@ async function corrections(
 // Closing a period
 
 /** Decides what the story left waiting inside a period that is now behind today (its own requests). */
-async function settleWaiting(ctx: StoryContext, tally: Tally, from: string, to: string, at: Date) {
+/**
+ * Decides what the story itself left waiting inside a period that is now behind today: its own leave
+ * (the plan's reasons, its own people), its own corrections (the plan's reasons) and the Sunday claim
+ * of its own employee. Returns how many other requests (a visitor's) are still open in the period:
+ * those are never decided by the story, and the period then waits for HR on the site.
+ */
+async function settleWaiting(
+  ctx: StoryContext,
+  tally: Tally,
+  from: string,
+  to: string,
+  at: Date,
+  places: Places,
+): Promise<number> {
+  const leaveReasons = new Set(LEAVE_PLAN.map((p) => p.reason));
+  const correctionReasons = new Set(CORRECTIONS.map((c) => c.reason));
+  const ours = new Set(places.personOf.values());
+  const sameer = places.personOf.get('employee');
   const claims = await ctx.db
-    .select({ id: attendanceHolidayClaims.id })
+    .select({ id: attendanceHolidayClaims.id, personId: attendanceHolidayClaims.personId })
     .from(attendanceHolidayClaims)
     .where(
       and(
@@ -735,7 +755,11 @@ async function settleWaiting(ctx: StoryContext, tally: Tally, from: string, to: 
       ),
     );
   const regs = await ctx.db
-    .select({ id: attendanceRegularisations.id })
+    .select({
+      id: attendanceRegularisations.id,
+      personId: attendanceRegularisations.personId,
+      reason: attendanceRegularisations.reason,
+    })
     .from(attendanceRegularisations)
     .where(
       and(
@@ -746,7 +770,11 @@ async function settleWaiting(ctx: StoryContext, tally: Tally, from: string, to: 
       ),
     );
   const leave = await ctx.db
-    .select({ id: leaveRequests.id })
+    .select({
+      id: leaveRequests.id,
+      personId: leaveRequests.personId,
+      reason: leaveRequests.reason,
+    })
     .from(leaveRequests)
     .where(
       and(
@@ -756,19 +784,28 @@ async function settleWaiting(ctx: StoryContext, tally: Tally, from: string, to: 
         gte(leaveRequests.toDate, from),
       ),
     );
+  const mine = {
+    [HOLIDAY_WORK_ENTITY]: claims.filter((c) => c.personId === sameer),
+    [REGULARISATION_ENTITY]: regs.filter(
+      (r) => ours.has(r.personId) && correctionReasons.has(r.reason),
+    ),
+    [REQUEST_ENTITY]: leave.filter((r) => ours.has(r.personId) && leaveReasons.has(r.reason)),
+  };
+  const others =
+    claims.length +
+    regs.length +
+    leave.length -
+    (mine[HOLIDAY_WORK_ENTITY].length +
+      mine[REGULARISATION_ENTITY].length +
+      mine[REQUEST_ENTITY].length);
   const managers = ['manager', 'director', HR, HR_CHECKER, 'hrexec'];
-  for (const [entityType, rows] of [
-    [HOLIDAY_WORK_ENTITY, claims],
-    [REGULARISATION_ENTITY, regs],
-    [REQUEST_ENTITY, leave],
-  ] as const) {
+  for (const [entityType, rows] of Object.entries(mine)) {
     for (const row of rows) {
-      await part(tally, `deciding ${entityType} waiting in a closed period`, async () => {
-        await ctx.approveAll(entityType, row.id, managers, at);
-        tally.add('waiting items decided');
-      });
+      await ctx.approveAll(entityType, row.id, managers, at);
+      tally.add('waiting items decided');
     }
   }
+  return others;
 }
 
 async function closePeriod(
@@ -800,6 +837,19 @@ async function closePeriod(
         sql`${approvalRequests.entityId} in (select id from period_close_requests where period_id = ${period.id})`,
       ),
     );
+  if (open) {
+    // A close request is waiting: decided only when the story made it (its note); a visitor's waits.
+    const [mine] = await ctx.db
+      .select({ note: periodCloseRequests.reason })
+      .from(periodCloseRequests)
+      .where(eq(periodCloseRequests.id, open.entityId));
+    if (mine?.note !== CLOSE_NOTE) {
+      tally.note(
+        `the ${entity.code} attendance of ${month} waits for the close request HR opened on the site`,
+      );
+      return;
+    }
+  }
   if (!open) {
     // HR turns the days nobody explained into loss of pay.
     await ctx.as(HR, (s) =>
@@ -868,7 +918,9 @@ async function closePeriod(
       }
     }
     tally.add('sign-offs made');
-    const request = await ctx.as(HR, (s) => prepareClose(s, { periodId: period.id }, { now: at }));
+    const request = await ctx.as(HR, (s) =>
+      prepareClose(s, { periodId: period.id, note: CLOSE_NOTE }, { now: at }),
+    );
     const approval = await ctx.requestOf(CLOSE_ENTITY, request.id);
     if (approval) await ctx.approve(approval.id, HR_CHECKER, at);
   } else {
@@ -895,6 +947,7 @@ export const timeChapter: Chapter = {
     await ensureCalendars(ctx, tally, line);
     const holidays = await fixedHolidays(ctx);
     const places = await logins(ctx);
+    let closingWaits = false;
     for (const month of line.months) {
       const index = monthIndex(line, month);
       const isCurrent = month === line.current;
@@ -916,7 +969,11 @@ export const timeChapter: Chapter = {
       const lastDay = isCurrent || to >= ctx.today ? ctx.clock.yesterday : to;
       if (lastDay < from) continue;
       const days = eachDay(from, lastDay);
-      const team = await employed(ctx, from, lastDay);
+      // Only the story's own people get days; someone a visitor added is theirs to record.
+      const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+      const everyone = await employed(ctx, from, lastDay);
+      const team = everyone.filter((t) => storyIds.has(t.personId));
+      const strangers = everyone.length - team.length;
       const special: Special = { days: new Map() };
       for (const absence of ABSENCES.filter((a) => a.month === index)) {
         const person = team.find((t) => t.fullName === absence.name);
@@ -982,9 +1039,18 @@ export const timeChapter: Chapter = {
           }
         }
       }
-      if (!isCurrent && to < ctx.today) {
+      if (!isCurrent && to < ctx.today && !closingWaits) {
         const at = ctx.clock.at(addDays(to, 2), '10:00');
-        await settleWaiting(ctx, tally, from, to, at);
+        const open = await settleWaiting(ctx, tally, from, to, at, places);
+        if (open > 0 || strangers > 0) {
+          // What a visitor left (their requests, people the story does not record) is never pushed
+          // through: this period and the later ones wait for HR on the site.
+          tally.note(
+            `attendance from ${month} waits for HR: ${open > 0 ? `${open} requests` : ''}${open > 0 && strangers > 0 ? ' and ' : ''}${strangers > 0 ? `${strangers} people the story did not add` : ''} are in the period`,
+          );
+          closingWaits = true;
+          continue;
+        }
         if (index === 2 || to >= addDays(ctx.today, -40)) {
           // Recompute once more after the decisions so the days the period closes are final.
           ctx.clock.pin(at);
@@ -1001,6 +1067,9 @@ export const timeChapter: Chapter = {
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },
 };
+
+/** The note of the story's own close requests: how a later run tells them from a visitor's. */
+const CLOSE_NOTE = 'Checked by HR: every team confirmed, nothing left open.';
 
 /** Index of today's month on the first run (the history is three months): its plans are made then. */
 const HISTORY_INDEX = 3;
