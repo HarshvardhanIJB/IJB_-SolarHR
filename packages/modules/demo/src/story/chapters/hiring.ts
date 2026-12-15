@@ -43,7 +43,7 @@ import {
 import { decideItem, getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
-import { HR, HR_CHECKER, part, type Chapter } from './shared';
+import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
  * Hiring: candidates at every stage of the published Quality Engineer opening and of a second opening
@@ -66,6 +66,8 @@ interface Applicant {
   stage: 'new' | 'screening' | 'interview' | 'on_hold' | 'rejected' | 'withdrawn';
   experience: number;
   location: string;
+  /** Referred by this colleague (an employee referral). */
+  referrer?: string;
 }
 
 const QUALITY_APPLICANTS: Applicant[] = [
@@ -120,6 +122,14 @@ const DESIGN_APPLICANTS: Applicant[] = [
     stage: 'interview',
     experience: 4,
     location: 'Pune',
+  },
+  {
+    name: 'Irfan Demo-Khan',
+    phone: '9000030013',
+    stage: 'screening',
+    experience: 3,
+    location: 'Pune',
+    referrer: 'Divya Demo-Pillai',
   },
   {
     name: 'Hema Demo-Iyengar',
@@ -255,6 +265,8 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
     tally.add('candidates kept');
     return;
   }
+  const referrer = person.referrer ? await personByName(ctx, person.referrer) : null;
+  const referrerPersonId = referrer?.personId ?? null;
   const application = await ctx.as(HR, (s) =>
     enterApplication(s, {
       openingId,
@@ -267,7 +279,11 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
       solarExperience: person.experience > 2,
       solarExperienceYears: person.experience > 2 ? person.experience - 1 : null,
       experienceSummary: 'Invented summary for the demo.',
-      sourceKey: person.experience % 2 === 0 ? 'job_board' : 'walk_in',
+      ...(referrerPersonId
+        ? { sourceKey: 'referral' as const, referrerPersonId }
+        : {
+            sourceKey: person.experience % 2 === 0 ? ('job_board' as const) : ('walk_in' as const),
+          }),
       consentMethod: 'verbal',
       consentConfirmed: true,
     }),
