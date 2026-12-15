@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, asc, eq, like, sql } from '@solarhr/db/orm';
+import { and, asc, eq, isNull, like, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   bonusRunPeople,
@@ -509,7 +509,14 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     const [slipRow] = await db()
       .select()
       .from(payrollPayslips)
-      .where(and(eq(payrollPayslips.runId, run), eq(payrollPayslips.personId, dev())));
+      .where(
+        and(
+          eq(payrollPayslips.runId, run),
+          eq(payrollPayslips.personId, dev()),
+          // The slip of the run's own pay (a released hold would have a slip of its own).
+          isNull(payrollPayslips.releasedFromRunId),
+        ),
+      );
     expect(slipRow!.userId).toBe(devLogin.userId);
     const slips = await as(k.st, devLogin, (s) => myPayslips(s, {}));
     expect(slips.map((x) => x.id)).toContain(slipRow!.id);

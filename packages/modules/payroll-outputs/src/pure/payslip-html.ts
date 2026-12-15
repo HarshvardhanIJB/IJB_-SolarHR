@@ -36,6 +36,18 @@ export const monthLabel = (iso: string) => {
   const [y, m] = iso.split('-') as [string, string];
   return `${MONTHS[Number(m) - 1]} ${y}`;
 };
+
+/**
+ * The slip's document title and file name. A slip of released held pay says so in both, so it never
+ * reads the same as the person's own slip for that month (a supplementary run for the held month has
+ * both). A payment to someone after they left is a payment advice (WP-39).
+ */
+export const slipTitle = (d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'>) =>
+  `${slipHeading(d)} ${monthLabel(d.period.from)}${d.releasedFrom ? ' (held pay released)' : ''}`;
+
+export const slipFileName = (d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'>) =>
+  `${d.afterExit ? 'payment-advice' : 'payslip'}-${d.period.from.slice(0, 7)}${d.releasedFrom ? '-held-pay' : ''}.pdf`;
+
 export const dayLabel = (iso: string) => {
   const [y, m, d] = iso.split('-') as [string, string, string];
   return `${d} ${SHORT[Number(m) - 1]} ${y}`;
@@ -106,9 +118,10 @@ const CSS = `
 .slip .notes p { margin: 0 0 3px; }
 `;
 
-/** The document's name: a payment advice for someone paid after they left (WP-39). */
-export const slipTitle = (d: Pick<PayslipData, 'afterExit'>): string =>
-  d.afterExit ? 'Payment advice' : 'Payslip';
+/** The heading on the slip itself: a payment advice for someone paid after they left (WP-39). */
+export function slipHeading(d: Pick<PayslipData, 'afterExit'>): string {
+  return d.afterExit ? 'Payment advice' : 'Payslip';
+}
 
 export function payslipBody(d: PayslipData): string {
   const mark = d.afterExit ? null : KIND_WORDS[d.kind];
@@ -160,7 +173,7 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
   ].join('');
   return `<style>${CSS}</style>
 <div class="slip">
-<div class="top"><div><div class="title">${slipTitle(d)}</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
+<div class="top"><div><div class="title">${slipHeading(d)}</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
 <div class="period">${esc(monthLabel(d.period.from))}</div></div>
 <div class="hero"><div class="label">Net pay</div><div class="net">${rupee(d.totals.net)}</div>
 <div class="words">${esc(d.netInWords)}</div><div class="paid">${paidTo}</div></div>

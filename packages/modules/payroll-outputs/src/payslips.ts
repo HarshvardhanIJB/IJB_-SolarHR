@@ -24,7 +24,7 @@ import {
   listIdentifiers,
   personCondition,
 } from '@solarhr/module-people';
-import { runChecks, runsResource } from '@solarhr/module-payroll-run';
+import { runChecks, runPeopleLocked, runsResource } from '@solarhr/module-payroll-run';
 import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
 import {
   can,
@@ -43,8 +43,9 @@ import {
   dayLabel,
   monthLabel,
   payslipBody,
-  slipTitle,
   selectEarlier,
+  slipFileName,
+  slipTitle,
   taxSummaryOf,
   ytdBefore,
   type PayslipData,
@@ -53,9 +54,10 @@ import {
 } from './pure';
 
 /*
- * Payslips. One per person per locked run, made from the stored lines (never recomputed), sealed as
- * data and rendered as a PDF by the worker. The employee sees their own; payroll sees them per run.
- * Every open and download is audited. A slip is made again only when the layout has changed.
+ * Payslips. One per person per locked run, and a second for held pay the run releases (below), made
+ * from the stored lines (never recomputed), sealed as data and rendered as a PDF by the worker. The
+ * employee sees their own; payroll sees them per run. Every open and download is audited. A slip is
+ * made again only when the layout has changed.
  */
 
 type SlipRow = typeof payrollPayslips.$inferSelect;
@@ -79,31 +81,64 @@ export async function employerOf(s: ScopedSession, legalEntityId: string): Promi
   };
 }
 
-/** Whether a person's slip is made at lock (everyone paid by the run) or when the run is paid (a released hold). */
+/*
+ * A run gives a person up to two slips. The slip of the run's own period is made at lock, for everyone
+ * the run pays for that period (not a row that only releases held pay). The slip of held pay the run
+ * releases is made when the run is paid, for every row that pays a release: a row of its own in a
+ * supplementary run, or the person's own row in a regular run that also pays their month. It carries
+ * the held month's lines and names that month, so every rupee that reaches the bank is on a slip and
+ * each amount sits on the slip of the month it was earned in.
+ */
+
+/** Whether a person's slip for the run's own period is made at lock (everyone it pays for that period). */
 export const slipDueAtLock = (p: Pick<RegisterPerson, 'state' | 'mode'>) =>
   p.state === 'included' && p.mode !== 'release';
 
-/** Makes the sealed slip rows for the people due now. Idempotent: a person who has one is skipped. */
+/** Whether a person has a release slip due when the run is paid (the row pays held pay, in any mode). */
+export const releaseSlipDue = (p: Pick<RegisterPerson, 'state' | 'releasedFromPeriod'>) =>
+  p.state === 'included' && p.releasedFromPeriod !== null;
+
+export interface SlipsMade {
+  made: number;
+  /**
+   * People whose release slip could not be made because the held month's register row is not there
+   * (the held run's outputs failed, or the row was never written). The caller keeps asking for them.
+   */
+  waiting: string[];
+}
+
+/**
+ * Makes the sealed slip rows for the people due now. Idempotent: a slip already made is skipped. A
+ * release slip whose held register row is missing is not made, and the person is named in `waiting`;
+ * everyone else's slips are still made.
+ */
 export async function createSlips(
   s: ScopedSession,
   g: GatheredRun,
   options: { release?: boolean } = {},
-): Promise<number> {
+): Promise<SlipsMade> {
   const { summary } = g;
-  const due = g.people.filter((p) =>
-    options.release ? p.state === 'included' && p.mode === 'release' : slipDueAtLock(p),
-  );
-  if (due.length === 0) return 0;
-  const existing = new Set(
-    (
-      await s.tx
-        .select({ personId: payrollPayslips.personId })
-        .from(payrollPayslips)
-        .where(eq(payrollPayslips.runId, summary.runId))
-    ).map((r) => r.personId),
-  );
-  const todo = due.filter((p) => !existing.has(p.personId));
-  if (todo.length === 0) return 0;
+  const waiting: string[] = [];
+  const due = g.people.filter((p) => (options.release ? releaseSlipDue(p) : slipDueAtLock(p)));
+  if (due.length === 0) return { made: 0, waiting };
+  const made = await s.tx
+    .select({
+      personId: payrollPayslips.personId,
+      releasedFromRunId: payrollPayslips.releasedFromRunId,
+    })
+    .from(payrollPayslips)
+    .where(eq(payrollPayslips.runId, summary.runId));
+  // A release slip made before slips carried their held run is the only slip of a release-only row.
+  const has = (p: RegisterPerson) =>
+    made.some(
+      (m) =>
+        m.personId === p.personId &&
+        (options.release
+          ? m.releasedFromRunId !== null || p.mode === 'release'
+          : m.releasedFromRunId === null),
+    );
+  const todo = due.filter((p) => !has(p));
+  if (todo.length === 0) return { made: 0, waiting };
   const employer = await employerOf(s, summary.legalEntityId);
   const ids = todo.map((p) => p.personId);
   const summaries = new Map(
@@ -112,21 +147,24 @@ export async function createSlips(
     ),
   );
   const unverified = await unverifiedRules(s, summary.runId);
-  const earlierRows = g.taxYearStart
-    ? await s.tx
-        .select()
-        .from(payrollPayslips)
-        .where(
-          and(
-            inArray(payrollPayslips.personId, ids),
-            gte(payrollPayslips.periodFrom, g.taxYearStart),
-            lt(payrollPayslips.lockedAt, new Date(summary.lockedAt)),
-          ),
-        )
-        .orderBy(asc(payrollPayslips.lockedAt))
-    : [];
+  // Earlier slips for the year to date. A release slip's year is the held month's own (read below),
+  // which may be an earlier tax year than this run's, so for those every earlier slip is read.
+  const earlierRows =
+    g.taxYearStart || options.release
+      ? await s.tx
+          .select()
+          .from(payrollPayslips)
+          .where(
+            and(
+              inArray(payrollPayslips.personId, ids),
+              options.release ? undefined : gte(payrollPayslips.periodFrom, g.taxYearStart!),
+              lt(payrollPayslips.lockedAt, new Date(summary.lockedAt)),
+            ),
+          )
+          .orderBy(asc(payrollPayslips.lockedAt))
+      : [];
   const [run] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, summary.runId));
-  let made = 0;
+  let count = 0;
   for (const person of todo) {
     const who = summaries.get(person.personId);
     const bank = await listBankAccounts(s, person.personId).catch(() => null);
@@ -136,15 +174,22 @@ export async function createSlips(
     let totals = person.totals;
     let kind = summary.kind;
     let releasedFrom: string | null = null;
+    let releasedFromRunId: string | null = null;
     let time = person.time;
     let period = { from: summary.periodFrom, to: summary.periodTo };
+    let year: { start: string | null; end: string | null } = { start: g.taxYearStart, end: null };
     if (options.release) {
       const original = await heldRowOf(s, g, person);
-      if (!original) continue;
+      if (!original) {
+        waiting.push(person.personId);
+        continue;
+      }
+      year = original.taxYear;
       lines = original.lines;
       totals = original.totals;
       time = original.time;
       releasedFrom = original.periodFrom;
+      releasedFromRunId = original.runId;
       period = { from: original.periodFrom, to: original.periodTo };
       kind = 'supplementary';
     }
@@ -152,7 +197,7 @@ export async function createSlips(
       earlierRows
         .filter((r) => r.personId === person.personId)
         .map((r) => ({ periodFrom: r.periodFrom, lockedAt: r.lockedAt.toISOString(), row: r })),
-      { taxYearStart: g.taxYearStart, lockedAt: summary.lockedAt },
+      { taxYearStart: year.start, taxYearEnd: year.end, lockedAt: summary.lockedAt },
     );
     const before = ytdBefore(
       await Promise.all(earlier.map((e) => unsealJson<PayslipData>(s, SEAL.slip, e.row.dataEnc))),
@@ -181,7 +226,8 @@ export async function createSlips(
         : null,
       lines,
       totals,
-      tax: sheet?.tax ? taxSummaryOf(sheet.tax) : null,
+      // The run's tax summary is for its own period: a release slip has none, as in a supplementary run.
+      tax: !options.release && sheet?.tax ? taxSummaryOf(sheet.tax) : null,
       before,
       unverifiedRules: unverified,
       releasedFrom,
@@ -198,6 +244,7 @@ export async function createSlips(
       orgId: s.actor.orgId,
       runId: summary.runId,
       personId: person.personId,
+      releasedFromRunId,
       userId: who?.userId ?? null,
       legalEntityId: summary.legalEntityId,
       kind,
@@ -208,15 +255,17 @@ export async function createSlips(
       layoutVersion: PAYSLIP_LAYOUT_VERSION,
       dataEnc: await sealJson(s, SEAL.slip, data),
     });
-    made += 1;
+    count += 1;
   }
-  return made;
+  return { made: count, waiting };
 }
 
 async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[]> {
   const checks = await runChecks(s, { runId });
   return checks.checks.find((c) => c.key === 'unverified_rules')?.rules ?? [];
 }
+
+type StoredTaxYear = { taxYearStart?: string; taxYearEnd?: string } | null | undefined;
 
 /** The register row made when the held month was locked (the lines of the pay being released). */
 async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerson) {
@@ -239,7 +288,17 @@ async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerso
     row.rowEnc,
   );
   const [fromRun] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, from.runId));
-  return { ...body, periodFrom: from.periodFrom, periodTo: fromRun?.periodTo ?? from.periodFrom };
+  // The held month's tax year, as the held run's own calculation stored it (never a typed date).
+  const heldPeople = await runPeopleLocked(s, { runId: from.runId });
+  const held = heldPeople.find((p) => p.personId === person.personId);
+  const heldSheet = held?.taxSheet as StoredTaxYear;
+  return {
+    ...body,
+    taxYear: { start: heldSheet?.taxYearStart ?? null, end: heldSheet?.taxYearEnd ?? null },
+    runId: from.runId,
+    periodFrom: from.periodFrom,
+    periodTo: fromRun?.periodTo ?? from.periodFrom,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,7 +378,7 @@ async function renderOne(
 ): Promise<void> {
   const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
   const head = await letterheadOf(s, row.legalEntityId, deps.store);
-  const title = `${slipTitle(data)} ${monthLabel(data.period.from)}`;
+  const title = slipTitle(data);
   const html = buildDocumentHtml({
     title,
     bodyHtml: payslipBody(data),
@@ -344,7 +403,7 @@ async function renderOne(
       subjectUserId: row.userId,
       legalEntityId: row.legalEntityId,
       title,
-      fileName: `payslip-${row.periodFrom.slice(0, 7)}.pdf`,
+      fileName: slipFileName(data),
       mediaType: 'application/pdf',
       bytes: pdf,
       source: 'generated',
@@ -639,6 +698,10 @@ export interface RunSlipRow {
   personId: string;
   personName: string;
   kind: string;
+  /** First day of the month the slip is for (the held month for a release slip). */
+  periodFrom: string;
+  /** A slip of held pay this run released (beside the person's own slip, when they have one). */
+  heldPay: boolean;
   status: SlipRow['status'];
   layoutCurrent: boolean;
   readyAt: string | null;
@@ -666,12 +729,18 @@ export async function listRunPayslips(
       personId: r.personId,
       personName: names.get(r.personId) ?? '',
       kind: r.kind,
+      periodFrom: r.periodFrom,
+      heldPay: r.releasedFromRunId !== null,
       status: r.status as SlipRow['status'],
       layoutCurrent: r.layoutVersion === PAYSLIP_LAYOUT_VERSION,
       readyAt: r.readyAt?.toISOString() ?? null,
     }))
-    .sort((a, b) => a.personName.localeCompare(b.personName));
+    .sort(slipOrder);
 }
+
+/** By person, and a person's own slip before the slip of their released held pay. */
+const slipOrder = (a: RunSlipRow, b: RunSlipRow) =>
+  a.personName.localeCompare(b.personName) || Number(a.heldPay) - Number(b.heldPay);
 
 /** Makes a slip again with the current layout; refused when the layout is the one it was made with. The figures are never touched. */
 export async function regeneratePayslip(

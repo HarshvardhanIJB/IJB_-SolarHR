@@ -8,7 +8,7 @@ import {
   ytdBefore,
   type PayslipSource,
 } from './payslip';
-import { payslipBody } from './payslip-html';
+import { payslipBody, slipFileName, slipTitle } from './payslip-html';
 
 const source = (before = ytdBefore([])): PayslipSource => ({
   kind: 'regular',
@@ -80,6 +80,38 @@ describe('payslip assembly', () => {
     expect(selectEarlier(slips, { taxYearStart: null, lockedAt: '2026-07-01T00:00:00Z' })).toEqual(
       [],
     );
+  });
+  it("a release slip's year to date is the held month's tax year, wherever the pay is released", () => {
+    // March 2026 held (tax year 2025-04-01 to 2026-03-31, as the held run's tax sheet stored it).
+    const slips = [
+      { periodFrom: '2025-04-01', lockedAt: '2025-04-30T10:00:00Z', id: 'apr25' },
+      { periodFrom: '2026-02-01', lockedAt: '2026-02-28T10:00:00Z', id: 'feb26' },
+      { periodFrom: '2026-04-01', lockedAt: '2026-04-30T10:00:00Z', id: 'apr26' },
+      { periodFrom: '2026-05-01', lockedAt: '2026-05-31T10:00:00Z', id: 'may26' },
+    ];
+    const heldYear = { taxYearStart: '2025-04-01', taxYearEnd: '2026-03-31' };
+    // Released in the April regular run (locked 30 April, same as April's own slip).
+    expect(
+      selectEarlier(slips, { ...heldYear, lockedAt: '2026-04-30T10:00:00Z' }).map((s) => s.id),
+    ).toEqual(['apr25', 'feb26']);
+    // Released in a June supplementary run: April and May 2026 are the new year's, not March's.
+    expect(
+      selectEarlier(slips, { ...heldYear, lockedAt: '2026-06-15T10:00:00Z' }).map((s) => s.id),
+    ).toEqual(['apr25', 'feb26']);
+    // The paying run's own year would have counted April and May 2026 instead (the defect).
+    expect(
+      selectEarlier(slips, { taxYearStart: '2026-04-01', lockedAt: '2026-06-15T10:00:00Z' }).map(
+        (s) => s.id,
+      ),
+    ).toEqual(['apr26', 'may26']);
+  });
+  it('a release slip says so in its title and file name', () => {
+    const own = { period: { from: '2026-08-01', to: '2026-08-31' }, releasedFrom: null };
+    const held = { ...own, releasedFrom: '2026-08-01' };
+    expect(slipTitle(own)).toBe('Payslip August 2026');
+    expect(slipTitle(held)).toBe('Payslip August 2026 (held pay released)');
+    expect(slipFileName(own)).toBe('payslip-2026-08.pdf');
+    expect(slipFileName(held)).toBe('payslip-2026-08-held-pay.pdf');
   });
   it('the tax summary comes from the stored sheet', () => {
     const tax = taxSummaryOf({
@@ -173,5 +205,11 @@ describe('a payment advice for someone paid after they left (WP-39)', () => {
     expect(html).not.toContain('Days paid');
     expect(html).not.toContain('Supplementary payslip');
     expect(payslipBody(assemblePayslip(source()))).toContain('<div class="title">Payslip</div>');
+  });
+  it('is titled and named as a payment advice, apart from a payslip of the same month', () => {
+    const month = advice.period.from.slice(0, 7);
+    expect(slipTitle(advice)).toMatch(/^Payment advice [A-Z][a-z]+ \d{4}$/);
+    expect(slipFileName(advice)).toBe(`payment-advice-${month}.pdf`);
+    expect(slipFileName(assemblePayslip(source()))).toBe(`payslip-${month}.pdf`);
   });
 });

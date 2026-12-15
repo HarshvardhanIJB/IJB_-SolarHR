@@ -23,9 +23,11 @@
     "notLockedTitle": "Not locked yet",
     "notLockedText": "Payslips, the register, bank files and the journal are made when the run is locked.",
     "failedTitle": "The outputs could not be made",
+    "releaseWaitingTitle": "A payslip for released held pay is not made yet",
     "failed": {
       "TOTALS_MISMATCH": "The people's figures do not add up to the run's own totals, so nothing was made. Nothing is stored. Ask the person who locked the run to look into it.",
-      "GENERATION_FAILED": "Something went wrong while making them. Nothing was stored; it is tried again on the next pass."
+      "GENERATION_FAILED": "Something went wrong while making them. Nothing was stored; it is tried again on the next pass.",
+      "RELEASE_SLIP_WAITING": "The run paid held pay, but the held month's register could not be read, so that payslip is missing. Everything else is ready. It is tried again on every pass; if this stays, check the held month's run outputs."
     }
   },
   "errors": {
@@ -148,6 +150,7 @@
     "back": "Back to the run",
     "empty": "No payslips yet.",
     "heldNote": "A person whose pay is held gets a payslip when the pay is released and paid.",
+    "heldPay": "Held pay, {month}",
     "status": {
       "queued": "Being made",
       "ready": "Ready",

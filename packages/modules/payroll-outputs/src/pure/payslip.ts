@@ -244,9 +244,12 @@ export function taxSummaryOf(sheet: TaxSheetLike): SlipTax {
  */
 export function selectEarlier<T extends { periodFrom: string; lockedAt: string }>(
   candidates: readonly T[],
-  current: { taxYearStart: string | null; lockedAt: string },
+  current: { taxYearStart: string | null; lockedAt: string; taxYearEnd?: string | null },
 ): T[] {
   const start = current.taxYearStart;
   if (start === null) return [];
-  return candidates.filter((c) => c.periodFrom >= start && c.lockedAt < current.lockedAt);
+  // The end bounds a release slip to its held month's year: slips of a later year are not its.
+  const end = current.taxYearEnd ?? null;
+  const inYear = (from: string) => from >= start && (end === null || from <= end);
+  return candidates.filter((c) => inYear(c.periodFrom) && c.lockedAt < current.lockedAt);
 }

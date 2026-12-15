@@ -312,25 +312,21 @@ export async function listCandidates(
         )
       : undefined,
   );
-  const [rows, [count]] = await Promise.all([
-    s.tx
-      .select()
-      .from(candidates)
-      .where(where)
-      .orderBy(desc(candidates.lastActivityAt), asc(candidates.fullName))
-      .limit(filter.limit)
-      .offset(filter.offset),
-    s.tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(candidates)
-      .where(where),
-  ]);
+  const rows = await s.tx
+    .select()
+    .from(candidates)
+    .where(where)
+    .orderBy(desc(candidates.lastActivityAt), asc(candidates.fullName))
+    .limit(filter.limit)
+    .offset(filter.offset);
+  const [count] = await s.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(candidates)
+    .where(where);
   const ids = rows.map((r) => r.id);
-  const [apps, tags, dup] = await Promise.all([
-    applicationsOf(s, ids),
-    tagsOf(s, ids),
-    openDuplicateIds(s, ids),
-  ]);
+  const apps = await applicationsOf(s, ids);
+  const tags = await tagsOf(s, ids);
+  const dup = await openDuplicateIds(s, ids);
   return {
     total: count?.n ?? 0,
     items: rows.map((row) =>
@@ -411,11 +407,10 @@ export async function getCandidateRecord(
 ): Promise<CandidateProfileView> {
   const { row } = await loadCandidate(s, candidateId);
   const summaries = (await applicationsOf(s, [row.id])).get(row.id) ?? [];
-  const [tags, dup, views] = await Promise.all([
-    tagsOf(s, [row.id]),
-    duplicatesOf(s, row.id),
-    Promise.all(summaries.map((a) => getApplication(s, a.id))),
-  ]);
+  const tags = await tagsOf(s, [row.id]);
+  const dup = await duplicatesOf(s, row.id);
+  const views: ApplicationView[] = [];
+  for (const a of summaries) views.push(await getApplication(s, a.id));
   return {
     candidate: {
       ...toListItem(s, row, {
@@ -468,36 +463,32 @@ export async function getCandidateTimeline(
   const titleOf = new Map(apps.map((a) => [a.a.id, a.title]));
   const numberOf = new Map(apps.map((a) => [a.a.id, a.a.number]));
 
-  const [events, messages, notes, merges] = await Promise.all([
-    appIds.length
-      ? s.tx
-          .select({ e: applicationStageEvents, reason: rejectionReasons.name })
-          .from(applicationStageEvents)
-          .leftJoin(rejectionReasons, eq(rejectionReasons.id, applicationStageEvents.reasonId))
-          .where(
-            and(
-              eq(applicationStageEvents.orgId, orgId),
-              inArray(applicationStageEvents.applicationId, appIds),
-            ),
-          )
-      : Promise.resolve([]),
-    s.tx
-      .select({ m: candidateMessages, status: notificationDeliveries.status })
-      .from(candidateMessages)
-      .leftJoin(notificationDeliveries, eq(notificationDeliveries.id, candidateMessages.deliveryId))
-      .where(
-        and(eq(candidateMessages.orgId, orgId), inArray(candidateMessages.candidateId, family)),
-      ),
-    s.tx
-      .select({ n: candidateNotes, author: users.name })
-      .from(candidateNotes)
-      .leftJoin(users, eq(users.id, candidateNotes.authorUserId))
-      .where(and(eq(candidateNotes.orgId, orgId), inArray(candidateNotes.candidateId, family))),
-    s.tx
-      .select()
-      .from(candidateMerges)
-      .where(and(eq(candidateMerges.orgId, orgId), eq(candidateMerges.intoCandidateId, row.id))),
-  ]);
+  const events = appIds.length
+    ? await s.tx
+        .select({ e: applicationStageEvents, reason: rejectionReasons.name })
+        .from(applicationStageEvents)
+        .leftJoin(rejectionReasons, eq(rejectionReasons.id, applicationStageEvents.reasonId))
+        .where(
+          and(
+            eq(applicationStageEvents.orgId, orgId),
+            inArray(applicationStageEvents.applicationId, appIds),
+          ),
+        )
+    : [];
+  const messages = await s.tx
+    .select({ m: candidateMessages, status: notificationDeliveries.status })
+    .from(candidateMessages)
+    .leftJoin(notificationDeliveries, eq(notificationDeliveries.id, candidateMessages.deliveryId))
+    .where(and(eq(candidateMessages.orgId, orgId), inArray(candidateMessages.candidateId, family)));
+  const notes = await s.tx
+    .select({ n: candidateNotes, author: users.name })
+    .from(candidateNotes)
+    .leftJoin(users, eq(users.id, candidateNotes.authorUserId))
+    .where(and(eq(candidateNotes.orgId, orgId), inArray(candidateNotes.candidateId, family)));
+  const merges = await s.tx
+    .select()
+    .from(candidateMerges)
+    .where(and(eq(candidateMerges.orgId, orgId), eq(candidateMerges.intoCandidateId, row.id)));
   const actorIds = [...new Set(events.map((e) => e.e.actorUserId).filter((x): x is string => !!x))];
   const names = new Map<string, string>();
   if (actorIds.length) {

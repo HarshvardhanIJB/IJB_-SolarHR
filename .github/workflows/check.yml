@@ -1,0 +1,198 @@
+# The gate every branch passes, as two jobs side by side:
+#   static: lint, typecheck, production build (no database).
+#   tests:  a fresh database migrated from zero, "the schema and the migrations agree", then all Vitest
+#           tests against real Postgres and MinIO (some render PDFs, so headless Chromium is installed).
+# Together they are `pnpm check` + `pnpm build`. Side by side they take about half the time on the clock
+# and about one runner-minute more than one after the other. To spend the fewest minutes on a
+# branch that does not even lint, give `tests` the line `needs: static`.
+# Browser tests are in e2e.yml. Budget and how to read a run: docs/handoffs/ci-github-actions.md.
+#
+# No secrets: every credential below is the development value from the committed .env.example and
+# docker-compose.yml, and exists only inside the runner.
+name: Check
+
+on:
+  push:
+    # A push that only changes notes runs nothing (docs/ is outside lint, tests and the build).
+    paths-ignore:
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+  # By hand, once this file is on main: Actions → Check → Run workflow (choose the branch).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch stops the older run (it would only spend minutes). Never on main.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  static:
+    name: Lint, typecheck, build
+    # A pull request from a branch of this repository was already checked when that branch was pushed
+    # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    # A hung run stops here. Generous on purpose: a private repository gets half the processors.
+    timeout-minutes: 45
+    defaults:
+      run:
+        # bash with pipefail: a failing command piped into `tee` still fails the step.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Runner size
+        run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # `pnpm check` is typecheck, lint and test; the three run as separate steps (the third in the other
+      # job) so the run page shows the time of each. This step fails if `check` ever becomes something
+      # else, so the workflow cannot drift from it unnoticed.
+      - name: '`pnpm check` is still typecheck, lint, test'
+        run: |
+          want='pnpm typecheck && pnpm lint && pnpm test'
+          have="$(node -p "require('./package.json').scripts.check")"
+          if [ "$have" != "$want" ]; then
+            echo "::error::package.json \"check\" is now \"$have\"; update .github/workflows/check.yml to match."
+            exit 1
+          fi
+      - name: Lint (first because it is the quickest to fail)
+        run: pnpm lint 2>&1 | tee "$RUNNER_TEMP/step.log"
+      - name: Typecheck
+        run: pnpm typecheck 2>&1 | tee "$RUNNER_TEMP/step.log"
+      - name: Build
+        run: pnpm build 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
+      # put on the run page (and in the annotations API), so a session can read why without the log.
+      - name: Why it failed (last lines of the failed step)
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/step.log" ]; then
+            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::error title=Last lines of the failed step::$text"
+          fi
+
+  tests:
+    name: Fresh database and tests
+    # A pull request from a branch of this repository was already checked when that branch was pushed
+    # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    # A hung run stops here. Generous on purpose: a private repository gets half the processors.
+    timeout-minutes: 45
+    defaults:
+      run:
+        # bash with pipefail: a failing command piped into `tee` still fails the step.
+        shell: bash
+    services:
+      # Same names, ports and credentials as docker-compose.yml and .env.example.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: solarhr
+          POSTGRES_PASSWORD: solarhr
+          POSTGRES_DB: solarhr
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U solarhr -d solarhr"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      minio:
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r3
+        env:
+          MINIO_ROOT_USER: solarhr
+          MINIO_ROOT_PASSWORD: solarhr-dev-secret
+          MINIO_DEFAULT_BUCKETS: solarhr-dev
+        ports:
+          - 9000:9000
+          - 9001:9001
+        options: >-
+          --health-cmd "curl -fsS http://localhost:9000/minio/health/live"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://solarhr:solarhr@localhost:5433/solarhr
+      S3_ENDPOINT: http://localhost:9000
+      S3_BUCKET: solarhr-dev
+      S3_ACCESS_KEY_ID: solarhr
+      S3_SECRET_ACCESS_KEY: solarhr-dev-secret
+      # Database and storage tests fail instead of skipping when a service is missing.
+      TEST_REQUIRE_DB: 'true'
+      TEST_REQUIRE_STORAGE: 'true'
+      # Every test file migrates a database of its own; more than three at once runs Postgres out of locks.
+      VITEST_MAX_WORKERS: '3'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Runner size
+        run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Offer letters and other documents are rendered to PDF by headless Chromium, in tests too.
+      - name: Playwright version
+        id: playwright
+        run: |
+          echo "version=$(node -p "require('./apps/web/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+      - name: Browser cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-shell
+      - name: Browser (headless Chromium and the system libraries it needs)
+        run: |
+          pnpm --filter @solarhr/web exec playwright install --with-deps --only-shell chromium 2>&1 |
+            tee "$RUNNER_TEMP/step.log"
+      - name: 'Throwaway database: no disk syncing (speed only, the data dies with the runner)'
+        run: >-
+          docker exec "${{ job.services.postgres.id }}" psql -U solarhr -d solarhr
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
+      - name: Migrate a fresh database
+        run: pnpm db:migrate 2>&1 | tee "$RUNNER_TEMP/step.log"
+      - name: Schema and migrations agree (db:generate changes nothing)
+        run: |
+          pnpm db:generate 2>&1 | tee "$RUNNER_TEMP/step.log"
+          if [ -n "$(git status --porcelain)" ]; then
+            echo '::error::pnpm db:generate changed the tree: a schema change has no migration.'
+            git status --porcelain | tee "$RUNNER_TEMP/step.log"
+            exit 1
+          fi
+      - name: Tests
+        run: pnpm test 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
+      # put on the run page (and in the annotations API), so a session can read why without the log.
+      - name: Why it failed (last lines of the failed step)
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/step.log" ]; then
+            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::error title=Last lines of the failed step::$text"
+          fi

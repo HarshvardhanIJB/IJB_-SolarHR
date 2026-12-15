@@ -65,7 +65,7 @@ export async function generateRunOutputs(
       mismatches.map((m) => m.field),
     );
   await writeRegisterRows(s, runId, g.people);
-  const slips = await createSlips(s, g);
+  const { made: slips } = await createSlips(s, g);
   await makeRegisterFiles(s, runId, deps);
   await s.audit({
     action: 'payroll.outputs.generated',
@@ -133,22 +133,29 @@ export async function runOutputsSweep(
     }
   }
 
-  // Holds released by a run that has since been paid: their slips are due now.
+  // Holds released by a run that has since been paid: their slips are due now. A person whose held
+  // register row is missing keeps the run asking (`slips_pending` stays set) and the run shows why;
+  // the others' slips are made and kept.
   const pending = await db
     .select({ id: payrollOutputs.id, orgId: payrollOutputs.orgId, runId: payrollOutputs.runId })
     .from(payrollOutputs)
     .where(and(eq(payrollOutputs.status, 'ready'), eq(payrollOutputs.slipsPending, true)));
   for (const item of pending) {
     try {
-      const made = await withScope(db, systemActor(item.orgId), async (s) => {
+      const { made, waiting } = await withScope(db, systemActor(item.orgId), async (s) => {
         const g = await gatherRun(s, item.runId);
         return createSlips(s, g, { release: true });
       });
       await db
         .update(payrollOutputs)
-        .set({ slipsPending: false })
+        .set(
+          waiting.length === 0
+            ? { slipsPending: false, errorCode: null }
+            : { errorCode: OUTPUT_ERRORS.releaseSlipWaiting },
+        )
         .where(eq(payrollOutputs.id, item.id));
       result.slips += made;
+      if (waiting.length > 0) result.failed += 1;
     } catch {
       result.failed += 1;
     }

@@ -106,10 +106,12 @@ export class ScopedSession {
       pending =
         kind === 'self'
           ? resolver.self({ db: this.tx, actor: this.actor })
-          : Promise.all([
-              resolver.self({ db: this.tx, actor: this.actor }),
-              resolver.team({ db: this.tx, actor: this.actor }),
-            ]).then(([self, team]) => [...new Set([...self, ...team])]);
+          : // One after another: both read on this transaction's one connection.
+            resolver
+              .self({ db: this.tx, actor: this.actor })
+              .then(async (self) => [
+                ...new Set([...self, ...(await resolver.team({ db: this.tx, actor: this.actor }))]),
+              ]);
       this.subjectCache.set(kind, pending);
     }
     return pending;
