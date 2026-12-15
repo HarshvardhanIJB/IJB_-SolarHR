@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HIRING_LINKS,
   NAV_ENTRIES,
   NAV_GROUPS,
   buildNavigation,
+  canSearchPeople,
   entryVisible,
   holds,
   phoneBarIds,
   visibleEntryIds,
+  visibleHiringLinks,
   type NavAccess,
 } from './navigation';
 
@@ -22,7 +25,6 @@ describe('navigation from permissions', () => {
     expect(visibleEntryIds(access())).toEqual([
       'home',
       'approvals',
-      'my-record',
       'my-assets',
       'company',
       'security',
@@ -114,5 +116,93 @@ describe('navigation from ids', () => {
     expect(navigationFromIds(['home'], extra).flatMap((g) => g.entries.map((e) => e.id))).toEqual([
       'home',
     ]);
+  });
+});
+
+describe('"my record" and the directory follow what the record screen opens', () => {
+  const grant = (permission: string, scopeType = 'all') => ({ permission, scopeType });
+  const former = [
+    grant('offboarding.exit.own', 'self'),
+    grant('payroll.payslip.own', 'self'),
+    grant('settlements.statement.own', 'self'),
+  ];
+
+  it('offers someone who has left their exit, payslips and statement, and no record or directory', () => {
+    const shown = visibleEntryIds(access({ grants: former }));
+    expect(shown).toEqual(
+      expect.arrayContaining(['my-exit', 'my-payslips', 'home', 'company', 'security']),
+    );
+    expect(shown).not.toContain('my-record');
+    expect(shown).not.toContain('directory');
+  });
+
+  it('offers "my record" to a grant that reads a person record, at the person’s own scope too', () => {
+    expect(visibleEntryIds(access({ grants: [grant('people.profile.read', 'self')] }))).toContain(
+      'my-record',
+    );
+    expect(
+      visibleEntryIds(access({ grants: [grant('people.profile.basic.read', 'team')] })),
+    ).toContain('my-record');
+    expect(visibleEntryIds(access({ grants: [grant('people.*', 'all')] }))).toContain('my-record');
+  });
+
+  it('still needs a linked person for "my record"', () => {
+    const grants = [grant('people.profile.read', 'self')];
+    expect(visibleEntryIds(access({ grants, hasPerson: false }))).not.toContain('my-record');
+  });
+
+  it('lets a person search colleagues only with a grant that reads a person record', () => {
+    expect(canSearchPeople({ grants: former })).toBe(false);
+    expect(canSearchPeople({ grants: [grant('people.profile.read', 'self')] })).toBe(true);
+    expect(canSearchPeople({ grants: [grant('people.profile.basic.read', 'team')] })).toBe(true);
+    expect(canSearchPeople({ grants: [grant('*', 'all')] })).toBe(true);
+  });
+});
+
+describe('the hiring screens offered', () => {
+  const grant = (permission: string, scopeType = 'all') => ({ permission, scopeType });
+  const ids = (...permissions: string[]) =>
+    visibleHiringLinks({ grants: permissions.map((p) => grant(p)) });
+
+  it('offers none to someone with no hiring permission', () => {
+    expect(ids()).toEqual([]);
+    expect(ids('payroll.run.read', 'people.profile.read')).toEqual([]);
+  });
+
+  it('offers each screen only with the permission that screen reads', () => {
+    expect(
+      ids('recruitment.requisition.read', 'recruitment.opening.read', 'recruitment.jd.read'),
+    ).toEqual(['requisitions', 'openings', 'jd']);
+    expect(ids('recruitment.source.read')).toEqual(['sources']);
+    expect(ids('recruitment.pool.read')).toEqual(['pool']);
+    expect(ids('recruitment.pipeline.settings')).toEqual(['settings']);
+    expect(ids('recruitment.interview.settings')).toEqual(['interviewSettings']);
+    expect(ids('recruitment.requisition.create')).toEqual(['newRequisition']);
+  });
+
+  it('honours wildcards, in the section’s order', () => {
+    expect(ids('*')).toEqual(HIRING_LINKS.map((l) => l.id));
+    expect(ids('recruitment.*')).toEqual(
+      HIRING_LINKS.filter((l) => l.anyOf.every((p) => p.startsWith('recruitment.'))).map(
+        (l) => l.id,
+      ),
+    );
+  });
+
+  it('asks of a screen what the sidebar asks of the same screen', () => {
+    const pairs: [string, string][] = [
+      ['requisitions', 'requisitions'],
+      ['openings', 'openings'],
+      ['candidates', 'candidates'],
+      ['interviews', 'interviews'],
+      ['myInterviews', 'my-interviews'],
+      ['offers', 'offers'],
+      ['onboarding', 'onboarding'],
+    ];
+    for (const [link, entry] of pairs) {
+      const l = HIRING_LINKS.find((x) => x.id === link)!;
+      const e = NAV_ENTRIES.find((x) => x.id === entry)!;
+      expect([...l.anyOf], `${link} / ${entry}`).toEqual([...(e.anyOf ?? [])]);
+    }
   });
 });

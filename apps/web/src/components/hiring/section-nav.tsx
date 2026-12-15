@@ -4,6 +4,7 @@ import { cn } from '@solarhr/ui';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { trpc } from '../../trpc/client';
 import { SECTION_PATHS } from './hooks';
 import { INTERVIEW_PATHS } from './interviews-hooks';
 import { PIPELINE_PATHS } from './pipeline-hooks';
@@ -23,7 +24,11 @@ const items = [
   { id: 'interviewSettings', href: INTERVIEW_PATHS.settings },
 ] as const;
 
-/** Links between the hiring screens (one row, scrolls on phones). */
+/**
+ * Links between the hiring screens (one row, scrolls on phones). A screen is offered only when the
+ * server says the person may open it (the same read the screen itself makes); the answer is the one
+ * the staff frame already holds for the navigation.
+ */
 export function HiringSectionNav() {
   const t = useTranslations('hiring.nav');
   const tp = useTranslations('pipeline.nav');
@@ -31,12 +36,16 @@ export function HiringSectionNav() {
   const to = useTranslations('offers.nav');
   const tob = useTranslations('onboarding.nav');
   const pathname = usePathname();
+  const nav = trpc.home.nav.useQuery(undefined, { staleTime: 30_000, retry: false });
+  const allowed = new Set(nav.data?.hiringLinks ?? []);
+  const shown = items.filter((item) => allowed.has(item.id));
+  if (shown.length === 0) return null;
   return (
     <nav
       aria-label={t('section')}
       className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
     >
-      {items.map((item) => {
+      {shown.map((item) => {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
         return (
           <Link

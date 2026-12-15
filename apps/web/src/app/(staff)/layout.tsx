@@ -15,7 +15,7 @@ export default async function StaffLayout({ children }: { children: ReactNode })
       name={session.name}
       role={role}
       demo={getEnv().DEMO_MODE}
-      access={nav ?? { entries: ['home', 'approvals', 'security'], approvals: 0 }}
+      access={nav ?? { entries: ['home', 'approvals', 'security'], approvals: 0, hiringLinks: [] }}
     >
       <OrgTodayProvider today={today}>{children}</OrgTodayProvider>
     </StaffShell>

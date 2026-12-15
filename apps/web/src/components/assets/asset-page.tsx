@@ -141,12 +141,16 @@ export function AssetPage({ assetId }: { assetId: string }) {
                 {
                   label: t('holder'),
                   value: asset.holderId ? (
-                    <Link
-                      href={`/staff/people/${asset.holderId}`}
-                      className="rounded-control text-accent-ink hover:underline"
-                    >
-                      {asset.holderName}
-                    </Link>
+                    asset.holderOpens ? (
+                      <Link
+                        href={`/staff/people/${asset.holderId}`}
+                        className="rounded-control text-accent-ink hover:underline"
+                      >
+                        {asset.holderName}
+                      </Link>
+                    ) : (
+                      asset.holderName
+                    )
                   ) : (
                     '—'
                   ),

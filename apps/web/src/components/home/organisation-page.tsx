@@ -46,7 +46,7 @@ export function OrganisationPage() {
       <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
-          <DirectorySearch />
+          {data.people.search && <DirectorySearch canOpen={data.people.open} />}
           {data.headcount && <Headcount headcount={data.headcount} />}
           <Joiners joiners={data.joiners} />
           <Policies policies={data.policies} />
@@ -61,7 +61,7 @@ export function OrganisationPage() {
   );
 }
 
-function DirectorySearch() {
+function DirectorySearch({ canOpen }: { canOpen: boolean }) {
   const t = useTranslations('home.company.directory');
   const [q, setQ] = useState('');
   const deferred = useDeferredValue(q.trim());
@@ -74,9 +74,11 @@ function DirectorySearch() {
       <CardHeader
         title={t('title')}
         action={
-          <Button asChild size="sm" variant="ghost">
-            <Link href="/staff/people">{t('open')}</Link>
-          </Button>
+          canOpen ? (
+            <Button asChild size="sm" variant="ghost">
+              <Link href="/staff/people">{t('open')}</Link>
+            </Button>
+          ) : undefined
         }
       />
       <SearchField

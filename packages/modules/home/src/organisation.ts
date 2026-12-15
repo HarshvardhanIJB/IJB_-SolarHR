@@ -6,6 +6,7 @@ import { headcountAsOf } from '@solarhr/module-org';
 import { listDirectory } from '@solarhr/module-people';
 import { listPublicOpenings } from '@solarhr/module-recruitment';
 import { addDays, orgDay, ownPersonOrNull, settle } from './context';
+import { canSearchPeople, visibleEntryIds } from './pure';
 
 /*
  * The organisation space (ESS-03): who has joined and who joins soon, the holidays at the viewer's
@@ -51,6 +52,12 @@ export interface OrganisationData {
   policies: OrgPolicy[] | null;
   vacancies: OrgVacancy[];
   headcount: { approved: number; filled: number; open: number; frozen: number } | null;
+  /**
+   * What the viewer may do with colleagues, decided on the grants the directory itself reads: search
+   * (a grant that reads a person record, at any scope) and open the whole directory (the navigation's
+   * rule for it). Without them the page offers neither, so nobody follows a link to a refusal.
+   */
+  people: { search: boolean; open: boolean };
 }
 
 export async function loadOrganisation(
@@ -111,6 +118,15 @@ export async function loadOrganisation(
       location: o.location,
     })),
     headcount: headcount ? summariseHeadcount(headcount) : null,
+    people: peopleAccess(s),
+  };
+}
+
+function peopleAccess(s: ScopedSession): OrganisationData['people'] {
+  const grants = s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType }));
+  return {
+    search: canSearchPeople({ grants }),
+    open: visibleEntryIds({ grants, hasReports: false, hasPerson: true }).includes('directory'),
   };
 }
 
