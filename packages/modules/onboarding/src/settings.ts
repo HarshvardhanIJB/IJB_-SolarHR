@@ -536,12 +536,10 @@ export async function readConfiguration(s: ScopedSession) {
   requireStaff(s);
   requirePermission(s, p['onboarding.case.read']);
   const today = await sessionToday(s);
-  const [settings, checklist, wordings, heads, rules] = await Promise.all([
-    loadSettings(s.tx, s.actor.orgId),
-    readChecklist(s),
-    listWordings(s),
-    taxHeadsAsOf(s.tx, s.actor.orgId, today),
-    insuranceRulesAsOf(s.tx, s.actor.orgId, today),
-  ]);
+  const settings = await loadSettings(s.tx, s.actor.orgId);
+  const checklist = await readChecklist(s);
+  const wordings = await listWordings(s);
+  const heads = await taxHeadsAsOf(s.tx, s.actor.orgId, today);
+  const rules = await insuranceRulesAsOf(s.tx, s.actor.orgId, today);
   return { today, settings, checklist, wordings, taxHeads: heads, insuranceRules: rules };
 }

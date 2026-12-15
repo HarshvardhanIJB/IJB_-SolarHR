@@ -12,22 +12,20 @@ export async function navAccess(s: ScopedSession): Promise<{
   hasPerson: boolean;
   approvals: number;
 }> {
-  const [reports, person, counts] = await Promise.all([
-    settle(() => hasReports(s)),
-    s.actor.userId
-      ? s.tx
-          .select({ id: people.id })
-          .from(people)
-          .where(
-            and(
-              eq(people.orgId, s.actor.orgId),
-              eq(people.userId, s.actor.userId),
-              eq(people.active, true),
-            ),
-          )
-      : Promise.resolve([]),
-    settle(() => inboxCounts(s)),
-  ]);
+  const reports = await settle(() => hasReports(s));
+  const person = s.actor.userId
+    ? await s.tx
+        .select({ id: people.id })
+        .from(people)
+        .where(
+          and(
+            eq(people.orgId, s.actor.orgId),
+            eq(people.userId, s.actor.userId),
+            eq(people.active, true),
+          ),
+        )
+    : [];
+  const counts = await settle(() => inboxCounts(s));
   return {
     grants: s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType })),
     hasReports: reports ?? false,
