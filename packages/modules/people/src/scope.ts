@@ -55,8 +55,9 @@ export async function personCondition(s: ScopedSession, permission: string): Pro
       pending =
         kind === 'self'
           ? self
-          : Promise.all([self, resolver.team({ db: s.tx, actor: s.actor })]).then(([own, team]) => [
-              ...new Set([...own, ...team]),
+          : // One after another: both read on the session's one connection.
+            self.then(async (own) => [
+              ...new Set([...own, ...(await resolver.team({ db: s.tx, actor: s.actor }))]),
             ]);
       subjects.set(kind, pending);
     }

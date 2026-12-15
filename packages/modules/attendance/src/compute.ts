@@ -110,109 +110,104 @@ export async function loadDirectory(
   to: string,
 ): Promise<Directory> {
   const orgId = s.actor.orgId;
-  const [empRows, versionRows, gradeRows, locationRows, assignments, shiftRows, patternRows] =
-    await Promise.all([
-      personIds.length === 0
-        ? Promise.resolve([])
-        : s.tx
-            .select({
-              personId: employments.personId,
-              positionId: employments.positionId,
-              start: employments.startDate,
-              end: employments.endDate,
-            })
-            .from(employments)
-            .where(
-              and(
-                eq(employments.orgId, orgId),
-                inArray(employments.personId, [...personIds]),
-                lte(employments.startDate, to),
-                or(isNull(employments.endDate), gte(employments.endDate, from)),
-              ),
-            ),
-      s.tx
+  const empRows = personIds.length === 0 ? [] : await s.tx
         .select({
-          positionId: positionVersions.positionId,
-          from: positionVersions.effectiveFrom,
-          to: positionVersions.effectiveTo,
-          gradeId: positionVersions.gradeId,
-          legalEntityId: positionVersions.legalEntityId,
-          departmentId: positionVersions.departmentId,
-          locationId: positionVersions.locationId,
-          reportsToPositionId: positionVersions.reportsToPositionId,
+          personId: employments.personId,
+          positionId: employments.positionId,
+          start: employments.startDate,
+          end: employments.endDate,
         })
-        .from(positionVersions)
+        .from(employments)
         .where(
           and(
-            eq(positionVersions.orgId, orgId),
-            lte(positionVersions.effectiveFrom, to),
-            or(isNull(positionVersions.effectiveTo), gte(positionVersions.effectiveTo, from)),
+            eq(employments.orgId, orgId),
+            inArray(employments.personId, [...personIds]),
+            lte(employments.startDate, to),
+            or(isNull(employments.endDate), gte(employments.endDate, from)),
           ),
+        );
+  const versionRows = await s.tx
+    .select({
+      positionId: positionVersions.positionId,
+      from: positionVersions.effectiveFrom,
+      to: positionVersions.effectiveTo,
+      gradeId: positionVersions.gradeId,
+      legalEntityId: positionVersions.legalEntityId,
+      departmentId: positionVersions.departmentId,
+      locationId: positionVersions.locationId,
+      reportsToPositionId: positionVersions.reportsToPositionId,
+    })
+    .from(positionVersions)
+    .where(
+      and(
+        eq(positionVersions.orgId, orgId),
+        lte(positionVersions.effectiveFrom, to),
+        or(isNull(positionVersions.effectiveTo), gte(positionVersions.effectiveTo, from)),
+      ),
+    );
+  const gradeRows = await s.tx.select({ id: grades.id, code: grades.code }).from(grades).where(eq(grades.orgId, orgId));
+  const locationRows = await s.tx
+    .select({ id: locations.id, stateCode: locations.stateCode })
+    .from(locations)
+    .where(eq(locations.orgId, orgId));
+  const assignments = await s.tx
+    .select()
+    .from(attendanceRosterAssignments)
+    .where(
+      and(
+        eq(attendanceRosterAssignments.orgId, orgId),
+        lte(attendanceRosterAssignments.effectiveFrom, addDays(to, 1)),
+        or(
+          isNull(attendanceRosterAssignments.effectiveTo),
+          gte(attendanceRosterAssignments.effectiveTo, addDays(from, -1)),
         ),
-      s.tx.select({ id: grades.id, code: grades.code }).from(grades).where(eq(grades.orgId, orgId)),
-      s.tx
-        .select({ id: locations.id, stateCode: locations.stateCode })
-        .from(locations)
-        .where(eq(locations.orgId, orgId)),
-      s.tx
-        .select()
-        .from(attendanceRosterAssignments)
-        .where(
-          and(
-            eq(attendanceRosterAssignments.orgId, orgId),
-            lte(attendanceRosterAssignments.effectiveFrom, addDays(to, 1)),
-            or(
-              isNull(attendanceRosterAssignments.effectiveTo),
-              gte(attendanceRosterAssignments.effectiveTo, addDays(from, -1)),
-            ),
-          ),
+      ),
+    );
+  const shiftRows = await s.tx
+    .select({
+      versionId: attendanceShiftVersions.id,
+      shiftId: attendanceShiftVersions.shiftId,
+      code: attendanceShifts.code,
+      from: attendanceShiftVersions.effectiveFrom,
+      to: attendanceShiftVersions.effectiveTo,
+      start: attendanceShiftVersions.startTime,
+      end: attendanceShiftVersions.endTime,
+      breaks: attendanceShiftVersions.breaks,
+    })
+    .from(attendanceShiftVersions)
+    .innerJoin(attendanceShifts, eq(attendanceShifts.id, attendanceShiftVersions.shiftId))
+    .where(
+      and(
+        eq(attendanceShiftVersions.orgId, orgId),
+        lte(attendanceShiftVersions.effectiveFrom, addDays(to, 1)),
+        or(
+          isNull(attendanceShiftVersions.effectiveTo),
+          gte(attendanceShiftVersions.effectiveTo, addDays(from, -1)),
         ),
-      s.tx
-        .select({
-          versionId: attendanceShiftVersions.id,
-          shiftId: attendanceShiftVersions.shiftId,
-          code: attendanceShifts.code,
-          from: attendanceShiftVersions.effectiveFrom,
-          to: attendanceShiftVersions.effectiveTo,
-          start: attendanceShiftVersions.startTime,
-          end: attendanceShiftVersions.endTime,
-          breaks: attendanceShiftVersions.breaks,
-        })
-        .from(attendanceShiftVersions)
-        .innerJoin(attendanceShifts, eq(attendanceShifts.id, attendanceShiftVersions.shiftId))
-        .where(
-          and(
-            eq(attendanceShiftVersions.orgId, orgId),
-            lte(attendanceShiftVersions.effectiveFrom, addDays(to, 1)),
-            or(
-              isNull(attendanceShiftVersions.effectiveTo),
-              gte(attendanceShiftVersions.effectiveTo, addDays(from, -1)),
-            ),
-          ),
+      ),
+    );
+  const patternRows = await s.tx
+    .select({
+      patternId: attendanceWeekPatternVersions.patternId,
+      from: attendanceWeekPatternVersions.effectiveFrom,
+      to: attendanceWeekPatternVersions.effectiveTo,
+      offDays: attendanceWeekPatternVersions.offDays,
+    })
+    .from(attendanceWeekPatternVersions)
+    .innerJoin(
+      attendanceWeekPatterns,
+      eq(attendanceWeekPatterns.id, attendanceWeekPatternVersions.patternId),
+    )
+    .where(
+      and(
+        eq(attendanceWeekPatternVersions.orgId, orgId),
+        lte(attendanceWeekPatternVersions.effectiveFrom, addDays(to, 1)),
+        or(
+          isNull(attendanceWeekPatternVersions.effectiveTo),
+          gte(attendanceWeekPatternVersions.effectiveTo, addDays(from, -1)),
         ),
-      s.tx
-        .select({
-          patternId: attendanceWeekPatternVersions.patternId,
-          from: attendanceWeekPatternVersions.effectiveFrom,
-          to: attendanceWeekPatternVersions.effectiveTo,
-          offDays: attendanceWeekPatternVersions.offDays,
-        })
-        .from(attendanceWeekPatternVersions)
-        .innerJoin(
-          attendanceWeekPatterns,
-          eq(attendanceWeekPatterns.id, attendanceWeekPatternVersions.patternId),
-        )
-        .where(
-          and(
-            eq(attendanceWeekPatternVersions.orgId, orgId),
-            lte(attendanceWeekPatternVersions.effectiveFrom, addDays(to, 1)),
-            or(
-              isNull(attendanceWeekPatternVersions.effectiveTo),
-              gte(attendanceWeekPatternVersions.effectiveTo, addDays(from, -1)),
-            ),
-          ),
-        ),
-    ]);
+      ),
+    );
 
   const gradeCodes = new Map(gradeRows.map((g) => [g.id, g.code]));
   const states = new Map(locationRows.map((l) => [l.id, l.stateCode]));
@@ -355,42 +350,40 @@ export async function recomputeDays(
 
   const windowFrom = new Date(dayStartMs(addDays(input.from, -1), timeZone));
   const windowTo = new Date(dayStartMs(addDays(to, 2), timeZone));
-  const [punchRows, markerRows, existingRows] = await Promise.all([
-    s.tx
-      .select()
-      .from(attendancePunches)
-      .where(
-        and(
-          eq(attendancePunches.orgId, orgId),
-          inArray(attendancePunches.personId, personIds),
-          gte(attendancePunches.punchedAt, windowFrom),
-          lte(attendancePunches.punchedAt, windowTo),
-        ),
-      )
-      .orderBy(asc(attendancePunches.punchedAt)),
-    s.tx
-      .select()
-      .from(attendanceDayMarkers)
-      .where(
-        and(
-          eq(attendanceDayMarkers.orgId, orgId),
-          inArray(attendanceDayMarkers.personId, personIds),
-          gte(attendanceDayMarkers.workDate, input.from),
-          lte(attendanceDayMarkers.workDate, to),
-        ),
+  const punchRows = await s.tx
+    .select()
+    .from(attendancePunches)
+    .where(
+      and(
+        eq(attendancePunches.orgId, orgId),
+        inArray(attendancePunches.personId, personIds),
+        gte(attendancePunches.punchedAt, windowFrom),
+        lte(attendancePunches.punchedAt, windowTo),
       ),
-    s.tx
-      .select()
-      .from(attendanceDailyRecords)
-      .where(
-        and(
-          eq(attendanceDailyRecords.orgId, orgId),
-          inArray(attendanceDailyRecords.personId, personIds),
-          gte(attendanceDailyRecords.workDate, input.from),
-          lte(attendanceDailyRecords.workDate, to),
-        ),
+    )
+    .orderBy(asc(attendancePunches.punchedAt));
+  const markerRows = await s.tx
+    .select()
+    .from(attendanceDayMarkers)
+    .where(
+      and(
+        eq(attendanceDayMarkers.orgId, orgId),
+        inArray(attendanceDayMarkers.personId, personIds),
+        gte(attendanceDayMarkers.workDate, input.from),
+        lte(attendanceDayMarkers.workDate, to),
       ),
-  ]);
+    );
+  const existingRows = await s.tx
+    .select()
+    .from(attendanceDailyRecords)
+    .where(
+      and(
+        eq(attendanceDailyRecords.orgId, orgId),
+        inArray(attendanceDailyRecords.personId, personIds),
+        gte(attendanceDailyRecords.workDate, input.from),
+        lte(attendanceDailyRecords.workDate, to),
+      ),
+    );
   const punchesBy = new Map<string, PunchInput[]>();
   for (const row of punchRows) {
     const list = punchesBy.get(row.personId) ?? [];

@@ -348,20 +348,18 @@ export async function summariesFor(
   const out = new Map<string, DaySummary>();
   if (personIds.length === 0) return out;
   const { period } = state;
-  const [taken, types, overtime] = await Promise.all([
-    leaveTaken(t, { from: period.fromDate, to: period.toDate, personIds }),
-    listLeaveTypes(t, { asOf: period.toDate, includeInactive: true }),
-    t.tx
-      .select()
-      .from(periodCloseOvertime)
-      .where(
-        and(
-          eq(periodCloseOvertime.orgId, t.actor.orgId),
-          eq(periodCloseOvertime.periodId, period.id),
-          inArray(periodCloseOvertime.personId, [...personIds]),
-        ),
+  const taken = await leaveTaken(t, { from: period.fromDate, to: period.toDate, personIds });
+  const types = await listLeaveTypes(t, { asOf: period.toDate, includeInactive: true });
+  const overtime = await t.tx
+    .select()
+    .from(periodCloseOvertime)
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, t.actor.orgId),
+        eq(periodCloseOvertime.periodId, period.id),
+        inArray(periodCloseOvertime.personId, [...personIds]),
       ),
-  ]);
+    );
   void at;
   const nameOf = new Map(types.map((x) => [x.code, x.name]));
   const overtimeOf = new Map(overtime.map((x) => [x.personId, x]));
@@ -422,17 +420,15 @@ export async function unresolvedFor(
   if (personIds.length === 0) return issues;
   const { period } = state;
   const ids = new Set(personIds);
-  const [lop, regularisations, leaveRequests, claims] = await Promise.all([
-    lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds }),
-    listRegularisations(t, { status: ['pending'], from: period.fromDate, to: period.toDate }),
-    listLeaveRequests(t, { status: ['pending'], from: period.fromDate, to: period.toDate }),
-    listHolidayWorkClaims(t, {
-      from: period.fromDate,
-      to: period.toDate,
-      status: ['pending'],
-      personIds: [...personIds],
-    }),
-  ]);
+  const lop = await lossOfPay(t, { from: period.fromDate, to: period.toDate, personIds });
+  const regularisations = await listRegularisations(t, { status: ['pending'], from: period.fromDate, to: period.toDate });
+  const leaveRequests = await listLeaveRequests(t, { status: ['pending'], from: period.fromDate, to: period.toDate });
+  const claims = await listHolidayWorkClaims(t, {
+    from: period.fromDate,
+    to: period.toDate,
+    status: ['pending'],
+    personIds: [...personIds],
+  });
   // Loss of pay already recorded per person and day, less corrections that took it back.
   const covered = new Map<string, number>();
   for (const d of lop.days) {
