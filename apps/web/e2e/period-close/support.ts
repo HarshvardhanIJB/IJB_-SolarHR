@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   approveRequest,
   findOrgIdBySlug,
@@ -41,6 +41,7 @@ import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import {
   ATTENDANCE_CLOCK_BACKUP,
+  CLOSE_CLOCK_BACKUP,
   CLOSE_CLOCK_FILE,
   CHAIN_LEVELS,
   CHAIN_PREFIX,
@@ -91,10 +92,24 @@ export function pinClocks(iso = NOW): void {
       writeFileSync(backup, existsSync(file) ? readFileSync(file, 'utf8') : '');
     writeFileSync(file, iso);
   }
+  // The close clock file is put back exactly as found (removed when there was none), so no group after
+  // this one runs on this package's date.
+  mkdirSync(dirname(CLOSE_CLOCK_BACKUP), { recursive: true });
+  if (!existsSync(CLOSE_CLOCK_BACKUP)) {
+    const existed = existsSync(CLOSE_CLOCK_FILE);
+    writeFileSync(
+      CLOSE_CLOCK_BACKUP,
+      JSON.stringify({ existed, content: existed ? readFileSync(CLOSE_CLOCK_FILE, 'utf8') : '' }),
+    );
+  }
   writeFileSync(CLOSE_CLOCK_FILE, iso);
 }
 
-/** Puts the attendance and leave clocks back as the setup found them. */
+/**
+ * Puts the attendance and leave clocks back as the setup found them, and the close clock file exactly as
+ * it was (removed when there was none). Runs first in the teardown, which Playwright runs also when the
+ * group failed half-way.
+ */
 export function restoreClocks(): void {
   for (const [file, backup] of [
     [ATTENDANCE_CLOCK_FILE, ATTENDANCE_CLOCK_BACKUP],
@@ -104,6 +119,15 @@ export function restoreClocks(): void {
       const before = readFileSync(backup, 'utf8');
       if (before) writeFileSync(file, before);
     }
+  }
+  if (existsSync(CLOSE_CLOCK_BACKUP)) {
+    const saved = JSON.parse(readFileSync(CLOSE_CLOCK_BACKUP, 'utf8')) as {
+      existed: boolean;
+      content: string;
+    };
+    if (saved.existed) writeFileSync(CLOSE_CLOCK_FILE, saved.content);
+    else rmSync(CLOSE_CLOCK_FILE, { force: true });
+    rmSync(CLOSE_CLOCK_BACKUP, { force: true });
   }
 }
 

@@ -27,6 +27,12 @@ export const ATTENDANCE_CLOCK_BACKUP = join(
   'attendance-clock.backup',
 );
 export const LEAVE_CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'leave-clock.backup');
+/**
+ * What the close clock file held before this package pinned it ({ existed, content }), so the cleanup
+ * can put it back exactly, or remove the file when there was none. Kept apart from the two above: those
+ * hold '' for "no file" and are not put back in that case.
+ */
+export const CLOSE_CLOCK_BACKUP = join(import.meta.dirname, '.auth', 'close-clock.backup');
 
 /** The time every screen and the story are shot at: Monday 28 July 2031, 10:00 in India. */
 export const NOW = '2031-07-28T04:30:00.000Z';
