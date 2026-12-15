@@ -20,6 +20,8 @@ import {
   joiningAcknowledgements,
   joiningPolicies,
   joiningPolicyVersions,
+  leaveAdjustments,
+  leaveTypes,
   legalEntities,
   locations,
   nominees,
@@ -49,6 +51,7 @@ import {
 } from '@solarhr/module-assets';
 import { ALLOWANCE_EXCEPTION, requestException } from '@solarhr/module-compensation';
 import { saveBoundary } from '@solarhr/module-attendance';
+import { ADJUSTMENT_ENTITY, requestAdjustment } from '@solarhr/module-leave';
 import { proposeChange } from '@solarhr/module-org';
 import { createOpening, createRequisition, submitRequisition } from '@solarhr/module-recruitment';
 import {
@@ -834,6 +837,48 @@ async function boundaries(ctx: StoryContext, tally: Tally) {
   }
 }
 
+/** A day of earned leave given back to the design engineer who worked a commissioning weekend. */
+const ADJUSTED = 'Divya Demo-Pillai';
+const ADJUSTMENT_REASON = 'A day back for the commissioning weekend at the Nashik rooftop.';
+
+async function leaveAdjustment(ctx: StoryContext, tally: Tally, list: Person[]) {
+  const person = list.find((p) => p.name === ADJUSTED);
+  if (!person) return;
+  const [done] = await ctx.db
+    .select({ id: leaveAdjustments.id })
+    .from(leaveAdjustments)
+    .where(
+      and(
+        eq(leaveAdjustments.personId, person.personId),
+        eq(leaveAdjustments.reason, ADJUSTMENT_REASON),
+      ),
+    );
+  if (done) return;
+  const [earned] = await ctx.db
+    .select({ id: leaveTypes.id })
+    .from(leaveTypes)
+    .where(and(eq(leaveTypes.orgId, ctx.orgId), eq(leaveTypes.code, 'EL')));
+  if (!earned) return;
+  const asked = addDays(ctx.today, -6);
+  const at = ctx.clock.at(asked, '15:00');
+  const row = await atStoryTime(at, () =>
+    ctx.as(HR, (s) =>
+      requestAdjustment(
+        s,
+        {
+          personId: person.personId,
+          leaveTypeId: earned.id,
+          milliDays: 1000,
+          reason: ADJUSTMENT_REASON,
+        },
+        { now: at },
+      ),
+    ),
+  );
+  await ctx.approveAll(ADJUSTMENT_ENTITY, row.id, [HR_CHECKER, 'director'], at);
+  tally.add('leave adjustments approved');
+}
+
 // ------------------------------------------------------------------------------- pay exception
 
 /** Who has the one approved allowance above the grade's entitlement (a site posting). */
@@ -1104,6 +1149,7 @@ export const profilesChapter: Chapter = {
       await part(tally, 'the proof of the address change', () => changeProof(ctx, tally));
       await part(tally, 'the pay exception', () => payException(ctx, tally, list));
       await part(tally, 'the office boundaries', () => boundaries(ctx, tally));
+      await part(tally, 'the leave adjustment', () => leaveAdjustment(ctx, tally, list));
       await part(tally, "the director's delegation", () => delegation(ctx, tally));
       await part(tally, 'the frozen and proposed seats', () => organisation(ctx, tally));
       await part(tally, 'the requisition waiting for HR', () => requisitionWaiting(ctx, tally));

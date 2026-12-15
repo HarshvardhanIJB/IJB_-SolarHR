@@ -47,6 +47,13 @@ const NO_ACCESS_FAULT =
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/payroll/runs/[id]',
+    text: 'Not calculated yet',
+    view: /Overview/,
+    sort: 'b',
+    why: 'This month’s run is calculated once its attendance period closes, after the 25th.',
+  },
+  {
     screen: '/staff/attendance/settings',
     text: 'No boundary set.',
     sort: 'b',

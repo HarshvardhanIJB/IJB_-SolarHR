@@ -90,6 +90,7 @@ const STORY_TABLES = [
   'requisitions',
   'job_openings',
   'leave_loss_of_pay',
+  'leave_adjustments',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
