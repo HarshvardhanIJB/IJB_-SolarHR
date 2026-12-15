@@ -39,15 +39,7 @@ import {
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { pinClockFile, restoreClockFile } from '../shared/clock-files';
-import {
-  CLOSE_CLOCK_FILE,
-  CHAIN_LEVELS,
-  CHAIN_PREFIX,
-  DAYS,
-  NOW,
-  PERIOD,
-  PREFIX,
-} from './env';
+import { CLOSE_CLOCK_FILE, CHAIN_LEVELS, CHAIN_PREFIX, DAYS, NOW, PERIOD, PREFIX } from './env';
 
 /*
  * Database access for the period-close browser tests only (the e2e database, never production).

@@ -29,15 +29,7 @@ import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import { closeJoiningDb, joinerFor, restoreJoiningData, runDates } from '../joining/support';
-import {
-  DAYS,
-  IDS_FILE,
-  NOW,
-  PEOPLE,
-  PREFIX,
-  SUFFIX,
-  TODAY,
-} from './env';
+import { DAYS, IDS_FILE, NOW, PEOPLE, PREFIX, SUFFIX, TODAY } from './env';
 
 /*
  * Database access for the home browser tests only (the e2e database, never production). Everything

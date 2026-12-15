@@ -4,14 +4,7 @@ import { dirname } from 'node:path';
 import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
-import {
-  EMPLOYEE_STATE,
-  HR2_STATE,
-  HR_STATE,
-  MANAGER_STATE,
-  NOW,
-  PEOPLE,
-} from './env';
+import { EMPLOYEE_STATE, HR2_STATE, HR_STATE, MANAGER_STATE, NOW, PEOPLE } from './env';
 import {
   closeLeaveDb,
   createExistingLeave,

@@ -20,7 +20,6 @@ export const CLOSE_CLOCK_FILE =
   process.env.SOLARHR_E2E_CLOSE_CLOCK ??
   join(tmpdir(), `solarhr-e2e-close-clock-${process.env.E2E_PORT ?? 3100}.txt`);
 
-
 /** The time every screen and the story are shot at: Monday 28 July 2031, 10:00 in India. */
 export const NOW = '2031-07-28T04:30:00.000Z';
 export const TODAY = '2031-07-28';

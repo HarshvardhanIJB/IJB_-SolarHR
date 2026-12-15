@@ -28,8 +28,10 @@ describe('which verification the Team page shows', () => {
     const sooner = candidate('sooner', { cutOffDate: '2026-11-30' });
     expect(pickVerification([done, later, sooner])?.periodId).toBe('sooner');
     expect(
-      pickVerification([candidate('x', { group: { confirmed: 0, stale: 2, unconfirmed: 0, total: 3 } }), done])
-        ?.periodId,
+      pickVerification([
+        candidate('x', { group: { confirmed: 0, stale: 2, unconfirmed: 0, total: 3 } }),
+        done,
+      ])?.periodId,
     ).toBe('x');
   });
 

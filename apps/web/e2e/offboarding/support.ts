@@ -18,13 +18,7 @@ import { CLOSE_CLOCK_FILE } from '../period-close/env';
 import { LEAVE_CLOCK_FILE } from '../leave/env';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
 import { restoreClockFile, unpinClockFile } from '../shared/clock-files';
-import {
-  OFF_ENV_FILE,
-  OFF_IMPORT_REF,
-  addDays,
-  OFF_PEOPLE,
-  type OffRunEnv,
-} from './env';
+import { OFF_ENV_FILE, OFF_IMPORT_REF, addDays, OFF_PEOPLE, type OffRunEnv } from './env';
 
 /*
  * Database helpers of the offboarding browser tests (the e2e database only): people and seats of this
