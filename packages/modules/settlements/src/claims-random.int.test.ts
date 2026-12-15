@@ -451,8 +451,7 @@ async function runStory(
   }
   // Drain (review 5): follow what "Not yet paid" shows, and carry every claim to its payment,
   // until nothing changes. Settlements leaving after the pay month are cancelled: their payout
-  // month is outside this story. Then every payable row is paid, or its reason is terminal by
-  // design (a former employee; none arise here).
+  // month is outside this story. Then every payable row is paid.
   const attempt = async (work: () => Promise<unknown>, label = '') => {
     try {
       await work();
@@ -690,7 +689,9 @@ async function runStory(
     expect(paidAfterRecompute, `seed ${seed}: paid after a recompute`).toBeGreaterThan(0);
   }
   const finalView = await prep((x) => getBonusRun(x, { runId: k.bonusRunId }));
-  const stuck = finalView.unpaid.filter((u) => u.cannot !== 'former_employee');
+  // Nobody in this story leaves before the pay month, so every payable row must end paid (a former
+  // employee is paid after exit since WP-39: never a terminal reason).
+  const stuck = finalView.unpaid;
   const storyOnly = log.filter((l) => /^\d/.test(l));
   console.info(
     `[claims-random] seed ${seed} story ${createHash('sha256').update(storyOnly.join('\n')).digest('hex').slice(0, 12)} ` +

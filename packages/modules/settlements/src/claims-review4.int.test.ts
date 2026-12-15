@@ -28,7 +28,8 @@ import { as, pinAllClocks } from './testing';
  *  F1 reading a draft run (its page, its checks, the staleness fingerprint) takes no claim, writes
  *     no bonus row and holds no row lock; only a compute takes claims;
  *  F2 locking the pay month's run races a settlement's recompute and reopen with no deadlock;
- *  F3 "Not yet paid" shows only actions the code accepts: a former employee, someone excluded;
+ *  F3 "Not yet paid" shows only actions the code accepts: a former employee (WP-39: waits for the
+ *     pay month's lock), someone excluded;
  *  F4 a settlement whose compute fails, or whose result is not ok, gives up the claims it took;
  *  F5 every claim taken, released and paid is audited (who, why; no amount);
  *  and the database refuses a claim by someone else's settlement or run row, or an insert that is
@@ -154,8 +155,10 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', { timeout:
     await k?.t.drop();
   });
 
-  it('F3: a former employee cannot be paid through payroll yet; an excluded person is put back', async () => {
-    // Dev's employment ended on 15 December, never settled through the system (invented).
+  it('F3: a former employee waits for the pay month to lock (WP-39); an excluded person is put back', async () => {
+    // Dev's employment ended on 15 December, never settled through the system (invented). Since
+    // WP-39 that is no dead end: the October run's group pays him after exit in a supplementary run
+    // of January, once January's regular run is locked (it is not created yet).
     await k.t.client.pool.query(
       `update employments set end_date = '2026-12-15' where person_id = $1`,
       [k.person('dev')],
@@ -163,7 +166,7 @@ describe.skipIf(!gate.available)('bonus claims, review 4 (database)', { timeout:
     expect(await unpaidOf('dev')).toMatchObject({
       claim: null,
       action: null,
-      cannot: 'former_employee',
+      cannot: 'after_exit_month_open',
     });
     // Review 6: a pay group no run can be created for that month (inactive, or without settings
     // for it) offers no run: stated as no_pay_group, never "paid with the payroll".

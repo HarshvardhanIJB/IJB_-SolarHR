@@ -34,6 +34,10 @@ const screens: Screen[] = [
       await expect(
         page.getByText('Professional tax').locator('visible=true').first(),
       ).toBeVisible();
+      // WP-39's pack, said in words (a picture may differ by a row and still pass its threshold).
+      await expect(
+        page.getByText('Payments made after leaving').locator('visible=true').first(),
+      ).toBeVisible();
     },
   },
   {

@@ -45,12 +45,13 @@ const PACK_KEYS = [
   'statutory_calendar',
   'wage_payment',
   'separation_tax',
+  'after_exit_payments',
 ];
 
 describe('statutory packs load through the engine', () => {
   const book = statutoryBook();
 
-  it('defines exactly the sixteen catalogue packs', () => {
+  it('defines exactly the seventeen catalogue packs', () => {
     expect(STATUTORY_PACKS.map((p) => p.key)).toEqual(PACK_KEYS);
     expect(
       book
@@ -73,7 +74,7 @@ describe('statutory packs load through the engine', () => {
     const json = statutoryBundleJson();
     const bundle = parseBundle(json);
     expect(bundle.format).toBe(BUNDLE_FORMAT);
-    expect(bundle.packs).toHaveLength(16);
+    expect(bundle.packs).toHaveLength(17);
     expect(bundle.versions).toHaveLength(STATUTORY_VERSIONS.length);
     const byId = new Map(bundle.versions.map((v) => [v.id, v]));
     for (const v of STATUTORY_VERSIONS) expect(byId.get(v.id)).toEqual(v);

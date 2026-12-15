@@ -33,6 +33,19 @@ export interface PayrollSourceRun {
 }
 
 /**
+ * A person of a run, as a source sees them. `afterExit` (WP-39, additive): their employment
+ * (`employmentId`, in the run's legal entity) ended before the run's period and the run pays them
+ * one-off items only, computed in the engine's after-exit mode. A source that has amounts due after
+ * exit (a bonus today; arrears, an incentive or a refund later) returns them for such a person like
+ * for anyone else; a source with nothing for former employees leaves them out.
+ */
+export interface PayrollSourcePerson {
+  personId: string;
+  employmentId: string;
+  afterExit?: boolean;
+}
+
+/**
  * Why the run asks. `compute`: the run stores what it gets (a compute); a source may commit to the
  * items here (take a claim, lock rows). `read`: the staleness fingerprint, the run checks and the pay
  * preview; the answer must be what a compute would get now, and the source must not lock or write.
@@ -53,7 +66,7 @@ export interface PayrollInputSource {
     s: ScopedSession,
     input: {
       run: PayrollSourceRun;
-      people: { personId: string; employmentId: string }[];
+      people: PayrollSourcePerson[];
       purpose: PayrollSourcePurpose;
     },
   ): Promise<ReadonlyMap<string, readonly PayrollInputItem[]>>;

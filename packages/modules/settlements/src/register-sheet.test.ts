@@ -21,6 +21,7 @@ const row = (paise: string) => ({
   exGratiaWages: '0',
   exGratia: '-5',
   paid: false,
+  paidIn: null,
   atExit: null,
 });
 
@@ -84,6 +85,36 @@ describe('bonus register sheet', () => {
     expect(leaver.getCell(14).numFmt).toBe(RUPEE_FORMAT);
     // Someone not settled has the exit columns empty.
     expect(sheet.getRow(4).getCell(12).value).toBeNull();
+  });
+
+  it('names the payroll run that paid a row (WP-39)', async () => {
+    const book = new ExcelJS.Workbook();
+    fillRegister(book, {
+      entityName: 'Invented Entity',
+      yearFrom: '2025-04-01',
+      yearTo: '2026-03-31',
+      ratePercent: '8.33',
+      register: [
+        {
+          ...row('4200000'),
+          paid: true,
+          paidIn: {
+            runId: '00000000-0000-4000-8000-000000000001',
+            kind: 'supplementary',
+            month: '2026-09-01',
+            label: 'Bonus after leaving',
+          },
+        },
+        row('8400012'),
+      ],
+    });
+    const again = new ExcelJS.Workbook();
+    await again.xlsx.load(await book.xlsx.writeBuffer());
+    const sheet = again.getWorksheet('Bonus register')!;
+    expect(sheet.getRow(2).getCell(15).value).toBe('Paid by run');
+    expect(sheet.getRow(3).getCell(11).value).toBe('Yes');
+    expect(sheet.getRow(3).getCell(15).value).toBe('Supplementary 2026-09 (Bonus after leaving)');
+    expect(sheet.getRow(4).getCell(15).value).toBeNull();
   });
 
   it('never writes an amount a double cannot hold exactly', () => {

@@ -46,6 +46,8 @@ export interface TaxRequest {
   readonly professionalTax?: { readonly ytd: bigint; readonly thisPeriod: bigint };
   /** Company tax policy (one-off method, proof cut-off). */
   readonly policy?: TaxPolicy;
+  /** WP-39: a payment after exit (`exiting` is also true; no month after the last day counts). */
+  readonly afterExit?: boolean;
 }
 
 export interface IncomeTaxOutcome {

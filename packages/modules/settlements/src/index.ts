@@ -98,3 +98,12 @@ export {
 export { claimLive, holderOf, type ClaimHolder } from './claims';
 /** Employed on a date across seat moves (WP-55): for other modules' raw queries over `employments e`. */
 export { employedOn, serviceSince, SERVICE_SINCE } from './employed';
+
+// WP-39: payroll's former-payment registry, for modules that depend on settlements but not on
+// payroll-run (offboarding registers its exit cases there), and this module's own check name.
+export {
+  registerFormerPaymentCheck,
+  requireFormerPaymentChecks,
+  type FormerPaymentFinding,
+} from '@solarhr/module-payroll-run';
+export { FORMER_PAYMENT_CHECK } from './payroll';

@@ -1,5 +1,11 @@
 import { and, asc, desc, eq, gte, inArray, lt } from '@solarhr/db/orm';
-import { payrollPayslips, payrollRegisterRows, payrollRuns } from '@solarhr/db';
+import {
+  people,
+  payrollPayslips,
+  payrollRegisterRows,
+  payrollRunPeople,
+  payrollRuns,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -25,7 +31,7 @@ import {
   personCondition,
 } from '@solarhr/module-people';
 import { runChecks, runPeopleLocked, runsResource } from '@solarhr/module-payroll-run';
-import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
+import { AUDIT, DOC_TYPES, EVENTS, FILE_ACCESS, SEAL } from './constants';
 import {
   can,
   delegated,
@@ -231,6 +237,13 @@ export async function createSlips(
       before,
       unverifiedRules: unverified,
       releasedFrom,
+      // WP-39: paid after they left: a payment advice, with their last day and no days.
+      afterExit: (() => {
+        const locked = g.locked.get(person.personId);
+        return !options.release && locked?.afterExit && locked.exitDate
+          ? { exitDate: locked.exitDate }
+          : null;
+      })(),
     };
     const data = assemblePayslip(source);
     await s.tx.insert(payrollPayslips).values({
@@ -422,7 +435,7 @@ async function renderOne(
   });
   if (firstTime && row.userId && row.notifiedAt === null) {
     await notify(s, {
-      event: 'payroll.payslip.ready',
+      event: data.afterExit ? EVENTS.adviceReady : EVENTS.slipReady,
       recipients: [row.userId],
       vars: { month: monthLabel(data.period.from) },
       link: { path: '/staff/me/payslips' },
@@ -471,6 +484,8 @@ export interface PayslipView {
   } | null;
   unverifiedRules: string[];
   releasedFrom: string | null;
+  /** WP-39: a payment advice for someone paid after they left (their last day). */
+  afterExit: { exitDate: string } | null;
   layoutCurrent: boolean;
   hasFile: boolean;
 }
@@ -515,20 +530,41 @@ function toView(row: SlipRow, d: PayslipData): PayslipView {
       : null,
     unverifiedRules: d.unverifiedRules,
     releasedFrom: d.releasedFrom,
+    afterExit: d.afterExit ?? null,
     layoutCurrent: row.layoutVersion === PAYSLIP_LAYOUT_VERSION,
     hasFile: row.documentId !== null,
   };
 }
 
 /** The slip the caller may open: their own, or any in a run they may read. Anything else is "not found". */
+/**
+ * The people the signed-in login is linked to now. A person's sign-in can change (a rehire with a new
+ * one, WP-39 review): their slips follow the person, and only the sign-in the person's record names
+ * now opens them. The sign-in stored on a slip when it was made no longer counts (a login unlinked
+ * from the person, or linked to someone else, sees none of them).
+ */
+async function myPeople(s: ScopedSession): Promise<string[]> {
+  if (!s.actor.userId) return [];
+  const rows = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+  return rows.map((r) => r.id);
+}
+
+/** The slip is the signed-in person's own: its person's record names this sign-in now. */
+async function ownSlip(s: ScopedSession, row: SlipRow): Promise<boolean> {
+  if (!can(s, 'payroll.payslip.own') || !s.actor.userId) return false;
+  return (await myPeople(s)).includes(row.personId);
+}
+
 async function openable(s: ScopedSession, slipId: string): Promise<SlipRow> {
   const [row] = await s.tx
     .select()
     .from(payrollPayslips)
     .where(and(eq(payrollPayslips.orgId, s.actor.orgId), eq(payrollPayslips.id, slipId)));
   if (!row) throw new NotFoundError();
-  if (can(s, 'payroll.payslip.own') && row.userId !== null && row.userId === s.actor.userId)
-    return row;
+  if (await ownSlip(s, row)) return row;
   if (
     can(s, 'payroll.payslip.read') &&
     can(s, 'payroll.run.read') &&
@@ -551,7 +587,7 @@ export async function openPayslip(
     action: 'payroll.payslip.opened',
     entityType: AUDIT.payslip,
     entityId: row.id,
-    metadata: { runId: row.runId, own: row.userId === s.actor.userId },
+    metadata: { runId: row.runId, own: await ownSlip(s, row) },
   });
   return toView(row, data);
 }
@@ -575,7 +611,7 @@ export async function downloadPayslip(
     action: 'payroll.payslip.downloaded',
     entityType: AUDIT.payslip,
     entityId: row.id,
-    metadata: { runId: row.runId, own: row.userId === s.actor.userId },
+    metadata: { runId: row.runId, own: await ownSlip(s, row) },
   });
   return { url: link.url, fileName: link.fileName };
 }
@@ -599,7 +635,7 @@ export async function readPayslipFile(
     action: 'payroll.payslip.downloaded',
     entityType: AUDIT.payslip,
     entityId: row.id,
-    metadata: { runId: row.runId, own: row.userId === s.actor.userId },
+    metadata: { runId: row.runId, own: await ownSlip(s, row) },
   });
   return file.bytes;
 }
@@ -609,6 +645,8 @@ export interface MyPayslip {
   /** First day of the month the slip is for (YYYY-MM-DD). */
   month: string;
   kind: PayslipData['kind'];
+  /** WP-39: a payment advice (paid after the person left), not a payslip. */
+  afterExit: boolean;
   /** Net pay, paise as text. */
   net: string;
   payDate: string;
@@ -626,13 +664,15 @@ export async function myPayslips(
 ): Promise<MyPayslip[]> {
   require_(s, 'payroll.payslip.own');
   if (!s.actor.userId) return [];
+  const mine = await myPeople(s);
+  if (mine.length === 0) return [];
   const rows = await s.tx
     .select()
     .from(payrollPayslips)
     .where(
       and(
         eq(payrollPayslips.orgId, s.actor.orgId),
-        eq(payrollPayslips.userId, s.actor.userId),
+        inArray(payrollPayslips.personId, mine),
         eq(payrollPayslips.status, 'ready'),
       ),
     )
@@ -645,6 +685,7 @@ export async function myPayslips(
       id: row.id,
       month: row.periodFrom,
       kind: data.kind,
+      afterExit: !!data.afterExit,
       net: T(data.totals.net),
       payDate: data.payDate,
       link: `/staff/me/payslips/${row.id}`,
@@ -658,6 +699,8 @@ export interface LatestPayslip {
   /** First day of the month the slip is for. */
   month: string;
   kind: PayslipData['kind'];
+  /** WP-39: a payment advice (paid after the person left), not a payslip. */
+  afterExit: boolean;
   payDate: string;
   link: string;
 }
@@ -677,6 +720,7 @@ export async function myLatestPayslip(s: ScopedSession): Promise<LatestPayslip |
         id: first.id,
         month: first.month,
         kind: first.kind,
+        afterExit: first.afterExit,
         payDate: first.payDate,
         link: first.link,
       }
@@ -692,6 +736,8 @@ export interface RunSlipRow {
   periodFrom: string;
   /** A slip of held pay this run released (beside the person's own slip, when they have one). */
   heldPay: boolean;
+  /** WP-39: the run's own slip of someone it pays after they left: a payment advice. */
+  afterExit: boolean;
   status: SlipRow['status'];
   layoutCurrent: boolean;
   readyAt: string | null;
@@ -713,6 +759,21 @@ export async function listRunPayslips(
     s,
     rows.map((r) => r.personId),
   );
+  // Who the run pays after they left: from the run's rows (no slip is opened for it).
+  const paidAfterExit = new Set(
+    (
+      await s.tx
+        .select({ personId: payrollRunPeople.personId })
+        .from(payrollRunPeople)
+        .where(
+          and(
+            eq(payrollRunPeople.orgId, s.actor.orgId),
+            eq(payrollRunPeople.runId, input.runId),
+            eq(payrollRunPeople.afterExit, true),
+          ),
+        )
+    ).map((r) => r.personId),
+  );
   return rows
     .map((r) => ({
       id: r.id,
@@ -721,6 +782,7 @@ export async function listRunPayslips(
       kind: r.kind,
       periodFrom: r.periodFrom,
       heldPay: r.releasedFromRunId !== null,
+      afterExit: r.releasedFromRunId === null && paidAfterExit.has(r.personId),
       status: r.status as SlipRow['status'],
       layoutCurrent: r.layoutVersion === PAYSLIP_LAYOUT_VERSION,
       readyAt: r.readyAt?.toISOString() ?? null,

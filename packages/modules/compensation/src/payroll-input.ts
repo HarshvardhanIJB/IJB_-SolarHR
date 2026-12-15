@@ -40,6 +40,12 @@ export async function payrollInputFor(
   s: ScopedSession,
   employmentId: string,
   period: PayrollPeriod,
+  /**
+   * WP-39 (additive): `salary: false` reads scope and contribution settings only; no pay assignment
+   * is read or decrypted, `salary` is empty and NO_PAY_ASSIGNMENT is never reported (a payment
+   * after exit pays no salary).
+   */
+  options: { salary?: boolean } = {},
 ): Promise<PayrollInputParts> {
   requirePermission(s, p['compensation.payroll_input.read']);
   requireDate(period.from);
@@ -52,21 +58,24 @@ export async function payrollInputFor(
   );
   const problems: PayrollInputParts['problems'] = [];
 
-  const assignments = await s.tx
-    .select({ a: payAssignments, v: salaryStructureVersions })
-    .from(payAssignments)
-    .innerJoin(
-      salaryStructureVersions,
-      eq(salaryStructureVersions.id, payAssignments.structureVersionId),
-    )
-    .where(
-      and(
-        eq(payAssignments.orgId, s.actor.orgId),
-        eq(payAssignments.employmentId, employmentId),
-        inArray(payAssignments.status, ['active', 'superseded']),
-      ),
-    )
-    .orderBy(asc(payAssignments.effectiveFrom));
+  const withSalary = options.salary !== false;
+  const assignments = !withSalary
+    ? []
+    : await s.tx
+        .select({ a: payAssignments, v: salaryStructureVersions })
+        .from(payAssignments)
+        .innerJoin(
+          salaryStructureVersions,
+          eq(salaryStructureVersions.id, payAssignments.structureVersionId),
+        )
+        .where(
+          and(
+            eq(payAssignments.orgId, s.actor.orgId),
+            eq(payAssignments.employmentId, employmentId),
+            inArray(payAssignments.status, ['active', 'superseded']),
+          ),
+        )
+        .orderBy(asc(payAssignments.effectiveFrom));
   const relevant = assignments.filter(
     ({ a }) =>
       a.effectiveFrom <= period.to && (a.effectiveTo === null || a.effectiveTo >= period.from),
@@ -88,7 +97,7 @@ export async function payrollInputFor(
       }),
     );
   }
-  if (salary.length === 0) problems.push('NO_PAY_ASSIGNMENT');
+  if (withSalary && salary.length === 0) problems.push('NO_PAY_ASSIGNMENT');
 
   const settings = await s.tx
     .select()

@@ -31,7 +31,11 @@ export function SlipPage({
     <Page width="content">
       <PageHeader
         back={back}
-        title={data ? t('title', { month: month(data.period.from, true) }) : t('payslip')}
+        title={
+          data
+            ? t(data.afterExit ? 'titleAdvice' : 'title', { month: month(data.period.from, true) })
+            : t('payslip')
+        }
         subtitle={data?.employee.name}
         actions={
           data ? (
