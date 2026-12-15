@@ -2,7 +2,7 @@
 
 `Promise.all` over reads on one `ScopedSession` sent two queries to one `pg` client at once; `pg` warns (`client.query()` while executing) and a later major refuses it. In `packages/modules/home/src` every such read is now awaited in turn, on the same client and transaction: `access.ts`, `team.ts`, `organisation.ts`, `home.ts` (seven places), `facts.ts`, `inbox.ts`. Same queries, results and order.
 
-**Not covered here:** home's screens call reads of other modules that still run together (directory list and scope, leave balances and requests, team subjects, rule book, team grid, periods and verification). Navigation is clean; the screens are not until `claude/sequential-queries-everywhere` lands.
+**Other modules' reads that home's screens call** are fixed in `claude/sequential-queries-everywhere` (see `sequential-queries-everywhere.md`).
 
 **Guard:** `home/src/one-connection.int.test.ts` watches `pg.Client.prototype.query` around each entry point and fails when a query starts on a busy connection; the process warning is checked too, but `pg` raises it only once per process.
 

@@ -3,6 +3,7 @@ import net from 'node:net';
 import pg from 'pg';
 import { createDb, type DbClient } from './client';
 import { migrateDatabase } from './migrate';
+import { watchOverlappingQueries } from './testing-watch';
 
 /*
  * Test isolation: every test file gets its own throwaway database on the shared Postgres server,
@@ -72,7 +73,10 @@ async function dropStale(baseUrl: string): Promise<void> {
   }
 }
 
-/** Creates and migrates a fresh database. Call `drop()` in `afterAll`. */
+/**
+ * Creates and migrates a fresh database. Call `drop()` in `afterAll` and return its promise: it
+ * fails when a query of this database ran on a connection that was still answering another.
+ */
 export async function createTestDatabase(
   baseUrl: string,
   options: { migrate?: boolean } = {},
@@ -83,6 +87,7 @@ export async function createTestDatabase(
   const url = withDatabase(baseUrl, name);
   if (options.migrate !== false) await migrateDatabase(url);
   const client = createDb(url, { max: 20 });
+  const overlaps = watchOverlappingQueries(client.pool);
   return {
     name,
     url,
@@ -90,6 +95,12 @@ export async function createTestDatabase(
     drop: async () => {
       await client.close().catch(() => undefined);
       await adminQuery(baseUrl, [`drop database if exists "${name}" with (force)`]);
+      const seen = overlaps();
+      if (seen.length > 0) {
+        throw new Error(
+          `${seen.length} query(ies) started on a connection still answering another (run one session's reads one after another):\n${[...new Set(seen)].slice(0, 10).join('\n')}`,
+        );
+      }
     },
   };
 }
