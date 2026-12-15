@@ -69,6 +69,8 @@ interface Row {
   screen: string;
   view: string;
   text: string;
+  /** The page whose link led here ("navigation" for the sidebar, top bar and phone bar). */
+  from: string;
 }
 interface Report {
   person: string;
@@ -88,6 +90,7 @@ interface Control {
 interface Item {
   path: string;
   depth: number;
+  from?: string;
 }
 
 /* ------------------------------------------------------------------ what counts as empty */
@@ -321,6 +324,8 @@ class Sweep {
   private readonly seenPaths = new Set<string>();
   private readonly seenRecords = new Set<string>();
   private queue: Item[] = [];
+  /** Where the screen being looked at was linked from. */
+  private from = 'navigation';
   private cursor = 0;
   private deadline = 0;
 
@@ -345,7 +350,7 @@ class Sweep {
       const known = this.report.rows.some(
         (r) => r.screen === screen && r.view === view && r.text === text,
       );
-      if (!known) this.report.rows.push({ screen, view, text });
+      if (!known) this.report.rows.push({ screen, view, text, from: this.from });
     }
   }
 
@@ -398,6 +403,7 @@ class Sweep {
   }
 
   private async visit(item: Item) {
+    this.from = item.from ?? 'navigation';
     await this.page.goto(item.path, { timeout: 60_000 });
     await settled(this.page);
     const at = this.path();
@@ -416,16 +422,17 @@ class Sweep {
    */
   private async discover(item: Item): Promise<number> {
     const records: Item[] = [];
+    const here = routeOf(this.path()) ?? this.path();
     for (const path of await linksIn(this.page, 'main a[href]')) {
       const pattern = openable(path);
       if (!pattern) continue;
       if (pattern.includes('[')) {
         if (this.seenRecords.has(pattern)) continue;
         this.seenRecords.add(pattern);
-        records.push({ path, depth: item.depth + 1 });
+        records.push({ path, depth: item.depth + 1, from: here });
       } else if (!this.seenPaths.has(path)) {
         this.seenPaths.add(path);
-        this.queue.push({ path, depth: item.depth + 1 });
+        this.queue.push({ path, depth: item.depth + 1, from: here });
       }
     }
     this.queue.splice(this.cursor + 1, 0, ...records);
@@ -470,6 +477,7 @@ class Sweep {
       const pattern = openable(after);
       if (!pattern || this.seenRecords.has(pattern) || this.seenPaths.has(after)) return;
       this.seenRecords.add(pattern);
+      this.from = `first row of ${routeOf(before) ?? before}`;
       this.report.screens.push(after);
       await this.record(await viewOf(this.page));
       await this.clickControls();
@@ -486,6 +494,7 @@ class Sweep {
   private async phonePass(candidateScreens: string[] | null) {
     const page = this.page;
     await page.setViewportSize({ width: 390, height: 844 });
+    this.from = 'phone navigation';
     try {
       let screens = candidateScreens;
       if (!screens) {
@@ -543,25 +552,48 @@ function pack(lines: string[], size: number): string[] {
   return pieces;
 }
 
+/** The allowed rows that are product faults, with where each was linked from. */
+function faults(report: Report): string[] {
+  const out: string[] = [];
+  for (const row of report.rows) {
+    if (!allowedFor(report.person, row)?.fault) continue;
+    const line = `${row.screen} | ${row.text} | linked from ${row.from}`;
+    if (!out.includes(line)) out.push(line);
+  }
+  return out.sort();
+}
+
+/** A notice annotation on its own line of the output (GitHub keeps about 4 KB of it). */
+function notice(title: string, message: string) {
+  const data = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.log(`\n::notice title=${title.replace(/[:,]/g, ' ')}::${data}`);
+}
+
+/** The texts of a screen that refuses the sign-in. */
+const REFUSED = /have access to/;
+
 /** GitHub keeps about 4 KB of an annotation: the pieces stay below it. */
 const PIECE = 3_300;
 
 /** What the sweep of one sign-in found that the allow-list does not allow, as compact lines. */
 function unexpected(report: Report): string[] {
-  const merged: { screen: string; text: string; views: string[] }[] = [];
+  const merged: { screen: string; text: string; views: string[]; from: string[] }[] = [];
   for (const row of report.rows) {
     if (allowedFor(report.person, row)) continue;
     let line = merged.find((m) => m.screen === row.screen && m.text === row.text);
     if (!line) {
-      line = { screen: row.screen, text: row.text, views: [] };
+      line = { screen: row.screen, text: row.text, views: [], from: [] };
       merged.push(line);
     }
     if (!line.views.includes(row.view)) line.views.push(row.view);
+    if (!line.from.includes(row.from)) line.from.push(row.from);
   }
   merged.sort((a, b) => a.screen.localeCompare(b.screen) || a.text.localeCompare(b.text));
   const lines = merged.map((m) => {
     const views = m.views.join(', ');
-    return `${m.screen} | ${views.length > 80 ? `${views.slice(0, 77)}...` : views} | ${m.text}`;
+    const line = `${m.screen} | ${views.length > 80 ? `${views.slice(0, 77)}...` : views} | ${m.text}`;
+    // A refused screen says where its link was, so the link can be found and taken away.
+    return REFUSED.test(m.text) ? `${line} | linked from ${m.from.join(', ')}` : line;
   });
   if (report.unreached.length) {
     const unreached = report.unreached.map((path) =>
@@ -583,6 +615,8 @@ for (const person of WANTED.length ? everyone.filter((p) => WANTED.includes(p)) 
     } catch (error) {
       sweep.report.errors.push(`crashed: ${firstLine(error)}`);
     }
+    const known = faults(sweep.report);
+    if (known.length) notice(`${person} product faults`, known.join('\n').slice(0, 3_300));
     const lines = unexpected(sweep.report);
     const opened = `${person}: ${sweep.report.screens.length} screens opened`;
     console.log(`${opened}, ${lines.length} line(s) not allowed`);
