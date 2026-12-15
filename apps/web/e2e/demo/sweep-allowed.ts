@@ -47,6 +47,12 @@ const NO_ACCESS_FAULT =
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/attendance/settings',
+    text: 'No boundary set.',
+    sort: 'b',
+    why: 'The Rajasthan site is drawn as a polygon on its location record; the check uses that shape.',
+  },
+  {
     screen: '/staff/payroll/runs/[id]',
     text: /^(Nobody is held in this run\.|None in this run\.)$/,
     view: /Adjustments and holds/,

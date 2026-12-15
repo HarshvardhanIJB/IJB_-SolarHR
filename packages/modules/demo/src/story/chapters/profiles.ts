@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, isNull, lte } from '@solarhr/db/orm';
 import {
   approvalDelegations,
   assetHoldings,
+  attendanceLocations,
   assetReports,
   assets,
   assetTypes,
@@ -47,6 +48,7 @@ import {
   signHandover,
 } from '@solarhr/module-assets';
 import { ALLOWANCE_EXCEPTION, requestException } from '@solarhr/module-compensation';
+import { saveBoundary } from '@solarhr/module-attendance';
 import { proposeChange } from '@solarhr/module-org';
 import { createOpening, createRequisition, submitRequisition } from '@solarhr/module-recruitment';
 import {
@@ -802,6 +804,36 @@ async function delegation(ctx: StoryContext, tally: Tally) {
   tally.add('delegations made');
 }
 
+/**
+ * The attendance boundary of each office, set by HR from the circle kept on its location record
+ * (the check already used that circle; now the attendance settings show it). A site drawn as a
+ * polygon keeps its own shape and is left alone.
+ */
+async function boundaries(ctx: StoryContext, tally: Tally) {
+  const rows = await ctx.db
+    .select({ id: locations.id, geofence: locations.geofence })
+    .from(locations)
+    .where(eq(locations.orgId, ctx.orgId));
+  for (const row of rows) {
+    const fence = row.geofence as { type?: string; lat?: number; lng?: number; radiusM?: number };
+    if (fence?.type !== 'circle' || fence.lat === undefined || fence.lng === undefined) continue;
+    if (!fence.radiusM) continue;
+    const [set] = await ctx.db
+      .select({ id: attendanceLocations.id })
+      .from(attendanceLocations)
+      .where(eq(attendanceLocations.locationId, row.id));
+    if (set) continue;
+    const boundary = {
+      locationId: row.id,
+      centreLat: fence.lat,
+      centreLng: fence.lng,
+      radiusM: fence.radiusM,
+    };
+    await ctx.as(HR, (s) => saveBoundary(s, boundary));
+    tally.add('boundaries set');
+  }
+}
+
 // ------------------------------------------------------------------------------- pay exception
 
 /** Who has the one approved allowance above the grade's entitlement (a site posting). */
@@ -1071,6 +1103,7 @@ export const profilesChapter: Chapter = {
       await part(tally, 'the papers of the asset register', () => assetPapers(ctx, tally));
       await part(tally, 'the proof of the address change', () => changeProof(ctx, tally));
       await part(tally, 'the pay exception', () => payException(ctx, tally, list));
+      await part(tally, 'the office boundaries', () => boundaries(ctx, tally));
       await part(tally, "the director's delegation", () => delegation(ctx, tally));
       await part(tally, 'the frozen and proposed seats', () => organisation(ctx, tally));
       await part(tally, 'the requisition waiting for HR', () => requisitionWaiting(ctx, tally));
