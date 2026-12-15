@@ -42,6 +42,19 @@ export function watchOverlappingQueries(pool: pg.Pool): () => readonly string[] 
     const prototype = Object.getPrototypeOf(connection) as { query: Query };
     // The queries sent and not yet answered, oldest first.
     const running: string[] = [];
+    // The pool listens for errors of an idle client only until it removes the client; a backend that
+    // the server ends after that (the database being dropped) would then be an uncaught exception.
+    // The server ending a client that is idle ('terminating connection due to administrator
+    // command') is expected at the drop and is ignored here; any other error, or one while a query is
+    // running, is recorded and reported when the test database is dropped, never swallowed.
+    client.on('error', (error: Error & { code?: string }) => {
+      if (running.length === 0 && error.code === '57P01') return;
+      overlaps.push(
+        `connection error ${error.code ?? ''}: ${error.message}${
+          running[0] === undefined ? '' : `\n    while answering: ${running[0]}`
+        }`,
+      );
+    });
     connection.query = function watched(this: unknown, ...args: unknown[]) {
       const text = textOf(args[0]);
       const busyWith = running[0];
