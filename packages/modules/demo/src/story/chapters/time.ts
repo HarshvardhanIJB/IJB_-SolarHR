@@ -11,6 +11,7 @@ import {
   leaveLossOfPay,
   leaveRequests,
   periodCloseOvertime,
+  periodClosePeriods,
   periodCloseRequests,
   leaveTypes,
   people,
@@ -552,7 +553,7 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
 
 /**
  * Overtime of the open period, worked out by the engineering manager for their team (the right the
- * product gives the manager), once a period: the days so far, from the story's punches.
+ * product gives the manager), once a period: the days so far, from the story's punches; HR decides it.
  */
 async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
   if (!(await ctx.hasUser('manager'))) return;
@@ -580,15 +581,17 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
       ),
     );
     tally.add('overtime worked out', summary.created);
-    // The manager approves the team's overtime so far (an unapproved line would hold the close).
+    // The manager sent it, so HR decides it (the engine leaves the submitter out of the approvers).
+    // An unapproved line would hold the period's close.
     const rows = await ctx.db
       .select({ id: periodCloseOvertime.id })
       .from(periodCloseOvertime)
       .where(eq(periodCloseOvertime.periodId, period.id));
-    for (const row of rows) {
+    // One line stays waiting for HR until the period ends (decided then, before the close).
+    for (const row of rows.slice(1)) {
       const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
       if (request?.status !== 'pending') continue;
-      await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', HR, HR_CHECKER], ctx.clock.now);
+      await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], ctx.clock.now);
       tally.add('overtime approved');
     }
   }
@@ -1021,6 +1024,25 @@ async function settleWaiting(
       await ctx.approveAll(entityType, row.id, managers, at);
       tally.add('waiting items decided');
     }
+  }
+  // The overtime the story left waiting (its own people's, sent by the manager): HR decides it.
+  const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+  const overtime = await ctx.db
+    .select({ id: periodCloseOvertime.id, personId: periodCloseOvertime.personId })
+    .from(periodCloseOvertime)
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseOvertime.periodId))
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, ctx.orgId),
+        lte(periodClosePeriods.fromDate, to),
+        gte(periodClosePeriods.toDate, from),
+      ),
+    );
+  for (const row of overtime.filter((o) => storyIds.has(o.personId))) {
+    const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
+    if (request?.status !== 'pending') continue;
+    await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], at);
+    tally.add('waiting items decided');
   }
   return others;
 }

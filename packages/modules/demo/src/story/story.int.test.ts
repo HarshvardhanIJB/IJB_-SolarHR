@@ -336,15 +336,19 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     }
   });
 
-  it('nobody decided a request they made or one about themselves', async () => {
+  // A visitor opening the trail of a request sees two people: who asked (maker or submitter) and
+  // who decided.
+  it('nobody decided a request they made, sent or that is about themselves', async () => {
     const rows = await one<{
       actor: string;
       maker: string;
+      submitter: string | null;
       subject: string | null;
       person: string | null;
       entity: string;
     }>(
-      `select x.actor_id as actor, r.maker_id as maker, r.subject_id as subject, r.entity_type as entity,
+      `select x.actor_id as actor, r.maker_id as maker, r.submitted_by as submitter,
+              r.subject_id as subject, r.entity_type as entity,
               (select p.id from people p where p.user_id = x.actor_id limit 1) as person
          from approval_actions x join approval_requests r on r.id = x.request_id
         where x.action in ('approve', 'reject') and x.actor_id is not null`,
@@ -352,6 +356,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(row.actor, row.entity).not.toBe(row.maker);
+      if (row.submitter) expect(row.actor, `${row.entity} (submitter)`).not.toBe(row.submitter);
       if (row.subject) expect([row.actor, row.person], row.entity).not.toContain(row.subject);
     }
   });
