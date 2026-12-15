@@ -17,7 +17,7 @@ pnpm lint
 pnpm format         # rewrites files
 pnpm test           # Vitest, all projects
 pnpm build          # next build
-pnpm test:e2e       # Playwright; see Tier 3 (slots only) (slots only)
+pnpm test:e2e       # Playwright; see Tier 3 (slots only)
 pnpm dev            # web + worker
 pnpm db:up          # Postgres and MinIO (solarhr compose project only)
 pnpm db:down

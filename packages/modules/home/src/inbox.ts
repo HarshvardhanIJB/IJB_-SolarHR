@@ -215,22 +215,20 @@ export async function delegateCandidates(
 ): Promise<DelegateCandidate[]> {
   const term = q.trim();
   const escaped = term.replace(/[\\%_]/g, (c) => `\\${c}`);
-  const [rows, staff] = await Promise.all([
-    listDirectory(s, { q: term, limit: 20 }),
-    s.tx
-      .select({ id: users.id, name: users.name })
-      .from(users)
-      .where(
-        and(
-          eq(users.orgId, s.actor.orgId),
-          eq(users.userType, 'staff'),
-          eq(users.status, 'active'),
-          ilike(users.name, `%${escaped}%`),
-        ),
-      )
-      .orderBy(users.name)
-      .limit(20),
-  ]);
+  const rows = await listDirectory(s, { q: term, limit: 20 });
+  const staff = await s.tx
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(
+      and(
+        eq(users.orgId, s.actor.orgId),
+        eq(users.userType, 'staff'),
+        eq(users.status, 'active'),
+        ilike(users.name, `%${escaped}%`),
+      ),
+    )
+    .orderBy(users.name)
+    .limit(20);
   const ids = rows.map((r) => r.personId);
   const logins = ids.length
     ? await s.tx

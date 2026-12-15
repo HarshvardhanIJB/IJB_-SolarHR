@@ -128,24 +128,22 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
         code: 'excel.row.custom',
         message,
       });
-    const [entities, places, existing, versions] = await Promise.all([
-      t.tx
-        .select({ id: legalEntities.id, code: legalEntities.code })
-        .from(legalEntities)
-        .where(eq(legalEntities.orgId, s.actor.orgId)),
-      t.tx
-        .select({ id: locations.id, code: locations.code })
-        .from(locations)
-        .where(eq(locations.orgId, s.actor.orgId)),
-      t.tx
-        .select()
-        .from(leaveHolidayCalendars)
-        .where(eq(leaveHolidayCalendars.orgId, s.actor.orgId)),
-      t.tx
-        .select()
-        .from(leaveHolidayCalendarVersions)
-        .where(eq(leaveHolidayCalendarVersions.orgId, s.actor.orgId)),
-    ]);
+    const entities = await t.tx
+      .select({ id: legalEntities.id, code: legalEntities.code })
+      .from(legalEntities)
+      .where(eq(legalEntities.orgId, s.actor.orgId));
+    const places = await t.tx
+      .select({ id: locations.id, code: locations.code })
+      .from(locations)
+      .where(eq(locations.orgId, s.actor.orgId));
+    const existing = await t.tx
+      .select()
+      .from(leaveHolidayCalendars)
+      .where(eq(leaveHolidayCalendars.orgId, s.actor.orgId));
+    const versions = await t.tx
+      .select()
+      .from(leaveHolidayCalendarVersions)
+      .where(eq(leaveHolidayCalendarVersions.orgId, s.actor.orgId));
     const entityCodes = new Set(entities.map((e) => e.code.toUpperCase()));
     const locationCodes = new Set(places.map((l) => l.code.toUpperCase()));
     const seen = new Map<string, number>();
@@ -192,16 +190,14 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
 
   async commit({ s }, rows): Promise<HolidayImportSummary> {
     const t = trustedSession(s);
-    const [entities, places] = await Promise.all([
-      t.tx
-        .select({ id: legalEntities.id, code: legalEntities.code })
-        .from(legalEntities)
-        .where(eq(legalEntities.orgId, s.actor.orgId)),
-      t.tx
-        .select({ id: locations.id, code: locations.code })
-        .from(locations)
-        .where(eq(locations.orgId, s.actor.orgId)),
-    ]);
+    const entities = await t.tx
+      .select({ id: legalEntities.id, code: legalEntities.code })
+      .from(legalEntities)
+      .where(eq(legalEntities.orgId, s.actor.orgId));
+    const places = await t.tx
+      .select({ id: locations.id, code: locations.code })
+      .from(locations)
+      .where(eq(locations.orgId, s.actor.orgId));
     const groups = new Map<
       string,
       {
@@ -272,16 +268,14 @@ export const holidayImportSpec = defineImportSpec<HolidayImportSummary>({
 
   async exportRows({ s }) {
     const t = trustedSession(s);
-    const [entities, places] = await Promise.all([
-      t.tx
-        .select({ id: legalEntities.id, code: legalEntities.code })
-        .from(legalEntities)
-        .where(eq(legalEntities.orgId, s.actor.orgId)),
-      t.tx
-        .select({ id: locations.id, code: locations.code })
-        .from(locations)
-        .where(eq(locations.orgId, s.actor.orgId)),
-    ]);
+    const entities = await t.tx
+      .select({ id: legalEntities.id, code: legalEntities.code })
+      .from(legalEntities)
+      .where(eq(legalEntities.orgId, s.actor.orgId));
+    const places = await t.tx
+      .select({ id: locations.id, code: locations.code })
+      .from(locations)
+      .where(eq(locations.orgId, s.actor.orgId));
     const rows = await t.tx
       .select({
         year: leaveHolidayCalendars.year,

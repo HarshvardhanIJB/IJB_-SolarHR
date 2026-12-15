@@ -147,26 +147,22 @@ export async function searchPool(
     );
   }
   const where = and(...conditions);
-  const [rows, [count], settings] = await Promise.all([
-    s.tx
-      .select()
-      .from(candidates)
-      .where(where)
-      .orderBy(desc(candidates.lastActivityAt), candidates.fullName)
-      .limit(f.limit)
-      .offset(f.offset),
-    s.tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(candidates)
-      .where(where),
-    readSettings(s.tx, s.actor.orgId),
-  ]);
+  const rows = await s.tx
+    .select()
+    .from(candidates)
+    .where(where)
+    .orderBy(desc(candidates.lastActivityAt), candidates.fullName)
+    .limit(f.limit)
+    .offset(f.offset);
+  const [count] = await s.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(candidates)
+    .where(where);
+  const settings = await readSettings(s.tx, s.actor.orgId);
   const ids = rows.map((r) => r.id);
-  const [apps, tags, dup] = await Promise.all([
-    applicationsOf(s, ids),
-    tagsOf(s, ids),
-    openDuplicateIds(s, ids),
-  ]);
+  const apps = await applicationsOf(s, ids);
+  const tags = await tagsOf(s, ids);
+  const dup = await openDuplicateIds(s, ids);
   return {
     total: count?.n ?? 0,
     retentionMonths: settings.poolRetentionMonths,

@@ -64,17 +64,15 @@ export async function periodEntities(
 ): Promise<{ id: string; code: string; name: string; hasCycle: boolean }[]> {
   require_(s, p['period.period.read']);
   const t = trustedSession(s);
-  const [entities, settings] = await Promise.all([
-    t.tx
-      .select({ id: legalEntities.id, code: legalEntities.code, name: legalEntities.legalName })
-      .from(legalEntities)
-      .where(and(eq(legalEntities.orgId, s.actor.orgId), eq(legalEntities.active, true)))
-      .orderBy(asc(legalEntities.code)),
-    t.tx
-      .select({ legalEntityId: periodCloseSettings.legalEntityId })
-      .from(periodCloseSettings)
-      .where(eq(periodCloseSettings.orgId, s.actor.orgId)),
-  ]);
+  const entities = await t.tx
+    .select({ id: legalEntities.id, code: legalEntities.code, name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, s.actor.orgId), eq(legalEntities.active, true)))
+    .orderBy(asc(legalEntities.code));
+  const settings = await t.tx
+    .select({ legalEntityId: periodCloseSettings.legalEntityId })
+    .from(periodCloseSettings)
+    .where(eq(periodCloseSettings.orgId, s.actor.orgId));
   const have = new Set(settings.map((x) => x.legalEntityId));
   return entities.map((e) => ({ ...e, hasCycle: have.has(e.id) }));
 }

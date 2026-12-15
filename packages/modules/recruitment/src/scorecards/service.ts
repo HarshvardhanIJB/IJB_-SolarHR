@@ -329,18 +329,18 @@ export async function getFeedback(s: ScopedSession, applicationId: string): Prom
     .orderBy(asc(interviews.startsAt));
   const visible = interviewRows.filter((i) => viewer.canReadAll || viewer.seats.has(i.id));
   const ids = visible.map((i) => i.id);
-  const [panel, cards] = ids.length
-    ? await Promise.all([
-        s.tx
-          .select()
-          .from(interviewPanel)
-          .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt))),
-        s.tx
-          .select()
-          .from(interviewScorecards)
-          .where(inArray(interviewScorecards.interviewId, ids)),
-      ])
-    : [[], [] as ScorecardRow[]];
+  const panel = ids.length
+    ? await s.tx
+        .select()
+        .from(interviewPanel)
+        .where(and(inArray(interviewPanel.interviewId, ids), isNull(interviewPanel.removedAt)))
+    : [];
+  const cards = ids.length
+    ? await s.tx
+        .select()
+        .from(interviewScorecards)
+        .where(inArray(interviewScorecards.interviewId, ids))
+    : ([] as ScorecardRow[]);
   const amendments = cards.length
     ? await s.tx
         .select()

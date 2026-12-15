@@ -470,10 +470,8 @@ export class DbRuleRepository implements RuleRepository {
     const revision = await currentRevision(s);
     const cached = bookCache.get(s.actor.orgId);
     if (!dirty && cached && cached.revision === revision) return cached.book;
-    const [packs, versions] = await Promise.all([
-      this.listPacks(),
-      this.listVersions({ statuses: ['approved', 'retired'] }),
-    ]);
+    const packs = await this.listPacks();
+    const versions = await this.listVersions({ statuses: ['approved', 'retired'] });
     bookLoads += 1;
     const book = RuleBook.create({ packs, versions });
     // Another request may have changed the set while this one loaded: tie the book to the
@@ -484,10 +482,8 @@ export class DbRuleRepository implements RuleRepository {
 
   /** A book that replays exactly a pin's versions (any status). */
   async loadPinnedBook(pin: Pin): Promise<RuleBook> {
-    const [packs, versions] = await Promise.all([
-      this.listPacks(),
-      this.getVersions(pin.versionIds),
-    ]);
+    const packs = await this.listPacks();
+    const versions = await this.getVersions(pin.versionIds);
     return RuleBook.create({ packs, versions }).pinned(pin);
   }
 }

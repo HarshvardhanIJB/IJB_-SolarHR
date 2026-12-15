@@ -5,7 +5,7 @@ import { FileText, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
-import { useErrorText, useOutputsAccess } from './hooks';
+import { useErrorText, useMonthLabel, useOutputsAccess } from './hooks';
 import { RunOutputsNav, WhenOutputsReady } from './run-outputs-nav';
 import { useRunTitle } from '../payroll-run/hooks';
 
@@ -41,6 +41,7 @@ function SlipList({
 }) {
   const t = useTranslations('payrollOutputs.runSlips');
   const errorText = useErrorText();
+  const month = useMonthLabel();
   const utils = trpc.useUtils();
   const list = trpc.payrollOutputs.slips.forRun.useQuery({ runId }, { retry: false });
   const again = trpc.payrollOutputs.slips.regenerate.useMutation({
@@ -68,7 +69,14 @@ function SlipList({
             data-testid="run-payslip"
           >
             <span className="min-w-0 flex-1 basis-48 text-headline">{r.personName}</span>
-            {r.kind !== 'regular' && (
+            {r.heldPay && (
+              <Badge tone="accent" icon={false}>
+                <span data-testid="held-pay-slip">
+                  {t('heldPay', { month: month(r.periodFrom, true) })}
+                </span>
+              </Badge>
+            )}
+            {r.kind !== 'regular' && !r.heldPay && (
               <Badge tone="neutral" icon={false}>
                 {t(`kind.${r.kind as 'supplementary'}`)}
               </Badge>

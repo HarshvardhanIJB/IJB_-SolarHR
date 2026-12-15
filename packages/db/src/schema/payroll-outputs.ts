@@ -108,7 +108,11 @@ export const payrollRegisterRows = pgTable(
   ],
 );
 
-/** A person's payslip for a run. `dataEnc` is the sealed assembled slip; the PDF is a core document. */
+/**
+ * A person's payslip for a run. `dataEnc` is the sealed assembled slip; the PDF is a core document.
+ * A run gives a person at most two: the slip of what the run pays for its own period, and the slip of
+ * held pay it releases (`releasedFromRunId`, the run the pay was held in, whose period the slip is for).
+ */
 export const payrollPayslips = pgTable(
   'payroll_payslips',
   {
@@ -120,6 +124,8 @@ export const payrollPayslips = pgTable(
     personId: uuid('person_id')
       .notNull()
       .references(() => people.id),
+    /** For a slip of released held pay: the run the pay was held in. Null for the run's own pay. */
+    releasedFromRunId: uuid('released_from_run_id').references(() => payrollRuns.id),
     /** The person's login when the slip was made (the employee sees slips by this id). */
     userId: uuid('user_id'),
     legalEntityId: uuid('legal_entity_id').notNull(),
@@ -137,7 +143,7 @@ export const payrollPayslips = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('payroll_payslips_uq').on(t.runId, t.personId),
+    unique('payroll_payslips_uq').on(t.runId, t.personId, t.releasedFromRunId).nullsNotDistinct(),
     index('payroll_payslips_user_idx').on(t.orgId, t.userId, t.periodFrom),
     index('payroll_payslips_status_idx').on(t.orgId, t.status),
     check('payroll_payslips_status_ck', sql`${t.status} in (${list(SLIP_STATUS_VALUES)})`),

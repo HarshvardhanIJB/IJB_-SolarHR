@@ -54,6 +54,13 @@ async function present(s: ScopedSession, node: PositionNode): Promise<PositionVi
   return { ...rest, filled: holder !== null, holder: view };
 }
 
+/** One at a time: `present` may read the viewer's team on the session's one connection. */
+async function presentAll(s: ScopedSession, nodes: readonly PositionNode[]) {
+  const views: PositionView[] = [];
+  for (const node of nodes) views.push(await present(s, node));
+  return views;
+}
+
 const rowOf = (s: ScopedSession, node: PositionNode) => ({
   orgId: s.actor.orgId,
   departmentId: node.departmentId,
@@ -110,7 +117,7 @@ export async function positionsAsOf(
 ): Promise<PositionView[]> {
   const asOf = options.asOf ?? (await orgToday(s.tx, s.actor.orgId));
   const nodes = (await scopedNodes(s, asOf)).filter((node) => matches(node, options.filter ?? {}));
-  return Promise.all(nodes.map((node) => present(s, node)));
+  return presentAll(s, nodes);
 }
 
 /** One position as of a date; NotFoundError when it does not exist there or is out of scope. */
@@ -161,7 +168,7 @@ export async function managerOf(
   const { manager, skipped } = managerOfNode(indexNodes(all), positionId);
   return {
     manager: manager ? await present(s, manager) : null,
-    skippedVacant: await Promise.all(skipped.map((node) => present(s, node))),
+    skippedVacant: await presentAll(s, skipped),
   };
 }
 
@@ -176,8 +183,9 @@ export async function reportsOf(
   const all = await loadNodes(s.tx, s.actor.orgId, date);
   const found = options.deep ? descendantsOf(all, positionId) : directReportsOf(all, positionId);
   const visible = new Set((await scopedNodes(s, date)).map((node) => node.positionId));
-  return Promise.all(
-    found.filter((node) => visible.has(node.positionId)).map((node) => present(s, node)),
+  return presentAll(
+    s,
+    found.filter((node) => visible.has(node.positionId)),
   );
 }
 

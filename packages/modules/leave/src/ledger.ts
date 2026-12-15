@@ -411,40 +411,38 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
 ): Promise<(R & { personName: string; typeName: string; approvalRequestId: string | null })[]> {
   if (rows.length === 0) return [];
   const t = trustedSession(s);
-  const [names, types, requests] = await Promise.all([
-    t.tx
-      .select({ id: people.id, name: people.fullName })
-      .from(people)
-      .where(
-        and(
-          eq(people.orgId, s.actor.orgId),
-          inArray(people.id, [...new Set(rows.map((r) => r.personId))]),
+  const names = await t.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        inArray(people.id, [...new Set(rows.map((r) => r.personId))]),
+      ),
+    );
+  const types = await t.tx
+    .select({ id: leaveTypes.id, name: leaveTypes.name })
+    .from(leaveTypes)
+    .where(
+      and(
+        eq(leaveTypes.orgId, s.actor.orgId),
+        inArray(leaveTypes.id, [...new Set(rows.map((r) => r.leaveTypeId))]),
+      ),
+    );
+  const requests = await t.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, entityType),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((r) => r.id),
         ),
       ),
-    t.tx
-      .select({ id: leaveTypes.id, name: leaveTypes.name })
-      .from(leaveTypes)
-      .where(
-        and(
-          eq(leaveTypes.orgId, s.actor.orgId),
-          inArray(leaveTypes.id, [...new Set(rows.map((r) => r.leaveTypeId))]),
-        ),
-      ),
-    t.tx
-      .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
-      .from(approvalRequests)
-      .where(
-        and(
-          eq(approvalRequests.orgId, s.actor.orgId),
-          eq(approvalRequests.entityType, entityType),
-          inArray(
-            approvalRequests.entityId,
-            rows.map((r) => r.id),
-          ),
-        ),
-      )
-      .orderBy(asc(approvalRequests.createdAt)),
-  ]);
+    )
+    .orderBy(asc(approvalRequests.createdAt));
   const nameOf = new Map(names.map((n) => [n.id, n.name]));
   const typeOf = new Map(types.map((n) => [n.id, n.name]));
   const requestOf = new Map(requests.map((r) => [r.entityId, r.id]));
