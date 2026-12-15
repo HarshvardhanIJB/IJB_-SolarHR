@@ -333,6 +333,12 @@ jobs:
       S3_ACCESS_KEY_ID: solarhr
       S3_SECRET_ACCESS_KEY: solarhr-dev-secret
       E2E_PORT: '3100'
+      # As on the laptop the tests were written on: India time, and day-month-year in the browser's own
+      # date fields (they follow the machine's language, not the language a test asks the page for).
+      TZ: Asia/Kolkata
+      LANG: en_GB.UTF-8
+      LC_ALL: en_GB.UTF-8
+      LANGUAGE: en_GB:en
       E2E_PIN_NOW: ${{ inputs.pin_now }}
       E2E_GROUPS: ${{ matrix.groups }}
     steps:
@@ -357,6 +363,16 @@ jobs:
         run: |
           pnpm --filter @solarhr/web exec playwright install --with-deps --only-shell chromium 2>&1 |
             tee "$RUNNER_TEMP/step.log"
+      # The runner has none of the fonts the product asks for, and its fallback is much wider. Inter is in
+      # the product's own font list, so screens are measured in a font a person could really have.
+      - name: Language and font of the runner
+        run: |
+          {
+            sudo locale-gen en_GB.UTF-8
+            sudo apt-get install -y --no-install-recommends fonts-inter-variable fonts-inter ||
+              sudo apt-get install -y --no-install-recommends fonts-inter
+            fc-list | grep -i -m 3 inter
+          } 2>&1 | tee "$RUNNER_TEMP/step.log"
       - name: 'Throwaway database: no disk syncing (speed only, the data dies with the runner)'
         run: >-
           docker exec "${{ job.services.postgres.id }}" psql -U solarhr -d solarhr
