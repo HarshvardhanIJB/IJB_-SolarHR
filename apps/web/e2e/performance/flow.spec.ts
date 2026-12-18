@@ -282,7 +282,7 @@ test('Asha writes her self review for the open cycle: it autosaves and is submit
     // Submitting before the required answer is written says what is missing and sends nothing.
     await page.getByTestId('submit-self').click();
     await expect(page.getByText('Answer this before you submit.')).toBeVisible();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
 
     await page.getByTestId('self-answer-self_achievements').fill(NEW_ANSWER);
     await expect(page.getByTestId('self-autosave')).toContainText('Saved');
@@ -291,7 +291,7 @@ test('Asha writes her self review for the open cycle: it autosaves and is submit
     await expect(page.getByTestId('self-answer-self_achievements')).toHaveValue(NEW_ANSWER);
 
     await page.getByTestId('submit-self').click();
-    const confirm = page.getByRole('dialog');
+    const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText('Submit your self review?');
     await confirm.getByRole('button', { name: 'Submit', exact: true }).click();
     await expect(page.getByTestId('self-submitted')).toContainText('It can no longer be changed.');
@@ -313,7 +313,7 @@ test('a peer writes the feedback he was asked for: it autosaves and is submitted
     await page.getByTestId('peer-answer-peer_strengths').fill(PEER_ANSWER);
     await expect(page.getByTestId('peer-autosave')).toContainText('Saved');
     await page.getByTestId('submit-peer').click();
-    const confirm = page.getByRole('dialog');
+    const confirm = page.getByRole('alertdialog');
     await expect(confirm).toContainText(`Submit your feedback about ${PEOPLE.chetan}?`);
     await expect(confirm).toContainText('Your name is not shown with it.');
     await confirm.getByRole('button', { name: 'Submit', exact: true }).click();
