@@ -173,7 +173,13 @@ describe.skipIf(!gate.available)('an instalment above the deduction cap (databas
 
   it('takes the carried amount the month after and closes at exactly zero', async () => {
     clock = at('2026-11-28');
-    await closeAttendancePeriod(t, team, { from: '2026-10-26', to: '2026-11-25', now: clock });
+    await closeAttendancePeriod(t, team, {
+      from: '2026-10-26',
+      to: '2026-11-25',
+      // The demo company holiday of the month: nobody punches on it.
+      holidays: ['2026-11-11'],
+      now: clock,
+    });
     lastRun = await runMonth('2026-11');
     const all = await parts();
     expect(
