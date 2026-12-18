@@ -42,7 +42,8 @@ import {
   unsealJson,
   type OutputDeps,
 } from './context';
-import type { GatheredRun } from './gather';
+import { seatsOf, type GatheredRun } from './gather';
+import { unitNames } from './names';
 import {
   PAYSLIP_LAYOUT_VERSION,
   assemblePayslip,
@@ -185,6 +186,12 @@ export async function createSlips(
     let releasedFromRunId: string | null = null;
     let time = person.time;
     let period = { from: summary.periodFrom, to: summary.periodTo };
+    let job: Job = {
+      title: who?.title ?? null,
+      department: who?.department ?? null,
+      grade: who?.grade ?? null,
+      location: who?.location ?? null,
+    };
     let year: { start: string | null; end: string | null } = { start: g.taxYearStart, end: null };
     if (options.release) {
       const original = await heldRowOf(s, g, person, heldRuns);
@@ -200,6 +207,8 @@ export async function createSlips(
       releasedFromRunId = original.runId;
       period = { from: original.periodFrom, to: original.periodTo };
       kind = 'supplementary';
+      // The job of the held month, not today's: the slip is that month's.
+      job = original.job ?? job;
     }
     const earlier = selectEarlier(
       earlierRows
@@ -219,10 +228,7 @@ export async function createSlips(
       employee: {
         name: person.name,
         employeeCode: person.employeeCode,
-        title: who?.title ?? null,
-        department: who?.department ?? null,
-        grade: who?.grade ?? null,
-        location: who?.location ?? null,
+        ...job,
         joined: who?.dateOfJoining ?? who?.startDate ?? null,
         pan: idents?.kinds.pan.current?.masked ?? null,
         uan: idents?.kinds.uan.current?.masked ?? null,
@@ -275,15 +281,19 @@ async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[
 
 type StoredTaxYear = { taxYearStart?: string; taxYearEnd?: string } | null | undefined;
 
+type Job = Pick<PayslipData['employee'], 'title' | 'department' | 'grade' | 'location'>;
+
 interface HeldRun {
   periodTo: string;
+  /** The seat each person held in the held month: its title, department, grade and location then. */
+  jobs: Map<string, Job>;
   /** The held month's tax year by person, as the held run's own calculation stored it (never a typed date). */
   taxYears: Map<string, { start: string | null; end: string | null }>;
 }
 
 async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
   const [run] = await s.tx
-    .select({ periodTo: payrollRuns.periodTo })
+    .select({ periodFrom: payrollRuns.periodFrom, periodTo: payrollRuns.periodTo })
     .from(payrollRuns)
     .where(eq(payrollRuns.id, runId));
   if (!run) throw new NotFoundError();
@@ -295,7 +305,16 @@ async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
       end: sheet?.taxYearEnd ?? null,
     });
   }
-  return { periodTo: run.periodTo, taxYears };
+  const names = await unitNames(s);
+  const jobs: HeldRun['jobs'] = new Map();
+  for (const [personId, seat] of await seatsOf(s, run))
+    jobs.set(personId, {
+      title: seat.title,
+      department: names.departments.get(seat.departmentId) ?? null,
+      grade: names.grades.get(seat.gradeId) ?? null,
+      location: seat.locationId ? (names.locations.get(seat.locationId) ?? null) : null,
+    });
+  return { periodTo: run.periodTo, jobs, taxYears };
 }
 
 /** The register row made when the held month was locked (the lines of the pay being released). */
@@ -330,6 +349,7 @@ async function heldRowOf(
   }
   return {
     ...body,
+    job: held.jobs.get(person.personId) ?? null,
     taxYear: held.taxYears.get(person.personId) ?? { start: null, end: null },
     runId: from.runId,
     periodFrom: from.periodFrom,

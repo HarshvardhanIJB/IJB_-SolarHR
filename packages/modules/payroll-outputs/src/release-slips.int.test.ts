@@ -463,6 +463,40 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     }
   }, 300_000);
 
+  it("D later: a person who changed job since still gets the held month's job on the release slip", async () => {
+    const runId = d.runs.sep!;
+    const dev = d.team.fx.persons.dev;
+    await paid(d, runId);
+    await sweep();
+    // September's own slip was made while Dev still had August's job.
+    const { title, department, grade, location } = (await ownSlip(d, runId, dev)).employee;
+    // From 1 September the same seat has another title, department and grade.
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      const ended = await tx.execute<{ id: string }>(sql`
+        update position_versions set effective_to = '2026-08-31'
+         where effective_to is null
+           and position_id = (select position_id from employments where person_id = ${dev}::uuid)
+        returning id`);
+      expect(ended.rows).toHaveLength(1);
+      await tx.execute(sql`
+        insert into position_versions (org_id, position_id, effective_from, status, title,
+               department_id, grade_id, legal_entity_id, location_id, reports_to_position_id)
+        select v.org_id, v.position_id, '2026-09-01', v.status, 'Night Shift Planner',
+               (select x.id from departments x
+                 where x.org_id = v.org_id and x.id <> v.department_id order by x.code limit 1),
+               (select x.id from grades x
+                 where x.org_id = v.org_id and x.id <> v.grade_id order by x.code limit 1),
+               v.legal_entity_id, v.location_id, v.reports_to_position_id
+          from position_versions v where v.id = ${ended.rows[0]!.id}::uuid`);
+    });
+    await askReleaseSlipsAgain(runId);
+    expect((await sweep()).failed).toBe(0);
+    const view = await releaseSlip(d, runId, dev);
+    expect(title).not.toBeNull();
+    expect(view.employee).toMatchObject({ title, department, grade, location });
+  }, 300_000);
+
   it("F: a supplementary run's one-off row that carries a release gives the release slip too", async () => {
     const runId = f.runs.supp!;
     const dev = f.team.fx.persons.dev;
