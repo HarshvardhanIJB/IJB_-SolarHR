@@ -552,16 +552,16 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
 }
 
 /**
- * Overtime of the open period, worked out by the engineering manager for their team (the right the
- * product gives the manager), once a period: the days so far, from the story's punches; HR decides it.
+ * Overtime of the period holding `day`, worked out by the engineering manager for their team (the
+ * right the product gives the manager), once a period, from the story's punches; HR decides it.
+ * Each period that ends is worked out before it is checked and closed; the open one, its days so far.
  */
-async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
+async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: string, at: Date) {
   if (!(await ctx.hasUser('manager'))) return;
-  const yesterday = ctx.clock.yesterday;
   for (const entity of line.entities) {
     // Read through the product (it makes the period's row on first use, as a screen would).
     const periods = await ctx.as(HR, (s) =>
-      periodsFor(s, { legalEntityId: entity.id, from: yesterday, to: yesterday }),
+      periodsFor(s, { legalEntityId: entity.id, from: day, to: day }),
     );
     const period = periods.find((p) => p.status === 'open');
     if (!period) continue;
@@ -572,13 +572,9 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
       .limit(1);
     if (worked) continue;
     const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
-    ctx.clock.pin(ctx.clock.now);
+    ctx.clock.pin(at);
     const summary = await ctx.as('manager', (s) =>
-      computePeriodOvertime(
-        s,
-        { periodId: period.id, personIds: [...storyIds] },
-        { now: ctx.clock.now },
-      ),
+      computePeriodOvertime(s, { periodId: period.id, personIds: [...storyIds] }, { now: at }),
     );
     tally.add('overtime worked out', summary.created);
     // The manager sent it, so HR decides it (the engine leaves the submitter out of the approvers).
@@ -590,7 +586,7 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
     for (const row of rows) {
       const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
       if (request?.status !== 'pending') continue;
-      await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], ctx.clock.now);
+      await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], at);
       tally.add('overtime approved');
     }
   }
@@ -1289,6 +1285,8 @@ export const timeChapter: Chapter = {
       }
       if (!isCurrent && to < ctx.today && !closingWaits) {
         const at = ctx.clock.at(addDays(to, 2), '10:00');
+        // The period's overtime, worked out by the manager once it has ended, before it is checked.
+        await overtimeOf(ctx, tally, line, to, at);
         const open = await settleWaiting(ctx, tally, from, to, at, places);
         if (open > 0 || strangers > 0) {
           // What a visitor left (their requests, people the story does not record) is never pushed
@@ -1312,7 +1310,9 @@ export const timeChapter: Chapter = {
       }
     }
     await outToday(ctx, tally, holidays, places);
-    await part(tally, 'the overtime of the open period', () => openOvertime(ctx, tally, line));
+    await part(tally, 'the overtime of the open period', () =>
+      overtimeOf(ctx, tally, line, ctx.clock.yesterday, ctx.clock.now),
+    );
     ctx.clock.pin(ctx.clock.now);
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },

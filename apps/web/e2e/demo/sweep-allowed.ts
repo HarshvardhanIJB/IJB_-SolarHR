@@ -278,7 +278,8 @@ export const ALLOWED: readonly Allowed[] = [
     screen: '/staff/joining',
     text: 'No joiners yet',
     who: ['hrexec'],
-    view: /Preparing/,
+    // The phone opens on the same "Preparing" list.
+    view: /(Preparing|phone)/,
     sort: 'c',
     why: 'The joiner still preparing is the Ahmedabad candidate, outside the HR executive’s company.',
   },
