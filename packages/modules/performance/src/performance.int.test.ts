@@ -1017,6 +1017,13 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       for (const actor of [bala, chetan, dev]) expect(await look(actor)).toBe('not found');
     });
 
+    it('the manager’s rating before calibration is not inside the manager’s words either', async () => {
+      const seen = (await look(asha)) as ReviewView;
+      expect(seen.manager?.answers.manager_summary).toBe('Year of asha.');
+      expect(seen.manager?.rating).toBeNull();
+      expect(((await look(lead)) as ReviewView).manager?.rating).toBe(4);
+    });
+
     it('is acknowledged once; the released review is never edited, only amended with a trail', async () => {
       const done = await as(asha, (s) =>
         acknowledgeReview(s, reviewOf('asha'), 'Thank you, noted.'),

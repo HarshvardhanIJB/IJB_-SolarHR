@@ -232,6 +232,9 @@ const inputView = (row: PerformanceReviewInputRow | undefined): InputView | null
       }
     : null;
 
+const withoutRating = (view: InputView | null, hide: boolean): InputView | null =>
+  view && hide ? { ...view, rating: null } : view;
+
 /** One review, shaped for what the viewer may read of it. */
 export async function getReview(s: ScopedSession, reviewId: string): Promise<ReviewView> {
   const { review, cycle, template } = await load(s, reviewId);
@@ -354,7 +357,11 @@ export async function getReview(s: ScopedSession, reviewId: string): Promise<Rev
       peersMax: template.peersMax,
     },
     self: visible.selfInput ? inputView(selfRow) : null,
-    manager: visible.managerInput ? inputView(managerRow) : null,
+    // The rating inside the manager's input follows the same rule as the rating beside it: the person
+    // reads one rating, the one that stands.
+    manager: visible.managerInput
+      ? withoutRating(inputView(managerRow), !visible.managerRating)
+      : null,
     managerRating: visible.managerRating ? review.managerRating : null,
     finalRating: visible.finalRating ? effective : null,
     finalLabel: visible.finalRating ? labelOf(template.ratingScale, effective) : null,
