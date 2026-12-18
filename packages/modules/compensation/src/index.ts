@@ -49,7 +49,7 @@ export {
   type PreviewLine,
   type PreviewView,
 } from './breakdown';
-export { employmentFactsList, orgToday, type EmploymentFacts } from './common';
+export { employmentFactsList, orgToday, ownPersonId, type EmploymentFacts } from './common';
 export * from './structures';
 export {
   PAY_PURPOSE,
@@ -72,7 +72,6 @@ export {
   getRevision,
   hasApprovedPay,
   listRevisions,
-  ownPersonId,
   previewRevision,
   proposeRevision,
   revisionInput,

@@ -292,3 +292,13 @@ export async function closeCurrent(
     );
   }
 }
+
+/** The person the signed-in login is, or null. */
+export async function ownPersonId(s: ScopedSession): Promise<string | null> {
+  if (!s.actor.userId) return null;
+  const [row] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+  return row?.id ?? null;
+}

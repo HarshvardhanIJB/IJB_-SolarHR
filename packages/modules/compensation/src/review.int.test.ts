@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import { employments, incrementItems, payAssignments, payRevisions } from '@solarhr/db';
-import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  getRequestDetail,
+  loadActor,
+  NotFoundError,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import { createSeededTestDatabase, databaseTestGate } from '@solarhr/core/testing';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { zonedMs } from '@solarhr/module-attendance/client';
@@ -15,8 +22,13 @@ import {
 import {
   createCycle,
   decideIncrements,
+  listAssignmentRows,
+  listRevisions,
+  payOverview,
   proposeIncrement,
   proposePayAssignment,
+  proposeRevision,
+  revealPayAssignment,
   setCompensationClockOverride,
 } from './index';
 
@@ -54,6 +66,15 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
     );
   const bulk = (cycleId: string, itemIds: string[]) =>
     as(team.reviewer, (s) => decideIncrements(s, { cycleId, itemIds, decision: 'approve' }));
+  /** The site lead's login, given the HR administrator's role too: they can read pay. */
+  async function ownPayLogin(): Promise<Actor> {
+    await t.client.pool.query(
+      `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
+       select $1, $2, r.id, 'all', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'hr_admin'`,
+      [t.orgId, team.managers.lead.userId],
+    );
+    return loadActor(db(), { orgId: t.orgId, userId: team.managers.lead.userId! });
+  }
   const payRows = (key: keyof PayrollTeam['employments']) =>
     db()
       .select()
@@ -137,5 +158,39 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
     await expect(propose(later, 'chetan')).rejects.toMatchObject({
       code: 'errors.compensation.changePending',
     });
+  });
+
+  it('2: does not show a person their own pay change while it waits, through any read', async () => {
+    const own = await ownPayLogin();
+    const made = await as(team.hr, (s) =>
+      proposeRevision(s, team.employments.lead, {
+        annualPay: '200000000',
+        effectiveFrom: '2026-09-01',
+        reason: 'revision',
+        exceptionNote: 'Retention of the site lead.',
+      }),
+    );
+    expect(
+      (await as(own, (s) => listRevisions(s, { employmentId: team.employments.lead }))).map(
+        (r) => r.id,
+      ),
+    ).not.toContain(made.id);
+    const overview = await as(own, (s) => payOverview(s, team.employments.lead));
+    expect(overview.pending).toBeNull();
+    expect(overview.history.map((h) => h.id)).not.toContain(made.assignmentId);
+    const row = (await as(own, (s) => listAssignmentRows(s))).find(
+      (r) => r.employmentId === team.employments.lead,
+    );
+    expect(row!.pending).toBeNull();
+    await expect(
+      as(own, (s) => revealPayAssignment(s, made.assignmentId, 'Checking my own pay.')),
+    ).rejects.toThrow();
+    await expect(
+      as(own, (s) => getRequestDetail(s, made.approvalRequestId)),
+    ).rejects.toBeInstanceOf(NotFoundError);
+    // HR, who proposed it, sees it.
+    expect((await as(team.hr, (s) => payOverview(s, team.employments.lead))).pending?.id).toBe(
+      made.assignmentId,
+    );
   });
 });

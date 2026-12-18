@@ -19,6 +19,7 @@ import {
   employmentFacts,
   employmentFactsList,
   orgToday,
+  ownPersonId,
   parsePaise,
   personFacts,
   requireDate,
@@ -161,7 +162,10 @@ export async function payOverview(s: ScopedSession, employmentId: string): Promi
     rows.map((r) => r.a.id),
   );
   const views: AssignmentView[] = [];
+  // One's own pay shows what was approved: nothing that waits or was refused.
+  const own = (await ownPersonId(s)) === facts.personId;
   for (const { a, code, name, versionNo } of rows) {
+    if (own && a.status !== 'active' && a.status !== 'superseded') continue;
     const atDate = await employmentFacts(
       s,
       employmentId,
@@ -377,6 +381,8 @@ export async function revealPayAssignment(
     p['compensation.pay.read'],
   );
   await employmentFacts(s, row.employmentId, today, revealPermission('salary'));
+  if (!['active', 'superseded'].includes(row.status) && (await ownPersonId(s)) === facts.personId)
+    throw new NotFoundError();
   await s.audit({
     action: 'reveal',
     entityType: AUDIT.pay,
@@ -446,6 +452,7 @@ export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRo
     rows.filter((r) => r.a.status === 'pending').map((r) => r.a.id),
   );
   const out: AssignmentRow[] = [];
+  const me = await ownPersonId(s);
   for (const f of facts) {
     const mine = rows.filter((r) => r.a.employmentId === f.employmentId);
     const current = mine.find(
@@ -454,7 +461,7 @@ export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRo
         r.a.effectiveFrom <= today &&
         (r.a.effectiveTo === null || r.a.effectiveTo >= today),
     );
-    const pending = mine.find((r) => r.a.status === 'pending');
+    const pending = f.personId === me ? undefined : mine.find((r) => r.a.status === 'pending');
     out.push({
       employmentId: f.employmentId,
       personId: f.personId,

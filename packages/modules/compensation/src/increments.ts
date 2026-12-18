@@ -27,6 +27,7 @@ import {
   employmentFacts,
   employmentFactsList,
   orgToday,
+  ownPersonId,
   parsePaise,
   personFacts,
   requireDate,
@@ -35,7 +36,7 @@ import {
 } from './common';
 import { AUDIT, INCREMENT_ITEM, compensationPermissions as p } from './permissions';
 import { bandPosition, policyBook, salaryBand } from './policy';
-import { assertTaxYearOpen, assignmentInForce, ownPersonId } from './revisions';
+import { assertTaxYearOpen, assignmentInForce } from './revisions';
 import { StructureInvalidError, versionInForce } from './structures';
 import { validateAtPay } from './validate';
 

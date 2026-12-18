@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, lte } from '@solarhr/db/orm';
-import { payAssignments, payRevisions, people, salaryStructureVersions } from '@solarhr/db';
+import { payAssignments, payRevisions, salaryStructureVersions } from '@solarhr/db';
 import {
   AccessDeniedError,
   maskSensitive,
@@ -14,6 +14,7 @@ import {
   employmentFacts,
   employmentFactsList,
   orgToday,
+  ownPersonId,
   parsePaise,
   requireDate,
   requirePermission,
@@ -72,16 +73,6 @@ export async function assertTaxYearOpen(
   if (!start) throw new ValidationError('errors.revisions.noTaxYear');
   if (effectiveFrom < start) throw new ValidationError('errors.revisions.closedYear');
   return start;
-}
-
-/** The person the signed-in login is, or null. */
-export async function ownPersonId(s: ScopedSession): Promise<string | null> {
-  if (!s.actor.userId) return null;
-  const [row] = await s.tx
-    .select({ id: people.id })
-    .from(people)
-    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
-  return row?.id ?? null;
 }
 
 /** The assignment in force on a date (approved, dated on or before it, latest first). */

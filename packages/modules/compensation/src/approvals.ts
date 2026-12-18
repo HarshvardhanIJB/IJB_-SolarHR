@@ -278,6 +278,8 @@ export function registerCompensationApprovals(): void {
   defineApprovalEntity({
     entityType: PAY_ASSIGNMENT,
     subject: 'person',
+    // A rise that waits, or was refused, does not reach the person it is about.
+    hiddenFromSubject: true,
     readPermission: p['compensation.pay.read'],
     onApproved: onPayApproved,
     onRejected: async (c) => {
