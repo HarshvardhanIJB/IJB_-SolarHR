@@ -886,6 +886,10 @@
       "approved": "{count, plural, one {# increment approved} other {# increments approved}}.",
       "rejected": "{count, plural, one {# increment rejected} other {# increments rejected}}."
     },
-    "pendingNote": "Only proposals that are waiting can be decided."
+    "pendingNote": "Only proposals that are waiting can be decided.",
+    "unitsTitle": "By department",
+    "unitsBody": "You see totals. Each person’s percentage is shown to those who see pay.",
+    "unitLine": "{count} proposed, {rise}",
+    "unitHidden": "total not shown for so few people"
   }
 }

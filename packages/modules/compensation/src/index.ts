@@ -99,11 +99,13 @@ export {
   eligibleForCycle,
   incrementInput,
   listCycles,
+  MIN_UNIT_PEOPLE,
   proposeIncrement,
   type CycleDetail,
   type CycleRow,
   type EligiblePerson,
   type ItemRow,
+  type UnitTotal,
 } from './increments';
 export * from './contributions';
 export * from './exceptions';

@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray } from '@solarhr/db/orm';
 import {
+  departments,
   incrementCycles,
   incrementItems,
   payAssignments,
@@ -162,13 +163,20 @@ async function sums(
   cycleId: string,
 ): Promise<{ used: bigint; waiting: bigint; counts: CycleRow['counts'] }> {
   const rows = await s.tx
-    .select({ status: incrementItems.status, increaseEnc: incrementItems.increaseEnc })
+    .select({
+      status: incrementItems.status,
+      increaseEnc: incrementItems.increaseEnc,
+      personId: incrementItems.personId,
+    })
     .from(incrementItems)
     .where(and(eq(incrementItems.orgId, s.actor.orgId), eq(incrementItems.cycleId, cycleId)));
   const counts = { pending: 0, applied: 0, rejected: 0, withdrawn: 0 };
   let used = 0n;
   let waiting = 0n;
+  // A proposal about oneself that still waits is counted in nothing one can read.
+  const me = await ownPersonId(s);
   for (const r of rows) {
+    if (r.personId === me && r.status !== 'applied') continue;
     counts[r.status as keyof typeof counts] += 1;
     if (r.status === 'applied') used += await unseal(s, r.increaseEnc);
     if (r.status === 'pending') waiting += await unseal(s, r.increaseEnc);
@@ -219,11 +227,52 @@ export interface ItemRow {
   amount: string;
 }
 
+/** A department's proposals taken together, for someone who may not see them person by person. */
+export interface UnitTotal {
+  departmentId: string | null;
+  department: string;
+  proposals: number;
+  /** The rise in annual pay, in paise; null where so few people would give one person's away. */
+  risePaise: string | null;
+}
+
+/** Fewer people than this in a unit: its total would be one person's figure. */
+export const MIN_UNIT_PEOPLE = 3;
+
 export interface CycleDetail {
   cycle: CycleRow;
   canManage: boolean;
   canPropose: boolean;
   items: ItemRow[];
+  /** Filled when some proposals in scope are not shown person by person. */
+  units: UnitTotal[];
+}
+
+async function unitTotals(
+  s: ScopedSession,
+  rows: readonly (typeof incrementItems.$inferSelect)[],
+): Promise<UnitTotal[]> {
+  const counted = rows.filter((r) => r.status === 'pending' || r.status === 'applied');
+  const ids = [...new Set(counted.map((r) => r.departmentId).filter((id) => id !== null))];
+  const names = ids.length
+    ? await s.tx
+        .select({ id: departments.id, name: departments.name })
+        .from(departments)
+        .where(and(eq(departments.orgId, s.actor.orgId), inArray(departments.id, ids)))
+    : [];
+  const out: UnitTotal[] = [];
+  for (const departmentId of [...new Set(counted.map((r) => r.departmentId))]) {
+    const mine = counted.filter((r) => r.departmentId === departmentId);
+    let rise = 0n;
+    for (const r of mine) rise += await unseal(s, r.increaseEnc);
+    out.push({
+      departmentId,
+      department: names.find((n) => n.id === departmentId)?.name ?? '—',
+      proposals: mine.length,
+      risePaise: mine.length >= MIN_UNIT_PEOPLE ? rise.toString() : null,
+    });
+  }
+  return out.sort((a, b) => a.department.localeCompare(b.department));
 }
 
 export async function cycleDetail(s: ScopedSession, cycleId: string): Promise<CycleDetail> {
@@ -251,16 +300,25 @@ export async function cycleDetail(s: ScopedSession, cycleId: string): Promise<Cy
         )
         .orderBy(incrementItems.createdAt)
     : [];
+  // A person's percentage is pay data: it is shown with the pay permission, inside its scope, and
+  // to the one who typed it. Everyone else reads totals by department.
+  const payScope = new Set(
+    hasPermission(s.actor, p['compensation.pay.read'])
+      ? (await employmentFactsList(s, today, p['compensation.pay.read'])).map((f) => f.employmentId)
+      : [],
+  );
+  const shown = rows.filter((r) => payScope.has(r.employmentId) || r.createdBy === s.actor.userId);
   const approvals = await approvalIdsFor(
     s,
     INCREMENT_ITEM,
-    rows.map((r) => r.id),
+    shown.map((r) => r.id),
   );
   return {
+    units: shown.length === rows.length ? [] : await unitTotals(s, rows),
     cycle,
     canManage: hasPermission(s.actor, p['compensation.increment.manage']),
     canPropose: hasPermission(s.actor, p['compensation.increment.propose']),
-    items: rows.map((r) => {
+    items: shown.map((r) => {
       const f = byEmployment.get(r.employmentId)!;
       return {
         id: r.id,

@@ -124,7 +124,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
   if (q.isError && q.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   if (q.isLoadingError) return <LoadError query={q} />;
   if (!q.data) return <Skeleton className="h-64 w-full" />;
-  const { cycle, items, canManage, canPropose } = q.data;
+  const { cycle, items, canManage, canPropose, units } = q.data;
   const open = cycle.status === 'open';
   const pendingIds = new Set(items.filter((i) => i.status === 'pending').map((i) => i.id));
   const budget = cycle.budgetPaise ? BigInt(cycle.budgetPaise) : 0n;
@@ -178,7 +178,27 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
           ) : undefined
         }
         table={
-          items.length === 0 ? (
+          units.length > 0 && items.length === 0 ? (
+            <Card>
+              <CardHeader title={t('unitsTitle')} subtitle={t('unitsBody')} />
+              <ul className="flex flex-col" data-testid="unit-totals">
+                {units.map((u) => (
+                  <li
+                    key={u.departmentId ?? u.department}
+                    className="flex justify-between gap-3 border-b border-border py-2 text-callout"
+                  >
+                    <span>{u.department}</span>
+                    <span className="num text-right">
+                      {t('unitLine', {
+                        count: u.proposals,
+                        rise: u.risePaise === null ? t('unitHidden') : rupees(u.risePaise),
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : items.length === 0 ? (
             <FirstRun
               illustration="inbox"
               title={t('itemsEmptyTitle')}

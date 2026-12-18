@@ -296,7 +296,8 @@ export function registerCompensationApprovals(): void {
     subject: 'person',
     // A proposed rise, or a refused one, is not shown to the person it is about.
     hiddenFromSubject: true,
-    readPermission: p['compensation.increment.read'],
+    // The request is about one person's rise: reading it takes the pay permission.
+    readPermission: p['compensation.pay.read'],
     onApproved: onIncrementApproved,
     onRejected: onIncrementRejected,
     onWithdrawn: onIncrementWithdrawn,

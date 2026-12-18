@@ -15,12 +15,14 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerOrgModule } from '@solarhr/module-org';
 import { registerPeopleModule } from '@solarhr/module-people';
 import {
+  createCompStaff,
   createPayrollTeam,
   seedPayrollRunForTest,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import {
   createCycle,
+  cycleDetail,
   decideIncrements,
   listAssignmentRows,
   listRevisions,
@@ -206,5 +208,23 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
         }),
       ),
     ).rejects.toMatchObject({ code: 'errors.revisions.own' });
+  });
+
+  it('8: shows a director departments’ totals and no one’s percentage', async () => {
+    const cycleId = await cycle('Finding eight');
+    await propose(cycleId, 'asha', 700);
+    const director = await createCompStaff(t, {
+      name: 'Divya Director Demo-Review',
+      roleKey: 'director',
+    });
+    const detail = await as(await director.actor(), (s) => cycleDetail(s, cycleId));
+    expect(detail.items).toEqual([]);
+    expect(detail.units).toEqual([expect.objectContaining({ proposals: 1, risePaise: null })]);
+    expect(JSON.stringify(detail)).not.toContain('700');
+    // The manager still sees what they typed; HR, who sees pay, sees the person.
+    for (const who of [team.managers.lead, team.hr])
+      expect(
+        (await as(who, (s) => cycleDetail(s, cycleId))).items.map((i) => i.basisPoints),
+      ).toEqual([700]);
   });
 });
