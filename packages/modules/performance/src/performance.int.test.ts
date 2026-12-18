@@ -1259,12 +1259,19 @@ describe.skipIf(!gate.available)('performance (database)', () => {
         personId: team.persons.head,
         roleKey: 'hr_admin',
       });
-      const own = await rejection(
-        as(hrWhoIsReviewed, (s) =>
-          amendReview(s, reviewOf('head'), 'rating', 5, 'Raising my own rating'),
-        ),
-      );
-      expect(own?.code).toBe('errors.performance.ownReview');
+      try {
+        const own = await rejection(
+          as(hrWhoIsReviewed, (s) =>
+            amendReview(s, reviewOf('head'), 'rating', 5, 'Raising my own rating'),
+          ),
+        );
+        expect(own?.code).toBe('errors.performance.ownReview');
+      } finally {
+        await db()
+          .update(people)
+          .set({ userId: head.userId })
+          .where(eq(people.id, team.persons.head));
+      }
     });
   });
 
