@@ -86,6 +86,10 @@ export const PURPOSE_MAX = 200;
 export const REASON_MIN = 10;
 export const REASON_MAX = 400;
 
+/** Ledger mapping keys (in the expense ledger mapping) a trip posts to beside the expense categories. */
+export const ADVANCE_LEDGER_KEY = 'STAFF_ADVANCE';
+export const ALLOWANCE_LEDGER_KEY = 'DAILY_ALLOWANCE';
+
 /** The payroll input source's key (part of every line code in a run). */
 export const PAYROLL_SOURCE_KEY = 'travel';
 export const PAYROLL_SOURCE_LABEL = 'Travel advance recovery';

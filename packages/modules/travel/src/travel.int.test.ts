@@ -17,6 +17,8 @@ import {
 } from '@solarhr/db';
 import {
   approveRequest,
+  createDelegation,
+  revokeDelegation,
   sendBackRequest,
   withScope,
   type Actor,
@@ -32,11 +34,7 @@ import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
-import {
-  listPayrollInputSources,
-  setPayrollRunClockOverride,
-  type RunMoveEvent,
-} from '@solarhr/module-payroll-run';
+import { listPayrollInputSources, setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import {
   addTeamKyc,
   closeAttendancePeriod,
@@ -51,6 +49,8 @@ import {
   decideLine,
   itemCode as expenseItemCode,
   submitClaim,
+  withdrawClaim,
+  exportTally,
   finishVerification,
   payableClaims,
   paySeparately,
@@ -77,6 +77,7 @@ import {
   setTravelClockOverride,
   submitActuals,
   submitTrip,
+  tripApprovers,
   unsettledAdvances,
   type TripInput,
 } from './index';
@@ -573,6 +574,16 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect(wrong?.message).toBe('errors.travel.factsKind');
     });
 
+    it('is handed in and dropped from the trip only, never from the claim screens', async () => {
+      const claim = await lineOf(tripA);
+      for (const attempt of [
+        as(asha, (s) => submitClaim(s, claim.id, { now: clock })),
+        as(asha, (s) => withdrawClaim(s, claim.id)),
+      ])
+        expect((await rejection(attempt))?.message).toBe('errors.expenses.tripClaimStep');
+      expect((await lineOf(tripA)).status).toBe('draft');
+    });
+
     it('is handed in, verified and approved by the expense workflow; it waits until then', async () => {
       await as(asha, (s) => submitActuals(s, tripA, { now: clock }));
       expect((await lineOf(tripA)).status).toBe('submitted');
@@ -882,15 +893,12 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         .where(eq(travelPayrollLinks.tripId, tripB));
       expect(link).toMatchObject({ runId, amountPaise: 285_000n });
       await as(payer, (s) =>
-        recoverWithRun(s, tripB, link!.amountPaise, {
+        recoverWithRun(s, tripB, {
+          takenPaise: link!.amountPaise,
+          carriedPaise: 0n,
           runId,
-          kind: 'regular',
-          legalEntityId: team.fx.entityId,
-          payGroupId: team.payGroupId,
-          periodFrom: '2026-11-01',
-          periodTo: '2026-11-30',
           payDate: '2026-11-30',
-        } satisfies RunMoveEvent),
+        }),
       );
       const row = await tripRow(tripB);
       expect(row).toMatchObject({ status: 'settled', settledOn: '2026-11-30' });
@@ -1196,6 +1204,109 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect(
         await db().select().from(expensePayments).where(eq(expensePayments.claimId, claim.id)),
       ).toEqual([]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('the Tally file carries every trip, and a settled one leaves nothing on the staff account', () => {
+    const ADVANCES = 'Advances to Staff (Demo)';
+    /** The vouchers of the file: number, type and entries in signed paise (a debit is negative). */
+    const vouchersOf = (xml: string) =>
+      xml
+        .split('<VOUCHER ')
+        .slice(1)
+        .map((block) => ({
+          number: /<VOUCHERNUMBER>(.*?)<\/VOUCHERNUMBER>/.exec(block)![1]!,
+          entries: [
+            ...block.matchAll(
+              /<LEDGERNAME>(.*?)<\/LEDGERNAME>\s*<ISDEEMEDPOSITIVE>\w+<\/ISDEEMEDPOSITIVE>\s*<AMOUNT>(-?[\d.]+)<\/AMOUNT>/g,
+            ),
+          ].map((m) => ({ ledger: m[1]!, paise: BigInt(m[2]!.replace('.', '')) })),
+        }));
+
+    it('posts the advance, the settlement and each payment, reconciling to the paisa', async () => {
+      const file = await as(payer, (s) =>
+        exportTally(s, {
+          from: '2026-09-01',
+          to: '2026-12-31',
+          legalEntityId: team.fx.entityId,
+        }),
+      );
+      expect(file.status).toBe('ready');
+      if (file.status !== 'ready') return;
+      const vouchers = vouchersOf(file.xml);
+      const serial = (await tripRow(tripA)).serial!;
+      const ofA = vouchers.filter((v) => v.number.startsWith(`${serial}-`));
+      expect(ofA.map((v) => v.number).sort()).toEqual([
+        `${serial}-ADV`,
+        `${serial}-PAY-1`,
+        `${serial}-PAY-2`,
+        `${serial}-SET`,
+      ]);
+      // Every voucher balances.
+      for (const v of vouchers)
+        expect(
+          v.entries.reduce((acc, e) => acc + e.paise, 0n),
+          v.number,
+        ).toBe(0n);
+      // The settlement expenses exactly the actuals.
+      const settled = ofA.find((v) => v.number === `${serial}-SET`)!;
+      expect(
+        settled.entries.filter((e) => e.paise < 0n).reduce((acc, e) => acc - e.paise, 0n),
+      ).toBe(1_110_000n);
+      // Both settled trips (paid out, and recovered through repayment and salary) leave nothing on the account.
+      for (const id of [tripA, tripB]) {
+        const mine = (await tripRow(id)).serial!;
+        const net = vouchers
+          .filter((v) => v.number.startsWith(`${mine}-`))
+          .flatMap((v) => v.entries)
+          .filter((e) => e.ledger === ADVANCES)
+          .reduce((acc, e) => acc + e.paise, 0n);
+        expect(net, mine).toBe(0n);
+      }
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('nobody approves or pays their own trip, whoever they delegate to or act for', () => {
+    it('refuses the traveller as a delegate of their approver, and the delegate who approved as payer', async () => {
+      clock = at('2026-12-10');
+      const later = trip({
+        purpose: 'Delegation check at the Indore site',
+        advanceRequestedPaise: rupees(1000),
+        legs: trip().legs.map((l) => ({
+          ...l,
+          departOn: l.isReturn ? '2026-12-24' : '2026-12-22',
+          fromCity: l.isReturn ? 'Indore' : 'Pune',
+          toCity: l.isReturn ? 'Pune' : 'Indore',
+        })),
+      });
+      const id = (await as(asha, (s) => saveTrip(s, null, later))).id;
+      await as(asha, (s) => submitTrip(s, id, { now: clock }));
+      const period = { startsOn: '2026-12-01', endsOn: '2027-12-31' };
+      const toTraveller = await as(lead, (s) =>
+        createDelegation(s, { delegateId: asha.userId!, ...period }),
+      );
+      expect(await rejection(decide(asha, 'travel.trip', id))).not.toBeNull();
+      expect((await tripRow(id)).status).toBe('submitted');
+      await as(lead, (s) => revokeDelegation(s, toTraveller.id));
+
+      await as(lead, (s) => createDelegation(s, { delegateId: finance.userId!, ...period }));
+      await decide(finance, 'travel.trip', id);
+      expect((await tripRow(id)).status).toBe('approved');
+      const approvers = await as(payer, async (s) => tripApprovers(s, await tripRow(id)));
+      expect([...approvers].sort()).toEqual([lead.userId!, finance.userId!].sort());
+      const advance = {
+        amountPaise: rupees(1000),
+        paidOn: '2026-12-10',
+        mode: 'upi' as const,
+        reference: 'UPI-DELEGATE',
+      };
+      expect((await rejection(as(finance, (s) => recordAdvance(s, id, advance))))?.message).toBe(
+        'errors.travel.approverPays',
+      );
+      await as(payer, (s) => recordAdvance(s, id, advance));
+      expect((await tripRow(id)).status).toBe('advance_paid');
     });
   });
 

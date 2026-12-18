@@ -92,9 +92,10 @@ CREATE TABLE "travel_payroll_links" (
 	"run_id" uuid NOT NULL,
 	"person_id" uuid NOT NULL,
 	"amount_paise" bigint NOT NULL,
+	"done" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "travel_payroll_links_trip_uq" UNIQUE("trip_id"),
+	CONSTRAINT "travel_payroll_links_run_uq" UNIQUE("trip_id","run_id"),
 	CONSTRAINT "travel_payroll_links_amount_ck" CHECK ("travel_payroll_links"."amount_paise" > 0)
 );
 --> statement-breakpoint
@@ -134,6 +135,7 @@ CREATE TABLE "travel_settlements" (
 	"advance_paise" bigint NOT NULL,
 	"balance_paise" bigint NOT NULL,
 	"recovery_route" text,
+	"payroll_carried_paise" bigint DEFAULT 0 NOT NULL,
 	"claim_id" uuid,
 	"confirmed_by" uuid NOT NULL,
 	"confirmed_on" date NOT NULL,
@@ -142,6 +144,7 @@ CREATE TABLE "travel_settlements" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "travel_settlements_trip_uq" UNIQUE("trip_id"),
 	CONSTRAINT "travel_settlements_sum_ck" CHECK ("travel_settlements"."actuals_paise" = "travel_settlements"."bills_paise" + "travel_settlements"."allowance_paise" and "travel_settlements"."balance_paise" = "travel_settlements"."actuals_paise" - "travel_settlements"."advance_paise"),
+	CONSTRAINT "travel_settlements_carried_ck" CHECK ("travel_settlements"."payroll_carried_paise" >= 0),
 	CONSTRAINT "travel_settlements_route_ck" CHECK ("travel_settlements"."recovery_route" is null or "travel_settlements"."recovery_route" in ('salary', 'repayment'))
 );
 --> statement-breakpoint
@@ -219,6 +222,7 @@ ALTER TABLE "travel_trips" ADD CONSTRAINT "travel_trips_person_id_people_id_fk" 
 CREATE INDEX "travel_bill_facts_trip_idx" ON "travel_bill_facts" USING btree ("org_id","trip_id");--> statement-breakpoint
 CREATE INDEX "travel_events_trip_idx" ON "travel_events" USING btree ("org_id","trip_id","at");--> statement-breakpoint
 CREATE INDEX "travel_legs_trip_idx" ON "travel_legs" USING btree ("org_id","trip_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "travel_payments_run_uq" ON "travel_payments" USING btree ("trip_id","payroll_run_id") WHERE "travel_payments"."kind" = 'payroll';--> statement-breakpoint
 CREATE UNIQUE INDEX "travel_payments_advance_uq" ON "travel_payments" USING btree ("trip_id") WHERE "travel_payments"."kind" = 'advance';--> statement-breakpoint
 CREATE INDEX "travel_payments_trip_idx" ON "travel_payments" USING btree ("org_id","trip_id","paid_on");--> statement-breakpoint
 CREATE INDEX "travel_payroll_links_run_idx" ON "travel_payroll_links" USING btree ("org_id","run_id");--> statement-breakpoint

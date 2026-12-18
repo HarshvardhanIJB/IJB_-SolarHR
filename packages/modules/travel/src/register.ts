@@ -1,8 +1,9 @@
-import '@solarhr/module-expenses';
+import { registerTallySource } from '@solarhr/module-expenses';
 import '@solarhr/module-org';
 import '@solarhr/module-people';
 import { registerTripApprovals } from './approvals';
 import { registerTravelPayrollSource } from './payroll';
+import { travelTallySource } from './tally';
 
 let done = false;
 
@@ -12,4 +13,5 @@ export function registerTravelModule(): void {
   done = true;
   registerTripApprovals();
   registerTravelPayrollSource();
+  registerTallySource('travel', travelTallySource);
 }

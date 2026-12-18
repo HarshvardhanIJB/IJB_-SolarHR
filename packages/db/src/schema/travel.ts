@@ -231,6 +231,10 @@ export const travelPayments = pgTable(
     ...timestamps(),
   },
   (t) => [
+    // One recovery per trip and payroll run.
+    uniqueIndex('travel_payments_run_uq')
+      .on(t.tripId, t.payrollRunId)
+      .where(sql`${t.kind} = 'payroll'`),
     // One advance per trip.
     uniqueIndex('travel_payments_advance_uq')
       .on(t.tripId)
@@ -302,6 +306,13 @@ export const travelSettlements = pgTable(
     balancePaise: paise('balance_paise').notNull(),
     /** For a balance owed by the person: how it is recovered. */
     recoveryRoute: text('recovery_route'),
+    /**
+     * Of what the traveller still owes, the part a paid payroll run could not take and carries to its
+     * next run by itself: travel does not offer it again, so nothing is recovered twice.
+     */
+    payrollCarriedPaise: paise('payroll_carried_paise')
+      .notNull()
+      .default(sql`0`),
     claimId: uuid('claim_id'),
     confirmedBy: uuid('confirmed_by').notNull(),
     confirmedOn: date('confirmed_on').notNull(),
@@ -317,6 +328,7 @@ export const travelSettlements = pgTable(
       'travel_settlements_sum_ck',
       sql`${t.actualsPaise} = ${t.billsPaise} + ${t.allowancePaise} and ${t.balancePaise} = ${t.actualsPaise} - ${t.advancePaise}`,
     ),
+    check('travel_settlements_carried_ck', sql`${t.payrollCarriedPaise} >= 0`),
     check(
       'travel_settlements_route_ck',
       sql`${t.recoveryRoute} is null or ${t.recoveryRoute} in (${list(TRAVEL_RECOVERY_ROUTES)})`,
@@ -365,7 +377,10 @@ export const travelSettlementLines = pgTable(
   ],
 );
 
-/** Which payroll run holds a trip's recovery to be deducted from salary (re-written on every compute of that run). */
+/**
+ * Which payroll run holds a trip's recovery to be deducted from salary (re-written on every compute of
+ * that run). `done` once that run was paid and what it took was counted.
+ */
 export const travelPayrollLinks = pgTable(
   'travel_payroll_links',
   {
@@ -378,10 +393,11 @@ export const travelPayrollLinks = pgTable(
     personId: personRef(),
     /** What the run deducts (the amount still owed when the run computed). */
     amountPaise: paise('amount_paise').notNull(),
+    done: boolean('done').notNull().default(false),
     ...timestamps(),
   },
   (t) => [
-    unique('travel_payroll_links_trip_uq').on(t.tripId),
+    unique('travel_payroll_links_run_uq').on(t.tripId, t.runId),
     index('travel_payroll_links_run_idx').on(t.orgId, t.runId),
     check('travel_payroll_links_amount_ck', sql`${t.amountPaise} > 0`),
     orgIsolation(t.orgId),

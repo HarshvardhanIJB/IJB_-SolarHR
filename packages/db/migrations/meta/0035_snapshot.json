@@ -1,5 +1,5 @@
 {
-  "id": "8f1e335a-7410-46a1-805c-af34b09046ec",
+  "id": "fa33a218-0b40-4cb9-b89e-76596676b774",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -49928,6 +49928,28 @@
         }
       },
       "indexes": {
+        "travel_payments_run_uq": {
+          "name": "travel_payments_run_uq",
+          "columns": [
+            {
+              "expression": "trip_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "payroll_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"travel_payments\".\"kind\" = 'payroll'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "travel_payments_advance_uq": {
           "name": "travel_payments_advance_uq",
           "columns": [
@@ -50084,6 +50106,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "done": {
+          "name": "done",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -50165,11 +50194,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "travel_payroll_links_trip_uq": {
-          "name": "travel_payroll_links_trip_uq",
+        "travel_payroll_links_run_uq": {
+          "name": "travel_payroll_links_run_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "trip_id"
+            "trip_id",
+            "run_id"
           ]
         }
       },
@@ -50448,6 +50478,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "payroll_carried_paise": {
+          "name": "payroll_carried_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
         "claim_id": {
           "name": "claim_id",
           "type": "uuid",
@@ -50556,6 +50593,10 @@
         "travel_settlements_sum_ck": {
           "name": "travel_settlements_sum_ck",
           "value": "\"travel_settlements\".\"actuals_paise\" = \"travel_settlements\".\"bills_paise\" + \"travel_settlements\".\"allowance_paise\" and \"travel_settlements\".\"balance_paise\" = \"travel_settlements\".\"actuals_paise\" - \"travel_settlements\".\"advance_paise\""
+        },
+        "travel_settlements_carried_ck": {
+          "name": "travel_settlements_carried_ck",
+          "value": "\"travel_settlements\".\"payroll_carried_paise\" >= 0"
         },
         "travel_settlements_route_ck": {
           "name": "travel_settlements_route_ck",

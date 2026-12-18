@@ -60,7 +60,7 @@
     "reasonLength": "That reason is too long.",
     "reasonRequired": "A choice above the entitlement needs a reason of at least 10 characters.",
     "recoveryBySalary": "This balance is being recovered from salary. Change the recovery first to record a repayment.",
-    "recoveryInRun": "A payroll run already holds this recovery.",
+    "recoveryInRun": "Payroll holds this recovery, in a run or carried to the next one.",
     "referenceLength": "The reference has to be 3 to 60 characters.",
     "settlementClosed": "The settlement of this trip is closed.",
     "tooManyLegs": "A trip has at most 12 legs.",
@@ -321,6 +321,7 @@
       "repayment_received": "Repayment of {amount} received ({reference})",
       "recovery_chosen": "Recovery chosen: {route}",
       "recovered_by_payroll": "{amount} recovered through payroll",
+      "recovery_carried": "Payroll could not take {amount} this run and carries it on",
       "settled": "Settled"
     }
   },
@@ -383,7 +384,8 @@
     "recoveryText": "The traveller repays it, or it is deducted from a coming salary through payroll.",
     "byRepayment": "Repayment",
     "bySalary": "From salary",
-    "salaryNote": "The next payroll run takes it as a recovery. The trip is settled when that run is paid.",
+    "salaryNote": "The next payroll run takes as much as the pay allows and carries the rest to the run after. The trip is settled when the whole balance has been taken.",
+    "carried": "Payroll carries {amount} to the next run.",
     "repayTitle": "Record a repayment",
     "repayText": "Record what the traveller gave back.",
     "recordRepayment": "Record the repayment",

@@ -127,6 +127,65 @@ export interface StoryIds {
   logins: StoryLogins;
 }
 
+/**
+ * Removes the trips of a legal entity or of one person with everything that hangs off them: their
+ * claims of actuals (and any other claim), bill files, approvals and payroll links.
+ */
+async function removeTripRows(
+  column: 'legal_entity_id' | 'person_id',
+  value: string,
+): Promise<void> {
+  const c = await database().pool.connect();
+  try {
+    await c.query('begin');
+    await c.query('set local session_replication_role = replica');
+    const trips = `select id from travel_trips where ${column} = $1`;
+    const claims = `select id from expense_claims where ${column} = $1`;
+    const bills = `select id from expense_bills where claim_id in (${claims})`;
+    const docs = `select id from documents where owner_entity_type = 'expenses.bill' and owner_entity_id in (${bills})`;
+    const requests = `select id from approval_requests where entity_id in (${trips}) or entity_id in (${claims})`;
+    for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {
+      await c.query(`delete from ${table} where request_id in (${requests})`, [value]);
+    }
+    await c.query(
+      `delete from approval_requests where entity_id in (${trips}) or entity_id in (${claims})`,
+      [value],
+    );
+    await c.query(`delete from document_versions where document_id in (${docs})`, [value]);
+    await c.query(`delete from documents where id in (${docs})`, [value]);
+    for (const table of [
+      'travel_payroll_links',
+      'travel_settlement_lines',
+      'travel_settlements',
+      'travel_payments',
+      'travel_bill_facts',
+      'travel_events',
+      'travel_legs',
+    ]) {
+      await c.query(`delete from ${table} where trip_id in (${trips})`, [value]);
+    }
+    for (const table of ['expense_claim_events', 'expense_payments', 'expense_bills']) {
+      await c.query(`delete from ${table} where claim_id in (${claims})`, [value]);
+    }
+    await c.query(`delete from expense_claims where ${column} = $1`, [value]);
+    await c.query(`delete from travel_trips where ${column} = $1`, [value]);
+    await c.query('commit');
+  } catch (error) {
+    await c.query('rollback');
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * A flow starts from a traveller with no trips and no claims, so an attempt that is repeated meets
+ * nothing of the one before (a claim left behind would count towards the day's limits).
+ */
+export async function removeTripsOf(ids: StoryIds, traveller: 'asha' | 'bala'): Promise<void> {
+  await removeTripRows('person_id', ids.persons[traveller]);
+}
+
 export async function removeTravelData(): Promise<void> {
   const org = await orgId();
   const { pool } = database();
@@ -135,57 +194,17 @@ export async function removeTravelData(): Promise<void> {
     [org, PREFIX],
   );
   if (entity) {
-    const c = await pool.connect();
-    try {
-      await c.query('begin');
-      await c.query('set local session_replication_role = replica');
-      const trips = `select id from travel_trips where legal_entity_id = $1`;
-      const claims = `select id from expense_claims where legal_entity_id = $1`;
-      const bills = `select id from expense_bills where claim_id in (${claims})`;
-      const docs = `select id from documents where owner_entity_type = 'expenses.bill' and owner_entity_id in (${bills})`;
-      const requests = `select id from approval_requests where entity_id in (${trips}) or entity_id in (${claims})`;
-      for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {
-        await c.query(`delete from ${table} where request_id in (${requests})`, [entity.id]);
-      }
-      await c.query(
-        `delete from approval_requests where entity_id in (${trips}) or entity_id in (${claims})`,
+    await removeTripRows('legal_entity_id', entity.id);
+    await pool
+      .query(
+        `delete from document_upload_intents where owner_entity_type = 'expenses.bill' and legal_entity_id = $1`,
         [entity.id],
-      );
-      await c
-        .query(
-          `delete from document_upload_intents where owner_entity_type = 'expenses.bill' and legal_entity_id = $1`,
-          [entity.id],
-        )
-        .catch(() => undefined);
-      await c.query(`delete from document_versions where document_id in (${docs})`, [entity.id]);
-      await c.query(`delete from documents where id in (${docs})`, [entity.id]);
-      for (const table of [
-        'travel_payroll_links',
-        'travel_settlement_lines',
-        'travel_settlements',
-        'travel_payments',
-        'travel_bill_facts',
-        'travel_events',
-        'travel_legs',
-      ]) {
-        await c.query(`delete from ${table} where trip_id in (${trips})`, [entity.id]);
-      }
-      for (const table of ['expense_claim_events', 'expense_payments', 'expense_bills']) {
-        await c.query(`delete from ${table} where claim_id in (${claims})`, [entity.id]);
-      }
-      await c.query(`delete from expense_claims where legal_entity_id = $1`, [entity.id]);
-      await c.query(`delete from travel_trips where legal_entity_id = $1`, [entity.id]);
-      await c.query(
-        `delete from number_sequences where legal_entity_id = $1 and kind in ('expense_claim', 'travel_trip')`,
-        [entity.id],
-      );
-      await c.query('commit');
-    } catch (error) {
-      await c.query('rollback');
-      throw error;
-    } finally {
-      c.release();
-    }
+      )
+      .catch(() => undefined);
+    await pool.query(
+      `delete from number_sequences where legal_entity_id = $1 and kind in ('expense_claim', 'travel_trip')`,
+      [entity.id],
+    );
   }
   await removePayrollTeam(database().db, org, PREFIX);
   // The logins of earlier runs keep their accounts but hold no role, so they never show up as approvers of a later run.

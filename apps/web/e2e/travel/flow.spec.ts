@@ -14,6 +14,7 @@ import {
   jaipurTrip,
   moveClock,
   readIds,
+  removeTripsOf,
   rupees,
   travelled,
 } from './support';
@@ -73,11 +74,14 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
   const size = phone ? PHONE : DESKTOP;
   const ids = readIds();
   moveClock(NOW);
+  // A repeated attempt starts from nothing of the one before.
+  await removeTripsOf(ids, traveller);
   const me = await session(browser, baseURL!, phone ? BALA_STATE : ASHA_STATE, size);
   let tripId = '';
 
   await test.step('the traveller asks for a trip and sees the entitlement beside each choice', async () => {
     await open(me.page, '/staff/me/trips');
+    await expect(me.page.getByText('No trips yet')).toBeVisible();
     await me.page.getByTestId('new-trip').click();
     await me.page
       .getByTestId('trip-purpose')

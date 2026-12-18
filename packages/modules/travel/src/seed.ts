@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 import { and, eq, isNull } from '@solarhr/db/orm';
 import {
   approvalWorkflows,
+  expenseLedgerMappings,
   rolePermissions,
   roles,
   sequenceFormats,
   type Database,
 } from '@solarhr/db';
 import { insertWorkflowVersion } from '@solarhr/core';
-import { SEQUENCE_KIND, TRIP_ENTITY } from './constants';
+import { ADVANCE_LEDGER_KEY, ALLOWANCE_LEDGER_KEY, SEQUENCE_KIND, TRIP_ENTITY } from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { registerTravelModule } from './register';
 import { ensureTravelPacks } from './seed-packs';
@@ -116,6 +117,25 @@ export async function seedTravel(
       reset: 'yearly',
       yearStartMonth: 4,
     });
+  }
+
+  if (options.demoData !== false) {
+    // Invented ledger names for what only a trip posts to; the categories' ledgers are the expense demo data.
+    for (const [key, ledger] of [
+      [ADVANCE_LEDGER_KEY, 'Advances to Staff (Demo)'],
+      [ALLOWANCE_LEDGER_KEY, 'Travelling - Daily Allowance (Demo)'],
+    ] as const) {
+      await db
+        .insert(expenseLedgerMappings)
+        .values({
+          id: demoId(`mapping:${key}`),
+          orgId,
+          mappingKey: key,
+          ledger,
+          effectiveFrom: '2026-04-01',
+        })
+        .onConflictDoNothing();
+    }
   }
 
   await ensureTravelPacks(db, orgId, { withDemoValues: options.demoData !== false });

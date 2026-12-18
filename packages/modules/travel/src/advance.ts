@@ -11,6 +11,7 @@ import { isDate, orgToday } from '@solarhr/module-expenses';
 import { AUDIT, PAYMENT_MODES, type PaymentMode } from './constants';
 import { now as clockNow } from './clock';
 import { readableTrip } from './access';
+import { refusePayer, tripApprovers } from './approvers';
 import { tellTraveller } from './notify';
 import { travelPermissions as p } from './permissions';
 import { recordEvent, type TripRow } from './trail';
@@ -26,13 +27,6 @@ export interface AdvanceInput {
   paidOn: string;
   mode: PaymentMode;
   reference: string;
-}
-
-/** Why `actor` may not record money moving on a trip: never the traveller, never the person who approved it. */
-export function refusePayer(actor: string, trip: Pick<TripRow, 'claimantUserId' | 'approverId'>) {
-  if (trip.claimantUserId && actor === trip.claimantUserId) return 'errors.travel.own.pay';
-  if (trip.approverId && actor === trip.approverId) return 'errors.travel.approverPays';
-  return null;
 }
 
 /** Validates the parts every payment shares and returns the clean reference. */
@@ -61,7 +55,7 @@ export async function recordAdvance(
     throw new AccessDeniedError();
   const at = options.now ?? clockNow();
   const trip = await readableTrip(s, tripId, p['travel.payment.record'], true);
-  const refused = refusePayer(s.actor.userId, trip);
+  const refused = refusePayer(s.actor.userId, trip, await tripApprovers(s, trip));
   if (refused) throw new AccessDeniedError(refused);
   if (trip.status !== 'approved') throw new ConflictError('errors.travel.notApproved');
   if (trip.advanceRequestedPaise <= 0n) throw new ConflictError('errors.travel.noAdvance');

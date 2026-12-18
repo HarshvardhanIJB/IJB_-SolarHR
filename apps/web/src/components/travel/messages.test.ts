@@ -76,7 +76,12 @@ describe('travel messages', () => {
   });
 
   it('has words for every trail action the services write', () => {
-    const actions = new Set<string>(['actuals_submitted', 'actuals_none']);
+    const actions = new Set<string>([
+      'actuals_submitted',
+      'actuals_none',
+      'recovered_by_payroll',
+      'recovery_carried',
+    ]);
     for (const file of serviceFiles()) {
       const source = readFileSync(join(moduleSrc, file), 'utf8');
       for (const call of source.matchAll(/recordEvent\([\s\S]*?\);/g)) {

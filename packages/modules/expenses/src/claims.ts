@@ -156,6 +156,15 @@ export async function readableClaim(
   return row;
 }
 
+/**
+ * A claim that settles a trip (WP-42) is handed in and dropped by the trip, never from the claim screens:
+ * the trip checks what each bill is before it goes to the desk, and a withdrawn claim would leave the
+ * trip with nothing to settle against.
+ */
+function assertStepFromTrip(claim: ClaimRow, fromTrip: boolean | undefined): void {
+  if (claim.tripId && !fromTrip) throw new ConflictError('errors.expenses.tripClaimStep');
+}
+
 // ---------------------------------------------------------------------------------------------
 // Draft
 
@@ -656,12 +665,13 @@ export async function checkClaim(s: ScopedSession, claimId: string) {
 export async function submitClaim(
   s: ScopedSession,
   claimId: string,
-  options: { now?: Date } = {},
+  options: { now?: Date; fromTrip?: boolean } = {},
 ): Promise<SubmitResult> {
   const at = options.now ?? clockNow();
   const claim = await editableClaim(s, claimId);
   if (!EDITABLE.includes(claim.status as ClaimStatus))
     throw new ConflictError('errors.expenses.notEditable');
+  assertStepFromTrip(claim, options.fromTrip);
   const bills = await s.tx
     .select()
     .from(expenseBills)
@@ -768,8 +778,13 @@ export async function startApproval(
   return request.id;
 }
 
-export async function withdrawClaim(s: ScopedSession, claimId: string): Promise<ClaimRow> {
+export async function withdrawClaim(
+  s: ScopedSession,
+  claimId: string,
+  options: { fromTrip?: boolean } = {},
+): Promise<ClaimRow> {
   const claim = await editableClaim(s, claimId);
+  assertStepFromTrip(claim, options.fromTrip);
   if (!['draft', 'sent_back', 'submitted', 'verified'].includes(claim.status)) {
     throw new ConflictError('errors.expenses.cannotWithdraw');
   }
@@ -1162,7 +1177,10 @@ export async function getClaim(
     approval,
     can: {
       edit: mine && editable,
-      withdraw: mine && (editable || claim.status === 'submitted' || claim.status === 'verified'),
+      withdraw:
+        !claim.tripId &&
+        mine &&
+        (editable || claim.status === 'submitted' || claim.status === 'verified'),
       verify: canVerify,
       pay:
         hasPermission(s.actor, p['expenses.claim.pay']) &&

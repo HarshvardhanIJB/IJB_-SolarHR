@@ -2,6 +2,7 @@ import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
   expenseBills,
   expenseClaims,
+  payrollRuns,
   travelBillFacts,
   travelLegs,
   travelPayments,
@@ -24,6 +25,7 @@ import {
   dimensionNames,
   orgToday,
   removeBill,
+  seatOn,
   submitClaim,
   updateBill,
   withdrawClaim,
@@ -42,7 +44,8 @@ import {
 } from './constants';
 import { now as clockNow } from './clock';
 import { ownTrip, readableTrip } from './access';
-import { cleanPayment, refusePayer } from './advance';
+import { cleanPayment } from './advance';
+import { refusePayer, tripApprovers } from './approvers';
 import { legInputsOf } from './trips';
 import { tellTraveller } from './notify';
 import { userNames } from './names';
@@ -270,11 +273,12 @@ export async function submitActuals(
       if (kind !== 'other' && have?.kind !== kind)
         throw new ValidationError('errors.travel.factsMissing');
     }
-    await submitClaim(s, claim.id, { now: at });
+    await submitClaim(s, claim.id, { now: at, fromTrip: true });
   } else {
     if (trip.actualsSubmittedOn) throw new ConflictError('errors.travel.actualsAlready');
     // Nothing to claim: a claim started and left empty is withdrawn so it does not wait for anyone.
-    if (claim && ['draft', 'sent_back'].includes(claim.status)) await withdrawClaim(s, claim.id);
+    if (claim && ['draft', 'sent_back'].includes(claim.status))
+      await withdrawClaim(s, claim.id, { fromTrip: true });
   }
   const [row] = await s.tx
     .update(travelTrips)
@@ -441,7 +445,8 @@ export async function confirmSettlement(
   const me = assertFinance(s);
   const at = options.now ?? clockNow();
   const trip = await readableTrip(s, tripId, p['travel.payment.record'], true);
-  const refused = refusePayer(me, trip);
+  const approvers = await tripApprovers(s, trip);
+  const refused = refusePayer(me, trip, approvers);
   if (refused) throw new AccessDeniedError(refused);
   if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
   const [done] = await s.tx
@@ -451,8 +456,6 @@ export async function confirmSettlement(
   if (done) throw new ConflictError('errors.travel.alreadyConfirmed');
   const g = await gatherSettlement(s, trip);
   if (!g.final) throw new ConflictError('errors.travel.notFinal');
-  if (g.claim?.approverId && g.claim.approverId === me)
-    throw new AccessDeniedError('errors.travel.approverPays');
   const today = await orgToday(s, at);
   const z = g.settlement;
   const [row] = await s.tx
@@ -542,13 +545,9 @@ export async function recordSettlementPayment(
     .where(eq(travelSettlements.tripId, trip.id))
     .for('update');
   if (!settlement || trip.settledOn) throw new ConflictError('errors.travel.nothingToPay');
-  if (trip.claimantUserId === me) throw new AccessDeniedError('errors.travel.own.pay');
-  if (input.kind === 'balance') {
-    const refused = refusePayer(me, trip);
-    if (refused) throw new AccessDeniedError(refused);
-    const claim = await claimOfTrip(s, trip.id);
-    if (claim?.approverId === me) throw new AccessDeniedError('errors.travel.approverPays');
-  } else if (settlement.recoveryRoute === 'salary') {
+  const refused = refusePayer(me, trip, await tripApprovers(s, trip));
+  if (refused) throw new AccessDeniedError(refused);
+  if (input.kind === 'repayment' && settlement.recoveryRoute === 'salary') {
     throw new ConflictError('errors.travel.recoveryBySalary');
   }
   const today = await orgToday(s, at);
@@ -602,10 +601,12 @@ export async function chooseRecovery(
   s: ScopedSession,
   tripId: string,
   route: RecoveryRoute,
+  options: { now?: Date } = {},
 ): Promise<void> {
   const me = assertFinance(s);
   const trip = await readableTrip(s, tripId, p['travel.payment.record'], true);
-  if (trip.claimantUserId === me) throw new AccessDeniedError('errors.travel.own.pay');
+  const refused = refusePayer(me, trip, await tripApprovers(s, trip));
+  if (refused) throw new AccessDeniedError(refused);
   const [settlement] = await s.tx
     .select()
     .from(travelSettlements)
@@ -614,16 +615,23 @@ export async function chooseRecovery(
   if (!settlement || trip.settledOn || settlement.balancePaise >= 0n)
     throw new ConflictError('errors.travel.nothingToRecover');
   if (settlement.recoveryRoute === route) return;
+  // Someone who has left is paid by no further run, so nothing waits for them in payroll.
+  let left = false;
   if (route === 'repayment') {
-    const [link] = await s.tx
-      .select({ id: travelPayrollLinks.id })
+    const today = await orgToday(s, options.now ?? clockNow());
+    left = (await seatOn(s, trip.personId, today)) === null;
+    const links = await s.tx
+      .select({ status: payrollRuns.status })
       .from(travelPayrollLinks)
-      .where(eq(travelPayrollLinks.tripId, trip.id));
-    if (link) throw new ConflictError('errors.travel.recoveryInRun');
+      .innerJoin(payrollRuns, eq(payrollRuns.id, travelPayrollLinks.runId))
+      .where(and(eq(travelPayrollLinks.tripId, trip.id), eq(travelPayrollLinks.done, false)));
+    const waiting = links.some((l) => l.status !== 'cancelled');
+    if (!left && (waiting || settlement.payrollCarriedPaise > 0n))
+      throw new ConflictError('errors.travel.recoveryInRun');
   }
   await s.tx
     .update(travelSettlements)
-    .set({ recoveryRoute: route })
+    .set({ recoveryRoute: route, ...(left ? { payrollCarriedPaise: 0n } : {}) })
     .where(eq(travelSettlements.id, settlement.id));
   await s.audit({
     action: 'travel.settlement.recovery',
@@ -691,6 +699,8 @@ export interface SettlementView {
   paidToPersonPaise: string;
   recoveredPaise: string;
   recoveryRoute: string | null;
+  /** What payroll could not take in a paid run and carries to the next by itself. */
+  payrollCarriedPaise: string;
   confirmedOn: string | null;
   payments: PaymentView[];
 }
@@ -821,6 +831,7 @@ export async function settlementView(
     paidToPersonPaise: position.paidToPersonPaise.toString(),
     recoveredPaise: position.recoveredPaise.toString(),
     recoveryRoute: confirmed?.recoveryRoute ?? null,
+    payrollCarriedPaise: (confirmed?.payrollCarriedPaise ?? 0n).toString(),
     confirmedOn: confirmed?.confirmedOn ?? null,
     payments,
   };

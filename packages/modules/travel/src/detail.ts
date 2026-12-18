@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, ne } from '@solarhr/db/orm';
-import { expenseClaims, travelEvents, travelLegs, travelPayments, travelTrips } from '@solarhr/db';
+import { travelEvents, travelLegs, travelPayments, travelTrips } from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
@@ -13,7 +13,7 @@ import { orgTimeZone } from '@solarhr/module-attendance';
 import type { TripStatus } from './constants';
 import { now as clockNow } from './clock';
 import { ownTrip, readableTrip } from './access';
-import { refusePayer } from './advance';
+import { refusePayer, tripApprovers } from './approvers';
 import { computeTrip, previewOf, type TripPreview } from './compute';
 import { userNames } from './names';
 import { travelPermissions as p } from './permissions';
@@ -371,14 +371,14 @@ export async function getTrip(
   const mine = me !== null && trip.claimantUserId === me;
   const editable = ['draft', 'sent_back'].includes(trip.status);
   const finance = hasPermission(s.actor, p['travel.payment.record']) && me !== null;
-  const payerOk = me !== null && finance && refusePayer(me, trip) === null;
+  // Money is recorded by someone who is neither the traveller nor any approver of the trip or its claim.
+  const payerOk =
+    me !== null && finance && refusePayer(me, trip, await tripApprovers(s, trip)) === null;
   const claimStatus = settlement?.claim?.status ?? null;
   const claimEditable = claimStatus === null || ['draft', 'sent_back'].includes(claimStatus);
   const open = settlementOpen(trip);
   const confirmed = settlement?.state === 'confirmed';
   const outstanding = BigInt(settlement?.outstandingPaise ?? '0');
-  const claimApprover = settlement?.claim ? await claimApproverOf(s, settlement.claim.id) : null;
-  const notClaimApprover = claimApprover === null || claimApprover !== me;
   return {
     today,
     trip: {
@@ -444,24 +444,11 @@ export async function getTrip(
         !confirmed &&
         claimEditable &&
         (trip.actualsSubmittedOn === null || claimStatus === 'sent_back'),
-      confirm: payerOk && open && !confirmed && (settlement?.final ?? false) && notClaimApprover,
-      payBalance: payerOk && confirmed && outstanding > 0n && notClaimApprover,
-      repay:
-        finance && !mine && confirmed && outstanding < 0n && settlement?.recoveryRoute !== 'salary',
+      confirm: payerOk && open && !confirmed && (settlement?.final ?? false),
+      payBalance: payerOk && confirmed && outstanding > 0n,
+      repay: payerOk && confirmed && outstanding < 0n && settlement?.recoveryRoute !== 'salary',
       chooseRecovery:
-        finance &&
-        !mine &&
-        confirmed &&
-        BigInt(settlement?.balancePaise ?? '0') < 0n &&
-        outstanding < 0n,
+        payerOk && confirmed && BigInt(settlement?.balancePaise ?? '0') < 0n && outstanding < 0n,
     },
   };
-}
-
-async function claimApproverOf(s: ScopedSession, claimId: string): Promise<string | null> {
-  const [row] = await s.tx
-    .select({ approverId: expenseClaims.approverId })
-    .from(expenseClaims)
-    .where(eq(expenseClaims.id, claimId));
-  return row?.approverId ?? null;
 }

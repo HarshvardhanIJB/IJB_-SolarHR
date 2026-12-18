@@ -34,6 +34,8 @@ const CREDIT_KEYS = [
   'credit:cheque',
   'credit:cash',
 ];
+/** Ledgers that are neither a category nor a way of paying: what a trip posts to (WP-42). */
+const TRIP_KEYS = ['STAFF_ADVANCE', 'DAILY_ALLOWANCE'];
 
 /**
  * Settings of expenses: categories, projects and cost centres (data with effective dates), the
@@ -329,7 +331,9 @@ function LedgerTable({ today, canManage }: { today: string; canManage: boolean }
   const keyLabel = (k: string) =>
     k.startsWith('credit:')
       ? t(`credit_${k.slice(7)}` as never)
-      : (categories.data?.find((c) => c.code === k)?.name ?? k);
+      : TRIP_KEYS.includes(k)
+        ? t(`trip_${k}` as never)
+        : (categories.data?.find((c) => c.code === k)?.name ?? k);
   const current = (list.data ?? []).filter((m) => m.effectiveTo === null || m.effectiveTo >= today);
   return (
     <div className="flex flex-col gap-3" data-testid="ledger-table">
@@ -428,7 +432,7 @@ function LedgerTable({ today, canManage }: { today: string; canManage: boolean }
                 placeholder={t('chooseKey')}
                 options={[
                   ...(categories.data ?? []).map((c) => ({ value: c.code, label: c.name })),
-                  ...CREDIT_KEYS.map((k) => ({ value: k, label: keyLabel(k) })),
+                  ...[...CREDIT_KEYS, ...TRIP_KEYS].map((k) => ({ value: k, label: keyLabel(k) })),
                 ]}
                 {...(key ? { value: key } : {})}
                 onValueChange={setKey}
