@@ -1099,7 +1099,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
   });
 
   // ---------------------------------------------------------------------------------------------
-  describe('the claims path is unchanged for ordinary claims, and closed to a trip\'s claim', () => {
+  describe("the claims path is unchanged for ordinary claims, and closed to a trip's claim", () => {
     /** An ordinary claim of asha (no trip) with one bill and its file, submitted, checked and approved by her manager. */
     const ordinaryClaim = async (what: string) => {
       const claim = await as(asha, (s) => createClaim(s, { purpose: what }));
@@ -1135,7 +1135,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect(row).toMatchObject({ status: 'paid', paidPaise: 30_000n, tripId: null });
     });
 
-    it('still gives an ordinary claim routed to salary to a payroll run, and never a trip\'s claim', async () => {
+    it("still gives an ordinary claim routed to salary to a payroll run, and never a trip's claim", async () => {
       clock = at('2026-12-09');
       const id = await ordinaryClaim('Another cab to the Demo Site');
       await as(payer, (s) => chooseRoute(s, id, 'salary'));
@@ -1155,7 +1155,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect(lines[0]!.amount).toBe(30_000n);
     });
 
-    it('never pays a trip\'s claim a second time: settlement is the only way it is paid', async () => {
+    it("never pays a trip's claim a second time: settlement is the only way it is paid", async () => {
       const claim = await lineOf(tripA);
       expect(claim.status).toBe('approved');
       expect(
@@ -1164,13 +1164,20 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       for (const attempt of [
         as(payer, (s) => chooseRoute(s, claim.id, 'separate')),
         as(payer, (s) =>
-          paySeparately(s, { claimIds: [claim.id], paidOn: '2026-12-09', mode: 'upi', reference: 'UPI-TWICE' }, { now: clock }),
+          paySeparately(
+            s,
+            { claimIds: [claim.id], paidOn: '2026-12-09', mode: 'upi', reference: 'UPI-TWICE' },
+            { now: clock },
+          ),
         ),
       ])
         expect((await rejection(attempt))?.message).toBe('errors.expenses.tripClaim');
       // Not offered to the payer, and not offered to payroll even when the route was forced to salary underneath.
       expect((await as(payer, (s) => payableClaims(s))).map((c) => c.id)).not.toContain(claim.id);
-      await db().update(expenseClaims).set({ route: 'salary' }).where(eq(expenseClaims.id, claim.id));
+      await db()
+        .update(expenseClaims)
+        .set({ route: 'salary' })
+        .where(eq(expenseClaims.id, claim.id));
       const source = listPayrollInputSources().find((x) => x.key === 'expenses')!;
       const run = {
         id: randomUUID(),
