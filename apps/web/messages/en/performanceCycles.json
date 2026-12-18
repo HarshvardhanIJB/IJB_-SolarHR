@@ -157,7 +157,9 @@
     "peersRange": "{min} to {max} peers",
     "scaleCount": "{count, plural, one {# rating step} other {# rating steps}}",
     "questionCount": "{count, plural, one {# question} other {# questions}}",
-    "showDetails": "Show the scale and the questions"
+    "showDetails": "Show the scale and the questions",
+    "anonymousMin": "Fewest answers to show",
+    "anonymousMinHint": "With anonymous peers the person reads the answers only if at least this many peers answered; fewer would point at one colleague. Their manager and HR always read them."
   },
   "review": {
     "title": "Check everything, then open the cycle",

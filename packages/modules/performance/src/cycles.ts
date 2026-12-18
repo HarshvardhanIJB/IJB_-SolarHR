@@ -52,6 +52,7 @@ export interface TemplateView {
   questions: TemplateQuestion[];
   ratingScale: RatingStep[];
   peersNamed: boolean;
+  anonymousMin: number;
   peersMin: number;
   peersMax: number;
 }
@@ -96,6 +97,7 @@ const templateView = (t: PerformanceTemplateRow): TemplateView => ({
   questions: t.questions,
   ratingScale: t.ratingScale,
   peersNamed: t.peersNamed,
+  anonymousMin: t.anonymousMin,
   peersMin: t.peersMin,
   peersMax: t.peersMax,
 });
@@ -367,6 +369,7 @@ export interface TemplateInput {
   questions: TemplateQuestion[];
   ratingScale: RatingStep[];
   peersNamed: boolean;
+  anonymousMin: number;
   peersMin: number;
   peersMax: number;
 }
@@ -390,7 +393,10 @@ export async function saveTemplate(
     !Number.isInteger(input.peersMax) ||
     input.peersMin < 0 ||
     input.peersMax < input.peersMin ||
-    input.peersMax > 10
+    input.peersMax > 10 ||
+    !Number.isInteger(input.anonymousMin) ||
+    input.anonymousMin < 2 ||
+    input.anonymousMin > 10
   )
     throw new ValidationError('errors.performance.templatePeers');
   const others = await s.tx
@@ -413,6 +419,7 @@ export async function saveTemplate(
     questions: input.questions,
     ratingScale: input.ratingScale,
     peersNamed: input.peersNamed,
+    anonymousMin: input.anonymousMin,
     peersMin: input.peersMin,
     peersMax: input.peersMax,
     updatedBy: s.actor.userId,

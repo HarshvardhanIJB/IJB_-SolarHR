@@ -98,6 +98,7 @@ describe.skipIf(!gate.available)('performance (database)', () => {
   let bala: Actor;
   let chetan: Actor;
   let dev: Actor;
+  let unrelated: Actor;
   let cycleId = '';
   let companyGoal = '';
   let departmentGoal = '';
@@ -140,6 +141,8 @@ describe.skipIf(!gate.available)('performance (database)', () => {
     bala = await login('bala', 'employee');
     chetan = await login('chetan', 'employee');
     dev = await login('dev', 'employee');
+    // A manager of another branch: never the cut-off manager of anyone here, and not in their line.
+    unrelated = await t.actor('manager');
     hr = await t.actor('hradmin');
     // The seeded executive holds the role for one legal entity only; the team has its own.
     await grantRole(t, 'hrexec', 'hr_executive');
@@ -397,6 +400,7 @@ describe.skipIf(!gate.available)('performance (database)', () => {
           questions: DEFAULT_QUESTIONS,
           ratingScale: DEFAULT_RATING_SCALE,
           peersNamed: true,
+          anonymousMin: 3,
           peersMin: 1,
           peersMax: 3,
         }),
@@ -409,6 +413,7 @@ describe.skipIf(!gate.available)('performance (database)', () => {
             questions: DEFAULT_QUESTIONS,
             ratingScale: DEFAULT_RATING_SCALE,
             peersNamed: false,
+            anonymousMin: 3,
             peersMin: 1,
             peersMax: 3,
           }),
@@ -464,6 +469,7 @@ describe.skipIf(!gate.available)('performance (database)', () => {
             questions: DEFAULT_QUESTIONS,
             ratingScale: DEFAULT_RATING_SCALE,
             peersNamed: false,
+            anonymousMin: 3,
             peersMin: 1,
             peersMax: 3,
           }),
@@ -646,6 +652,38 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       );
     });
 
+    it('more peers answer: three for asha, one for chetan, two for dev', async () => {
+      const ask = async (
+        subject: Actor,
+        key: keyof TeamFixture['persons'],
+        peers: (keyof TeamFixture['persons'])[],
+        manager: Actor,
+      ) => {
+        let view: ReviewView | null = null;
+        for (const peer of peers)
+          view = await as(subject, (s) => nominatePeer(s, reviewOf(key), team.persons[peer]));
+        for (const n of view!.nominations)
+          if (n.status === 'nominated')
+            await as(manager, (s) => decidePeer(s, n.id, 'approved', null));
+      };
+      const answer = async (peer: Actor, subjectName: string, text: string) => {
+        const request = (await as(peer, (s) => peerRequests(s))).find(
+          (r) => r.subjectName === subjectName && r.status === 'todo',
+        );
+        await as(peer, (s) =>
+          savePeerFeedback(s, request!.nominationId, { answers: { peer_strengths: text } }, true),
+        );
+      };
+      await ask(asha, 'asha', ['chetan', 'head'], lead);
+      await answer(chetan, team.names.asha, 'Reliable on site.');
+      await answer(head, team.names.asha, 'Good with customers.');
+      await ask(chetan, 'chetan', ['bala'], lead);
+      await answer(bala, team.names.chetan, 'Learns fast.');
+      await ask(dev, 'dev', ['bala', 'asha'], head);
+      await answer(bala, team.names.dev, 'Careful with safety.');
+      await answer(asha, team.names.dev, 'Shares what he knows.');
+    });
+
     it('the manager writes the review of their report, and of nobody else or themself', async () => {
       pin('2027-04-20');
       const selfReview = await rejection(
@@ -742,14 +780,17 @@ describe.skipIf(!gate.available)('performance (database)', () => {
         expect(seen).not.toBe('not found');
         expect(seen.manager?.rating).toBe(4);
         expect(seen.managerRating).toBe(4);
-        expect(seen.peerAnswers).toHaveLength(1);
+        expect(seen.peerAnswers).toHaveLength(3);
         // Those who write the review know who the peers are.
-        expect(seen.peerAnswers[0]!.authorName).toBe(team.names.bala);
+        expect(seen.peerAnswers.map((a) => a.authorName).sort()).toEqual(
+          [team.names.bala, team.names.chetan, team.names.head].sort(),
+        );
       }
     });
 
     it('a peer, a colleague and an unrelated manager read nothing of it', async () => {
-      for (const actor of [bala, chetan, dev]) expect(await look(actor)).toBe('not found');
+      for (const actor of [bala, chetan, dev, unrelated])
+        expect(await look(actor)).toBe('not found');
     });
 
     it('a manager’s own review is no more open to them than anyone’s', async () => {
@@ -943,9 +984,28 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       expect(seen.finalLabel).toBe('Meets');
       expect(seen.manager?.answers.manager_summary).toBe('Year of asha.');
       expect(seen.calibrations).toEqual([]);
-      // Peers are anonymous on the default template.
-      expect(seen.peerAnswers).toHaveLength(1);
-      expect(seen.peerAnswers[0]!.authorName).toBeNull();
+      // Peers are anonymous on the default template: three answered, so all three are read, unnamed.
+      expect(seen.peerAnswers).toHaveLength(3);
+      expect(seen.peerAnswers.every((a) => a.authorName === null)).toBe(true);
+      expect(seen.peersTooFew).toBe(false);
+      // One answer and two answers would point at a colleague: the person reads none and is told why.
+      const one = (await as(chetan, (s) => getReview(s, reviewOf('chetan'))))!;
+      expect(one.peerAnswers).toEqual([]);
+      expect(one.peersTooFew).toBe(true);
+      const two = await as(dev, (s) => getReview(s, reviewOf('dev')));
+      expect(two.peerAnswers).toEqual([]);
+      expect(two.peersTooFew).toBe(true);
+      expect(JSON.stringify([one, two])).not.toMatch(
+        /Learns fast|Careful with safety|Shares what he knows/,
+      );
+      // The manager reads them in every case, with the names.
+      const managers = await as(lead, (s) => getReview(s, reviewOf('chetan')));
+      expect(managers.peerAnswers.map((a) => a.authorName)).toEqual([team.names.bala]);
+      expect((await as(head, (s) => getReview(s, reviewOf('dev')))).peerAnswers).toHaveLength(2);
+      // Nobody answered for bala: nothing to show, and nothing said about it.
+      const none = await as(bala, (s) => getReview(s, reviewOf('bala')));
+      expect(none.peerAnswers).toEqual([]);
+      expect(none.peersTooFew).toBe(false);
       expect(seen.can.acknowledge).toBe(true);
       expect((await as(asha, (s) => performanceWork(s))).acknowledge).not.toBeNull();
 

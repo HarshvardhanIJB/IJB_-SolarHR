@@ -204,11 +204,12 @@ const screens: Screen[] = [
         STORY.selfAchievements.asha,
       );
 
-      // Peers: Bala approved, Dev declined with the reason; nominations are closed.
-      await expect(page.getByTestId('nomination')).toHaveCount(2);
+      // Peers: Bala, Chetan and Hari approved, Dev declined with the reason; nominations are closed.
+      await expect(page.getByTestId('nomination')).toHaveCount(4);
       const approved = page.locator('[data-testid="nomination"][data-status="approved"]');
-      await expect(approved).toContainText(PEOPLE.bala);
-      await expect(approved).toContainText('Approved');
+      await expect(approved).toHaveCount(3);
+      await expect(approved.first()).toContainText('Approved');
+      await expect(approved.filter({ hasText: PEOPLE.bala })).toHaveCount(1);
       const declined = page.locator('[data-testid="nomination"][data-status="declined"]');
       await expect(declined).toContainText(PEOPLE.dev);
       await expect(declined).toContainText('Declined');
@@ -391,12 +392,15 @@ const screens: Screen[] = [
       // Peers: the one who wrote is named to the manager; the declined one carries the reason.
       await page.getByRole('tab', { name: /^Peers/ }).click();
       await expect(page.getByTestId('peers-summary')).toHaveText(
-        '1 approved, 0 waiting for a decision, 1 written.',
+        '3 approved, 0 waiting for a decision, 3 written.',
       );
       await expect(page.getByTestId('approve-peer')).toHaveCount(0);
       await expect(page.getByTestId('decline-peer')).toHaveCount(0);
-      await expect(page.getByTestId('peer-answer')).toHaveCount(1);
-      await expect(page.getByTestId('peer-author')).toHaveText(PEOPLE.bala);
+      await expect(page.getByTestId('peer-answer')).toHaveCount(3);
+      // The people who write the review know who wrote what.
+      expect((await page.getByTestId('peer-author').allTextContents()).sort()).toEqual(
+        [PEOPLE.bala, PEOPLE.chetan, PEOPLE.head].sort(),
+      );
       await expect(page.getByTestId('peer-answers')).toContainText(STORY.peerStrengths);
       await expect(
         page.locator('[data-testid="nomination"][data-status="declined"]'),

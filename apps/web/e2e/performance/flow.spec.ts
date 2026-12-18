@@ -175,8 +175,13 @@ test('Asha reads her result, her manager’s words and her peers’ words withou
     );
     // Peers: anonymous on this template.
     await expect(result).toContainText('The peers are anonymous.');
-    await expect(page.getByTestId('peer-answer')).toHaveCount(1);
-    await expect(page.getByTestId('peer-author')).toHaveText('A colleague');
+    await expect(page.getByTestId('peer-answer')).toHaveCount(3);
+    await expect(page.getByTestId('peer-author')).toHaveText([
+      'A colleague',
+      'A colleague',
+      'A colleague',
+    ]);
+    await expect(page.getByTestId('peers-too-few')).toHaveCount(0);
     await expect(page.getByTestId('peer-answers')).toContainText(STORY.peerStrengths);
     await expect(result).not.toContainText(PEOPLE.bala);
     await expect(result).not.toContainText(STORY.calibrationReason);

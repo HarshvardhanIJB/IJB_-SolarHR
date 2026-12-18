@@ -91,7 +91,8 @@
     "template_noManagerRating": "The template needs a rating question for the manager.",
     "makerChecker": "The person who asked for this cannot decide it.",
     "subjectChecker": "This is about you, so someone else has to decide it.",
-    "document": "The file could not be accepted."
+    "document": "The file could not be accepted.",
+    "templateAnonymous": "The fewest anonymous answers to show is a whole number from 2 to 10."
   },
   "common": {
     "status": {

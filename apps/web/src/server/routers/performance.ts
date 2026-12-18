@@ -244,6 +244,7 @@ const templateInput = z.object({
     .array(z.object({ value: z.number().int(), label: text(60), description: text(300) }))
     .max(10),
   peersNamed: z.boolean(),
+  anonymousMin: z.number().int().min(2).max(10),
   peersMin: z.number().int().min(0).max(10),
   peersMax: z.number().int().min(0).max(10),
 });

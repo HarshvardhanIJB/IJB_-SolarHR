@@ -75,6 +75,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
         questions: [],
         ratingScale: [],
         peersNamed: false,
+        anonymousMin: 3,
         peersMin: 1,
         peersMax: 3,
       },

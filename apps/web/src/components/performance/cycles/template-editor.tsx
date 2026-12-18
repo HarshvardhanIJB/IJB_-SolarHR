@@ -77,6 +77,7 @@ export function TemplateEditor({
   const [peersNamed, setPeersNamed] = useState(start?.peersNamed ?? false);
   const [peersMin, setPeersMin] = useState(String(start?.peersMin ?? 2));
   const [peersMax, setPeersMax] = useState(String(start?.peersMax ?? 5));
+  const [anonymousMin, setAnonymousMin] = useState(String(start?.anonymousMin ?? 3));
   const [scaleRows, setScaleRows] = useState<ScaleRow[]>(scaleRowsOf(start?.ratingScale ?? []));
   const [questions, setQuestions] = useState<TemplateQuestion[]>(
     start ? start.questions.map((q) => ({ ...q })) : [],
@@ -90,10 +91,13 @@ export function TemplateEditor({
   }));
   const min = numberOf(peersMin);
   const max = numberOf(peersMax);
+  const anonymous = numberOf(anonymousMin);
   const problems: string[] = [];
   if (name.trim().length < 2 || name.trim().length > 80) problems.push(errors('templateName'));
   if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max < min || max > 10)
     problems.push(errors('templatePeers'));
+  if (!peersNamed && (!Number.isInteger(anonymous) || anonymous < 2 || anonymous > 10))
+    problems.push(errors('templateAnonymous'));
   for (const code of [...scaleProblems(scale), ...questionProblems(questions)])
     problems.push(errors(`template_${code}` as never));
 
@@ -136,6 +140,7 @@ export function TemplateEditor({
         questions,
         ratingScale: scale,
         peersNamed,
+        anonymousMin: peersNamed ? (start?.anonymousMin ?? 3) : anonymous,
         peersMin: min,
         peersMax: max,
       },
@@ -222,6 +227,19 @@ export function TemplateEditor({
                 data-testid="template-peers-max"
               />
             </Field>
+            {!peersNamed && (
+              <Field label={t('anonymousMin')} hint={t('anonymousMinHint')}>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={2}
+                  max={10}
+                  value={anonymousMin}
+                  onChange={(ev) => setAnonymousMin(ev.target.value)}
+                  data-testid="template-anonymous-min"
+                />
+              </Field>
+            )}
           </div>
         </section>
 

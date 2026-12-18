@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { visibleTo, type Relation } from './visibility';
+import { peerAnswersOpenToPerson, visibleTo, type Relation } from './visibility';
 
 const before = { released: false, peersNamed: false };
 const after = { released: true, peersNamed: false };
@@ -61,5 +61,20 @@ describe('what each relation sees of a review', () => {
     const seen = v(['subject', 'line']);
     expect(seen.calibration).toBe(true);
     expect(seen.managerRating).toBe(true);
+  });
+});
+
+describe('anonymous peer answers', () => {
+  it('open to the person only when enough peers answered', () => {
+    expect(peerAnswersOpenToPerson(1, 3, false)).toBe(false);
+    expect(peerAnswersOpenToPerson(2, 3, false)).toBe(false);
+    expect(peerAnswersOpenToPerson(3, 3, false)).toBe(true);
+    expect(peerAnswersOpenToPerson(5, 3, false)).toBe(true);
+  });
+
+  it('a named template is open with any answer, and nothing answered shows nothing', () => {
+    expect(peerAnswersOpenToPerson(1, 3, true)).toBe(true);
+    expect(peerAnswersOpenToPerson(0, 3, true)).toBe(false);
+    expect(peerAnswersOpenToPerson(0, 3, false)).toBe(false);
   });
 });

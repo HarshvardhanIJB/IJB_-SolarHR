@@ -48,7 +48,7 @@ export function NominationsSection({ review }: { review: ReviewView }) {
     },
   });
 
-  const { peersMin, peersMax, peersNamed } = review.template;
+  const { peersMin, peersMax, peersNamed, anonymousMin } = review.template;
   const counted = review.nominations.filter((n) => n.status !== 'declined').length;
   const full = counted >= peersMax;
   const already = new Set(review.nominations.map((n) => n.peerPersonId));
@@ -60,6 +60,9 @@ export function NominationsSection({ review }: { review: ReviewView }) {
       <div className="flex flex-col gap-1 text-callout text-text-2">
         <p data-testid="peers-rule">{t('rule', { min: peersMin, max: peersMax })}</p>
         <p data-testid="peers-visibility">{peersNamed ? t('named') : t('anonymous')}</p>
+        {!peersNamed && (
+          <p data-testid="peers-anonymous-min">{t('anonymousNeeded', { count: anonymousMin })}</p>
+        )}
         <p>{t('approval')}</p>
       </div>
 

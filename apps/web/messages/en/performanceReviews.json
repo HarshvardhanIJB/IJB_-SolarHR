@@ -63,7 +63,8 @@
     "noMatches": "No colleague matches that name.",
     "resultsLabel": "Colleagues found",
     "nominateLabel": "Nominate {name} as a peer",
-    "nominate": "Nominate"
+    "nominate": "Nominate",
+    "anonymousNeeded": "Peers are anonymous: you read their answers only if at least {count} peers answer, so nominate at least {count} colleagues who will."
   },
   "result": {
     "lockedTitle": "Your manager’s review and your rating are shared when HR releases the cycle",
@@ -90,7 +91,8 @@
     "acknowledgeText": "Acknowledging records that you have read your review. Add a note if you want to respond.",
     "noteLabel": "Your note",
     "optional": "Optional",
-    "acknowledge": "Acknowledge"
+    "acknowledge": "Acknowledge",
+    "peersTooFew": "Too few peers answered to keep them anonymous (at least {count} are needed), so their answers are not shown to you. Your manager and HR have read them."
   },
   "peerFeedback": {
     "title": "Peer feedback",

@@ -151,6 +151,11 @@ export const performanceTemplates = pgTable(
       .notNull(),
     /** Whether the person is told which peer wrote what once the cycle is released. */
     peersNamed: boolean('peers_named').notNull().default(false),
+    /**
+     * With anonymous peers, the person reads their answers only when at least this many peers have
+     * answered (counted answered, not nominated); fewer would point at one colleague.
+     */
+    anonymousMin: integer('anonymous_min').notNull().default(3),
     peersMin: integer('peers_min').notNull().default(2),
     peersMax: integer('peers_max').notNull().default(5),
     ...makers(),
@@ -159,6 +164,7 @@ export const performanceTemplates = pgTable(
   (t) => [
     unique('performance_templates_name_uq').on(t.cycleId, t.name),
     index('performance_templates_cycle_idx').on(t.cycleId),
+    check('performance_templates_anonymous_ck', sql`${t.anonymousMin} between 2 and 10`),
     check(
       'performance_templates_peers_ck',
       sql`${t.peersMin} >= 0 and ${t.peersMax} >= ${t.peersMin}`,

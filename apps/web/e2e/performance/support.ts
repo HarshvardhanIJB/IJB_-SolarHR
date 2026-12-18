@@ -430,6 +430,23 @@ export async function createPerformanceStory(logins: StoryLogins): Promise<Story
       true,
     ),
   );
+  // Two more peers: three answers is what lets Asha read them once the cycle is released.
+  const more = await as(a.asha, (s) => nominatePeer(s, annualReviews.asha, team.persons.chetan));
+  await as(a.lead, (s) => decidePeer(s, peerOf(more, team.persons.chetan), 'approved', null));
+  const moreStill = await as(a.asha, (s) => nominatePeer(s, annualReviews.asha, team.persons.head));
+  await as(a.lead, (s) => decidePeer(s, peerOf(moreStill, team.persons.head), 'approved', null));
+  for (const [key, text] of [
+    ['chetan', STORY.morePeerStrengths.chetan],
+    ['head', STORY.morePeerStrengths.head],
+  ] as const) {
+    const request = (await as(actors[key], (s) => peerRequests(s))).find(
+      (r) => r.cycleName === CYCLE_NAMES.annual && r.status === 'todo',
+    );
+    if (!request) throw new Error('The peer was not asked for feedback.');
+    await as(actors[key], (s) =>
+      savePeerFeedback(s, request.nominationId, { answers: { peer_strengths: text } }, true),
+    );
+  }
 
   // Managers write their reviews; the director's own review is not in the cycle.
   setNow(at('2027-04-20'));

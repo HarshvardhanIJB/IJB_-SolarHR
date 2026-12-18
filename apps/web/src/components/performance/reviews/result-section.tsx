@@ -126,7 +126,11 @@ function Released({ review }: { review: ReviewView }) {
         <p className="text-callout text-text-2">
           {review.template.peersNamed ? t('peersNamed') : t('peersAnonymous')}
         </p>
-        {review.peerAnswers.length === 0 ? (
+        {review.peersTooFew ? (
+          <p className="text-body text-text-2" data-testid="peers-too-few">
+            {t('peersTooFew', { count: review.template.anonymousMin })}
+          </p>
+        ) : review.peerAnswers.length === 0 ? (
           <p className="text-body text-text-2" data-testid="peers-none">
             {t('peersNone')}
           </p>

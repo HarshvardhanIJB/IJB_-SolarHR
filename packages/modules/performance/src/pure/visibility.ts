@@ -41,6 +41,15 @@ const NOTHING: Visible = {
   any: false,
 };
 
+/**
+ * Whether the person may read the peers' answers once the cycle is released. A named template is
+ * always open. An anonymous one is open only when at least `min` peers answered: with fewer, an
+ * answer would point at one colleague. Zero answers show nothing either way (and say nothing of it).
+ */
+export function peerAnswersOpenToPerson(answered: number, min: number, named: boolean): boolean {
+  return named ? answered > 0 : answered >= min;
+}
+
 export function visibleTo(relations: readonly Relation[], facts: ReviewFacts): Visible {
   const out: Visible = { ...NOTHING };
   for (const relation of relations) {

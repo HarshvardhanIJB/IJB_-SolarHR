@@ -44,6 +44,7 @@ import {
   isRatingOf,
   labelOf,
   missingAnswers,
+  peerAnswersOpenToPerson,
   visibleTo,
   type RatingStep,
   type Relation,
@@ -132,6 +133,8 @@ export interface ReviewView {
     questions: TemplateQuestion[];
     ratingScale: RatingStep[];
     peersNamed: boolean;
+    /** Anonymous answers are shown to the person only when at least this many peers answered. */
+    anonymousMin: number;
     peersMin: number;
     peersMax: number;
   };
@@ -143,6 +146,8 @@ export interface ReviewView {
   finalLabel: string | null;
   calibrations: CalibrationEntry[];
   peerAnswers: PeerAnswerView[];
+  /** Peers answered, but too few to keep them anonymous: the person is told so instead of reading them. */
+  peersTooFew: boolean;
   nominations: NominationView[];
   amendments: AmendmentView[];
   goals: GoalView[];
@@ -301,6 +306,11 @@ export async function getReview(s: ScopedSession, reviewId: string): Promise<Rev
       ? ratingAmended.after
       : (review.finalRating ?? review.calibratedRating ?? review.managerRating);
 
+  // The person reads anonymous answers only when enough peers answered; the line and HR always do.
+  const showPeers =
+    visible.peerInputs &&
+    (!isSubject ||
+      peerAnswersOpenToPerson(peerRows.length, template.anonymousMin, template.peersNamed));
   const open = cycle.status === 'open';
   const active = review.state === 'active';
   const goals =
@@ -338,6 +348,7 @@ export async function getReview(s: ScopedSession, reviewId: string): Promise<Rev
       questions: template.questions,
       ratingScale: template.ratingScale,
       peersNamed: template.peersNamed,
+      anonymousMin: template.anonymousMin,
       peersMin: template.peersMin,
       peersMax: template.peersMax,
     },
@@ -353,13 +364,14 @@ export async function getReview(s: ScopedSession, reviewId: string): Promise<Rev
       byName: userNames.get(c.byUserId) ?? null,
       at: c.createdAt.toISOString(),
     })),
-    peerAnswers: visible.peerInputs
+    peerAnswers: showPeers
       ? peerRows.map((r) => ({
           authorName: visible.peerNames ? (names.get(r.authorPersonId) ?? null) : null,
           answers: r.answers,
           rating: r.rating,
         }))
       : [],
+    peersTooFew: visible.peerInputs && !showPeers && peerRows.length > 0,
     nominations: nominationRows.map((n) => ({
       id: n.id,
       peerPersonId: n.peerPersonId,
