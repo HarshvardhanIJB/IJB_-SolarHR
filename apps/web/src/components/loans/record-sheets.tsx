@@ -40,8 +40,7 @@ export function PayoutSheet({
   const disburse = trpc.loans.disburse.useMutation({
     onSuccess: () => {
       toast({ title: t('done'), tone: 'positive' });
-      void utils.loans.get.invalidate({ loanId });
-      void utils.loans.list.invalidate();
+      void utils.loans.invalidate();
       onClose();
     },
     onError: (e) => setError(errorText(e)),
@@ -123,7 +122,7 @@ export function ChangeSheet({
       toast({ title: t('done'), tone: 'positive' });
       setReason('');
       setReference('');
-      void utils.loans.get.invalidate({ loanId });
+      void utils.loans.invalidate();
       void utils.approvals.invalidate();
       onClose();
     },

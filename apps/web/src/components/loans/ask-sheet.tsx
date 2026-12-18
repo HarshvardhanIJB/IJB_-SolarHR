@@ -72,7 +72,8 @@ export function AskSheet({
   const done = {
     onSuccess: (r: { serial: string }) => {
       toast({ title: t('asked', { serial: r.serial }), tone: 'positive' });
-      void utils.loans.list.invalidate();
+      // Both lists: HR reads `list`, the person's own screen reads `mine`.
+      void utils.loans.invalidate();
       void utils.approvals.invalidate();
       setPrincipal(null);
       setPurpose('');

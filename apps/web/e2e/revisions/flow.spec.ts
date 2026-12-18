@@ -43,7 +43,8 @@ test('propose a revision, approve it, propose increments, approve in bulk', asyn
   await expect(sheet.getByText(/The band for this grade on that date/)).toBeVisible();
   await sheet.getByTestId('revision-submit').click();
   await expect(hr.getByText('Revision proposed. It waits for approval.').first()).toBeVisible();
-  await expect(hr.getByText('Waiting for approval').first()).toBeVisible();
+  // The phone's row is in the page too, hidden at this width.
+  await expect(hr.getByText('Waiting for approval').locator('visible=true').first()).toBeVisible();
   // The figure is nowhere in the page, and the proposer cannot approve their own revision.
   await expect(hr.locator('body')).not.toContainText('7,50,000');
   await hr.getByText(name, { exact: true }).locator('visible=true').first().click();
