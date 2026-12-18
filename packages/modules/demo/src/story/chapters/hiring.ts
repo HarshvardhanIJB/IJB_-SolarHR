@@ -4,6 +4,7 @@ import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq } from '@solarhr/db/orm';
 import {
+  applicationPipeline,
   applications,
   candidateNotes,
   candidateReferences,
@@ -462,10 +463,10 @@ async function interviewedAndDecided(
 /** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
 async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
   const [row] = await ctx.db
-    .select({ candidateId: applications.candidateId, confirmed: candidates.profileUpdatedAt })
-    .from(applications)
-    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
-    .where(eq(applications.id, applicationId));
+    .select({ candidateId: candidates.id, confirmed: candidates.profileUpdatedAt })
+    .from(applicationPipeline)
+    .innerJoin(candidates, eq(candidates.id, applicationPipeline.candidateId))
+    .where(eq(applicationPipeline.applicationId, applicationId));
   if (!row) return;
   const { candidateId } = row;
   if (!row.confirmed)
