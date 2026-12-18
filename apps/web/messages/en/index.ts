@@ -21,6 +21,11 @@ import offboarding from './offboarding.json';
 import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
+import performance from './performance.json';
+import performanceCycles from './performanceCycles.json';
+import performanceFeedback from './performanceFeedback.json';
+import performanceGoals from './performanceGoals.json';
+import performanceReviews from './performanceReviews.json';
 import statutory from './statutory.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
@@ -52,6 +57,11 @@ const en = {
   org,
   people,
   payrollOutputs,
+  performance,
+  performanceCycles,
+  performanceFeedback,
+  performanceGoals,
+  performanceReviews,
   statutory,
   payrollRun,
   periodClose,
