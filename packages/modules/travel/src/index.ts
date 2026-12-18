@@ -46,6 +46,7 @@ export {
   type TripSummary,
 } from './detail';
 export { unsettledAdvances, type UnsettledAdvance } from './unsettled';
+export { cancelOnBehalf, handInOnBehalf, travelledOnBehalf } from './behalf';
 export { travelTallySource } from './tally';
 export { tripApprovers } from './approvers';
 export { countPaidRun, itemCode, recoverWithRun, registerTravelPayrollSource } from './payroll';

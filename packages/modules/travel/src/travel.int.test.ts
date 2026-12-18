@@ -4,6 +4,7 @@ import { and, desc, eq } from '@solarhr/db/orm';
 import {
   approvalRequests,
   documentUploadIntents,
+  employments,
   expenseBills,
   expensePayments,
   expenseClaims,
@@ -61,11 +62,13 @@ import {
 import { addEmployeeLogin, seedTravelForTest } from './testing';
 import {
   addActualBill,
+  cancelOnBehalf,
   cancelTrip,
   chooseRecovery,
   confirmSettlement,
   describeEntitlement,
   getTrip,
+  handInOnBehalf,
   listMyTrips,
   listTrips,
   markTravelled,
@@ -78,6 +81,7 @@ import {
   startActuals,
   submitActuals,
   submitTrip,
+  travelledOnBehalf,
   tripApprovers,
   unsettledAdvances,
   type TripInput,
@@ -145,6 +149,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
   let storage: TestObjectStore;
   let team: PayrollTeam;
   let asha: Actor;
+  let bala: Actor;
   let lead: Actor;
   let hr: Actor;
   let verifier: Actor;
@@ -270,6 +275,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     lead = team.managers.lead;
     hr = team.hr;
     asha = await addEmployeeLogin(t, { name: team.fx.names.asha, personId: team.fx.persons.asha });
+    bala = await addEmployeeLogin(t, { name: team.fx.names.bala, personId: team.fx.persons.bala });
     const staff = async (name: string, roleKey: string) =>
       (await createCompStaff(t, { name: `${name} Demo-Trv`, roleKey })).actor();
     verifier = await staff('Vera Verifier', 'hr_executive');
@@ -1539,10 +1545,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
   // ---------------------------------------------------------------------------------------------
   describe('scope', () => {
     it('shows a colleague nothing of the trips', async () => {
-      const bystander = await addEmployeeLogin(t, {
-        name: team.fx.names.bala,
-        personId: team.fx.persons.bala,
-      });
+      const bystander = bala;
       expect(await as(bystander, (s) => listMyTrips(s))).toEqual([]);
       expect(await rejection(as(bystander, (s) => getTrip(s, tripA, clock)))).not.toBeNull();
       expect((await as(bystander, (s) => listTrips(s))).map((x) => x.id)).not.toContain(tripA);
@@ -1555,6 +1558,144 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         expect((await as(actor, (s) => listTrips(s))).map((x) => x.id)).not.toContain(draft.id);
       }
       expect((await as(asha, (s) => getTrip(s, draft.id, clock))).trip.status).toBe('draft');
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('finance acts for a traveller who has left or let an advance go stale', () => {
+    const WHY = 'Not reachable since the visit; confirmed with the site lead.';
+    let idle = '';
+    let sentBack = '';
+    const message = async (work: Promise<unknown>) => (await rejection(work))?.message;
+    const booked = async (purpose: string, out: string, back: string, advance = rupees(3000)) => {
+      const input = trip({
+        purpose,
+        advanceRequestedPaise: advance,
+        legs: trip().legs.map((l) => ({
+          ...l,
+          departOn: l.isReturn ? back : out,
+          hotelPerNightPaise: 0n,
+        })),
+      });
+      const id = (await as(bala, (s) => saveTrip(s, null, input))).id;
+      await as(bala, (s) => submitTrip(s, id, { now: clock }));
+      await decide(lead, 'travel.trip', id);
+      if (advance > 0n)
+        await as(payer, (s) =>
+          recordAdvance(s, id, {
+            amountPaise: advance,
+            paidOn: input.legs[0]!.departOn.slice(0, 8) + '01',
+            mode: 'bank_transfer',
+            reference: `UTR-${purpose.slice(0, 8)}`,
+          }),
+        );
+      return id;
+    };
+    const cab = async (id: string, date: string, amount: bigint) => {
+      const bill = await as(bala, (s) =>
+        addActualBill(
+          s,
+          id,
+          {
+            billDate: date,
+            categoryCode: 'LOCAL_TRAVEL',
+            vendor: 'Demo Cabs',
+            description: 'Cab to the site',
+            amountPaise: amount,
+          },
+          { kind: 'other' },
+        ),
+      );
+      await attach(bala, bill.id);
+    };
+
+    it('is refused before the advance is stale, and without the right to record money', async () => {
+      clock = at('2027-02-01');
+      idle = await booked('Idle visit, nothing said', '2027-02-08', '2027-02-10');
+      sentBack = await booked('Sent back, then silent', '2027-02-15', '2027-02-17');
+      clock = at('2027-02-12');
+      await cab(idle, '2027-02-09', rupees(300));
+      const input = { startOn: '2027-02-08', returnOn: '2027-02-10', reason: WHY };
+      expect(
+        await message(as(payer, (s) => travelledOnBehalf(s, idle, input, { now: clock }))),
+      ).toBe('errors.travel.behalfNotYet');
+      for (const actor of [lead, hr, bala])
+        expect(
+          await rejection(as(actor, (s) => travelledOnBehalf(s, idle, input, { now: clock }))),
+        ).not.toBeNull();
+    });
+
+    it('closes a stale trip with what was entered, and leaves the confirming to someone else', async () => {
+      clock = at('2027-03-05');
+      const input = { startOn: '2027-02-08', returnOn: '2027-02-10', reason: WHY };
+      expect(
+        await message(
+          as(payer, (s) => travelledOnBehalf(s, idle, { ...input, reason: 'ok' }, { now: clock })),
+        ),
+      ).toBe('errors.travel.behalfReason');
+      await as(payer, (s) => travelledOnBehalf(s, idle, input, { now: clock }));
+      await as(payer, (s) => handInOnBehalf(s, idle, { reason: WHY }, { now: clock }));
+      expect((await lineOf(idle)).status).toBe('submitted');
+      expect(await trail(idle)).toContain('actuals_submitted');
+      await approveClaim(idle, false);
+      expect(await message(as(payer, (s) => confirmSettlement(s, idle, { now: clock })))).toBe(
+        'errors.travel.behalfConfirms',
+      );
+      const done = await as(finance, (s) => confirmSettlement(s, idle, { now: clock }));
+      expect(done.sentForApproval).toBe(false);
+      const open = await as(payer, (s) => unsettledAdvances(s, team.fx.persons.bala, '2027-03-05'));
+      expect(open.find((a) => a.tripId === idle)).toMatchObject({ heldByPayrollPaise: '0' });
+    });
+
+    it('puts actuals the manager sent back to the manager again', async () => {
+      clock = at('2027-02-18');
+      await as(bala, (s) =>
+        markTravelled(
+          s,
+          sentBack,
+          { startOn: '2027-02-15', returnOn: '2027-02-17' },
+          { now: clock },
+        ),
+      );
+      await as(bala, (s) => submitActuals(s, sentBack, {}, { now: clock }));
+      const first = await approvalOf('travel.actuals', sentBack);
+      await as(lead, (s) =>
+        sendBackRequest(s, first.id, { comment: 'Which days were on site?' }, { now: clock }),
+      );
+      clock = at('2027-03-20');
+      await cab(sentBack, '2027-02-16', rupees(450));
+      await as(payer, (s) =>
+        handInOnBehalf(s, sentBack, { reason: WHY, leaveOutBills: true }, { now: clock }),
+      );
+      expect((await lineOf(sentBack)).status).toBe('withdrawn');
+      const requests = await db()
+        .select({ status: approvalRequests.status })
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.entityType, 'travel.actuals'),
+            eq(approvalRequests.entityId, sentBack),
+          ),
+        )
+        .orderBy(approvalRequests.createdAt);
+      expect(requests.map((r) => r.status)).toEqual(['withdrawn', 'pending']);
+      expect(
+        await message(as(finance, (s) => confirmSettlement(s, sentBack, { now: clock }))),
+      ).toBe('errors.travel.actualsNotApproved');
+      await decide(lead, 'travel.actuals', sentBack);
+      await as(finance, (s) => confirmSettlement(s, sentBack, { now: clock }));
+    });
+
+    it('cancels for someone who has left, without waiting for any advance to age', async () => {
+      clock = at('2027-04-01');
+      const id = await booked('Visit after leaving', '2027-04-12', '2027-04-14', 0n);
+      const cancel = () => as(payer, (s) => cancelOnBehalf(s, id, { reason: WHY }, { now: clock }));
+      expect(await message(cancel())).toBe('errors.travel.behalfNotYet');
+      await db()
+        .update(employments)
+        .set({ endDate: '2027-03-31' })
+        .where(eq(employments.personId, team.fx.persons.bala));
+      expect(await cancel()).toMatchObject({ status: 'cancelled' });
     });
   });
 });

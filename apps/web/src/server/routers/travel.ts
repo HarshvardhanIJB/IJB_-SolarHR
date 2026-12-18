@@ -10,11 +10,13 @@ import {
   TRIP_STATUSES,
   VISIT_KINDS,
   addActualBill,
+  cancelOnBehalf,
   cancelTrip,
   chooseRecovery,
   confirmSettlement,
   describeEntitlement,
   getTrip,
+  handInOnBehalf,
   listMyTrips,
   listTrips,
   markTravelled,
@@ -28,6 +30,7 @@ import {
   submitActuals,
   submitTrip,
   travelNow,
+  travelledOnBehalf,
   updateActualBill,
 } from '@solarhr/module-travel';
 import { orgToday } from '@solarhr/module-expenses';
@@ -274,4 +277,45 @@ const settlement = router({
     ),
 });
 
-export const travel = router({ trips, advance, settlement });
+// What finance does for a traveller who has left or let an advance go stale.
+const behalf = router({
+  cancel: record.input(z.object({ tripId: id, reason: text(400) })).mutation(({ ctx, input }) =>
+    ctx.scope(async (s) => {
+      const t = await cancelOnBehalf(
+        s,
+        input.tripId,
+        { reason: input.reason },
+        { now: travelNow() },
+      );
+      return { id: t.id, status: t.status };
+    }),
+  ),
+  travelled: record
+    .input(z.object({ tripId: id, startOn: date, returnOn: date, reason: text(400) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope(async (s) => {
+        const t = await travelledOnBehalf(
+          s,
+          input.tripId,
+          { startOn: input.startOn, returnOn: input.returnOn, reason: input.reason },
+          { now: travelNow() },
+        );
+        return { id: t.id, status: t.status };
+      }),
+    ),
+  handIn: record
+    .input(z.object({ tripId: id, reason: text(400), leaveOutBills: z.boolean().optional() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope(async (s) => {
+        const t = await handInOnBehalf(
+          s,
+          input.tripId,
+          { reason: input.reason, leaveOutBills: input.leaveOutBills },
+          { now: travelNow() },
+        );
+        return { id: t.id, status: t.status };
+      }),
+    ),
+});
+
+export const travel = router({ trips, advance, settlement, behalf });

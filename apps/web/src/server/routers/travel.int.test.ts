@@ -72,6 +72,15 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'travel.trips.travelled': (c) =>
     c.travel.trips.travelled({ id: ID, startOn: '2026-09-20', returnOn: '2026-09-21' }),
   'travel.advance.record': (c) => c.travel.advance.record({ tripId: ID, payment: PAYMENT }),
+  'travel.behalf.cancel': (c) => c.travel.behalf.cancel({ tripId: ID, reason: 'Router test' }),
+  'travel.behalf.handIn': (c) => c.travel.behalf.handIn({ tripId: ID, reason: 'Router test' }),
+  'travel.behalf.travelled': (c) =>
+    c.travel.behalf.travelled({
+      tripId: ID,
+      startOn: '2026-09-20',
+      returnOn: '2026-09-21',
+      reason: 'Router test',
+    }),
   'travel.settlement.start': (c) => c.travel.settlement.start({ tripId: ID }),
   'travel.settlement.addBill': (c) =>
     c.travel.settlement.addBill({ tripId: ID, bill: BILL, facts: FACTS }),
@@ -89,6 +98,9 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
 /** Everyone who works travels on their own account and reads what they may. */
 const record = [
   'travel.advance.record',
+  'travel.behalf.cancel',
+  'travel.behalf.handIn',
+  'travel.behalf.travelled',
   'travel.settlement.confirm',
   'travel.settlement.pay',
   'travel.settlement.recovery',

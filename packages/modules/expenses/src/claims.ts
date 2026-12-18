@@ -165,6 +165,25 @@ function assertStepFromTrip(claim: ClaimRow, fromTrip: boolean | undefined): voi
   if (claim.tripId && !fromTrip) throw new ConflictError('errors.expenses.tripClaimStep');
 }
 
+/**
+ * The claim for a submit or withdraw step: the claimant's own, or a trip's claim that the travel
+ * module takes for its traveller (it has checked who may, and why).
+ */
+async function claimForStep(
+  s: ScopedSession,
+  id: string,
+  options: { fromTrip?: boolean; forClaimant?: boolean },
+): Promise<ClaimRow> {
+  if (!(options.fromTrip && options.forClaimant)) return editableClaim(s, id);
+  const [row] = await s.tx
+    .select()
+    .from(expenseClaims)
+    .where(and(eq(expenseClaims.orgId, s.actor.orgId), eq(expenseClaims.id, id)))
+    .for('update');
+  if (!row?.tripId) throw new NotFoundError();
+  return row;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Draft
 
@@ -665,10 +684,10 @@ export async function checkClaim(s: ScopedSession, claimId: string) {
 export async function submitClaim(
   s: ScopedSession,
   claimId: string,
-  options: { now?: Date; fromTrip?: boolean } = {},
+  options: { now?: Date; fromTrip?: boolean; forClaimant?: boolean } = {},
 ): Promise<SubmitResult> {
   const at = options.now ?? clockNow();
-  const claim = await editableClaim(s, claimId);
+  const claim = await claimForStep(s, claimId, options);
   if (!EDITABLE.includes(claim.status as ClaimStatus))
     throw new ConflictError('errors.expenses.notEditable');
   assertStepFromTrip(claim, options.fromTrip);
@@ -781,9 +800,9 @@ export async function startApproval(
 export async function withdrawClaim(
   s: ScopedSession,
   claimId: string,
-  options: { fromTrip?: boolean } = {},
+  options: { fromTrip?: boolean; forClaimant?: boolean } = {},
 ): Promise<ClaimRow> {
-  const claim = await editableClaim(s, claimId);
+  const claim = await claimForStep(s, claimId, options);
   assertStepFromTrip(claim, options.fromTrip);
   if (!['draft', 'sent_back', 'submitted', 'verified'].includes(claim.status)) {
     throw new ConflictError('errors.expenses.cannotWithdraw');

@@ -10,6 +10,13 @@ import type { ScopedSession } from '@solarhr/core';
 
 export type TripRow = typeof travelTrips.$inferSelect;
 
+/** Why finance takes a step for the traveller: they have left, or their advance is stale. */
+export interface Behalf {
+  why: 'left' | 'stale';
+  /** Close without the bills they never handed in. */
+  leaveOutBills?: boolean | undefined;
+}
+
 export async function actorName(s: ScopedSession): Promise<string> {
   if (!s.actor.userId) return 'System';
   const [row] = await s.tx

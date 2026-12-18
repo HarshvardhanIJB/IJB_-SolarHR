@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, ne, sql } from '@solarhr/db/orm';
 import {
   expenseBills,
   approvalRequests,
@@ -7,6 +7,7 @@ import {
   payrollRunPeople,
   payrollRuns,
   travelBillFacts,
+  travelEvents,
   travelLegs,
   travelPayments,
   travelPayrollLinks,
@@ -22,6 +23,7 @@ import {
   hasPermission,
   resubmitRequest,
   submitForApproval,
+  withdrawRequestAsSystem,
   type ScopedSession,
 } from '@solarhr/core';
 import {
@@ -33,6 +35,7 @@ import {
   removeBill,
   seatOn,
   submitClaim,
+  trustedSession,
   updateBill,
   withdrawClaim,
   type BillInput,
@@ -82,7 +85,7 @@ import {
   type Settlement,
   type TripFlag,
 } from './pure';
-import { recordEvent, type TripRow } from './trail';
+import { recordEvent, type Behalf, type TripRow } from './trail';
 
 /*
  * The settlement (EXP-06). The actuals are ordinary expense bills on a claim linked to the trip; the
@@ -374,7 +377,40 @@ export async function submitActuals(
   options: { now?: Date } = {},
 ): Promise<TripRow> {
   const at = options.now ?? clockNow();
-  const trip = await ownTrip(s, tripId);
+  return handIn(s, await ownTrip(s, tripId), input.reason, at);
+}
+
+/**
+ * A request the manager sent back waits for its maker. Finance handing in for them closes it, so that
+ * the actuals can be put to the manager again.
+ */
+async function releaseActualsRequest(s: ScopedSession, trip: TripRow, comment: string) {
+  if (!trip.actualsRequestId) return;
+  const [request] = await s.tx
+    .select({
+      status: approvalRequests.status,
+      maker: approvalRequests.makerId,
+      submitter: approvalRequests.submittedBy,
+    })
+    .from(approvalRequests)
+    .where(eq(approvalRequests.id, trip.actualsRequestId));
+  if (request?.status !== 'sent_back') return;
+  if (request.maker === s.actor.userId || request.submitter === s.actor.userId) return;
+  await withdrawRequestAsSystem(trustedSession(s), trip.actualsRequestId, {
+    comment,
+    causedBy: { entityType: AUDIT.trip, entityId: trip.id },
+    closedBy: 'hr',
+  });
+}
+
+/** Hands in the actuals of a locked trip; `behalf` says finance does it for the traveller. */
+export async function handIn(
+  s: ScopedSession,
+  trip: TripRow,
+  givenReason: string | null | undefined,
+  at: Date,
+  behalf?: Behalf,
+): Promise<TripRow> {
   await assertActualsOpen(s, trip);
   const claim = await claimOfTrip(s, trip.id);
   const bills = claim
@@ -386,7 +422,10 @@ export async function submitActuals(
     throw new ConflictError('errors.travel.actualsAlready');
   const today = await orgToday(s, at);
   requirePolicy(await policyBook(s), trip.startsOn ?? today);
-  if (claim && editable && bills.length > 0) {
+  if (behalf) await releaseActualsRequest(s, trip, givenReason ?? '');
+  const forClaimant = behalf !== undefined;
+  const sending = claim !== null && editable && bills.length > 0 && !behalf?.leaveOutBills;
+  if (sending) {
     const facts = await s.tx
       .select()
       .from(travelBillFacts)
@@ -397,12 +436,13 @@ export async function submitActuals(
       if (kind !== 'other' && have?.kind !== kind)
         throw new ValidationError('errors.travel.factsMissing');
     }
-    await submitClaim(s, claim.id, { now: at, fromTrip: true });
+    await submitClaim(s, claim.id, { now: at, fromTrip: true, forClaimant });
   } else if (claim && editable) {
-    // Nothing to claim: a claim started and left empty is withdrawn so it does not wait for anyone.
-    await withdrawClaim(s, claim.id, { fromTrip: true });
+    // Nothing handed in: a claim left empty, or closed without its bills, waits for nobody.
+    await withdrawClaim(s, claim.id, { fromTrip: true, forClaimant });
   }
-  const reason = input.reason?.trim() || trip.actualsReason;
+  const sent = sending ? bills.length : 0;
+  const reason = givenReason?.trim() || trip.actualsReason;
   const [row] = await s.tx
     .update(travelTrips)
     .set({
@@ -418,11 +458,15 @@ export async function submitActuals(
     action: 'travel.actuals.submit',
     entityType: AUDIT.trip,
     entityId: trip.id,
-    after: { bills: bills.length },
+    after: { bills: sent },
+    ...(behalf
+      ? { metadata: { onBehalf: true, why: behalf.why, reason, leftOut: bills.length - sent } }
+      : {}),
   });
   await recordEvent(s, trip, {
-    action: bills.length > 0 ? 'actuals_submitted' : 'actuals_none',
-    detail: { bills: bills.length },
+    action: sent > 0 ? 'actuals_submitted' : 'actuals_none',
+    detail: { bills: sent, ...(behalf ? { onBehalf: true } : {}) },
+    ...(behalf ? { note: reason } : {}),
   });
   const g = await gatherSettlement(s, row!);
   if (g.triggers.length > 0) {
@@ -604,10 +648,19 @@ async function settleIfZero(
   return true;
 }
 
-function assertFinance(s: ScopedSession): string {
+export function assertFinance(s: ScopedSession): string {
   if (!hasPermission(s.actor, p['travel.payment.record']) || !s.actor.userId)
     throw new AccessDeniedError();
   return s.actor.userId;
+}
+
+/** Everyone who took a step of this trip for its traveller: they do not confirm its figures. */
+export async function actedFor(s: ScopedSession, tripId: string): Promise<Set<string>> {
+  const rows = await s.tx
+    .select({ actor: travelEvents.actorUserId })
+    .from(travelEvents)
+    .where(and(eq(travelEvents.tripId, tripId), sql`${travelEvents.detail}->>'onBehalf' = 'true'`));
+  return new Set(rows.map((r) => r.actor).filter((a): a is string => a !== null));
 }
 
 /** Fixes the settlement: every figure is written down, and from then on only payments move it to zero. */
@@ -622,6 +675,8 @@ export async function confirmSettlement(
   const approvers = await tripApprovers(s, trip);
   const refused = refusePayer(me, trip, approvers);
   if (refused) throw new AccessDeniedError(refused);
+  if ((await actedFor(s, trip.id)).has(me))
+    throw new AccessDeniedError('errors.travel.behalfConfirms');
   if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
   const [done] = await s.tx
     .select({ id: travelSettlements.id })

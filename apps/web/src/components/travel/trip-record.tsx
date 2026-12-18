@@ -23,6 +23,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { BehalfCard } from './behalf-card';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { TripDetail } from './hooks';
 import { PaymentForm } from './payment-form';
@@ -54,6 +55,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
     key: string,
     values: Record<string, string | number>,
   ) => string;
+  const behalf = useTranslations('travel.behalf');
   const step = useTranslations('travel.step');
   const errorText = useErrorText();
   const money = useMoney();
@@ -491,6 +493,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               </div>
             </Card>
           )}
+          {!showSettlement && <BehalfCard data={data} tripId={tripId} refresh={refresh} />}
           {data.payments.length > 0 && !showSettlement && (
             <Card padding="md" data-testid="money-payments">
               <h2 className="mb-3 text-headline">{t('paymentsTitle')}</h2>
@@ -544,7 +547,13 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
       </TabPanel>
       {showSettlement && (
         <TabPanel value="settlement">
-          <SettlementPanel data={data} tripId={tripId} refresh={refresh} />
+          <div className="flex flex-col gap-4">
+            {data.actedForTraveller && data.settlement?.state !== 'confirmed' && (
+              <Banner tone="info" title={behalf('acted')} />
+            )}
+            <BehalfCard data={data} tripId={tripId} refresh={refresh} />
+            <SettlementPanel data={data} tripId={tripId} refresh={refresh} />
+          </div>
         </TabPanel>
       )}
     </RecordPage>

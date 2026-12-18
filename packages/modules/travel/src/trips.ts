@@ -25,7 +25,7 @@ import {
 } from './compute';
 import { travelPermissions as p } from './permissions';
 import { policyBook, requirePolicy } from './policy';
-import { recordEvent, type TripRow } from './trail';
+import { recordEvent, type Behalf, type TripRow } from './trail';
 
 /*
  * The request (EXP-05). A traveller drafts a trip (route, advance), is shown the entitlement of their
@@ -298,30 +298,52 @@ export async function cancelTrip(
   if (trip.status !== 'draft' && reason.length < 3)
     throw new ValidationError('errors.travel.cancelReasonRequired');
   if (reason.length > REASON_MAX) throw new ValidationError('errors.travel.reasonLength');
-  const today = await orgToday(s, at);
-  await s.tx
-    .update(travelTrips)
-    .set({ cancelReason: reason || null, updatedBy: s.actor.userId })
-    .where(eq(travelTrips.id, trip.id));
   if (trip.status === 'submitted' && trip.approvalRequestId) {
     // The request is open with the approvers: withdrawing it ends the trip through the engine's handler.
+    await s.tx
+      .update(travelTrips)
+      .set({ cancelReason: reason || null, updatedBy: s.actor.userId })
+      .where(eq(travelTrips.id, trip.id));
     await withdrawRequest(s, trip.approvalRequestId, { comment: reason || null });
     const [fresh] = await s.tx.select().from(travelTrips).where(eq(travelTrips.id, trip.id));
     await s.audit({ action: 'travel.trip.cancel', entityType: AUDIT.trip, entityId: trip.id });
     return fresh!;
   }
+  return endAsCancelled(s, trip, reason, at);
+}
+
+/** Cancels a trip nobody is deciding; `behalf` says finance does it for the traveller. */
+export async function endAsCancelled(
+  s: ScopedSession,
+  trip: TripRow,
+  reason: string,
+  at: Date,
+  behalf?: Behalf,
+): Promise<TripRow> {
+  const today = await orgToday(s, at);
   const [row] = await s.tx
     .update(travelTrips)
-    .set({ status: 'cancelled', cancelledOn: today, updatedBy: s.actor.userId })
+    .set({
+      status: 'cancelled',
+      cancelledOn: today,
+      cancelReason: reason || null,
+      updatedBy: s.actor.userId,
+    })
     .where(eq(travelTrips.id, trip.id))
     .returning();
-  await s.audit({ action: 'travel.trip.cancel', entityType: AUDIT.trip, entityId: trip.id });
+  await s.audit({
+    action: 'travel.trip.cancel',
+    entityType: AUDIT.trip,
+    entityId: trip.id,
+    ...(behalf ? { metadata: { onBehalf: true, why: behalf.why, reason } } : {}),
+  });
   await recordEvent(s, trip, {
     action: 'cancelled',
     toStatus: 'cancelled',
     note: reason || null,
     detail: {
       advance: trip.advancePaidPaise === null ? null : trip.advancePaidPaise.toString(),
+      ...(behalf ? { onBehalf: true } : {}),
     },
   });
   return row!;
@@ -336,7 +358,17 @@ export async function markTravelled(
 ): Promise<TripRow> {
   assertTraveller(s);
   const at = options.now ?? clockNow();
-  const trip = await ownTrip(s, id);
+  return travelled(s, await ownTrip(s, id), input, at);
+}
+
+/** Records the days a locked trip was travelled; `behalf` says finance says them for the traveller. */
+export async function travelled(
+  s: ScopedSession,
+  trip: TripRow,
+  input: { startOn: string; returnOn: string; reason?: string | null | undefined },
+  at: Date,
+  behalf?: Behalf,
+): Promise<TripRow> {
   // Said again only while the actuals are still with the traveller (not handed in, or sent back).
   const again = trip.status === 'travelled' && trip.actualsSubmittedOn === null;
   if (!['approved', 'advance_paid'].includes(trip.status) && !again)
@@ -383,11 +415,17 @@ export async function markTravelled(
     entityType: AUDIT.trip,
     entityId: trip.id,
     after: { startOn: input.startOn, returnOn: input.returnOn },
+    ...(behalf ? { metadata: { onBehalf: true, why: behalf.why, reason } } : {}),
   });
   await recordEvent(s, trip, {
     action: 'travelled',
     toStatus: 'travelled',
-    detail: { startOn: input.startOn, returnOn: input.returnOn },
+    detail: {
+      startOn: input.startOn,
+      returnOn: input.returnOn,
+      ...(behalf ? { onBehalf: true } : {}),
+    },
+    ...(behalf ? { note: reason } : {}),
   });
   return row!;
 }

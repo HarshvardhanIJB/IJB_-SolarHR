@@ -72,7 +72,10 @@
     "tooManyLegs": "A trip has at most 12 legs.",
     "payment_nothing": "The amount has to be more than nothing.",
     "payment_tooMuch": "That is more than is left to pay or to recover.",
-    "payment_wrongWay": "That payment goes the wrong way for this balance."
+    "payment_wrongWay": "That payment goes the wrong way for this balance.",
+    "behalfReason": "Say why you are doing this for the traveller (10 to 400 characters).",
+    "behalfNotYet": "Only the traveller can do this until they have left or their advance is older than the limit.",
+    "behalfConfirms": "You did a step for this traveller. Someone else confirms the figures."
   },
   "modes": {
     "air": "Air",
@@ -417,5 +420,20 @@
     "repayText": "Record what the traveller gave back.",
     "recordRepayment": "Record the repayment",
     "payments": "Payments"
+  },
+  "behalf": {
+    "title": "Do it for {name}",
+    "left": "They have left the organisation, so Finance can close this trip for them.",
+    "stale": "Their advance is older than the limit, so Finance can close this trip for them.",
+    "startedOn": "Left on",
+    "returnedOn": "Came back on",
+    "leaveOut": "{count, plural, one {Leave out the bill not handed in} other {Leave out the # bills not handed in}}",
+    "reason": "Reason",
+    "reasonHint": "At least 10 characters. It is kept in the trail.",
+    "travelled": "Record the days travelled",
+    "handIn": "Close the actuals",
+    "cancel": "Cancel the trip",
+    "saved": "Saved",
+    "acted": "You did a step for this traveller, so someone else confirms the figures."
   }
 }

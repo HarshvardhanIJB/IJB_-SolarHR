@@ -14,11 +14,13 @@ import type { TripStatus } from './constants';
 import { now as clockNow } from './clock';
 import { ownTrip, readableTrip } from './access';
 import { refusePayer, tripApprovers } from './approvers';
+import { behalfWhy } from './behalf';
 import { computeTrip, previewOf, type TripPreview } from './compute';
 import { userNames } from './names';
 import { travelPermissions as p } from './permissions';
 import { legInputsOf } from './trips';
 import {
+  actedFor,
   settlementOpen,
   settlementView,
   type PaymentView,
@@ -252,7 +254,18 @@ export interface TripDetail {
     payBalance: boolean;
     repay: boolean;
     chooseRecovery: boolean;
+    /** What finance may do for the traveller (they have left, or their advance is stale), else null. */
+    behalf: {
+      why: 'left' | 'stale';
+      travel: boolean;
+      handIn: boolean;
+      cancel: boolean;
+      /** Bills the traveller entered and never handed in. */
+      billsNotHandedIn: number;
+    } | null;
   };
+  /** The caller took a step of this trip for its traveller, so someone else confirms the figures. */
+  actedForTraveller: boolean;
 }
 
 /** The steps of one approval request, or null when there is none or the caller may not read it. */
@@ -393,6 +406,25 @@ export async function getTrip(
   const open = settlementOpen(trip);
   const confirmed = settlement?.state === 'confirmed';
   const outstanding = BigInt(settlement?.outstandingPaise ?? '0');
+  const canTravel =
+    (['approved', 'advance_paid'].includes(trip.status) ||
+      // The days may be said again while the actuals are with the traveller.
+      (trip.status === 'travelled' && trip.actualsSubmittedOn === null && !confirmed)) &&
+    !(trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null) &&
+    // Offered from the day of departure: nobody is back from a trip that has not started.
+    (trip.startsOn === null || trip.startsOn <= today);
+  const handInOpen =
+    open && !confirmed && (trip.actualsSubmittedOn === null || claimStatus === 'sent_back');
+  const behalfSteps = {
+    travel: canTravel,
+    handIn: handInOpen,
+    cancel: ['approved', 'advance_paid'].includes(trip.status),
+  };
+  const why =
+    payerOk && !mine && Object.values(behalfSteps).some(Boolean)
+      ? await behalfWhy(s, trip, today)
+      : null;
+  const actedForTraveller = me !== null && (await actedFor(s, trip.id)).has(me);
   return {
     today,
     trip: {
@@ -445,30 +477,30 @@ export async function getTrip(
       cancel:
         mine &&
         ['draft', 'sent_back', 'submitted', 'approved', 'advance_paid'].includes(trip.status),
-      travel:
-        mine &&
-        (['approved', 'advance_paid'].includes(trip.status) ||
-          // The days may be said again while the actuals are with the traveller.
-          (trip.status === 'travelled' && trip.actualsSubmittedOn === null && !confirmed)) &&
-        !(trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null) &&
-        // Offered from the day of departure: nobody is back from a trip that has not started.
-        (trip.startsOn === null || trip.startsOn <= today),
+      travel: mine && canTravel,
       recordAdvance:
         payerOk &&
         trip.status === 'approved' &&
         trip.advanceRequestedPaise > 0n &&
         trip.advancePaidPaise === null,
       enterActuals: mine && open && !confirmed && claimEditable,
-      submitActuals:
-        mine &&
-        open &&
-        !confirmed &&
-        (trip.actualsSubmittedOn === null || claimStatus === 'sent_back'),
-      confirm: payerOk && open && !confirmed && (settlement?.final ?? false),
+      submitActuals: mine && handInOpen,
+      confirm: payerOk && !actedForTraveller && open && !confirmed && (settlement?.final ?? false),
       payBalance: payerOk && confirmed && outstanding > 0n,
       repay: payerOk && confirmed && outstanding < 0n && settlement?.recoveryRoute !== 'salary',
       chooseRecovery:
         payerOk && confirmed && BigInt(settlement?.balancePaise ?? '0') < 0n && outstanding < 0n,
+      behalf: why
+        ? {
+            why,
+            ...behalfSteps,
+            billsNotHandedIn:
+              claimStatus !== null && ['draft', 'sent_back'].includes(claimStatus)
+                ? (settlement?.claim?.billCount ?? 0)
+                : 0,
+          }
+        : null,
     },
+    actedForTraveller,
   };
 }

@@ -98,6 +98,8 @@ export function registerTripApprovals(): void {
     onSentBack: async ({ session, request, comment }: ApprovalHandlerInput) => {
       await actualsDecided(session, request.entityId, false, comment ?? null);
     },
+    // Finance handing in for a traveller closes a request sent back to them (see `handIn`).
+    systemWithdrawable: true,
     onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
       await actualsDecided(session, request.entityId, false, null);
     },
