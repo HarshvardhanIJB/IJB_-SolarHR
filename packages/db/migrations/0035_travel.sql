@@ -411,6 +411,20 @@ CREATE TRIGGER travel_payments_no_truncate
   BEFORE TRUNCATE ON travel_payments
   FOR EACH STATEMENT EXECUTE FUNCTION travel_append_only();
 --> statement-breakpoint
+-- Whether someone approved anything of a trip: a step of the trip, of its actuals or of its claim,
+-- themselves or through someone acting for them. The same people the service refuses as confirmer or payer.
+CREATE FUNCTION travel_approved_it(trip uuid, who uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (SELECT 1 FROM travel_trips t WHERE t.id = trip AND t.approver_id = who)
+    OR EXISTS (SELECT 1 FROM expense_claims c WHERE c.trip_id = trip AND c.approver_id = who)
+    OR EXISTS (
+      SELECT 1 FROM approval_requests r JOIN approval_actions a ON a.request_id = r.id
+      WHERE a.action = 'approve' AND (a.actor_id = who OR a.on_behalf_of_id = who)
+        AND ((r.entity_type IN ('travel.trip', 'travel.actuals') AND r.entity_id = trip)
+          OR (r.entity_type LIKE 'expenses.%'
+              AND r.entity_id IN (SELECT c.id FROM expense_claims c WHERE c.trip_id = trip))))
+$$;
+--> statement-breakpoint
 -- A payment of a trip: who may record it, and that it fits what is owed, to the paisa.
 CREATE FUNCTION travel_payments_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -427,12 +441,15 @@ BEGIN
     IF NEW.recorded_by = trip.claimant_user_id THEN
       RAISE EXCEPTION 'Nobody pays their own trip' USING ERRCODE = 'check_violation';
     END IF;
-    IF NEW.recorded_by = trip.approver_id THEN
+    IF travel_approved_it(NEW.trip_id, NEW.recorded_by) THEN
       RAISE EXCEPTION 'The approver of a trip does not pay it' USING ERRCODE = 'check_violation';
     END IF;
   ELSIF NEW.kind = 'repayment' THEN
     IF NEW.recorded_by IS NULL OR NEW.recorded_by = trip.claimant_user_id THEN
       RAISE EXCEPTION 'A repayment is recorded by someone other than the traveller' USING ERRCODE = 'check_violation';
+    END IF;
+    IF travel_approved_it(NEW.trip_id, NEW.recorded_by) THEN
+      RAISE EXCEPTION 'The approver of a trip does not pay it' USING ERRCODE = 'check_violation';
     END IF;
   END IF;
   IF NEW.kind = 'advance' THEN
@@ -466,6 +483,44 @@ $$;
 CREATE TRIGGER travel_payments_guard_ck
   BEFORE INSERT ON travel_payments
   FOR EACH ROW EXECUTE FUNCTION travel_payments_guard();
+--> statement-breakpoint
+-- Who confirms the figures: never the traveller, an approver, or whoever took a step for the traveller.
+CREATE FUNCTION travel_settlements_insert_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM travel_trips WHERE id = NEW.trip_id AND claimant_user_id = NEW.confirmed_by) THEN
+    RAISE EXCEPTION 'Nobody confirms their own trip' USING ERRCODE = 'check_violation';
+  END IF;
+  IF travel_approved_it(NEW.trip_id, NEW.confirmed_by) THEN
+    RAISE EXCEPTION 'The approver of a trip does not confirm it' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM travel_events
+             WHERE trip_id = NEW.trip_id AND actor_user_id = NEW.confirmed_by
+               AND detail->>'onBehalf' = 'true') THEN
+    RAISE EXCEPTION 'Whoever acted for the traveller does not confirm the trip' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER travel_settlements_insert_guard_ck
+  BEFORE INSERT ON travel_settlements
+  FOR EACH ROW EXECUTE FUNCTION travel_settlements_insert_guard();
+--> statement-breakpoint
+-- A claim is a trip's from the start or never: moving it on or off a trip would let its bills be paid twice.
+CREATE FUNCTION travel_claim_trip_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.trip_id IS DISTINCT FROM OLD.trip_id THEN
+    RAISE EXCEPTION 'A claim keeps its trip' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER travel_claim_trip_ck
+  BEFORE UPDATE OF trip_id ON expense_claims
+  FOR EACH ROW EXECUTE FUNCTION travel_claim_trip_guard();
 --> statement-breakpoint
 -- A confirmed settlement keeps its figures; only the way a balance owed by the traveller is recovered may change.
 CREATE FUNCTION travel_settlements_guard() RETURNS trigger

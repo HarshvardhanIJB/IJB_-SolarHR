@@ -1530,6 +1530,58 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       ).toContain('append-only');
     });
 
+    it('keeps approvers and the traveller out of confirming and paying, past the service', async () => {
+      const row = await tripRow(tripE);
+      const figures = {
+        orgId: row.orgId,
+        tripId: row.id,
+        personId: row.personId,
+        legalEntityId: row.legalEntityId,
+        billsPaise: 0n,
+        allowancePaise: 0n,
+        actualsPaise: 0n,
+        advancePaise: 0n,
+        balancePaise: 0n,
+        confirmedOn: '2026-12-08',
+        policyVersionIds: [],
+      };
+      // The manager approved the first step only: HR is the approver the trip names.
+      expect(row.approverId).not.toBe(lead.userId);
+      for (const [who, why] of [
+        [row.claimantUserId!, 'Nobody confirms their own trip'],
+        [lead.userId!, 'approver of a trip does not confirm'],
+        [row.approverId!, 'approver of a trip does not confirm'],
+      ] as const)
+        expect(
+          await refusedByDatabase(
+            db()
+              .insert(travelSettlements)
+              .values({ ...figures, confirmedBy: who }),
+          ),
+        ).toContain(why);
+      expect(
+        await refusedByDatabase(
+          db().insert(travelPayments).values({
+            orgId: row.orgId,
+            tripId: row.id,
+            personId: row.personId,
+            legalEntityId: row.legalEntityId,
+            kind: 'balance',
+            mode: 'cash',
+            reference: 'X-REF',
+            paidOn: '2026-12-08',
+            amountPaise: 100n,
+            recordedBy: lead.userId,
+          }),
+        ),
+      ).toContain('approver of a trip does not pay');
+      expect(
+        await refusedByDatabase(
+          db().update(expenseClaims).set({ tripId: null }).where(eq(expenseClaims.tripId, tripA)),
+        ),
+      ).toContain('A claim keeps its trip');
+    });
+
     it('seals the route of a submitted trip', async () => {
       expect(
         await refusedByDatabase(

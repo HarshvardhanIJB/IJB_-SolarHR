@@ -1,12 +1,12 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { approvalActions, approvalRequests, expenseClaims } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import { TRIP_ENTITY } from './constants';
+import { ACTUALS_ENTITY, TRIP_ENTITY } from './constants';
 import type { TripRow } from './trail';
 
 /**
- * Everyone who approved anything of a trip: every step of the trip's own approval and of the approval
- * of its actuals claim, the person who acted and the person they acted for (a delegation). None of
+ * Everyone who approved anything of a trip: every step of the trip's own approval, of the approval of
+ * changed actuals and of the approval of its actuals claim, the person who acted and the person they acted for (a delegation). None of
  * them records money moving on that trip.
  */
 export async function tripApprovers(
@@ -27,7 +27,12 @@ export async function tripApprovers(
       ),
     );
   const ids = requests
-    .filter((r) => r.entityType === TRIP_ENTITY || r.entityType.startsWith('expenses.'))
+    .filter(
+      (r) =>
+        r.entityType === TRIP_ENTITY ||
+        r.entityType === ACTUALS_ENTITY ||
+        r.entityType.startsWith('expenses.'),
+    )
     .map((r) => r.id);
   const acted = ids.length
     ? await s.tx
