@@ -106,6 +106,36 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
           ),
         ),
     ).toEqual([]);
-    expect(employments).toBeDefined();
+  });
+
+  it('4: refuses pay that starts after someone has left, or beside a revision that is waiting', async () => {
+    const cycleId = await cycle('Finding four');
+    // Proposed while employed, then gone before the cycle starts.
+    const item = await propose(cycleId, 'bala');
+    await db()
+      .update(employments)
+      .set({ endDate: '2026-09-30' })
+      .where(eq(employments.id, team.employments.bala));
+    const before = await payRows('bala');
+    await expect(bulk(cycleId, [item.id])).rejects.toMatchObject({
+      code: 'errors.compensation.afterEnd',
+    });
+    expect(await payRows('bala')).toHaveLength(before.length);
+    // A revision waits for Chetan: no increment is proposed beside it, nor approved beside it.
+    const waiting = await propose(cycleId, 'chetan');
+    await as(team.hr, (s) =>
+      proposePayAssignment(s, team.employments.chetan, {
+        annualPay: '100000000',
+        effectiveFrom: '2026-09-01',
+        reason: 'revision',
+      }),
+    );
+    await expect(bulk(cycleId, [waiting.id])).rejects.toMatchObject({
+      code: 'errors.compensation.changePending',
+    });
+    const later = await cycle('Finding four again');
+    await expect(propose(later, 'chetan')).rejects.toMatchObject({
+      code: 'errors.compensation.changePending',
+    });
   });
 });

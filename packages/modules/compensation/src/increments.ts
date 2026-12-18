@@ -20,7 +20,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { z } from 'zod';
-import { PAY_PURPOSE, annualPayOf } from './assignments';
+import { PAY_PURPOSE, annualPayOf, assertEmployedOn, assertPayLineFree } from './assignments';
 import {
   approvalIdsFor,
   closeCurrent,
@@ -356,6 +356,8 @@ export async function proposeIncrement(
     p['compensation.increment.propose'],
   );
   if ((await ownPersonId(s)) === facts.personId) throw new ConflictError('errors.increments.own');
+  assertEmployedOn(facts, cycle.effectiveFrom);
+  await assertPayLineFree(s, employmentId, cycle.effectiveFrom);
   const current = await assignmentInForce(s, employmentId, cycle.effectiveFrom);
   if (!current) throw new ValidationError('errors.revisions.noCurrentPay');
   const [open] = await s.tx
@@ -503,6 +505,9 @@ export async function onIncrementApproved(context: ApprovalOutcomeContext): Prom
     cycle.effectiveFrom,
     p['compensation.increment.read'],
   );
+  // The same checks as any new pay, against how things stand now (they may have left meanwhile).
+  assertEmployedOn(facts, cycle.effectiveFrom);
+  await assertPayLineFree(trusted, item.employmentId, cycle.effectiveFrom);
   const book = await policyBook(trusted);
   const report = validateAtPay(book, {
     components: version.components,

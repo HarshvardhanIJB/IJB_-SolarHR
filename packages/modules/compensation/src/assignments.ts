@@ -215,6 +215,39 @@ export async function proposePayAssignment(
   return proposeAssignmentAs(s, employmentId, raw, p['compensation.pay.manage'], 'Pay assignment');
 }
 
+/** Pay starts only while the person is employed. */
+export function assertEmployedOn(
+  facts: Pick<EmploymentFacts, 'startDate' | 'endDate'>,
+  effectiveFrom: string,
+): void {
+  if (effectiveFrom < facts.startDate) throw new ValidationError('errors.compensation.beforeStart');
+  if (facts.endDate && effectiveFrom > facts.endDate)
+    throw new ValidationError('errors.compensation.afterEnd');
+}
+
+/** New pay from a date needs no other change waiting and no approved pay from that date or later. */
+export async function assertPayLineFree(
+  s: ScopedSession,
+  employmentId: string,
+  effectiveFrom: string,
+): Promise<void> {
+  const [pending] = await s.tx
+    .select({ id: payAssignments.id })
+    .from(payAssignments)
+    .where(
+      and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'pending')),
+    );
+  if (pending) throw new ConflictError('errors.compensation.changePending');
+  const [latest] = await s.tx
+    .select({ from: payAssignments.effectiveFrom })
+    .from(payAssignments)
+    .where(and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'active')))
+    .orderBy(desc(payAssignments.effectiveFrom))
+    .limit(1);
+  if (latest && latest.from >= effectiveFrom)
+    throw new ConflictError('errors.compensation.overlap');
+}
+
 /**
  * The one way a pending pay assignment is made. `permission` is what the caller holds and what
  * scopes the employment (pay management, or WP-38's revision proposal); `verb` titles the approval.
@@ -233,9 +266,7 @@ export async function proposeAssignmentAs(
   const effectiveFrom = requireDate(input.effectiveFrom);
   const annual = parsePaise(input.annualPay);
   const facts = await employmentFacts(s, employmentId, effectiveFrom, permission);
-  if (effectiveFrom < facts.startDate) throw new ValidationError('errors.compensation.beforeStart');
-  if (facts.endDate && effectiveFrom > facts.endDate)
-    throw new ValidationError('errors.compensation.afterEnd');
+  assertEmployedOn(facts, effectiveFrom);
 
   let version;
   if (input.structureVersionId) {
@@ -259,21 +290,7 @@ export async function proposeAssignmentAs(
     version = def.version;
   }
 
-  const [pending] = await s.tx
-    .select({ id: payAssignments.id })
-    .from(payAssignments)
-    .where(
-      and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'pending')),
-    );
-  if (pending) throw new ConflictError('errors.compensation.changePending');
-  const [latest] = await s.tx
-    .select({ from: payAssignments.effectiveFrom })
-    .from(payAssignments)
-    .where(and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'active')))
-    .orderBy(desc(payAssignments.effectiveFrom))
-    .limit(1);
-  if (latest && latest.from >= effectiveFrom)
-    throw new ConflictError('errors.compensation.overlap');
+  await assertPayLineFree(s, employmentId, effectiveFrom);
 
   // The wage rule at this pay: the structure must be valid for this amount, grade and state.
   const report = validateAtPay(await policyBook(s), {
