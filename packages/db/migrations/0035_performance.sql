@@ -340,6 +340,7 @@ CREATE INDEX "performance_one_on_ones_report_idx" ON "performance_one_on_ones" U
 CREATE INDEX "performance_one_on_ones_manager_idx" ON "performance_one_on_ones" USING btree ("org_id","manager_person_id","held_on");--> statement-breakpoint
 CREATE INDEX "performance_peer_nominations_peer_idx" ON "performance_peer_nominations" USING btree ("org_id","peer_person_id");--> statement-breakpoint
 CREATE INDEX "performance_review_inputs_review_idx" ON "performance_review_inputs" USING btree ("review_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "performance_review_inputs_manager_uq" ON "performance_review_inputs" USING btree ("review_id") WHERE "performance_review_inputs"."kind" = 'manager';--> statement-breakpoint
 CREATE INDEX "performance_review_inputs_author_idx" ON "performance_review_inputs" USING btree ("org_id","author_person_id");--> statement-breakpoint
 CREATE INDEX "performance_reviews_person_idx" ON "performance_reviews" USING btree ("org_id","person_id");--> statement-breakpoint
 CREATE INDEX "performance_reviews_manager_idx" ON "performance_reviews" USING btree ("cycle_id","manager_person_id");--> statement-breakpoint
@@ -457,8 +458,15 @@ BEGIN
     IF OLD.status = 'submitted' THEN
       RAISE EXCEPTION 'submitted input cannot be changed' USING ERRCODE = 'check_violation';
     END IF;
-    IF (NEW.review_id, NEW.kind, NEW.author_person_id, NEW.subject_person_id)
-       IS DISTINCT FROM (OLD.review_id, OLD.kind, OLD.author_person_id, OLD.subject_person_id) THEN
+    IF (NEW.review_id, NEW.kind, NEW.subject_person_id)
+       IS DISTINCT FROM (OLD.review_id, OLD.kind, OLD.subject_person_id) THEN
+      RAISE EXCEPTION 'whose input it is cannot be changed' USING ERRCODE = 'check_violation';
+    END IF;
+    -- Only an unsubmitted manager's draft passes on, and only to the manager the review now names.
+    IF NEW.author_person_id IS DISTINCT FROM OLD.author_person_id AND NOT (
+         OLD.kind = 'manager'
+         AND NEW.author_person_id =
+             (SELECT manager_person_id FROM performance_reviews WHERE id = NEW.review_id)) THEN
       RAISE EXCEPTION 'whose input it is cannot be changed' USING ERRCODE = 'check_violation';
     END IF;
   END IF;

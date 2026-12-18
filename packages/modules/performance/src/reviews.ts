@@ -205,12 +205,13 @@ export async function relationsOf(
     };
   }
   const relations: Relation[] = [];
+  // The manager's review and the peer decisions belong to the review's manager alone (on the cut-off
+  // date, or the one HR named since). Whoever is above the person in the line now only reads.
   let lineWrite = false;
   if (hasPermission(s.actor, p['performance.review.team'])) {
-    // The manager on the cut-off date, and whoever is above the person in the line now.
-    if (own && review.managerPersonId === own.personId) lineWrite = true;
-    else if (await inScope(s, review.personId, p['performance.review.team'])) lineWrite = true;
-    if (lineWrite) relations.push('line');
+    lineWrite = own !== null && review.managerPersonId === own.personId;
+    if (lineWrite || (await inScope(s, review.personId, p['performance.review.team'])))
+      relations.push('line');
   }
   if (
     hasPermission(s.actor, p['performance.review.read']) &&
@@ -525,7 +526,8 @@ async function saveInput(
       and(
         eq(performanceReviewInputs.reviewId, review.id),
         eq(performanceReviewInputs.kind, kind),
-        eq(performanceReviewInputs.authorPersonId, authorPersonId),
+        // A review has one manager input, whoever its manager is now.
+        kind === 'manager' ? undefined : eq(performanceReviewInputs.authorPersonId, authorPersonId),
       ),
     );
   if (existing?.status === 'submitted')
@@ -535,35 +537,32 @@ async function saveInput(
     if (missing.length > 0) throw new ValidationError('errors.performance.answersMissing');
   }
   const now = clockNow();
-  const [row] = await s.tx
-    .insert(performanceReviewInputs)
-    .values({
-      orgId: s.actor.orgId,
-      reviewId: review.id,
-      cycleId: review.cycleId,
-      subjectPersonId: review.personId,
-      kind,
-      authorPersonId,
-      answers,
-      rating,
-      status: submit ? 'submitted' : 'draft',
-      submittedAt: submit ? now : null,
-    })
-    .onConflictDoUpdate({
-      target: [
-        performanceReviewInputs.reviewId,
-        performanceReviewInputs.kind,
-        performanceReviewInputs.authorPersonId,
-      ],
-      set: {
-        answers,
-        rating,
-        status: submit ? 'submitted' : 'draft',
-        submittedAt: submit ? now : null,
-        updatedAt: now,
-      },
-    })
-    .returning();
+  const written = {
+    // A manager HR named since takes over the draft: it is theirs from their first save.
+    authorPersonId,
+    answers,
+    rating,
+    status: submit ? ('submitted' as const) : ('draft' as const),
+    submittedAt: submit ? now : null,
+  };
+  // The review row is locked by every writer, so two saves of one input cannot cross.
+  const [row] = existing
+    ? await s.tx
+        .update(performanceReviewInputs)
+        .set({ ...written, updatedAt: now })
+        .where(eq(performanceReviewInputs.id, existing.id))
+        .returning()
+    : await s.tx
+        .insert(performanceReviewInputs)
+        .values({
+          ...written,
+          orgId: s.actor.orgId,
+          reviewId: review.id,
+          cycleId: review.cycleId,
+          subjectPersonId: review.personId,
+          kind,
+        })
+        .returning();
   if (submit) {
     await s.audit({
       action: `performance.review.${kind}_submit`,
@@ -614,8 +613,12 @@ export async function saveManagerReview(
   const own = await ownPersonOrNull(s);
   if (!own) throw new NotFoundError('errors.performance.noPerson');
   if (own.personId === review.personId) throw new AccessDeniedError('errors.performance.ownReview');
-  const { lineWrite } = await relationsOf(s, review, own);
-  if (!lineWrite) throw new NotFoundError('errors.performance.reviewNotFound');
+  const { relations, lineWrite } = await relationsOf(s, review, own);
+  if (!lineWrite) {
+    // Someone who may read it learns that it is not theirs to write; anyone else learns nothing.
+    if (relations.length > 0) throw new AccessDeniedError('errors.performance.notTheManager');
+    throw new NotFoundError('errors.performance.reviewNotFound');
+  }
   if (cycle.status !== 'open' || review.state !== 'active')
     throw new ConflictError('errors.performance.notOpen');
   if (review.managerSubmittedAt) throw new ConflictError('errors.performance.alreadySubmitted');
@@ -752,8 +755,11 @@ export async function decidePeer(
   const own = await ownPersonOrNull(s);
   if (!own) throw new NotFoundError('errors.performance.noPerson');
   if (own.personId === review.personId) throw new AccessDeniedError('errors.performance.ownReview');
-  const { lineWrite } = await relationsOf(s, review, own);
-  if (!lineWrite) throw new NotFoundError('errors.performance.nominationNotFound');
+  const { relations, lineWrite } = await relationsOf(s, review, own);
+  if (!lineWrite) {
+    if (relations.length > 0) throw new AccessDeniedError('errors.performance.notTheManager');
+    throw new NotFoundError('errors.performance.nominationNotFound');
+  }
   if (cycle.status !== 'open') throw new ConflictError('errors.performance.notOpen');
   if (nomination.status !== 'nominated')
     throw new ConflictError('errors.performance.nominationDecided');

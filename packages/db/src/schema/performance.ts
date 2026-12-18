@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
@@ -259,6 +260,10 @@ export const performanceReviewInputs = pgTable(
   (t) => [
     unique('performance_review_inputs_uq').on(t.reviewId, t.kind, t.authorPersonId),
     index('performance_review_inputs_review_idx').on(t.reviewId),
+    // A review has one manager input.
+    uniqueIndex('performance_review_inputs_manager_uq')
+      .on(t.reviewId)
+      .where(sql`${t.kind} = 'manager'`),
     index('performance_review_inputs_author_idx').on(t.orgId, t.authorPersonId),
     check('performance_review_inputs_kind_ck', sql`${t.kind} in (${list(REVIEW_INPUT_KINDS)})`),
     check(

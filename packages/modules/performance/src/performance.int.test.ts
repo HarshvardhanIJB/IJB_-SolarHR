@@ -7,6 +7,7 @@ import {
   notifications,
   performanceCalibrations,
   performanceGoalCheckins,
+  performanceReviewInputs,
   performanceReviews,
   positionVersions,
   type PerformanceReviewRow,
@@ -59,6 +60,7 @@ import {
   saveSelfReview,
   saveTemplate,
   setPerformanceClockOverride,
+  setReviewManager,
   startCalibration,
   teamReviews,
   updateGoal,
@@ -617,6 +619,11 @@ describe.skipIf(!gate.available)('performance (database)', () => {
         (await rejection(as(bala, (s) => decidePeer(s, nominationOf('bala'), 'approved', null))))
           ?.code,
       ).toBe('errors.performance.nominationNotFound');
+      // Someone above in the line reads the review and decides nothing in it.
+      expect(
+        (await rejection(as(head, (s) => decidePeer(s, nominationOf('bala'), 'approved', null))))
+          ?.code,
+      ).toBe('errors.performance.notTheManager');
       await as(lead, (s) => decidePeer(s, nominationOf('bala'), 'approved', null));
       const declineNoReason = await rejection(
         as(lead, (s) => decidePeer(s, nominationOf('dev'), 'declined', null)),
@@ -735,6 +742,23 @@ describe.skipIf(!gate.available)('performance (database)', () => {
         expect(JSON.stringify(seen)).not.toContain('Half a thought');
       }
       expect((await as(lead, (s) => getReview(s, reviewOf('asha')))).manager?.rating).toBe(2);
+      // Nor does anyone above write it, however high: they cannot get in before the manager.
+      for (const above of [head, director]) {
+        const early = await rejection(
+          as(above, (s) =>
+            saveManagerReview(
+              s,
+              reviewOf('asha'),
+              { answers: { manager_summary: 'First' }, rating: 1 },
+              true,
+            ),
+          ),
+        );
+        expect(early?.code).toBe('errors.performance.notTheManager');
+        expect((await as(above, (s) => getReview(s, reviewOf('asha')))).can.writeManager).toBe(
+          false,
+        );
+      }
       const noScale = await rejection(
         as(lead, (s) => saveManagerReview(s, reviewOf('asha'), { answers: {}, rating: 9 }, true)),
       );
@@ -760,6 +784,40 @@ describe.skipIf(!gate.available)('performance (database)', () => {
             true,
           ),
         );
+      // HR names another manager while the review is a draft: the new one takes it over, and there is
+      // still one manager input.
+      await as(head, (s) =>
+        saveManagerReview(
+          s,
+          reviewOf('dev'),
+          { answers: { manager_summary: 'Begun by the first' }, rating: 2 },
+          false,
+        ),
+      );
+      await as(hr, (s) =>
+        setReviewManager(s, reviewOf('dev'), team.persons.director, 'The manager is away'),
+      );
+      await as(director, (s) =>
+        saveManagerReview(
+          s,
+          reviewOf('dev'),
+          { answers: { manager_summary: 'Taken over' } },
+          false,
+        ),
+      );
+      await as(hr, (s) =>
+        setReviewManager(s, reviewOf('dev'), team.persons.head, 'The manager is back'),
+      );
+      const managerInputs = await db()
+        .select()
+        .from(performanceReviewInputs)
+        .where(
+          and(
+            eq(performanceReviewInputs.reviewId, reviewOf('dev')),
+            eq(performanceReviewInputs.kind, 'manager'),
+          ),
+        );
+      expect(managerInputs).toHaveLength(1);
       await rate(lead, 'asha', 4);
       await rate(lead, 'bala', 3);
       await rate(lead, 'chetan', 5);

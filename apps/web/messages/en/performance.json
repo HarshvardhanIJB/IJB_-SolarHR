@@ -92,7 +92,8 @@
     "makerChecker": "The person who asked for this cannot decide it.",
     "subjectChecker": "This is about you, so someone else has to decide it.",
     "document": "The file could not be accepted.",
-    "templateAnonymous": "The fewest anonymous answers to show is a whole number from 2 to 10."
+    "templateAnonymous": "The fewest anonymous answers to show is a whole number from 2 to 10.",
+    "notTheManager": "Only the review's manager writes this review and decides its peers. HR can name another manager."
   },
   "common": {
     "status": {

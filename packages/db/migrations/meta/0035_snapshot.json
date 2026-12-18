@@ -1,5 +1,5 @@
 {
-  "id": "e6b2efdf-beea-4453-b661-d5c4382313b9",
+  "id": "8ab22512-6b34-43df-9410-1f9351ca4d68",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -51227,6 +51227,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_review_inputs_manager_uq": {
+          "name": "performance_review_inputs_manager_uq",
+          "columns": [
+            {
+              "expression": "review_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"performance_review_inputs\".\"kind\" = 'manager'",
           "concurrently": false,
           "method": "btree",
           "with": {}
