@@ -166,9 +166,13 @@ export const loanInstalments = pgTable(
     status: text('status').notNull().default('scheduled'),
     /** The locked run that asked for it (set once, never changed). */
     runId: uuid('run_id').references(() => payrollRuns.id),
-    recoveredPaise: bigint('recovered_paise', { mode: 'bigint' }).notNull().default(sql`0`),
+    recoveredPaise: bigint('recovered_paise', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
     /** Asked but not taken for want of net pay or room under the cap; payroll carries it forward. */
-    carriedPaise: bigint('carried_paise', { mode: 'bigint' }).notNull().default(sql`0`),
+    carriedPaise: bigint('carried_paise', { mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
     ...timestamps(),
   },
   (t) => [

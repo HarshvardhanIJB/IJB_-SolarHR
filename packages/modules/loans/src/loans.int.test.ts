@@ -987,7 +987,10 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
     it('shows a person only their own loans, and others’ loans are not found', async () => {
       const lead = await as(team.managers.lead, (s) => listLoans(s));
       expect(lead.map((l) => l.id)).toEqual([loan.A]);
-      expect(await as(team.managers.head, (s) => listLoans(s))).toEqual([]);
+      // The head sees their own loan (F) and nobody else's.
+      expect((await as(team.managers.head, (s) => listLoans(s))).map((l) => l.id)).toEqual([
+        loan.F,
+      ]);
       expect(await as(team.managers.director, (s) => listLoans(s))).toEqual([]);
       // Asking for someone else's loan by name is the same as asking for one that does not exist.
       expect(await rejection(as(team.managers.lead, (s) => getLoan(s, loan.D)))).toBeInstanceOf(

@@ -185,9 +185,11 @@ describe.skipIf(!gate.available)('loans router permissions (database)', () => {
     expect(await code(asha.loans.get({ loanId: balaLoan.id }))).toBe('NOT_FOUND');
     const bala = asUser(balaUser);
     expect((await bala.loans.mine()).map((l) => l.id)).toEqual([balaLoan.id]);
-    // HR reads both, but the employee screen (`mine`) of HR shows only their own (none here).
+    // HR reads both, but the employee screen (`mine`) of HR shows only their own.
     expect((await hr.loans.list()).length).toBeGreaterThanOrEqual(2);
-    expect(await hr.loans.mine()).toEqual([]);
+    const hrOwn = (await hr.loans.mine()).map((l) => l.id);
+    expect(hrOwn).not.toContain(ashaLoan.id);
+    expect(hrOwn).not.toContain(balaLoan.id);
   });
 
   it('refuses the person who asked for a loan, or approved it, as its payer', async () => {

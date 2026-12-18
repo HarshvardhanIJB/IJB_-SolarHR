@@ -314,7 +314,10 @@ describe.skipIf(!gate.available)('pay revisions (database)', () => {
     expect(row.amount).toBe(maskSensitive('salary', null));
     expect(row.place).toMatchObject({ state: 'within' });
     // Neither the old nor the new pay is anywhere in the answer.
-    const text = JSON.stringify(rows);
+    // The audit sequence is a bigint, which JSON cannot carry by itself.
+    const text = JSON.stringify(rows, (_key, v: unknown) =>
+      typeof v === 'bigint' ? String(v) : v,
+    );
     expect(text).not.toContain('84000000');
     expect(text).not.toContain('72000000');
     // An HR executive of another company sees nothing of this team.
@@ -434,7 +437,10 @@ describe.skipIf(!gate.available)('pay revisions (database)', () => {
         'compensation.revision.letter_signed',
       ]),
     );
-    const text = JSON.stringify(rows);
+    // The audit sequence is a bigint, which JSON cannot carry by itself.
+    const text = JSON.stringify(rows, (_key, v: unknown) =>
+      typeof v === 'bigint' ? String(v) : v,
+    );
     for (const figure of ['84000000', '72000000', '120000000']) expect(text).not.toContain(figure);
   });
 
