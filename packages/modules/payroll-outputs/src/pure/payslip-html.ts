@@ -30,7 +30,7 @@ const MONTHS = [
   'November',
   'December',
 ];
-const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
 
 export const monthLabel = (iso: string) => {
   const [y, m] = iso.split('-') as [string, string];

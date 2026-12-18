@@ -48,7 +48,20 @@ export const sum = (values: Iterable<bigint>): bigint => {
   return total;
 };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sept',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 /** "30 Sep 2026" from "2026-09-30" (never through a Date: no zone can move it). */
 export function dayFirst(date: string): string {

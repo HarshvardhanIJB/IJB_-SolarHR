@@ -27,7 +27,20 @@ export function formatAmount(paise: bigint): string {
   return formatRupees(paise).replace(/^(-?)₹ /, '$1');
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sept',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
 /** `2030-06-03` → `03 Jun 2030`. */
 export function formatDay(date: string): string {

@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, formatDate, formatMoney } from '@solarhr/ui';
+import { Badge, formatDate, formatMoney, formatMonthName } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import type { FieldState } from './hooks';
@@ -8,10 +8,7 @@ import type { FieldState } from './hooks';
 type Value = FieldState['value'];
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const monthName = (m: number) =>
-  new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' }).format(
-    new Date(Date.UTC(2000, m - 1, 1)),
-  );
+const monthName = (m: number) => formatMonthName(m, 'en');
 
 /** Plain digits of a percent string, trimmed ("12.00" stays "12.00": the stored text is shown). */
 const percent = (text: string) => `${text}%`;

@@ -19,7 +19,7 @@ function stamp(iso: string): string {
     'Jun',
     'Jul',
     'Aug',
-    'Sep',
+    'Sept',
     'Oct',
     'Nov',
     'Dec',

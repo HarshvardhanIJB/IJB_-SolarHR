@@ -43,7 +43,7 @@ test('a PF return goes from members to a confirmed payment', async ({ browser, b
     .getByTestId('obligation-row')
     .filter({ hasText: 'Provident fund return and payment' });
   await expect(row).toContainText('Overdue');
-  await expect(row).toContainText('Due 15 Sep 2026');
+  await expect(row).toContainText('Due 15 Sept 2026');
   await row.getByTestId('open-obligation').click();
   await expect(page).toHaveURL(new RegExp(`/staff/compliance/filings/${ids().obligations.pf}`));
 

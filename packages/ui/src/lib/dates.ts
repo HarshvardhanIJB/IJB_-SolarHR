@@ -1,6 +1,8 @@
 /**
  * Calendar-date helpers on ISO date strings (YYYY-MM-DD). Dates without time avoid timezone drift.
  */
+import { dateLocale } from './format';
+
 export type ISODate = string;
 
 export function toISO(d: Date): ISODate {
@@ -74,18 +76,36 @@ export function isWeekend(iso: ISODate): boolean {
   return day === 0 || day === 6;
 }
 
+/**
+ * The name of the weekday of a calendar date ("Mon", "Monday", "M"). Read in UTC both ways, so it
+ * is the same weekday in every browser zone, east or west of UTC.
+ */
+export function weekdayName(
+  iso: ISODate,
+  locale: string,
+  style: 'narrow' | 'short' | 'long' = 'short',
+): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Intl.DateTimeFormat(dateLocale(locale), { weekday: style, timeZone: 'UTC' }).format(
+    new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)),
+  );
+}
+
 export function weekdayLabels(
   locale: string,
   weekStartsOn = 1,
   style: 'narrow' | 'short' = 'short',
 ): string[] {
-  const fmt = new Intl.DateTimeFormat(locale, { weekday: style });
   // 2024-01-01 is a Monday
   return Array.from({ length: 7 }, (_, i) =>
-    fmt.format(new Date(2024, 0, 1 + ((i + weekStartsOn - 1 + 7) % 7))),
+    weekdayName(`2024-01-${pad2(1 + ((i + weekStartsOn - 1 + 7) % 7))}`, locale, style),
   );
 }
 
 export function monthLabel(iso: ISODate, locale: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(fromISO(iso));
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
 }
