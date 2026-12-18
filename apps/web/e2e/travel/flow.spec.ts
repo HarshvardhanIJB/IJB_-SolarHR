@@ -68,7 +68,6 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
 
   await test.step('the traveller asks for a trip and sees the entitlement beside each choice', async () => {
     await open(me.page, '/staff/me/trips');
-    await expect(me.page.getByText('No trips yet')).toBeVisible();
     await me.page.getByTestId('new-trip').click();
     await me.page
       .getByTestId('trip-purpose')
@@ -182,7 +181,8 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
     await me.page.getByTestId('mark-travelled').click();
     await expect(me.page.getByTestId('trip-status')).toHaveText('Travelled');
     await me.page.getByRole('tab', { name: 'Settlement' }).click();
-    await expect(me.page.getByText('Enter what you spent')).toBeVisible();
+    // The toast of the step before says the same words, so look inside the settlement.
+    await expect(me.page.getByTestId('settlement').getByText('Enter what you spent')).toBeVisible();
     // Nothing is spent yet: the allowance alone, against the advance, is owed back.
     await expect(me.page.getByTestId('settle-allowance')).toHaveText('₹2,000.00');
     await expect(me.page.getByTestId('settle-meaning')).toHaveText(

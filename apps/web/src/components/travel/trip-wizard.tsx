@@ -341,7 +341,8 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
               <Button
                 variant="primary"
                 trailing={<ArrowRight />}
-                disabled={!detailsReady}
+                // The route step's date pickers start from today, so it waits for the date.
+                disabled={!detailsReady || !today}
                 onClick={() => {
                   if (legs.length === 0) {
                     setLegs([blankLeg('', today)]);
@@ -468,7 +469,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                       <Field label={t('departOn')} required>
                         <DatePicker
                           aria-label={t('departOn')}
-                          value={leg.departOn}
+                          value={leg.departOn || null}
                           min={today}
                           today={today}
                           onValueChange={(d) => setLeg(i, { departOn: d ?? '' })}

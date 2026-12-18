@@ -156,6 +156,8 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
       const v = detail[key];
       if (typeof v === 'string') out[key] = day(v);
     }
+    if (typeof detail.route === 'string')
+      out.route = t(detail.route === 'salary' ? 'routeSalary' : 'routeRepayment');
     return out;
   };
 

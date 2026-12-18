@@ -261,6 +261,8 @@
     "sendBack": "Send back",
     "reject": "Reject",
     "approvedToast": "Trip approved.",
+    "routeSalary": "from salary",
+    "routeRepayment": "by repayment",
     "waitingFor": "Waiting for: {who}",
     "sentBackTitle": "Sent back to you",
     "rejectedTitle": "Rejected",
@@ -324,6 +326,7 @@
   },
   "settle": {
     "enterTitle": "Enter what you spent",
+    "sayWhatFirst": "Say how you travelled, or where you stayed, first.",
     "enterText": "Add each bill with what it is: a fare, a hotel stay or something else. The daily allowance comes from your dates; you do not type it. Then hand the bills in.",
     "waitingClaimTitle": "The bills are being checked",
     "waitingClaimText": "The claim of bills is with the verifier and approvers (status: {status}). The settlement is confirmed once it is approved.",

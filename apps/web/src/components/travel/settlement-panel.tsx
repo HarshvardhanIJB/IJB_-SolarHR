@@ -62,6 +62,7 @@ export function SettlementPanel({
   const t = useTranslations('travel.settle');
   const resultWords = useTranslations('travel.result');
   const kindWords = useTranslations('travel.kind');
+  const claimWords = useTranslations('expenses.status');
   const modeWords = useTranslations('travel.modes');
   const classWords = useTranslations('travel.classes');
   const payWords = useTranslations('travel.payKind');
@@ -166,7 +167,11 @@ export function SettlementPanel({
         : { kind };
 
   const saveBill = async (draft: BillDraft, file: File | null) => {
-    if (draft.amount === null || !factsReady) return;
+    if (draft.amount === null) return;
+    if (!factsReady) {
+      toast({ title: t('sayWhatFirst'), tone: 'negative' });
+      return;
+    }
     const bill = {
       billDate: draft.billDate,
       categoryCode: draft.categoryCode,
@@ -270,7 +275,9 @@ export function SettlementPanel({
       )}
       {view.state === 'preview' && view.waiting === 'claim' && (
         <Banner tone="info" title={t('waitingClaimTitle')}>
-          {t('waitingClaimText', { status: view.claim?.status ?? '' })}
+          {t('waitingClaimText', {
+            status: claimWords((view.claim?.status ?? 'submitted') as never),
+          })}
         </Banner>
       )}
       {view.claim?.status === 'sent_back' && (
@@ -501,7 +508,8 @@ export function SettlementPanel({
             )}
           </div>
           <BillForm
-            key={`${editing}-${kind}`}
+            // The first values are read once: the form starts again when the fare and hotel categories arrive.
+            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}`}
             claimId={claimId}
             today={today}
             categories={categoryRows}
@@ -521,7 +529,7 @@ export function SettlementPanel({
                   }
             }
             hasFile={Boolean(editingBill?.hasFile)}
-            busy={uploading || !factsReady}
+            busy={uploading}
             submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
             onCancel={() => setEditing(null)}
             onSubmit={(draft, file) => void saveBill(draft, file)}
