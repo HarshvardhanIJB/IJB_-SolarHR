@@ -23,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
@@ -31,7 +32,7 @@ import { ChangeList } from './change-diff';
 import { CreateDraftDialog } from './create-draft-dialog';
 import { FieldCard } from './field-card';
 import { FormulaTestButton, type VariableDecl } from './formula-test-panel';
-import { useRulesError, todayISO } from './hooks';
+import { useRulesError } from './hooks';
 import { IssueText } from './issues';
 import { NoAccess } from './no-access';
 import { VersionStatusBadge } from './status';
@@ -42,6 +43,7 @@ import { VersionStatusBadge } from './status';
  * so the approver sees what they are deciding.
  */
 export function VersionPage({ id }: { id: string }) {
+  const today = useOrgToday();
   const t = useTranslations('rules.version');
   const ts = useTranslations('rules.states');
   const errorText = useRulesError();
@@ -52,7 +54,7 @@ export function VersionPage({ id }: { id: string }) {
   const [discarding, setDiscarding] = useState(false);
   const summary = trpc.rules.versions.summary.useQuery({ id }, { retry: false });
   const pack = trpc.rules.packs.get.useQuery(
-    { key: (summary.data?.version.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: todayISO() },
+    { key: (summary.data?.version.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: today },
     { enabled: !!summary.data, retry: false },
   );
   const refresh = () => {

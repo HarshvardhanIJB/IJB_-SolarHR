@@ -24,10 +24,11 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { FieldEditor, type FieldSpec, type Value } from './editors';
 import { LoadError } from '../load-error';
-import { useRulesError, todayISO, type FieldIssue } from './hooks';
+import { useRulesError, type FieldIssue } from './hooks';
 import { IssueText } from './issues';
 import { NoAccess } from './no-access';
 import { VersionStatusBadge } from './status';
@@ -40,6 +41,7 @@ type Prov = { title: string; url: string };
  * change will do. Problems come back against the field they belong to. Submit sends it to approval.
  */
 export function EditVersionPage({ id }: { id: string }) {
+  const today = useOrgToday();
   const t = useTranslations('rules.edit');
   const ts = useTranslations('rules.states');
   const errorText = useRulesError();
@@ -48,7 +50,7 @@ export function EditVersionPage({ id }: { id: string }) {
   const detail = trpc.rules.versions.get.useQuery({ id }, { retry: false });
   const summary = trpc.rules.versions.summary.useQuery({ id }, { retry: false });
   const pack = trpc.rules.packs.get.useQuery(
-    { key: (detail.data?.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: todayISO() },
+    { key: (detail.data?.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: today },
     { enabled: !!detail.data, retry: false },
   );
   const [values, setValues] = useState<Record<string, Value>>({});

@@ -4,8 +4,9 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocale } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { cn } from '../lib/cn';
-import { toISO, yearRange } from '../lib/dates';
+import { yearRange } from '../lib/dates';
 import { formatMonth, formatMonthName } from '../lib/format';
+import { usePickerToday } from '../lib/today';
 import { useUiT } from '../i18n/use-ui-t';
 import { IconButton } from './button';
 import { controlClass, useField } from './field';
@@ -53,7 +54,7 @@ export function MonthPicker({
   const field = useField();
   const t = useUiT();
   const [open, setOpen] = useState(false);
-  const thisMonth = (todayProp ?? toISO(new Date())).slice(0, 7);
+  const thisMonth = usePickerToday(todayProp).slice(0, 7);
   const [year, setYear] = useState(() => Number((value ?? thisMonth).slice(0, 4)));
   const [listing, setListing] = useState(false);
   useEffect(() => {

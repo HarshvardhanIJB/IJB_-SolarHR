@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
 import type { RouterOutputs as All } from '../org/hooks';
 
-export { todayISO, useCan, useLookups } from '../org/hooks';
+export { useCan, useLookups } from '../org/hooks';
 export type RouterOutputs = All;
 export type DirectoryRow = All['people']['directory']['list'][number];
 export type Profile = All['people']['profile']['get'];

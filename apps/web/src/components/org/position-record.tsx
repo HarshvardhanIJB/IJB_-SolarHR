@@ -31,9 +31,10 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalPanel } from './approval-panel';
-import { todayISO, useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
+import { useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { PositionFormSheet } from './position-form';
 import { LoadError } from '../load-error';
@@ -49,6 +50,7 @@ const tone = {
 
 /** Position record: overview, job description with version history, and holders and changes. */
 export function PositionRecord({ id }: { id: string }) {
+  const today = useOrgToday();
   const t = useTranslations('org.record');
   const tp = useTranslations('org.positions');
   const errorText = useErrorText();
@@ -61,7 +63,7 @@ export function PositionRecord({ id }: { id: string }) {
   const reports = trpc.org.positions.reportsOf.useQuery({ id }, { retry: false });
   const [editing, setEditing] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
-  const [effective, setEffective] = useState(todayISO());
+  const [effective, setEffective] = useState(today);
 
   const propose = trpc.org.positions.propose.useMutation({
     onSuccess: () => {
@@ -349,7 +351,7 @@ export function PositionRecord({ id }: { id: string }) {
               <DatePicker
                 clearable={false}
                 value={effective}
-                onValueChange={(v) => setEffective(v ?? todayISO())}
+                onValueChange={(v) => setEffective(v ?? today)}
               />
             </Field>
           </span>

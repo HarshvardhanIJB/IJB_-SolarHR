@@ -59,3 +59,25 @@ describe('a picker that cannot be empty offers no Clear', () => {
     }
   });
 });
+
+describe('"today" comes from the organisation', () => {
+  it('no screen asks the browser’s clock for today', () => {
+    const found = sources(ROOT)
+      .filter((path) => /\btodayISO\(\)/.test(readFileSync(path, 'utf8')))
+      .map((path) => relative(ROOT, path));
+    expect(found).toEqual([]);
+  });
+
+  it('the app hands its today to the pickers', () => {
+    expect(readFileSync(join(ROOT, 'org-today.tsx'), 'utf8')).toContain(
+      '<PickerToday today={today}>',
+    );
+  });
+
+  it('a date of birth cannot be chosen in the future', () => {
+    for (const name of ['people/profile-tab.tsx', 'records/request-form.tsx']) {
+      const text = readFileSync(join(ROOT, name), 'utf8');
+      expect(text, name).toMatch(/max(=\{orgToday\}|: today)/);
+    }
+  });
+});

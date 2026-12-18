@@ -16,12 +16,12 @@ import {
   monthLabel,
   parseDayFirst,
   startOfWeek,
-  toISO,
   weekdayLabels,
   yearRange,
   type ISODate,
 } from '../lib/dates';
 import { formatDate, formatMonth, formatMonthName } from '../lib/format';
+import { usePickerToday } from '../lib/today';
 import { useUiT } from '../i18n/use-ui-t';
 import { IconButton } from './button';
 import { controlClass, useField } from './field';
@@ -315,10 +315,6 @@ function MonthList({
   );
 }
 
-function todayISO() {
-  return toISO(new Date());
-}
-
 /* --------------------------------------------------------------------------------- DatePicker */
 export interface DatePickerProps {
   value: ISODate | null;
@@ -363,7 +359,7 @@ export function DatePicker({
   const t = useUiT();
   const errorId = useId();
   const [open, setOpen] = useState(false);
-  const today = todayProp ?? todayISO();
+  const today = usePickerToday(todayProp);
   const [focused, setFocused] = useState<ISODate>(value ?? today);
   const [view, setView] = useState<'days' | 'months' | 'years'>('days');
   /** Where choosing a year goes back to. */
@@ -631,7 +627,7 @@ export function DateRangePicker({
   const locale = useLocale();
   const field = useField();
   const t = useUiT();
-  const today = todayProp ?? todayISO();
+  const today = usePickerToday(todayProp);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<ISODate | null>(null);
   const [hover, setHover] = useState<ISODate | null>(null);

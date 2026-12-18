@@ -22,10 +22,11 @@ import { Eye, Pencil, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useFormState, IFSC } from './form';
-import { todayISO, useErrorText, type BankOverview, type IdentifiersOverview } from './hooks';
+import { useErrorText, type BankOverview, type IdentifiersOverview } from './hooks';
 import { RevealDialog } from './reveal-dialog';
 
 type Kind = 'aadhaar' | 'pan' | 'uan' | 'esic';
@@ -269,6 +270,7 @@ function IdentifierSheet({
   personId: string;
   consentGiven: boolean;
 }) {
+  const today = useOrgToday();
   const t = useTranslations('people.identifiers');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -277,7 +279,7 @@ function IdentifierSheet({
   const [failure, setFailure] = useState<string | null>(null);
   const [consent, setConsent] = useState(false);
   const form = useFormState(
-    { value: '', effectiveFrom: todayISO() },
+    { value: '', effectiveFrom: today },
     {
       value: (v) => {
         const text = normalise(kind, v);
@@ -305,7 +307,7 @@ function IdentifierSheet({
         effectiveFrom: form.values.effectiveFrom,
       });
       toast({ title: t('proposed'), description: t('proposedBody'), tone: 'positive' });
-      form.reset({ value: '', effectiveFrom: todayISO() });
+      form.reset({ value: '', effectiveFrom: today });
       setConsent(false);
       onOpenChange(false);
       void utils.people.invalidate();
@@ -358,7 +360,7 @@ function IdentifierSheet({
             <DatePicker
               clearable={false}
               value={form.values.effectiveFrom}
-              onValueChange={(v) => form.set('effectiveFrom', v ?? todayISO())}
+              onValueChange={(v) => form.set('effectiveFrom', v ?? today)}
             />
           </Field>
           {needsConsent && (
@@ -525,6 +527,7 @@ function BankSheet({
   personId: string;
   defaultHolder: string;
 }) {
+  const today = useOrgToday();
   const t = useTranslations('people.bank');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -538,7 +541,7 @@ function BankSheet({
     accountType: 'savings',
     accountNumber: '',
     confirmNumber: '',
-    effectiveFrom: todayISO(),
+    effectiveFrom: today,
   };
   const form = useFormState(initial, {
     accountHolderName: (v) => (v.trim() ? undefined : 'required'),
@@ -654,7 +657,7 @@ function BankSheet({
             <DatePicker
               clearable={false}
               value={form.values.effectiveFrom}
-              onValueChange={(v) => form.set('effectiveFrom', v ?? todayISO())}
+              onValueChange={(v) => form.set('effectiveFrom', v ?? today)}
             />
           </Field>
         </form>
