@@ -461,7 +461,7 @@ describe.skipIf(!gate.available)('performance (database)', () => {
         .from(auditLog)
         .where(eq(auditLog.entityId, detail.changes[0]!.id));
       expect(entry?.action).toBe('performance.goal.add_after_lock');
-      expect(JSON.stringify(entry)).toContain(reason);
+      expect(entry?.metadata).toMatchObject({ reason });
 
       // HR's change applies at once too, with its reason, and the person is told.
       const fromHr = await as(hr, (s) =>
