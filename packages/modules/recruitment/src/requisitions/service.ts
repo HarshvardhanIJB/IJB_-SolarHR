@@ -38,6 +38,7 @@ import {
 import { recruitmentPermissions as p } from '../permissions';
 import { requisitionsManageResource, requisitionsResource } from '../resources';
 import { addDaysISO, assertDate, paiseText, sessionToday } from '../util';
+import { previousHolderOf } from './previous-holder';
 import { closeOpeningForRequisition, unpublishOpeningForRequisition } from '../openings/lifecycle';
 import { checkSalaryBand } from './band';
 import {
@@ -181,9 +182,13 @@ async function previousHolder(
   s: ScopedSession,
   positionId: string,
   asOf: string,
-): Promise<{ personId: string; leftOn: string } | null> {
-  const [row] = await s.tx
-    .select({ personId: employments.personId, endDate: employments.endDate })
+): Promise<{ personId: string; leftOn: string | null } | null> {
+  const rows = await s.tx
+    .select({
+      personId: employments.personId,
+      endDate: employments.endDate,
+      continuedByEmploymentId: employments.continuedByEmploymentId,
+    })
     .from(employments)
     .where(
       and(
@@ -195,7 +200,7 @@ async function previousHolder(
     )
     .orderBy(desc(employments.endDate))
     .limit(1);
-  return row?.endDate ? { personId: row.personId, leftOn: row.endDate } : null;
+  return previousHolderOf(rows.flatMap((r) => (r.endDate ? [{ ...r, endDate: r.endDate }] : [])));
 }
 
 async function assertSeatFree(s: ScopedSession, positionId: string, exceptId?: string) {
