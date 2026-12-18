@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -20,6 +19,7 @@ import { Hash, Pencil } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useFormState } from './form';
 import { useErrorText, useLooseT, type Profile, type TimelineEntry } from './hooks';
 import { EditSheet } from './edit-sheet';
@@ -296,7 +296,7 @@ function TimelineCard({ personId }: { personId: string }) {
   return (
     <Card>
       <CardHeader title={t('timeline.title')} subtitle={t('timeline.subtitle')} />
-      {query.isError && <Banner tone="negative" title={t('timeline.failed')} />}
+      {query.isError && <LoadError query={query} title={t('timeline.failed')} />}
       {query.isLoading ? (
         <Skeleton className="h-24" />
       ) : query.isLoadingError ? null : (query.data ?? []).length === 0 ? (

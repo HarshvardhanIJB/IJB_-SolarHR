@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useErrorText, useOutputsAccess } from './hooks';
 
 /** The outputs of a locked run, one row of links: payslips, register, bank files and payment status, journal. */
@@ -68,11 +69,13 @@ export function WhenOutputsReady({ runId, children }: { runId: string; children:
     },
   );
   if (status.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (status.isLoadingError) return <Banner tone="negative" title={errorText(status.error)} />;
+  if (status.isLoadingError) return <LoadError query={status} title={errorText(status.error)} />;
   const s = status.data!;
   // A refresh that failed leaves what was on screen with the error above it.
   const failed = status.isError ? (
-    <Banner tone="negative" title={errorText(status.error)} className="mb-4" />
+    <div className="mb-4">
+      <LoadError query={status} title={errorText(status.error)} />
+    </div>
   ) : null;
   if (s.status === 'failed')
     return (

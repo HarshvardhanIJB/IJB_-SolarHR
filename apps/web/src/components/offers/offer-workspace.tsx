@@ -58,6 +58,13 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
     );
   }
   if (workspace.isLoadingError || !workspace.data) return <NoAccess />;
+  // Without the offer the page cannot tell "no offer yet" from a failed read: say so, never offer a blank builder.
+  if (offer.isLoadingError)
+    return (
+      <Page>
+        <LoadError query={offer} />
+      </Page>
+    );
   const ws = workspace.data;
   const o = offer.data ?? null;
   const builder = editing || !o || (o.state === 'draft' && o.can.edit);
@@ -86,6 +93,11 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
       {workspace.isError && (
         <div className="mb-6">
           <LoadError query={workspace} />
+        </div>
+      )}
+      {offer.isError && (
+        <div className="mb-6">
+          <LoadError query={offer} />
         </div>
       )}
       {builder && (!o || o.can.edit) ? (

@@ -253,19 +253,23 @@ export function PaymentsPage() {
         </TabPanel>
         {access.read && (
           <TabPanel value="paid">
-            <ClaimsTable
-              claims={paid.data?.claims ?? []}
-              hrefOf={(id) => `/staff/expenses/claims/${id}`}
-              showPerson
-              label={t('tabPaid')}
-              empty={
-                <EmptyState
-                  illustration="documents"
-                  title={t('paidEmptyTitle')}
-                  description={t('paidEmptyText')}
-                />
-              }
-            />
+            {paid.isLoading && <Skeleton className="h-48" rounded="card" />}
+            {paid.isError && <LoadError query={paid} title={errorText(paid.error)} />}
+            {paid.data && (
+              <ClaimsTable
+                claims={paid.data.claims}
+                hrefOf={(id) => `/staff/expenses/claims/${id}`}
+                showPerson
+                label={t('tabPaid')}
+                empty={
+                  <EmptyState
+                    illustration="documents"
+                    title={t('paidEmptyTitle')}
+                    description={t('paidEmptyText')}
+                  />
+                }
+              />
+            )}
           </TabPanel>
         )}
         {access.tally && (

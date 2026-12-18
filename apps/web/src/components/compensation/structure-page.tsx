@@ -13,6 +13,7 @@ import {
   PageHeader,
   PageSkeleton,
   Select,
+  Skeleton,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -186,8 +187,9 @@ export function StructurePage({ structureId }: { structureId: string }) {
 
         <Card>
           <CardHeader title={t('gradesTitle')} subtitle={t('gradesBody')} />
-          {maps.isLoadingError ? (
-            <LoadError query={maps} />
+          {maps.isError && <LoadError query={maps} />}
+          {maps.isLoadingError ? null : !maps.data ? (
+            <Skeleton className="mb-4 h-12 w-full" />
           ) : mine.length === 0 ? (
             <p className="mb-4 text-callout text-text-2">{t('noMaps')}</p>
           ) : (

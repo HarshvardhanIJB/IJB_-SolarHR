@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   Dialog,
@@ -20,6 +19,7 @@ import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useDayLabel, useErrorText, useRunAccess, type GroupView } from './hooks';
 import { PayrollSectionNav } from './section-nav';
 
@@ -52,7 +52,7 @@ export function GroupsPage() {
       />
       <PayrollSectionNav />
       {groups.isLoading && <Skeleton className="h-48" rounded="card" />}
-      {groups.isError && <Banner tone="negative" title={errorText(groups.error)} />}
+      {groups.isError && <LoadError query={groups} title={errorText(groups.error)} />}
       {groups.data && groups.data.length === 0 && (
         <EmptyState illustration="people" title={t('empty')} />
       )}

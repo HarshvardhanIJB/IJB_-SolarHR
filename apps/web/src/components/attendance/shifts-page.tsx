@@ -32,6 +32,7 @@ import {
   type PatternView,
   type ShiftView,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { AttendanceSectionNav } from './section-nav';
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -51,7 +52,7 @@ export function ShiftsPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <AttendanceSectionNav />
-      {shifts.isError && <Banner tone="negative" title={errorText(shifts.error)} />}
+      {shifts.isError && <LoadError query={shifts} title={errorText(shifts.error)} />}
 
       <section aria-labelledby="shifts-h" className="mb-10">
         <div className="mb-3 flex items-center justify-between gap-3">
@@ -132,6 +133,7 @@ export function ShiftsPage() {
           )}
         </div>
         {patterns.isLoading && <Skeleton className="h-28 w-full" />}
+        {patterns.isError && <LoadError query={patterns} title={errorText(patterns.error)} />}
         <div className="grid gap-4 md:grid-cols-2">
           {patterns.data?.map((pattern) => {
             const current = pattern.versions[0];

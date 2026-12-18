@@ -22,6 +22,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
+import { LoadError } from '../load-error';
 import { BillForm, blankDraft, draftFromBill, type BillDraft } from './bill-form';
 import { BillFlags } from './flags';
 import { useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
@@ -182,7 +183,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   if (existing && claim.isLoadingError) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(claim.error)} />
+        <LoadError query={claim} title={errorText(claim.error)} />
       </div>
     );
   }
@@ -209,7 +210,9 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
         <>
           {/* A refresh that failed leaves the claim on screen with the error above it. */}
           {existing && claim.isError && (
-            <Banner tone="negative" title={errorText(claim.error)} className="mb-4" />
+            <div className="mb-4">
+              <LoadError query={claim} title={errorText(claim.error)} />
+            </div>
           )}
           <Stepper
             label={t('stepperLabel')}
@@ -446,6 +449,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
 
       {step === 2 && data && (
         <div className="flex flex-col gap-4" data-testid="wizard-review">
+          {check.isError && <LoadError query={check} title={errorText(check.error)} />}
           {check.data && check.data.blocked > 0 && (
             <Banner tone="negative" title={t('blockedTitle', { count: check.data.blocked })}>
               {t('blockedText')}

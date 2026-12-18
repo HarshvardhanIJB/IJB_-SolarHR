@@ -15,6 +15,7 @@ import {
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { Dated, DATE_TOKEN } from './dated';
 import { ReasonDialog } from './reason-dialog';
 import { JoiningSectionNav } from './nav';
@@ -129,9 +130,11 @@ export function MyTasksPage() {
         />
       </div>
       {query.isError && (
-        <Banner tone="negative" title={t('loadFailed')} className="mb-4">
-          {errorText(query.error)}
-        </Banner>
+        <div className="mb-4">
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        </div>
       )}
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />

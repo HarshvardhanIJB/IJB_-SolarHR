@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   Checkbox,
@@ -23,6 +22,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { PayrollSectionNav } from '../payroll-run/section-nav';
+import { LoadError } from '../load-error';
 import { useDayLabel, useErrorText, useOutputsAccess, type MappingRow } from './hooks';
 import { SettingsLinks } from './settings-links';
 
@@ -72,7 +72,8 @@ export function LedgerPage() {
       <PayrollSectionNav />
       <SettingsLinks />
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
+      {needs.isError && <LoadError query={needs} title={errorText(needs.error)} />}
       {missing.length > 0 && (
         <Card padding="md" className="mb-6" data-testid="needed-list">
           <h2 className="text-headline">{t('neededTitle', { count: missing.length })}</h2>
@@ -171,6 +172,9 @@ export function LedgerPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {access.cost && settings.isError && (
+        <LoadError query={settings} title={errorText(settings.error)} />
       )}
       {access.cost && settings.data && (
         <MinGroup value={settings.data.costMinGroup} canEdit={access.mapping} />

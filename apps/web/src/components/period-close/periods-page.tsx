@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -24,6 +23,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { AttendanceSectionNav } from '../attendance/section-nav';
+import { LoadError } from '../load-error';
 import { formatDay, useCloseAccess, useErrorText, usePeriodLabel, type SettingsRow } from './hooks';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -95,7 +95,9 @@ export function PeriodsPage() {
           description={t('noAccessText')}
         />
       )}
-      {periods.isError && <Banner tone="negative" title={errorText(periods.error)} />}
+      {periods.isError && <LoadError query={periods} title={errorText(periods.error)} />}
+      {entities.isError && <LoadError query={entities} title={errorText(entities.error)} />}
+      {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
       {(periods.isLoading || entities.isLoading) && !noAccess && (
         <Skeleton className="h-64" rounded="card" />
       )}

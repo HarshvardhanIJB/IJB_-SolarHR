@@ -166,6 +166,7 @@ function Library({ canManage }: { canManage: boolean }) {
   const policies = query.data?.policies ?? [];
   return (
     <div className="flex flex-col gap-4" data-testid="library">
+      {query.isError && <LoadError query={query} />}
       {policies.map((p) => (
         <Card key={p.id} padding="md" data-testid="policy-card">
           <CardHeader

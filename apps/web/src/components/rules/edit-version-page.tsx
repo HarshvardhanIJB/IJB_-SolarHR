@@ -430,6 +430,8 @@ export function EditVersionPage({ id }: { id: string }) {
                     </li>
                   )}
                 </ul>
+              ) : summary.isLoadingError ? (
+                <LoadError query={summary} />
               ) : (
                 <p className="text-callout text-text-2">{t('summary.loading')}</p>
               )}

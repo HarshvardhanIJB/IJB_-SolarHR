@@ -15,6 +15,7 @@ import {
 } from '@solarhr/ui';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { LoadError } from '../load-error';
 import { useFlow } from './flow';
 import { errorCode, itemTone, useOnboardingError, useT, type ItemStatus } from './hooks';
 
@@ -339,13 +340,15 @@ export function SectionCard({
           {t('enteredByHrBody')}
         </Banner>
       )}
+      {/* What was saved did not load: say so, with a retry, rather than showing an empty form. */}
+      {query.isError && !view && <LoadError query={query} />}
       {locked ? (
         <Banner tone="positive" title={t('acceptedTitle')}>
           {t('acceptedBody')}
         </Banner>
       ) : null}
       <fieldset
-        disabled={locked || query.isLoading}
+        disabled={locked || query.isLoading || (query.isError && !view)}
         className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0"
       >
         {children}

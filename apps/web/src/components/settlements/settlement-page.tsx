@@ -49,6 +49,7 @@ import {
 } from './hooks';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
+import { LoadError } from '../load-error';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
 
@@ -76,7 +77,7 @@ export function SettlementPage({ id }: { id: string }) {
   if (view.isLoadingError || !view.data)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(view.error)} />
+        <LoadError query={view} title={errorText(view.error)} />
       </Page>
     );
   const s = view.data;
@@ -95,7 +96,11 @@ export function SettlementPage({ id }: { id: string }) {
         }
       />
       {/* A refresh that failed leaves the settlement on screen with the error above it. */}
-      {view.isError && <Banner tone="negative" title={errorText(view.error)} className="mb-6" />}
+      {view.isError && (
+        <div className="mb-6">
+          <LoadError query={view} title={errorText(view.error)} />
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         <Stages view={s} />
         <NextUp view={s} />
@@ -934,11 +939,11 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
     { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
   );
   if (query.isLoading) return <Skeleton className="h-96" rounded="card" />;
-  if (query.isLoadingError) return <Banner tone="negative" title={errorText(query.error)} />;
+  if (query.isLoadingError) return <LoadError query={query} title={errorText(query.error)} />;
   const data = query.data as unknown as WireFigures;
   const r = data.result;
   // A refresh that failed leaves the figures on screen with the error above them.
-  const failed = query.isError ? <Banner tone="negative" title={errorText(query.error)} /> : null;
+  const failed = query.isError ? <LoadError query={query} title={errorText(query.error)} /> : null;
   if (!r)
     return (
       <div className="flex flex-col gap-6">

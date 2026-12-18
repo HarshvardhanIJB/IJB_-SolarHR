@@ -454,6 +454,8 @@ function ItemPanel({
     { retry: false, enabled: isDoc && !!proves },
   );
   const data = isDoc ? proved.data?.section?.data : detail.data?.section?.data;
+  // The query the data pane reads from: when it fails, say so instead of "nothing yet".
+  const shown = isDoc ? proved : detail;
   const approvals = detail.data?.approvals ?? [];
   const sealed = item.key === 'identity' || item.key === 'bank';
   const canApprove =
@@ -538,6 +540,8 @@ function ItemPanel({
           {isDoc && proves && <p className="mb-2 text-callout text-text-2">{t('provesData')}</p>}
           {data ? (
             <SectionData data={data} onReveal={view.can.verify ? onReveal : undefined} />
+          ) : shown.isLoadingError ? (
+            <LoadError query={shown} />
           ) : detail.isLoading ? (
             <Skeleton className="h-40 w-full" rounded="card" />
           ) : (

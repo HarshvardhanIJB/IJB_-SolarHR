@@ -82,6 +82,7 @@ export function ClearancesPage() {
       {options.data?.can.manage && (
         <Card className="mt-6">
           <CardHeader title={t('find')} />
+          {people.isError && <LoadError query={people} title={errorText(people.error)} />}
           <PersonPicker
             label={t('find')}
             empty={t('emptyTitle')}

@@ -42,9 +42,9 @@ export function DelegationsPanel() {
 
   if (list.isLoadingError) {
     return (
-      <Card>
-        <EmptyState title={t('loadFailed')} description={errorText(list.error)} />
-      </Card>
+      <LoadError query={list} title={t('loadFailed')}>
+        {errorText(list.error)}
+      </LoadError>
     );
   }
   if (!list.data) return <Skeleton className="h-40" rounded="card" />;

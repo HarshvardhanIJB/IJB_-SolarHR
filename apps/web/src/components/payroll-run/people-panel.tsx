@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { UnverifiedRulesBanner } from './unverified-banner';
 import { useErrorText, useMoney, useRunAccess, type PersonRow, type RunDetail } from './hooks';
 
@@ -53,9 +54,11 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
     );
   }, [people.data, query, sort]);
   if (people.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (people.isLoadingError) return <Banner tone="negative" title={errorText(people.error)} />;
+  if (people.isLoadingError) return <LoadError query={people} title={errorText(people.error)} />;
   // A refresh that failed leaves the people on screen with the error above them.
-  const failed = people.isError ? <Banner tone="negative" title={errorText(people.error)} /> : null;
+  const failed = people.isError ? (
+    <LoadError query={people} title={errorText(people.error)} />
+  ) : null;
   if ((people.data ?? []).length === 0)
     return (
       <div className="flex flex-col gap-4">

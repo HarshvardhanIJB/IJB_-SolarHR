@@ -101,6 +101,11 @@ export function MovesPage() {
           </ul>
         </Card>
       )}
+      {markers.isError && (
+        <div className="mt-6">
+          <LoadError query={markers} title={errorText(markers.error)} />
+        </div>
+      )}
       {(markers.data ?? []).length > 0 && (
         <Card className="mt-6">
           <CardHeader title={t('markers')} />

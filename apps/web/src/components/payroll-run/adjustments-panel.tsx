@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -20,6 +19,7 @@ import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ApprovalCard, ApprovalDecisionBar, type ApprovalTexts } from '../hiring/approval-card';
 import {
   rupeesToPaise,
@@ -97,7 +97,7 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
         )}
       </div>
       {list.isLoading && <Skeleton className="h-24" rounded="card" />}
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <EmptyState illustration="documents" title={t('empty')} />
       )}
@@ -284,7 +284,7 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
           </Button>
         )}
       </div>
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && <EmptyState illustration="done" title={t('empty')} />}
       <ul className="flex flex-col gap-3">
         {(list.data ?? []).map((h: HoldRow) => (
@@ -411,7 +411,7 @@ function Releases({ run }: { run: RunDetail }) {
   const select = trpc.payrollRun.holds.select.useMutation({ onSuccess: done, onError });
   const unselect = trpc.payrollRun.holds.unselect.useMutation({ onSuccess: done, onError });
   const list = releasable.data ?? [];
-  if (list.length === 0 && chosen.size === 0) return null;
+  if (list.length === 0 && chosen.size === 0 && !releasable.isError) return null;
   return (
     <section aria-labelledby="rel-heading" className="flex flex-col gap-3" data-testid="releases">
       <div>
@@ -420,6 +420,7 @@ function Releases({ run }: { run: RunDetail }) {
         </h2>
         <p className="text-callout text-text-2">{t('releaseText')}</p>
       </div>
+      {releasable.isError && <LoadError query={releasable} title={errorText(releasable.error)} />}
       <ul className="flex flex-col gap-3">
         {list.map((h) => (
           <li key={h.id}>

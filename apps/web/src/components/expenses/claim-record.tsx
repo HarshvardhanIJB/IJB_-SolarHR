@@ -145,7 +145,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
   if (claim.isLoadingError || !claim.data) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(claim.error)} />
+        <LoadError query={claim} title={errorText(claim.error)} />
       </div>
     );
   }

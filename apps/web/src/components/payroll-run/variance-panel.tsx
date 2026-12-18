@@ -27,6 +27,7 @@ import {
   type RunDetail,
   type VarianceRow,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 /**
  * Change from last month, per person and in total, ranked by the size of the change, with the reasons
@@ -62,12 +63,13 @@ export function VariancePanel({ run }: { run: RunDetail }) {
     });
   }, [variance.data, sort, onlyFlagged]);
   if (variance.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (variance.isLoadingError) return <Banner tone="negative" title={errorText(variance.error)} />;
+  if (variance.isLoadingError)
+    return <LoadError query={variance} title={errorText(variance.error)} />;
   const data = variance.data;
   if (!data) return null;
   // A refresh that failed leaves the figures on screen with the error above them.
   const failed = variance.isError ? (
-    <Banner tone="negative" title={errorText(variance.error)} />
+    <LoadError query={variance} title={errorText(variance.error)} />
   ) : null;
   if (!data.available)
     return (

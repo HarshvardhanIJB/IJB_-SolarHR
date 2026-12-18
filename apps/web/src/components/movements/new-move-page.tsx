@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -26,6 +25,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { DateField, day, PersonPicker, useErrorText, useFail, useNs } from '../records/shared';
+import { LoadError } from '../load-error';
 
 const SAME = 'same';
 
@@ -132,18 +132,21 @@ export function NewMovePage({ personId: initial }: { personId?: string }) {
             }
           />
           {!personId ? (
-            <PersonPicker
-              label={t('searchPerson')}
-              empty={t('noPeople')}
-              people={people.data}
-              query={search}
-              onQuery={setSearch}
-              onPick={(id) => {
-                setPersonId(id);
-                setPicked({});
-                setSeat(SAME);
-              }}
-            />
+            <>
+              {people.isError && <LoadError query={people} title={errorText(people.error)} />}
+              <PersonPicker
+                label={t('searchPerson')}
+                empty={t('noPeople')}
+                people={people.data}
+                query={search}
+                onQuery={setSearch}
+                onPick={(id) => {
+                  setPersonId(id);
+                  setPicked({});
+                  setSeat(SAME);
+                }}
+              />
+            </>
           ) : data ? (
             <p className="text-body" data-testid="move-person">
               {data.person.name}
@@ -151,8 +154,8 @@ export function NewMovePage({ personId: initial }: { personId?: string }) {
                 {data.before.title} · {data.before.grade} · {data.before.department}
               </span>
             </p>
-          ) : options.error ? (
-            <Banner tone="negative" title={errorText(options.error)} />
+          ) : options.isLoadingError ? (
+            <LoadError query={options} title={errorText(options.error)} />
           ) : (
             <Skeleton className="h-12 w-full" />
           )}

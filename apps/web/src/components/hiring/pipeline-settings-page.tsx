@@ -48,6 +48,7 @@ import {
   statusAfterSave,
   type StatusLabels,
 } from './settings-forms';
+import { loadErrorKind } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 
 type Template = RouterOutputs['pipeline']['settings']['templates']['list']['templates'][number];
@@ -143,7 +144,7 @@ function StageSets() {
         </Button>
       </div>
       {list.isLoading && <Skeleton className="h-40" rounded="card" />}
-      {list.isLoadingError && <LoadError query={list} />}
+      {list.isError && <LoadError query={list} />}
       {(list.data?.templates ?? []).map((tpl) => (
         <Card key={tpl.id} data-testid="stage-set">
           <CardHeader
@@ -607,6 +608,7 @@ function MessageTemplates() {
         </Button>
       </div>
       {list.isLoading && <Skeleton className="h-32" rounded="card" />}
+      {list.isError && <LoadError query={list} />}
       <ul className="flex flex-col gap-3" data-testid="message-templates">
         {(list.data ?? []).map((tpl) => (
           <li key={tpl.id}>
@@ -804,6 +806,7 @@ function StatusMap() {
   return (
     <Card>
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {query.isError && !query.isLoadingError && <LoadError query={query} />}
       {query.isLoadingError ? (
         <LoadError query={query} />
       ) : !values ? (
@@ -866,9 +869,18 @@ function Organisation() {
   }, [query.data]);
   if (query.isLoading) return <Skeleton className="h-48" rounded="card" />;
   const d = query.data;
-  if (!d) return <NoAccess />;
+  if (!d) {
+    // "No access" only when the server said so (FORBIDDEN / NOT_FOUND); any other failure says what
+    // happened and offers a retry.
+    return query.isError && loadErrorKind(query.error) !== 'noAccess' ? (
+      <LoadError query={query} />
+    ) : (
+      <NoAccess />
+    );
+  }
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && <LoadError query={query} />}
       <Card>
         <CardHeader title={t('title')} subtitle={t('subtitle')} />
         {d.availability === 'not_configured' && (

@@ -273,7 +273,7 @@ export function BonusRunPage({ runId }: { runId: string }) {
   if (run.isLoadingError || !run.data)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(run.error)} />
+        <LoadError query={run} title={errorText(run.error)} />
       </Page>
     );
   const r = run.data;
@@ -286,7 +286,11 @@ export function BonusRunPage({ runId }: { runId: string }) {
         meta={<Badge tone={BONUS_TONE[r.status]}>{ts(r.status)}</Badge>}
       />
       {/* A refresh that failed leaves the run on screen with the error above it. */}
-      {run.isError && <Banner tone="negative" title={errorText(run.error)} className="mb-6" />}
+      {run.isError && (
+        <div className="mb-6">
+          <LoadError query={run} title={errorText(run.error)} />
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         {r.payLate && (
           <div data-testid="bonus-pay-late">

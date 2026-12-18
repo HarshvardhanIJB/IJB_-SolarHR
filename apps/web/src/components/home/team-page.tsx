@@ -65,9 +65,9 @@ export function TeamPage() {
     return (
       <Page>
         <PageHeader title={t('title')} />
-        <Card>
-          <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
-        </Card>
+        <LoadError query={query} title={t('loadFailed')}>
+          {errorText(query.error)}
+        </LoadError>
       </Page>
     );
   }

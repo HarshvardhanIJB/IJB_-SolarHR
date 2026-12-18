@@ -159,5 +159,6 @@ export function usePeriodChoice() {
     loading: query.isLoading,
     error: query.error,
     isError: query.isError,
+    refetch: query.refetch,
   };
 }

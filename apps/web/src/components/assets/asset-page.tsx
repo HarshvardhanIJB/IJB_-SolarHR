@@ -178,8 +178,8 @@ export function AssetPage({ assetId }: { assetId: string }) {
           </Card>
           <Card>
             <CardHeader title={t('documents')} />
-            {documents.isLoadingError && <LoadError query={documents} />}
-            {!documents.isLoadingError && (documents.data ?? []).length === 0 && (
+            {documents.isError && <LoadError query={documents} />}
+            {documents.data && documents.data.length === 0 && (
               <p className="mb-4 text-callout text-text-2">{t('noDocuments')}</p>
             )}
             <ul className="mb-4 flex flex-col gap-2">

@@ -325,9 +325,10 @@ function ScorecardsSection() {
           </Button>
         }
       />
+      {q.isError && <LoadError query={q} />}
       {q.isLoading ? (
         <Skeleton className="h-24" />
-      ) : (
+      ) : q.isLoadingError ? null : (
         <ul className="flex flex-col divide-y divide-border">
           {(q.data?.templates ?? []).map((x) => (
             <li

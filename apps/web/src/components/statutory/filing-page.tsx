@@ -30,6 +30,7 @@ import {
   useStatutoryAccess,
   type FilingView,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { ComplianceNav } from './section-nav';
 
 type Member = FilingView['members'][number];
@@ -110,7 +111,7 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
           title={t('title', { kind: '', month: '' })}
           back={{ href: '/staff/compliance', label: t('back') }}
         />
-        <Banner tone="negative" title={filing.error ? errorText(filing.error) : t('loadError')} />
+        <LoadError query={filing} title={filing.error ? errorText(filing.error) : t('loadError')} />
       </Page>
     );
   }
@@ -145,7 +146,9 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
       <ComplianceNav />
       {/* A refresh that failed leaves the filing on screen with the error above it. */}
       {filing.isError && (
-        <Banner tone="negative" title={errorText(filing.error)} className="mb-6" />
+        <div className="mb-6">
+          <LoadError query={filing} title={errorText(filing.error)} />
+        </div>
       )}
       {tds ? (
         <ChallanPanel
@@ -290,7 +293,7 @@ function MembersStep({ gathered, onNext }: { gathered: Gathered; onNext: () => v
           </Button>
         </div>
       )}
-      {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
+      {preview.isError && <LoadError query={preview} title={errorText(preview.error)} />}
       {preview.isFetching && !preview.data && <Skeleton className="h-48" rounded="card" />}
       {view?.noRuns && <Banner tone="warning" title={t('noRuns')} />}
       {!view && !preview.isFetching && (
@@ -505,7 +508,7 @@ function CheckStep({
         </div>
       )}
       {gather && preview.isFetching && !view && <Skeleton className="h-48" rounded="card" />}
-      {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
+      {preview.isError && <LoadError query={preview} title={errorText(preview.error)} />}
       {refusal && <Banner tone="negative" title={refusal} data-testid="refusal" />}
       {view && (
         <>

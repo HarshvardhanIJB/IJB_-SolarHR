@@ -35,6 +35,7 @@ import {
   type CloseRequest,
 } from './hooks';
 import { PayrollRunLinks } from '../payroll-run/period-link';
+import { LoadError } from '../load-error';
 import { PeriodNav } from './period-nav';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -57,7 +58,8 @@ export function ClosePage({ periodId }: { periodId: string }) {
       <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {checks.isLoading && <Skeleton className="h-80" rounded="card" />}
-      {checks.isError && <Banner tone="negative" title={errorText(checks.error)} />}
+      {checks.isError && <LoadError query={checks} title={errorText(checks.error)} />}
+      {requests.isError && <LoadError query={requests} title={errorText(requests.error)} />}
       {data && (
         <Body
           periodId={periodId}
@@ -408,6 +410,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <PayrollRunLinks periodId={periodId} />
+      {versions.isError && <LoadError query={versions} />}
       {versions.data && versions.data.length > 0 && (
         <section aria-labelledby="versions-heading" className="flex flex-col gap-3">
           <h2 id="versions-heading" className="text-title-3">
@@ -444,6 +447,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
               ) : undefined
             }
           />
+          {adjustments.isError && <LoadError query={adjustments} />}
           {adjustments.data && adjustments.data.length === 0 && (
             <EmptyState
               illustration="documents"

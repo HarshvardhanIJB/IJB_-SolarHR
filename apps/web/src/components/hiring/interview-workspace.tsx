@@ -86,13 +86,18 @@ export function InterviewWorkspace({ id }: { id: string }) {
   );
 
   // No access replaces the page; a refresh that merely failed keeps the interview on screen.
-  if (
-    interview.isLoadingError ||
-    (interview.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(interview.error.data?.code ?? ''))
-  ) {
+  if (interview.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(interview.error.data?.code ?? '')) {
     return (
       <Page>
         <NoAccess />
+      </Page>
+    );
+  }
+  // Any other first-load failure says what happened and offers a retry, not "no access".
+  if (interview.isLoadingError) {
+    return (
+      <Page>
+        <LoadError query={interview} />
       </Page>
     );
   }

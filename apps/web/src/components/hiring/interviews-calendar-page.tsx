@@ -99,13 +99,18 @@ export function InterviewsCalendarPage() {
   );
 
   // No access replaces the page; a refresh that merely failed keeps the calendar on screen.
-  if (
-    list.isLoadingError ||
-    (list.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(list.error.data?.code ?? ''))
-  ) {
+  if (list.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(list.error.data?.code ?? '')) {
     return (
       <Page>
         <NoAccess />
+      </Page>
+    );
+  }
+  // Any other first-load failure says what happened and offers a retry, not "no access".
+  if (list.isLoadingError) {
+    return (
+      <Page>
+        <LoadError query={list} />
       </Page>
     );
   }

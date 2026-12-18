@@ -35,6 +35,7 @@ import {
   type GroupView,
   type LineView,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { PeriodNav } from './period-nav';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -63,7 +64,7 @@ export function LinePage({ periodId }: { periodId: string }) {
       <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {line.isLoading && <Skeleton className="h-80" rounded="card" />}
-      {line.isError && <Banner tone="negative" title={errorText(line.error)} />}
+      {line.isError && <LoadError query={line} title={errorText(line.error)} />}
       {data && <LineBody data={data} canActForOthers={access.behalf} />}
     </Page>
   );

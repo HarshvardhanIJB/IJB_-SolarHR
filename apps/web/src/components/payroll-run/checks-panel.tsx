@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useErrorText, type CheckRow } from './hooks';
 
 /** The pre-run checks in plain words, with the people concerned and where each is fixed. */
@@ -14,7 +15,7 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
   const errorText = useErrorText();
   const checks = trpc.payrollRun.runs.checks.useQuery({ runId }, { retry: false });
   if (checks.isLoading) return <Skeleton className="h-40" rounded="card" />;
-  if (checks.isLoadingError) return <Banner tone="negative" title={errorText(checks.error)} />;
+  if (checks.isLoadingError) return <LoadError query={checks} title={errorText(checks.error)} />;
   const data = checks.data;
   if (!data) return null;
   const cards = data.checks.filter((c) => c.key !== 'unverified_rules');
@@ -24,7 +25,7 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
         {t('title')}
       </h2>
       {/* A refresh that failed leaves the checks on screen with the error above them. */}
-      {checks.isError && <Banner tone="negative" title={errorText(checks.error)} />}
+      {checks.isError && <LoadError query={checks} title={errorText(checks.error)} />}
       {cards.length === 0 ? (
         <Banner tone="positive" title={t('allClear')} />
       ) : (

@@ -22,6 +22,7 @@ import { Eye, Pencil, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useFormState, IFSC } from './form';
 import { todayISO, useErrorText, type BankOverview, type IdentifiersOverview } from './hooks';
@@ -84,9 +85,19 @@ export function IdentifiersTab({
   return (
     <div className="flex flex-col gap-4">
       {(identifiers.isError || bank.isError) && (
-        <Banner tone="negative" title={t('loadFailed')}>
+        <LoadError
+          query={{
+            // Only what failed is asked for again.
+            refetch: () =>
+              Promise.all([
+                identifiers.isError ? identifiers.refetch() : null,
+                bank.isError ? bank.refetch() : null,
+              ]),
+          }}
+          title={t('loadFailed')}
+        >
           {errorText(identifiers.error ?? bank.error)}
-        </Banner>
+        </LoadError>
       )}
       <p className="text-callout text-text-2">{t('intro')}</p>
       {identifiers.data &&

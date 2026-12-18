@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -20,6 +19,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { todayISO, useErrorText } from '../org/hooks';
 import { NoAccess } from '../org/no-access';
 import { OrgSectionNav } from '../org/section-nav';
@@ -92,11 +92,11 @@ export function HeadcountPage() {
       />
       <OrgSectionNav />
       {query.isError && (
-        <Banner tone="negative" title={t('loadFailed')}>
+        <LoadError query={query} title={t('loadFailed')}>
           {errorText(query.error)}
-        </Banner>
+        </LoadError>
       )}
-      {!data ? (
+      {query.isLoadingError ? null : !data ? (
         <Skeleton className="h-96 w-full" rounded="card" />
       ) : (
         <Plan data={data} asOf={asOf} />

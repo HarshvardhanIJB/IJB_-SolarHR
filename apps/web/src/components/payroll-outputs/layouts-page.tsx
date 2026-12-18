@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { PayrollSectionNav } from '../payroll-run/section-nav';
+import { LoadError } from '../load-error';
 import { useErrorText, useOutputsAccess, type LayoutRow } from './hooks';
 import { SettingsLinks } from './settings-links';
 
@@ -53,7 +54,7 @@ export function LayoutsPage() {
       <PayrollSectionNav />
       <SettingsLinks />
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}

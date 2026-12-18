@@ -33,6 +33,7 @@ import {
   useRunTitle,
   type RunListItem,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { PayrollSectionNav } from './section-nav';
 
 /** The pay runs: each month's pay for each pay group, newest first, with where each one stands. */
@@ -85,7 +86,7 @@ export function RunsPage() {
       />
       <PayrollSectionNav />
       {runs.isLoading && <Skeleton className="h-64" rounded="card" />}
-      {runs.isError && <Banner tone="negative" title={errorText(runs.error)} />}
+      {runs.isError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.data && (
         <>
           {runs.data.length === 0 ? (
@@ -331,6 +332,7 @@ function PeoplePicker({
     <fieldset className="flex flex-col gap-2">
       <legend className="text-callout font-medium">{t('people')}</legend>
       <p className="text-callout text-text-2">{t('peopleHint')}</p>
+      {members.isError && <LoadError query={members} />}
       <ul className="max-h-48 overflow-y-auto rounded-control border border-border p-2">
         {list.map((m) => (
           <li key={m.personId}>

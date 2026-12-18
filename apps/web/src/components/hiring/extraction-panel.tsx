@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { PIPELINE_PATHS, usePipelineErrorText } from './pipeline-hooks';
 import {
   FieldEditor,
@@ -80,9 +81,9 @@ export function ExtractionPanel({
   if (query.isLoading) return <Skeleton className="h-48" rounded="card" />;
   if (query.isLoadingError) {
     return (
-      <Banner tone="negative" title={t('loadFailed')}>
+      <LoadError query={query} title={t('loadFailed')}>
         {errorText(query.error)}
-      </Banner>
+      </LoadError>
     );
   }
   const data = query.data!;
@@ -107,9 +108,11 @@ export function ExtractionPanel({
       />
       {/* A refresh that failed keeps what is on screen, with the error above it. */}
       {query.isError && (
-        <Banner tone="negative" title={t('loadFailed')} className="mb-4">
-          {errorText(query.error)}
-        </Banner>
+        <div className="mb-4">
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        </div>
       )}
     </>
   );

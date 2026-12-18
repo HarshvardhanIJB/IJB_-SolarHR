@@ -29,6 +29,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { todayISO, useCan, useErrorText } from '../org/hooks';
 import { NoAccess } from '../org/no-access';
 import { OrgSectionNav } from '../org/section-nav';
@@ -339,9 +340,9 @@ export function ChartPage() {
         />
         <OrgSectionNav />
         {chart.isError && chart.error.data?.code !== 'FORBIDDEN' && (
-          <Banner tone="negative" title={t('loadFailed')}>
+          <LoadError query={chart} title={t('loadFailed')}>
             {errorText(chart.error)}
-          </Banner>
+          </LoadError>
         )}
         {chart.data?.restricted && (
           <Banner tone="info" title={t('restrictedTitle')} className="mb-4">

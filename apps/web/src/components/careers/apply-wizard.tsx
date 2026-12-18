@@ -30,6 +30,7 @@ import { useEffect, useRef, useState } from 'react';
 import { TRPCClientError } from '@trpc/client';
 import { formatPhone } from '../../lib/phone';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ScreeningStep, screeningProblem } from '../hiring/screening-step';
 
 const BASE_STEPS = ['contact', 'experience', 'resume', 'consent', 'review'] as const;
@@ -371,6 +372,8 @@ export function ApplyWizard({
           <h2 className="text-title-2">{t(`${step}.title`)}</h2>
           <p className="mt-1 text-callout text-text-2">{t(`${step}.body`)}</p>
         </div>
+        {/* The screening questions failed to load: say so, so the step is not silently left out. */}
+        {asked.isError && <LoadError query={asked} />}
 
         {step === 'contact' && (
           <div className="flex flex-col gap-4">

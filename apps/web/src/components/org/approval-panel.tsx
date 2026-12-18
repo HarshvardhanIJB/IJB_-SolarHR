@@ -2,7 +2,6 @@
 
 import {
   ApprovalTrail,
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -17,6 +16,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useErrorText } from './hooks';
 
 type Decision = 'reject' | 'sendBack';
@@ -80,9 +80,9 @@ export function ApprovalPanel({
   if (detail.isLoading) return <Skeleton className="h-40" rounded="card" />;
   if (detail.isLoadingError || !detail.data) {
     return (
-      <Banner tone="negative" title={t('loadFailed')}>
+      <LoadError query={detail} title={t('loadFailed')}>
         {errorText(detail.error)}
-      </Banner>
+      </LoadError>
     );
   }
   const { request, steps, assignments, trail, can } = detail.data;
@@ -104,9 +104,11 @@ export function ApprovalPanel({
       <CardHeader title={t('title')} subtitle={t(`status.${request.status}`)} />
       {/* A refresh that failed keeps the approval on screen, with the error above it. */}
       {detail.isError && (
-        <Banner tone="negative" title={t('loadFailed')} className="mb-4">
-          {errorText(detail.error)}
-        </Banner>
+        <div className="mb-4">
+          <LoadError query={detail} title={t('loadFailed')}>
+            {errorText(detail.error)}
+          </LoadError>
+        </div>
       )}
       <ApprovalTrail
         label={t('title')}

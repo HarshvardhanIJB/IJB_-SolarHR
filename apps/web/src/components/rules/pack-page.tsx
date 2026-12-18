@@ -244,6 +244,7 @@ export function PackPage({
               </Banner>
             )}
             {detail.isLoading && versionId && <Skeleton className="h-48" rounded="card" />}
+            {detail.isError && <LoadError query={detail} />}
             {shown && (
               <>
                 <Card>
@@ -449,6 +450,7 @@ function ChangeLogTab({ packKey, labels }: { packKey: string; labels: Record<str
         )}
       </div>
       {log.isLoading && <Skeleton className="h-40" rounded="card" />}
+      {log.isError && <LoadError query={log} />}
       {log.data && log.data.length === 0 && (
         <p className="text-callout text-text-2">{t('empty')}</p>
       )}
@@ -508,6 +510,7 @@ function RegimeTab({
       </Field>
       <p className="text-callout text-text-2">{t('body')}</p>
       {regimes.isLoading && <Skeleton className="h-40" rounded="card" />}
+      {regimes.isError && <LoadError query={regimes} />}
       <div className="grid grid-cols-[minmax(0,1fr)]">
         <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
           <table className="w-full border-collapse text-callout">

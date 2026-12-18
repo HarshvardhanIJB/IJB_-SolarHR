@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   CardHeader,
-  EmptyState,
   Page,
   PageHeader,
   PageSkeleton,
@@ -40,9 +39,9 @@ export function HomePage() {
     return (
       <Page>
         <PageHeader title={t('titleFallback')} />
-        <Card>
-          <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
-        </Card>
+        <LoadError query={query} title={t('loadFailed')}>
+          {errorText(query.error)}
+        </LoadError>
       </Page>
     );
   }

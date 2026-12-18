@@ -29,7 +29,7 @@ import {
 import { MoreHorizontal, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalPanel } from './approval-panel';
 import { todayISO, useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
@@ -272,7 +272,9 @@ export function PositionRecord({ id }: { id: string }) {
                 items={[
                   {
                     label: t('manager'),
-                    value: manager.data?.manager ? (
+                    value: manager.isLoadingError ? (
+                      <LoadError query={manager} />
+                    ) : manager.data?.manager ? (
                       <Link
                         className="text-accent-ink hover:underline"
                         href={`/staff/organisation/positions/${manager.data.manager.positionId}`}
@@ -321,6 +323,7 @@ export function PositionRecord({ id }: { id: string }) {
           <HistoryTab
             history={history.data}
             loading={history.isLoading}
+            failed={history.isLoadingError ? <LoadError query={history} /> : null}
             nameOfDepartment={lookups.department}
             nameOfGrade={lookups.grade}
           />
@@ -491,16 +494,20 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
 function HistoryTab({
   history,
   loading,
+  failed,
   nameOfDepartment,
   nameOfGrade,
 }: {
   history: RouterOutputs['org']['positions']['history'] | undefined;
   loading: boolean;
+  /** The error (with a retry) when the history could not be loaded at all. */
+  failed: ReactNode;
   nameOfDepartment: (id: string) => string;
   nameOfGrade: (id: string) => string;
 }) {
   const t = useTranslations('org.history');
   const tr = useTranslations('org.record');
+  if (failed) return <>{failed}</>;
   if (loading || !history)
     return (
       <Card>
