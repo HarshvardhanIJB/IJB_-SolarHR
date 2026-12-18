@@ -1547,5 +1547,14 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect(await rejection(as(bystander, (s) => getTrip(s, tripA, clock)))).not.toBeNull();
       expect((await as(bystander, (s) => listTrips(s))).map((x) => x.id)).not.toContain(tripA);
     });
+
+    it('keeps a draft to its traveller, even from the people whose scope covers them', async () => {
+      const draft = await as(asha, (s) => saveTrip(s, null, trip()));
+      for (const actor of [lead, hr, finance]) {
+        expect(await rejection(as(actor, (s) => getTrip(s, draft.id, clock)))).not.toBeNull();
+        expect((await as(actor, (s) => listTrips(s))).map((x) => x.id)).not.toContain(draft.id);
+      }
+      expect((await as(asha, (s) => getTrip(s, draft.id, clock))).trip.status).toBe('draft');
+    });
   });
 });

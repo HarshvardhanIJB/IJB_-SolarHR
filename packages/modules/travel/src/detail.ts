@@ -302,6 +302,8 @@ export async function getTrip(
     if (!(e instanceof NotFoundError)) throw e;
     trip = await ownTrip(s, id, false);
   }
+  // A draft has not been asked of anyone: it is the traveller's only, whatever a scope covers.
+  if (trip.status === 'draft' && trip.claimantUserId !== s.actor.userId) throw new NotFoundError();
   const [summary] = await summariesOf(s, [trip]);
   const legRows = await s.tx
     .select()
