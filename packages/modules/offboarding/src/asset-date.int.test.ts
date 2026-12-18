@@ -8,7 +8,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { issueHandover } from '@solarhr/module-assets';
+import { cancelClearance, issueHandover, openClearance } from '@solarhr/module-assets';
 import { demoAssetId, seedAssetsForTest } from '@solarhr/module-assets/testing';
 import { seedSettlementsForTest } from '@solarhr/module-settlements/testing';
 import { decideExit, openExitAssetClearance, raiseExit } from './index';
@@ -102,5 +102,28 @@ describe.skipIf(!gate.available)('the asset clearance of an exit (database)', ()
       .from(assetClearances)
       .where(eq(assetClearances.personId, person()));
     expect(clearance!.clearanceDate).toBe(left);
+
+    // The same from the assets screens, which name no date: what is held was issued before that exit.
+    await rewrite(`update asset_holdings set issued_on = $2 where person_id = $1`, [
+      person(),
+      addDays(today, -40),
+    ]);
+    const openedOn = async () => {
+      const opened = await as(hrAdmin, (s) => openClearance(s, { personId: person() }));
+      const [row] = await t.client.db
+        .select()
+        .from(assetClearances)
+        .where(eq(assetClearances.id, opened.id));
+      await as(hrAdmin, (s) => cancelClearance(s, opened.id));
+      return row!.clearanceDate;
+    };
+    await as(hrAdmin, (s) => cancelClearance(s, clearance!.id));
+    expect(await openedOn()).toBe(left);
+    // Issued since the rehire: no earlier exit is being cleared, so today.
+    await rewrite(`update asset_holdings set issued_on = $2 where person_id = $1`, [
+      person(),
+      today,
+    ]);
+    expect(await openedOn()).toBe(today);
   });
 });
