@@ -111,6 +111,19 @@ export function settlementOpen(trip: Pick<TripRow, 'status' | 'advancePaidPaise'
   );
 }
 
+/**
+ * Actuals are entered only while the settlement is not confirmed: after that the figures are fixed, so a
+ * bill added later would be approved and never paid. Every path that enters or hands them in asks here.
+ */
+export async function assertActualsOpen(s: ScopedSession, trip: TripRow): Promise<void> {
+  if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
+  const [done] = await s.tx
+    .select({ id: travelSettlements.id })
+    .from(travelSettlements)
+    .where(eq(travelSettlements.tripId, trip.id));
+  if (done) throw new ConflictError('errors.travel.settlementClosed');
+}
+
 export async function claimOfTrip(s: ScopedSession, tripId: string): Promise<ClaimRow | null> {
   const [row] = await s.tx
     .select()
@@ -125,7 +138,7 @@ export async function claimOfTrip(s: ScopedSession, tripId: string): Promise<Cla
 /** The actuals claim of a trip, made when the traveller first needs it (one per trip). */
 export async function startActuals(s: ScopedSession, tripId: string): Promise<ClaimRow> {
   const trip = await ownTrip(s, tripId);
-  if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
+  await assertActualsOpen(s, trip);
   const existing = await claimOfTrip(s, trip.id);
   if (existing) return existing;
   const purpose = `Trip ${trip.serial ?? ''}: ${trip.purpose}`.slice(0, PURPOSE_MAX);
@@ -247,7 +260,7 @@ export async function addActualBill(
   facts: FactsInput,
 ) {
   const trip = await ownTrip(s, tripId);
-  if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
+  await assertActualsOpen(s, trip);
   const clean = checkFacts(await categoryKindOn(s, trip, bill.categoryCode), facts);
   await checkStay(s, trip, null, clean);
   const claim = await startActuals(s, tripId);
@@ -275,7 +288,7 @@ export async function updateActualBill(
   facts: FactsInput,
 ) {
   const trip = await ownTrip(s, tripId);
-  if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
+  await assertActualsOpen(s, trip);
   await billOfTrip(s, trip, billId);
   const clean = checkFacts(await categoryKindOn(s, trip, bill.categoryCode), facts);
   await checkStay(s, trip, billId, clean);
@@ -290,7 +303,7 @@ export async function removeActualBill(
   billId: string,
 ): Promise<void> {
   const trip = await ownTrip(s, tripId);
-  if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
+  await assertActualsOpen(s, trip);
   await billOfTrip(s, trip, billId);
   await s.tx.delete(travelBillFacts).where(eq(travelBillFacts.billId, billId));
   await removeBill(s, billId);
@@ -359,7 +372,7 @@ export async function submitActuals(
 ): Promise<TripRow> {
   const at = options.now ?? clockNow();
   const trip = await ownTrip(s, tripId);
-  if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
+  await assertActualsOpen(s, trip);
   const claim = await claimOfTrip(s, trip.id);
   const bills = claim
     ? await s.tx.select().from(expenseBills).where(eq(expenseBills.claimId, claim.id))

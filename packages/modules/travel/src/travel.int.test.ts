@@ -75,6 +75,7 @@ import {
   recoverWithRun,
   saveTrip,
   setTravelClockOverride,
+  startActuals,
   submitActuals,
   submitTrip,
   tripApprovers,
@@ -1379,6 +1380,35 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect((await tripRow(id)).actualsApprovedOn).toBe('2026-12-20');
       const done = await as(payer, (s) => confirmSettlement(s, id, { now: clock }));
       expect(done.sentForApproval).toBe(false);
+    });
+
+    it('takes no more actuals once finance has confirmed, even with the balance still to pay', async () => {
+      const id = (
+        await db()
+          .select()
+          .from(travelTrips)
+          .where(eq(travelTrips.purpose, 'One day at the Indore site'))
+      )[0]!.id;
+      expect((await tripRow(id)).settledOn).toBeNull();
+      const bill = {
+        billDate: '2026-12-15',
+        categoryCode: 'LOCAL_TRAVEL',
+        vendor: 'Demo Cabs',
+        description: 'Cab, entered too late',
+        amountPaise: rupees(100),
+      };
+      for (const attempt of [
+        as(asha, (s) => startActuals(s, id)),
+        as(asha, (s) => addActualBill(s, id, bill, { kind: 'other' })),
+        as(asha, (s) => submitActuals(s, id, {}, { now: clock })),
+        as(asha, (s) =>
+          markTravelled(s, id, { startOn: '2026-12-14', returnOn: '2026-12-15' }, { now: clock }),
+        ),
+      ])
+        expect((await rejection(attempt))?.message).toBe('errors.travel.settlementClosed');
+      expect(await db().select().from(expenseClaims).where(eq(expenseClaims.tripId, id))).toEqual(
+        [],
+      );
     });
   });
 

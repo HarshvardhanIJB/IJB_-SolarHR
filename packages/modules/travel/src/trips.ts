@@ -1,5 +1,5 @@
 import { asc, eq } from '@solarhr/db/orm';
-import { travelLegs, travelTrips } from '@solarhr/db';
+import { travelLegs, travelSettlements, travelTrips } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -339,6 +339,14 @@ export async function markTravelled(
   const again = trip.status === 'travelled' && trip.actualsSubmittedOn === null;
   if (!['approved', 'advance_paid'].includes(trip.status) && !again)
     throw new ConflictError('errors.travel.notTravelable');
+  // Once finance has confirmed the figures the days are fixed with them.
+  if (again) {
+    const [confirmed] = await s.tx
+      .select({ id: travelSettlements.id })
+      .from(travelSettlements)
+      .where(eq(travelSettlements.tripId, trip.id));
+    if (confirmed) throw new ConflictError('errors.travel.settlementClosed');
+  }
   if (trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null)
     throw new ConflictError('errors.travel.advanceNotPaid');
   const today = await orgToday(s, at);
