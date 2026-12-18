@@ -197,6 +197,7 @@ CREATE UNIQUE INDEX "loan_changes_pending_uq" ON "loan_changes" USING btree ("lo
 CREATE UNIQUE INDEX "loan_instalments_no_uq" ON "loan_instalments" USING btree ("loan_id","no");--> statement-breakpoint
 CREATE INDEX "loan_instalments_due_idx" ON "loan_instalments" USING btree ("org_id","status","due_month");--> statement-breakpoint
 CREATE INDEX "loan_recoveries_loan_idx" ON "loan_recoveries" USING btree ("loan_id","on_date");--> statement-breakpoint
+CREATE UNIQUE INDEX "loan_recoveries_run_uq" ON "loan_recoveries" USING btree ("run_id","instalment_id","kind") WHERE "loan_recoveries"."run_id" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "loans_serial_uq" ON "loans" USING btree ("org_id","serial");--> statement-breakpoint
 CREATE INDEX "loans_person_idx" ON "loans" USING btree ("person_id","status");--> statement-breakpoint
 CREATE UNIQUE INDEX "pay_revisions_assignment_uq" ON "pay_revisions" USING btree ("assignment_id");--> statement-breakpoint

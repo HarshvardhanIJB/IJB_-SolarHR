@@ -1,5 +1,5 @@
 {
-  "id": "b43833bc-2e32-44db-8a3c-ca06cfd377cd",
+  "id": "4cd73ab0-887e-4851-b311-c215bd00dbf4",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -50119,6 +50119,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "loan_recoveries_run_uq": {
+          "name": "loan_recoveries_run_uq",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "instalment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"loan_recoveries\".\"run_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}

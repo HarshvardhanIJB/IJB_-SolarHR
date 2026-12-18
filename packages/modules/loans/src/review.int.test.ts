@@ -238,4 +238,30 @@ describe.skipIf(!gate.available)('review findings: loans (database)', () => {
     ).rejects.toMatchObject({ code: 'errors.loans.ownLoan' });
     expect((await as(borrower, (s) => getLoan(s, loanId))).can.requestChange).toBe(false);
   });
+
+  it('11: cannot record the same run taking from the same instalment twice', async () => {
+    const [taken] = await db()
+      .select()
+      .from(loanRecoveries)
+      .where(eq(loanRecoveries.kind, 'instalment'))
+      .limit(1);
+    expect(taken!.runId).not.toBeNull();
+    const refused = await db()
+      .insert(loanRecoveries)
+      .values({
+        orgId: taken!.orgId,
+        loanId: taken!.loanId,
+        instalmentId: taken!.instalmentId,
+        runId: taken!.runId,
+        kind: taken!.kind,
+        amountPaise: 1n,
+        onDate: taken!.onDate,
+      })
+      .then(
+        () => 'stored',
+        (error: { cause?: { message?: string }; message: string }) =>
+          `${error.message} ${error.cause?.message ?? ''}`,
+      );
+    expect(refused).toContain('loan_recoveries_run_uq');
+  });
 });

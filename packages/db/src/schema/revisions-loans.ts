@@ -216,6 +216,10 @@ export const loanRecoveries = pgTable(
   },
   (t) => [
     index('loan_recoveries_loan_idx').on(t.loanId, t.onDate),
+    // A run takes from one instalment once, however often anything is tried again.
+    uniqueIndex('loan_recoveries_run_uq')
+      .on(t.runId, t.instalmentId, t.kind)
+      .where(sql`${t.runId} is not null`),
     check('loan_recoveries_amount_ck', sql`${t.amountPaise} > 0`),
     check(
       'loan_recoveries_kind_ck',
