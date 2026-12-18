@@ -231,7 +231,7 @@ test('an employee who never joined through the module acknowledges a policy from
   // The home carries one row for it, which leads to the Company page and not to the joiner's welcome.
   const row = page.getByTestId('need-acknowledgement');
   await expect(row).toBeVisible();
-  await expect(row).toContainText(title);
+  await expect(row).toContainText('1 policy to acknowledge');
   await row.click();
   await expect(page).toHaveURL(/\/staff\/company$/);
   await hydrated(page);
