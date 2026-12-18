@@ -491,7 +491,7 @@ function MineList({
                       {t('mine.someoneElse')}
                     </span>
                   </span>
-                  <RequestStatus status={row.status} />
+                  <RequestStatus status={row.status} closedByHr={row.closedByHr} />
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-3" />
                 </button>
               </li>

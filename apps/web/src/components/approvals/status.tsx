@@ -14,15 +14,19 @@ const TONES = {
 
 /** Where a request stands, in words: a pending one says which step it waits on. */
 export function RequestStatus({
-  status,
+  status: engineStatus,
   stepName,
+  closedByHr = false,
   className,
 }: {
   status: string;
   stepName?: string | null;
+  /** Staff closed it by hand: a withdrawn request then reads "Closed by HR", not "Taken back". */
+  closedByHr?: boolean;
   className?: string;
 }) {
   const t = useTranslations('home.inbox.status');
+  const status = engineStatus === 'withdrawn' && closedByHr ? 'closed_by_hr' : engineStatus;
   const tone = TONES[status as keyof typeof TONES] ?? 'neutral';
   const label =
     status === 'pending' && stepName

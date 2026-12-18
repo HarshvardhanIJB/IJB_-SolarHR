@@ -291,7 +291,7 @@ function MyRequests({ requests }: { requests: HomeData['requests'] }) {
                     {r.status === 'pending' && r.stepName ? ` · ${r.stepName}` : ''}
                   </span>
                 </span>
-                <RequestStatus status={r.status} />
+                <RequestStatus status={r.status} closedByHr={r.closedByHr} />
               </Link>
             </li>
           ))}
