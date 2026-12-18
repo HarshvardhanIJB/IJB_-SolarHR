@@ -76,6 +76,8 @@ export function useAccess() {
       types: has('leave.type.read'),
       typeManage: has('leave.type.manage'),
       policy: has('leave.policy.read'),
+      // The rules studio the policy is edited in opens only to a grant that reads rule packs.
+      rules: has('rules.pack.read'),
       balancesWide: wide('leave.balance.read'),
       adjustments: has('leave.adjustment.read'),
       adjustmentRequest: has('leave.adjustment.request'),

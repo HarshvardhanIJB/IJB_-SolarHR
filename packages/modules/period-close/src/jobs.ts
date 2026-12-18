@@ -36,7 +36,8 @@ async function remindOrg(db: Database, orgId: string, now: Date): Promise<number
       .select()
       .from(periodCloseSettings)
       .where(eq(periodCloseSettings.orgId, orgId));
-    const entities = [...new Set(settings.map((x) => x.legalEntityId))];
+    // A fixed order: periods are created (and locked) entity by entity.
+    const entities = [...new Set(settings.map((x) => x.legalEntityId))].sort();
     for (const legalEntityId of entities) {
       const cycle = settings.filter((x) => x.legalEntityId === legalEntityId);
       const periods = await materialisePeriods(t, {

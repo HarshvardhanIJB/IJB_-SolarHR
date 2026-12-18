@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, lte } from '@solarhr/db/orm';
 import { legalEntities, periodCloseSettings, periodClosePeriods, type Database } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { AUDIT } from './constants';
+import { lockFor, periodsLock } from './locks';
 import { require_, trustedSession } from './context';
 import { periodClosePermissions as p } from './permissions';
 import { periodsResource, settingsResource } from './resources';
@@ -187,23 +188,41 @@ export async function materialisePeriods(
   input: { legalEntityId: string; from: string; to: string },
 ): Promise<PeriodRow[]> {
   const spans = await generatedSpans(t, input.legalEntityId, input);
-  const out: PeriodRow[] = [];
-  for (const span of spans) {
-    const [existing] = await t.tx
+  if (spans.length === 0) return [];
+  const read = async (from: string) => {
+    const [row] = await t.tx
       .select()
       .from(periodClosePeriods)
       .where(
         and(
           eq(periodClosePeriods.orgId, t.actor.orgId),
           eq(periodClosePeriods.legalEntityId, input.legalEntityId),
-          eq(periodClosePeriods.fromDate, span.from),
+          eq(periodClosePeriods.fromDate, from),
         ),
       );
+    return row ?? null;
+  };
+  // Nearly every call only reads: when every period exists nothing is locked and nobody waits.
+  const found: PeriodRow[] = [];
+  for (const span of spans) {
+    const row = await read(span.from);
+    if (!row) break;
+    found.push(row);
+  }
+  if (found.length === spans.length) return found;
+  // Something is missing. Two requests that both find it missing must not both create it: the second
+  // waits here until the first has committed, reads again and inserts only what is still missing. The
+  // lock is held to the end of the transaction, so a caller that goes through several legal entities
+  // does so in a fixed order (sorted by id). The unique index below is the last line of defence.
+  await lockFor(t, periodsLock(t.actor.orgId, input.legalEntityId));
+  const out: PeriodRow[] = [];
+  for (const span of spans) {
+    const existing = await read(span.from);
     if (existing) {
       out.push(existing);
       continue;
     }
-    const [row] = await t.tx
+    const [inserted] = await t.tx
       .insert(periodClosePeriods)
       .values({
         orgId: t.actor.orgId,
@@ -214,14 +233,26 @@ export async function materialisePeriods(
         cutOffDate: span.cutOffDate,
         status: 'open',
       })
+      .onConflictDoNothing({
+        target: [
+          periodClosePeriods.orgId,
+          periodClosePeriods.legalEntityId,
+          periodClosePeriods.fromDate,
+        ],
+      })
       .returning();
+    if (!inserted) {
+      // Another request made it first: use its row. Only the call that inserts writes the audit entry.
+      out.push((await read(span.from))!);
+      continue;
+    }
     await t.audit({
       action: 'period_close.period.generated',
       entityType: AUDIT.period,
-      entityId: row!.id,
+      entityId: inserted.id,
       after: { legalEntityId: input.legalEntityId, from: span.from, to: span.to },
     });
-    out.push(row!);
+    out.push(inserted);
   }
   return out;
 }
