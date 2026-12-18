@@ -290,6 +290,7 @@ export async function createCycle(s: ScopedSession, input: CycleInput): Promise<
     gradeIds: [],
     questions: DEFAULT_QUESTIONS,
     ratingScale: DEFAULT_RATING_SCALE,
+    peersMin: 3,
     createdBy: s.actor.userId,
     updatedBy: s.actor.userId,
   });

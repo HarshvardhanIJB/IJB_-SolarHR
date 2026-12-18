@@ -27,6 +27,7 @@ import {
 } from '@solarhr/core';
 import { personCondition } from '@solarhr/module-people';
 import { AUDIT, type CycleStage, type CycleStatus, type InputKind } from './constants';
+import { now as clockNow } from './clock';
 import { goalsOfPerson, type GoalView } from './goals';
 import {
   inScope,
@@ -364,12 +365,16 @@ export async function getReview(s: ScopedSession, reviewId: string): Promise<Rev
       byName: userNames.get(c.byUserId) ?? null,
       at: c.createdAt.toISOString(),
     })),
+    // Named answers in name order; anonymous ones stay in the order of their random ids, which says
+    // nothing about who was nominated when.
     peerAnswers: showPeers
-      ? peerRows.map((r) => ({
-          authorName: visible.peerNames ? (names.get(r.authorPersonId) ?? null) : null,
-          answers: r.answers,
-          rating: r.rating,
-        }))
+      ? peerRows
+          .map((r) => ({
+            authorName: visible.peerNames ? (names.get(r.authorPersonId) ?? null) : null,
+            answers: r.answers,
+            rating: r.rating,
+          }))
+          .sort((a, b) => (a.authorName ?? '').localeCompare(b.authorName ?? ''))
       : [],
     peersTooFew: visible.peerInputs && !showPeers && peerRows.length > 0,
     nominations: nominationRows.map((n) => ({
@@ -512,7 +517,7 @@ async function saveInput(
     const missing = missingAnswers(template.questions, kind, answers, rating);
     if (missing.length > 0) throw new ValidationError('errors.performance.answersMissing');
   }
-  const now = new Date();
+  const now = clockNow();
   const [row] = await s.tx
     .insert(performanceReviewInputs)
     .values({
@@ -575,7 +580,7 @@ export async function saveSelfReview(
   if (submit) {
     await s.tx
       .update(performanceReviews)
-      .set({ selfSubmittedAt: new Date(), updatedBy: s.actor.userId })
+      .set({ selfSubmittedAt: clockNow(), updatedBy: s.actor.userId })
       .where(eq(performanceReviews.id, review.id));
   }
   return getReview(s, reviewId);
@@ -602,7 +607,7 @@ export async function saveManagerReview(
     await s.tx
       .update(performanceReviews)
       .set({
-        managerSubmittedAt: new Date(),
+        managerSubmittedAt: clockNow(),
         managerRating: view.rating,
         updatedBy: s.actor.userId,
       })
@@ -740,7 +745,7 @@ export async function decidePeer(
     throw new ValidationError('errors.performance.reason');
   await s.tx
     .update(performancePeerNominations)
-    .set({ status: decision, decidedBy: s.actor.userId, decidedAt: new Date(), reason: why })
+    .set({ status: decision, decidedBy: s.actor.userId, decidedAt: clockNow(), reason: why })
     .where(eq(performancePeerNominations.id, nominationId));
   await s.audit({
     action: `performance.peer.${decision}`,
@@ -901,7 +906,7 @@ export async function acknowledgeReview(
   if (text && text.length > 1000) throw new ValidationError('errors.performance.answerLength');
   await s.tx
     .update(performanceReviews)
-    .set({ acknowledgedAt: new Date(), acknowledgementNote: text, updatedBy: s.actor.userId })
+    .set({ acknowledgedAt: clockNow(), acknowledgementNote: text, updatedBy: s.actor.userId })
     .where(eq(performanceReviews.id, reviewId));
   await s.audit({
     action: 'performance.review.acknowledge',

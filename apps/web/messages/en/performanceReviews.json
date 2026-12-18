@@ -47,7 +47,7 @@
     "withdrawn": "Nomination withdrawn",
     "rule": "{min, plural, =0 {You may nominate up to {max} colleagues.} one {Nominate at least # colleague, and up to {max}.} other {Nominate at least # colleagues, and up to {max}.}}",
     "named": "The peers who write about you are named to you after HR releases the cycle.",
-    "anonymous": "Peers stay anonymous: you read what they wrote but not who wrote it.",
+    "anonymous": "Peers stay anonymous. You read their answers only if at least {count} of them answer, and never who wrote what.",
     "approval": "Your manager approves the peers you nominate. Nobody reviews themselves.",
     "none": "You have not nominated anyone yet.",
     "listLabel": "Your nominated peers",
@@ -63,8 +63,7 @@
     "noMatches": "No colleague matches that name.",
     "resultsLabel": "Colleagues found",
     "nominateLabel": "Nominate {name} as a peer",
-    "nominate": "Nominate",
-    "anonymousNeeded": "Peers are anonymous: you read their answers only if at least {count} peers answer, so nominate at least {count} colleagues who will."
+    "nominate": "Nominate"
   },
   "result": {
     "lockedTitle": "Your manager’s review and your rating are shared when HR releases the cycle",
@@ -150,7 +149,8 @@
     "manager": "Manager review",
     "rating": "Rating",
     "outcome": "Release",
-    "search": "Search people"
+    "search": "Search people",
+    "ratingShort": "Rating {rating}"
   },
   "record": {
     "loading": "Loading the review",

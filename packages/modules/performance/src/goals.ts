@@ -302,7 +302,11 @@ export async function listGoals(s: ScopedSession, input: ListGoalsInput): Promis
           cycleFilter,
         ),
       )
-      .orderBy(desc(performanceGoals.weight), asc(performanceGoals.dueDate));
+      .orderBy(
+        desc(performanceGoals.weight),
+        asc(performanceGoals.dueDate),
+        asc(performanceGoals.title),
+      );
     return viewsOf(s, rows);
   }
   const condition = await personCondition(s, p['performance.goal.read']);
@@ -321,7 +325,7 @@ export async function listGoals(s: ScopedSession, input: ListGoalsInput): Promis
         input.departmentId ? eq(performanceGoals.departmentId, input.departmentId) : undefined,
       ),
     )
-    .orderBy(asc(people.fullName), desc(performanceGoals.weight));
+    .orderBy(asc(people.fullName), desc(performanceGoals.weight), asc(performanceGoals.title));
   return viewsOf(
     s,
     rows.map((r) => r.goal),
@@ -935,6 +939,9 @@ export async function alignmentTree(
     node.rollupPct = weight === 0 ? null : Math.floor(done / weight);
     return node.rollupPct;
   };
+  // The same order every time, whatever the database returned first.
+  for (const node of nodes.values())
+    node.children.sort((a, b) => a.goal.title.localeCompare(b.goal.title));
   for (const root of roots) roll(root);
   const rank = { company: 0, department: 1, individual: 2 } as const;
   roots.sort(
@@ -960,6 +967,6 @@ export async function goalsOfPerson(
         cycleId ? eq(performanceGoals.cycleId, cycleId) : undefined,
       ),
     )
-    .orderBy(desc(performanceGoals.weight));
+    .orderBy(desc(performanceGoals.weight), asc(performanceGoals.title));
   return viewsOf(s, rows);
 }

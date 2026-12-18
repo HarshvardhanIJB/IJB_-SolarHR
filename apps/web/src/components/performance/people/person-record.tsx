@@ -27,6 +27,7 @@ import { GiveFeedbackSheet } from './give-feedback';
 import { MeetingList } from './meeting-list';
 import { NewOneOnOneSheet } from './new-one-on-one';
 import type { PickedPerson } from './person-picker';
+import { useManagesOneOnOnes } from './use-manages';
 
 const CONFIDENCE_TONE = {
   on_track: 'positive',
@@ -95,6 +96,7 @@ export function PersonRecord({ personId }: { personId: string }) {
   const about = trpc.performance.feedback.about.useQuery({ personId }, { retry: false });
   const [giving, setGiving] = useState(false);
   const [creating, setCreating] = useState(false);
+  const manages = useManagesOneOnOnes();
 
   if (person.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
   if (person.isError || !person.data) {
@@ -225,7 +227,7 @@ export function PersonRecord({ personId }: { personId: string }) {
         </TabPanel>
 
         <TabPanel value="meetings" data-testid="person-panel-meetings">
-          {!isSelf && (
+          {!isSelf && manages && (
             <div className="mb-4 flex justify-end">
               <Button
                 leading={<Plus aria-hidden="true" />}

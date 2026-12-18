@@ -296,13 +296,19 @@ function TeamTable({ rows, empty }: { rows: TeamRow[]; empty: ReactNode }) {
                 )}
               </p>
             </div>
-            <span className="num shrink-0 text-callout">{ratingText(r)}</span>
+            <span className="num shrink-0 text-callout">
+              {t('ratingShort', { rating: ratingText(r) })}
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-caption text-text-2">{t('self')}</span>
-            <DoneBadge yes={r.selfSubmitted} />
-            <span className="text-caption text-text-2">{t('manager')}</span>
-            <DoneBadge yes={r.managerSubmitted} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="text-caption text-text-2">{t('self')}</span>
+              <DoneBadge yes={r.selfSubmitted} />
+            </span>
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+              <span className="text-caption text-text-2">{t('manager')}</span>
+              <DoneBadge yes={r.managerSubmitted} />
+            </span>
             <OutcomeBadge row={r} />
           </div>
           <p className="text-caption text-text-2">

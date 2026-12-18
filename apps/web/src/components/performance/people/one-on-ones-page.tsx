@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { trpc } from '../../../trpc/client';
 import { MeetingList } from './meeting-list';
 import { NewOneOnOneSheet } from './new-one-on-one';
+import { useManagesOneOnOnes } from './use-manages';
 import type { PickedPerson } from './person-picker';
 
 /** Names the person the list is narrowed to (`?with=`), with a way back to all meetings. */
@@ -41,6 +42,7 @@ function FilterNote({ personId }: { personId: string }) {
 export function OneOnOnesPage({ withPersonId }: { withPersonId?: string | undefined }) {
   const t = useTranslations('performanceFeedback.oneOnOnes');
   const [creating, setCreating] = useState(false);
+  const manages = useManagesOneOnOnes();
   const newButton = (primary: boolean) => (
     <Button
       variant={primary ? 'primary' : 'secondary'}
@@ -57,7 +59,11 @@ export function OneOnOnesPage({ withPersonId }: { withPersonId?: string | undefi
   return (
     <div data-testid="one-on-ones-page">
       <CollectionPage
-        header={{ title: t('title'), subtitle: t('subtitle'), actions: newButton(true) }}
+        header={{
+          title: t('title'),
+          subtitle: t('subtitle'),
+          ...(manages ? { actions: newButton(true) } : {}),
+        }}
         above={
           <div className="flex flex-col gap-3">
             <p className="text-callout text-text-2">{t('managerHint')}</p>
@@ -68,7 +74,7 @@ export function OneOnOnesPage({ withPersonId }: { withPersonId?: string | undefi
           <MeetingList
             withPersonId={withPersonId}
             emptyWith={withPersonId !== undefined}
-            emptyAction={newButton(false)}
+            {...(manages ? { emptyAction: newButton(false) } : {})}
             loadingLabel={t('loading')}
           />
         }

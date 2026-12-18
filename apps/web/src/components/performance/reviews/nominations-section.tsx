@@ -59,10 +59,9 @@ export function NominationsSection({ review }: { review: ReviewView }) {
     <div className="flex flex-col gap-4" data-testid="nominations">
       <div className="flex flex-col gap-1 text-callout text-text-2">
         <p data-testid="peers-rule">{t('rule', { min: peersMin, max: peersMax })}</p>
-        <p data-testid="peers-visibility">{peersNamed ? t('named') : t('anonymous')}</p>
-        {!peersNamed && (
-          <p data-testid="peers-anonymous-min">{t('anonymousNeeded', { count: anonymousMin })}</p>
-        )}
+        <p data-testid="peers-visibility">
+          {peersNamed ? t('named') : t('anonymous', { count: anonymousMin })}
+        </p>
         <p>{t('approval')}</p>
       </div>
 

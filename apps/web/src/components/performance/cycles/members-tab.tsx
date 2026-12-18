@@ -406,7 +406,7 @@ export function MembersTab({
         open={open && action?.kind === 'manager'}
         onOpenChange={setOpen}
         title={t('managerTitle', { name })}
-        description={t('managerText')}
+        description={t('managerText', { name })}
         confirmLabel={t('setManager')}
         pending={setManagerOf.isPending}
         error={failure}

@@ -10,6 +10,7 @@ import {
   STORY,
 } from './env';
 import { expectNoRawKeys, expectNoSidewaysScroll } from './helpers';
+import { DATE_TEXT, expectScreen } from '../shared/screen';
 import { closePerformanceDb, readIds, type StoryIds } from './support';
 
 /*
@@ -349,7 +350,7 @@ const screens: Screen[] = [
         page.getByText(`${PEOPLE.asha} will not see which peer wrote what. You and HR can.`),
       ).toBeVisible();
       await expect(
-        page.getByText('At least 2 peers are needed, and up to 5 are allowed.'),
+        page.getByText('At least 3 peers are needed, and up to 5 are allowed.'),
       ).toBeVisible();
       await expect(page.getByTestId('nomination')).toHaveCount(2);
       await expect(page.locator('[data-testid="nomination"][data-status="nominated"]')).toHaveCount(
@@ -667,6 +668,8 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoAxeViolations(page, name);
         await expectNoRawKeys(page, name);
         if (phone) await expectNoSidewaysScroll(page, name);
+        // Feedback, notes and history carry the day they were written, on the database's own clock.
+        await expectScreen(page, `${screen.name}-${theme}.png`, { fixedText: DATE_TEXT });
       });
     });
   }
