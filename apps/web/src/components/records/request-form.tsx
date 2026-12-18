@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  birthDateStart,
   Button,
   Checkbox,
   Field,
@@ -217,6 +218,7 @@ export function RequestForm({
         />
       ) : field.type === 'date' ? (
         <DateField
+          {...(field.name === 'dateOfBirth' ? { openOn: birthDateStart(today) } : {})}
           value={String(current(field.name))}
           onChange={(v) => setValues((s) => ({ ...s, [field.name]: v }))}
         />

@@ -39,6 +39,7 @@ export function TextField({
   max,
   min,
   today,
+  openOn,
   error,
   autoComplete,
   testId,
@@ -54,6 +55,8 @@ export function TextField({
   min?: string | undefined;
   /** The organisation's today; the date picker opens on it (type "date" only). */
   today?: string | undefined;
+  /** Where the date picker opens while nothing is chosen (a date of birth: decades back). */
+  openOn?: string | undefined;
   error?: string | undefined;
   autoComplete?: string | undefined;
   testId?: string | undefined;
@@ -74,6 +77,7 @@ export function TextField({
             {...(min ? { min } : {})}
             {...(max ? { max } : {})}
             {...(today ? { today } : {})}
+            {...(openOn ? { openOn } : {})}
             className={BOX}
           />
         </div>

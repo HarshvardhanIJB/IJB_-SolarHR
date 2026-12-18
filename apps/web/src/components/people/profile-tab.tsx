@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  birthDateStart,
   Badge,
   Banner,
   Button,
@@ -21,6 +22,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { EMAIL, isMobile, PINCODE, useFormState, type FormRules } from './form';
 import { EditSheet } from './edit-sheet';
 import { todayISO, useErrorText, useLooseT, type FullProfile } from './hooks';
@@ -167,6 +169,7 @@ function DetailsSheet({
   personId: string;
   profile: FullProfile;
 }) {
+  const orgToday = useOrgToday();
   const t = useTranslations('people.profile');
   const save = useSave();
   const mutation = trpc.people.profile.updateDetails.useMutation();
@@ -239,6 +242,7 @@ function DetailsSheet({
       </Field>
       <Field label={t('dateOfBirth')} optionalLabel={t('optional')}>
         <DatePicker
+          openOn={birthDateStart(orgToday)}
           value={form.values.dateOfBirth || null}
           onValueChange={(v) => form.set('dateOfBirth', v ?? '')}
         />
@@ -908,6 +912,7 @@ function RowSheet({
   row: ListRow | null;
   onClose: () => void;
 }) {
+  const orgToday = useOrgToday();
   const t = useLooseT(`people.${section}`);
   const save = useSave();
   const mutation = trpc.people.profile.saveRow.useMutation();
@@ -1029,6 +1034,7 @@ function RowSheet({
         <>
           <Field label={t('dateOfBirth')} optionalLabel={t('optional')}>
             <DatePicker
+              openOn={birthDateStart(orgToday)}
               value={v.dateOfBirth || null}
               onValueChange={(d) => form.set('dateOfBirth', d ?? '')}
             />

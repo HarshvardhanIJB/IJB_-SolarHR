@@ -240,12 +240,14 @@ export function DateField({
   min,
   max,
   testId,
+  openOn,
 }: {
   value: string;
   onChange: (value: string) => void;
   min?: string;
   max?: string;
   testId?: string;
+  openOn?: string;
 }) {
   const today = useOrgToday();
   const picker = (
@@ -253,6 +255,7 @@ export function DateField({
       value={value || null}
       onValueChange={(d) => onChange(d ?? '')}
       today={today}
+      {...(openOn ? { openOn } : {})}
       {...(min ? { min } : {})}
       {...(max ? { max } : {})}
     />

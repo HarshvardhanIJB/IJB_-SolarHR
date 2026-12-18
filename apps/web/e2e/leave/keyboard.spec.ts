@@ -1,12 +1,11 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
-import { typeDate } from '../shared/pick-date';
 import { EMPLOYEE_STATE } from './env';
 import { closeLeaveDb, removeLeaveData, restoreClocks, setLeaveClock } from './support';
 
 /*
  * The apply-and-withdraw path with the keyboard only: tab to the apply button, open the sheet, choose a
- * type from the list, pick the dates, write a reason, send, then open the request and withdraw it. No
+ * type from the list, type the dates, write a reason, send, then open the request and withdraw it. No
  * mouse. This is the last leave project, so it also puts the attendance and leave clock files back as it found them
  * and removes everything this package created (its people, seats, calendar and leave).
  */
@@ -66,12 +65,10 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
     'Casual leave',
   );
 
-  // The first day is picked in the date picker with the keyboard; the last day follows it.
+  // The first day is typed, day month year, on the date field; the last day follows it.
   await tabTo(page, '[role="dialog"] button[aria-haspopup="dialog"]');
+  await page.keyboard.type('20032030', { delay: 50 });
   await page.keyboard.press('Enter');
-  // The popover gives focus to its first button (the previous month); the day is Tabs further.
-  await tabTo(page, '[role="grid"] button[tabindex="0"]');
-  await typeDate(page, '2030-03-20');
   await expect(page.getByTestId('leave-total')).toHaveText('Total: 1 day');
 
   await tabTo(page, 'textarea');

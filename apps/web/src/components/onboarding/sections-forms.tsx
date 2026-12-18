@@ -1,6 +1,6 @@
 'use client';
 
-import { Banner, Button, formatDate } from '@solarhr/ui';
+import { birthDateStart, Banner, Button, formatDate } from '@solarhr/ui';
 import { useEffect, useState } from 'react';
 import { FormSignPanel } from './form-sign';
 import { ConsentRow, Repeater, SectionCard, SelectField, TextField, YesNoField } from './fields';
@@ -172,6 +172,7 @@ function NomineeEditor({
                     type="date"
                     max={today}
                     today={today}
+                    openOn={birthDateStart(today)}
                     value={row.dateOfBirth}
                     onChange={(x) => set({ dateOfBirth: x })}
                   />

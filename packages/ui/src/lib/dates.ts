@@ -109,3 +109,68 @@ export function monthLabel(iso: ISODate, locale: string): string {
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
+
+/** The date, moved inside [min, max] when it is outside. */
+export function clampDate(iso: ISODate, min?: ISODate, max?: ISODate): ISODate {
+  if (min && iso < min) return min;
+  if (max && iso > max) return max;
+  return iso;
+}
+
+/**
+ * The years a year list offers: those of `min` and `max`. A field without a bound goes a hundred
+ * years back (dates of birth) and twenty ahead (passport expiry), and always includes `shown`.
+ */
+export function yearRange(
+  shown: number,
+  today: ISODate,
+  min?: ISODate,
+  max?: ISODate,
+): { from: number; to: number } {
+  const year = Number(today.slice(0, 4));
+  return {
+    from: min ? Number(min.slice(0, 4)) : Math.min(year - 100, shown),
+    to: max ? Number(max.slice(0, 4)) : Math.max(year + 20, shown),
+  };
+}
+
+const MONTH_WORDS = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'oct',
+  'nov',
+  'dec',
+];
+
+/**
+ * A date typed day first: "05/10/2026", "5-10-2026", "5 Oct 2026" or "05102026". Null until it is
+ * complete (a four-digit year) and real (no 31 April).
+ */
+export function parseDayFirst(text: string): ISODate | null {
+  const typed = text.trim();
+  const match =
+    /^(\d{2})(\d{2})(\d{4})$/.exec(typed) ??
+    /^(\d{1,2})[\s./-]+(\d{1,2}|[A-Za-z]{3,9})[\s./-]+(\d{4})$/.exec(typed);
+  if (!match) return null;
+  const day = Number(match[1]);
+  const word = match[2]!;
+  const month = /^\d+$/.test(word)
+    ? Number(word)
+    : MONTH_WORDS.indexOf(word.slice(0, 3).toLowerCase()) + 1;
+  const year = Number(match[3]);
+  if (month < 1 || month > 12 || year < 1000) return null;
+  if (day < 1 || day > daysInMonth(`${year}-${pad2(month)}-01`)) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+/** Where a date of birth's picker opens while nothing is chosen: thirty years before today. */
+export function birthDateStart(today: ISODate): ISODate {
+  return addMonths(today, -30 * 12);
+}

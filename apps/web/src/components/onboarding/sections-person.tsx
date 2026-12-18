@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Card, Banner, formatDate } from '@solarhr/ui';
+import { birthDateStart, Button, Card, Banner, formatDate } from '@solarhr/ui';
 import { useState } from 'react';
 import {
   ConsentRow,
@@ -121,6 +121,7 @@ export function PersonalSection({ onDone }: { onDone?: () => void }) {
         type="date"
         max={flow.today}
         today={flow.today}
+        openOn={birthDateStart(flow.today)}
         value={v.dateOfBirth}
         onChange={(x) => form.patch({ dateOfBirth: x })}
         testId="dob"
@@ -499,6 +500,7 @@ export function FamilySection({ onDone }: { onDone?: () => void }) {
               type="date"
               max={flow.today}
               today={flow.today}
+              openOn={birthDateStart(flow.today)}
               value={row.dateOfBirth}
               onChange={(x) => set({ dateOfBirth: x })}
             />
