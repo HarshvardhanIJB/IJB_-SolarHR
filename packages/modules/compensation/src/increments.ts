@@ -405,7 +405,12 @@ export async function proposeIncrement(
 /** Approves or rejects many proposals at once: all of them or none (the first refusal stops it). */
 export async function decideIncrements(
   s: ScopedSession,
-  input: { cycleId: string; itemIds: string[]; decision: 'approve' | 'reject'; comment?: string },
+  input: {
+    cycleId: string;
+    itemIds: string[];
+    decision: 'approve' | 'reject';
+    comment?: string | undefined;
+  },
 ): Promise<{ decided: number }> {
   requirePermission(s, p['compensation.increment.manage']);
   const ids = [...new Set(input.itemIds)];

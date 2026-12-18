@@ -293,7 +293,7 @@ export interface RevisionRow {
 /** Revisions of the people in scope, newest first; optionally those of one employment. */
 export async function listRevisions(
   s: ScopedSession,
-  filter: { employmentId?: string; status?: string } = {},
+  filter: { employmentId?: string | undefined; status?: string | undefined } = {},
 ): Promise<RevisionRow[]> {
   requirePermission(s, p['compensation.revision.read']);
   const today = await orgToday(s.tx, s.actor.orgId);

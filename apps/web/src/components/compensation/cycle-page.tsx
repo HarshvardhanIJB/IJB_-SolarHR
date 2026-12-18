@@ -203,9 +203,9 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
                   <GradePill grade={r.gradeCode} />
                 </span>
               )}
-              bulkActions={
-                canManage && open
-                  ? (ids, clear) => {
+              {...(canManage && open
+                ? {
+                    bulkActions: (ids, clear) => {
                       const waiting = ids.filter((id) => pendingIds.has(id));
                       return (
                         <>
@@ -234,9 +234,9 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
                           </Button>
                         </>
                       );
-                    }
-                  : undefined
-              }
+                    },
+                  }
+                : {})}
             />
           )
         }

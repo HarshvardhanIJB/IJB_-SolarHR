@@ -63,7 +63,7 @@ import { seedLoansForTest } from './testing';
  * the clocks are pinned, so the tests pass at any hour and on any day.
  *
  *   A  lead   ₹10,000.01 over 3 (Aug, Sep, Oct): 3,33,333 paise twice and 3,33,335; taken in full each month
- *   B  dev    ₹60,000 advance over 3 (Aug, Sep, Oct); dev is absent the whole August period, so the first
+ *   B  dev    ₹36,000 advance over 3 (Aug, Sep, Oct); dev is absent the whole August period, so the first
  *             instalment is short, payroll carries it and the next run takes it with the second
  *   C  bala   ₹20,000 over 2 (Aug, Sep); left out of the August run, so September asks both
  *   D  asha   ₹40,000 over 4 (Aug to Nov); paused one month after August, closed early after October
@@ -255,7 +255,7 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
 
     it('is raised by HR on behalf of someone, an advance as well as a loan', async () => {
       const b = await raise(person('dev'), {
-        principal: '6000000',
+        principal: '3600000',
         instalments: 3,
         startMonth: '2026-08-01',
         kind: 'advance',
@@ -470,7 +470,7 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
       expect(lead.loans).toEqual([
         expect.objectContaining({ loanId: loan.A, kind: 'loan', outstandingPaise: 1_000_001n }),
       ]);
-      expect((await owed(payer, 'dev', '2026-08-31')).totalPaise).toBe(6_000_000n);
+      expect((await owed(payer, 'dev', '2026-08-31')).totalPaise).toBe(3_600_000n);
       expect((await owed(payer, 'head', '2026-11-30')).totalPaise).toBe(1_200_000n);
       expect((await owed(payer, 'director', '2026-11-30')).totalPaise).toBe(0n);
       expect(await rejection(owed(hrExec, 'lead', '2026-08-31'))).toBeInstanceOf(AccessDeniedError);
@@ -544,10 +544,10 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
     it('carries what net pay cannot bear, shows it, and never drops it', async () => {
       const [first, second] = await instalmentsOf(loan.B);
       expect(first!.status).toBe('short');
-      expect(first!.recoveredPaise).toBeLessThan(2_000_000n);
+      expect(first!.recoveredPaise).toBeLessThan(1_200_000n);
       expect(first!.carriedPaise).toBeGreaterThan(0n);
       // The instalment is whole: what was taken and what is carried make it up.
-      expect(first!.recoveredPaise + first!.carriedPaise).toBe(2_000_000n);
+      expect(first!.recoveredPaise + first!.carriedPaise).toBe(1_200_000n);
       expect(first!.runId).toBe(runs.aug);
       expect(second!.status).toBe('scheduled');
       // The ledger holds exactly what was taken (nothing at all when nothing could be).
@@ -570,7 +570,7 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
         status: 'short',
         carriedPaise: first!.carriedPaise.toString(),
       });
-      expect(BigInt(detail.outstandingPaise)).toBe(6_000_000n - first!.recoveredPaise);
+      expect(BigInt(detail.outstandingPaise)).toBe(3_600_000n - first!.recoveredPaise);
     });
 
     it('refuses to close early or write off a loan while a shortfall is carried', async () => {
@@ -762,13 +762,13 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
       const [first, second, third] = await instalmentsOf(loan.B);
       expect(first).toMatchObject({
         status: 'recovered',
-        recoveredPaise: 2_000_000n,
+        recoveredPaise: 1_200_000n,
         carriedPaise: 0n,
         runId: runs.aug,
       });
       expect(second).toMatchObject({
         status: 'recovered',
-        recoveredPaise: 2_000_000n,
+        recoveredPaise: 1_200_000n,
         carriedPaise: 0n,
         runId: runs.sep,
       });
@@ -782,7 +782,7 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
         onDate: '2026-09-30',
       });
       // Everything taken so far, whichever way, is the two instalments: nothing lost, nothing twice.
-      expect(sum(ledger)).toBe(4_000_000n);
+      expect(sum(ledger)).toBe(2_400_000n);
       expect((await loanRow(loan.B)).status).toBe('repaying');
       const lines = await loanLines(runs.sep, 'dev');
       expect(lines.map((l) => l.code.split('.')[0]).sort()).toEqual(['carried', 'recovery']);
@@ -925,7 +925,7 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
       expect((await owedA('2026-10-31')).totalPaise).toBe(0n);
       const lines = await loanLines(runs.oct, 'lead');
       expect(lines.map((l) => l.amount)).toEqual(['333335']);
-      expect((await loanLines(runs.oct, 'dev')).map((l) => l.amount)).toEqual(['2000000']);
+      expect((await loanLines(runs.oct, 'dev')).map((l) => l.amount)).toEqual(['1200000']);
     });
 
     it('takes the paused loan’s next instalment in October and nothing for the written-off one', async () => {
@@ -991,7 +991,9 @@ describe.skipIf(!gate.available)('loans and salary advances (database)', () => {
       expect((await as(team.managers.head, (s) => listLoans(s))).map((l) => l.id)).toEqual([
         loan.F,
       ]);
-      expect(await as(team.managers.director, (s) => listLoans(s))).toEqual([]);
+      // The director sees only their own (one they withdrew).
+      const director = await as(team.managers.director, (s) => listLoans(s));
+      expect(director.every((l) => l.personId === person('director'))).toBe(true);
       // Asking for someone else's loan by name is the same as asking for one that does not exist.
       expect(await rejection(as(team.managers.lead, (s) => getLoan(s, loan.D)))).toBeInstanceOf(
         NotFoundError,

@@ -254,7 +254,7 @@ async function carriedByLoan(
 /** Loans the caller may see (own, team or wider, by the role), newest first. */
 export async function listLoans(
   s: ScopedSession,
-  filter: { personId?: string; status?: LoanStatus } = {},
+  filter: { personId?: string | undefined; status?: LoanStatus | undefined } = {},
 ): Promise<LoanListRow[]> {
   requirePermission(s, p['loans.loan.read']);
   const rows = await s.tx

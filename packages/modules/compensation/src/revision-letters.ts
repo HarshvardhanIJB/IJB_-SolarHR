@@ -264,8 +264,8 @@ export async function signRevisionLetter(
   input: {
     revisionId: string;
     method: 'typed' | 'drawn';
-    typedName?: string | null;
-    drawnPng?: string | null;
+    typedName?: string | null | undefined;
+    drawnPng?: string | null | undefined;
   },
   deps: DocumentDeps = {},
 ): Promise<void> {
