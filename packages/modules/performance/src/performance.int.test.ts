@@ -1154,7 +1154,11 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       ).toBe('errors.performance.meetingNotFound');
       // The audit entry says that a note was added, never what it says.
       const entries = await db().select().from(auditLog).where(eq(auditLog.entityId, meeting.id));
-      expect(JSON.stringify(entries)).not.toContain('workload');
+      expect(
+        JSON.stringify(entries, (_key, value) =>
+          typeof value === 'bigint' ? String(value) : value,
+        ),
+      ).not.toContain('workload');
     });
   });
 });

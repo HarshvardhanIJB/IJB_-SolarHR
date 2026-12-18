@@ -111,7 +111,7 @@ describe('performance messages', () => {
   });
 
   it('has words for every status, stage, level, unit and kind the module names', () => {
-    const common = performance.common as Record<string, Record<string, string>>;
+    const common = performance.common as unknown as Record<string, Record<string, string>>;
     const has = (group: string, keys: readonly string[]) =>
       expect(keys.filter((k) => typeof common[group]?.[k] !== 'string')).toEqual([]);
     has('status', ['draft', 'open', 'calibration', 'released', 'closed']);

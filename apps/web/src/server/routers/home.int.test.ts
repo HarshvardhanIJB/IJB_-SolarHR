@@ -288,6 +288,8 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       'compliance-settings': { read: (c) => c.statutory.settings.get(), both: true },
       groups: { read: (c) => c.payrollRun.groups.list(), both: true },
       'payroll-settings': { read: (c) => c.payrollRun.adjustments.types(), both: true },
+      'peer-feedback': { read: (c) => c.performance.reviews.peers.list(), both: true },
+      'new-cycle': { read: (c) => c.performance.cycles.options(), both: true },
     };
 
     it('has a probe for every screen a registry can offer, and none for a screen that is gone', () => {

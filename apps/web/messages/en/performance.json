@@ -165,5 +165,10 @@
     "managerChanged": "Your manager changed during this cycle. The review stays with {manager}, your manager on the cut-off date. {current} can read it too.",
     "managerChangedForManager": "{person} changed manager during this cycle. The review stays with {manager}, their manager on the cut-off date; {current}, their manager now, can read it.",
     "progress": "{pct}% done"
+  },
+  "nav": {
+    "group": "Performance",
+    "peerFeedback": "Peer feedback asked of me",
+    "newCycle": "New review cycle"
   }
 }

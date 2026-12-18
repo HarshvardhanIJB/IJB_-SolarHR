@@ -616,6 +616,20 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     group: 'payrollRun.nav.payroll',
     labelKey: 'payrollRun.nav.settings',
   },
+  {
+    id: 'peer-feedback',
+    href: '/staff/performance/reviews/peers',
+    anyOf: ['performance.peer.give'],
+    group: 'performance.nav.group',
+    labelKey: 'performance.nav.peerFeedback',
+  },
+  {
+    id: 'new-cycle',
+    href: '/staff/performance/cycles/new',
+    anyOf: ['performance.cycle.manage'],
+    group: 'performance.nav.group',
+    labelKey: 'performance.nav.newCycle',
+  },
 ];
 
 /** Ids of the palette commands this person may use: the hiring screens that are commands, then the rest. */

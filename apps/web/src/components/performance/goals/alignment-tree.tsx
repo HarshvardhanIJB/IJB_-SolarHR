@@ -10,9 +10,10 @@ import { ConfidenceBadge, GoalProgress, LevelBadge } from './goal-parts';
 
 /**
  * The company's goals with the department goals aligned to them and the personal goals aligned to
- * those, as a tree that opens and closes. Each branch is a native disclosure (keyboard: Enter or
- * Space on the row); the company and department levels start open, except on a phone, where
- * department goals start closed so the first screen shows the company and its departments.
+ * those, as a tree that opens and closes. Each branch has its own button that shows or hides what is
+ * aligned below it (the goal's name stays a link of its own, never inside another control); the
+ * company and department levels start open, except on a phone, where department goals start closed
+ * so the first screen shows the company and its departments.
  */
 export function AlignmentTree({ nodes }: { nodes: AlignmentNode[] }) {
   const t = useTranslations('performanceGoals.tree');
@@ -59,7 +60,7 @@ function TreeNode({
         <Link
           href={`/staff/performance/goals/${goal.id}`}
           data-testid="tree-goal"
-          className="break-words text-body font-medium hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          className="inline-block min-h-6 break-words text-body font-medium hover:underline focus-visible:outline-2 focus-visible:outline-accent"
         >
           {goal.title}
         </Link>
@@ -87,29 +88,31 @@ function TreeNode({
         data-testid="tree-node"
         data-level={goal.level}
       >
-        <span aria-hidden="true" className="size-5 shrink-0" />
+        <span aria-hidden="true" className="size-10 shrink-0" />
         {body}
       </li>
     );
   }
 
   return (
-    <li data-testid="tree-node" data-level={goal.level}>
-      <details
-        open={open}
-        onToggle={(event) => onToggle(goal.id, event.currentTarget.open)}
-        className="group rounded-card border border-border bg-surface"
-      >
-        <summary
+    <li
+      className="rounded-card border border-border bg-surface"
+      data-testid="tree-node"
+      data-level={goal.level}
+    >
+      <div className="flex items-start gap-2 px-3 py-2">
+        <button
+          type="button"
+          aria-expanded={open}
           aria-label={t('toggle', { title: goal.title })}
-          className="flex min-h-10 cursor-pointer list-none items-start gap-2 rounded-card px-3 py-2 outline-none focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden"
+          onClick={() => onToggle(goal.id, !open)}
+          className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-control text-text-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('mt-0.5 size-5 shrink-0 text-text-2', open && 'rotate-90')}
-          />
-          {body}
-        </summary>
+          <ChevronRight aria-hidden="true" className={cn('size-5', open && 'rotate-90')} />
+        </button>
+        {body}
+      </div>
+      {open && (
         <ul className="flex flex-col gap-2 border-t border-border p-2 md:pl-8">
           {node.children.map((child) => (
             <TreeNode
@@ -121,7 +124,7 @@ function TreeNode({
             />
           ))}
         </ul>
-      </details>
+      )}
     </li>
   );
 }

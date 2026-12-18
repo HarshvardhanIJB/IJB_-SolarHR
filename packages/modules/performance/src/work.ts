@@ -1,9 +1,7 @@
-import { and, asc, eq, lt } from '@solarhr/db/orm';
-import { performanceCycles, performanceGoals, performanceReviews } from '@solarhr/db';
+import { sql } from '@solarhr/db/orm';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
-import { orgToday, ownPersonOrNull } from './context';
+import { now as clockNow } from './clock';
 import { performancePermissions as p } from './permissions';
-import { peerRequests, teamReviews } from './reviews';
 
 export interface DueFact {
   count: number;
@@ -16,9 +14,9 @@ export interface PerformanceWork {
   selfReview: { cycleName: string; dueOn: string; overdue: boolean } | null;
   /** Peer feedback asked of the person. */
   peerFeedback: DueFact | null;
-  /** Reviews of people in their line waiting for the manager's review. */
+  /** Reviews the person writes as the manager on the cut-off date and has not submitted. */
   managerReviews: DueFact | null;
-  /** Nominated peers the manager has not decided. */
+  /** Nominated peers the person, as that manager, has not decided. */
   peersToApprove: { count: number } | null;
   /** A cycle in calibration the person may adjust (HR). */
   calibration: { cycleName: string } | null;
@@ -30,116 +28,104 @@ export interface PerformanceWork {
   goalsOverdue: { count: number; oldest: string | null } | null;
 }
 
+interface Row extends Record<string, unknown> {
+  self_review: { cycleName: string; dueOn: string; overdue: boolean } | null;
+  peer_feedback: DueFact | null;
+  manager_reviews: DueFact | null;
+  peers_to_approve: number | null;
+  calibrating: string | null;
+  acknowledge: string | null;
+  goals_overdue: { count: number; oldest: string | null } | null;
+}
+
 /**
- * What the home asks: the work waiting for this person in goals and reviews, from the module's own
- * reads under the person's own permissions. Dates are the data's (a due date that passed makes a
- * row overdue); no threshold lives here.
+ * What the home asks: the work waiting for this person in goals and reviews. One query (the home
+ * loads many parts and keeps a budget of queries): each part is a subquery under the organisation's
+ * own rows, switched off when the person lacks the permission for it. Dates are the data's (a due
+ * date that passed makes a row overdue); no threshold lives here.
  */
 export async function performanceWork(s: ScopedSession): Promise<PerformanceWork> {
-  const out: PerformanceWork = {
-    selfReview: null,
-    peerFeedback: null,
-    managerReviews: null,
-    peersToApprove: null,
-    calibration: null,
-    release: null,
-    acknowledge: null,
-    goalsOverdue: null,
-  };
-  const today = await orgToday(s);
-  const own = await ownPersonOrNull(s);
-
-  if (own && hasPermission(s.actor, p['performance.review.own'])) {
-    const mine = await s.tx
-      .select({ review: performanceReviews, cycle: performanceCycles })
-      .from(performanceReviews)
-      .innerJoin(performanceCycles, eq(performanceCycles.id, performanceReviews.cycleId))
-      .where(
-        and(
-          eq(performanceReviews.orgId, s.actor.orgId),
-          eq(performanceReviews.personId, own.personId),
-          eq(performanceReviews.state, 'active'),
-        ),
-      )
-      .orderBy(asc(performanceCycles.selfDueOn));
-    for (const { review, cycle } of mine) {
-      if (cycle.status === 'open' && review.selfSubmittedAt === null && !out.selfReview) {
-        out.selfReview = {
-          cycleName: cycle.name,
-          dueOn: cycle.selfDueOn,
-          overdue: cycle.selfDueOn < today,
-        };
-      }
-      if (
-        cycle.status === 'released' &&
-        review.releasedAt &&
-        review.acknowledgedAt === null &&
-        !out.acknowledge
-      ) {
-        out.acknowledge = { cycleName: cycle.name };
-      }
-    }
-  }
-
-  if (own && hasPermission(s.actor, p['performance.peer.give'])) {
-    const asked = (await peerRequests(s)).filter((r) => r.status !== 'submitted');
-    if (asked.length > 0) {
-      const dueOn = asked.map((r) => r.dueOn).sort()[0] ?? null;
-      out.peerFeedback = { count: asked.length, dueOn, overdue: dueOn !== null && dueOn < today };
-    }
-  }
-
-  if (hasPermission(s.actor, p['performance.review.team'])) {
-    const team = await teamReviews(s);
-    if (team.cycle && team.cycle.status === 'open') {
-      const waiting = team.rows.filter(
-        (r) => r.state === 'active' && !r.managerSubmitted && r.mine,
-      );
-      if (waiting.length > 0)
-        out.managerReviews = {
-          count: waiting.length,
-          dueOn: team.cycle.managerDueOn,
-          overdue: team.cycle.managerDueOn < today,
-        };
-      const pending = team.rows.reduce((sum, r) => sum + (r.mine ? r.peersPending : 0), 0);
-      if (pending > 0) out.peersToApprove = { count: pending };
-    }
-  }
-
+  const org = s.actor.orgId;
+  const own = hasPermission(s.actor, p['performance.review.own']);
+  const peer = hasPermission(s.actor, p['performance.peer.give']);
+  const team = hasPermission(s.actor, p['performance.review.team']);
   const adjust = hasPermission(s.actor, p['performance.calibration.adjust']);
   const release = hasPermission(s.actor, p['performance.cycle.release']);
-  if (adjust || release) {
-    const [calibrating] = await s.tx
-      .select({ name: performanceCycles.name })
-      .from(performanceCycles)
-      .where(
-        and(
-          eq(performanceCycles.orgId, s.actor.orgId),
-          eq(performanceCycles.status, 'calibration'),
-        ),
-      )
-      .orderBy(asc(performanceCycles.calibrationDueOn))
-      .limit(1);
-    if (calibrating) {
-      if (adjust) out.calibration = { cycleName: calibrating.name };
-      if (release) out.release = { cycleName: calibrating.name };
-    }
-  }
-
-  if (own) {
-    const late = await s.tx
-      .select({ dueDate: performanceGoals.dueDate })
-      .from(performanceGoals)
-      .where(
-        and(
-          eq(performanceGoals.orgId, s.actor.orgId),
-          eq(performanceGoals.ownerPersonId, own.personId),
-          eq(performanceGoals.status, 'active'),
-          lt(performanceGoals.dueDate, today),
-        ),
-      )
-      .orderBy(asc(performanceGoals.dueDate));
-    if (late.length > 0) out.goalsOverdue = { count: late.length, oldest: late[0]!.dueDate };
-  }
-  return out;
+  const at = clockNow().toISOString();
+  const result = await s.tx.execute<Row>(sql`
+    with me as (
+      select id from people
+       where org_id = ${org}::uuid and user_id = ${s.actor.userId}::uuid and active
+    ), day as (
+      select ((${at}::timestamptz) at time zone o.timezone)::date as today
+        from orgs o where o.id = ${org}::uuid
+    )
+    select
+      case when ${own}::boolean then (
+        select json_build_object('cycleName', c.name, 'dueOn', c.self_due_on,
+                                 'overdue', c.self_due_on < (select today from day))
+          from performance_reviews r join performance_cycles c on c.id = r.cycle_id
+         where r.org_id = ${org}::uuid and r.person_id in (select id from me)
+           and r.state = 'active' and c.status = 'open' and r.self_submitted_at is null
+         order by c.self_due_on limit 1
+      ) end as self_review,
+      case when ${peer}::boolean then (
+        select case when count(*) = 0 then null else json_build_object(
+                 'count', count(*), 'dueOn', min(c.peer_due_on),
+                 'overdue', min(c.peer_due_on) < (select today from day)) end
+          from performance_peer_nominations n join performance_cycles c on c.id = n.cycle_id
+         where n.org_id = ${org}::uuid and n.peer_person_id in (select id from me)
+           and n.status = 'approved' and c.status = 'open'
+           and not exists (
+             select 1 from performance_review_inputs i
+              where i.review_id = n.review_id and i.kind = 'peer'
+                and i.author_person_id = n.peer_person_id and i.status = 'submitted')
+      ) end as peer_feedback,
+      case when ${team}::boolean then (
+        select case when count(*) = 0 then null else json_build_object(
+                 'count', count(*), 'dueOn', min(c.manager_due_on),
+                 'overdue', min(c.manager_due_on) < (select today from day)) end
+          from performance_reviews r join performance_cycles c on c.id = r.cycle_id
+         where r.org_id = ${org}::uuid and r.manager_person_id in (select id from me)
+           and r.state = 'active' and c.status = 'open' and r.manager_submitted_at is null
+      ) end as manager_reviews,
+      case when ${team}::boolean then (
+        select count(*)::int
+          from performance_peer_nominations n
+          join performance_reviews r on r.id = n.review_id
+          join performance_cycles c on c.id = n.cycle_id
+         where n.org_id = ${org}::uuid and r.manager_person_id in (select id from me)
+           and n.status = 'nominated' and c.status = 'open'
+      ) end as peers_to_approve,
+      case when ${adjust || release}::boolean then (
+        select c.name from performance_cycles c
+         where c.org_id = ${org}::uuid and c.status = 'calibration'
+         order by c.calibration_due_on limit 1
+      ) end as calibrating,
+      case when ${own}::boolean then (
+        select c.name
+          from performance_reviews r join performance_cycles c on c.id = r.cycle_id
+         where r.org_id = ${org}::uuid and r.person_id in (select id from me)
+           and c.status = 'released' and r.released_at is not null and r.acknowledged_at is null
+         order by r.released_at limit 1
+      ) end as acknowledge,
+      (
+        select case when count(*) = 0 then null else json_build_object(
+                 'count', count(*), 'oldest', min(g.due_date)) end
+          from performance_goals g
+         where g.org_id = ${org}::uuid and g.owner_person_id in (select id from me)
+           and g.status = 'active' and g.due_date < (select today from day)
+      ) as goals_overdue
+  `);
+  const row = result.rows[0];
+  return {
+    selfReview: row?.self_review ?? null,
+    peerFeedback: row?.peer_feedback ?? null,
+    managerReviews: row?.manager_reviews ?? null,
+    peersToApprove: row?.peers_to_approve ? { count: row.peers_to_approve } : null,
+    calibration: adjust && row?.calibrating ? { cycleName: row.calibrating } : null,
+    release: release && row?.calibrating ? { cycleName: row.calibrating } : null,
+    acknowledge: row?.acknowledge ? { cycleName: row.acknowledge } : null,
+    goalsOverdue: row?.goals_overdue ?? null,
+  };
 }
