@@ -653,6 +653,9 @@ export async function nominatePeer(
   if (cycle.status !== 'open' || review.state !== 'active')
     throw new ConflictError('errors.performance.notOpen');
   if (peerPersonId === review.personId) throw new ValidationError('errors.performance.ownPeer');
+  // The manager writes the manager's review and decides the peers: they are not one of them.
+  if (peerPersonId === review.managerPersonId)
+    throw new ValidationError('errors.performance.managerAsPeer');
   const [peer] = await s.tx
     .select({ id: people.id, userId: people.userId })
     .from(people)
@@ -760,6 +763,9 @@ export async function decidePeer(
     if (relations.length > 0) throw new AccessDeniedError('errors.performance.notTheManager');
     throw new NotFoundError('errors.performance.nominationNotFound');
   }
+  // Nobody approves their own nomination, even as the review's manager.
+  if (nomination.peerPersonId === own.personId)
+    throw new AccessDeniedError('errors.performance.ownNomination');
   if (cycle.status !== 'open') throw new ConflictError('errors.performance.notOpen');
   if (nomination.status !== 'nominated')
     throw new ConflictError('errors.performance.nominationDecided');

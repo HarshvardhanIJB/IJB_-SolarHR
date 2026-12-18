@@ -93,7 +93,9 @@
     "subjectChecker": "This is about you, so someone else has to decide it.",
     "document": "The file could not be accepted.",
     "templateAnonymous": "The fewest anonymous answers to show is a whole number from 2 to 10.",
-    "notTheManager": "Only the review's manager writes this review and decides its peers. HR can name another manager."
+    "notTheManager": "Only the review's manager writes this review and decides its peers. HR can name another manager.",
+    "ownNomination": "You cannot decide on your own nomination. HR can name another manager for this review.",
+    "managerAsPeer": "Your manager writes the manager's review already, so they cannot also be one of your peers."
   },
   "common": {
     "status": {

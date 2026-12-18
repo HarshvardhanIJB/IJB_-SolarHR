@@ -693,7 +693,23 @@ describe.skipIf(!gate.available)('performance (database)', () => {
           savePeerFeedback(s, request!.nominationId, { answers: { peer_strengths: text } }, true),
         );
       };
-      await ask(asha, 'asha', ['chetan', 'head'], lead);
+      // The manager of a review is not one of its peers, and nobody decides their own nomination.
+      expect(
+        (await rejection(as(asha, (s) => nominatePeer(s, reviewOf('asha'), team.persons.lead))))
+          ?.code,
+      ).toBe('errors.performance.managerAsPeer');
+      const nominated = await as(asha, (s) => nominatePeer(s, reviewOf('asha'), team.persons.head));
+      const headNomination = nominated.nominations.find(
+        (n) => n.peerPersonId === team.persons.head,
+      )!;
+      await as(hr, (s) => setReviewManager(s, reviewOf('asha'), team.persons.head, 'Lata is away'));
+      expect(
+        (await rejection(as(head, (s) => decidePeer(s, headNomination.id, 'approved', null))))
+          ?.code,
+      ).toBe('errors.performance.ownNomination');
+      await as(hr, (s) => setReviewManager(s, reviewOf('asha'), team.persons.lead, 'Lata is back'));
+      await as(lead, (s) => decidePeer(s, headNomination.id, 'approved', null));
+      await ask(asha, 'asha', ['chetan'], lead);
       await answer(chetan, team.names.asha, 'Reliable on site.');
       await answer(head, team.names.asha, 'Good with customers.');
       await ask(chetan, 'chetan', ['bala'], lead);
