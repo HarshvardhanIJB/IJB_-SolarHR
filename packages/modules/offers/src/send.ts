@@ -18,6 +18,7 @@ import {
   offerLink,
   type CandidateNotice,
 } from './notify';
+import { refusalEvents } from './refusals';
 import { nextState, type OfferState } from './state';
 import { addEvent, canActOn, currentVersion, loadOfferRow, versionsOf } from './views';
 
@@ -155,6 +156,15 @@ export async function sendOffer(
         extra,
       )
     : { notice: 'no_address' as CandidateNotice, reason: null };
+  // Why a message was refused stays on the offer, with the error's code, for the trail.
+  for (const refusal of refusalEvents({ email, sms })) {
+    await addEvent(s, {
+      offerId: offer.id,
+      versionId: version.id,
+      kind: 'message_refused',
+      detail: { channel: refusal.channel, reason: refusal.reason },
+    });
+  }
   await notifyQuietly(
     s,
     offerEvents.sent,
