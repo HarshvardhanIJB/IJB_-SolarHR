@@ -7,7 +7,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { ist, pinClocks, seedHomeForTest } from '@solarhr/module-home/testing';
-import { navigationFromIds } from '@solarhr/module-home/pure';
+import { HIRING_LINKS, PALETTE_LINKS, navigationFromIds } from '@solarhr/module-home/pure';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -231,13 +231,19 @@ describe.skipIf(!gate.available)('home router (database)', () => {
     }
 
     /**
-     * The screens along the top of the hiring section: a screen offered must open, and one the server
-     * refuses must not be offered. `myInterviews` answers every staff member (it lists their own
-     * panels), and the two settings screens are closed by the page, not by the read behind them (the
-     * pipeline templates are also read by the board, the interview templates by the calendar), so
-     * those three are only held to "offered means opens".
+     * Every screen the tabs and the palette can offer: the read behind its first query, asked as each
+     * seeded role. A screen offered must open, and one the server refuses must not be offered. A new
+     * screen added to a registry without a probe here fails the first test below.
+     *
+     * Held only to "offered means opens" (`both: false`): `myInterviews` answers every staff member (it
+     * lists their own panels); the two settings screens are closed by the page, not by the read behind
+     * them (the pipeline templates are also read by the board, the interview templates by the calendar);
+     * the claims list also answers a person for their own claims, while the palette offers it for a
+     * wider scope. `newRequisition` has no read: it is a form, held to the permission that creates one.
      */
-    const hiringProbes: Record<string, { read: (c: Caller) => Promise<unknown>; both: boolean }> = {
+    type Probe = { read: ((c: Caller) => Promise<unknown>) | null; both: boolean };
+    const linkProbes: Record<string, Probe> = {
+      // The hiring section
       requisitions: { read: (c) => c.hiring.requisitions.list({}), both: true },
       openings: { read: (c) => c.hiring.openings.list(), both: true },
       candidates: { read: (c) => c.pipeline.candidates.list({}), both: true },
@@ -250,23 +256,57 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       sources: { read: (c) => c.hiring.sources.agencies.list(), both: true },
       settings: { read: (c) => c.pipeline.settings.templates.list(), both: false },
       interviewSettings: { read: (c) => c.interviews.templates.list(), both: false },
+      newRequisition: { read: null, both: false },
+      // The rest of the palette
+      departments: { read: (c) => c.org.departments.list(), both: true },
+      changes: { read: (c) => c.org.positions.changes({}), both: true },
+      import: { read: (c) => c.org.import.list(), both: true },
+      designations: { read: (c) => c.org.designations.list(), both: true },
+      'cost-centres': { read: (c) => c.org.costCentres.list(), both: true },
+      structures: { read: (c) => c.compensation.structures.list(), both: true },
+      policy: { read: (c) => c.compensation.policy.matrix({}), both: true },
+      assignments: { read: (c) => c.compensation.pay.list(), both: true },
+      'expenses-verify': { read: (c) => c.expenses.verify.queue(), both: true },
+      'expenses-payments': { read: (c) => c.expenses.pay.queue(), both: true },
+      'expenses-claims': { read: (c) => c.expenses.claims.list({}), both: false },
+      'expenses-settings': { read: (c) => c.expenses.settings.overview(), both: true },
+      'bank-layouts': { read: (c) => c.payrollOutputs.layouts.list(), both: true },
+      ledgers: { read: (c) => c.payrollOutputs.mapping.list(), both: true },
+      'compliance-registers': { read: (c) => c.statutory.registers.templates(), both: true },
+      'compliance-settings': { read: (c) => c.statutory.settings.get(), both: true },
+      groups: { read: (c) => c.payrollRun.groups.list(), both: true },
+      'payroll-settings': { read: (c) => c.payrollRun.adjustments.types(), both: true },
     };
 
+    it('has a probe for every screen a registry can offer, and none for a screen that is gone', () => {
+      const ids = [...HIRING_LINKS.map((l) => l.id), ...PALETTE_LINKS.map((l) => l.id)];
+      expect(new Set(ids).size, 'a link id is used twice').toBe(ids.length);
+      expect(Object.keys(linkProbes).sort()).toEqual([...ids].sort());
+      expect(
+        Object.entries(linkProbes)
+          .filter(([, probe]) => probe.read === null)
+          .map(([id]) => id),
+      ).toEqual(['newRequisition']);
+    });
+
     for (const role of ROLES) {
-      it(`${role}: every hiring screen offered opens, and every one refused is not offered`, async () => {
-        const offered = new Set((await as(role).home.nav()).hiringLinks);
+      it(`${role}: every screen offered by a tab or the palette opens, and every one refused is not offered`, async () => {
+        const nav = await as(role).home.nav();
+        const hiring = new Set(nav.hiringLinks);
+        const palette = new Set(nav.paletteLinks);
+        const isHiring = new Set(HIRING_LINKS.map((l) => l.id));
         const c = as(role);
         const wrong: string[] = [];
-        for (const [link, { read, both }] of Object.entries(hiringProbes)) {
+        for (const [link, { read, both }] of Object.entries(linkProbes)) {
+          if (!read) continue;
+          const offered = isHiring.has(link) ? hiring.has(link) : palette.has(link);
           const result = await code(read(c));
           const refused = result === 'FORBIDDEN' || result === 'NOT_FOUND';
-          if (offered.has(link) && refused)
-            wrong.push(`${link} is offered but refused (${result})`);
-          if (both && !offered.has(link) && !refused)
-            wrong.push(`${link} is not offered but opens`);
+          if (offered && refused) wrong.push(`${link} is offered but refused (${result})`);
+          if (both && !offered && !refused) wrong.push(`${link} is not offered but opens`);
         }
         expect(wrong).toEqual([]);
-      });
+      }, 60_000);
     }
   });
 });
