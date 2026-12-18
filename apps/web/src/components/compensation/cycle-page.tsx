@@ -179,19 +179,19 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
                   />
                 </Card>
               ))}
-          {canManage && cycle.budgetPaise ? (
-            <Card>
-              <CardHeader
-                title={t('budgetTitle')}
-                subtitle={t('budgetBody', {
-                  used: rupees(cycle.usedPaise),
-                  budget: rupees(cycle.budgetPaise),
-                  waiting: rupees(cycle.waitingPaise),
-                })}
-              />
-              <ProgressBar value={Math.min(1, share)} label={t('budgetLabel')} />
-            </Card>
-          ) : null}
+            {canManage && cycle.budgetPaise ? (
+              <Card>
+                <CardHeader
+                  title={t('budgetTitle')}
+                  subtitle={t('budgetBody', {
+                    used: rupees(cycle.usedPaise),
+                    budget: rupees(cycle.budgetPaise),
+                    waiting: rupees(cycle.waitingPaise),
+                  })}
+                />
+                <ProgressBar value={Math.min(1, share)} label={t('budgetLabel')} />
+              </Card>
+            ) : null}
           </>
         }
         table={

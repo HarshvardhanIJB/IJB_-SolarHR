@@ -145,7 +145,7 @@ describe.skipIf(!gate.available)('compensation tRPC (database)', () => {
     const may: Record<string, string[]> = {
       hradmin: all,
       hrexec: [...revisionRead, ...revisionPropose, ...incrementRead, ...incrementPropose],
-      payroll: revisionRead,
+      payroll: [...revisionRead, ...incrementRead],
       director: incrementRead,
       manager: [...incrementRead, ...incrementPropose],
       interviewer: [],
