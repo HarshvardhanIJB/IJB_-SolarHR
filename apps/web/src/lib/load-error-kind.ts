@@ -22,3 +22,18 @@ export function failedToLoad(query: { isLoadingError: boolean; error?: unknown }
   if (!query.isLoadingError || loadErrorKind(query.error) === 'noAccess') return false;
   return (query.error as { data?: { code?: unknown } } | null)?.data?.code !== 'BAD_REQUEST';
 }
+
+/**
+ * What the shared load error says and offers. One message at a time: the words of the error code
+ * replace the screen's own where the screen's would contradict them.
+ */
+export function loadErrorView(
+  kind: LoadErrorKind,
+  hasTitle: boolean,
+): { words: 'code' | 'screen'; action: 'signIn' | 'retry' | 'none' } {
+  // Signed out: whatever the screen wanted to say, the way on is to sign in.
+  if (kind === 'signedOut') return { words: 'code', action: 'signIn' };
+  // No access, with no words of the screen's own for it: asking again cannot help.
+  if (kind === 'noAccess' && !hasTitle) return { words: 'code', action: 'none' };
+  return { words: 'screen', action: 'retry' };
+}
