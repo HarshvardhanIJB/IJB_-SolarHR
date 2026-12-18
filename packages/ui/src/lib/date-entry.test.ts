@@ -21,7 +21,8 @@ describe('parseDayFirst: a date typed day first', () => {
     '5/10/26',
     '5/10/202',
     '2003199',
-    '2026-10-05',
+    '2026-10-5',
+    '2026-02-30',
     '31/04/2026',
     '29/02/2026',
     '5/13/2026',
@@ -29,6 +30,24 @@ describe('parseDayFirst: a date typed day first', () => {
     '5 Foo 2026',
   ])('refuses %s', (typed) => {
     expect(parseDayFirst(typed)).toBeNull();
+  });
+});
+
+describe('parseDayFirst: what people paste or shorten', () => {
+  const today = '2026-12-18';
+  it('reads a pasted ISO date', () => {
+    expect(parseDayFirst('2026-10-05')).toBe('2026-10-05');
+  });
+  it('reads a two-digit year when only one century fits', () => {
+    expect(parseDayFirst('5/10/26', { today })).toBe('2026-10-05');
+    expect(parseDayFirst('14/3/86', { today })).toBe('1986-03-14');
+    expect(parseDayFirst('5/10/30', { today, max: today })).toBeNull();
+    expect(parseDayFirst('1/1/46', { today, max: today })).toBe('1946-01-01');
+  });
+  it('refuses a two-digit year that could be either century, or none', () => {
+    // 1946 and 2046 are both inside eighty years back and twenty ahead of 2026.
+    expect(parseDayFirst('1/1/46', { today })).toBeNull();
+    expect(parseDayFirst('5/10/26', { today, min: '2027-01-01' })).toBeNull();
   });
 });
 

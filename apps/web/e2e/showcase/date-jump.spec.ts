@@ -77,6 +77,31 @@ test('typing day first on the closed field, and a date that does not exist', asy
   await expect(shown(page)).toHaveText('14 Mar 1986');
 });
 
+test('text that cannot be read is kept and said, and nothing is taken until it is whole', async ({
+  page,
+}) => {
+  await field(page).click();
+  const dialog = popover(page);
+  const box = dialog.getByRole('textbox', { name: 'Type a date, day month year' });
+  await box.fill('31/02/1986');
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('alert')).toContainText('Type the day, month and year');
+  await expect(box).toHaveValue('31/02/1986');
+  // The first click outside keeps the box open, so the text can be corrected.
+  await box.fill('14/3/198');
+  await page.mouse.click(2, 2);
+  await expect(dialog).toBeVisible();
+  await expect(shown(page)).toHaveCount(0);
+  await box.fill('14/3/1986');
+  await page.keyboard.press('Enter');
+  await expect(shown(page)).toHaveText('14 Mar 1986');
+  // Enter on an empty box only closes.
+  await field(page).click();
+  await box.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(shown(page)).toHaveText('14 Mar 1986');
+});
+
 test.describe('on a 360 px phone', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
 

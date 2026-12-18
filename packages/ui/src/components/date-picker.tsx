@@ -389,19 +389,30 @@ export function DatePicker({
     focusDay();
   }, [view, focused]);
 
-  /** Shows the month of the typed date and chooses it as soon as it is complete and allowed. */
+  /** Shows the month of a date as it is typed; it is taken on Enter or on leaving the box. */
   const type = (next: string) => {
     setText(next);
     setProblem(null);
     const day = parseDayFirst(next);
-    if (!day) return;
-    if (isOutside(day)) {
-      setProblem('outside');
-      return;
-    }
+    if (!day || isOutside(day)) return;
     setFocused(day);
     setView('days');
+  };
+
+  /**
+   * Takes what was typed. Text that cannot be taken stays in the box with what is expected, so it
+   * can be corrected; an empty box changes nothing and complains about nothing.
+   */
+  const take = (): 'empty' | 'taken' | 'refused' => {
+    if (text.trim() === '') return 'empty';
+    const day = parseDayFirst(text, { today, min, max });
+    if (!day || isOutside(day)) {
+      setProblem(day ? 'outside' : 'unread');
+      return 'refused';
+    }
+    setFocused(day);
     if (day !== value) onValueChange(day);
+    return 'taken';
   };
 
   const go = (next: ISODate, to: 'days' | 'months') => {
@@ -461,6 +472,10 @@ export function DatePicker({
           } else focusDay();
           openedByTyping.current = false;
         }}
+        // A click outside takes what was typed; the first one over unreadable text only says why.
+        onInteractOutside={(e) => {
+          if (problem === null && take() === 'refused') e.preventDefault();
+        }}
         onEscapeKeyDown={(e) => {
           if (view === 'days') return;
           e.preventDefault();
@@ -475,12 +490,11 @@ export function DatePicker({
           autoComplete="off"
           value={text}
           onChange={(e) => type(e.target.value)}
+          onBlur={take}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return;
             e.preventDefault();
-            const day = parseDayFirst(text);
-            if (!day) setProblem('unread');
-            else if (!isOutside(day)) setOpen(false);
+            if (take() !== 'refused') setOpen(false);
           }}
           aria-label={t('typeDate')}
           aria-invalid={problem !== null}
