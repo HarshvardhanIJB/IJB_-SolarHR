@@ -160,7 +160,10 @@ export function CandidateRecord({ id }: { id: string }) {
     [],
   );
 
-  if (record.isError) {
+  if (
+    record.isLoadingError ||
+    (record.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(record.error.data?.code ?? ''))
+  ) {
     return (
       <Page>
         <NoAccess />
@@ -206,6 +209,7 @@ export function CandidateRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={record.isError ? <LoadError query={record} /> : undefined}
         header={{
           title: c.fullName,
           subtitle: c.applications[0] ? c.applications[0].openingTitle : undefined,

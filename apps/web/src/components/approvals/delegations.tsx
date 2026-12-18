@@ -40,7 +40,7 @@ export function DelegationsPanel() {
   });
   const [creating, setCreating] = useState(false);
 
-  if (list.isError) {
+  if (list.isLoadingError) {
     return (
       <Card>
         <EmptyState title={t('loadFailed')} description={errorText(list.error)} />
@@ -51,6 +51,11 @@ export function DelegationsPanel() {
   const rows = list.data.delegations;
   return (
     <div className="flex flex-col gap-4">
+      {list.isError && (
+        <LoadError query={list} title={t('loadFailed')}>
+          {errorText(list.error)}
+        </LoadError>
+      )}
       <div className="flex items-center justify-between gap-3">
         <p className="text-callout text-text-2">{t('intro')}</p>
         <Button

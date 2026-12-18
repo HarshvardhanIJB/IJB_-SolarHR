@@ -35,7 +35,7 @@ export function MovePage({ movementId }: { movementId: string }) {
   const [cancelling, setCancelling] = useState(false);
   const refresh = () => void utils.invalidate();
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
         <Banner tone="negative" title={errorText(query.error)} />
@@ -65,6 +65,8 @@ export function MovePage({ movementId }: { movementId: string }) {
           </>
         }
       />
+      {/* A refresh that failed leaves the move on screen with the error above it. */}
+      {query.isError && <Banner tone="negative" title={errorText(query.error)} className="mb-6" />}
       {failure && (
         <Banner tone="negative" title={t('failure')} className="mb-6">
           {te.has(failure) ? te(failure, failureDate ? { date: day(failureDate) } : {}) : ''}

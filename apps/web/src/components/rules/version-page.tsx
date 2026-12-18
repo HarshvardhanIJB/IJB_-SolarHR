@@ -23,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useCan } from '../org/hooks';
 import { ChangeList } from './change-diff';
@@ -75,7 +76,7 @@ export function VersionPage({ id }: { id: string }) {
   });
 
   if (summary.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (summary.isError || !summary.data) {
+  if (summary.isLoadingError || !summary.data) {
     return summary.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -115,6 +116,7 @@ export function VersionPage({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={summary.isError ? <LoadError query={summary} /> : undefined}
         header={{
           title: t('title', {
             pack: packDef?.label ?? baseKey,

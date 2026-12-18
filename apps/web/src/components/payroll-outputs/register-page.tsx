@@ -141,11 +141,13 @@ function Register({ runId }: { runId: string }) {
     ];
   }, [data, money, t]);
   if (reg.isLoading) return <Skeleton className="h-96" rounded="card" />;
-  if (reg.isError) return <Banner tone="negative" title={errorText(reg.error)} />;
+  if (reg.isLoadingError) return <Banner tone="negative" title={errorText(reg.error)} />;
   if (!data) return null;
   const a = data.run.actors;
   return (
     <div className="flex flex-col gap-6">
+      {/* A refresh that failed leaves the register on screen with the error above it. */}
+      {reg.isError && <Banner tone="negative" title={errorText(reg.error)} />}
       <Card padding="md" data-testid="register-header">
         <dl className="grid gap-x-8 gap-y-3 text-callout sm:grid-cols-2 lg:grid-cols-4">
           {(

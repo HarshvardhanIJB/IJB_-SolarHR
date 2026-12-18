@@ -296,11 +296,10 @@ function TimelineCard({ personId }: { personId: string }) {
   return (
     <Card>
       <CardHeader title={t('timeline.title')} subtitle={t('timeline.subtitle')} />
+      {query.isError && <Banner tone="negative" title={t('timeline.failed')} />}
       {query.isLoading ? (
         <Skeleton className="h-24" />
-      ) : query.isError ? (
-        <Banner tone="negative" title={t('timeline.failed')} />
-      ) : (query.data ?? []).length === 0 ? (
+      ) : query.isLoadingError ? null : (query.data ?? []).length === 0 ? (
         <EmptyState
           compact
           illustration="documents"

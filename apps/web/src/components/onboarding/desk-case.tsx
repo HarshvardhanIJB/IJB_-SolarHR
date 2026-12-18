@@ -21,9 +21,10 @@ import {
 } from '@solarhr/ui';
 import { Check, ExternalLink, FileText, PencilLine, RotateCcw, X } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
+import { LoadError } from '../load-error';
 import { ReasonDialog } from './reason-dialog';
 import { StatusBadge } from './fields';
 import {
@@ -55,10 +56,10 @@ export function DeskCasePage({ caseId }: { caseId: string }) {
       </Page>
     );
   }
-  if (query.isError || !query.data) {
-    return ['FORBIDDEN', 'NOT_FOUND'].includes(query.error?.data?.code ?? '') ? (
-      <NoAccess />
-    ) : (
+  if (query.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? ''))
+    return <NoAccess />;
+  if (query.isLoadingError || !query.data) {
+    return (
       <Page>
         <Card>
           <EmptyState
@@ -70,7 +71,13 @@ export function DeskCasePage({ caseId }: { caseId: string }) {
       </Page>
     );
   }
-  return <Desk view={query.data} caseId={caseId} />;
+  // A refresh that failed keeps the case on screen, with the error above it.
+  const failed = query.isError ? (
+    <LoadError query={query} title={t('loadFailedTitle')}>
+      {t('loadFailedBody')}
+    </LoadError>
+  ) : null;
+  return <Desk view={query.data} caseId={caseId} failed={failed} />;
 }
 
 function useItemTitle() {
@@ -79,7 +86,7 @@ function useItemTitle() {
     item.kind === 'document' ? item.label : s(`${item.key}.title`);
 }
 
-function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
+function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed: ReactNode }) {
   const t = useT('desk');
   const tc = useT('caseStatus');
   const twi = useT('waitingInline');
@@ -170,6 +177,7 @@ function Desk({ view, caseId }: { view: DeskCase; caseId: string }) {
   const summary = view.summary;
   return (
     <Page>
+      {failed}
       <PageHeader
         back={{ href: ONBOARDING_PATHS.queue, label: t('back') }}
         title={summary.candidateName}

@@ -25,6 +25,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { FieldEditor, type FieldSpec, type Value } from './editors';
+import { LoadError } from '../load-error';
 import { useRulesError, todayISO, type FieldIssue } from './hooks';
 import { IssueText } from './issues';
 import { NoAccess } from './no-access';
@@ -90,7 +91,7 @@ export function EditVersionPage({ id }: { id: string }) {
 
   if (detail.isLoading || pack.isLoading)
     return <PageSkeleton kind="record" label={t('loading')} />;
-  if (detail.isError || !detail.data) {
+  if (detail.isLoadingError || !detail.data || detail.error?.data?.code === 'FORBIDDEN') {
     return detail.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -232,6 +233,12 @@ export function EditVersionPage({ id }: { id: string }) {
           ) : undefined
         }
       />
+      {/* A refresh that failed keeps the version on screen, with the error above it. */}
+      {detail.isError && (
+        <div className="mb-6">
+          <LoadError query={detail} />
+        </div>
+      )}
       {!editable ? (
         <Banner
           tone="warning"

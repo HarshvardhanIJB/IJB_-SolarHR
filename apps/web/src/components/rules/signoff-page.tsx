@@ -23,6 +23,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
 import { ProvenanceBlock } from './field-card';
+import { LoadError } from '../load-error';
 import { useRulesError } from './hooks';
 import { NoAccess } from './no-access';
 import { ConfidenceBadge } from './status';
@@ -121,7 +122,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
   }, [submit, skip, move]);
 
   if (queue.isLoading || !ready) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (queue.isError || !data) {
+  if (queue.isLoadingError || !data || queue.error?.data?.code === 'FORBIDDEN') {
     return queue.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -154,6 +155,12 @@ export function SignoffPage({ versionId }: { versionId: string }) {
         back={{ href: `/staff/settings/rules/${baseKey}`, label: t('back') }}
         size="medium"
       />
+      {/* A refresh that failed keeps the review on screen, with the error above it. */}
+      {queue.isError && (
+        <div className="mb-6">
+          <LoadError query={queue} />
+        </div>
+      )}
       <div className="mb-6 flex flex-col gap-2">
         <ProgressBar
           value={total === 0 ? 100 : Math.round((done / total) * 100)}

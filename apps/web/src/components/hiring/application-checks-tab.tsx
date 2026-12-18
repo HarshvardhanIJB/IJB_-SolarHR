@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useInterviewErrorText, useOrgToday, type RouterOutputs } from './interviews-hooks';
+import { LoadError } from '../load-error';
 
 type Reference = RouterOutputs['interviews']['checks']['references']['list']['items'][number];
 type Check = RouterOutputs['interviews']['checks']['background']['list']['items'][number];
@@ -106,7 +107,8 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
     onSuccess: (link) => window.open(link.url, '_blank', 'noopener'),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (q.isError) return null;
+  // Hidden when the first load failed; a refresh that fails keeps the card, with the error above the list.
+  if (q.isLoadingError) return null;
   return (
     <Card data-testid="assessments">
       <CardHeader
@@ -118,6 +120,11 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
           ) : undefined
         }
       />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {q.isLoading ? (
         <Skeleton className="h-16" />
       ) : (q.data?.items.length ?? 0) === 0 ? (
@@ -384,7 +391,7 @@ function ReferencesCard({ applicationId }: { applicationId: string }) {
     onSuccess: () => void utils.interviews.checks.references.invalidate(),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (q.isError) return null;
+  if (q.isLoadingError) return null;
   const data = q.data;
   return (
     <Card data-testid="references">
@@ -397,6 +404,11 @@ function ReferencesCard({ applicationId }: { applicationId: string }) {
           data?.can.manage ? <Button onClick={() => setAdding(true)}>{t('add')}</Button> : undefined
         }
       />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {data && data.required > data.obtained && (
         <Banner tone="info" title={t('neededTitle')} className="mb-4">
           {t('neededBody', { required: data.required, obtained: data.obtained })}
@@ -650,7 +662,7 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
     onSuccess: (link) => window.open(link.url, '_blank', 'noopener'),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (q.isError) return null;
+  if (q.isLoadingError) return null;
   const data = q.data;
   return (
     <Card data-testid="background-checks">
@@ -665,6 +677,11 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
           ) : undefined
         }
       />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {data && !data.consent.recorded && (
         <Banner
           tone="warning"

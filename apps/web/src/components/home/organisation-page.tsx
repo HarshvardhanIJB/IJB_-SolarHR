@@ -29,7 +29,7 @@ export function OrganisationPage() {
   const t = useTranslations('home.company');
   const errorText = useHomeErrorText();
   const query = trpc.home.organisation.useQuery(undefined, { retry: false });
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <Page>
         <PageHeader title={t('title')} />
@@ -44,6 +44,14 @@ export function OrganisationPage() {
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
+      {/* A refresh that failed keeps the page on screen, with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
           {data.people.search && <DirectorySearch canOpen={data.people.open} />}

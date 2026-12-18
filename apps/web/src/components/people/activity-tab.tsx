@@ -63,13 +63,14 @@ export function ActivityTab({ personId }: { personId: string }) {
   return (
     <Card>
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
-      {query.isLoading ? (
-        <Skeleton className="h-32" />
-      ) : query.isError ? (
+      {query.isError && (
         <Banner tone="negative" title={t('loadFailed')}>
           {errorText(query.error)}
         </Banner>
-      ) : items.length === 0 ? (
+      )}
+      {query.isLoading ? (
+        <Skeleton className="h-32" />
+      ) : query.isLoadingError ? null : items.length === 0 ? (
         <EmptyState
           compact
           illustration="documents"

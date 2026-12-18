@@ -58,7 +58,7 @@ export function MyAssetsPage() {
     void utils.home.invalidate();
   };
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
         <Banner tone="negative" title={errorText(query.error)} />
@@ -72,6 +72,8 @@ export function MyAssetsPage() {
   return (
     <Page width="reading">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {/* A refresh that failed leaves the list on screen with the error above it. */}
+      {query.isError && <Banner tone="negative" title={errorText(query.error)} className="mb-6" />}
       {!data.linked && <Banner tone="info" title={t('noPerson')} className="mb-6" />}
       <div className="flex flex-col gap-6">
         {toSign.map((handover) => (

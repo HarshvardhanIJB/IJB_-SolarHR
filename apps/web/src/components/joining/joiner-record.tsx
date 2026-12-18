@@ -28,7 +28,8 @@ import {
 } from '@solarhr/ui';
 import { Check, ChevronDown, CircleAlert, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard, ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
@@ -62,10 +63,10 @@ export function JoinerRecordPage({ joiningId }: { joiningId: string }) {
         <Skeleton className="h-96 w-full" rounded="card" />
       </Page>
     );
-  if (query.isError || !query.data) {
-    return ['FORBIDDEN', 'NOT_FOUND'].includes(query.error?.data?.code ?? '') ? (
-      <NoAccess />
-    ) : (
+  if (query.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? ''))
+    return <NoAccess />;
+  if (query.isLoadingError || !query.data) {
+    return (
       <Page>
         <Card>
           <EmptyState
@@ -77,12 +78,18 @@ export function JoinerRecordPage({ joiningId }: { joiningId: string }) {
       </Page>
     );
   }
-  return <Record view={query.data} />;
+  // A refresh that failed keeps the record on screen, with the error above it.
+  const failed = query.isError ? (
+    <LoadError query={query} title={t('loadFailedTitle')}>
+      {t('loadFailedBody')}
+    </LoadError>
+  ) : null;
+  return <Record view={query.data} failed={failed} />;
 }
 
 type Dialogs = null | 'postpone' | 'didNotJoin' | 'arrangements' | 'buddy' | 'report' | 'convert';
 
-function Record({ view }: { view: JoiningRecord }) {
+function Record({ view, failed }: { view: JoiningRecord; failed: ReactNode }) {
   const t = useT('record');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
@@ -109,6 +116,7 @@ function Record({ view }: { view: JoiningRecord }) {
 
   return (
     <Page>
+      {failed}
       <PageHeader
         title={view.name}
         subtitle={`${view.positionTitle} · ${view.departmentName}${view.locationName ? ` · ${view.locationName}` : ''}`}

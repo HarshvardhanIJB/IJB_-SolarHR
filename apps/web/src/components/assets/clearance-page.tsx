@@ -111,7 +111,7 @@ export function ClearancePage({ personId }: { personId: string }) {
   const decided = useNs('records.decide');
   const refresh = () => void utils.assets.invalidate();
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page>
         <Banner tone="negative" title={errorText(query.error)} />
@@ -133,6 +133,8 @@ export function ClearancePage({ personId }: { personId: string }) {
           </span>
         }
       />
+      {/* A refresh that failed leaves the clearance on screen with the error above it. */}
+      {query.isError && <Banner tone="negative" title={errorText(query.error)} className="mb-6" />}
       {clearance?.status === 'approved' && (
         <Banner tone="positive" title={t('approvedTitle')} className="mb-6">
           {t('approvedBody')}

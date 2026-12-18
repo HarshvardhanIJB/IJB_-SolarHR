@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
+import { LoadError } from '../load-error';
 import { loose, OFFER_PATHS, stateTone, useApprovalTexts } from './hooks';
 import { OfferRecord } from './offer-record';
 import { ProposalBuilder } from './proposal-builder';
@@ -56,7 +57,7 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
       </Page>
     );
   }
-  if (workspace.isError || !workspace.data) return <NoAccess />;
+  if (workspace.isLoadingError || !workspace.data) return <NoAccess />;
   const ws = workspace.data;
   const o = offer.data ?? null;
   const builder = editing || !o || (o.state === 'draft' && o.can.edit);
@@ -81,6 +82,12 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
           </>
         }
       />
+      {/* A refresh that failed leaves the offer on screen with the error above it. */}
+      {workspace.isError && (
+        <div className="mb-6">
+          <LoadError query={workspace} />
+        </div>
+      )}
       {builder && (!o || o.can.edit) ? (
         <ProposalBuilder
           workspace={ws}

@@ -125,9 +125,8 @@ function Tracker() {
           { value: 'all', label: t('filterAll') },
         ]}
       />
-      {query.isLoadingError ? (
-        <LoadError query={query} />
-      ) : !query.isLoading && rows.length === 0 ? (
+      {query.isError && <LoadError query={query} />}
+      {query.isLoadingError ? null : !query.isLoading && rows.length === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

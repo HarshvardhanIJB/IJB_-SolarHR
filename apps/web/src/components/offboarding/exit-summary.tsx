@@ -36,11 +36,13 @@ export function ExitSummary({
   const clear = trpc.offboarding.clearTypedExit.useMutation();
   const [asking, setAsking] = useState(false);
   const exit = query.data;
-  // A failed load is not "no exit".
-  if (query.isError) return <LoadError query={query} />;
+  // A failed first load is not "no exit"; a refresh that fails keeps what is on screen, with the error above it.
+  if (query.isLoadingError) return <LoadError query={query} />;
+  const failed = query.isError ? <LoadError query={query} /> : null;
   if (!exit)
     return (
       <div className="flex flex-wrap items-center gap-2">
+        {failed}
         {fallback}
         {query.isSuccess && typedExit && can('people.employment.manage') && (
           <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
@@ -73,12 +75,16 @@ export function ExitSummary({
     );
   if (exit.visibility === 'date_only')
     return (
-      <p className="text-body" data-testid="exit-summary">
-        {t('leavingOn', { date: day(exit.lastDay) })}
-      </p>
+      <>
+        {failed}
+        <p className="text-body" data-testid="exit-summary">
+          {t('leavingOn', { date: day(exit.lastDay) })}
+        </p>
+      </>
     );
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="exit-summary">
+      {failed}
       {exit.reason && <Badge tone="neutral">{tr(exit.reason)}</Badge>}
       <Badge tone={stageTone[exit.stage as keyof typeof stageTone]}>{ts(exit.stage)}</Badge>
       <span className="text-body">{t('lastDay', { date: day(exit.lastDay) })}</span>

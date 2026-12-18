@@ -179,7 +179,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const stepsDef = STEPS.map((id) => ({ id, label: t(`step.${id}` as never) }));
 
   if (existing && claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (existing && claim.isError) {
+  if (existing && claim.isLoadingError) {
     return (
       <div className="p-6">
         <Banner tone="negative" title={errorText(claim.error)} />
@@ -206,12 +206,18 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
         subtitle: t('subtitle'),
       }}
       stepper={
-        <Stepper
-          label={t('stepperLabel')}
-          steps={stepsDef}
-          current={step}
-          {...(claimId ? { onStepClick: go } : {})}
-        />
+        <>
+          {/* A refresh that failed leaves the claim on screen with the error above it. */}
+          {existing && claim.isError && (
+            <Banner tone="negative" title={errorText(claim.error)} className="mb-4" />
+          )}
+          <Stepper
+            label={t('stepperLabel')}
+            steps={stepsDef}
+            current={step}
+            {...(claimId ? { onStepClick: go } : {})}
+          />
+        </>
       }
       stepKey={STEPS[step]!}
       direction={direction}

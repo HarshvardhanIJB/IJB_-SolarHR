@@ -103,7 +103,7 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
       </Page>
     );
   }
-  if (filing.isError || !data) {
+  if (filing.isLoadingError || !data) {
     return (
       <Page>
         <PageHeader
@@ -143,6 +143,10 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
         }
       />
       <ComplianceNav />
+      {/* A refresh that failed leaves the filing on screen with the error above it. */}
+      {filing.isError && (
+        <Banner tone="negative" title={errorText(filing.error)} className="mb-6" />
+      )}
       {tds ? (
         <ChallanPanel
           obligationId={obligationId}

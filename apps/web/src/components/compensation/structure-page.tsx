@@ -78,7 +78,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
   });
 
   if (detail.isError && detail.error.data?.code === 'FORBIDDEN') return <NoAccess />;
-  if (detail.isError)
+  if (detail.isLoadingError)
     return (
       <Page>
         <EmptyState illustration="search" title={t('notFound')} />
@@ -125,6 +125,12 @@ export function StructurePage({ structureId }: { structureId: string }) {
         }
       />
       <CompensationSectionNav />
+      {/* A refresh that failed leaves the structure on screen with the error above it. */}
+      {detail.isError && (
+        <div className="mb-6">
+          <LoadError query={detail} title={errorText(detail.error)} />
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         <Card>
           <CardHeader title={t('versions')} subtitle={t('versionsBody')} />

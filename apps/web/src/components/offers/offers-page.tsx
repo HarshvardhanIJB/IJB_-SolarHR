@@ -98,7 +98,17 @@ export function OffersPage() {
   return (
     <CollectionPage
       header={{ title: t('title'), subtitle: t('subtitle') }}
-      above={<HiringSectionNav />}
+      above={
+        <>
+          <HiringSectionNav />
+          {/* A refresh that failed leaves the offers on screen with the error above them. */}
+          {list.isError && !list.isLoadingError && (
+            <div className="mt-4">
+              <LoadError query={list} />
+            </div>
+          )}
+        </>
+      }
       table={
         list.isLoadingError ? (
           <LoadError query={list} />

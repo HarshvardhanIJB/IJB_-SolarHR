@@ -78,7 +78,7 @@ export function ExtractionPanel({
   }, [runId, applicationId]);
 
   if (query.isLoading) return <Skeleton className="h-48" rounded="card" />;
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <Banner tone="negative" title={t('loadFailed')}>
         {errorText(query.error)}
@@ -89,21 +89,29 @@ export function ExtractionPanel({
   const run = data.run;
 
   const header = (
-    <CardHeader
-      title={t('title')}
-      subtitle={t('subtitle')}
-      action={
-        canManage && data.availability === 'ready' && hasResume ? (
-          <Button
-            loading={request.isPending}
-            disabled={run?.status === 'queued' || run?.status === 'running'}
-            onClick={() => request.mutate({ applicationId })}
-          >
-            {run ? t('again') : t('read')}
-          </Button>
-        ) : undefined
-      }
-    />
+    <>
+      <CardHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        action={
+          canManage && data.availability === 'ready' && hasResume ? (
+            <Button
+              loading={request.isPending}
+              disabled={run?.status === 'queued' || run?.status === 'running'}
+              onClick={() => request.mutate({ applicationId })}
+            >
+              {run ? t('again') : t('read')}
+            </Button>
+          ) : undefined
+        }
+      />
+      {/* A refresh that failed keeps what is on screen, with the error above it. */}
+      {query.isError && (
+        <Banner tone="negative" title={t('loadFailed')} className="mb-4">
+          {errorText(query.error)}
+        </Banner>
+      )}
+    </>
   );
 
   if (data.availability === 'not_configured') {

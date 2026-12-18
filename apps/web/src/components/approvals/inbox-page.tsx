@@ -2,6 +2,7 @@
 
 import {
   Badge,
+  Banner,
   Button,
   Card,
   Checkbox,
@@ -217,7 +218,8 @@ function WaitingList({
     }
   };
 
-  if (query.isError) {
+  // Replaces the list only when nothing was loaded; a refresh that fails keeps the list, with the error above it.
+  if (query.isError && !query.data) {
     return (
       <Card>
         <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
@@ -228,6 +230,11 @@ function WaitingList({
 
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && (
+        <Banner tone="negative" title={t('loadFailed')}>
+          {errorText(query.error)}
+        </Banner>
+      )}
       {rows.length > 0 && (
         <div className="flex flex-wrap items-end gap-3">
           <Select
@@ -430,7 +437,7 @@ function MineList({
   const errorText = useHomeErrorText();
   const plain = usePlainTitle();
   const keys = useRowKeys();
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
       <Card>
         <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
@@ -441,6 +448,11 @@ function MineList({
   const rows: Mine[] = query.data;
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && (
+        <Banner tone="negative" title={t('loadFailed')}>
+          {errorText(query.error)}
+        </Banner>
+      )}
       {rows.length === 0 ? (
         <Card>
           <EmptyState

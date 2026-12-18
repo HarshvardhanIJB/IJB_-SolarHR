@@ -32,11 +32,14 @@ export function ClearancesPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <AssetsNav />
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
-      ) : query.isError ? (
-        <LoadError query={query} title={errorText(query.error)} />
-      ) : query.data!.length === 0 ? (
+      ) : query.isLoadingError ? null : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

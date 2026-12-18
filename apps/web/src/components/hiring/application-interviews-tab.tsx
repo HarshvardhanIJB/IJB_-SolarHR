@@ -170,7 +170,8 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (decisions.isError) return null;
+  // Hidden when the first load failed; a refresh that fails keeps the card, with the error above the list.
+  if (decisions.isLoadingError) return null;
   const rows = decisions.data ?? [];
   const pending = rows.find((d) => d.status === 'pending');
   return (
@@ -186,6 +187,11 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
           ) : undefined
         }
       />
+      {decisions.isError && (
+        <div className="mb-4">
+          <LoadError query={decisions} />
+        </div>
+      )}
       {decisions.isLoading ? (
         <Skeleton className="h-16" />
       ) : rows.length === 0 ? (

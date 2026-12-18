@@ -21,6 +21,7 @@ import { CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { PayTab } from '../compensation/pay-tab';
 import { useCan } from '../org/hooks';
 import { NoAccess } from '../org/no-access';
@@ -67,7 +68,7 @@ export function PersonRecord({
   const backHref = own ? '/staff' : '/staff/people';
 
   if (profile.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (profile.isError || !profile.data) {
+  if (profile.isLoadingError || !profile.data) {
     const forbidden = profile.error?.data?.code === 'FORBIDDEN';
     return (
       <Page>
@@ -110,6 +111,7 @@ export function PersonRecord({
 
   return (
     <RecordPage
+      notice={profile.isError ? <LoadError query={profile} /> : undefined}
       header={{
         title: s.fullName,
         subtitle: [s.title, s.department].filter(Boolean).join(' · ') || undefined,

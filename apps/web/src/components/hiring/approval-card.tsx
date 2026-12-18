@@ -36,7 +36,7 @@ export function ApprovalCard({ requestId, texts }: { requestId: string; texts?: 
   const errorText = useHiringErrorText();
   const detail = trpc.approvals.request.get.useQuery({ id: requestId }, { retry: false });
   if (detail.isLoading) return <Skeleton className="h-40" rounded="card" />;
-  if (detail.isError || !detail.data) {
+  if (detail.isLoadingError || !detail.data) {
     return (
       <Banner tone="negative" title={t('loadFailed')}>
         {errorText(detail.error)}
@@ -59,6 +59,12 @@ export function ApprovalCard({ requestId, texts }: { requestId: string; texts?: 
   return (
     <Card data-testid="requisition-approval">
       <CardHeader title={t('title')} subtitle={t(`status.${request.status}`)} />
+      {/* A refresh that failed keeps the approval on screen, with the error above it. */}
+      {detail.isError && (
+        <Banner tone="negative" title={t('loadFailed')} className="mb-4">
+          {errorText(detail.error)}
+        </Banner>
+      )}
       <ApprovalTrail
         label={t('title')}
         steps={current

@@ -77,7 +77,7 @@ export function ReviewPage({ requestId }: { requestId: string }) {
   const [asking, setAsking] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
         <Banner tone="negative" title={errorText(query.error)} />
@@ -118,6 +118,8 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         subtitle={t('effective', { date: day(request.effectiveFrom) })}
         meta={<Badge tone={changeTone[request.status]}>{tst(request.status)}</Badge>}
       />
+      {/* A refresh that failed leaves the request on screen with the error above it. */}
+      {query.isError && <Banner tone="negative" title={errorText(query.error)} className="mb-6" />}
       {request.status === 'pending' && request.approvalRequestId && (
         <NoOtherApprover requestId={request.approvalRequestId} takeBack />
       )}

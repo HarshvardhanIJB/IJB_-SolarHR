@@ -140,6 +140,8 @@ export function ComponentsPage() {
         above={
           <div className="flex flex-col gap-4">
             <CompensationSectionNav />
+            {/* A refresh that failed leaves the list on screen with the error above it. */}
+            {list.isError && !list.isLoadingError && <LoadError query={list} />}
             <Banner tone="info" title={t('derivedTitle')}>
               {regime
                 ? t('derivedBody', {

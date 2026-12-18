@@ -128,13 +128,14 @@ export function MyTasksPage() {
           aria-label={t('search')}
         />
       </div>
-      {query.isLoading ? (
-        <Skeleton className="h-48 w-full" rounded="card" />
-      ) : query.isError ? (
-        <Banner tone="negative" title={t('loadFailed')}>
+      {query.isError && (
+        <Banner tone="negative" title={t('loadFailed')} className="mb-4">
           {errorText(query.error)}
         </Banner>
-      ) : tasks.length === 0 ? (
+      )}
+      {query.isLoading ? (
+        <Skeleton className="h-48 w-full" rounded="card" />
+      ) : query.isLoadingError ? null : tasks.length === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

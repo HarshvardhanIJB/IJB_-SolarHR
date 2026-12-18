@@ -52,11 +52,20 @@ function SlipList({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   if (list.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (list.isError) return <Banner tone="negative" title={errorText(list.error)} />;
+  if (list.isLoadingError) return <Banner tone="negative" title={errorText(list.error)} />;
   const rows = list.data ?? [];
-  if (rows.length === 0) return <EmptyState illustration="documents" title={t('empty')} />;
+  // A refresh that failed leaves the payslips on screen with the error above them.
+  const failed = list.isError ? <Banner tone="negative" title={errorText(list.error)} /> : null;
+  if (rows.length === 0)
+    return (
+      <div className="flex flex-col gap-4">
+        {failed}
+        <EmptyState illustration="documents" title={t('empty')} />
+      </div>
+    );
   return (
     <div className="flex flex-col gap-4">
+      {failed}
       <Banner tone="info" title={t('heldNote')} />
       <ul
         className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface shadow-card"

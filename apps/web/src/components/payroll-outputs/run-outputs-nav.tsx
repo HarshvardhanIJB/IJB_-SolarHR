@@ -68,17 +68,27 @@ export function WhenOutputsReady({ runId, children }: { runId: string; children:
     },
   );
   if (status.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (status.isError) return <Banner tone="negative" title={errorText(status.error)} />;
+  if (status.isLoadingError) return <Banner tone="negative" title={errorText(status.error)} />;
   const s = status.data!;
+  // A refresh that failed leaves what was on screen with the error above it.
+  const failed = status.isError ? (
+    <Banner tone="negative" title={errorText(status.error)} className="mb-4" />
+  ) : null;
   if (s.status === 'failed')
     return (
-      <Banner tone="negative" title={t('failedTitle')}>
-        {t(`failed.${s.errorCode === 'TOTALS_MISMATCH' ? 'TOTALS_MISMATCH' : 'GENERATION_FAILED'}`)}
-      </Banner>
+      <>
+        {failed}
+        <Banner tone="negative" title={t('failedTitle')}>
+          {t(
+            `failed.${s.errorCode === 'TOTALS_MISMATCH' ? 'TOTALS_MISMATCH' : 'GENERATION_FAILED'}`,
+          )}
+        </Banner>
+      </>
     );
   if (s.status !== 'ready')
     return (
       <div data-testid="outputs-preparing" className="flex flex-col gap-4">
+        {failed}
         <Banner
           tone="info"
           title={s.status === 'not_locked' ? t('notLockedTitle') : t('preparingTitle')}
@@ -92,6 +102,7 @@ export function WhenOutputsReady({ runId, children }: { runId: string; children:
   if (s.errorCode === 'RELEASE_SLIP_WAITING')
     return (
       <div className="flex flex-col gap-4">
+        {failed}
         <div data-testid="release-slip-waiting">
           <Banner tone="warning" title={t('releaseWaitingTitle')}>
             {t('failed.RELEASE_SLIP_WAITING')}
@@ -100,5 +111,10 @@ export function WhenOutputsReady({ runId, children }: { runId: string; children:
         {children}
       </div>
     );
-  return <>{children}</>;
+  return (
+    <>
+      {failed}
+      {children}
+    </>
+  );
 }

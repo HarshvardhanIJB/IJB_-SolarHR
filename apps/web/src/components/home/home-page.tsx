@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { NeedsList } from './needs-list';
 import { PunchCard } from './punch-card';
 import { formatDays, useHomeErrorText, type HomeData } from './hooks';
@@ -35,7 +36,7 @@ export function HomePage() {
     refetchInterval: usePollEvery(60_000),
     retry: false,
   });
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <Page>
         <PageHeader title={t('titleFallback')} />
@@ -53,6 +54,14 @@ export function HomePage() {
         title={data.firstName ? t('greeting', { name: data.firstName }) : t('titleFallback')}
         subtitle={formatDate(data.today, 'en-IN', 'long')}
       />
+      {/* A refresh that failed keeps the page on screen, with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        </div>
+      )}
       {/* One column on a phone, in the order a person needs it (the punch first); two columns from the
           large breakpoint, where each wrapper becomes a real column and the order is the page's own. */}
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_340px]">

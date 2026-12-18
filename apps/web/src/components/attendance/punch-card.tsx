@@ -45,7 +45,8 @@ export function PunchCard() {
   const attempt = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  if (status.isError) {
+  // Replaces the card only when the first load failed; a refresh that fails keeps the card on screen.
+  if (status.isLoadingError) {
     return (
       <Card padding="lg">
         <Banner tone="warning" title={errorText(status.error)} />
@@ -156,6 +157,7 @@ export function PunchCard() {
         />
       )}
 
+      {status.isError && <Banner tone="warning" title={errorText(status.error)} />}
       {failure && <Banner tone="negative" title={failure} />}
 
       <Button

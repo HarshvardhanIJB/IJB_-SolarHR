@@ -141,6 +141,7 @@ export function DeskQueuePage() {
       above={
         <div className="flex flex-col gap-4">
           <HiringSectionNav />
+          {list.isError && <LoadError query={list} />}
           <SegmentedControl
             aria-label={t('filter')}
             value={waiting}
@@ -154,9 +155,7 @@ export function DeskQueuePage() {
         </div>
       }
       table={
-        list.isLoadingError ? (
-          <LoadError query={list} />
-        ) : !list.isLoading && rows.length === 0 && !list.isError ? (
+        list.isLoadingError ? null : !list.isLoading && rows.length === 0 && !list.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

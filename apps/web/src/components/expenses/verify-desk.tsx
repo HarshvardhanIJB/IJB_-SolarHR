@@ -155,7 +155,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   useHotkey(['p', 'arrowleft'], () => go(-1), { enabled: Boolean(bill) });
 
   if (claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (claim.isError || !claim.data) {
+  if (claim.isLoadingError || !claim.data) {
     return (
       <Page>
         <Banner tone="negative" title={errorText(claim.error)} />
@@ -197,6 +197,8 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
           ) : undefined
         }
       />
+      {/* A refresh that failed leaves the claim on screen with the error above it. */}
+      {claim.isError && <Banner tone="negative" title={errorText(claim.error)} className="mb-4" />}
       {!can && <Banner tone="info" title={t('cannotVerify')} />}
       {c.billsPending && (
         <div className="mb-4">

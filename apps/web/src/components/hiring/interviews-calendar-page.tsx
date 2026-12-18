@@ -31,6 +31,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
@@ -97,7 +98,11 @@ export function InterviewsCalendarPage() {
       : i.localDate >= date && i.localDate <= addDays(date, 6),
   );
 
-  if (list.isError) {
+  // No access replaces the page; a refresh that merely failed keeps the calendar on screen.
+  if (
+    list.isLoadingError ||
+    (list.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(list.error.data?.code ?? ''))
+  ) {
     return (
       <Page>
         <NoAccess />
@@ -126,6 +131,7 @@ export function InterviewsCalendarPage() {
           }
         />
         <HiringSectionNav />
+        {list.isError && <LoadError query={list} />}
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <h2 className="mr-2 text-title-2" aria-live="polite">
             {monthLabel(date, 'en-IN')}

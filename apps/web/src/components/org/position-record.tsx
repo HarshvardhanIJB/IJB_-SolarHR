@@ -79,7 +79,7 @@ export function PositionRecord({ id }: { id: string }) {
   });
 
   if (position.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (position.isError || !position.data) {
+  if (position.isLoadingError || !position.data) {
     const forbidden = position.error?.data?.code === 'FORBIDDEN';
     return (
       <Page>
@@ -116,6 +116,7 @@ export function PositionRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={position.isError ? <LoadError query={position} /> : undefined}
         header={{
           title: p.title,
           subtitle: `${p.code} · ${lookups.department(p.departmentId)}`,

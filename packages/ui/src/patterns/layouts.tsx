@@ -106,6 +106,8 @@ export interface RecordPageProps {
   aside?: ReactNode;
   /** Pinned bar at the bottom (decision bar). */
   decisionBar?: ReactNode;
+  /** Above the tabs, below the header: a failed refresh that leaves the record on screen. */
+  notice?: ReactNode;
 }
 
 /** Record: large header, segmented tabs, timeline on the right; optional pinned decision bar. */
@@ -116,10 +118,12 @@ export function RecordPage({
   children,
   aside,
   decisionBar,
+  notice,
 }: RecordPageProps) {
   return (
     <Page className={cn(decisionBar && 'pb-32')}>
       <PageHeader {...header} />
+      {notice && <div className="mb-6">{notice}</div>}
       <div
         className={cn(
           'grid grid-cols-[minmax(0,1fr)] gap-8',

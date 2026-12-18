@@ -24,6 +24,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import { ChangeList } from './change-diff';
 import { CreateDraftDialog } from './create-draft-dialog';
@@ -111,7 +112,7 @@ export function PackPage({
   );
 
   if (view.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (view.isError || !view.data) {
+  if (view.isLoadingError || !view.data) {
     return view.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -144,6 +145,7 @@ export function PackPage({
   return (
     <>
       <RecordPage
+        notice={view.isError ? <LoadError query={view} /> : undefined}
         header={{
           title: pack.label,
           subtitle: pack.description ?? pack.key,

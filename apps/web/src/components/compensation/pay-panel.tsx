@@ -66,7 +66,7 @@ export function PayPanel({
   const [excepting, setExcepting] = useState(false);
   const refresh = () => void utils.compensation.invalidate();
 
-  if (q.isError)
+  if (q.isLoadingError)
     return (
       <Banner tone="negative" title={t('loadFailed')}>
         {errorText(q.error)}
@@ -77,6 +77,12 @@ export function PayPanel({
   const cur = d.current;
   return (
     <div className="flex flex-col gap-4" data-testid="pay-panel">
+      {/* A refresh that failed leaves the pay on screen with the error above it. */}
+      {q.isError && (
+        <Banner tone="negative" title={t('loadFailed')}>
+          {errorText(q.error)}
+        </Banner>
+      )}
       <Card>
         <CardHeader
           title={t('title')}

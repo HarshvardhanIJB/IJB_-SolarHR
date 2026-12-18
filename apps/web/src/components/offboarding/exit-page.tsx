@@ -20,7 +20,7 @@ import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
 import type { Release } from '@solarhr/module-offboarding/pure';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
@@ -47,7 +47,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
   const ts = useNs('offboarding.stage');
   const errorText = useExitError();
   const query = trpc.offboarding.get.useQuery({ caseId }, { retry: false });
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
         <LoadError query={query} title={errorText(query.error)} />
@@ -55,10 +55,13 @@ export function ExitPage({ caseId }: { caseId: string }) {
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('back')} />;
   const v = query.data;
-  if (v.level === 'clearance') return <ClearanceCase view={v} />;
+  // A refresh that failed keeps the case on screen, with the error above it.
+  const failed = query.isError ? <LoadError query={query} title={errorText(query.error)} /> : null;
+  if (v.level === 'clearance') return <ClearanceCase view={v} failed={failed} />;
   const back = '/staff/people/exits';
   return (
     <Page width="reading">
+      {failed}
       <PageHeader
         back={{ href: back, label: t('back') }}
         title={v.person.name}
@@ -106,7 +109,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
 type View = ExitView;
 
 /** The clearance desk's page: who is leaving, when, and the desk's own items. */
-function ClearanceCase({ view }: { view: ClearanceExitView }) {
+function ClearanceCase({ view, failed }: { view: ClearanceExitView; failed: ReactNode }) {
   const t = useNs('offboarding.case');
   const tc = useNs('offboarding.clearance');
   const ti = useNs('offboarding.item');
@@ -116,6 +119,7 @@ function ClearanceCase({ view }: { view: ClearanceExitView }) {
   const [refusing, setRefusing] = useState<string | null>(null);
   return (
     <Page width="reading">
+      {failed}
       <PageHeader
         back={{ href: '/staff/people/exits/clearance', label: t('back') }}
         title={view.person.name}
@@ -959,9 +963,8 @@ function Letters({ view }: { view: View }) {
       )}
       {missing.length > 0 && view.can.prepareLetters && (
         <div className="mt-4 flex flex-col gap-3">
-          {signers.isError ? (
-            <LoadError query={signers} />
-          ) : blocked ? (
+          {signers.isError && <LoadError query={signers} />}
+          {signers.isLoadingError ? null : blocked ? (
             <p className="text-callout text-text-2" data-testid="letters-blocked">
               {blockText(te, blocked)}
             </p>

@@ -53,13 +53,21 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
     );
   }, [people.data, query, sort]);
   if (people.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (people.isError) return <Banner tone="negative" title={errorText(people.error)} />;
+  if (people.isLoadingError) return <Banner tone="negative" title={errorText(people.error)} />;
+  // A refresh that failed leaves the people on screen with the error above them.
+  const failed = people.isError ? <Banner tone="negative" title={errorText(people.error)} /> : null;
   if ((people.data ?? []).length === 0)
-    return <EmptyState illustration="people" title={t('empty')} />;
+    return (
+      <div className="flex flex-col gap-4">
+        {failed}
+        <EmptyState illustration="people" title={t('empty')} />
+      </div>
+    );
   const figures = access.results;
   const canLeaveOut = access.prepare && run.status === 'draft';
   return (
     <div className="flex flex-col gap-4">
+      {failed}
       {run.compute.state === 'done' && <UnverifiedRulesBanner runId={run.id} />}
       <div className="flex flex-wrap items-center gap-3">
         <SearchField

@@ -270,7 +270,7 @@ export function BonusRunPage({ runId }: { runId: string }) {
         <Skeleton className="h-96" rounded="card" />
       </Page>
     );
-  if (run.isError || !run.data)
+  if (run.isLoadingError || !run.data)
     return (
       <Page>
         <Banner tone="negative" title={errorText(run.error)} />
@@ -285,6 +285,8 @@ export function BonusRunPage({ runId }: { runId: string }) {
         back={{ href: '/staff/payroll/bonus', label: t('back') }}
         meta={<Badge tone={BONUS_TONE[r.status]}>{ts(r.status)}</Badge>}
       />
+      {/* A refresh that failed leaves the run on screen with the error above it. */}
+      {run.isError && <Banner tone="negative" title={errorText(run.error)} className="mb-6" />}
       <div className="flex flex-col gap-6">
         {r.payLate && (
           <div data-testid="bonus-pay-late">

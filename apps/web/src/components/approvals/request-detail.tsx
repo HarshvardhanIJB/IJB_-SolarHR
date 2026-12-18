@@ -76,7 +76,7 @@ export function RequestDetail({
   });
 
   if (detail.isLoading) return <Skeleton className="h-56" rounded="card" />;
-  if (detail.isError || !detail.data) {
+  if (detail.isLoadingError || !detail.data) {
     return (
       <Banner tone="negative" title={t('loadFailed')}>
         {errorText(detail.error)}
@@ -124,6 +124,12 @@ export function RequestDetail({
 
   return (
     <div className="flex flex-col gap-5" data-testid="request-detail">
+      {/* A refresh that failed keeps the request on screen, with the error above it. */}
+      {detail.isError && (
+        <Banner tone="negative" title={t('loadFailed')}>
+          {errorText(detail.error)}
+        </Banner>
+      )}
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{tk(`${kindKey(type)}.name` as never)}</Badge>

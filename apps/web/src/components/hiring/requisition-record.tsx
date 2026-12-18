@@ -29,6 +29,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ApprovalCard, ApprovalDecisionBar } from './approval-card';
 import {
   openingTone,
@@ -93,7 +94,7 @@ export function RequisitionRecord({ id }: { id: string }) {
   });
 
   if (query.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (query.isError || !query.data) {
+  if (query.isLoadingError || !query.data) {
     const forbidden = query.error?.data?.code === 'FORBIDDEN';
     return (
       <Page>
@@ -135,6 +136,7 @@ export function RequisitionRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={query.isError ? <LoadError query={query} /> : undefined}
         header={{
           title: r.title,
           subtitle: `${r.number} · ${lookups.department(r.departmentId)}`,

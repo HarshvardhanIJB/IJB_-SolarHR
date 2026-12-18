@@ -67,11 +67,10 @@ export function ExitsPage() {
           ]}
         />
       </div>
+      {query.isError && <LoadError query={query} title={errorText(query.error)} />}
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
-      ) : query.isError ? (
-        <LoadError query={query} title={errorText(query.error)} />
-      ) : query.data!.rows.length === 0 ? (
+      ) : query.isLoadingError ? null : query.data!.rows.length === 0 ? (
         <Card>
           <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>
