@@ -200,6 +200,43 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       expect(view.daysToCutOff).toBe(2);
       expect(view.overdue).toBe(false);
     });
+
+    it('passes over a seat holder who may not confirm a team, as if the seat were vacant', async () => {
+      // The lead keeps a login but loses the role that grants period.verify.team (ended yesterday).
+      const ended = await t.client.pool.query<{ id: string }>(
+        `update role_assignments set effective_to = $2::date - 1 where user_id = $1 returning id`,
+        [login.lead.userId, TODAY],
+      );
+      expect(ended.rowCount).toBe(1);
+      try {
+        const view = await as(hr, (s) => lineOverview(s, { periodId }));
+        expect(view.groups.map((g) => g.key)).not.toContain(fx.persons.lead);
+        // The lead's people go to the next seat up that may confirm them: the head.
+        expect(
+          view.groups
+            .find((g) => g.key === fx.persons.head)!
+            .members.map((m) => m.personId)
+            .sort(),
+        ).toEqual(
+          [
+            fx.persons.lead,
+            fx.persons.dev,
+            fx.persons.asha,
+            fx.persons.bala,
+            fx.persons.chetan,
+          ].sort(),
+        );
+        // The head sees them as their own team.
+        const head = await as(login.head, (s) => myTeam(s, { periodId }));
+        expect(head.members).toHaveLength(5);
+      } finally {
+        await t.client.pool.query(`update role_assignments set effective_to = null where id = $1`, [
+          ended.rows[0]!.id,
+        ]);
+      }
+      const again = await as(hr, (s) => lineOverview(s, { periodId }));
+      expect(again.groups.find((g) => g.key === fx.persons.lead)!.members).toHaveLength(3);
+    });
   });
 
   describe('scope', () => {
