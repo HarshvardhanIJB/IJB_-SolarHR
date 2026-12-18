@@ -213,24 +213,24 @@ function NumberSetting({
   value: number;
   canEdit: boolean;
 }) {
-  const t = useTranslations(`payrollOutputs.ledgers.${name}`);
+  const t = useTranslations('payrollOutputs.ledgers');
   const max = MOST[name];
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [n, setN] = useState(String(value));
   const save = trpc.payrollOutputs.cost.saveSettings.useMutation({
     onSuccess: () => {
-      toast({ title: t('saved'), tone: 'positive' });
+      toast({ title: t(`${name}.saved`), tone: 'positive' });
       void utils.payrollOutputs.cost.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Card padding="md" className="mt-6">
-      <h2 className="text-headline">{t('title')}</h2>
-      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      <h2 className="text-headline">{t(`${name}.title`)}</h2>
+      <p className="mt-1 text-callout text-text-2">{t(`${name}.text`)}</p>
       <div className="mt-3 flex items-end gap-3">
-        <Field label={t('label')}>
+        <Field label={t(`${name}.label`)}>
           <Input
             type="number"
             min={1}
@@ -253,7 +253,7 @@ function NumberSetting({
               )
             }
           >
-            {t('save')}
+            {t(`${name}.save`)}
           </Button>
         )}
       </div>
