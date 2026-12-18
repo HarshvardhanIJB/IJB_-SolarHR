@@ -23,6 +23,7 @@ import {
 import { Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { chosenDate } from '../../lib/chosen-date';
 import { trpc } from '../../trpc/client';
 import {
   formatDay,
@@ -193,7 +194,10 @@ function ShiftSheet({ value, onClose }: { value: ShiftView | null; onClose: () =
   const current = value?.versions[0];
   const [code, setCode] = useState(value?.code ?? '');
   const [name, setName] = useState(value?.name ?? '');
-  const [from, setFrom] = useState<string | null>(clock.today);
+  // Only what the person picked is state: until then it is the organisation's today, whenever the
+  // clock answers (a copy taken at the first render would stay empty).
+  const [picked, setFrom] = useState<string | null | undefined>(undefined);
+  const from = chosenDate(picked, clock.today);
   const [start, setStart] = useState(current?.startTime ?? '09:00');
   const [end, setEnd] = useState(current?.endTime ?? '18:00');
   const [breaks, setBreaks] = useState(current?.breaks ?? []);
@@ -330,7 +334,10 @@ function PatternSheet({ value, onClose }: { value: PatternView | null; onClose: 
   const current = value?.versions[0];
   const [code, setCode] = useState(value?.code ?? '');
   const [name, setName] = useState(value?.name ?? '');
-  const [from, setFrom] = useState<string | null>(clock.today);
+  // Only what the person picked is state: until then it is the organisation's today, whenever the
+  // clock answers (a copy taken at the first render would stay empty).
+  const [picked, setFrom] = useState<string | null | undefined>(undefined);
+  const from = chosenDate(picked, clock.today);
   const [days, setDays] = useState<Record<number, number[] | null | undefined>>(
     Object.fromEntries((current?.offDays ?? []).map((o) => [o.weekday, o.weeks])),
   );
