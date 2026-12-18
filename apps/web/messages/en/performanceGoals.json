@@ -188,7 +188,7 @@
     "decidedOn": "Decided on {when}",
     "waiting": "Waiting for the manager's decision",
     "waitingText": "The goal stays as it is until the change is agreed. The answer appears here.",
-    "commentPlaceholder": "Comment (needed to send back or decline)",
+    "commentPlaceholder": "Reason to send back or decline",
     "agree": "Agree",
     "sendBack": "Send back",
     "decline": "Decline",
