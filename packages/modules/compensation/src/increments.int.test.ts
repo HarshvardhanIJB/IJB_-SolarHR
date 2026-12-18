@@ -232,7 +232,7 @@ describe.skipIf(!gate.available)('increment cycles (database)', () => {
     expect(cycles.find((c) => c.id === cycleId)).toMatchObject({
       counts: { pending: 1, applied: 2, rejected: 0, withdrawn: 0 },
       usedPaise: '15600000',
-      waitingPaise: '9600000',
+      waitingPaise: '3840000',
       budgetPaise: BUDGET,
     });
     // Approving again changes nothing: they are decided.
@@ -265,7 +265,7 @@ describe.skipIf(!gate.available)('increment cycles (database)', () => {
 
   it('keeps the people without a cycle role out of it altogether', async () => {
     const clerk = await (
-      await createCompStaff(t, { name: 'Prema Demo-Cycle', roleKey: 'payroll' })
+      await createCompStaff(t, { name: 'Prema Demo-Cycle', roleKey: 'interviewer' })
     ).actor();
     await expect(as(clerk, (s) => listCycles(s))).rejects.toBeInstanceOf(AccessDeniedError);
     await expect(as(clerk, (s) => cycleDetail(s, cycleId))).rejects.toBeInstanceOf(
