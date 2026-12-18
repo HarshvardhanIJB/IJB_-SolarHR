@@ -741,6 +741,7 @@
     "holdOtherGroup": "That hold belongs to another pay group.",
     "releaseLater": "Held pay is released in a later month’s run, or in a supplementary run.",
     "holdAlreadyChosen": "That held pay is already chosen for another run.",
+    "releaseRowTaken": "This run already releases another month of held pay for this person. Release this one in another run, or take the first release off the row.",
     "offCycleNoRelease": "An off-cycle run does not release held pay.",
     "releaseTakesNoAdjustment": "Held pay being released takes no one-off.",
     "releaseNotExcluded": "This person's row releases held pay from an earlier run, so they cannot be left out: take the release off the row first, then leave them out.",
