@@ -72,6 +72,13 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   bonus: (c) => c.settlements.bonus.list(),
   gratuity: (c) => c.settlements.gratuity.accruals(),
   'my-claims': (c) => c.expenses.claims.mine(),
+  'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
+  'my-review': (c) => c.performance.reviews.mine(),
+  'my-feedback': (c) => c.performance.feedback.mine(),
+  'one-on-ones': (c) => c.performance.oneOnOnes.list(),
+  'team-reviews': (c) => c.performance.reviews.team(),
+  calibration: (c) => c.performance.calibration.view({ cycleId: ID }),
+  'review-cycles': (c) => c.performance.cycles.list(),
   expenses: (c) => c.expenses.settings.overview(),
   'my-assets': (c) => c.assets.mine.get(),
   assets: (c) => c.assets.register.list(),
@@ -102,6 +109,11 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).
+  'my-goals',
+  'my-review',
+  'my-feedback',
+  'one-on-ones',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
   // Own exit: a login with no person record is told there is nothing to show (so no entry).
