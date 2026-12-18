@@ -245,3 +245,29 @@ describe('a deduction only partly taken', () => {
     ]);
   });
 });
+
+describe('a negative net on the slip', () => {
+  it('is in "carried to a later month", as the adjustment it was made with', () => {
+    const lines: StoredLine[] = [
+      {
+        code: 'adjustment.negative_net',
+        section: 'adjustments',
+        effect: 'earning',
+        label: 'Deductions more than pay',
+        amount: 150_000n,
+        forPeriod: null,
+      },
+    ];
+    const carried = carriedOf(lines, [
+      { code: 'negative_net', amount: '150000', reason: 'NEGATIVE_NET' },
+    ]);
+    expect(carried).toEqual([
+      { label: 'Deductions more than pay', taken: 0n, carried: 150_000n, reason: 'NEGATIVE_NET' },
+    ]);
+    // Through the slip as it is assembled and printed.
+    const html = payslipBody(assemblePayslip({ ...source(), lines, carried }));
+    expect(html).toContain('Carried to a later month');
+    expect(html).toContain('deductions were more than the pay');
+    expect(html).not.toContain('Taken this month');
+  });
+});

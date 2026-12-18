@@ -123,10 +123,18 @@ export function carriedOf(
   carryForwards: readonly { code: string; amount: string; reason: string }[],
 ): SlipCarried[] {
   return carryForwards.flatMap((c) => {
-    const codes = [c.code, `recovery.${c.code}`, `deduction.${c.code}`, `carried.${c.code}`];
+    const codes = [
+      c.code,
+      `recovery.${c.code}`,
+      `deduction.${c.code}`,
+      `carried.${c.code}`,
+      `adjustment.${c.code}`,
+    ];
     const line = lines.find((l) => codes.includes(l.code));
     if (!line) return [];
-    return [{ label: line.label, taken: line.amount, carried: BigInt(c.amount), reason: c.reason }];
+    // A negative net has one line, the amount added so that net is nil: nothing was taken for it.
+    const taken = c.reason === 'NEGATIVE_NET' ? 0n : line.amount;
+    return [{ label: line.label, taken, carried: BigInt(c.amount), reason: c.reason }];
   });
 }
 

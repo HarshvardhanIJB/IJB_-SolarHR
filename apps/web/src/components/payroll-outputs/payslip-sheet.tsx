@@ -147,9 +147,10 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
                   <span className="min-w-0 text-callout">
                     <span className="block">{c.label}</span>
                     <span className="block text-text-2">
-                      {t('carriedTaken', {
-                        amount: formatMoney(BigInt(c.taken), { paise: 'always' }),
-                      })}{' '}
+                      {c.reason !== 'NEGATIVE_NET' &&
+                        `${t('carriedTaken', {
+                          amount: formatMoney(BigInt(c.taken), { paise: 'always' }),
+                        })} `}
                       {t(
                         `carriedWhy.${c.reason === 'DEDUCTION_CAP' ? 'cap' : c.reason === 'NEGATIVE_NET' ? 'negative' : 'pay'}`,
                       )}

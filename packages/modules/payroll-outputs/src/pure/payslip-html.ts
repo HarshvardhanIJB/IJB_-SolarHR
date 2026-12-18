@@ -170,7 +170,7 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
     ? `<div class="apart"><h2>Carried to a later month</h2><table>${d.carried
         .map(
           (c) =>
-            `<tr><td>${esc(c.label)}<br><span class="note">Taken this month ${rupee(c.taken)}. ${esc(CARRIED_WHY[c.reason] ?? CARRIED_WHY.NET_PAY_INSUFFICIENT!)}</span></td><td class="n">${rupee(c.carried)}</td></tr>`,
+            `<tr><td>${esc(c.label)}<br><span class="note">${c.reason === 'NEGATIVE_NET' ? '' : `Taken this month ${rupee(c.taken)}. `}${esc(CARRIED_WHY[c.reason] ?? CARRIED_WHY.NET_PAY_INSUFFICIENT!)}</span></td><td class="n">${rupee(c.carried)}</td></tr>`,
         )
         .join('')}</table></div>`
     : '';
