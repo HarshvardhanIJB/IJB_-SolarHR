@@ -177,14 +177,21 @@ async function load(s: ScopedSession, reviewId: string, lock = false): Promise<L
     eq(performanceReviews.orgId, s.actor.orgId),
     eq(performanceReviews.id, reviewId),
   );
+  const [found] = await s.tx
+    .select({ cycleId: performanceReviews.cycleId })
+    .from(performanceReviews)
+    .where(where);
+  if (!found) throw new NotFoundError('errors.performance.reviewNotFound');
+  // One lock order everywhere: the cycle, then the review. A writer holds the cycle shared, so it
+  // cannot move on (calibration, release) under a submission, and a submission cannot slip in after.
+  const byCycle = eq(performanceCycles.id, found.cycleId);
+  const [cycle] = lock
+    ? await s.tx.select().from(performanceCycles).where(byCycle).for('share')
+    : await s.tx.select().from(performanceCycles).where(byCycle);
   const [review] = lock
     ? await s.tx.select().from(performanceReviews).where(where).for('update')
     : await s.tx.select().from(performanceReviews).where(where);
   if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
-  const [cycle] = await s.tx
-    .select()
-    .from(performanceCycles)
-    .where(eq(performanceCycles.id, review.cycleId));
   const [template] = await s.tx
     .select()
     .from(performanceTemplates)
@@ -701,23 +708,33 @@ export async function nominatePeer(
   return getReview(s, reviewId);
 }
 
+/** A nomination for a change, its cycle and review locked first (the one lock order). */
+async function lockNomination(s: ScopedSession, nominationId: string) {
+  const where = and(
+    eq(performancePeerNominations.orgId, s.actor.orgId),
+    eq(performancePeerNominations.id, nominationId),
+  );
+  const [found] = await s.tx
+    .select({ reviewId: performancePeerNominations.reviewId })
+    .from(performancePeerNominations)
+    .where(where);
+  if (!found) throw new NotFoundError('errors.performance.nominationNotFound');
+  const loaded = await load(s, found.reviewId, true);
+  const [nomination] = await s.tx
+    .select()
+    .from(performancePeerNominations)
+    .where(where)
+    .for('update');
+  if (!nomination) throw new NotFoundError('errors.performance.nominationNotFound');
+  return { nomination, review: loaded.review, cycle: loaded.cycle };
+}
+
 /** The person takes back a nomination the manager has not decided. */
 export async function withdrawNomination(
   s: ScopedSession,
   nominationId: string,
 ): Promise<ReviewView> {
-  const [nomination] = await s.tx
-    .select()
-    .from(performancePeerNominations)
-    .where(
-      and(
-        eq(performancePeerNominations.orgId, s.actor.orgId),
-        eq(performancePeerNominations.id, nominationId),
-      ),
-    )
-    .for('update');
-  if (!nomination) throw new NotFoundError('errors.performance.nominationNotFound');
-  const { review, cycle } = await load(s, nomination.reviewId, true);
+  const { nomination, review, cycle } = await lockNomination(s, nominationId);
   const own = await ownPersonOrNull(s);
   if (!own || own.personId !== review.personId)
     throw new NotFoundError('errors.performance.nominationNotFound');
@@ -743,18 +760,7 @@ export async function decidePeer(
   decision: 'approved' | 'declined',
   reason: string | null,
 ): Promise<ReviewView> {
-  const [nomination] = await s.tx
-    .select()
-    .from(performancePeerNominations)
-    .where(
-      and(
-        eq(performancePeerNominations.orgId, s.actor.orgId),
-        eq(performancePeerNominations.id, nominationId),
-      ),
-    )
-    .for('update');
-  if (!nomination) throw new NotFoundError('errors.performance.nominationNotFound');
-  const { review, cycle } = await load(s, nomination.reviewId, true);
+  const { nomination, review, cycle } = await lockNomination(s, nominationId);
   const own = await ownPersonOrNull(s);
   if (!own) throw new NotFoundError('errors.performance.noPerson');
   if (own.personId === review.personId) throw new AccessDeniedError('errors.performance.ownReview');

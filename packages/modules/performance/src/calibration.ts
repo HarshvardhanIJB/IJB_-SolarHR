@@ -197,11 +197,18 @@ export async function adjustRating(
   if (!hasPermission(s.actor, p['performance.calibration.adjust'])) throw new AccessDeniedError();
   const why = reason.trim();
   if (why.length < 5 || why.length > 500) throw new ValidationError('errors.performance.reason');
-  const [review] = await s.tx
-    .select()
+  const where = and(
+    eq(performanceReviews.orgId, s.actor.orgId),
+    eq(performanceReviews.id, reviewId),
+  );
+  const [found] = await s.tx
+    .select({ cycleId: performanceReviews.cycleId })
     .from(performanceReviews)
-    .where(and(eq(performanceReviews.orgId, s.actor.orgId), eq(performanceReviews.id, reviewId)))
-    .for('update');
+    .where(where);
+  if (!found) throw new NotFoundError('errors.performance.reviewNotFound');
+  // The cycle first, then the review: the order release takes them in.
+  const cycle = await loadCycle(s, found.cycleId, true);
+  const [review] = await s.tx.select().from(performanceReviews).where(where).for('update');
   if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
   const own = await ownPersonOrNull(s);
   if (own && own.personId === review.personId)
@@ -212,7 +219,6 @@ export async function adjustRating(
     .from(people)
     .where(and(condition, eq(people.id, review.personId)));
   if (!reach) throw new NotFoundError('errors.performance.reviewNotFound');
-  const cycle = await loadCycle(s, review.cycleId, true);
   if (cycle.status !== 'calibration') throw new ConflictError('errors.performance.notCalibration');
   if (review.state !== 'active' || review.managerRating === null)
     throw new ConflictError('errors.performance.noManagerRating');

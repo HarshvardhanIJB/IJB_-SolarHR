@@ -984,7 +984,36 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       expect((await rejection(as(hr, (s) => releaseCycle(s, cycleId))))?.code).toBe(
         'errors.performance.notCalibration',
       );
-      await as(hrExec, (s) => startCalibration(s, cycleId));
+      // A submission that arrives while the move to calibration is still uncommitted waits for it and
+      // is then refused: it cannot land after calibration has started.
+      let finish = () => {};
+      const held = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      let started = () => {};
+      const moving = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const calibrate = as(hrExec, async (s) => {
+        await startCalibration(s, cycleId);
+        started();
+        await held;
+      });
+      await moving;
+      const late2 = rejection(
+        as(head, (s) =>
+          saveSelfReview(
+            s,
+            reviewOf('head'),
+            { answers: { self_achievements: 'Just in time' } },
+            true,
+          ),
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      finish();
+      await calibrate;
+      expect((await late2)?.code).toBe('errors.performance.notOpen');
       const late = await rejection(
         as(lead, (s) => saveManagerReview(s, reviewOf('asha'), { answers: {}, rating: 2 }, true)),
       );
