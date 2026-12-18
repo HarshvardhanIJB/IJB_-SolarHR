@@ -12,6 +12,7 @@ import {
 } from '@solarhr/core';
 import { personCondition } from '@solarhr/module-people';
 import { orgs } from '@solarhr/db';
+import { now } from './clock';
 
 export const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,7 +30,7 @@ export function dayBefore(date: string): string {
 
 export async function orgToday(ex: Executor, orgId: string): Promise<string> {
   const [org] = await ex.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
-  return businessDate(org?.timezone ?? 'Asia/Kolkata');
+  return businessDate(org?.timezone ?? 'Asia/Kolkata', now());
 }
 
 export function requirePermission(s: ScopedSession, permission: string): void {

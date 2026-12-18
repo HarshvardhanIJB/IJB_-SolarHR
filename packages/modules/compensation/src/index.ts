@@ -1,6 +1,7 @@
 import { registerCompensationApprovals } from './approvals';
 import { registerCompensationTimeline } from './timeline';
 
+export { setCompensationClockOverride } from './clock';
 export * from './permissions';
 export * from './constants';
 export {

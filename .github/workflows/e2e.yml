@@ -117,12 +117,12 @@ jobs:
           const LANES = [
             ['basics'],
             ['org', 'rules'],
-            ['people', 'comp'],
+            ['people', 'comp', 'rev'],
             ['hiring', 'pipeline', 'interviews'],
             ['attendance', 'leave', 'close'],
             ['offers', 'onboarding', 'joining'],
             ['payroll', 'payout', 'stat'],
-            ['exp', 'fnf', 'ast'],
+            ['exp', 'fnf', 'ast', 'loan'],
             ['home', 'off', 'shell', 'demo'],
           ];
           const ALL = LANES.flat();
@@ -137,7 +137,8 @@ jobs:
             organisation: ['org'],
             imports: ['org', 'people'],
             'rules-admin': ['rules'],
-            compensation: ['comp'],
+            compensation: ['comp', 'rev'],
+            revisions: ['rev'],
             recruitment: ['hiring', 'pipeline', 'interviews'],
             hiring: ['hiring', 'pipeline', 'interviews'],
             careers: ['hiring'],
@@ -150,6 +151,7 @@ jobs:
             statutory: ['stat'],
             compliance: ['stat'],
             expenses: ['exp'],
+            loans: ['loan'],
             settlements: ['fnf'],
             assets: ['ast'],
             movements: ['ast'],
@@ -164,7 +166,7 @@ jobs:
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
             payroll: ['payroll', 'payout', 'fnf'],
             people: ['people', 'ast', 'joining', 'off'],
-            me: ['home', 'ast', 'exp', 'payout', 'off'],
+            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan'],
             company: ['home', 'ast'],
             settings: ['org', 'rules'],
             account: ['basics'],
@@ -409,6 +411,7 @@ jobs:
               rules) projects='rules*' ;;
               people) projects='people*' ;;
               comp) projects='comp*' ;;
+              rev) projects='rev*' only=E2E_REV_ONLY ;;
               hiring) projects='hiring*' only=E2E_HIRING_ONLY ;;
               pipeline) projects='pipeline*' only=E2E_PIPELINE_ONLY ;;
               interviews) projects='interviews*' only=E2E_INTERVIEWS_ONLY ;;
@@ -422,6 +425,7 @@ jobs:
               payout) projects='payout*' only=E2E_PAYOUT_ONLY ;;
               stat) projects='stat*' only=E2E_STAT_ONLY ;;
               exp) projects='exp*' only=E2E_EXP_ONLY ;;
+              loan) projects='loan*' only=E2E_LOAN_ONLY ;;
               fnf) projects='fnf*' only=E2E_FNF_ONLY ;;
               ast) projects='ast*' only=E2E_AST_ONLY ;;
               home) projects='home*' only=E2E_HOME_ONLY ;;

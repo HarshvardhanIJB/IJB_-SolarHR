@@ -4,6 +4,7 @@ import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
 import { navigationFromIds, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
 import {
   ArrowLeftRight,
+  Banknote,
   Briefcase,
   Building2,
   Cake,
@@ -54,6 +55,8 @@ const ICONS: Record<string, ReactNode> = {
   'my-leave': <CalendarCheck />,
   'my-record': <UserRound />,
   'my-assets': <Laptop />,
+  'my-letters': <FileClock />,
+  increments: <Wallet />,
   'my-exit': <DoorOpen />,
   exits: <DoorOpen />,
   'exit-clearance': <ListChecks />,
@@ -64,6 +67,8 @@ const ICONS: Record<string, ReactNode> = {
   'my-payslips': <Wallet />,
   'my-claims': <Receipt />,
   expenses: <Receipt />,
+  'my-loans': <Banknote />,
+  loans: <Banknote />,
   'cost-reports': <Gauge />,
   compliance: <ShieldCheck />,
   settlements: <FileClock />,
@@ -191,6 +196,13 @@ const DEEP_COMMANDS: {
     href: '/staff/compensation/policy',
     group: 'compensation.nav.compensation',
     labelKey: 'compensation.nav.policy',
+  },
+  {
+    entry: 'compensation',
+    id: 'revisions',
+    href: '/staff/compensation/revisions',
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.revisions',
   },
   {
     entry: 'compensation',

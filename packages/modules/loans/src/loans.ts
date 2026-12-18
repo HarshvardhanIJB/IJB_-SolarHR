@@ -301,7 +301,7 @@ export async function listLoans(
     startMonth: r.startMonth,
     outstandingPaise: (['disbursed', 'repaying'].includes(r.status)
       ? r.principalPaise - (recovered.get(r.id) ?? 0n)
-      : r.status === 'closed'
+      : ['closed', 'rejected', 'withdrawn'].includes(r.status)
         ? 0n
         : r.principalPaise
     ).toString(),
@@ -477,8 +477,6 @@ export async function disburseLoan(
   if (row.status !== 'approved') throw new ConflictError('errors.loans.notApproved');
   if (s.actor.userId === row.createdBy || s.actor.userId === row.approvedBy)
     throw new AccessDeniedError('errors.loans.payerSeparate');
-  if (input.paidOn < row.createdAt.toISOString().slice(0, 10))
-    throw new ValidationError('errors.loans.paidOn');
   await s.tx
     .update(loans)
     .set({

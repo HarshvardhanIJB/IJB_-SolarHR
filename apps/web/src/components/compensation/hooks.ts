@@ -64,6 +64,8 @@ export const SECTION_PATHS = {
   policy: '/staff/compensation/policy',
   assignments: '/staff/compensation/assignments',
   exceptions: '/staff/compensation/exceptions',
+  revisions: '/staff/compensation/revisions',
+  increments: '/staff/compensation/increments',
 } as const;
 
 /** The rules studio pages that own the grade policy packs (edits are drafts there). */

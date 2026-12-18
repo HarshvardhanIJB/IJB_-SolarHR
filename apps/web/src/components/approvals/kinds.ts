@@ -116,6 +116,17 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
   },
+  // A loan is decided in the inbox or on its Record; a change to a loan on the list of loans.
+  'loans.loan': {
+    key: 'loans_loan',
+    module: 'payroll',
+    screen: (id) => `/staff/loans/${id}`,
+  },
+  'loans.change': {
+    key: 'loans_change',
+    module: 'payroll',
+    screen: to('/staff/loans'),
+  },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
     module: 'payroll',
@@ -249,6 +260,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'compensation_pay_assignment',
     module: 'compensation',
     screen: to('/staff/compensation/assignments'),
+  },
+  'compensation.increment_item': {
+    key: 'compensation_increment_item',
+    module: 'compensation',
+    screen: to('/staff/compensation/increments'),
   },
   'compensation.contribution_setting': {
     key: 'compensation_contribution_setting',

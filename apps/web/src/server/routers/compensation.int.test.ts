@@ -58,6 +58,16 @@ describe.skipIf(!gate.available)('compensation tRPC (database)', () => {
     }
   };
 
+  /** The signed-in person's own pay letters: any login may ask, and only ever gets their own. */
+  const OWN = [
+    'compensation.revisions.myLetters',
+    'compensation.revisions.letterLink',
+    'compensation.revisions.signLetter',
+  ];
+  const guarded = () => procedures().filter((path) => !OWN.includes(path));
+  /** Reached the service: not refused for want of a permission (bad input or not found is fine). */
+  const reached = (code: string) => !['FORBIDDEN', 'UNAUTHORIZED'].includes(code);
+
   it('has procedures to check', () => {
     expect(procedures().length).toBeGreaterThan(25);
   });
@@ -69,13 +79,20 @@ describe.skipIf(!gate.available)('compensation tRPC (database)', () => {
   it('refuses every procedure to staff with no compensation permission', async () => {
     // The interviewer and the employee hold none; the hiring manager only reads the grade policy.
     for (const key of ['interviewer', 'employee', 'candidate'])
-      for (const path of procedures()) {
+      for (const path of guarded()) {
         const code = await call(as(key), path);
         expect(['FORBIDDEN', 'UNAUTHORIZED'], `${key} ${path}`).toContain(code);
       }
-    for (const path of procedures().filter(
-      (p) => !['compensation.policy.matrix', 'compensation.policy.grades'].includes(p),
-    ))
+    // The manager also reads and proposes increments for the team (WP-38), and nothing else.
+    const managerMay = [
+      'compensation.policy.matrix',
+      'compensation.policy.grades',
+      'compensation.increments.cycles',
+      'compensation.increments.cycle',
+      'compensation.increments.eligible',
+      'compensation.increments.propose',
+    ];
+    for (const path of guarded().filter((p) => !managerMay.includes(p)))
       expect(await call(as('manager'), path), `manager ${path}`).toBe('FORBIDDEN');
   });
 
@@ -95,6 +112,48 @@ describe.skipIf(!gate.available)('compensation tRPC (database)', () => {
         (e: unknown) => (e instanceof TRPCError ? e.code : String(e)),
       );
     expect(['FORBIDDEN', 'NOT_FOUND']).toContain(reveal);
+  });
+
+  it('revisions and increments: each procedure checks its own permission (WP-38)', async () => {
+    // Own letters: any login may ask; the answer holds only their own.
+    for (const key of ['employee', 'interviewer', 'hradmin'])
+      expect(reached(await call(as(key), 'compensation.revisions.myLetters')), key).toBe(true);
+    const revisionRead = ['compensation.revisions.list', 'compensation.revisions.get'];
+    const revisionPropose = [
+      'compensation.revisions.preview',
+      'compensation.revisions.propose',
+      'compensation.revisions.employees',
+    ];
+    const incrementRead = ['compensation.increments.cycles', 'compensation.increments.cycle'];
+    const incrementPropose = [
+      'compensation.increments.eligible',
+      'compensation.increments.propose',
+    ];
+    const incrementManage = [
+      'compensation.increments.open',
+      'compensation.increments.close',
+      'compensation.increments.decide',
+    ];
+    const all = [
+      ...revisionRead,
+      ...revisionPropose,
+      ...incrementRead,
+      ...incrementPropose,
+      ...incrementManage,
+    ];
+    // role -> what it may reach (the grants in the compensation module's ROLE_GRANTS)
+    const may: Record<string, string[]> = {
+      hradmin: all,
+      hrexec: [...revisionRead, ...revisionPropose, ...incrementRead, ...incrementPropose],
+      payroll: revisionRead,
+      director: incrementRead,
+      manager: [...incrementRead, ...incrementPropose],
+      interviewer: [],
+      employee: [],
+    };
+    for (const [role, allowed] of Object.entries(may))
+      for (const path of all)
+        expect(reached(await call(as(role), path)), `${role} ${path}`).toBe(allowed.includes(path));
   });
 
   it('money never crosses as a number: the pay list is masked', async () => {

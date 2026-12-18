@@ -2,6 +2,7 @@ import { registerLoansModule } from './register';
 
 export * from './constants';
 export * from './permissions';
+export { setLoansClockOverride } from './clock';
 export {
   buildSchedule,
   addMonths,

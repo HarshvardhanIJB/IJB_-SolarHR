@@ -1,3 +1,5 @@
+import { and, eq } from '@solarhr/db/orm';
+import { people } from '@solarhr/db';
 import { z } from 'zod';
 import {
   LOAN_STATUSES,
@@ -29,6 +31,17 @@ export const loansRouter = router({
       z.object({ personId: id.optional(), status: z.enum(LOAN_STATUSES).optional() }).optional(),
     )
     .query(({ ctx, input }) => ctx.scope((s) => listLoans(s, input ?? {}))),
+  /** The signed-in person's own loans only, whatever else their role may read (the employee screen). */
+  mine: permissionProcedure(p['loans.loan.request']).query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      if (!s.actor.userId) return [];
+      const [own] = await s.tx
+        .select({ id: people.id })
+        .from(people)
+        .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+      return own ? listLoans(s, { personId: own.id }) : [];
+    }),
+  ),
   get: permissionProcedure(p['loans.loan.read'])
     .input(z.object({ loanId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => getLoan(s, input.loanId))),

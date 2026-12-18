@@ -30,6 +30,7 @@ import { BandPlaceView } from './band-place';
 import { ContributionCard } from './contribution-card';
 import { ExceptionSheet } from './exception-sheet';
 import { ReportView } from './report-view';
+import { RevisionSheet } from './revision-sheet';
 import {
   STATUS_TONE,
   rupees,
@@ -62,6 +63,8 @@ export function PayPanel({
   const exceptions = trpc.compensation.exceptions.list.useQuery({ employmentId }, { retry: false });
   const reveal = trpc.compensation.pay.reveal.useMutation();
   const [proposing, setProposing] = useState(false);
+  // A change of pay that is already there is a revision: dated, banded, with a letter (WP-38).
+  const [revising, setRevising] = useState(false);
   const [revealing, setRevealing] = useState<Assignment | null>(null);
   const [excepting, setExcepting] = useState(false);
   const refresh = () => void utils.compensation.invalidate();
@@ -87,7 +90,7 @@ export function PayPanel({
                 size="sm"
                 variant="primary"
                 leading={<Plus />}
-                onClick={() => setProposing(true)}
+                onClick={() => (cur ? setRevising(true) : setProposing(true))}
               >
                 {cur ? t('revise') : t('assign')}
               </Button>
@@ -228,6 +231,14 @@ export function PayPanel({
         band={d.band}
         hasCurrent={!!cur}
       />
+      {revising && (
+        <RevisionSheet
+          open
+          onClose={() => setRevising(false)}
+          employmentId={employmentId}
+          personName={personName}
+        />
+      )}
       {excepting && (
         <ExceptionSheet open onClose={() => setExcepting(false)} employmentId={employmentId} />
       )}

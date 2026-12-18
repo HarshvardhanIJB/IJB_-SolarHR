@@ -18,6 +18,7 @@ import {
   type Grant,
 } from '@solarhr/core';
 import { personCondition } from '@solarhr/module-people';
+import { now as clockNow } from './clock';
 
 /** The system session on the caller's transaction, for derived writes the caller may not make. */
 export const trustedSession = (s: ScopedSession): ScopedSession =>
@@ -50,7 +51,7 @@ export function requirePermission(s: ScopedSession, permission: string): void {
 export async function orgToday(
   ex: Executor,
   orgId: string,
-  at: Date = new Date(),
+  at: Date = clockNow(),
 ): Promise<string> {
   const [org] = await ex.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   return businessDate(org?.timezone ?? 'Asia/Kolkata', at);

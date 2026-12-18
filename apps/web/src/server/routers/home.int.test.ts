@@ -73,7 +73,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   gratuity: (c) => c.settlements.gratuity.accruals(),
   'my-claims': (c) => c.expenses.claims.mine(),
   expenses: (c) => c.expenses.settings.overview(),
+  'my-loans': (c) => c.loans.mine(),
+  loans: (c) => c.loans.list(),
   'my-assets': (c) => c.assets.mine.get(),
+  'my-letters': (c) => c.compensation.revisions.myLetters(),
+  increments: (c) => c.compensation.increments.cycles(),
   assets: (c) => c.assets.register.list(),
   celebrations: (c) => c.records.celebrations.list(),
   moves: (c) => c.movements.list(),
@@ -102,8 +106,14 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Own loans: the read gives only a person's own (a login with no person record gets an empty list).
+  'my-loans',
+  // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
+  'loans',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
+  // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
+  'my-letters',
   // Own exit: a login with no person record is told there is nothing to show (so no entry).
   'my-exit',
 ]);

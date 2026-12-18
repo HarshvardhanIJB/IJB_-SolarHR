@@ -57,7 +57,11 @@
       "compliance": "Compliance",
       "my-claims": "Claims",
       "expenses": "Expenses",
+      "my-loans": "My loans",
+      "loans": "Loans",
       "my-assets": "My assets",
+      "my-letters": "My pay letters",
+      "increments": "Increments",
       "my-exit": "Leaving",
       "assets": "Assets",
       "celebrations": "Celebrations",
@@ -606,6 +610,10 @@
         "name": "Pay assignment",
         "needs": "{count, plural, one {# pay assignment} other {# pay assignments}} to decide"
       },
+      "compensation_increment_item": {
+        "name": "Increment",
+        "needs": "{count, plural, one {# increment} other {# increments}} to decide"
+      },
       "compensation_contribution_setting": {
         "name": "Contribution setting",
         "needs": "{count, plural, one {# contribution setting} other {# contribution settings}} to decide"
@@ -633,6 +641,14 @@
       "statutory_challan": {
         "name": "Challan or acknowledgement record",
         "needs": "{count, plural, one {# challan record} other {# challan records}} to confirm"
+      },
+      "loans_loan": {
+        "name": "Loan or salary advance",
+        "needs": "{count, plural, one {# loan request} other {# loan requests}} to decide"
+      },
+      "loans_change": {
+        "name": "Loan change",
+        "needs": "{count, plural, one {# loan change} other {# loan changes}} to decide"
       },
       "expenses_claim": {
         "name": "Expense claim",
