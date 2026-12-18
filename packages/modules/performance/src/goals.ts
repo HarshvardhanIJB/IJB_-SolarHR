@@ -382,6 +382,13 @@ export async function createGoal(s: ScopedSession, input: GoalInput): Promise<Go
   } else {
     if (!hasPermission(s.actor, p['performance.goal.org.manage'])) throw new AccessDeniedError();
     ownerPersonId = input.ownerPersonId ?? null;
+    if (ownerPersonId) {
+      const [owner] = await s.tx
+        .select({ id: people.id })
+        .from(people)
+        .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, ownerPersonId)));
+      if (!owner) throw new NotFoundError('errors.performance.personNotFound');
+    }
     if (input.level === 'department') {
       if (!departmentId) throw new ValidationError('errors.performance.goalDepartment');
       const [dept] = await s.tx
@@ -532,6 +539,33 @@ const patchToJson = (patch: GoalPatch): Record<string, string | number | null> =
   return out;
 };
 
+/** The weights of a person's active goals in a cycle never add up to more than 100, however they got there. */
+async function assertWeightFits(
+  s: ScopedSession,
+  goal: PerformanceGoalRow,
+  patch: GoalPatch,
+): Promise<void> {
+  if (goal.level !== 'individual' || !goal.ownerPersonId) return;
+  if (patch.weight === undefined && patch.status !== 'active') return;
+  if ((patch.status ?? goal.status) !== 'active') return;
+  const others = await s.tx
+    .select({ weight: performanceGoals.weight })
+    .from(performanceGoals)
+    .where(
+      and(
+        eq(performanceGoals.orgId, s.actor.orgId),
+        eq(performanceGoals.ownerPersonId, goal.ownerPersonId),
+        eq(performanceGoals.status, 'active'),
+        ne(performanceGoals.id, goal.id),
+        goal.cycleId
+          ? eq(performanceGoals.cycleId, goal.cycleId)
+          : sql`${performanceGoals.cycleId} is null`,
+      ),
+    );
+  if ((patch.weight ?? goal.weight) > weightLeft(others.map((o) => o.weight)))
+    throw new ValidationError('errors.performance.goalWeightOver');
+}
+
 /** Applies a stored patch (text values) to a goal, as the approval's handler does. */
 export async function applyStoredPatch(
   s: ScopedSession,
@@ -569,6 +603,7 @@ export async function applyStoredPatch(
     }
   }
   validatePatch(patch, goal);
+  await assertWeightFits(s, goal, patch);
   await s.tx
     .update(performanceGoals)
     .set({ ...applyFields(goal, patch), updatedBy: s.actor.userId })
@@ -598,6 +633,7 @@ export async function updateGoal(
   if (goal.status !== 'active' && patch.status === undefined)
     throw new ConflictError('errors.performance.goalClosed');
   validatePatch(patch, goal);
+  await assertWeightFits(s, goal, patch);
   const today = await orgToday(s);
   const lock = await cycleLock(s, goal.cycleId, today);
   if (lock.closed) throw new ConflictError('errors.performance.cycleClosed');

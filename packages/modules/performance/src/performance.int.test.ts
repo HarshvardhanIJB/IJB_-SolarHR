@@ -1263,6 +1263,49 @@ describe.skipIf(!gate.available)('performance (database)', () => {
     });
   });
 
+  describe('limits that hold on every write', () => {
+    it('keeps a person’s goal weights within 100 when a goal is changed, not only when it is set', async () => {
+      pin('2027-06-01');
+      const goal = (title: string, weight: number) =>
+        as(asha, (s) =>
+          createGoal(s, {
+            level: 'individual',
+            title,
+            unit: 'count',
+            startValue: 0n,
+            targetValue: 4n,
+            weight,
+            dueDate: '2027-09-30',
+          }),
+        );
+      await goal('Next year: first half', 60);
+      const second = await goal('Next year: second half', 30);
+      const over = await rejection(as(asha, (s) => updateGoal(s, second.id, { weight: 50 }, null)));
+      expect(over?.code).toBe('errors.performance.goalWeightOver');
+      expect((await as(asha, (s) => updateGoal(s, second.id, { weight: 40 }, null))).applied).toBe(
+        true,
+      );
+    });
+
+    it('gives a company goal only an owner of this organisation', async () => {
+      const stranger = await rejection(
+        as(hr, (s) =>
+          createGoal(s, {
+            level: 'company',
+            title: 'Owned by a stranger',
+            ownerPersonId: '00000000-0000-4000-8000-000000000001',
+            unit: 'count',
+            startValue: 0n,
+            targetValue: 1n,
+            weight: 10,
+            dueDate: '2027-09-30',
+          }),
+        ),
+      );
+      expect(stranger?.code).toBe('errors.performance.personNotFound');
+    });
+  });
+
   describe('feedback and 1:1 notes through the year', () => {
     it('feedback reaches the person; the manager reads only what the giver shared', async () => {
       await as(asha, (s) =>
