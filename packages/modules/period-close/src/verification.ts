@@ -229,7 +229,7 @@ export interface TeamView {
   /** The level below: groups whose managers report to the caller. */
   below: GroupView[];
   /** Who confirms the caller's own attendance. */
-  confirmer: { personId: string | null; name: string | null };
+  confirmer: { personId: string | null; name: string | null; hr: boolean };
   canSign: boolean;
   /** Why the caller cannot confirm yet, or null when they can. */
   blocked: 'not_ended' | 'closed' | 'waiting_for_below' | 'nothing_to_confirm' | 'no_team' | null;
@@ -402,6 +402,8 @@ export async function myTeam(
       name: confirmerGroup?.managerPersonId
         ? (state.names.get(confirmerGroup.managerPersonId) ?? null)
         : null,
+      // Nobody up the line can confirm them, so HR does. False for someone who is not in the period.
+      hr: state.line.groupOf[me.personId] === HR_GROUP,
     },
     canSign: blocked === null && isVerifyingOrStartable(status),
     blocked,

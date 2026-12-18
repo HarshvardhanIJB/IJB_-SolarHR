@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseDefaultPeriod, daysWithoutShift, type ChoosablePeriod } from './index';
+import { chooseDefaultPeriod, daysWithoutShift, namesCompany, type ChoosablePeriod } from './index';
 
 const p = (
   id: string,
@@ -50,6 +50,18 @@ describe('the period a screen opens on', () => {
     ).toBe('a');
     expect(chooseDefaultPeriod([p('b', 'B', '2026-09-26')], ['A'])!.id).toBe('b');
     expect(chooseDefaultPeriod([], ['A'])).toBeUndefined();
+  });
+});
+
+describe('saying whose period is shown', () => {
+  const own = p('a', 'A', '2026-09-26');
+  const other = p('b', 'B', '2026-09-26');
+
+  it('names the company when more than one is listed, or when it is not the viewer’s own', () => {
+    expect(namesCompany([own, other], own, ['A'])).toBe(true);
+    expect(namesCompany([other], other, ['A'])).toBe(true);
+    expect(namesCompany([own], own, ['A'])).toBe(false);
+    expect(namesCompany([own], own)).toBe(false);
   });
 });
 

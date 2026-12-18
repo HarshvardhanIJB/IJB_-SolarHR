@@ -72,6 +72,7 @@
     "doneTitle": "Your team is confirmed",
     "doneText": "Everyone is confirmed. If a day changes after this, only that person needs confirming again.",
     "confirmedBy": "Your own attendance is confirmed by {name}.",
+    "confirmedByHr": "Your own attendance is confirmed by HR.",
     "noTeamTitle": "Nobody reports to you in this period",
     "noTeamText": "When people report to you, they appear here for you to confirm.",
     "teamHeading": "Your team",

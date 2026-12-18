@@ -74,7 +74,11 @@ export function OvertimePage() {
     <Page>
       <PageHeader
         title={t('title')}
-        subtitle={period ? label(period.from, period.to) : t('subtitle')}
+        subtitle={
+          period
+            ? [label(period.from, period.to), choice.company].filter(Boolean).join(' · ')
+            : t('subtitle')
+        }
         meta={period ? <PeriodStatusBadge status={period.status} /> : undefined}
         actions={
           <>

@@ -1,6 +1,6 @@
 'use client';
 
-import { chooseDefaultPeriod } from '@solarhr/module-period-close/client';
+import { chooseDefaultPeriod, namesCompany } from '@solarhr/module-period-close/client';
 import { dateLocale } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useLocale, useTranslations } from 'next-intl';
@@ -141,9 +141,8 @@ export function usePeriodChoice() {
   const params = useSearchParams();
   const periods = useMemo(() => query.data?.periods ?? [], [query.data]);
   const wanted = params.get('period');
-  const chosen =
-    periods.find((p) => p.id === wanted) ??
-    chooseDefaultPeriod(periods, query.data?.preferredEntityIds ?? []);
+  const preferred = query.data?.preferredEntityIds ?? [];
+  const chosen = periods.find((p) => p.id === wanted) ?? chooseDefaultPeriod(periods, preferred);
   const choose = useCallback(
     (id: string) => router.replace(`${pathname}?period=${id}`, { scroll: false }),
     [router, pathname],
@@ -151,6 +150,9 @@ export function usePeriodChoice() {
   return {
     periods,
     period: chosen ?? null,
+    /** Whose period it is, when the screen has to say: null while only the viewer's own is listed. */
+    company:
+      chosen && namesCompany(periods, chosen, preferred) ? (chosen.legalEntityName ?? null) : null,
     choose,
     today: query.data?.today ?? null,
     loading: query.isLoading,

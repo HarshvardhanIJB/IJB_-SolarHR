@@ -38,3 +38,16 @@ export function chooseDefaultPeriod<T extends ChoosablePeriod>(
   }
   return newestFirst(periods)[0];
 }
+
+/**
+ * Whether a screen must say whose period it shows: more than one company is listed, or the one shown
+ * is not one the viewer's people work in.
+ */
+export function namesCompany(
+  periods: readonly ChoosablePeriod[],
+  shown: ChoosablePeriod,
+  preferredEntityIds: readonly string[] = [],
+): boolean {
+  if (new Set(periods.map((p) => p.legalEntityId)).size > 1) return true;
+  return preferredEntityIds.length > 0 && !preferredEntityIds.includes(shown.legalEntityId);
+}

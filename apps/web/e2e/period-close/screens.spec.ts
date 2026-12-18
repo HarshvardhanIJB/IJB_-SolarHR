@@ -10,6 +10,7 @@ import {
 } from '../auth/fixtures';
 import {
   CHAIN_LEVELS,
+  DIRECTOR_STATE,
   EMPLOYEE_STATE,
   HEAD_STATE,
   HR_STATE,
@@ -261,6 +262,14 @@ test.describe('the periods list', () => {
     await expect(page).toHaveURL(/entity=[0-9a-f-]{36}/);
     await expect(page.getByTestId('cycle-card')).toHaveCount(1);
     await expect(page.getByTestId('period-row')).toHaveCount(6);
+  });
+});
+
+test.describe('the top of the line', () => {
+  test.use({ storageState: DIRECTOR_STATE });
+  test('is told that HR confirms their attendance', async ({ page }) => {
+    await page.goto('/staff/attendance/verification');
+    await expect(page.getByText('Your own attendance is confirmed by HR.')).toBeVisible();
   });
 });
 
