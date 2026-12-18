@@ -54,7 +54,18 @@ test('the maker makes the August file, a second person releases it, the bank ans
 
   // The maker makes the file for the six people payable (the held person is not in it).
   await open(maker.page, bank(run));
+  // The dialog's layouts and accounts that could not be loaded are said so, with a retry, instead
+  // of reading "no company bank account is set up"; the retry fills them.
+  const makeRequests = ['**/api/trpc/*payrollOutputs.layouts.list*', '**/api/trpc/*bank.accounts*'];
+  for (const url of makeRequests) await maker.page.route(url, (route) => route.abort());
   await maker.page.getByTestId('make-file').click();
+  const makeDialog = maker.page.getByRole('dialog');
+  await expect(makeDialog.getByText('This could not be loaded').first()).toBeVisible();
+  for (const url of makeRequests) await maker.page.unroute(url);
+  while (await makeDialog.getByRole('button', { name: 'Try again' }).count())
+    await makeDialog.getByRole('button', { name: 'Try again' }).first().click();
+  await expect(makeDialog.getByText('This could not be loaded')).toHaveCount(0);
+  await expect(makeDialog.getByTestId('make-file-confirm')).toBeEnabled();
   await maker.page.getByTestId('make-file-confirm').click();
   const card = maker.page.getByTestId('bank-file');
   await expect(card).toHaveCount(1);
