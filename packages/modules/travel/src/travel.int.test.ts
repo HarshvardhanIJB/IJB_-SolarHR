@@ -1475,11 +1475,12 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         as(asha, (s) => startActuals(s, id)),
         as(asha, (s) => addActualBill(s, id, bill, { kind: 'other' })),
         as(asha, (s) => submitActuals(s, id, {}, { now: clock })),
-        as(asha, (s) =>
-          markTravelled(s, id, { startOn: '2026-12-14', returnOn: '2026-12-15' }, { now: clock }),
-        ),
       ])
         expect((await rejection(attempt))?.message).toBe('errors.travel.settlementClosed');
+      const again = as(asha, (s) =>
+        markTravelled(s, id, { startOn: '2026-12-14', returnOn: '2026-12-15' }, { now: clock }),
+      );
+      expect((await rejection(again))?.message).toBe('errors.travel.notTravelable');
       expect(await db().select().from(expenseClaims).where(eq(expenseClaims.tripId, id))).toEqual(
         [],
       );
@@ -1693,7 +1694,6 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       idle = await booked('Idle visit, nothing said', '2027-02-08', '2027-02-10');
       sentBack = await booked('Sent back, then silent', '2027-02-15', '2027-02-17');
       clock = at('2027-02-12');
-      await cab(idle, '2027-02-09', rupees(300));
       const input = { startOn: '2027-02-08', returnOn: '2027-02-10', reason: WHY };
       expect(
         await message(as(payer, (s) => travelledOnBehalf(s, idle, input, { now: clock }))),
@@ -1702,6 +1702,11 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         expect(
           await rejection(as(actor, (s) => travelledOnBehalf(s, idle, input, { now: clock }))),
         ).not.toBeNull();
+      // The traveller says the days and enters a bill, and then does nothing more.
+      await as(bala, (s) =>
+        markTravelled(s, idle, { startOn: '2027-02-08', returnOn: '2027-02-10' }, { now: clock }),
+      );
+      await cab(idle, '2027-02-09', rupees(300));
     });
 
     it('closes a stale trip with what was entered, and leaves the confirming to someone else', async () => {
@@ -1758,6 +1763,8 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         )
         .orderBy(approvalRequests.createdAt);
       expect(requests.map((r) => r.status)).toEqual(['withdrawn', 'pending']);
+      // Closing the old request is not the manager sending the actuals back a second time.
+      expect((await trail(sentBack)).filter((a) => a === 'actuals_sent_back')).toHaveLength(1);
       expect(
         await message(as(finance, (s) => confirmSettlement(s, sentBack, { now: clock }))),
       ).toBe('errors.travel.actualsNotApproved');

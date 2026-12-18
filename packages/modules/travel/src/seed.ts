@@ -9,7 +9,13 @@ import {
   type Database,
 } from '@solarhr/db';
 import { insertWorkflowVersion } from '@solarhr/core';
-import { ADVANCE_LEDGER_KEY, ALLOWANCE_LEDGER_KEY, SEQUENCE_KIND, TRIP_ENTITY } from './constants';
+import {
+  ACTUALS_ENTITY,
+  ADVANCE_LEDGER_KEY,
+  ALLOWANCE_LEDGER_KEY,
+  SEQUENCE_KIND,
+  TRIP_ENTITY,
+} from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { registerTravelModule } from './register';
 import { ensureTravelPacks } from './seed-packs';

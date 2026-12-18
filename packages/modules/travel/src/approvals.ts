@@ -101,6 +101,8 @@ export function registerTripApprovals(): void {
     // Finance handing in for a traveller closes a request sent back to them (see `handIn`).
     systemWithdrawable: true,
     onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
+      // Closing a request already sent back decides nothing: the actuals are with the traveller.
+      if ((await lock(session, request.entityId)).actualsSubmittedOn === null) return;
       await actualsDecided(session, request.entityId, false, null);
     },
   });
