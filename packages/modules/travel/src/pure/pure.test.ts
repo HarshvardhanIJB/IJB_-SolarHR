@@ -347,6 +347,17 @@ describe('settlement: entitlement line by line', () => {
   });
 });
 
+describe('a bill moved to another category after it was described', () => {
+  it('counts for nothing until its facts fit the category', () => {
+    const z = settle({
+      ...base,
+      advancePaise: 0n,
+      bills: [bill(1, { categoryKind: 'stay', facts: { kind: 'other' } })],
+    });
+    expect(z.lines[0]).toMatchObject({ result: 'facts_missing', payablePaise: 0n });
+  });
+});
+
 describe('payments reconcile to the paisa', () => {
   it('is settled exactly at zero, after a balance paid in parts', () => {
     let position = positionOf(rupees(5900), []);

@@ -90,6 +90,8 @@ export const MAX_LEGS = 12;
 export const PURPOSE_MAX = 200;
 export const REASON_MIN = 10;
 export const REASON_MAX = 400;
+/** The longest stay or journey the days of one bill or one trip may span: a guard against typing errors. */
+export const MAX_DAYS = 366;
 
 /** Ledger mapping keys (in the expense ledger mapping) a trip posts to beside the expense categories. */
 export const ADVANCE_LEDGER_KEY = 'STAFF_ADVANCE';

@@ -1414,6 +1414,21 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       await as(asha, (s) => submitTrip(s, id, { now: clock }));
       await decide(lead, 'travel.trip', id);
       clock = at('2026-12-20');
+      // The daily allowance is multiplied by these days, so a slip of a year is refused outright.
+      expect(
+        (
+          await rejection(
+            as(asha, (s) =>
+              markTravelled(
+                s,
+                id,
+                { startOn: '2020-12-01', returnOn: '2026-12-20' },
+                { now: clock },
+              ),
+            ),
+          )
+        )?.message,
+      ).toBe('errors.travel.badDates');
       // Days never approved: a reason first, then the manager.
       const days = { startOn: '2026-12-01', returnOn: '2026-12-20' };
       expect(

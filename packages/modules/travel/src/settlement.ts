@@ -40,9 +40,11 @@ import {
   withdrawClaim,
   type BillInput,
 } from '@solarhr/module-expenses';
+import { daysBetween } from '@solarhr/module-expenses/pure';
 import {
   ACTUALS_ENTITY,
   AUDIT,
+  MAX_DAYS,
   MODES,
   PURPOSE_MAX,
   REASON_MIN,
@@ -182,7 +184,12 @@ function checkFacts(kind: BillKind, facts: FactsInput): FactsInput {
     const checkIn = facts.checkIn ?? '';
     const checkOut = facts.checkOut ?? '';
     if (city.length < 2 || city.length > 60) throw new ValidationError('errors.travel.badCity');
-    if (!isDate(checkIn) || !isDate(checkOut) || checkOut <= checkIn)
+    if (
+      !isDate(checkIn) ||
+      !isDate(checkOut) ||
+      checkOut <= checkIn ||
+      daysBetween(checkIn, checkOut) > MAX_DAYS
+    )
       throw new ValidationError('errors.travel.stayDates');
     return { kind, city, checkIn, checkOut };
   }

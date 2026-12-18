@@ -4,7 +4,9 @@ import {
   ValidationError,
   type ScopedSession,
 } from '@solarhr/core';
-import { orgToday, seatOn } from '@solarhr/module-expenses';
+import { and, eq } from '@solarhr/db/orm';
+import { employments } from '@solarhr/db';
+import { orgToday } from '@solarhr/module-expenses';
 import { REASON_MAX, REASON_MIN } from './constants';
 import { now as clockNow } from './clock';
 import { readableTrip } from './access';
@@ -23,13 +25,26 @@ import { endAsCancelled, travelled } from './trips';
  * the approvals that a traveller's own step would need are still asked.
  */
 
+/**
+ * Whether the person has left: a job of theirs has ended and none covers today. Records that are merely
+ * missing do not count.
+ */
+async function hasLeft(s: ScopedSession, personId: string, today: string): Promise<boolean> {
+  const jobs = await s.tx
+    .select({ from: employments.startDate, to: employments.endDate })
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.personId, personId)));
+  const covered = jobs.some((j) => j.from <= today && (j.to === null || j.to >= today));
+  return !covered && jobs.some((j) => j.to !== null && j.to < today);
+}
+
 /** Why finance may act for the traveller today, or null. An unreadable policy makes nothing stale. */
 export async function behalfWhy(
   s: ScopedSession,
   trip: Pick<TripRow, 'personId' | 'advancePaidOn' | 'startsOn'>,
   today: string,
 ): Promise<Behalf['why'] | null> {
-  if ((await seatOn(s, trip.personId, today)) === null) return 'left';
+  if (await hasLeft(s, trip.personId, today)) return 'left';
   if (!trip.advancePaidOn) return null;
   const policy = readAdvancePolicy(resolvePolicy(await policyBook(s), trip.startsOn ?? today));
   return isStale(trip.advancePaidOn, today, policy.staleDays) ? 'stale' : null;

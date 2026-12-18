@@ -134,7 +134,9 @@ export function settle(input: SettlementInput): Settlement {
       });
       continue;
     }
-    if (!f && bill.categoryKind !== 'other') {
+    // A fare or hotel category asks for facts of that kind: a bill moved there after it was described as
+    // something else is not yet checkable, and counts for nothing.
+    if (bill.categoryKind !== 'other' && f?.kind !== bill.categoryKind) {
       lines.push({
         ...base,
         result: 'facts_missing',

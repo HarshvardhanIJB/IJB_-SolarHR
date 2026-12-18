@@ -12,7 +12,8 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { isDate, orgToday } from '@solarhr/module-expenses';
-import { AUDIT, REASON_MAX, REASON_MIN, SEQUENCE_KIND, TRIP_ENTITY } from './constants';
+import { daysBetween } from '@solarhr/module-expenses/pure';
+import { AUDIT, MAX_DAYS, REASON_MAX, REASON_MIN, SEQUENCE_KIND, TRIP_ENTITY } from './constants';
 import { now as clockNow } from './clock';
 import { ownTrip } from './access';
 import {
@@ -388,7 +389,8 @@ export async function travelled(
     !isDate(input.startOn) ||
     !isDate(input.returnOn) ||
     input.startOn > input.returnOn ||
-    input.returnOn > today
+    input.returnOn > today ||
+    daysBetween(input.startOn, input.returnOn) > MAX_DAYS
   )
     throw new ValidationError('errors.travel.badDates');
   // Days outside what was approved need a reason now; the manager sees it with the actuals.
