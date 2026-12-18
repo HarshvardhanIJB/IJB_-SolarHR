@@ -115,6 +115,18 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
                 dash
               ),
             },
+            ...(s.employmentType === 'fixed_term'
+              ? [
+                  {
+                    label: t('contractEndDate'),
+                    value: s.contractEndDate ? (
+                      <span className="num">{formatDate(s.contractEndDate)}</span>
+                    ) : (
+                      dash
+                    ),
+                  },
+                ]
+              : []),
             {
               label: t('exitDate'),
               // The exit case when there is one (WP-54); a date typed before it existed, as it is.
@@ -171,13 +183,18 @@ function JobSheet({
       dateOfJoining: s.dateOfJoining ?? '',
       employmentType: s.employmentType ?? 'permanent',
       confirmationDate: s.confirmationDate ?? '',
+      contractEndDate: s.contractEndDate ?? '',
     },
     {
       confirmationDate: (v, all) =>
         v && all.dateOfJoining && v < all.dateOfJoining ? 'badRange' : undefined,
+      contractEndDate: (v, all) =>
+        all.employmentType === 'fixed_term' && v && all.dateOfJoining && v < all.dateOfJoining
+          ? 'badRange'
+          : undefined,
     },
   );
-  const err = (key: 'confirmationDate') => {
+  const err = (key: 'confirmationDate' | 'contractEndDate') => {
     const message = form.error(key);
     return message ? t(`errors.${message}` as never) : undefined;
   };
@@ -191,6 +208,10 @@ function JobSheet({
           dateOfJoining: form.values.dateOfJoining || null,
           employmentType: form.values.employmentType,
           confirmationDate: form.values.confirmationDate || null,
+          contractEndDate:
+            form.values.employmentType === 'fixed_term'
+              ? form.values.contractEndDate || null
+              : null,
         },
       });
       toast({ title: tc('saved'), tone: 'positive' });
@@ -232,6 +253,19 @@ function JobSheet({
           onValueChange={(v) => form.set('confirmationDate', v ?? '')}
         />
       </Field>
+      {form.values.employmentType === 'fixed_term' && (
+        <Field
+          label={t('contractEndDate')}
+          optionalLabel={t('optional')}
+          hint={t('contractEndHint')}
+          error={err('contractEndDate')}
+        >
+          <DatePicker
+            value={form.values.contractEndDate || null}
+            onValueChange={(v) => form.set('contractEndDate', v ?? '')}
+          />
+        </Field>
+      )}
     </EditSheet>
   );
 }

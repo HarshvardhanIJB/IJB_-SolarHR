@@ -288,11 +288,11 @@ async function proposeDue(db: Database, orgId: string, now: Date, result: DailyR
       person_id: string;
       end: string;
     }>(sql`
-      select e.id as employment_id, e.person_id, c.contract_end_date::text as "end"
-        from joining_conversions c
-        join employments e on e.id = c.employment_id and e.org_id = c.org_id
-       where c.org_id = ${orgId}::uuid and c.status = 'converted'
-         and c.contract_end_date between ${today}::date and ${horizon}::date
+      select e.id as employment_id, e.person_id, d.contract_end_date::text as "end"
+        from employment_details d
+        join employments e on e.id = d.employment_id and e.org_id = d.org_id
+       where d.org_id = ${orgId}::uuid and d.employment_type = 'fixed_term'
+         and d.contract_end_date between ${today}::date and ${horizon}::date
          and e.end_date is null and e.continued_by_employment_id is null`);
     const births = await s.tx.execute<{
       employment_id: string;
