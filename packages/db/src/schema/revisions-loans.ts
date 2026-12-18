@@ -295,7 +295,11 @@ export const incrementItems = pgTable(
     ...scopeColumns(),
     /** Proposed rise in basis points of annual pay (800 = 8 %). */
     basisPoints: integer('basis_points').notNull(),
-    /** Sealed (kind salary): the annual pay proposed, and the rise over the pay in force. */
+    /**
+     * Sealed (kind salary): the annual pay the percentage was worked on, the annual pay proposed,
+     * and the rise. Approval refuses when the pay in force is no longer the one worked on.
+     */
+    baseAnnualEnc: text('base_annual_enc').notNull(),
     proposedAnnualEnc: text('proposed_annual_enc').notNull(),
     increaseEnc: text('increase_enc').notNull(),
     note: text('note'),
@@ -311,7 +315,7 @@ export const incrementItems = pgTable(
     uniqueIndex('increment_items_open_uq')
       .on(t.cycleId, t.employmentId)
       .where(sql`${t.status} in ('pending', 'applied')`),
-    check('increment_items_bp_ck', sql`${t.basisPoints} between -5000 and 10000`),
+    check('increment_items_bp_ck', sql`${t.basisPoints} between 0 and 10000`),
     check(
       'increment_items_status_ck',
       sql`${t.status} in ('pending', 'applied', 'rejected', 'withdrawn')`,

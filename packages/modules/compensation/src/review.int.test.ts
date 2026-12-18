@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from '@solarhr/db/orm';
+import { employments, incrementItems, payAssignments, payRevisions } from '@solarhr/db';
+import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import { createSeededTestDatabase, databaseTestGate } from '@solarhr/core/testing';
+import type { SeededTestDatabase } from '@solarhr/core/testing';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { registerOrgModule } from '@solarhr/module-org';
+import { registerPeopleModule } from '@solarhr/module-people';
+import {
+  createPayrollTeam,
+  seedPayrollRunForTest,
+  type PayrollTeam,
+} from '@solarhr/module-payroll-run/testing';
+import {
+  createCycle,
+  decideIncrements,
+  proposeIncrement,
+  proposePayAssignment,
+  setCompensationClockOverride,
+} from './index';
+
+registerOrgModule();
+registerPeopleModule();
+
+/*
+ * What the independent review of WP-38 found, each as its own case against the services. The clock
+ * is pinned to 28 September 2026; cycles take effect on 1 October. Team pay is invented: Asha
+ * ₹7,20,000, Bala ₹8,40,000, Chetan ₹9,60,000 a year.
+ */
+
+const gate = await databaseTestGate();
+const clock = new Date(zonedMs('2026-09-28', '10:00', 'Asia/Kolkata'));
+const EFFECTIVE = '2026-10-01';
+
+describe.skipIf(!gate.available)('review findings: revisions and increments (database)', () => {
+  let t: SeededTestDatabase;
+  let team: PayrollTeam;
+
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
+  const decide = (actor: Actor, requestId: string) =>
+    as(actor, (s) => approveRequest(s, requestId));
+  const cycle = async (name: string) =>
+    (
+      await as(team.hr, (s) =>
+        createCycle(s, { name, effectiveFrom: EFFECTIVE, budget: '100000000' }),
+      )
+    ).id;
+  const propose = (cycleId: string, key: keyof PayrollTeam['employments'], basisPoints = 800) =>
+    as(team.managers.lead, (s) =>
+      proposeIncrement(s, cycleId, team.employments[key], { basisPoints }),
+    );
+  const bulk = (cycleId: string, itemIds: string[]) =>
+    as(team.reviewer, (s) => decideIncrements(s, { cycleId, itemIds, decision: 'approve' }));
+  const payRows = (key: keyof PayrollTeam['employments']) =>
+    db()
+      .select()
+      .from(payAssignments)
+      .where(eq(payAssignments.employmentId, team.employments[key]));
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedPayrollRunForTest(t);
+    setCompensationClockOverride(() => clock);
+    team = await createPayrollTeam(t, { prefix: 'WRV2', joinerStart: '2026-08-10' });
+  }, 600_000);
+
+  afterAll(async () => {
+    setCompensationClockOverride(null);
+    await t?.drop();
+  });
+
+  it('1: never applies a percentage worked on pay that has since changed, and never lowers pay', async () => {
+    const cycleId = await cycle('Finding one');
+    await expect(propose(cycleId, 'asha', -100)).rejects.toMatchObject({
+      code: 'errors.increments.invalid',
+    });
+    const item = await propose(cycleId, 'asha');
+    // A promotion to ₹12,00,000 is approved before the cycle's date.
+    const promotion = await as(team.hr, (s) =>
+      proposePayAssignment(s, team.employments.asha, {
+        annualPay: '120000000',
+        effectiveFrom: '2026-09-01',
+        reason: 'promotion',
+      }),
+    );
+    await decide(team.reviewer, promotion.approvalRequestId);
+    const before = await payRows('asha');
+    await expect(bulk(cycleId, [item.id])).rejects.toMatchObject({
+      code: 'errors.increments.payChanged',
+    });
+    // Nothing was written: the promoted pay stands.
+    expect(await payRows('asha')).toHaveLength(before.length);
+    const [row] = await db().select().from(incrementItems).where(eq(incrementItems.id, item.id));
+    expect(row!.status).toBe('pending');
+    expect(
+      await db()
+        .select()
+        .from(payRevisions)
+        .where(
+          and(
+            eq(payRevisions.incrementItemId, item.id),
+            eq(payRevisions.employmentId, team.employments.asha),
+          ),
+        ),
+    ).toEqual([]);
+    expect(employments).toBeDefined();
+  });
+});

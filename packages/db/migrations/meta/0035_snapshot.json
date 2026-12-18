@@ -1,5 +1,5 @@
 {
-  "id": "b3db5c17-b2fd-412d-85f5-c3bc27e38994",
+  "id": "70a94f0e-54da-45fd-84ef-78dcba491b54",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -49397,6 +49397,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "base_annual_enc": {
+          "name": "base_annual_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "proposed_annual_enc": {
           "name": "proposed_annual_enc",
           "type": "text",
@@ -49616,7 +49622,7 @@
       "checkConstraints": {
         "increment_items_bp_ck": {
           "name": "increment_items_bp_ck",
-          "value": "\"increment_items\".\"basis_points\" between -5000 and 10000"
+          "value": "\"increment_items\".\"basis_points\" between 0 and 10000"
         },
         "increment_items_status_ck": {
           "name": "increment_items_status_ck",

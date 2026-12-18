@@ -74,8 +74,8 @@ export const cycleInput = z.strictObject({
 });
 
 export const incrementInput = z.strictObject({
-  /** Rise in basis points of annual pay (800 = 8 %). */
-  basisPoints: z.number().int().min(-5000).max(10000),
+  /** Rise in basis points of annual pay (800 = 8 %). A cycle never lowers pay. */
+  basisPoints: z.number().int().min(0).max(10000),
   note: z.string().trim().max(300).nullish(),
 });
 
@@ -383,6 +383,7 @@ export async function proposeIncrement(
       legalEntityId: facts.legalEntityId,
       departmentId: facts.departmentId,
       basisPoints: parsed.data.basisPoints,
+      baseAnnualEnc: await seal(s, now),
       proposedAnnualEnc: await seal(s, proposed),
       increaseEnc: await seal(s, proposed - now),
       note: parsed.data.note ?? null,
@@ -476,11 +477,17 @@ export async function onIncrementApproved(context: ApprovalOutcomeContext): Prom
     .where(and(eq(incrementItems.cycleId, cycle.id), eq(incrementItems.status, 'applied')));
   let used = 0n;
   for (const a of applied) used += await unseal(trusted, a.increaseEnc);
-  const rise = await unseal(trusted, item.increaseEnc);
-  if (used + rise > cycle.budgetPaise) throw new ConflictError('errors.increments.overBudget');
-
   const previous = await assignmentInForce(trusted, item.employmentId, cycle.effectiveFrom);
   if (!previous) throw new ConflictError('errors.revisions.noCurrentPay');
+  // The percentage was worked on a figure. If pay has changed since (a promotion, a revision, an
+  // earlier cycle), applying the proposed figure could cut pay: it is proposed again instead.
+  const inForce = await annualPayOf(trusted, previous);
+  if (inForce !== (await unseal(trusted, item.baseAnnualEnc)))
+    throw new ConflictError('errors.increments.payChanged');
+  const annual = await unseal(trusted, item.proposedAnnualEnc);
+  // The budget is charged what pay really rises by.
+  const rise = annual - inForce;
+  if (used + rise > cycle.budgetPaise) throw new ConflictError('errors.increments.overBudget');
   const [prevVersion] = await trusted.tx
     .select()
     .from(salaryStructureVersions)
@@ -496,7 +503,6 @@ export async function onIncrementApproved(context: ApprovalOutcomeContext): Prom
     cycle.effectiveFrom,
     p['compensation.increment.read'],
   );
-  const annual = await unseal(trusted, item.proposedAnnualEnc);
   const book = await policyBook(trusted);
   const report = validateAtPay(book, {
     components: version.components,

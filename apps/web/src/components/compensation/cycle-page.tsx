@@ -268,8 +268,7 @@ function ProposeSheet({
   const [error, setError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const points = Math.round(Number(percent.replace(',', '.')) * 100);
-  const valid =
-    percent.trim() !== '' && Number.isFinite(points) && points >= -5000 && points <= 10000;
+  const valid = percent.trim() !== '' && Number.isFinite(points) && points >= 0 && points <= 10000;
   const propose = trpc.compensation.increments.propose.useMutation({
     onSuccess: () => {
       toast({ title: t('proposed'), tone: 'positive' });

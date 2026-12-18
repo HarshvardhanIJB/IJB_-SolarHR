@@ -25,6 +25,7 @@ CREATE TABLE "increment_items" (
 	"legal_entity_id" uuid,
 	"department_id" uuid,
 	"basis_points" integer NOT NULL,
+	"base_annual_enc" text NOT NULL,
 	"proposed_annual_enc" text NOT NULL,
 	"increase_enc" text NOT NULL,
 	"note" text,
@@ -35,7 +36,7 @@ CREATE TABLE "increment_items" (
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "increment_items_bp_ck" CHECK ("increment_items"."basis_points" between -5000 and 10000),
+	CONSTRAINT "increment_items_bp_ck" CHECK ("increment_items"."basis_points" between 0 and 10000),
 	CONSTRAINT "increment_items_status_ck" CHECK ("increment_items"."status" in ('pending', 'applied', 'rejected', 'withdrawn'))
 );
 --> statement-breakpoint
@@ -333,7 +334,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.cycle_id <> OLD.cycle_id OR NEW.employment_id <> OLD.employment_id OR NEW.person_id <> OLD.person_id
      OR NEW.basis_points <> OLD.basis_points OR NEW.proposed_annual_enc <> OLD.proposed_annual_enc
-     OR NEW.increase_enc <> OLD.increase_enc THEN
+     OR NEW.increase_enc <> OLD.increase_enc OR NEW.base_annual_enc <> OLD.base_annual_enc THEN
     RAISE EXCEPTION 'A proposed increment is replaced by a new one, never edited' USING ERRCODE = 'check_violation';
   END IF;
   IF OLD.status <> 'pending' AND NEW.status <> OLD.status THEN

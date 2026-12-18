@@ -77,7 +77,8 @@
       "own": "You cannot propose an increment for yourself.",
       "alreadyProposed": "This person already has a proposal in this cycle.",
       "notPending": "One of the proposals is no longer waiting for a decision.",
-      "overBudget": "Approving this would take the cycle over its budget. Raise the budget or approve fewer."
+      "overBudget": "Approving this would take the cycle over its budget. Raise the budget or approve fewer.",
+      "payChanged": "This person’s pay changed after the increment was proposed. Reject it and propose again."
     }
   },
   "issues": {
@@ -875,7 +876,7 @@
     "proposeFields": {
       "person": "Person",
       "percent": "Rise in percent",
-      "percentHint": "For example 8 or 7.5. Between -50 and 100.",
+      "percentHint": "For example 8 or 7.5. Between 0 and 100.",
       "note": "Note"
     },
     "proposeIncomplete": "Choose the person and enter the percentage.",
