@@ -592,6 +592,14 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------ product faults (own branch)
   {
+    screen: '/staff/attendance/overtime',
+    text: 'No overtime in this period',
+    sort: 'd',
+    why: 'Product fault: the screen does not say whether overtime was worked out, or that it needs a shift.',
+    fault: true,
+    branch: 'claude/overtime-screen-says-why',
+  },
+  {
     screen: '/staff/welcome',
     text: 'Nothing to show yet',
     sort: 'd',
