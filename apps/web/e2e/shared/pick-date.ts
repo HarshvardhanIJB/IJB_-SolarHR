@@ -53,6 +53,26 @@ export async function pickDateAnywhere(page: Page, trigger: Locator, iso: string
   await expect(grid).toHaveCount(0);
 }
 
+/**
+ * The same with the keyboard only, in a picker that is open with the focus on a day: years, months,
+ * then days, and Enter. The focused day says where it starts.
+ */
+export async function typeDate(page: Page, iso: string) {
+  const focused = async () => (await page.locator(':focus').getAttribute('data-date'))!;
+  await expect(page.locator(':focus')).toHaveAttribute('data-date', /^\d{4}-\d{2}-\d{2}$/);
+  const monthsOf = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
+  let gap = monthsOf(iso) - monthsOf(await focused());
+  for (; Math.abs(gap) >= 12; gap += gap < 0 ? 12 : -12)
+    await page.keyboard.press(gap < 0 ? 'Shift+PageUp' : 'Shift+PageDown');
+  for (; gap !== 0; gap += gap < 0 ? 1 : -1)
+    await page.keyboard.press(gap < 0 ? 'PageUp' : 'PageDown');
+  let days = Number(iso.slice(8)) - Number((await focused()).slice(8));
+  for (; days !== 0; days += days < 0 ? 1 : -1)
+    await page.keyboard.press(days < 0 ? 'ArrowLeft' : 'ArrowRight');
+  await expect(page.locator(':focus')).toHaveAttribute('data-date', iso);
+  await page.keyboard.press('Enter');
+}
+
 /** Picks a month ("2026-10") in the design system's month picker: opens it, steps to the year, clicks the month. */
 export async function pickMonth(page: Page, trigger: Locator, month: string) {
   await trigger.click();

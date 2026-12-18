@@ -11,6 +11,7 @@ import {
   MANAGER_STATE,
   PEOPLE,
 } from './env';
+import { pickDateAnywhere, pickMonth } from '../shared/pick-date';
 import {
   closeLeaveDb,
   dayStatus,
@@ -99,8 +100,8 @@ async function apply(
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('combobox', { name: 'Type of leave' }).click();
   await page.getByRole('option', { name: input.type }).click();
-  await sheet.getByLabel('From').fill(input.from);
-  await sheet.getByLabel('To').fill(input.to);
+  await pickDateAnywhere(page, sheet.getByLabel('From'), input.from);
+  await pickDateAnywhere(page, sheet.getByLabel('To'), input.to);
   if (input.endHalf) await sheet.getByRole('radio', { name: 'First half' }).click();
   await sheet.getByLabel('Reason').fill(input.reason);
   return sheet;
@@ -243,7 +244,7 @@ test('balances with their rule, two and a half days around a holiday, approval, 
     await expect(requestRow(manager, PEOPLE.employee, 'Unpaid leave')).toContainText('Approved');
 
     await open(hr, '/staff/leave/loss-of-pay');
-    await hr.getByLabel('Month').fill('2030-03');
+    await pickMonth(hr, hr.getByLabel('Month'), '2030-03');
     await expect(hr.getByText(PEOPLE.employee).locator('visible=true').first()).toBeVisible();
     await expect(hr.getByText('Unpaid leave').locator('visible=true').first()).toBeVisible();
     const exported = await readLossOfPayExport(who.hrUser, [who.employeeId]);

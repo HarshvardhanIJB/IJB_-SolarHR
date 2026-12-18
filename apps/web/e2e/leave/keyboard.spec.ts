@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
+import { typeDate } from '../shared/pick-date';
 import { EMPLOYEE_STATE } from './env';
 import { closeLeaveDb, removeLeaveData, restoreClocks, setLeaveClock } from './support';
 
@@ -65,9 +66,10 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
     'Casual leave',
   );
 
-  // The date is typed into the date field (day, month, year); the last day follows it.
-  await tabTo(page, 'input[type="date"]');
-  await page.keyboard.type('20032030');
+  // The first day is picked in the date picker with the keyboard; the last day follows it.
+  await tabTo(page, '[role="dialog"] button[aria-haspopup="dialog"]');
+  await page.keyboard.press('Enter');
+  await typeDate(page, '2030-03-20');
   await expect(page.getByTestId('leave-total')).toHaveText('Total: 1 day');
 
   await tabTo(page, 'textarea');

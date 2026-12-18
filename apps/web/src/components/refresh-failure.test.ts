@@ -12,11 +12,9 @@ import { describe, expect, it } from 'vitest';
  *   if (x.isError) return <error>                              (early return)
  *   if (x.isError || !x.data) return <error>                   (record page)
  *   {x.isError ? <error> : <content>}                          (JSX ternary)
- * The pages that remain are redirects that hold no data, or have a reason noted here. The leave
- * screens are checked on their own branch.
+ * The pages that remain are redirects that hold no data, or have a reason noted here.
  */
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
-const SKIP_DIRS = new Set(['leave']);
 const ALLOWED = new Map<string, string>([
   ['offboarding/change-redirect.tsx', 'a redirect: nothing loaded to keep'],
   ['payroll-outputs/bank-file-redirect.tsx', 'a redirect: nothing loaded to keep'],
@@ -36,10 +34,20 @@ const SHAPES: [RegExp, string][] = [
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) return SKIP_DIRS.has(name) ? [] : sources(path);
+    if (statSync(path).isDirectory()) return sources(path);
     return name.endsWith('.tsx') ? [path] : [];
   });
 }
+
+describe('native date inputs', () => {
+  it('no screen draws a date or month input: the shared pickers write the day first', () => {
+    const found = sources(ROOT).filter((path) =>
+      /<(input|Input)\b[^>]*type="(date|month)"/.test(readFileSync(path, 'utf8')),
+    );
+    // onboarding's TextField takes type="date" and draws the DatePicker.
+    expect(found.map((path) => relative(ROOT, path))).toEqual([]);
+  });
+});
 
 describe('a failed refresh keeps the screen', () => {
   it('no screen throws its loaded content away on isError', () => {

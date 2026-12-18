@@ -7,6 +7,7 @@ import {
   Checkbox,
   CollectionPage,
   DataTable,
+  DatePicker,
   Field,
   FirstRun,
   Input,
@@ -302,11 +303,11 @@ function TypeSheet({
             />
           </Field>
           <Field label={t('effectiveFrom')} hint={type ? t('effectiveHint') : undefined}>
-            <Input
-              type="date"
-              value={from}
+            <DatePicker
+              value={from || null}
+              onValueChange={(d) => setFrom(d ?? '')}
               disabled={!canEdit}
-              onChange={(e) => setFrom(e.target.value)}
+              today={today}
             />
           </Field>
           <div className="flex flex-col gap-4">
