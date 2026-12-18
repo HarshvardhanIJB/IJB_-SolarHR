@@ -199,6 +199,27 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
 
   it('does not offer the carried part again, and settles at exactly zero when September takes it', async () => {
     const before = (await settlement()).payrollCarriedPaise;
+    // The person is now paid by another legal entity than the one the trip belongs to (the database
+    // keeps a trip's entity, so the test moves the trip with its triggers off). No run of the trip's
+    // entity will offer it; payroll still carries what it could not take, and that must be counted.
+    const [other] = (
+      await t.client.pool.query(
+        'select id from legal_entities where org_id = $1 and id <> $2 limit 1',
+        [t.orgId, team.fx.entityId],
+      )
+    ).rows as { id: string }[];
+    const connection = await t.client.pool.connect();
+    try {
+      await connection.query('begin');
+      await connection.query('set local session_replication_role = replica');
+      await connection.query('update travel_trips set legal_entity_id = $1 where id = $2', [
+        other!.id,
+        tripId,
+      ]);
+      await connection.query('commit');
+    } finally {
+      connection.release();
+    }
     // Finance switches to repayment: what payroll carries is not to be repaid as well.
     await as(payer, (s) => chooseRecovery(s, tripId, 'repayment'));
     await expect(
