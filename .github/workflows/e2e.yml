@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo perf'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo goals'
         type: string
         default: all
       pin_now:
@@ -124,7 +124,7 @@ jobs:
             ['payroll', 'payout', 'stat'],
             ['exp', 'fnf', 'ast'],
             ['home', 'off', 'shell', 'demo'],
-            ['perf'],
+            ['goals'],
           ];
           const ALL = LANES.flat();
 
@@ -155,11 +155,11 @@ jobs:
             assets: ['ast'],
             movements: ['ast'],
             offboarding: ['off'],
-            performance: ['perf'],
-            performanceGoals: ['perf'],
-            performanceReviews: ['perf'],
-            performanceCycles: ['perf'],
-            performanceFeedback: ['perf'],
+            performance: ['goals'],
+            performanceGoals: ['goals'],
+            performanceReviews: ['goals'],
+            performanceCycles: ['goals'],
+            performanceFeedback: ['goals'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -434,7 +434,7 @@ jobs:
               # Not `off*`: that pattern is also every `offers` project.
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
-              perf) projects='perf*' only=E2E_PERF_ONLY ;;
+              goals) projects='goals*' only=E2E_GOALS_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               *)
                 echo "::error::Unknown group: $group"

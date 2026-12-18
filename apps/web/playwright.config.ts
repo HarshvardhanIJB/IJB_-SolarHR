@@ -1581,24 +1581,24 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
-    // ── Goals, reviews and feedback (WP-50). `perf-setup` makes its own legal entity, team and logins (an employee,
+    // ── Goals, reviews and feedback (WP-50). `goals-setup` makes its own legal entity, team and logins (an employee,
     // a second employee, a team lead, a head, a director, an HR administrator and an HR executive), the goals with
     // their check-ins, an annual cycle taken to calibration and a half-year cycle left open, feedback and a 1:1,
     // and fixes the server's clock on Monday 3 May 2027, 10:00 in India; the screens run first (1440 and 360 px,
     // light and dark, words and structure, no pictures), then the release story and the other changes on screen,
-    // one after another, with the keyboard-only checks inside it. `perf-cleanup` (teardown) removes everything it
-    // made and puts the clock file back. E2E_PERF_ONLY=true skips the other packages' projects before it.
+    // one after another, with the keyboard-only checks inside it. `goals-cleanup` (teardown) removes everything it
+    // made and puts the clock file back. E2E_GOALS_ONLY=true skips the other packages' projects before it.
     {
-      name: 'perf-setup',
+      name: 'goals-setup',
       testMatch: /performance\/setup\.spec\.ts/,
-      teardown: 'perf-cleanup',
-      dependencies: process.env.E2E_PERF_ONLY ? [] : ['off-keyboard'],
+      teardown: 'goals-cleanup',
+      dependencies: process.env.E2E_GOALS_ONLY ? [] : ['off-keyboard'],
     },
-    { name: 'perf-cleanup', testMatch: /performance\/cleanup\.spec\.ts/ },
+    { name: 'goals-cleanup', testMatch: /performance\/cleanup\.spec\.ts/ },
     {
-      name: 'perf',
+      name: 'goals',
       testMatch: /performance\/screens\.spec\.ts/,
-      dependencies: ['perf-setup'],
+      dependencies: ['goals-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -1608,9 +1608,9 @@ export default defineConfig({
       },
     },
     {
-      name: 'perf-phone',
+      name: 'goals-phone',
       testMatch: /performance\/screens\.spec\.ts/,
-      dependencies: ['perf-setup'],
+      dependencies: ['goals-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },
@@ -1623,9 +1623,9 @@ export default defineConfig({
     },
     // The checks below change the data, so they are their own project: they run one after another.
     {
-      name: 'perf-flow',
+      name: 'goals-flow',
       testMatch: /performance\/flow\.spec\.ts/,
-      dependencies: ['perf', 'perf-phone'],
+      dependencies: ['goals', 'goals-phone'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -1641,7 +1641,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['perf-flow'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['goals-flow'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
