@@ -96,6 +96,8 @@ export interface AssembleArgs {
   /** `esi.contribution_period` for this pay date ("1" or "2"), when it could be read. */
   esiPeriodNumber: string | null;
   earlier: readonly EarlierRow[];
+  /** Carried codes a source says are no longer owed (written off, closed): not taken again. */
+  noLongerOwed?: ReadonlySet<string>;
   oneOffEarnings: readonly OneOffEarning[];
   deductions: readonly DeductionInput[];
   /** Off-cycle and one-off-only runs: skip the monthly state levies (policy). */
@@ -320,15 +322,15 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
 
   // Carry-forwards: what the latest earlier result left unrecovered.
   const last = earlier.at(-1);
-  const carryForwards: CarryForwardInput[] = (
-    afterExit ? [] : (last?.result.carryForwards ?? [])
-  ).map((c) => ({
-    code: c.code,
-    amount: c.amount,
-    type: c.type,
-    reason: c.reason,
-    fromPeriod: last!.input.period.from,
-  }));
+  const carryForwards: CarryForwardInput[] = (afterExit ? [] : (last?.result.carryForwards ?? []))
+    .filter((c) => !args.noLongerOwed?.has(c.code))
+    .map((c) => ({
+      code: c.code,
+      amount: c.amount,
+      type: c.type,
+      reason: c.reason,
+      fromPeriod: last!.input.period.from,
+    }));
 
   // The one-off policy skip does not reach a payment after exit: the after-exit pack decides.
   const skip = args.mode === 'one_off' && args.skipMonthlyLevies && !afterExit;

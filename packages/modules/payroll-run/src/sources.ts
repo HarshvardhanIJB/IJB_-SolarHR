@@ -113,3 +113,33 @@ export async function carriedNames(
   for (const namer of namers) for (const [code, name] of await namer(s, codes)) out.set(code, name);
   return out;
 }
+
+/**
+ * A deduction carried from an earlier month may no longer be owed by the time the next run is
+ * computed (its loan was written off or closed). A source answers, for the carried codes it knows,
+ * which ones must not be taken; a code no source speaks for is still owed.
+ */
+export type CarriedOwedCheck = (
+  s: ScopedSession,
+  codes: readonly string[],
+) => Promise<ReadonlySet<string>>;
+
+const owedChecks: CarriedOwedCheck[] = [];
+
+export function registerCarriedOwedCheck(check: CarriedOwedCheck): void {
+  owedChecks.push(check);
+}
+
+/** Of the carried codes, those no longer owed. */
+export async function codesNoLongerOwed(
+  s: ScopedSession,
+  rows: Iterable<readonly { result: { carryForwards?: readonly { code: string }[] } }[]>,
+): Promise<ReadonlySet<string>> {
+  const codes = new Set<string>();
+  for (const list of rows)
+    for (const row of list) for (const c of row.result.carryForwards ?? []) codes.add(c.code);
+  const out = new Set<string>();
+  if (codes.size === 0) return out;
+  for (const check of owedChecks) for (const code of await check(s, [...codes])) out.add(code);
+  return out;
+}

@@ -1,0 +1,181 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { asc, eq } from '@solarhr/db/orm';
+import { employments, loanInstalments, loanRecoveries, loans } from '@solarhr/db';
+import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { setClockOverride } from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
+import { createCompStaff } from '@solarhr/module-compensation/testing';
+import {
+  approveRun,
+  createRun,
+  getPersonSheet,
+  getVariance,
+  lockRun,
+  markReviewed,
+  queueCompute,
+  runComputeSweep,
+  sendForVerification,
+  setPayrollRunClockOverride,
+  verifyRun,
+} from '@solarhr/module-payroll-run';
+import {
+  addTeamKyc,
+  closeAttendancePeriod,
+  createPayrollTeam,
+  type PayrollTeam,
+} from '@solarhr/module-payroll-run/testing';
+import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { disburseLoan, requestChange, requestLoan, setLoansClockOverride } from './index';
+import { seedLoansForTest } from './testing';
+
+/*
+ * What the independent review of WP-38 found in loans, each as its own case against the services.
+ * Invented people; every date is fixed and the clocks are pinned.
+ */
+
+const gate = await databaseTestGate();
+const TZ = 'Asia/Kolkata';
+const at = (date: string) => new Date(zonedMs(date, '10:00', TZ));
+const clock = at('2026-09-28');
+let loansNow = at('2026-08-03');
+const pin = (on: boolean) => {
+  const fn = on ? () => clock : null;
+  setClockOverride(fn);
+  setLeaveClockOverride(fn);
+  setPeriodCloseClockOverride(fn);
+  setPayrollRunClockOverride(fn);
+  setLoansClockOverride(on ? () => loansNow : null);
+};
+
+describe.skipIf(!gate.available)('review findings: loans (database)', () => {
+  let t: SeededTestDatabase;
+  let team: PayrollTeam;
+  let preparer: Actor;
+  let verifier: Actor;
+  let payer: Actor;
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
+  const decide = (actor: Actor, requestId: string) =>
+    as(actor, (s) => approveRequest(s, requestId, { comment: null }, { now: clock }));
+  const parts = (loanId: string) =>
+    db()
+      .select()
+      .from(loanInstalments)
+      .where(eq(loanInstalments.loanId, loanId))
+      .orderBy(asc(loanInstalments.no));
+  const ledger = (loanId: string) =>
+    db().select().from(loanRecoveries).where(eq(loanRecoveries.loanId, loanId));
+
+  const raise = (
+    key: keyof PayrollTeam['fx']['persons'],
+    principal: string,
+    instalments: number,
+    startMonth: string,
+  ) =>
+    as(team.hr, (s) =>
+      requestLoan(s, {
+        personId: team.fx.persons[key],
+        kind: 'loan',
+        principal,
+        instalments,
+        startMonth,
+        purpose: 'Invented purpose for the test.',
+      }),
+    );
+
+  /** Asked, approved and paid out on the day. */
+  async function running(
+    key: keyof PayrollTeam['fx']['persons'],
+    principal: string,
+    instalments: number,
+  ): Promise<string> {
+    const asked = await raise(key, principal, instalments, '2026-08-01');
+    await decide(team.reviewer, asked.approvalRequestId);
+    await as(payer, (s) =>
+      disburseLoan(s, asked.id, { reference: 'NEFT-DEMO-R', paidOn: '2026-08-03' }),
+    );
+    return asked.id;
+  }
+
+  async function openRun(month: string): Promise<string> {
+    const run = await as(preparer, (s) =>
+      createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month }),
+    );
+    await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
+    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+    await as(preparer, (s) => sendForVerification(s, { runId: run.id }));
+    const variance = await as(verifier, (s) => getVariance(s, { runId: run.id }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length > 0)
+      await as(verifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
+    await as(verifier, (s) => verifyRun(s, { runId: run.id }));
+    await as(team.reviewer, (s) => approveRun(s, { runId: run.id }));
+    return run.id;
+  }
+  const lock = (runId: string) => as(preparer, (s) => lockRun(s, { runId }));
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedLoansForTest(t);
+    registerLeaveSeams();
+    pin(true);
+    team = await createPayrollTeam(t, { prefix: 'WRL', joinerStart: '2026-08-10' });
+    await addTeamKyc(t, team, { prefix: 'WRL', noBank: [] });
+    const staff = (name: string, roleKey: string) =>
+      createCompStaff(t, { name, roleKey }).then((x) => x.actor());
+    preparer = await staff('Priya Preparer Demo-Review', 'payroll');
+    verifier = await staff('Varun Verifier Demo-Review', 'payroll');
+    payer = await staff('Pooja Payer Demo-Review', 'payroll');
+  }, 600_000);
+
+  afterAll(async () => {
+    pin(false);
+    await t?.drop();
+  });
+
+  it('5: after a leaver’s shortfall is written off, the exit month computes and locks, taking nothing', async () => {
+    // ₹75,000 over 3: August's half-of-wages cap leaves part of the first instalment carried.
+    const loanId = await running('dev', '7500000', 3);
+    await closeAttendancePeriod(t, team, {
+      from: '2026-07-26',
+      to: '2026-08-25',
+      holidays: ['2026-08-15'],
+      now: clock,
+    });
+    await lock(await openRun('2026-08'));
+    expect((await parts(loanId))[0]!.status).toBe('short');
+    // Dev leaves on the last day of September; the balance is written off before that month is run.
+    await db()
+      .update(employments)
+      .set({ endDate: '2026-09-30' })
+      .where(eq(employments.id, team.employments.dev));
+    loansNow = at('2026-10-01');
+    const asked = await as(team.hr, (s) =>
+      requestChange(s, loanId, { kind: 'write_off', reason: 'Left the company; not recoverable.' }),
+    );
+    await decide(team.reviewer, asked.approvalRequestId);
+    await closeAttendancePeriod(t, team, {
+      from: '2026-08-26',
+      to: '2026-09-25',
+      now: clock,
+    });
+    const runId = await openRun('2026-09');
+    await lock(runId);
+    const sheet = await as(preparer, (s) =>
+      getPersonSheet(s, { runId, personId: team.fx.persons.dev }),
+    );
+    expect(
+      sheet.sections.flatMap((x) => x.lines).filter((l) => l.code.includes('src.loans.')),
+    ).toEqual([]);
+    const total = (await ledger(loanId)).reduce((sum, r) => sum + r.amountPaise, 0n);
+    expect(total).toBe(7_500_000n);
+    expect((await db().select().from(loans).where(eq(loans.id, loanId)))[0]!.status).toBe('closed');
+  }, 900_000);
+});

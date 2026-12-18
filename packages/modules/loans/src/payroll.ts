@@ -4,6 +4,7 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
   registerPayrollInputSource,
   registerCarriedNamer,
+  registerCarriedOwedCheck,
   registerRunLockedHook,
   runPeopleLocked,
   type LockedPerson,
@@ -226,6 +227,26 @@ export function registerLoanPayrollSource(): void {
     },
   });
   registerRunLockedHook(onLocked);
+  // A shortfall of a loan since written off or closed is not taken: what was carried was settled.
+  registerCarriedOwedCheck(async (s, codes) => {
+    const byInstalment = new Map<string, string>();
+    for (const code of codes) {
+      const parsed = parseLoanLine(`carried.${code}`);
+      if (parsed) byInstalment.set(parsed.instalmentId, code);
+    }
+    if (byInstalment.size === 0) return new Set<string>();
+    const rows = await s.tx
+      .select({ id: loanInstalments.id })
+      .from(loanInstalments)
+      .where(
+        and(
+          eq(loanInstalments.orgId, s.actor.orgId),
+          inArray(loanInstalments.id, [...byInstalment.keys()]),
+          eq(loanInstalments.status, 'cancelled'),
+        ),
+      );
+    return new Set(rows.map((r) => byInstalment.get(r.id)!));
+  });
   // A shortfall taken in a later run is named after its loan on the sheet and the payslip.
   registerCarriedNamer(async (s, codes) => {
     const byInstalment = new Map<string, string>();
