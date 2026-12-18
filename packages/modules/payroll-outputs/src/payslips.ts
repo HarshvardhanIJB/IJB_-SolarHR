@@ -170,6 +170,8 @@ export async function createSlips(
           .orderBy(asc(payrollPayslips.lockedAt))
       : [];
   const [run] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, summary.runId));
+  // Each held run is read once, however many of its people are released here.
+  const heldRuns = new Map<string, HeldRun>();
   let count = 0;
   for (const person of todo) {
     const who = summaries.get(person.personId);
@@ -185,7 +187,7 @@ export async function createSlips(
     let period = { from: summary.periodFrom, to: summary.periodTo };
     let year: { start: string | null; end: string | null } = { start: g.taxYearStart, end: null };
     if (options.release) {
-      const original = await heldRowOf(s, g, person);
+      const original = await heldRowOf(s, g, person, heldRuns);
       if (!original) {
         waiting.push(person.personId);
         continue;
@@ -273,8 +275,36 @@ async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[
 
 type StoredTaxYear = { taxYearStart?: string; taxYearEnd?: string } | null | undefined;
 
+interface HeldRun {
+  periodTo: string;
+  /** The held month's tax year by person, as the held run's own calculation stored it (never a typed date). */
+  taxYears: Map<string, { start: string | null; end: string | null }>;
+}
+
+async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
+  const [run] = await s.tx
+    .select({ periodTo: payrollRuns.periodTo })
+    .from(payrollRuns)
+    .where(eq(payrollRuns.id, runId));
+  if (!run) throw new NotFoundError();
+  const taxYears: HeldRun['taxYears'] = new Map();
+  for (const p of await runPeopleLocked(s, { runId })) {
+    const sheet = p.taxSheet as StoredTaxYear;
+    taxYears.set(p.personId, {
+      start: sheet?.taxYearStart ?? null,
+      end: sheet?.taxYearEnd ?? null,
+    });
+  }
+  return { periodTo: run.periodTo, taxYears };
+}
+
 /** The register row made when the held month was locked (the lines of the pay being released). */
-async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerson) {
+async function heldRowOf(
+  s: ScopedSession,
+  g: GatheredRun,
+  person: RegisterPerson,
+  heldRuns: Map<string, HeldRun>,
+) {
   const locked = g.locked.get(person.personId);
   const from = locked?.releasedFrom;
   if (!from) return null;
@@ -293,17 +323,17 @@ async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerso
     SEAL.row,
     row.rowEnc,
   );
-  const [fromRun] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, from.runId));
-  // The held month's tax year, as the held run's own calculation stored it (never a typed date).
-  const heldPeople = await runPeopleLocked(s, { runId: from.runId });
-  const held = heldPeople.find((p) => p.personId === person.personId);
-  const heldSheet = held?.taxSheet as StoredTaxYear;
+  let held = heldRuns.get(from.runId);
+  if (!held) {
+    held = await loadHeldRun(s, from.runId);
+    heldRuns.set(from.runId, held);
+  }
   return {
     ...body,
-    taxYear: { start: heldSheet?.taxYearStart ?? null, end: heldSheet?.taxYearEnd ?? null },
+    taxYear: held.taxYears.get(person.personId) ?? { start: null, end: null },
     runId: from.runId,
     periodFrom: from.periodFrom,
-    periodTo: fromRun?.periodTo ?? from.periodFrom,
+    periodTo: held.periodTo,
   };
 }
 

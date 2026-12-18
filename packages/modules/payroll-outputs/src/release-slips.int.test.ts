@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull, sql } from '@solarhr/db/orm';
 import {
+  auditLog,
   documents,
   employments,
   notifications,
@@ -209,6 +210,18 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId !== null)!;
     return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
   };
+  /** Takes a run's release slips away and asks for them again, as if it had only just been paid. */
+  const askReleaseSlipsAgain = (runId: string) =>
+    db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .delete(payrollPayslips)
+        .where(and(eq(payrollPayslips.runId, runId), isNotNull(payrollPayslips.releasedFromRunId)));
+      await tx
+        .update(payrollOutputs)
+        .set({ slipsPending: true })
+        .where(eq(payrollOutputs.runId, runId));
+    });
   const basicOf = (view: Awaited<ReturnType<typeof ownSlip>>) =>
     view.earnings.find((l) => l.key === 'earning.basic')!;
 
@@ -421,6 +434,33 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     );
     expect(await outputsOf(runId)).toMatchObject({ slipsPending: false, errorCode: null });
     await expectEveryRupeeOnASlip(d, runId);
+  }, 300_000);
+
+  it('D again: two people released from one held run, and that run is read once', async () => {
+    const runId = d.runs.sep!;
+    await paid(d, runId);
+    await sweep();
+    await askReleaseSlipsAgain(runId);
+    // Every read of a locked run's people leaves one audit entry on the run.
+    const reads = async () =>
+      (
+        await db()
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.action, 'payroll.result.read_locked'),
+              eq(auditLog.entityId, d.runs.aug!),
+            ),
+          )
+      ).length;
+    const before = await reads();
+    expect((await sweep()).failed).toBe(0);
+    expect((await reads()) - before).toBe(1);
+    for (const key of ['dev', 'chetan'] as const) {
+      const slip = await releaseSlip(d, runId, d.team.fx.persons[key]);
+      expect(slip.period).toEqual({ from: '2026-08-01', to: '2026-08-31' });
+    }
   }, 300_000);
 
   it("F: a supplementary run's one-off row that carries a release gives the release slip too", async () => {
