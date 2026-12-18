@@ -12,6 +12,7 @@ import { loadDirectory } from '@solarhr/module-attendance';
 import { lossOfPay } from '@solarhr/module-leave';
 import { personCondition } from '@solarhr/module-people';
 import { ADJUSTMENT_ENTITY } from './constants';
+import { lockFor } from './locks';
 import { now as clockNow } from './clock';
 import { namesOf, require_, today as orgDate, trustedSession } from './context';
 import { closedPeriodsOn } from './lock';
@@ -72,6 +73,8 @@ export async function requestLateLossOfPay(
       .filter((r) => r.originalWorkDate === input.workDate)
       .reduce((n, r) => n + r.milliDays, 0);
   if (already >= 1000) throw new ConflictError('errors.periodClose.alreadyLossOfPay');
+  // The same day raised twice at once: the second waits, then finds the first.
+  await lockFor(t, `period_close:adjustment:${input.personId}:${input.workDate}`);
   const [open] = await t.tx
     .select({ id: periodCloseAdjustments.id })
     .from(periodCloseAdjustments)
