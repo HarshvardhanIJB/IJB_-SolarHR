@@ -338,7 +338,11 @@ export function PositionRecord({ id }: { id: string }) {
           <span className="flex flex-col gap-3">
             <span>{statusChange ? t(`confirm.${statusChange}.body`) : ''}</span>
             <Field label={t('effectiveFrom')}>
-              <DatePicker value={effective} onValueChange={(v) => setEffective(v ?? todayISO())} />
+              <DatePicker
+                clearable={false}
+                value={effective}
+                onValueChange={(v) => setEffective(v ?? todayISO())}
+              />
             </Field>
           </span>
         }

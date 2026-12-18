@@ -283,6 +283,7 @@ export function PositionFormSheet({
           />
           <Field label={t('effectiveFrom')} hint={t('effectiveHint')}>
             <DatePicker
+              clearable={false}
               value={state.effectiveFrom}
               onValueChange={(v) => set('effectiveFrom', v ?? todayISO())}
             />

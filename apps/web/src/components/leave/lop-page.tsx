@@ -150,7 +150,12 @@ export function LossOfPayPage() {
             {list.isError && <LoadError query={list} title={errorText(list.error)} />}
             <div className="mb-4 max-w-48">
               <Field label={t('month')}>
-                <MonthPicker value={month} onValueChange={(m) => m && setMonth(m)} today={today} />
+                <MonthPicker
+                  clearable={false}
+                  value={month}
+                  onValueChange={(m) => m && setMonth(m)}
+                  today={today}
+                />
               </Field>
             </div>
           </>

@@ -284,6 +284,7 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
           {kind !== 'off_cycle' && (
             <Field label={t('month')} hint={t('monthHint')}>
               <MonthPicker
+                clearable={false}
                 value={monthValue || null}
                 onValueChange={(m) => setMonth(m ?? '')}
                 today={today || orgToday}
@@ -297,6 +298,7 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
               </Field>
               <Field label={t('payDate')}>
                 <DatePicker
+                  clearable={false}
                   value={payDateValue || null}
                   onValueChange={(d) => setPayDate(d ?? '')}
                   today={today || orgToday}

@@ -114,7 +114,7 @@ export function PolicyPage() {
         subtitle: t('subtitle'),
         actions: (
           <Field label={t('asOf')} inline>
-            <DatePicker value={asOf} onValueChange={setAsOf} />
+            <DatePicker clearable={false} value={asOf} onValueChange={setAsOf} />
           </Field>
         ),
       }}

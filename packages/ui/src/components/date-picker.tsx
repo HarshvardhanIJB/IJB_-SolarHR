@@ -333,6 +333,11 @@ export interface DatePickerProps {
   today?: ISODate;
   /** The month the picker opens on while nothing is chosen (a date of birth: decades back). */
   openOn?: ISODate;
+  /**
+   * False where a value is always needed (the screen ignores an empty one, or fills it back in):
+   * no "Clear" button, so nothing on screen offers what would not happen.
+   */
+  clearable?: boolean;
 }
 
 /**
@@ -350,6 +355,7 @@ export function DatePicker({
   className,
   today: todayProp,
   openOn,
+  clearable = true,
   ...rest
 }: DatePickerProps) {
   const locale = useLocale();
@@ -576,7 +582,7 @@ export function DatePicker({
           >
             {t('today')}
           </button>
-          {value && (
+          {clearable && value && (
             <button
               type="button"
               className="rounded-control px-2 py-1 text-callout text-text-2 hover:bg-hover"

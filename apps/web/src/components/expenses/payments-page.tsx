@@ -418,10 +418,22 @@ function TallyPanel({ today }: { today: string }) {
           />
         </Field>
         <Field label={t('from')}>
-          <DatePicker aria-label={t('from')} value={start} today={today} onValueChange={setFrom} />
+          <DatePicker
+            clearable={false}
+            aria-label={t('from')}
+            value={start}
+            today={today}
+            onValueChange={setFrom}
+          />
         </Field>
         <Field label={t('to')}>
-          <DatePicker aria-label={t('to')} value={end} today={today} onValueChange={setTo} />
+          <DatePicker
+            clearable={false}
+            aria-label={t('to')}
+            value={end}
+            today={today}
+            onValueChange={setTo}
+          />
         </Field>
       </div>
       {missing.length > 0 && (

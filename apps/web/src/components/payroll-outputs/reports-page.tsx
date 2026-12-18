@@ -125,6 +125,7 @@ export function ReportsPage() {
                 <>
                   <Field label={t('from')}>
                     <MonthPicker
+                      clearable={false}
                       value={fromValue || null}
                       onValueChange={(m) => setFrom(m ?? '')}
                       today={today}
@@ -132,6 +133,7 @@ export function ReportsPage() {
                   </Field>
                   <Field label={t('to')}>
                     <MonthPicker
+                      clearable={false}
                       value={toValue || null}
                       onValueChange={(m) => setTo(m ?? '')}
                       today={today}

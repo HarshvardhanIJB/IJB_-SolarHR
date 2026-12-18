@@ -306,6 +306,7 @@ export function ChartPage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-44">
                 <DatePicker
+                  clearable={false}
                   aria-label={`${t('asOf.label')}: ${formatDate(asOf || today, locale)}`}
                   value={asOf || today}
                   onValueChange={(v) => changeAsOf(v ?? today)}

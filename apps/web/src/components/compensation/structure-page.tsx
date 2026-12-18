@@ -234,7 +234,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
                 />
               </Field>
               <Field label={t('mapFrom')} className="sm:w-56">
-                <DatePicker value={mapFrom} onValueChange={setMapFrom} />
+                <DatePicker clearable={false} value={mapFrom} onValueChange={setMapFrom} />
               </Field>
               <Button
                 type="submit"

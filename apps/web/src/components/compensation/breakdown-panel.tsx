@@ -134,7 +134,7 @@ export function BreakdownPanel({
             <MoneyInput value={annual} onValueChange={setAnnual} aria-label={t('annualPay')} />
           </Field>
           <Field label={t('date')}>
-            <DatePicker value={date} onValueChange={setDate} />
+            <DatePicker clearable={false} value={date} onValueChange={setDate} />
           </Field>
           <Field label={t('state')} optionalLabel={t('optional')}>
             <Select

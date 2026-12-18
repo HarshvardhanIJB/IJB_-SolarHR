@@ -388,7 +388,7 @@ export function RequestForm({
           )}
           {!remove && fields.map(control)}
           <Field label={t('effective')}>
-            <DateField value={effective || today} onChange={setEffective} />
+            <DateField clearable={false} value={effective || today} onChange={setEffective} />
           </Field>
           <Field label={t('note')}>
             <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />

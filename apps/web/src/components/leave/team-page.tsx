@@ -102,7 +102,12 @@ export function TeamPage() {
               {t('whoIsOut')}
             </h2>
             <Field label={t('pickDay')}>
-              <DatePicker value={date} onValueChange={(d) => d && setPicked(d)} today={today} />
+              <DatePicker
+                clearable={false}
+                value={date}
+                onValueChange={(d) => d && setPicked(d)}
+                today={today}
+              />
             </Field>
             {out.isError && <LoadError query={out} title={errorText(out.error)} />}
             {out.isLoadingError ? null : out.isLoading ? (

@@ -69,6 +69,7 @@ export function GratuityPage() {
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label={t('asOf')}>
           <DatePicker
+            clearable={false}
             value={date}
             onValueChange={setAsOf}
             {...(today.data ? { today: today.data } : {})}
@@ -253,6 +254,7 @@ function Accruals({
           </Field>
           <Field label={t('month')}>
             <MonthPicker
+              clearable={false}
               value={chosenMonth || null}
               onValueChange={(m) => setMonth(m ?? '')}
               today={today ?? orgToday}

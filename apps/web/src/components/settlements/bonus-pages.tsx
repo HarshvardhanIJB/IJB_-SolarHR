@@ -212,6 +212,7 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
           </Field>
           <Field label={t('payMonth')} hint={t('payMonthHint')}>
             <MonthPicker
+              clearable={false}
               value={payValue || null}
               onValueChange={(m) => setPayMonth(m ?? '')}
               today={orgToday}
@@ -558,6 +559,7 @@ function ChoicesForm({ run }: { run: BonusRunView }) {
       </Field>
       <Field label={t('payWith')}>
         <MonthPicker
+          clearable={false}
           value={payMonth || null}
           onValueChange={(m) => setPayMonth(m ?? '')}
           today={orgToday}

@@ -356,6 +356,7 @@ function IdentifierSheet({
           </Field>
           <Field label={t('effectiveFrom')} required>
             <DatePicker
+              clearable={false}
               value={form.values.effectiveFrom}
               onValueChange={(v) => form.set('effectiveFrom', v ?? todayISO())}
             />
@@ -651,6 +652,7 @@ function BankSheet({
           </Field>
           <Field label={t('effectiveFrom')} required>
             <DatePicker
+              clearable={false}
               value={form.values.effectiveFrom}
               onValueChange={(v) => form.set('effectiveFrom', v ?? todayISO())}
             />

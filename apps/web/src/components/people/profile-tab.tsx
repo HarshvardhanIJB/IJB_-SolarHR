@@ -513,6 +513,7 @@ function AddressSheet({
       </Field>
       <Field label={t('effectiveFrom')} required hint={t('effectiveHint')}>
         <DatePicker
+          clearable={false}
           value={form.values.effectiveFrom}
           onValueChange={(v) => form.set('effectiveFrom', v ?? todayISO())}
         />
@@ -757,6 +758,7 @@ function NominationSheet({
       )}
       <Field label={t('effectiveFrom')} required>
         <DatePicker
+          clearable={false}
           value={effectiveFrom}
           onValueChange={(v) => setEffectiveFrom(v ?? todayISO())}
         />

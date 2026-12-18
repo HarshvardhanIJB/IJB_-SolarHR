@@ -506,7 +506,12 @@ function RegimeTab({
   return (
     <div className="flex flex-col gap-4">
       <Field label={t('asOf')} className="w-44">
-        <DatePicker value={asOf} onValueChange={(d) => d && onAsOf(d)} placeholder={t('asOf')} />
+        <DatePicker
+          clearable={false}
+          value={asOf}
+          onValueChange={(d) => d && onAsOf(d)}
+          placeholder={t('asOf')}
+        />
       </Field>
       <p className="text-callout text-text-2">{t('body')}</p>
       {regimes.isLoading && <Skeleton className="h-40" rounded="card" />}

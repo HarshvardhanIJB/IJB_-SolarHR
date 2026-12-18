@@ -26,6 +26,8 @@ export interface MonthPickerProps {
   'aria-label'?: string;
   /** Fixed "today" (the organisation's date, "YYYY-MM-DD" or "YYYY-MM"; showcases and tests). */
   today?: string;
+  /** False where a month is always needed: no "Clear" button. */
+  clearable?: boolean;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -44,6 +46,7 @@ export function MonthPicker({
   disabled,
   className,
   today: todayProp,
+  clearable = true,
   ...rest
 }: MonthPickerProps) {
   const locale = useLocale();
@@ -184,7 +187,7 @@ export function MonthPicker({
           >
             {t('thisMonth')}
           </button>
-          {value && (
+          {clearable && value && (
             <button
               type="button"
               className="rounded-control px-2 py-1 text-callout text-text-2 hover:bg-hover"

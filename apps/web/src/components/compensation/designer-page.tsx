@@ -266,6 +266,7 @@ export function DesignerPage({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('effectiveFrom')} required>
                 <DatePicker
+                  clearable={false}
                   value={effectiveFrom}
                   onValueChange={(d) => d && setEffectiveFrom(d)}
                   disabled={!editable}

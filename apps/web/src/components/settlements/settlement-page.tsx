@@ -651,6 +651,7 @@ function RecoveredDialog({
         <div className="flex flex-col gap-4">
           <Field label={t('date')}>
             <DatePicker
+              clearable={false}
               value={date}
               onValueChange={setOn}
               {...(today.data ? { today: today.data, max: today.data } : {})}
