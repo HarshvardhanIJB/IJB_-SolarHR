@@ -16,7 +16,7 @@
   - a day of earned leave given back to Divya;
   - the director's delegation of a coming week to the HR admin.
 - **Other chapters:**
-  - time: the interviewer is out sick on each release day, with a medical certificate; one unexplained absence a month becomes loss of pay; the manager works out the open period's overtime and HR decides it; past leave for the payroll executive and the director;
+  - time: the interviewer is out sick on each release day, with a medical certificate; one unexplained absence a month becomes loss of pay; HR works out each period's overtime in both companies, and the reporting manager or a second HR person decides it; past leave for the payroll executive and the director;
   - expenses: one claim a month paid within the month, and own claims for the HR admin, HR executive, director and payroll executive;
   - statutory: each closed month's PF return filed and paid (both confirmed) by the 12th, and last month's wage register;
   - hiring: HR on the coming panel, Hema in interview, Irfan referred by Divya, the candidate's onboarding step waiting for HR;
@@ -30,11 +30,11 @@
 - Each sign-in opens every screen it can reach, reading a screen only when no API request is under way. It fails on:
   - any empty message `sweep-allowed.ts` does not allow;
   - a screen not reached in time;
-  - a failed API call (only two named not-found answers are expected).
+  - a failed API call (the expected not-found answers are named by procedure, screen and reason in the test).
 - A refused screen names the page that linked to it. Allowed product faults are printed as notices.
 - `EmptyState` carries `data-empty="true"`: a contract this test relies on.
 
-**On a site where the first version already ran.**
+**On a site where the first version already ran.** This list comes from reading the code. It is untested: no test runs this version on a database the first version filled.
 - Appear on the next release by themselves: everything in the profiles chapter, the birthdays, the monthly and today rows, the PF filings and registers, Neeraj and Pooja, and the closed opening.
 - Need a reset:
   - the work anniversaries (joining dates cannot change);

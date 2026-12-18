@@ -43,38 +43,10 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
-    screen: '/staff/leave/requests',
-    text: 'No documents attached.',
-    view: /first row/,
-    sort: 'b',
-    why: 'The first request listed is planned leave; the medical certificate is on today’s sick leave.',
-  },
-  {
-    screen: '/staff/people/changes/[id]',
-    text: 'No document attached.',
-    who: ['itsupport'],
-    sort: 'b',
-    why: 'A change of emergency contact needs no proof.',
-  },
-  {
     screen: '/staff/people/exits/[id]',
     text: 'Not answered yet.',
     sort: 'b',
     why: 'The exit interview is held near the last day; the leaver serving notice has not had it.',
-  },
-  {
-    screen: '/staff/people/[id]',
-    text: /^(No address on file\.|No consent for collecting Aadhaar is on record yet; it is recorded when the number is entered\.|No documents yet|No earlier experience on record\.|No education on record\.|No emergency contact on record\.|No family members on record\.|No nomination on record\.)$/,
-    who: ['hradmin'],
-    sort: 'b',
-    why: 'The first record opened is a candidate still in onboarding: their record fills when HR checks their steps.',
-  },
-  {
-    screen: '/staff/attendance/verification',
-    text: 'Nobody reports to you in this period',
-    who: ['hradmin'],
-    sort: 'b',
-    why: 'Verification follows the reporting line of the period; the HR administrator verifies none.',
   },
   {
     screen: '/staff/payroll/runs/[id]',
@@ -88,13 +60,6 @@ export const ALLOWED: readonly Allowed[] = [
     text: 'No boundary set.',
     sort: 'b',
     why: 'The Rajasthan site is drawn as a polygon on its location record; the check uses that shape.',
-  },
-  {
-    screen: '/staff/payroll/runs/[id]',
-    text: /^(Nobody is held in this run\.|None in this run\.)$/,
-    view: /Adjustments and holds/,
-    sort: 'b',
-    why: 'The run opened first is a month without a hold or an adjustment; the others have them.',
   },
   {
     screen: '/staff/people/[id]',
@@ -119,12 +84,6 @@ export const ALLOWED: readonly Allowed[] = [
     text: 'No suggestions yet.',
     sort: 'b',
     why: 'Suggestions are the visitors’ own notes on the demo; the story writes none.',
-  },
-  {
-    screen: '/staff/hiring/candidates/[id]',
-    text: /^(No assessment has been sent\.|No background check has been started\.|No references recorded\.|No notes yet\.|Nothing confirmed yet\. Review the resume suggestions or type the details\.)$/,
-    sort: 'b',
-    why: 'The first candidate opened is new to the pipeline: no checks, notes or confirmed details yet.',
   },
   {
     screen: '/staff',
@@ -184,7 +143,14 @@ export const ALLOWED: readonly Allowed[] = [
   },
   {
     screen: '/staff/attendance/periods/[id]',
-    text: /^(No people|Nobody reports here in this period\.)$/,
+    text: 'No people',
+    who: ['admin', 'payroll'],
+    sort: 'b',
+    why: 'The system administrator and payroll have no team to verify.',
+  },
+  {
+    screen: '/staff/attendance/periods/[id]',
+    text: 'Nobody reports here in this period.',
     who: ['admin', 'payroll'],
     sort: 'b',
     why: 'The system administrator and payroll have no team to verify.',
@@ -318,13 +284,6 @@ export const ALLOWED: readonly Allowed[] = [
     who: ['manager'],
     sort: 'c',
     why: 'The leavers are in HR, purchase and the projects company, not in engineering.',
-  },
-  {
-    screen: '/staff/company',
-    text: 'No joiners this month or in the coming weeks.',
-    who: ['hrexec', 'manager', 'employee', 'interviewer', 'itsupport', 'officeadmin', 'former'],
-    sort: 'c',
-    why: 'This month’s joiner works for the projects company, outside these sign-ins’ view.',
   },
   {
     screen: '/staff/approvals',

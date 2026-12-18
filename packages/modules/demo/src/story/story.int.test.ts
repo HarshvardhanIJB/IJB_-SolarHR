@@ -228,6 +228,22 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(first.out).not.toContain('DEMO STORY');
   });
 
+  it('the first run of the story takes at most three minutes', () => {
+    const line = storyLines(first).find((l) => /chapters done in [\d.]+ s/.test(l)) ?? '';
+    const seconds = Number(/done in ([\d.]+) s/.exec(line)?.[1] ?? NaN);
+    const slowest = storyLines(first)
+      .flatMap((l) => {
+        const m = /^Demo story: (\w+): .*\(([\d.]+) s\)$/.exec(l);
+        return m ? [{ key: m[1]!, seconds: Number(m[2]) }] : [];
+      })
+      .sort((a, b) => b.seconds - a.seconds)
+      .map((c) => `${c.key} ${c.seconds}`)
+      .join(', ');
+    // A GitHub notice: readable on the run without its log.
+    console.info(`\n::notice title=Demo story time::${seconds} s (${slowest})`);
+    expect(seconds, slowest).toBeLessThanOrEqual(180);
+  });
+
   it('fills every area the demo used to leave empty', async () => {
     const c = await counts();
     // Early in a month or a period these may still be empty (no day of it is behind today yet).

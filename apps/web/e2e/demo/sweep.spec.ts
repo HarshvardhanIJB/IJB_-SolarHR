@@ -72,6 +72,8 @@ interface Row {
   text: string;
   /** The page whose link led here ("navigation" for the sidebar, top bar and phone bar). */
   from: string;
+  /** On a record's own page or panel: its heading, so the record can be found. */
+  about: string;
 }
 interface Report {
   person: string;
@@ -408,13 +410,21 @@ class Sweep {
     return new URL(this.page.url()).pathname.replace(/\/$/, '') || '/';
   }
 
+  /** The heading of the open panel, else of the page. */
+  private async heading(): Promise<string> {
+    const headings = this.page.locator('[role="dialog"] h2, main h1').filter({ visible: true });
+    const texts = await headings.allInnerTexts().catch(() => []);
+    return (texts.at(-1) ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  }
+
   private async record(view: string) {
     const screen = routeOf(this.path()) ?? this.path();
+    const about = screen.includes('[') || view.includes('(panel)') ? await this.heading() : '';
     for (const text of await findEmpties(this.page, this.phrases)) {
       const known = this.report.rows.some(
         (r) => r.screen === screen && r.view === view && r.text === text,
       );
-      if (!known) this.report.rows.push({ screen, view, text, from: this.from });
+      if (!known) this.report.rows.push({ screen, view, text, from: this.from, about });
     }
   }
 
@@ -690,23 +700,31 @@ const PIECE = 3_300;
 
 /** What the sweep of one sign-in found that the allow-list does not allow, as compact lines. */
 function unexpected(report: Report): string[] {
-  const merged: { screen: string; text: string; views: string[]; from: string[] }[] = [];
+  const merged: {
+    screen: string;
+    text: string;
+    views: string[];
+    from: string[];
+    about: string[];
+  }[] = [];
   for (const row of report.rows) {
     if (allowedFor(report.person, row)) continue;
     let line = merged.find((m) => m.screen === row.screen && m.text === row.text);
     if (!line) {
-      line = { screen: row.screen, text: row.text, views: [], from: [] };
+      line = { screen: row.screen, text: row.text, views: [], from: [], about: [] };
       merged.push(line);
     }
     if (!line.views.includes(row.view)) line.views.push(row.view);
     if (!line.from.includes(row.from)) line.from.push(row.from);
+    if (row.about && !line.about.includes(row.about)) line.about.push(row.about);
   }
   merged.sort((a, b) => a.screen.localeCompare(b.screen) || a.text.localeCompare(b.text));
   const lines = merged.map((m) => {
     const views = m.views.join(', ');
     const line = `${m.screen} | ${views.length > 80 ? `${views.slice(0, 77)}...` : views} | ${m.text}`;
     // A refused screen says where its link was, so the link can be found and taken away.
-    return REFUSED.test(m.text) ? `${line} | linked from ${m.from.join(', ')}` : line;
+    if (REFUSED.test(m.text)) return `${line} | linked from ${m.from.join(', ')}`;
+    return m.about.length ? `${line} | record: ${m.about.join(', ')}` : line;
   });
   if (report.unreached.length) {
     const unreached = report.unreached.map((path) =>
