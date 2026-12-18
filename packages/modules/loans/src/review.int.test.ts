@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asc, eq } from '@solarhr/db/orm';
 import { employments, loanInstalments, loanRecoveries, loans } from '@solarhr/db';
-import { approveRequest, createDelegation, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, createDelegation, loadActor, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -31,7 +31,7 @@ import {
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
-import { disburseLoan, requestChange, requestLoan, setLoansClockOverride } from './index';
+import { disburseLoan, getLoan, requestChange, requestLoan, setLoansClockOverride } from './index';
 import { seedLoansForTest } from './testing';
 
 /*
@@ -219,5 +219,23 @@ describe.skipIf(!gate.available)('review findings: loans (database)', () => {
           .where(eq(loans.id, asked.id)),
       ).rejects.toThrow();
     }
+  });
+
+  it('7: refuses a borrower’s own request to pause their loan', async () => {
+    loansNow = at('2026-08-03');
+    const loanId = await running('lead', '120000', 3);
+    // The borrower is given the right to ask for changes: it still is not theirs to ask.
+    await t.client.pool.query(
+      `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
+       select $1, $2, r.id, 'all', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'hr_admin'`,
+      [t.orgId, team.managers.lead.userId],
+    );
+    const borrower = await loadActor(db(), { orgId: t.orgId, userId: team.managers.lead.userId! });
+    await expect(
+      as(borrower, (s) =>
+        requestChange(s, loanId, { kind: 'pause', months: 2, reason: 'A month off, please.' }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.loans.ownLoan' });
+    expect((await as(borrower, (s) => getLoan(s, loanId))).can.requestChange).toBe(false);
   });
 });

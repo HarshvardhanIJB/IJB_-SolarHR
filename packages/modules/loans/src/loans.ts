@@ -449,7 +449,8 @@ export async function getLoan(s: ScopedSession, loanId: string): Promise<LoanDet
       requestChange:
         hasPermission(s.actor, p['loans.change.request']) &&
         ['disbursed', 'repaying'].includes(row.status) &&
-        !pendingChange,
+        !pendingChange &&
+        !(await isBorrower(s, row.personId)),
     },
   };
 }
@@ -581,6 +582,8 @@ export async function requestChange(
     .from(loanChanges)
     .where(and(eq(loanChanges.loanId, loanId), eq(loanChanges.status, 'pending')));
   if (pending) throw new ConflictError('errors.loans.changePending');
+  // Nobody changes what they owe themselves: no pause, no early closure, no write-off.
+  if (await isBorrower(s, loan.personId)) throw new AccessDeniedError('errors.loans.ownLoan');
   const parts = await s.tx
     .select({ status: loanInstalments.status })
     .from(loanInstalments)
@@ -590,8 +593,6 @@ export async function requestChange(
     if (!parts.some((i) => i.status === 'scheduled'))
       throw new ConflictError('errors.loans.nothingToPause');
   } else {
-    // Nobody writes off or declares repaid what they owe themselves.
-    if (await isBorrower(s, loan.personId)) throw new AccessDeniedError('errors.loans.ownLoan');
     // Payroll still carries a shortfall of this loan: closing now would take it twice. Once the
     // person has left, payroll takes nothing more, and the balance can be settled.
     if (
