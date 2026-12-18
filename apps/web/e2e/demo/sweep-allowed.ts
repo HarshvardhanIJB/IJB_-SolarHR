@@ -103,12 +103,6 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The completeness check: good news.',
   },
   {
-    screen: '/staff/welcome',
-    text: 'Nothing to show yet',
-    sort: 'b',
-    why: 'The welcome page is a joiner’s first weeks; established staff have nothing on it.',
-  },
-  {
     screen: '/staff/attendance/periods/[id]/close',
     text: 'Nothing raised since the close',
     sort: 'b',
@@ -596,6 +590,14 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The bonus year ends on 31 March; the product refuses an open year and a made-up wage history would be dishonest. It fills itself from April 2027.',
   },
   // ------------------------------------------------------------ product faults (own branch)
+  {
+    screen: '/staff/welcome',
+    text: 'Nothing to show yet',
+    sort: 'd',
+    why: 'Product fault: the Company page’s “Acknowledge” on a policy links all staff to the joiner’s welcome page (organisation-page.tsx:208), which is “not found” for anyone not a recent joiner.',
+    fault: true,
+    branch: 'to be raised with the links session',
+  },
   {
     screen: '/staff/settings/rules/[packKey]',
     text: "You don't have access to rules",

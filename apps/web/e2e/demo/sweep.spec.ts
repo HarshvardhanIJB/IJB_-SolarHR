@@ -649,13 +649,14 @@ const EXPECTED_NOT_FOUND: { procedure: string; screens: string[]; who?: string[]
       screens: [
         '/staff/people/probation',
         '/staff/people/moves',
-        '/staff/welcome',
         '/staff/joining',
         '/staff/joining/policies',
         '/staff/joining/settings',
         '/staff/joining/tasks',
       ],
-      why: 'The welcome card asks whether the viewer is a recent joiner; staff of a year are not.',
+      // The joining pages' section menu asks it of every viewer; /staff/welcome is not here: the
+      // Company page links staff there by mistake (a product fault on the allow-list).
+      why: 'The joining menu asks whether the viewer is a recent joiner; staff of a year are not.',
     },
     ...[
       'attendance.me.month',
