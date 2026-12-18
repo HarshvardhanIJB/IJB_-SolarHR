@@ -75,6 +75,8 @@ export function MyLeave() {
   const [applying, setApplying] = useState<ApplyPreset | null>(null);
   const [explaining, setExplaining] = useState<BalanceView | null>(null);
   const [open, setOpen] = useState<RequestRow | null>(null);
+  // The balances request names the person and gives the server's date: without it the sections below cannot ask.
+  const balancesFailed = balances.data === undefined && balances.isError;
   const noPerson =
     balances.isError && /noPerson/.test(String((balances.error as { message?: string }).message));
 
@@ -130,7 +132,7 @@ export function MyLeave() {
                   <Skeleton key={i} className="h-32 w-full" />
                 ))}
               </div>
-            ) : tracked.length === 0 ? (
+            ) : balances.isSuccess && tracked.length === 0 ? (
               <p className="text-callout text-text-2">{t('noBalances')}</p>
             ) : (
               <ul
@@ -181,101 +183,107 @@ export function MyLeave() {
             )}
           </section>
 
-          <section aria-labelledby="my-requests" className="flex flex-col gap-3">
-            <h2 id="my-requests" className="text-title-2">
-              {t('requests')}
-            </h2>
-            {requests.isLoadingError ? (
-              <LoadError query={requests} />
-            ) : requests.isLoading ? (
-              <SkeletonText lines={4} />
-            ) : rows.length === 0 ? (
-              <EmptyState
-                compact
-                illustration="inbox"
-                title={t('noRequestsTitle')}
-                description={t('noRequestsText')}
-                action={
-                  access.apply ? (
-                    <Button variant="primary" onClick={() => setApplying({})}>
-                      {t('apply')}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : (
-              <>
-                <RequestList
-                  label={t('upcoming')}
-                  rows={current}
-                  onOpen={setOpen}
-                  testId="upcoming-requests"
+          {/* Both sections below need the person and the server's date from the balances request: until it
+              has answered they wait, and if it failed they say nothing (its error and retry are at the top). */}
+          {!balancesFailed && (
+            <section aria-labelledby="my-requests" className="flex flex-col gap-3">
+              <h2 id="my-requests" className="text-title-2">
+                {t('requests')}
+              </h2>
+              {requests.isLoadingError ? (
+                <LoadError query={requests} />
+              ) : requests.isPending ? (
+                <SkeletonText lines={4} />
+              ) : requests.isSuccess && rows.length === 0 ? (
+                <EmptyState
+                  compact
+                  illustration="inbox"
+                  title={t('noRequestsTitle')}
+                  description={t('noRequestsText')}
+                  action={
+                    access.apply ? (
+                      <Button variant="primary" onClick={() => setApplying({})}>
+                        {t('apply')}
+                      </Button>
+                    ) : undefined
+                  }
                 />
-                <RequestList
-                  label={t('history')}
-                  rows={history}
-                  onOpen={setOpen}
-                  testId="past-requests"
-                />
-              </>
-            )}
-          </section>
+              ) : (
+                <>
+                  <RequestList
+                    label={t('upcoming')}
+                    rows={current}
+                    onOpen={setOpen}
+                    testId="upcoming-requests"
+                  />
+                  <RequestList
+                    label={t('history')}
+                    rows={history}
+                    onOpen={setOpen}
+                    testId="past-requests"
+                  />
+                </>
+              )}
+            </section>
+          )}
 
-          <section
-            aria-labelledby="my-holidays"
-            className="flex flex-col gap-3"
-            data-testid="holidays-section"
-          >
-            <h2 id="my-holidays" className="text-title-2">
-              {t('holidays', { year: asOf.slice(0, 4) })}
-            </h2>
-            {holidays.isLoadingError ? (
-              <LoadError query={holidays} />
-            ) : holidays.isLoading ? (
-              <SkeletonText lines={3} />
-            ) : (holidays.data ?? []).length === 0 ? (
-              <p className="text-callout text-text-2">{t('noHolidays')}</p>
-            ) : (
-              <Card padding="none">
-                <ul className="divide-y divide-border">
-                  {(holidays.data ?? []).map((h) => (
-                    <li key={h.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                      <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-body">{h.label}</span>
-                        <span className="num text-callout text-text-2">
-                          {formatDay(h.date, locale, 'long')}
+          {!balancesFailed && (
+            <section
+              aria-labelledby="my-holidays"
+              className="flex flex-col gap-3"
+              data-testid="holidays-section"
+            >
+              <h2 id="my-holidays" className="text-title-2">
+                {t('holidays', { year: asOf.slice(0, 4) })}
+              </h2>
+              {holidays.isLoadingError ? (
+                <LoadError query={holidays} />
+              ) : holidays.isPending ? (
+                <SkeletonText lines={3} />
+              ) : holidays.isSuccess && (holidays.data ?? []).length === 0 ? (
+                <p className="text-callout text-text-2">{t('noHolidays')}</p>
+              ) : (
+                <Card padding="none">
+                  <ul className="divide-y divide-border">
+                    {(holidays.data ?? []).map((h) => (
+                      <li key={h.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate text-body">{h.label}</span>
+                          <span className="num text-callout text-text-2">
+                            {formatDay(h.date, locale, 'long')}
+                          </span>
                         </span>
-                      </span>
-                      {h.kind === 'optional' ? (
-                        <Button
-                          size="sm"
-                          disabled={!access.apply || h.date < asOf}
-                          onClick={() => {
-                            const oh = (balances.data?.balances ?? []).find(
-                              (b) => b.category === 'optional_holiday',
-                            );
-                            if (oh) setApplying({ leaveTypeId: oh.leaveTypeId, date: h.date });
-                          }}
-                          aria-label={th('pickFor', { name: h.label })}
-                        >
-                          {th('pick')}
-                        </Button>
-                      ) : (
-                        <Badge tone="accent" icon={false}>
-                          {th('fixed')}
-                        </Badge>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {optionalLeft.length > 0 && (
-                  <p className="border-t border-border px-4 py-3 text-caption text-text-2">
-                    {th('optionalNote')}
-                  </p>
-                )}
-              </Card>
-            )}
-          </section>
+                        {h.kind === 'optional' ? (
+                          <Button
+                            size="sm"
+                            disabled={!access.apply || h.date < asOf}
+                            onClick={() => {
+                              const oh = (balances.data?.balances ?? []).find(
+                                (b) => b.category === 'optional_holiday',
+                              );
+                              if (oh) setApplying({ leaveTypeId: oh.leaveTypeId, date: h.date });
+                            }}
+                            aria-label={th('pickFor', { name: h.label })}
+                          >
+                            {th('pick')}
+                          </Button>
+                        ) : (
+                          <Badge tone="accent" icon={false}>
+                            {th('fixed')}
+                          </Badge>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {optionalLeft.length > 0 && (
+                    <p className="border-t border-border px-4 py-3 text-caption text-text-2">
+                      {th('optionalNote')}
+                    </p>
+                  )}
+                </Card>
+              )}
+            </section>
+          )}
         </div>
       )}
 
