@@ -102,6 +102,20 @@ test('text that cannot be read is kept and said, and nothing is taken until it i
   await expect(shown(page)).toHaveText('14 Mar 1986');
 });
 
+test('after a month arrow the day Tab reaches is one that can be chosen', async ({ page }) => {
+  // The joining date starts on 1 December and cannot be before 19 November.
+  await page.getByRole('button', { name: 'Joining date' }).click();
+  const dialog = popover(page);
+  await dialog.getByRole('button', { name: 'Previous month' }).click();
+  const day = dialog.locator('[data-date][tabindex="0"]');
+  await expect(day).toHaveAttribute('data-date', '2026-11-19');
+  await expect(day).toBeEnabled();
+  // Arrow keys do not walk onto a day that cannot be chosen either.
+  await day.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(focused(page)).toHaveAttribute('data-date', '2026-11-19');
+});
+
 test.describe('on a 360 px phone', () => {
   test.use({ viewport: { width: 360, height: 780 }, hasTouch: true });
 

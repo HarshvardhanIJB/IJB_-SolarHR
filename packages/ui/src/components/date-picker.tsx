@@ -517,7 +517,8 @@ export function DatePicker({
           <>
             <MonthNav
               month={month}
-              onMonth={(m) => setFocused(m)}
+              // The day that takes the focus is always one that can be chosen.
+              onMonth={(m) => setFocused(clampDate(m, min, max))}
               onChooseMonth={() => setView('months')}
               onChooseYear={() => {
                 setYearsFrom('days');
@@ -527,7 +528,7 @@ export function DatePicker({
             <MonthGrid
               month={month}
               focused={focused}
-              onFocusChange={setFocused}
+              onFocusChange={(d) => setFocused(clampDate(d, min, max))}
               today={today}
               isSelected={(d) => d === value}
               isDisabled={isOutside}
