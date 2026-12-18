@@ -126,7 +126,7 @@ test.describe('the main story', () => {
         await row.getByRole('combobox', { name: 'Relation' }).click();
         await page.getByRole('option', { name: relation }).click();
         await row.getByLabel('Full name').fill(name);
-        await row.getByLabel('Date of birth').fill(dob);
+        await pickDateAnywhere(page, row.getByLabel('Date of birth'), dob);
       }
       await send('family');
     });
