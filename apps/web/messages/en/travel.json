@@ -419,7 +419,13 @@
     "repayTitle": "Record a repayment",
     "repayText": "Record what the traveller gave back.",
     "recordRepayment": "Record the repayment",
-    "payments": "Payments"
+    "payments": "Payments",
+    "entitledFare": "Your grade by {mode}: {classes}.",
+    "entitledNoFare": "Your grade has no class by {mode}.",
+    "entitledStay": "Your cap in {city}: {amount} a night.",
+    "entitledNoStay": "Your grade has no hotel cap in {city}.",
+    "approvedFare": "{class} was approved for this trip.",
+    "approvedStay": "Approved for this trip in {city}: {amount} a night."
   },
   "behalf": {
     "title": "Do it for {name}",

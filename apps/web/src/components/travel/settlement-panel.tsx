@@ -20,7 +20,7 @@ import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { BillForm, blankDraft, draftFromBill, type BillDraft } from '../expenses/bill-form';
 import { useDay, useErrorText, useMoney } from './hooks';
-import type { LineView, TripDetail } from './hooks';
+import type { LegView, LineView, TripDetail } from './hooks';
 import { PaymentForm } from './payment-form';
 
 type Kind = 'fare' | 'stay' | 'other';
@@ -95,11 +95,11 @@ export function SettlementPanel({
   const [why, setWhy] = useState(data.trip.actualsReason ?? '');
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
-  const entitlement = trpc.travel.trips.entitlement.useQuery(undefined, {
-    enabled: can.enterActuals,
-    retry: false,
-    staleTime: 60_000,
-  });
+  const entitlement = trpc.travel.trips.entitlement.useQuery(
+    // The policy of the trip's date: the one its bills are counted by.
+    data.trip.startsOn ? { date: data.trip.startsOn } : undefined,
+    { enabled: can.enterActuals, retry: false, staleTime: 60_000 },
+  );
   const ent = entitlement.data;
   const claimId = view.claim?.id ?? null;
   const claim = trpc.expenses.claims.get.useQuery(
@@ -169,6 +169,43 @@ export function SettlementPanel({
       : kind === 'stay'
         ? facts.city !== '' && facts.checkOut > facts.checkIn
         : true;
+
+  // What applies to the bill being entered, said beside its amount.
+  // A leg that went above the entitlement and was approved with the request: that is what counts.
+  const approvedAbove = (code: 'mode_class' | 'hotel_cap', matches: (leg: LegView) => boolean) =>
+    data.legs.find(
+      (l) => matches(l) && data.trip.flags.some((f) => f.code === code && f.legNo === l.legNo),
+    );
+  const entitlementNote = (): string | undefined => {
+    if (kind === 'fare') {
+      const row = ent?.modes.find((m) => m.mode === facts.mode);
+      if (!row) return undefined;
+      const mode = modeWords(facts.mode as never);
+      const classes = row.classes
+        .filter((c) => c.allowed)
+        .map((c) => classWords(c.travelClass as never));
+      const own =
+        classes.length > 0
+          ? t('entitledFare', { mode, classes: classes.join(', ') })
+          : t('entitledNoFare', { mode });
+      const also = approvedAbove('mode_class', (l) => l.mode === facts.mode);
+      return also
+        ? `${own} ${t('approvedFare', { class: classWords(also.travelClass as never) })}`
+        : own;
+    }
+    if (kind === 'stay') {
+      // The cap of the trip's own route, by the grade the trip was asked under.
+      const leg = data.legs.find((l) => !l.isReturn && l.toCity === facts.city);
+      if (!leg) return undefined;
+      const above = approvedAbove('hotel_cap', (l) => l.toCity === facts.city);
+      if (above)
+        return t('approvedStay', { city: facts.city, amount: money(above.hotelPerNightPaise) });
+      return BigInt(leg.hotelCapPaise) > 0n
+        ? t('entitledStay', { city: facts.city, amount: money(leg.hotelCapPaise) })
+        : t('entitledNoStay', { city: facts.city });
+    }
+    return undefined;
+  };
 
   const factsPayload = () =>
     kind === 'fare'
@@ -580,6 +617,7 @@ export function SettlementPanel({
             hasFile={Boolean(editingBill?.hasFile)}
             busy={uploading}
             submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
+            entitlementNote={entitlementNote()}
             onCancel={() => setEditing(null)}
             onSubmit={(draft, file) => void saveBill(draft, file)}
           />
