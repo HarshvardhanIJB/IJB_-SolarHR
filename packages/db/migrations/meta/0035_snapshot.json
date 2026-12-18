@@ -1,5 +1,5 @@
 {
-  "id": "f0aa4050-738b-4afa-b8ec-66d6572a3d06",
+  "id": "b43833bc-2e32-44db-8a3c-ca06cfd377cd",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -50304,6 +50304,12 @@
         "approved_by": {
           "name": "approved_by",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_party_ids": {
+          "name": "approval_party_ids",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

@@ -6,6 +6,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -133,6 +134,11 @@ export const loans = pgTable(
     closeReason: text('close_reason'),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     approvedBy: uuid('approved_by'),
+    /**
+     * Everyone who had a hand in the approval: maker, submitter, each approver and, where one acted
+     * for another, both. None of them may pay the loan out.
+     */
+    approvalPartyIds: jsonb('approval_party_ids').$type<string[]>(),
     disbursedOn: date('disbursed_on'),
     disbursedBy: uuid('disbursed_by'),
     disbursementReference: text('disbursement_reference'),

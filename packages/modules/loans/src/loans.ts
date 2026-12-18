@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, or, isNull, gt, sql } from '@solarhr/db/orm';
 import {
+  approvalActions,
   approvalRequests,
   loanChanges,
   loanInstalments,
@@ -443,6 +444,7 @@ export async function getLoan(s: ScopedSession, loanId: string): Promise<LoanDet
         row.status === 'approved' &&
         me !== row.createdBy &&
         me !== row.approvedBy &&
+        !hadAHand(row, me) &&
         !(await isBorrower(s, row.personId)),
       requestChange:
         hasPermission(s.actor, p['loans.change.request']) &&
@@ -474,6 +476,10 @@ async function approvalIds(
   }
   return out;
 }
+
+/** Whether this login asked for, decided (or was decided for) the approval of the loan. */
+const hadAHand = (loan: Pick<LoanRow, 'approvalPartyIds'>, userId: string | null): boolean =>
+  userId !== null && (loan.approvalPartyIds ?? []).includes(userId);
 
 /** Whether the signed-in login is the person who owes the loan. */
 async function isBorrower(s: ScopedSession, personId: string): Promise<boolean> {
@@ -515,6 +521,7 @@ export async function disburseLoan(
   if (
     s.actor.userId === row.createdBy ||
     s.actor.userId === row.approvedBy ||
+    hadAHand(row, s.actor.userId) ||
     (await isBorrower(s, row.personId))
   )
     throw new AccessDeniedError('errors.loans.payerSeparate');
@@ -712,10 +719,22 @@ async function lockLoan(context: ApprovalOutcomeContext) {
 export async function onLoanApproved(context: ApprovalOutcomeContext): Promise<void> {
   const { session, trusted, request } = context;
   const loan = await lockLoan(context);
+  // A delegate who approves does so for someone: neither of them may pay the loan out.
+  const actions = await trusted.tx
+    .select({ actorId: approvalActions.actorId, onBehalfOfId: approvalActions.onBehalfOfId })
+    .from(approvalActions)
+    .where(and(eq(approvalActions.requestId, request.id), eq(approvalActions.action, 'approve')));
+  const parties = [
+    request.makerId,
+    request.submittedBy,
+    session.actor.userId,
+    ...actions.flatMap((a) => [a.actorId, a.onBehalfOfId]),
+  ].filter((x): x is string => Boolean(x));
   await trusted.tx
     .update(loans)
     .set({
       status: 'approved',
+      approvalPartyIds: [...new Set(parties)],
       approvedAt: new Date(),
       approvedBy: session.actor.userId,
       updatedBy: session.actor.userId,

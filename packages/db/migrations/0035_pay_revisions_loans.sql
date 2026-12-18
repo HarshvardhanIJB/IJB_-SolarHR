@@ -116,6 +116,7 @@ CREATE TABLE "loans" (
 	"close_reason" text,
 	"approved_at" timestamp with time zone,
 	"approved_by" uuid,
+	"approval_party_ids" jsonb,
 	"disbursed_on" date,
 	"disbursed_by" uuid,
 	"disbursement_reference" text,
@@ -258,6 +259,7 @@ BEGIN
     END IF;
     IF NEW.status = 'disbursed' AND (NEW.disbursed_by IS NULL OR NEW.disbursed_by = OLD.created_by
          OR NEW.disbursed_by = OLD.approved_by OR NEW.disbursed_by = NEW.approved_by
+         OR COALESCE(OLD.approval_party_ids, '[]'::jsonb) ? NEW.disbursed_by::text
          OR EXISTS (SELECT 1 FROM people p WHERE p.id = NEW.person_id AND p.user_id = NEW.disbursed_by)) THEN
       RAISE EXCEPTION 'The person who asked for a loan or approved it cannot pay it out' USING ERRCODE = 'check_violation';
     END IF;

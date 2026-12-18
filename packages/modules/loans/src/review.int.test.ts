@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asc, eq } from '@solarhr/db/orm';
 import { employments, loanInstalments, loanRecoveries, loans } from '@solarhr/db';
-import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, createDelegation, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -178,4 +178,46 @@ describe.skipIf(!gate.available)('review findings: loans (database)', () => {
     expect(total).toBe(7_500_000n);
     expect((await db().select().from(loans).where(eq(loans.id, loanId)))[0]!.status).toBe('closed');
   }, 900_000);
+
+  it('6: refuses the payout to the delegate who approved and to the one they approved for', async () => {
+    // Two people of their own: one holds HR and payroll and hands approvals to the other.
+    const delegator = await createCompStaff(t, {
+      name: 'Devi Delegator Demo-Review',
+      roleKey: 'hr_admin',
+    });
+    const delegate = await createCompStaff(t, {
+      name: 'Dinesh Delegate Demo-Review',
+      roleKey: 'payroll',
+    });
+    await t.client.pool.query(
+      `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
+       select $1, $2, r.id, 'all', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'payroll'`,
+      [t.orgId, delegator.id],
+    );
+    await as(await delegator.actor(), (s) =>
+      createDelegation(s, {
+        delegateId: delegate.id,
+        startsOn: '2026-08-01',
+        endsOn: '2027-03-31',
+      }),
+    );
+    const asked = await raise('bala', '100000', 2, '2026-10-01');
+    await decide(await delegate.actor(), asked.approvalRequestId);
+    const [row] = await db().select().from(loans).where(eq(loans.id, asked.id));
+    expect(row!.approvalPartyIds).toEqual(expect.arrayContaining([delegate.id, delegator.id]));
+    for (const person of [delegator, delegate]) {
+      await expect(
+        as(await person.actor(), (s) =>
+          disburseLoan(s, asked.id, { reference: 'NEFT-DEMO-6', paidOn: '2026-09-28' }),
+        ),
+      ).rejects.toMatchObject({ code: 'errors.loans.payerSeparate' });
+      // The database says the same when the service is stepped around.
+      await expect(
+        db()
+          .update(loans)
+          .set({ status: 'disbursed', disbursedBy: person.id, disbursedOn: '2026-09-28' })
+          .where(eq(loans.id, asked.id)),
+      ).rejects.toThrow();
+    }
+  });
 });
