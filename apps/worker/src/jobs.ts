@@ -25,6 +25,7 @@ import { registerLeaveJobs } from './leave-jobs';
 import { registerExpensesJobs } from './expenses-jobs';
 import { registerSettlementsJobs } from './settlements-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
+import { registerPerformanceJobs } from './performance-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerStatutoryJobs } from './statutory-jobs';
@@ -90,6 +91,7 @@ export interface JobDeps {
     settlementStatements?: string;
     offboardingDaily?: string;
     offboardingLetters?: string;
+    performanceReminders?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -313,6 +315,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   );
   await registerSettlementsJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
   await registerOffboardingJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);
