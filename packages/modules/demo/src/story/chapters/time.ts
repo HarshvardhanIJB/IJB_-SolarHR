@@ -552,12 +552,12 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
 }
 
 /**
- * Overtime of the period holding `day`, worked out by the engineering manager for their team (the
- * right the product gives the manager), once a period, from the story's punches; HR decides it.
- * Each period that ends is worked out before it is checked and closed; the open one, its days so far.
+ * Overtime of the period holding `day` in each company, worked out by HR for the story's people
+ * (only HR may for everyone: a manager only for their own team), once a period, from the story's
+ * punches. Each period that ends is worked out before it is checked and closed; the open one, its
+ * days so far.
  */
 async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: string, at: Date) {
-  if (!(await ctx.hasUser('manager'))) return;
   for (const entity of line.entities) {
     // Read through the product (it makes the period's row on first use, as a screen would).
     const periods = await ctx.as(HR, (s) =>
@@ -573,12 +573,12 @@ async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: 
     if (worked) continue;
     const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
     ctx.clock.pin(at);
-    const summary = await ctx.as('manager', (s) =>
+    const summary = await ctx.as(HR, (s) =>
       computePeriodOvertime(s, { periodId: period.id, personIds: [...storyIds] }, { now: at }),
     );
     tally.add('overtime worked out', summary.created);
-    // The manager sent it, so HR decides it (the engine leaves the submitter out of the approvers).
-    // An unapproved line would hold the period's close.
+    // HR sent it, so the reporting manager (or, without one in the demo, a second HR person) decides
+    // it: the engine leaves the submitter out. An unapproved line would hold the period's close.
     const rows = await ctx.db
       .select({ id: periodCloseOvertime.id })
       .from(periodCloseOvertime)
@@ -586,7 +586,7 @@ async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: 
     for (const row of rows) {
       const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
       if (request?.status !== 'pending') continue;
-      await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], at);
+      await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', 'director', HR_CHECKER], at);
       tally.add('overtime approved');
     }
   }
@@ -1022,7 +1022,7 @@ async function settleWaiting(
       tally.add('waiting items decided');
     }
   }
-  // The overtime the story left waiting (its own people's, sent by the manager): HR decides it.
+  // The overtime the story left waiting (its own people's, sent by HR): its approvers decide it.
   const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
   const overtime = await ctx.db
     .select({ id: periodCloseOvertime.id, personId: periodCloseOvertime.personId })
@@ -1038,7 +1038,7 @@ async function settleWaiting(
   for (const row of overtime.filter((o) => storyIds.has(o.personId))) {
     const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
     if (request?.status !== 'pending') continue;
-    await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], at);
+    await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', 'director', HR_CHECKER], at);
     tally.add('waiting items decided');
   }
   return others;
@@ -1286,7 +1286,7 @@ export const timeChapter: Chapter = {
       if (!isCurrent && to < ctx.today && !closingWaits) {
         const at = ctx.clock.at(addDays(to, 2), '10:00');
         // The period's overtime, worked out by the manager once it has ended, before it is checked.
-        await overtimeOf(ctx, tally, line, to, at);
+        await part(tally, `the overtime of ${month}`, () => overtimeOf(ctx, tally, line, to, at));
         const open = await settleWaiting(ctx, tally, from, to, at, places);
         if (open > 0 || strangers > 0) {
           // What a visitor left (their requests, people the story does not record) is never pushed
