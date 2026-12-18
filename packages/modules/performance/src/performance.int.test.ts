@@ -372,6 +372,11 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       );
       expect(direct.applied).toBe(true);
       expect(direct.changeId).not.toBeNull();
+      // Someone further up the line is not that manager: their change waits for the manager too.
+      const skip = await as(head, (s) =>
+        updateGoal(s, balaGoal, { weight: 45 }, 'Asked from two levels up'),
+      );
+      expect(skip.applied).toBe(false);
       const bad = await rejection(
         as(bala, (s) =>
           createGoal(s, {

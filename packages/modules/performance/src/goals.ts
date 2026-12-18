@@ -31,7 +31,7 @@ import {
   type GoalUnit,
 } from './constants';
 import { now as clockNow } from './clock';
-import { inScope, lineOfActor, orgToday, ownPersonOrNull, personNames, seatBook } from './context';
+import { inScope, orgToday, ownPersonOrNull, personNames, seatBook } from './context';
 import { performancePermissions as p } from './permissions';
 import { isGoalLocked, progressPercent, weightLeft } from './pure';
 
@@ -658,10 +658,12 @@ export async function updateGoal(
   const why = (reason ?? '').trim();
   if (why.length < 5) throw new ValidationError('errors.performance.changeReason');
   const own = await ownPersonOrNull(s);
+  // The agreement is the direct manager's (the one the approval would go to): someone further up
+  // the line, or HR, asks for it like anyone else.
   const isLineManager =
     goal.ownerPersonId !== null &&
-    goal.ownerPersonId !== own?.personId &&
-    (await lineOfActor(s)).has(goal.ownerPersonId);
+    own !== null &&
+    (await seatBook(s, today)).byPerson.get(goal.ownerPersonId)?.managerPersonId === own.personId;
   const [change] = await s.tx
     .insert(performanceGoalChanges)
     .values({
