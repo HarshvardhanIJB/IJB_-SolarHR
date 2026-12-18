@@ -599,32 +599,6 @@ export const ALLOWED: readonly Allowed[] = [
     fault: true,
     branch: 'claude/policy-acknowledge',
   },
-  {
-    screen: '/staff/settings/rules/[packKey]',
-    text: "You don't have access to rules",
-    who: ['manager'],
-    sort: 'd',
-    why: 'Product fault: the attendance settings link to a rule pack the manager may not read.',
-    fault: true,
-    branch: 'claude/links-without-access-2',
-  },
-  {
-    screen: '/staff',
-    text: 'Your home could not be loaded',
-    who: ['manager'],
-    sort: 'd',
-    why: 'Product fault: on the first day of a period two readers create its row at once and one fails.',
-    fault: true,
-    branch: 'claude/period-create-race',
-  },
-  {
-    screen: '/staff/leave',
-    text: /^(No holiday calendar is published for your place this year\.|No leave yet)$/,
-    sort: 'd',
-    why: 'Product fault: holidays and requests wait on balances; while those load or fail, both read as empty.',
-    fault: true,
-    branch: 'claude/leave-unknown-not-empty',
-  },
 ];
 
 /** The entry that allows an empty message on a screen for a sign-in, or null. */
