@@ -899,6 +899,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         .from(travelPayments)
         .where(eq(travelPayments.tripId, tripB));
       expect(payments.map((x) => `${x.kind}:${x.amountPaise}`).sort()).toEqual([
+        'advance:700000',
         'payroll:285000',
         'repayment:100000',
       ]);
@@ -1020,13 +1021,13 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     it('comes back in full when nothing was spent', async () => {
       clock = at('2026-12-07');
       const input = trip({
-        purpose: 'Survey at the Surat site',
+        purpose: 'Survey at the Indore site',
         advanceRequestedPaise: rupees(1000),
         legs: trip().legs.map((l) => ({
           ...l,
           departOn: l.isReturn ? '2026-12-16' : '2026-12-14',
-          toCity: l.isReturn ? 'Pune' : 'Surat',
-          fromCity: l.isReturn ? 'Surat' : 'Pune',
+          toCity: l.isReturn ? 'Pune' : 'Indore',
+          fromCity: l.isReturn ? 'Indore' : 'Pune',
         })),
       });
       const id = (await as(asha, (s) => saveTrip(s, null, input))).id;

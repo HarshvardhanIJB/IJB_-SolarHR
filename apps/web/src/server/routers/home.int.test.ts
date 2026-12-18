@@ -264,6 +264,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       interviewSettings: { read: (c) => c.interviews.templates.list(), both: false },
       newRequisition: { read: null, both: false },
       // The rest of the palette
+      'new-trip': { read: (c) => c.travel.trips.mine(), both: true },
       departments: { read: (c) => c.org.departments.list(), both: true },
       changes: { read: (c) => c.org.positions.changes({}), both: true },
       import: { read: (c) => c.org.import.list(), both: true },

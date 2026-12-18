@@ -52,4 +52,4 @@ export const tripEvents = {
   ),
 };
 
-export type TripStage = keyof typeof travelEvents;
+export type TripStage = keyof typeof tripEvents;

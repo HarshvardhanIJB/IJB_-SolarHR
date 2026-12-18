@@ -50,6 +50,10 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
   const modeWords = useTranslations('travel.modes');
   const classWords = useTranslations('travel.classes');
   const flagWords = useTranslations('travel.flags');
+  const sayFlag = flagWords as unknown as (
+    key: string,
+    values: Record<string, string | number>,
+  ) => string;
   const step = useTranslations('travel.step');
   const errorText = useErrorText();
   const money = useMoney();
@@ -372,7 +376,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               <ul className="mt-1 list-disc pl-5">
                 {c.flags.map((f, i) => (
                   <li key={`${f.code}-${f.legNo ?? 0}-${i}`}>
-                    {flagWords(f.code as never, {
+                    {sayFlag(f.code, {
                       leg: f.legNo ?? 0,
                       over: money(f.overPaise ?? '0'),
                     })}

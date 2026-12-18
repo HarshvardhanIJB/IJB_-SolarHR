@@ -451,6 +451,13 @@ export interface PaletteLinkDef {
 
 export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
   {
+    id: 'new-trip',
+    href: '/staff/me/trips/new',
+    anyOf: ['travel.trip.create'],
+    group: 'travel.me.title',
+    labelKey: 'travel.me.newTrip',
+  },
+  {
     id: 'departments',
     href: '/staff/organisation/departments',
     anyOf: ['core.department.read'],

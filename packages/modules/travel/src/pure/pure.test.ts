@@ -123,12 +123,16 @@ describe('the estimate', () => {
 
 describe('route checks', () => {
   it('wants a way back, last, once, in date order', () => {
+    // The legs are taken in the order of their numbers, so a test reorders by renumbering.
+    const inOrder = (list: Leg[]) => list.map((l, i) => ({ ...l, legNo: i + 1 }));
     expect(routeIssues(route, 12)).toEqual([]);
     expect(routeIssues(route.slice(0, 2), 12).map((i) => i.code)).toEqual(['noReturn']);
-    expect(routeIssues([route[2]!, route[0]!], 12).map((i) => i.code)).toContain('returnNotLast');
-    expect(routeIssues([route[1]!, route[0]!, route[2]!], 12).map((i) => i.code)).toContain(
-      'dateOrder',
+    expect(routeIssues(inOrder([route[2]!, route[0]!]), 12).map((i) => i.code)).toContain(
+      'returnNotLast',
     );
+    expect(
+      routeIssues(inOrder([route[1]!, route[0]!, route[2]!]), 12).map((i) => i.code),
+    ).toContain('dateOrder');
     expect(routeIssues([], 12)).toEqual([{ code: 'noLegs' }]);
   });
 });

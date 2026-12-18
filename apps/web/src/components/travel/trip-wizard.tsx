@@ -66,9 +66,14 @@ function useSettled<T>(value: T, ms = 350): T {
  */
 export function TripWizard({ tripId: existing }: { tripId?: string | undefined }) {
   const t = useTranslations('travel.wizard');
+  const sayIssue = t as unknown as (key: string, values: Record<string, number>) => string;
   const modeWords = useTranslations('travel.modes');
   const classWords = useTranslations('travel.classes');
   const flagWords = useTranslations('travel.flags');
+  const sayFlag = flagWords as unknown as (
+    key: string,
+    values: Record<string, string | number>,
+  ) => string;
   const router = useRouter();
   const errorText = useErrorText();
   const money = useMoney();
@@ -301,7 +306,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
               <ul className="mt-1 list-disc pl-5 text-caption text-text-2">
                 {flags.map((f, i) => (
                   <li key={`${f.code}-${f.legNo ?? 0}-${i}`}>
-                    {flagWords(f.code as never, {
+                    {sayFlag(f.code, {
                       leg: f.legNo ?? 0,
                       over: money(f.overPaise ?? '0'),
                     })}
@@ -552,7 +557,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
               <ul className="list-disc pl-5">
                 {p.issues.map((issue, i) => (
                   <li key={`${issue.code}-${i}`}>
-                    {t(`issue.${issue.code}` as never, { leg: issue.legNo ?? 0 })}
+                    {sayIssue(`issue.${issue.code}`, { leg: issue.legNo ?? 0 })}
                   </li>
                 ))}
               </ul>
