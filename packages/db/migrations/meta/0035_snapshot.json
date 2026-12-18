@@ -1,5 +1,5 @@
 {
-  "id": "93eeaf89-35f0-49b4-9e5c-04d1c42b286e",
+  "id": "451f86ba-1528-425d-95af-5b0d9de2241b",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -49918,6 +49918,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "voucher_number": {
+          "name": "voucher_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -49952,6 +49958,27 @@
           ],
           "isUnique": true,
           "where": "\"travel_payments\".\"kind\" = 'payroll'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "travel_payments_voucher_uq": {
+          "name": "travel_payments_voucher_uq",
+          "columns": [
+            {
+              "expression": "trip_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "voucher_number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

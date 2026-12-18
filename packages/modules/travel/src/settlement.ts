@@ -86,6 +86,7 @@ import {
   type TripFlag,
 } from './pure';
 import { recordEvent, type Behalf, type TripRow } from './trail';
+import { voucherNumber } from './vouchers';
 
 /*
  * The settlement (EXP-06). The actuals are ordinary expense bills on a claim linked to the trip; the
@@ -859,6 +860,7 @@ export async function recordSettlementPayment(
     paidOn: input.paidOn,
     amountPaise: input.amountPaise,
     recordedBy: me,
+    voucherNumber: await voucherNumber(s, trip, input.kind),
   });
   await s.audit({
     action: `travel.settlement.${input.kind}`,

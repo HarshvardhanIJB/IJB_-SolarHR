@@ -68,11 +68,8 @@ async function travelVouchers(
   for (const trip of trips) {
     const serial = trip.serial ?? trip.id;
     const own = payments.filter((p) => p.tripId === trip.id);
-    // Numbered over all of a trip's payments, so a number does not depend on the period asked for.
-    let n = 0;
     for (const payment of own) {
       const isAdvance = payment.kind === 'advance';
-      if (!isAdvance) n += 1;
       if (!inPeriod(payment.paidOn)) continue;
       const date = payment.paidOn;
       const money = ledger(`credit:${payment.mode}`, date);
@@ -81,7 +78,7 @@ async function travelVouchers(
       const toTraveller = isAdvance || payment.kind === 'balance';
       vouchers.push({
         type: toTraveller ? 'Payment' : payment.kind === 'payroll' ? 'Journal' : 'Receipt',
-        number: isAdvance ? `${serial}-ADV` : `${serial}-PAY-${n}`,
+        number: payment.voucherNumber,
         date,
         narration: isAdvance
           ? `Travel advance ${serial}`

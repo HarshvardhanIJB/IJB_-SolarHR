@@ -23,6 +23,7 @@ import {
 } from './constants';
 import { positionOf } from './pure';
 import { recordEvent } from './trail';
+import { voucherNumber } from './vouchers';
 import { tellTraveller } from './notify';
 
 /*
@@ -289,6 +290,7 @@ export async function recoverWithRun(
       amountPaise: take,
       recordedBy: null,
       payrollRunId: input.runId,
+      voucherNumber: await voucherNumber(t, trip, 'payroll'),
     });
   }
   await t.tx

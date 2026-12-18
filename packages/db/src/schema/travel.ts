@@ -237,6 +237,8 @@ export const travelPayments = pgTable(
     /** Who recorded it; empty only for a recovery a payroll run made. */
     recordedBy: uuid('recorded_by'),
     payrollRunId: uuid('payroll_run_id'),
+    /** Its number in the accounts file, fixed when recorded: a later, earlier-dated payment renumbers nothing. */
+    voucherNumber: text('voucher_number').notNull(),
     ...timestamps(),
   },
   (t) => [
@@ -244,6 +246,7 @@ export const travelPayments = pgTable(
     uniqueIndex('travel_payments_run_uq')
       .on(t.tripId, t.payrollRunId)
       .where(sql`${t.kind} = 'payroll'`),
+    uniqueIndex('travel_payments_voucher_uq').on(t.tripId, t.voucherNumber),
     // One advance per trip.
     uniqueIndex('travel_payments_advance_uq')
       .on(t.tripId)

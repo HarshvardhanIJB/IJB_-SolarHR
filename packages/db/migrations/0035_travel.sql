@@ -78,6 +78,7 @@ CREATE TABLE "travel_payments" (
 	"amount_paise" bigint NOT NULL,
 	"recorded_by" uuid,
 	"payroll_run_id" uuid,
+	"voucher_number" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "travel_payments_kind_ck" CHECK ("travel_payments"."kind" in ('advance', 'balance', 'repayment', 'payroll')),
@@ -228,6 +229,7 @@ CREATE INDEX "travel_bill_facts_trip_idx" ON "travel_bill_facts" USING btree ("o
 CREATE INDEX "travel_events_trip_idx" ON "travel_events" USING btree ("org_id","trip_id","at");--> statement-breakpoint
 CREATE INDEX "travel_legs_trip_idx" ON "travel_legs" USING btree ("org_id","trip_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "travel_payments_run_uq" ON "travel_payments" USING btree ("trip_id","payroll_run_id") WHERE "travel_payments"."kind" = 'payroll';--> statement-breakpoint
+CREATE UNIQUE INDEX "travel_payments_voucher_uq" ON "travel_payments" USING btree ("trip_id","voucher_number");--> statement-breakpoint
 CREATE UNIQUE INDEX "travel_payments_advance_uq" ON "travel_payments" USING btree ("trip_id") WHERE "travel_payments"."kind" = 'advance';--> statement-breakpoint
 CREATE INDEX "travel_payments_trip_idx" ON "travel_payments" USING btree ("org_id","trip_id","paid_on");--> statement-breakpoint
 CREATE UNIQUE INDEX "travel_payroll_links_open_uq" ON "travel_payroll_links" USING btree ("trip_id") WHERE not "travel_payroll_links"."done";--> statement-breakpoint

@@ -15,6 +15,7 @@ import { refusePayer, tripApprovers } from './approvers';
 import { tellTraveller } from './notify';
 import { travelPermissions as p } from './permissions';
 import { recordEvent, type TripRow } from './trail';
+import { voucherNumber } from './vouchers';
 
 /*
  * The advance (EXP-05). Once the trip is approved, someone other than the traveller and the approver
@@ -77,6 +78,7 @@ export async function recordAdvance(
     paidOn: input.paidOn,
     amountPaise: input.amountPaise,
     recordedBy: s.actor.userId,
+    voucherNumber: await voucherNumber(s, trip, 'advance'),
   });
   const [row] = await s.tx
     .update(travelTrips)

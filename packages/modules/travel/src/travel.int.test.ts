@@ -450,6 +450,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         reference: 'X-REF',
         paidOn: '2026-09-28',
         amountPaise: 100n,
+        voucherNumber: 'X-VOUCHER',
       };
       expect(
         await refusedByDatabase(
@@ -661,7 +662,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     });
 
     it('pays the balance in parts and is settled only at zero', async () => {
-      const pay = (amount: bigint, who: Actor = payer) =>
+      const pay = (amount: bigint, who: Actor = payer, paidOn = '2026-10-09') =>
         as(who, (s) =>
           recordSettlementPayment(
             s,
@@ -669,7 +670,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
             {
               kind: 'balance',
               amountPaise: amount,
-              paidOn: '2026-10-09',
+              paidOn,
               mode: 'bank_transfer',
               reference: `UTR-BAL-${amount}`,
             },
@@ -681,13 +682,21 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect((await rejection(pay(1000n, finance)))?.message).toBe('errors.travel.approverPays');
       expect(await pay(100_000n)).toMatchObject({ outstandingPaise: '110000', settled: false });
       expect((await tripRow(tripA)).status).toBe('travelled');
-      expect(await pay(110_000n)).toMatchObject({ outstandingPaise: '0', settled: true });
+      // Entered later and dated earlier than the first part.
+      expect(await pay(110_000n, payer, '2026-10-08')).toMatchObject({
+        outstandingPaise: '0',
+        settled: true,
+      });
       const row = await tripRow(tripA);
       expect(row).toMatchObject({ status: 'settled', settledOn: '2026-10-09' });
       const paid = await db().select().from(travelPayments).where(eq(travelPayments.tripId, tripA));
       expect(
         paid.filter((x) => x.kind === 'balance').reduce((acc, x) => acc + x.amountPaise, 0n),
       ).toBe(210_000n);
+      // Each keeps the number it was given when recorded.
+      const numbers = new Map(paid.map((x) => [x.amountPaise, x.voucherNumber]));
+      expect(numbers.get(100_000n)).toBe(`${row.serial}-PAY-1`);
+      expect(numbers.get(110_000n)).toBe(`${row.serial}-PAY-2`);
       expect(
         await as(finance, (s) => unsettledAdvances(s, team.fx.persons.asha, '2026-10-10')),
       ).toEqual([]);
@@ -1317,6 +1326,8 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         `${serial}-PAY-2`,
         `${serial}-SET`,
       ]);
+      const first = ofA.find((v) => v.number === `${serial}-PAY-1`)!;
+      expect(first.entries.map((e) => e.paise).sort()).toEqual([-100_000n, 100_000n]);
       // Every voucher balances.
       for (const v of vouchers)
         expect(
@@ -1572,6 +1583,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
             paidOn: '2026-12-08',
             amountPaise: 100n,
             recordedBy: lead.userId,
+            voucherNumber: 'X-VOUCHER',
           }),
         ),
       ).toContain('approver of a trip does not pay');
