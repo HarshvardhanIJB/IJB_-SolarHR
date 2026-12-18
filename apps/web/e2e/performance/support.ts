@@ -540,6 +540,29 @@ export async function createPerformanceStory(logins: StoryLogins): Promise<Story
   };
 }
 
+/**
+ * One colleague's feedback on Bala in the annual cycle: too few for Bala to read it. Written straight
+ * to the database, after the screens have been shot (no picture shows it) and when the cycle no longer
+ * takes nominations.
+ */
+export async function addLonePeerAnswer(ids: StoryIds): Promise<void> {
+  const about = [ids.reviews.annual.bala, ids.persons.dev];
+  await sql(
+    `insert into performance_peer_nominations
+       (org_id, review_id, cycle_id, subject_person_id, peer_person_id, status, decided_at)
+     select org_id, id, cycle_id, person_id, $2, 'approved', now()
+       from performance_reviews where id = $1`,
+    about,
+  );
+  await sql(
+    `insert into performance_review_inputs
+       (org_id, review_id, cycle_id, subject_person_id, kind, author_person_id, answers, status, submitted_at)
+     select org_id, id, cycle_id, person_id, 'peer', $2, $3::jsonb, 'submitted', now()
+       from performance_reviews where id = $1`,
+    [...about, JSON.stringify({ peer_strengths: STORY.lonePeerStrengths })],
+  );
+}
+
 export function readIds(): StoryIds {
   return JSON.parse(readFileSync(PERF_IDS_FILE, 'utf8')) as StoryIds;
 }

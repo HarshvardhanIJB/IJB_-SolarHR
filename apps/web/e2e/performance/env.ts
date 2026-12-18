@@ -107,6 +107,8 @@ export const STORY = {
   peerStrengths: 'Always calm on site and explains the work clearly.',
   /** Two more peers answer for Asha, so three do and the person may read them without names. */
   morePeerStrengths: { chetan: 'Reliable on site.', head: 'Good with customers.' },
+  /** The only peer answer about Bala: too few for him to read. */
+  lonePeerStrengths: 'Keeps the permit file in good order.',
   declineReason: 'Has not worked with Asha this year',
   calibrationReason: 'Peers in the department rate lower',
   praise: 'Great handover on site 4.',

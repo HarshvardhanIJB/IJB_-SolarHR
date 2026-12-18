@@ -9,9 +9,10 @@ import {
   PERF_HR_STATE,
   PERF_LEAD_STATE,
   STORY,
+  SUFFIX,
 } from './env';
 import { open, session, tabTo } from './helpers';
-import { closePerformanceDb, readIds } from './support';
+import { addLonePeerAnswer, closePerformanceDb, readIds } from './support';
 
 /*
  * The release story of the brief, told on screen with different people, then the other things a person
@@ -45,6 +46,19 @@ async function asPerson<R>(
     await context.close();
   }
 }
+
+/** Everything the page says beside its rating scales, which list every step by name. */
+const textBesideTheScales = (page: Page) =>
+  page.locator('body').evaluate((body) => {
+    const copy = body.cloneNode(true) as HTMLElement;
+    copy
+      .querySelectorAll('[data-testid$="-steps"], script, style')
+      .forEach((node) => node.remove());
+    return copy.textContent ?? '';
+  });
+
+const TOO_FEW =
+  'Too few peers answered to keep them anonymous (at least 3 are needed), so their answers are not shown to you.';
 
 const LOCKED = /Your manager.s review and your rating are shared when HR releases the cycle/;
 const RAISE = 'Covered the night shift through the whole monsoon';
@@ -124,6 +138,7 @@ test('before the release the second employee reads only the locked sentence', as
 test('HR releases the cycle from its record by typing its name', async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const ids = readIds();
+  await addLonePeerAnswer(ids);
   await asPerson(browser, baseURL!, PERF_HR_STATE, async (page) => {
     await open(page, `/staff/performance/cycles/${ids.cycles.annual}`);
     await expect(page.getByTestId('cycle-record')).toHaveAttribute('data-status', 'calibration');
@@ -173,6 +188,11 @@ test('Asha reads her result, her manager’s words and her peers’ words withou
     await expect(page.getByTestId('manager-answer-manager_summary')).toContainText(
       STORY.managerSummary.asha,
     );
+    // The manager's own label (Exceeds) is nowhere on the page: the scale names it as a step, and only
+    // there.
+    const beside = await textBesideTheScales(page);
+    expect(beside).toContain(STORY.managerSummary.asha);
+    expect(beside).not.toContain('Exceeds');
     // Peers: anonymous on this template.
     await expect(result).toContainText('The peers are anonymous.');
     await expect(page.getByTestId('peer-answer')).toHaveCount(3);
@@ -182,8 +202,10 @@ test('Asha reads her result, her manager’s words and her peers’ words withou
       'A colleague',
     ]);
     await expect(page.getByTestId('peers-too-few')).toHaveCount(0);
-    await expect(page.getByTestId('peer-answers')).toContainText(STORY.peerStrengths);
-    await expect(result).not.toContainText(PEOPLE.bala);
+    for (const words of [STORY.peerStrengths, ...Object.values(STORY.morePeerStrengths)])
+      await expect(page.getByTestId('peer-answers')).toContainText(words);
+    for (const peer of [PEOPLE.bala, PEOPLE.chetan, PEOPLE.head])
+      await expect(result).not.toContainText(peer.replace(` ${SUFFIX}`, ''));
     await expect(result).not.toContainText(STORY.calibrationReason);
     await expect(page.getByTestId('amendments')).toHaveCount(0);
 
@@ -210,6 +232,13 @@ test('the second employee reads his released result, and the open half-year revi
     await expect(page.getByTestId('final-rating')).toHaveText(/^3\s*·\s*Meets$/);
     await expect(page.getByTestId('manager-answer-manager_summary')).toContainText(
       STORY.managerSummary.bala,
+    );
+    // One colleague wrote about him: too few to stay anonymous, so he reads that and no answer.
+    await expect(page.getByTestId('peers-too-few')).toContainText(TOO_FEW);
+    await expect(page.getByTestId('peer-answer')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(STORY.lonePeerStrengths);
+    await expect(page.getByTestId('result')).not.toContainText(
+      PEOPLE.dev.replace(` ${SUFFIX}`, ''),
     );
 
     // The other cycle is still open: no rating, no words of anyone, only the locked sentence.
