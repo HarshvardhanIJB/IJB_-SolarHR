@@ -587,8 +587,7 @@ async function openOvertime(ctx: StoryContext, tally: Tally, line: Timeline) {
       .select({ id: periodCloseOvertime.id })
       .from(periodCloseOvertime)
       .where(eq(periodCloseOvertime.periodId, period.id));
-    // One line stays waiting for HR until the period ends (decided then, before the close).
-    for (const row of rows.slice(1)) {
+    for (const row of rows) {
       const request = await ctx.requestOf(OVERTIME_ENTITY, row.id);
       if (request?.status !== 'pending') continue;
       await ctx.approveAll(OVERTIME_ENTITY, row.id, [HR, HR_CHECKER], ctx.clock.now);

@@ -230,6 +230,14 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------------------- someone else's
   {
+    screen: '/staff/hiring/requisitions',
+    text: 'No matches',
+    who: ['hradmin', 'hrexec', 'director'],
+    view: /Awaiting my approval/,
+    sort: 'c',
+    why: 'The requisition waits for the head of engineering; HR already has five requests waiting.',
+  },
+  {
     screen: '/staff/approvals',
     text: 'Nothing is waiting for you',
     who: ['hrexec'],

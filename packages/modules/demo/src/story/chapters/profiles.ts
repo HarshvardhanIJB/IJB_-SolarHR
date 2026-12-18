@@ -78,7 +78,7 @@ import {
 } from '@solarhr/module-people';
 import { addDays, addMonths, atStoryTime } from '../clock';
 import { CAST } from '../cast';
-import { isRefusal, type StoryContext, type Tally } from '../context';
+import type { StoryContext, Tally } from '../context';
 import { receiptPng } from './expenses';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, SEEDED_NAMES, type Chapter } from './shared';
@@ -980,8 +980,8 @@ async function changeByReason(ctx: StoryContext, reason: string) {
 }
 
 /**
- * A new site engineer seat, approved; its requisition, raised by the HR executive and approved by
- * the head of engineering, waits for HR.
+ * A new site engineer seat, approved; its requisition, raised by the HR executive, waits for the
+ * head of engineering.
  */
 const REQUISITION_SEAT = 'Growth plan GP-92: site engineer for rooftop installations';
 
@@ -1020,15 +1020,7 @@ async function requisitionWaiting(ctx: StoryContext, tally: Tally) {
     }),
   );
   await ctx.as('hrexec', (s) => submitRequisition(s, made.id));
-  // The head of engineering approves their step; the request then waits for HR.
-  const request = await ctx.requestOf('recruitment.requisition', made.id);
-  if (request?.status === 'pending') {
-    try {
-      await ctx.approve(request.id, 'manager', ctx.clock.now);
-    } catch (error) {
-      if (!isRefusal(error)) throw error;
-    }
-  }
+  // It waits for the head of engineering (the HR administrator already has five waiting).
   tally.add('requisitions waiting');
 }
 
