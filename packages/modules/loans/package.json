@@ -1,0 +1,35 @@
+{
+  "name": "@solarhr/module-loans",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pure": "./src/pure.ts",
+    "./client": "./src/client.ts",
+    "./seed": "./src/seed.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx src/seed-run.ts"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-payroll-run": "workspace:*",
+    "@solarhr/module-people": "workspace:*",
+    "@solarhr/payroll": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-payroll-outputs": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
+    "tsx": "4.23.15"
+  }
+}

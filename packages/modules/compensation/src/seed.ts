@@ -24,11 +24,13 @@ import { proposeContribution } from './contributions';
 import { proposePayAssignment } from './assignments';
 import { DEMO_EFFECTIVE_FROM } from './demo-policy';
 import { ensureCompensationPacks } from './seed-packs';
+import { seedRevisionLetter } from './seed-revisions';
 import { employmentFactsList } from './common';
 import {
   ALLOWANCE_EXCEPTION,
   CONTRIBUTION_SETTING,
   GRADE_STRUCTURE,
+  INCREMENT_ITEM,
   PAY_ASSIGNMENT,
   ROLE_GRANTS,
   STRUCTURE_VERSION,
@@ -70,6 +72,7 @@ const WORKFLOWS = [
   { entityType: PAY_ASSIGNMENT, name: 'Pay assignment approval' },
   { entityType: CONTRIBUTION_SETTING, name: 'Contribution settings approval' },
   { entityType: ALLOWANCE_EXCEPTION, name: 'Allowance exception approval' },
+  { entityType: INCREMENT_ITEM, name: 'Increment approval' },
 ];
 
 /** Seats whose holders get pay and settings in the demo (others stay open for the demo flows). */
@@ -132,6 +135,7 @@ export async function seedCompensation(
     );
   }
   await ensureCompensationPacks(db, orgId, { withDemoValues: options.demoData !== false });
+  await seedRevisionLetter(db, orgId);
   if (options.demoData === false) return { permissions, structure: false, paid: 0 };
 
   const [done] = await db

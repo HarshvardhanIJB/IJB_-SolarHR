@@ -212,13 +212,27 @@ export async function proposePayAssignment(
   employmentId: string,
   raw: AssignmentInput,
 ): Promise<{ id: string; approvalRequestId: string }> {
-  requirePermission(s, p['compensation.pay.manage']);
+  return proposeAssignmentAs(s, employmentId, raw, p['compensation.pay.manage'], 'Pay assignment');
+}
+
+/**
+ * The one way a pending pay assignment is made. `permission` is what the caller holds and what
+ * scopes the employment (pay management, or WP-38's revision proposal); `verb` titles the approval.
+ */
+export async function proposeAssignmentAs(
+  s: ScopedSession,
+  employmentId: string,
+  raw: AssignmentInput,
+  permission: string,
+  verb: string,
+): Promise<{ id: string; approvalRequestId: string }> {
+  requirePermission(s, permission);
   const parsed = assignmentInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.compensation.invalidAssignment');
   const input = parsed.data;
   const effectiveFrom = requireDate(input.effectiveFrom);
   const annual = parsePaise(input.annualPay);
-  const facts = await employmentFacts(s, employmentId, effectiveFrom, p['compensation.pay.manage']);
+  const facts = await employmentFacts(s, employmentId, effectiveFrom, permission);
   if (effectiveFrom < facts.startDate) throw new ValidationError('errors.compensation.beforeStart');
   if (facts.endDate && effectiveFrom > facts.endDate)
     throw new ValidationError('errors.compensation.afterEnd');
@@ -307,7 +321,7 @@ export async function proposePayAssignment(
   const approval = await submitChange(s, {
     entityType: PAY_ASSIGNMENT,
     entityId: row!.id,
-    verb: 'Pay assignment',
+    verb,
     name: facts.personName,
     facts: personFacts(facts),
   });

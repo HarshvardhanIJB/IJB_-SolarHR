@@ -65,6 +65,45 @@ export {
   type PayOverview,
   type RevealedPay,
 } from './assignments';
+export {
+  REVISION_REASONS,
+  assertTaxYearOpen,
+  getRevision,
+  listRevisions,
+  ownPersonId,
+  previewRevision,
+  proposeRevision,
+  revisionInput,
+  taxYearStartOn,
+  type BandVerdict,
+  type RevisionInput,
+  type RevisionPreview,
+  type RevisionRow,
+} from './revisions';
+export {
+  rupees,
+  myRevisionLetters,
+  revisionLetterLink,
+  runRevisionLetters,
+  signRevisionLetter,
+  type MyRevisionLetter,
+  type RevisionLetterDeps,
+} from './revision-letters';
+export {
+  closeCycle,
+  createCycle,
+  cycleDetail,
+  cycleInput,
+  decideIncrements,
+  eligibleForCycle,
+  incrementInput,
+  listCycles,
+  proposeIncrement,
+  type CycleDetail,
+  type CycleRow,
+  type EligiblePerson,
+  type ItemRow,
+} from './increments';
 export * from './contributions';
 export * from './exceptions';
 export * from './payroll-input';
