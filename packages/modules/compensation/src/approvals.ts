@@ -9,7 +9,7 @@ import {
   salaryStructureVersions,
 } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
-import { closeCurrent } from './common';
+import { closeCurrent, orgToday } from './common';
 import {
   ALLOWANCE_EXCEPTION,
   AUDIT,
@@ -21,7 +21,8 @@ import {
   compensationPermissions as p,
 } from './permissions';
 import { annualPayOf } from './assignments';
-import { policyBook } from './policy';
+import { bandPosition, policyBook, salaryBand } from './policy';
+import { assertTaxYearOpen } from './revisions';
 import { StructureInvalidError, validateForGrade, validateVersionContent } from './structures';
 import { validateAtPay } from './validate';
 import { employmentFacts } from './common';
@@ -179,6 +180,7 @@ async function onPayApproved(context: ApprovalOutcomeContext) {
     state: facts.stateCode,
   });
   if (!report.ok) throw new StructureInvalidError(report);
+  await recheckRevision(context, row, facts.gradeCode);
   await closeCurrent(
     trusted.tx,
     'pay_assignments',
@@ -235,6 +237,34 @@ async function onExceptionApproved(context: ApprovalOutcomeContext) {
     entityId: row.employmentId,
     metadata: { recordId: row.id, allowance: row.allowanceKey, requestId: request.id },
   });
+}
+
+/**
+ * What a revision was judged on when it was proposed is judged again when it takes effect: the tax
+ * year may have closed, and the grade or its band may have moved.
+ */
+async function recheckRevision(
+  { trusted, request }: ApprovalOutcomeContext,
+  assignment: typeof payAssignments.$inferSelect,
+  gradeCode: string,
+) {
+  const [revision] = await trusted.tx
+    .select({ bandState: payRevisions.bandState })
+    .from(payRevisions)
+    .where(
+      and(eq(payRevisions.orgId, request.orgId), eq(payRevisions.assignmentId, assignment.id)),
+    );
+  if (!revision) return;
+  await assertTaxYearOpen(
+    trusted,
+    assignment.effectiveFrom,
+    await orgToday(trusted.tx, request.orgId),
+  );
+  const band = salaryBand(await policyBook(trusted), gradeCode, assignment.effectiveFrom);
+  if (!band) return;
+  const outside = bandPosition(band, await annualPayOf(trusted, assignment)).state !== 'within';
+  if (outside && revision.bandState !== 'below' && revision.bandState !== 'above')
+    throw new ConflictError('errors.revisions.bandChanged');
 }
 
 /** A revision that never took effect has no letter. */

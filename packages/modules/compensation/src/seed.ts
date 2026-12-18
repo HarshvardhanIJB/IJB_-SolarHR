@@ -75,6 +75,8 @@ const WORKFLOWS = [
   { entityType: INCREMENT_ITEM, name: 'Increment approval' },
 ];
 
+const BANDED: readonly string[] = [PAY_ASSIGNMENT, INCREMENT_ITEM];
+
 /** Seats whose holders get pay and settings in the demo (others stay open for the demo flows). */
 export const DEMO_PAID_SEATS = [
   'POS-0002',
@@ -130,6 +132,35 @@ export async function seedCompensation(
         effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
         fallbackRoleKey: 'admin',
         steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
+      },
+      { id },
+    );
+  }
+  // Pay outside its grade band takes one more step: a second version of the two pay workflows.
+  for (const workflow of WORKFLOWS.filter((w) => BANDED.includes(w.entityType))) {
+    const id = demoId(`workflow:${workflow.entityType}:v2`);
+    const [existing] = await db
+      .select({ id: approvalWorkflows.id })
+      .from(approvalWorkflows)
+      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
+    if (existing) continue;
+    await insertWorkflowVersion(
+      db,
+      orgId,
+      {
+        entityType: workflow.entityType,
+        name: workflow.name,
+        effectiveFrom: new Date('2024-04-02T00:00:00+05:30'),
+        fallbackRoleKey: 'admin',
+        steps: [
+          { name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 },
+          {
+            name: 'Outside the grade band',
+            approver: { kind: 'role', ref: 'payroll' },
+            conditions: [{ fact: 'outOfBand', op: 'eq', value: 'yes' }],
+            slaHours: 48,
+          },
+        ],
       },
       { id },
     );

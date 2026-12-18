@@ -79,6 +79,12 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
     );
     return loadActor(db(), { orgId: t.orgId, userId: team.managers.lead.userId! });
   }
+  let second: Awaited<ReturnType<typeof createCompStaff>> | null = null;
+  const payrollReviewer = async () =>
+    (second ??= await createCompStaff(t, {
+      name: 'Farhan Finance Demo-Review',
+      roleKey: 'payroll',
+    }));
   const payRows = (key: keyof PayrollTeam['employments']) =>
     db()
       .select()
@@ -147,7 +153,7 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
     });
     expect(await payRows('bala')).toHaveLength(before.length);
     // A revision waits for Chetan: no increment is proposed beside it, nor approved beside it.
-    const waiting = await propose(cycleId, 'chetan');
+    const waiting = await propose(cycleId, 'chetan', 200);
     await as(team.hr, (s) =>
       proposePayAssignment(s, team.employments.chetan, {
         annualPay: '100000000',
@@ -159,7 +165,7 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
       code: 'errors.compensation.changePending',
     });
     const later = await cycle('Finding four again');
-    await expect(propose(later, 'chetan')).rejects.toMatchObject({
+    await expect(propose(later, 'chetan', 200)).rejects.toMatchObject({
       code: 'errors.compensation.changePending',
     });
   });
@@ -212,7 +218,12 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
 
   it('8: shows a director departments’ totals and no one’s percentage', async () => {
     const cycleId = await cycle('Finding eight');
-    await propose(cycleId, 'asha', 700);
+    await as(team.managers.lead, (s) =>
+      proposeIncrement(s, cycleId, team.employments.asha, {
+        basisPoints: 700,
+        exceptionNote: 'Keeping the site engineer on the project.',
+      }),
+    );
     const director = await createCompStaff(t, {
       name: 'Divya Director Demo-Review',
       roleKey: 'director',
@@ -226,5 +237,41 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
       expect(
         (await as(who, (s) => cycleDetail(s, cycleId))).items.map((i) => i.basisPoints),
       ).toEqual([700]);
+  });
+
+  it('3: takes a typed reason and a second person for pay outside its band, one at a time', async () => {
+    const cycleId = await cycle('Finding three');
+    // Asha's promoted pay is already above the L7 band (₹2,50,000 to ₹10,00,000).
+    await expect(propose(cycleId, 'asha', 1000)).rejects.toMatchObject({
+      code: 'errors.increments.needsException',
+    });
+    const inBand = await as(team.hr, (s) =>
+      proposeIncrement(s, cycleId, team.employments.dev, { basisPoints: 100 }),
+    );
+    const item = await as(team.managers.lead, (s) =>
+      proposeIncrement(s, cycleId, team.employments.asha, {
+        basisPoints: 1000,
+        exceptionNote: 'Counter offer for the only site engineer.',
+      }),
+    );
+    await expect(bulk(cycleId, [item.id, inBand.id])).rejects.toMatchObject({
+      code: 'errors.increments.outOfBandOneByOne',
+    });
+    // One approval is not enough: the second step is a different role, held before the first one.
+    const finance = await payrollReviewer();
+    await bulk(cycleId, [item.id]);
+    const waiting = await db().select().from(incrementItems).where(eq(incrementItems.id, item.id));
+    expect(waiting[0]).toMatchObject({ status: 'pending', outOfBand: true });
+    await decide(await finance.actor(), item.approvalRequestId);
+    const [done] = await db().select().from(incrementItems).where(eq(incrementItems.id, item.id));
+    expect(done!.status).toBe('applied');
+    const [revision] = await db()
+      .select()
+      .from(payRevisions)
+      .where(eq(payRevisions.id, done!.revisionId!));
+    expect(revision).toMatchObject({
+      bandState: 'above',
+      exceptionNote: 'Counter offer for the only site engineer.',
+    });
   });
 });

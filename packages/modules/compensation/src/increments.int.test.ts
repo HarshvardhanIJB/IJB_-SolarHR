@@ -39,8 +39,9 @@ registerPeopleModule();
  * Increment cycle planning (WP-38, CMP-09). The clock is pinned to 28 September 2026 (tax year
  * 2026-27); the cycle takes effect on 1 October. Budget, worked by hand (annual pay in paise, a rise of
  * 10 % = 1,000 basis points):
- *   Asha  ₹7,20,000 → +₹72,000      Bala  ₹8,40,000 → +₹84,000      Chetan ₹9,60,000 → +₹96,000
- * The budget is ₹1,60,000: Asha and Bala (₹1,56,000) fit, Chetan on top (₹2,52,000) does not.
+ *   Asha  ₹7,20,000 → +₹72,000      Bala  ₹8,40,000 → +₹84,000      Chetan ₹9,60,000 → +₹38,400
+ * The budget is ₹1,60,000: Asha and Bala (₹1,56,000) fit; Chetan is proposed 4 % (his pay stays
+ * inside the L7 band) and on top (₹1,94,400) does not.
  */
 
 const gate = await databaseTestGate();
@@ -59,7 +60,11 @@ describe.skipIf(!gate.available)('increment cycles (database)', () => {
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(db(), actor, work);
   const propose = (key: 'asha' | 'bala' | 'chetan' | 'dev', by: Actor = lead) =>
-    as(by, (s) => proposeIncrement(s, cycleId, team.employments[key], { basisPoints: 1000 }));
+    as(by, (s) =>
+      proposeIncrement(s, cycleId, team.employments[key], {
+        basisPoints: key === 'chetan' ? 400 : 1000,
+      }),
+    );
   const itemRows = () =>
     db().select().from(incrementItems).where(eq(incrementItems.cycleId, cycleId));
 
@@ -103,7 +108,7 @@ describe.skipIf(!gate.available)('increment cycles (database)', () => {
     });
     const rows = await itemRows();
     expect(rows).toHaveLength(3);
-    expect(rows.every((r) => r.status === 'pending' && r.basisPoints === 1000)).toBe(true);
+    expect(rows.every((r) => r.status === 'pending' && !r.outOfBand)).toBe(true);
     // Everyone of the team is taken; HR can still choose Dev.
     expect(await as(lead, (s) => eligibleForCycle(s, cycleId))).toEqual([]);
     const forHr = await as(team.hr, (s) => eligibleForCycle(s, cycleId));
@@ -117,7 +122,8 @@ describe.skipIf(!gate.available)('increment cycles (database)', () => {
     expect(detail.items.map((i) => i.personName).sort()).toEqual(
       [team.fx.names.asha, team.fx.names.bala, team.fx.names.chetan].sort(),
     );
-    expect(detail.items.every((i) => i.basisPoints === 1000 && i.status === 'pending')).toBe(true);
+    expect(detail.items.map((i) => i.basisPoints).sort((a, b) => a - b)).toEqual([400, 1000, 1000]);
+    expect(detail.items.every((i) => i.status === 'pending')).toBe(true);
     expect(detail.cycle).toMatchObject({ budgetPaise: null, usedPaise: null, waitingPaise: null });
     const text = JSON.stringify(detail) + JSON.stringify(await as(lead, (s) => listCycles(s)));
     for (const figure of ['72000000', '84000000', '96000000', '79200000', BUDGET])
@@ -128,7 +134,7 @@ describe.skipIf(!gate.available)('increment cycles (database)', () => {
     expect(all.cycle).toMatchObject({
       budgetPaise: BUDGET,
       usedPaise: '0',
-      waitingPaise: '25200000',
+      waitingPaise: '19440000',
     });
     expect(new Set(all.items.map((i) => i.amount)).size).toBe(1);
     expect(JSON.stringify(all.items)).not.toContain('79200000');

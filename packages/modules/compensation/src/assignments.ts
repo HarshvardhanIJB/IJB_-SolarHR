@@ -262,6 +262,8 @@ export async function proposeAssignmentAs(
   raw: AssignmentInput,
   permission: string,
   verb: string,
+  /** WP-38: a revision outside its grade band takes one more approval step (workflow data). */
+  options: { outOfBand?: boolean } = {},
 ): Promise<{ id: string; approvalRequestId: string }> {
   requirePermission(s, permission);
   const parsed = assignmentInput.safeParse(raw);
@@ -344,7 +346,8 @@ export async function proposeAssignmentAs(
     entityId: row!.id,
     verb,
     name: facts.personName,
-    facts: personFacts(facts),
+    // Always stated: a step conditioned on a missing fact would apply to everything.
+    facts: { ...personFacts(facts), outOfBand: options.outOfBand ? 'yes' : 'no' },
   });
   return { id: row!.id, approvalRequestId: approval.id };
 }

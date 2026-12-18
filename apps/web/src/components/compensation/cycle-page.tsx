@@ -26,6 +26,7 @@ import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { ApprovalPanel } from '../org/approval-panel';
 import { LoadError } from '../load-error';
 import { NoAccess } from './no-access';
 import { rupees, useCompError, type CompOutputs } from './hooks';
@@ -163,7 +164,22 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
           ),
         }}
         above={
-          canManage && cycle.budgetPaise ? (
+          <>
+            {items
+              .filter((i) => i.outOfBand && i.status === 'pending' && i.approvalRequestId)
+              .map((i) => (
+                <Card key={i.id}>
+                  <CardHeader
+                    title={`${t('outOfBandTitle')}: ${i.personName}`}
+                    subtitle={`${t('rise', { percent: percentOf(i.basisPoints) })} · ${i.exceptionNote ?? ''}`}
+                  />
+                  <ApprovalPanel
+                    requestId={i.approvalRequestId!}
+                    onDecided={() => void utils.compensation.invalidate()}
+                  />
+                </Card>
+              ))}
+          {canManage && cycle.budgetPaise ? (
             <Card>
               <CardHeader
                 title={t('budgetTitle')}
@@ -175,7 +191,8 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
               />
               <ProgressBar value={Math.min(1, share)} label={t('budgetLabel')} />
             </Card>
-          ) : undefined
+          ) : null}
+          </>
         }
         table={
           units.length > 0 && items.length === 0 ? (
@@ -285,6 +302,7 @@ function ProposeSheet({
   const [who, setWho] = useState<string | null>(null);
   const [percent, setPercent] = useState('');
   const [note, setNote] = useState('');
+  const [exception, setException] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const points = Math.round(Number(percent.replace(',', '.')) * 100);
@@ -304,7 +322,11 @@ function ProposeSheet({
     propose.mutate({
       cycleId,
       employmentId: who,
-      increment: { basisPoints: points, note: note.trim() ? note : null },
+      increment: {
+        basisPoints: points,
+        note: note.trim() ? note : null,
+        exceptionNote: exception.trim() ? exception : null,
+      },
     });
   };
   return (
@@ -364,6 +386,15 @@ function ProposeSheet({
               value={note}
               maxLength={300}
               onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+          <Field label={tp('exception')} optionalLabel={tc('optional')}>
+            <Textarea
+              rows={2}
+              value={exception}
+              maxLength={300}
+              onChange={(e) => setException(e.target.value)}
+              aria-label={tp('exception')}
             />
           </Field>
           {attempted && (!who || !valid) && (

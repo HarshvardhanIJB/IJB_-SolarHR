@@ -79,6 +79,8 @@ export const incrementInput = z.strictObject({
   /** Rise in basis points of annual pay (800 = 8 %). A cycle never lowers pay. */
   basisPoints: z.number().int().min(0).max(10000),
   note: z.string().trim().max(300).nullish(),
+  /** Required, in the proposer's own words, when the new pay is outside the grade band. */
+  exceptionNote: z.string().trim().max(300).nullish(),
 });
 
 export interface CycleRow {
@@ -220,6 +222,8 @@ export interface ItemRow {
   basisPoints: number;
   status: string;
   note: string | null;
+  outOfBand: boolean;
+  exceptionNote: string | null;
   proposedBy: string | null;
   approvalRequestId: string | null;
   revisionId: string | null;
@@ -331,6 +335,8 @@ export async function cycleDetail(s: ScopedSession, cycleId: string): Promise<Cy
         basisPoints: r.basisPoints,
         status: r.status,
         note: r.note,
+        outOfBand: r.outOfBand,
+        exceptionNote: r.exceptionNote,
         proposedBy: r.createdBy,
         approvalRequestId: approvals.get(r.id) ?? null,
         revisionId: r.revisionId,
@@ -434,6 +440,11 @@ export async function proposeIncrement(
   // Whole basis points of the annual pay; the division drops less than one paisa.
   const proposed = (now * BigInt(10000 + parsed.data.basisPoints)) / 10000n;
   if (proposed <= 0n) throw new ValidationError('errors.increments.invalid');
+  const band = salaryBand(await policyBook(s), facts.gradeCode, cycle.effectiveFrom);
+  const outOfBand = band ? bandPosition(band, proposed).state !== 'within' : false;
+  const exceptionNote = outOfBand ? (parsed.data.exceptionNote ?? '').trim() : '';
+  if (outOfBand && exceptionNote.length < 5)
+    throw new ValidationError('errors.increments.needsException');
   const [row] = await s.tx
     .insert(incrementItems)
     .values({
@@ -448,6 +459,8 @@ export async function proposeIncrement(
       proposedAnnualEnc: await seal(s, proposed),
       increaseEnc: await seal(s, proposed - now),
       note: parsed.data.note ?? null,
+      outOfBand,
+      exceptionNote: outOfBand ? exceptionNote : null,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })
@@ -463,7 +476,7 @@ export async function proposeIncrement(
     entityId: row!.id,
     verb: 'Increment',
     name: facts.personName,
-    facts: personFacts(facts),
+    facts: { ...personFacts(facts), outOfBand: outOfBand ? 'yes' : 'no' },
   });
   return { id: row!.id, approvalRequestId: approval.id };
 }
@@ -494,6 +507,9 @@ export async function decideIncrements(
   if (items.length !== ids.length) throw new NotFoundError();
   if (items.some((i) => i.status !== 'pending'))
     throw new ConflictError('errors.increments.notPending');
+  // Pay outside its band is looked at by itself, never swept through with others.
+  if (input.decision === 'approve' && items.length > 1 && items.some((i) => i.outOfBand))
+    throw new ConflictError('errors.increments.outOfBandOneByOne');
   const requests = await approvalIdsFor(s, INCREMENT_ITEM, ids);
   // Oldest proposals first so the budget is spent in the order they were made.
   for (const item of [...items].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
@@ -579,6 +595,8 @@ export async function onIncrementApproved(context: ApprovalOutcomeContext): Prom
   const band = salaryBand(book, facts.gradeCode, cycle.effectiveFrom);
   const bandState = band ? bandPosition(band, annual).state : 'none';
   const outside = bandState === 'below' || bandState === 'above';
+  // Judged in band when proposed, so it has had no reason and no second approval: propose again.
+  if (outside && !item.outOfBand) throw new ConflictError('errors.increments.bandChanged');
 
   await closeCurrent(
     trusted.tx,
@@ -623,7 +641,7 @@ export async function onIncrementApproved(context: ApprovalOutcomeContext): Prom
       previousAssignmentId: previous.id,
       effectiveFrom: cycle.effectiveFrom,
       bandState,
-      exceptionNote: outside ? `Increment cycle ${cycle.name}` : null,
+      exceptionNote: outside ? item.exceptionNote : null,
       incrementItemId: item.id,
       letterStatus: 'queued',
       createdBy: item.createdBy,

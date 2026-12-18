@@ -75,6 +75,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'compensation.policy.read',
     'compensation.pay.read',
     'compensation.revision.read',
+    'compensation.increment.read',
     'compensation.contribution.read',
     'compensation.contribution.manage',
     'compensation.exception.read',

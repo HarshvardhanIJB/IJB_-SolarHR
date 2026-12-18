@@ -67,7 +67,8 @@
       "needsException": "This pay is outside the band of the grade. Say why in the exception note.",
       "nothingToSign": "There is nothing to sign on this letter.",
       "notPending": "This revision is no longer waiting for a decision.",
-      "useRevision": "This person already has approved pay. Change it with a pay revision."
+      "useRevision": "This person already has approved pay. Change it with a pay revision.",
+      "bandChanged": "The grade band changed since this was proposed. Reject it and propose again."
     },
     "increments": {
       "invalid": "The details are not complete: check the name, the date, the amount or the percentage.",
@@ -78,7 +79,10 @@
       "alreadyProposed": "This person already has a proposal in this cycle.",
       "notPending": "One of the proposals is no longer waiting for a decision.",
       "overBudget": "Approving this would take the cycle over its budget. Raise the budget or approve fewer.",
-      "payChanged": "This person’s pay changed after the increment was proposed. Reject it and propose again."
+      "payChanged": "This person’s pay changed after the increment was proposed. Reject it and propose again.",
+      "needsException": "The new pay is outside the grade band: give a reason of at least 5 characters.",
+      "outOfBandOneByOne": "Pay outside the grade band is decided one person at a time.",
+      "bandChanged": "The grade band for this person changed since the proposal. Reject it and propose again."
     }
   },
   "issues": {
@@ -877,7 +881,8 @@
       "person": "Person",
       "percent": "Rise in percent",
       "percentHint": "For example 8 or 7.5. Between 0 and 100.",
-      "note": "Note"
+      "note": "Note",
+      "exception": "Reason, if the new pay is outside the grade band"
     },
     "proposeIncomplete": "Choose the person and enter the percentage.",
     "bulk": {
@@ -890,6 +895,7 @@
     "unitsTitle": "By department",
     "unitsBody": "You see totals. Each person’s percentage is shown to those who see pay.",
     "unitLine": "{count} proposed, {rise}",
-    "unitHidden": "total not shown for so few people"
+    "unitHidden": "total not shown for so few people",
+    "outOfBandTitle": "Outside the grade band: one by one"
   }
 }

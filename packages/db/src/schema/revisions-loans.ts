@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
@@ -303,6 +304,9 @@ export const incrementItems = pgTable(
     proposedAnnualEnc: text('proposed_annual_enc').notNull(),
     increaseEnc: text('increase_enc').notNull(),
     note: text('note'),
+    /** The proposed pay is outside the grade band: it takes a reason and one more approval. */
+    outOfBand: boolean('out_of_band').notNull().default(false),
+    exceptionNote: text('exception_note'),
     /** pending | applied | rejected | withdrawn */
     status: text('status').notNull().default('pending'),
     revisionId: uuid('revision_id').references(() => payRevisions.id),

@@ -236,6 +236,7 @@ export async function proposeRevision(
     },
     p['compensation.revision.propose'],
     'Pay revision',
+    { outOfBand: outside },
   );
   const [row] = await s.tx
     .insert(payRevisions)

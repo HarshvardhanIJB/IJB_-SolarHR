@@ -29,6 +29,8 @@ CREATE TABLE "increment_items" (
 	"proposed_annual_enc" text NOT NULL,
 	"increase_enc" text NOT NULL,
 	"note" text,
+	"out_of_band" boolean DEFAULT false NOT NULL,
+	"exception_note" text,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"revision_id" uuid,
 	"decided_at" timestamp with time zone,
@@ -334,7 +336,8 @@ LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.cycle_id <> OLD.cycle_id OR NEW.employment_id <> OLD.employment_id OR NEW.person_id <> OLD.person_id
      OR NEW.basis_points <> OLD.basis_points OR NEW.proposed_annual_enc <> OLD.proposed_annual_enc
-     OR NEW.increase_enc <> OLD.increase_enc OR NEW.base_annual_enc <> OLD.base_annual_enc THEN
+     OR NEW.increase_enc <> OLD.increase_enc OR NEW.base_annual_enc <> OLD.base_annual_enc OR NEW.out_of_band <> OLD.out_of_band
+     OR NEW.exception_note IS DISTINCT FROM OLD.exception_note THEN
     RAISE EXCEPTION 'A proposed increment is replaced by a new one, never edited' USING ERRCODE = 'check_violation';
   END IF;
   IF OLD.status <> 'pending' AND NEW.status <> OLD.status THEN
