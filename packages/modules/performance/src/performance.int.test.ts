@@ -543,10 +543,22 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       const work = await as(asha, (s) => performanceWork(s));
       expect(work.selfReview?.dueOn).toBe('2027-04-10');
       const draft = await as(asha, (s) =>
-        saveSelfReview(s, reviewOf('asha'), { answers: { self_achievements: 'Draft' } }, false),
+        saveSelfReview(
+          s,
+          reviewOf('asha'),
+          { answers: { self_achievements: 'Words not ready yet' } },
+          false,
+        ),
       );
       expect(draft.self?.status).toBe('draft');
+      expect(draft.self?.answers.self_achievements).toBe('Words not ready yet');
       expect(draft.can.editSelf).toBe(true);
+      // Until she submits, her line and HR learn that it is in progress and nothing of what it says.
+      for (const reader of [lead, head, hr]) {
+        const seen = await as(reader, (s) => getReview(s, reviewOf('asha')));
+        expect(seen.self).toMatchObject({ status: 'draft', answers: {}, rating: null });
+        expect(JSON.stringify(seen)).not.toContain('Words not ready yet');
+      }
       const missing = await rejection(
         as(asha, (s) =>
           saveSelfReview(s, reviewOf('asha'), { answers: { self_growth: 'x' } }, true),
@@ -708,6 +720,21 @@ describe.skipIf(!gate.available)('performance (database)', () => {
           )
         )?.code,
       ).toBe('errors.performance.reviewNotFound');
+      // The manager's draft is the manager's alone too.
+      await as(lead, (s) =>
+        saveManagerReview(
+          s,
+          reviewOf('asha'),
+          { answers: { manager_summary: 'Half a thought' }, rating: 2 },
+          false,
+        ),
+      );
+      for (const reader of [head, director, hr]) {
+        const seen = await as(reader, (s) => getReview(s, reviewOf('asha')));
+        expect(seen.manager).toMatchObject({ status: 'draft', answers: {}, rating: null });
+        expect(JSON.stringify(seen)).not.toContain('Half a thought');
+      }
+      expect((await as(lead, (s) => getReview(s, reviewOf('asha')))).manager?.rating).toBe(2);
       const noScale = await rejection(
         as(lead, (s) => saveManagerReview(s, reviewOf('asha'), { answers: {}, rating: 9 }, true)),
       );

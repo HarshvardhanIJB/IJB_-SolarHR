@@ -235,6 +235,12 @@ const inputView = (row: PerformanceReviewInputRow | undefined): InputView | null
 const withoutRating = (view: InputView | null, hide: boolean): InputView | null =>
   view && hide ? { ...view, rating: null } : view;
 
+/** A draft shown to anyone but its author says only that it is in progress: no answers, no rating. */
+const inProgressOnly = (view: InputView | null, notTheAuthor: boolean): InputView | null =>
+  view && notTheAuthor && view.status === 'draft'
+    ? { ...view, answers: {}, rating: null, submittedAt: null }
+    : view;
+
 /** One review, shaped for what the viewer may read of it. */
 export async function getReview(s: ScopedSession, reviewId: string): Promise<ReviewView> {
   const { review, cycle, template } = await load(s, reviewId);
@@ -356,11 +362,15 @@ export async function getReview(s: ScopedSession, reviewId: string): Promise<Rev
       peersMin: template.peersMin,
       peersMax: template.peersMax,
     },
-    self: visible.selfInput ? inputView(selfRow) : null,
+    // A draft is its author's: everyone else learns only that it is in progress.
+    self: visible.selfInput ? inProgressOnly(inputView(selfRow), !isSubject) : null,
     // The rating inside the manager's input follows the same rule as the rating beside it: the person
     // reads one rating, the one that stands.
     manager: visible.managerInput
-      ? withoutRating(inputView(managerRow), !visible.managerRating)
+      ? inProgressOnly(
+          withoutRating(inputView(managerRow), !visible.managerRating),
+          managerRow?.authorPersonId !== own?.personId,
+        )
       : null,
     managerRating: visible.managerRating ? review.managerRating : null,
     finalRating: visible.finalRating ? effective : null,

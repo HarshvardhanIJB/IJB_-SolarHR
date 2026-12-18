@@ -169,6 +169,8 @@ async function selfRatingsOf(
       and(
         inArray(performanceReviewInputs.reviewId, reviewIds),
         eq(performanceReviewInputs.kind, 'self'),
+        // A draft is its author's alone, its rating too.
+        eq(performanceReviewInputs.status, 'submitted'),
       ),
     );
   return new Map(rows.map((r) => [r.reviewId, r.rating]));
