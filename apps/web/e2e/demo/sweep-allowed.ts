@@ -43,6 +43,33 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/leave/requests',
+    text: 'No documents attached.',
+    view: /first row/,
+    sort: 'b',
+    why: 'The first request listed is planned leave; the medical certificate is on today’s sick leave.',
+  },
+  {
+    screen: '/staff/people/changes/[id]',
+    text: 'No document attached.',
+    who: ['itsupport'],
+    sort: 'b',
+    why: 'A change of emergency contact needs no proof.',
+  },
+  {
+    screen: '/staff/people/exits/[id]',
+    text: 'Not answered yet.',
+    sort: 'b',
+    why: 'The exit interview is held near the last day; the leaver serving notice has not had it.',
+  },
+  {
+    screen: '/staff/people/[id]',
+    text: /^(No address on file\.|No consent for collecting Aadhaar is on record yet; it is recorded when the number is entered\.|No documents yet|No earlier experience on record\.|No education on record\.|No emergency contact on record\.|No family members on record\.|No nomination on record\.)$/,
+    who: ['hradmin'],
+    sort: 'b',
+    why: 'The first record opened is a candidate still in onboarding: their record fills when HR checks their steps.',
+  },
+  {
     screen: '/staff/attendance/verification',
     text: 'Nobody reports to you in this period',
     who: ['hradmin'],
@@ -229,6 +256,38 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The record before a first entry of its kind (a first emergency contact) had nothing.',
   },
   // ------------------------------------------------------------------------- someone else's
+  {
+    screen: '/staff/hiring/onboarding',
+    text: 'No joiners yet',
+    who: ['hrexec'],
+    view: /(The candidate|HR)/,
+    sort: 'c',
+    why: 'The case waiting on HR is the Ahmedabad candidate’s, outside the HR executive’s company.',
+  },
+  {
+    screen: '/staff/hiring/openings',
+    text: 'No matches',
+    who: ['hrexec', 'manager'],
+    view: /Closed/,
+    sort: 'c',
+    why: 'The closed opening is the projects company’s Rajasthan site engineer.',
+  },
+  {
+    screen: '/staff/hiring/requisitions',
+    text: 'No matches',
+    who: ['director'],
+    view: /Mine/,
+    sort: 'c',
+    why: 'The director raises no requisitions; HR and the managers do.',
+  },
+  {
+    screen: '/staff/joining',
+    text: 'No joiners yet',
+    who: ['hrexec'],
+    view: /Preparing/,
+    sort: 'c',
+    why: 'The joiner still preparing is the Ahmedabad candidate, outside the HR executive’s company.',
+  },
   {
     screen: '/staff/hiring/requisitions',
     text: 'No matches',
@@ -424,6 +483,27 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Clearance items wait on IT support and office administration, not on the HR executive.',
   },
   // ---------------------------------------------------------------------- cannot be honest
+  {
+    screen: '/staff/leave/loss-of-pay',
+    text: 'No loss of pay',
+    stale: true,
+    sort: 'd',
+    why: 'Each release records the month’s loss of pay; six weeks on, the new month waits for it.',
+  },
+  {
+    screen: '/staff/compliance',
+    text: 'Nothing falls due this month.',
+    stale: true,
+    sort: 'd',
+    why: 'Each release files last month’s return; six weeks on, this month’s waits for it.',
+  },
+  {
+    screen: '/staff/team',
+    text: 'Nothing is planned for the coming weeks.',
+    stale: true,
+    sort: 'd',
+    why: 'Leave planned at the release is past six weeks on; new plans come with the people.',
+  },
   {
     screen: '/staff/leave',
     text: 'No leave yet',

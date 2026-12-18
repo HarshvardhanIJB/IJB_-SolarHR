@@ -782,7 +782,9 @@ async function punchDays(
       const h = hashOf(key);
       const late = h % 17 === 0;
       const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 25);
-      const outAt = what === 'sunday' ? 930 : 1080 + (h % 45);
+      // Now and then a long day (a deadline or a site visit running late): the overtime screens show it.
+      const long = h % 9 === 0;
+      const outAt = what === 'sunday' ? 930 : long ? 1230 + (h % 30) : 1080 + (h % 45);
       const kind =
         what === 'sunday'
           ? 'office'

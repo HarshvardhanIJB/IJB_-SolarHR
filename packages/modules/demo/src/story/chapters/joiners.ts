@@ -969,8 +969,9 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
     return day;
   }
   if (joiner.key === 'j3') {
-    // A joiner of this month: about a week ago, never before the month's first working day.
-    let day = addDays(ctx.today, -7);
+    // A joiner of this month: four days ago (a first-week task can still be open), never before the
+    // month's first working day.
+    let day = addDays(ctx.today, -4);
     while (!isWorkingDay(day)) day = addDays(day, -1);
     let first = `${ctx.today.slice(0, 7)}-01`;
     while (!isWorkingDay(first)) first = addDays(first, 1);

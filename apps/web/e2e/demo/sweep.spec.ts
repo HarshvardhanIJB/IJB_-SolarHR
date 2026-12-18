@@ -372,8 +372,14 @@ class Sweep {
       // A refusal is the screen's own answer, not a failure.
       if (code === 'FORBIDDEN' || code === '403') return;
       const procedure = String(error?.data?.['path'] ?? procedures[i] ?? procedures.join(','));
-      if (EXPECTED_NOT_FOUND.some((e) => e.procedure === procedure && e.screens.includes(screen)))
-        return;
+      const person = this.report.person;
+      const expected = EXPECTED_NOT_FOUND.some(
+        (e) =>
+          e.procedure === procedure &&
+          e.screens.includes(screen) &&
+          (!e.who || e.who.includes(person)),
+      );
+      if (expected) return;
       const message = (error?.message ?? '').slice(0, 160);
       const line = `request failed | ${screen} | ${procedure} | ${code} ${message}`.trim();
       if (!this.report.failed.includes(line)) this.report.failed.push(line);
@@ -631,18 +637,44 @@ function notice(title: string, message: string) {
  * Calls a screen makes that answer "not found" by design. Every other failed call is a failure: a 404
  * is also how a dead link or a missing record shows itself.
  */
-const EXPECTED_NOT_FOUND = [
-  {
-    procedure: 'approvals.request.get',
-    screens: ['/staff/people'],
-    why: 'The list asks for the approval of a row whose request the sign-in may not open.',
-  },
-  {
-    procedure: 'joining.me.welcome',
-    screens: ['/staff/people/probation', '/staff/people/moves'],
-    why: 'The welcome card asks whether the viewer is a recent joiner; staff of a year are not.',
-  },
-];
+const EXPECTED_NOT_FOUND: { procedure: string; screens: string[]; who?: string[]; why: string }[] =
+  [
+    {
+      procedure: 'approvals.request.get',
+      screens: ['/staff/people'],
+      why: 'The list asks for the approval of a row whose request the sign-in may not open.',
+    },
+    {
+      procedure: 'joining.me.welcome',
+      screens: [
+        '/staff/people/probation',
+        '/staff/people/moves',
+        '/staff/welcome',
+        '/staff/joining',
+        '/staff/joining/policies',
+        '/staff/joining/settings',
+        '/staff/joining/tasks',
+      ],
+      why: 'The welcome card asks whether the viewer is a recent joiner; staff of a year are not.',
+    },
+    ...[
+      'attendance.me.month',
+      'attendance.me.status',
+      'periodClose.team.get',
+      'leave.me.balances',
+    ].map((procedure) => ({
+      procedure,
+      screens: [
+        '/staff/attendance',
+        '/staff/attendance/verification',
+        '/staff/leave',
+        '/staff/leave/requests',
+        '/staff/leave/team',
+      ],
+      who: ['admin'],
+      why: 'The system administrator is not an employee: their own attendance and leave do not exist.',
+    })),
+  ];
 
 /** The texts of a screen that refuses the sign-in. */
 const REFUSED = /have access to/;
