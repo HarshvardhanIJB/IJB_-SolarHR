@@ -5,6 +5,7 @@ import {
   auditLog,
   grades,
   notifications,
+  people,
   performanceCalibrations,
   performanceGoalCheckins,
   performanceReviewInputs,
@@ -41,6 +42,7 @@ import {
   createOneOnOne,
   decidePeer,
   excludePerson,
+  includePerson,
   feedbackAbout,
   getReview,
   giveFeedback,
@@ -839,6 +841,36 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       await rate(lead, 'chetan', 5);
       await rate(head, 'dev', 3);
       await rate(head, 'lead', 4);
+      // Once a manager's review is in, it is not handed to someone else.
+      expect(
+        (
+          await rejection(
+            as(hr, (s) =>
+              setReviewManager(s, reviewOf('asha'), team.persons.head, 'Too late for this'),
+            ),
+          )
+        )?.code,
+      ).toBe('errors.performance.alreadySubmitted');
+      // Nobody in HR changes their own review: here the director, excluded above, is also HR.
+      const hrDirector = await addEmployeeLogin(t, {
+        name: team.names.director,
+        personId: team.persons.director,
+        roleKey: 'hr_admin',
+      });
+      try {
+        expect(
+          (
+            await rejection(
+              as(hrDirector, (s) => includePerson(s, reviewOf('director'), 'Back in, my own')),
+            )
+          )?.code,
+        ).toBe('errors.performance.ownReview');
+      } finally {
+        await db()
+          .update(people)
+          .set({ userId: director.userId })
+          .where(eq(people.id, team.persons.director));
+      }
       await rate(director, 'head', 3);
       const list = await as(lead, (s) => teamReviews(s));
       expect(list.rows.map((r) => r.name).sort()).toEqual(
@@ -1173,6 +1205,17 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       )[0] as PerformanceReviewRow;
       expect(row.finalRating).toBe(3);
       expect((await as(hrExec, (s) => closeCycle(s, cycleId))).status).toBe('closed');
+    });
+
+    it('after release nobody is put in, taken out or given another manager', async () => {
+      for (const change of [
+        (s: ScopedSession) => includePerson(s, reviewOf('director'), 'Back in after all'),
+        (s: ScopedSession) => excludePerson(s, reviewOf('director'), 'Out once more'),
+        (s: ScopedSession) =>
+          setReviewManager(s, reviewOf('director'), team.persons.head, 'Named too late'),
+      ]) {
+        expect((await rejection(as(hr, change)))?.code).toBe('errors.performance.reviewReleased');
+      }
     });
 
     it('HR cannot amend their own released review', async () => {

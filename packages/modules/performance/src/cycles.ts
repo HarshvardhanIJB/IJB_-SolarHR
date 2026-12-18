@@ -8,6 +8,7 @@ import {
   performanceTemplates,
   people,
   type PerformanceCycleRow,
+  type PerformanceReviewRow,
   type PerformanceTemplateRow,
 } from '@solarhr/db';
 import {
@@ -21,7 +22,7 @@ import {
 } from '@solarhr/core';
 import { AUDIT, type CycleStage, type CycleStatus } from './constants';
 import { now as clockNow } from './clock';
-import { orgToday, personNames, seatBook, userOf } from './context';
+import { orgToday, ownPersonOrNull, personNames, seatBook, userOf } from './context';
 import { performanceEvents } from './events';
 import { performancePermissions as p } from './permissions';
 import {
@@ -762,6 +763,31 @@ export async function addPerson(
     });
 }
 
+/**
+ * A review HR may still change: not after its cycle is released or closed, and never their own. The
+ * cycle is locked first and then the review, the one order every writer takes them in.
+ */
+async function reviewToChange(s: ScopedSession, reviewId: string): Promise<PerformanceReviewRow> {
+  const where = and(
+    eq(performanceReviews.orgId, s.actor.orgId),
+    eq(performanceReviews.id, reviewId),
+  );
+  const [found] = await s.tx
+    .select({ cycleId: performanceReviews.cycleId })
+    .from(performanceReviews)
+    .where(where);
+  if (!found) throw new NotFoundError('errors.performance.reviewNotFound');
+  const cycle = await loadCycle(s, found.cycleId, true);
+  const [review] = await s.tx.select().from(performanceReviews).where(where).for('update');
+  if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
+  if (cycle.status === 'released' || cycle.status === 'closed' || review.releasedAt)
+    throw new ConflictError('errors.performance.reviewReleased');
+  const own = await ownPersonOrNull(s);
+  if (own && own.personId === review.personId)
+    throw new AccessDeniedError('errors.performance.ownReview');
+  return review;
+}
+
 /** Takes someone out of a cycle (a leaver, a long absence), with a reason; their review is kept, marked excluded. */
 export async function excludePerson(
   s: ScopedSession,
@@ -770,13 +796,7 @@ export async function excludePerson(
 ): Promise<void> {
   requireCycleManage(s);
   const why = reasonOf(reason);
-  const [review] = await s.tx
-    .select()
-    .from(performanceReviews)
-    .where(and(eq(performanceReviews.orgId, s.actor.orgId), eq(performanceReviews.id, reviewId)))
-    .for('update');
-  if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
-  if (review.releasedAt) throw new ConflictError('errors.performance.reviewReleased');
+  const review = await reviewToChange(s, reviewId);
   if (review.state === 'excluded') return;
   await s.tx
     .update(performanceReviews)
@@ -799,13 +819,7 @@ export async function includePerson(
 ): Promise<void> {
   requireCycleManage(s);
   const why = reasonOf(reason);
-  const [review] = await s.tx
-    .select()
-    .from(performanceReviews)
-    .where(and(eq(performanceReviews.orgId, s.actor.orgId), eq(performanceReviews.id, reviewId)))
-    .for('update');
-  if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
-  if (review.releasedAt) throw new ConflictError('errors.performance.reviewReleased');
+  const review = await reviewToChange(s, reviewId);
   if (review.state === 'active') return;
   await s.tx
     .update(performanceReviews)
@@ -829,13 +843,9 @@ export async function setReviewManager(
 ): Promise<void> {
   requireCycleManage(s);
   const why = reasonOf(reason);
-  const [review] = await s.tx
-    .select()
-    .from(performanceReviews)
-    .where(and(eq(performanceReviews.orgId, s.actor.orgId), eq(performanceReviews.id, reviewId)))
-    .for('update');
-  if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
-  if (review.releasedAt) throw new ConflictError('errors.performance.reviewReleased');
+  const review = await reviewToChange(s, reviewId);
+  // Once the manager's review is in, it is that manager's: it is not handed to someone else.
+  if (review.managerSubmittedAt) throw new ConflictError('errors.performance.alreadySubmitted');
   if (managerPersonId === review.personId)
     throw new ValidationError('errors.performance.ownManager');
   const [manager] = await s.tx
