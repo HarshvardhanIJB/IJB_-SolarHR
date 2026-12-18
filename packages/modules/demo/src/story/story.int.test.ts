@@ -312,6 +312,20 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(widestGap(old), days.join(' ')).toBeLessThanOrEqual(15);
   });
 
+  it('the last ended period has its overtime worked out', async () => {
+    const [worked] = await one<{ n: number }>(
+      `select count(*)::int as n from period_close_overtime o
+         join period_close_periods p on p.id = o.period_id where p.to_date < current_date`,
+    );
+    // What explains an empty result: the time chapter's line and the long days recorded.
+    const [long] = await one<{ n: number }>(
+      `select count(*)::int as n from attendance_daily_records
+        where worked_minutes > expected_minutes and expected_minutes > 0`,
+    );
+    const time = storyLines(first).filter((l) => l.startsWith('Demo story: time:'));
+    expect(worked!.n, `${time.join('\n')}\nlong days: ${long!.n}`).toBeGreaterThan(0);
+  });
+
   it('every person is visibly invented', async () => {
     const rows = await one<{ full_name: string }>(`select full_name from people`);
     for (const row of rows)
