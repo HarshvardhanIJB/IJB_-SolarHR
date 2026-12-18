@@ -5,6 +5,7 @@ import {
   approvalRequests,
   documentUploadIntents,
   expenseBills,
+  expensePayments,
   expenseClaims,
   travelEvents,
   travelLegs,
@@ -44,8 +45,12 @@ import {
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import {
+  addBill,
   completeBillUpload,
+  createClaim,
   decideLine,
+  itemCode as expenseItemCode,
+  submitClaim,
   finishVerification,
   payableClaims,
   paySeparately,
@@ -1090,6 +1095,99 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         status: 'cancelled',
         cancelReason: 'No longer needed.',
       });
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('the claims path is unchanged for ordinary claims, and closed to a trip\'s claim', () => {
+    /** An ordinary claim of asha (no trip) with one bill and its file, submitted, checked and approved by her manager. */
+    const ordinaryClaim = async (what: string) => {
+      const claim = await as(asha, (s) => createClaim(s, { purpose: what }));
+      const view = await as(asha, (s) =>
+        addBill(s, claim.id, {
+          billDate: '2026-12-01',
+          categoryCode: 'LOCAL_TRAVEL',
+          vendor: 'Demo Cabs',
+          description: what,
+          amountPaise: rupees(300),
+        }),
+      );
+      await attach(asha, view.id);
+      await as(asha, (s) => submitClaim(s, claim.id, { now: clock }));
+      await as(verifier, (s) => decideLine(s, view.id, { decision: 'accept' }));
+      await as(verifier, (s) => finishVerification(s, claim.id, { now: clock }));
+      await decide(lead, 'expenses.claim', claim.id);
+      return claim.id;
+    };
+
+    it('pays an ordinary claim separately, as before', async () => {
+      clock = at('2026-12-08');
+      const id = await ordinaryClaim('Cab to the Demo Site');
+      expect((await as(payer, (s) => payableClaims(s))).map((c) => c.id)).toContain(id);
+      await as(payer, (s) =>
+        paySeparately(
+          s,
+          { claimIds: [id], paidOn: '2026-12-08', mode: 'upi', reference: 'UPI-ORDINARY' },
+          { now: clock },
+        ),
+      );
+      const [row] = await db().select().from(expenseClaims).where(eq(expenseClaims.id, id));
+      expect(row).toMatchObject({ status: 'paid', paidPaise: 30_000n, tripId: null });
+    });
+
+    it('still gives an ordinary claim routed to salary to a payroll run, and never a trip\'s claim', async () => {
+      clock = at('2026-12-09');
+      const id = await ordinaryClaim('Another cab to the Demo Site');
+      await as(payer, (s) => chooseRoute(s, id, 'salary'));
+      const source = listPayrollInputSources().find((x) => x.key === 'expenses')!;
+      const run = {
+        id: randomUUID(),
+        kind: 'regular' as const,
+        legalEntityId: team.fx.entityId,
+        periodFrom: '2026-12-01',
+        periodTo: '2026-12-31',
+        payDate: '2026-12-31',
+      };
+      const people = [{ personId: team.fx.persons.asha, employmentId: team.employments.asha }];
+      const items = await as(payer, (s) => source.load(s, { run, people, purpose: 'read' }));
+      const lines = items.get(team.fx.persons.asha) ?? [];
+      expect(lines.map((l) => l.code)).toEqual([expenseItemCode(id, 'n')]);
+      expect(lines[0]!.amount).toBe(30_000n);
+    });
+
+    it('never pays a trip\'s claim a second time: settlement is the only way it is paid', async () => {
+      const claim = await lineOf(tripA);
+      expect(claim.status).toBe('approved');
+      expect(
+        await db().select().from(expensePayments).where(eq(expensePayments.claimId, claim.id)),
+      ).toEqual([]);
+      for (const attempt of [
+        as(payer, (s) => chooseRoute(s, claim.id, 'separate')),
+        as(payer, (s) =>
+          paySeparately(s, { claimIds: [claim.id], paidOn: '2026-12-09', mode: 'upi', reference: 'UPI-TWICE' }, { now: clock }),
+        ),
+      ])
+        expect((await rejection(attempt))?.message).toBe('errors.expenses.tripClaim');
+      // Not offered to the payer, and not offered to payroll even when the route was forced to salary underneath.
+      expect((await as(payer, (s) => payableClaims(s))).map((c) => c.id)).not.toContain(claim.id);
+      await db().update(expenseClaims).set({ route: 'salary' }).where(eq(expenseClaims.id, claim.id));
+      const source = listPayrollInputSources().find((x) => x.key === 'expenses')!;
+      const run = {
+        id: randomUUID(),
+        kind: 'regular' as const,
+        legalEntityId: team.fx.entityId,
+        periodFrom: '2026-12-01',
+        periodTo: '2026-12-31',
+        payDate: '2026-12-31',
+      };
+      const people = [{ personId: team.fx.persons.asha, employmentId: team.employments.asha }];
+      const items = await as(payer, (s) => source.load(s, { run, people, purpose: 'read' }));
+      expect((items.get(team.fx.persons.asha) ?? []).map((l) => l.code)).not.toContain(
+        expenseItemCode(claim.id, 'n'),
+      );
+      expect(
+        await db().select().from(expensePayments).where(eq(expensePayments.claimId, claim.id)),
+      ).toEqual([]);
     });
   });
 
