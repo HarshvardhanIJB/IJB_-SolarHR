@@ -211,8 +211,10 @@ describe.skipIf(!gate.available)('the overtime screen says why (database)', () =
       try {
         // Reading the periods creates the earlier months, all still open and empty.
         const listed = await as(head, (s) => recentPeriods(s, { monthsBack: 6 }, { now: NOW }));
-        expect(listed.periods.some((p) => p.ended && p.status === 'open')).toBe(true);
-        expect(chooseDefaultPeriod(listed.periods, listed.preferredEntityIds)!.id).toBe(periodOne);
+        // One company only: another one's period of the same dates would rightly still be waiting.
+        const own = listed.periods.filter((p) => p.legalEntityId === one.entityId);
+        expect(own.some((p) => p.ended && p.status === 'open')).toBe(true);
+        expect(chooseDefaultPeriod(own, [one.entityId])!.id).toBe(periodOne);
       } finally {
         await setStatus('open');
       }
