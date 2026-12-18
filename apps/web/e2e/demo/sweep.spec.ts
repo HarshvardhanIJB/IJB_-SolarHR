@@ -422,7 +422,7 @@ class Sweep {
     const about = screen.includes('[') || view.includes('(panel)') ? await this.heading() : '';
     for (const text of await findEmpties(this.page, this.phrases)) {
       const known = this.report.rows.some(
-        (r) => r.screen === screen && r.view === view && r.text === text,
+        (r) => r.screen === screen && r.view === view && r.text === text && r.about === about,
       );
       if (!known) this.report.rows.push({ screen, view, text, from: this.from, about });
     }

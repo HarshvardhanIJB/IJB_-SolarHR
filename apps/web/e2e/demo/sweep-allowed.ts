@@ -16,6 +16,8 @@ export interface Allowed {
   text: string | RegExp;
   who?: readonly string[];
   view?: RegExp;
+  /** The heading of the record's page or panel: the entry holds for that record only. */
+  record?: RegExp;
   sort: 'b' | 'c' | 'd';
   why: string;
   fault?: true;
@@ -42,6 +44,70 @@ const STAFF = [
 
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
+  {
+    screen: '/staff/leave/requests',
+    text: 'No documents attached.',
+    view: /first row/,
+    record: /^(Casual|Earned) leave/,
+    sort: 'b',
+    why: 'The list starts with the latest start date: planned casual or earned leave, sent without a paper.',
+  },
+  {
+    screen: '/staff/people/changes/[id]',
+    text: 'No document attached.',
+    record: /^Emergency contact/,
+    who: ['itsupport'],
+    sort: 'b',
+    why: 'Kiran’s change of emergency contact: the product asks for no proof of one.',
+  },
+  {
+    screen: '/staff/hiring/candidates/[id]',
+    text: 'No assessment has been sent.',
+    view: /Checks/,
+    record: /^Gaurav Demo-Bhatt/,
+    sort: 'b',
+    why: 'The team hired on two interviews; no assessment was used (checked: the story sends none).',
+  },
+  {
+    screen: '/staff/hiring/candidates/[id]',
+    text: 'No background check has been started.',
+    view: /Checks/,
+    record: /^Gaurav Demo-Bhatt/,
+    sort: 'b',
+    why: 'His offer still waits for the director; the story starts no check before an acceptance.',
+  },
+  {
+    screen: '/staff/payroll/runs/[id]',
+    text: 'Nobody is held in this run.',
+    view: /Adjustments and holds/,
+    record: /Engineering Private Limited/,
+    sort: 'b',
+    why: 'Every hold and award of the story is in the projects company (checked in VARIETY, pay.ts).',
+  },
+  {
+    screen: '/staff/payroll/runs/[id]',
+    text: 'None in this run.',
+    view: /Adjustments and holds/,
+    record: /Engineering Private Limited/,
+    sort: 'b',
+    why: 'Every hold and award of the story is in the projects company (checked in VARIETY, pay.ts).',
+  },
+  {
+    screen: '/staff/payroll/runs/[id]',
+    text: 'Nobody is held in this run.',
+    view: /Adjustments and holds/,
+    record: /Projects Private Limited monthly payroll/,
+    sort: 'b',
+    why: 'The projects company’s newest locked month has none: they are in the two months before it and in the current one.',
+  },
+  {
+    screen: '/staff/payroll/runs/[id]',
+    text: 'None in this run.',
+    view: /Adjustments and holds/,
+    record: /Projects Private Limited monthly payroll/,
+    sort: 'b',
+    why: 'The projects company’s newest locked month has none: they are in the two months before it and in the current one.',
+  },
   {
     screen: '/staff/people/exits/[id]',
     text: 'Not answered yet.',
@@ -216,6 +282,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The record before a first entry of its kind (a first emergency contact) had nothing.',
   },
   // ------------------------------------------------------------------------- someone else's
+  {
+    screen: '/staff/company',
+    text: 'No joiners this month or in the coming weeks.',
+    who: ['former'],
+    sort: 'c',
+    why: 'The former employee no longer sees colleagues.',
+  },
   {
     screen: '/staff/hiring/onboarding',
     text: 'No joiners yet',
@@ -551,10 +624,28 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------ product faults (own branch)
   {
+    screen: '/staff/attendance/verification',
+    text: 'Nobody reports to you in this period',
+    who: ['hradmin'],
+    sort: 'd',
+    why: 'Product fault: the screen opens on the other company’s period; the HR administrator’s team is in Pune.',
+    fault: true,
+    branch: 'claude/overtime-screen-says-why',
+  },
+  {
+    screen: '/staff/company',
+    text: 'No joiners this month or in the coming weeks.',
+    who: ['employee', 'interviewer', 'itsupport', 'officeadmin'],
+    sort: 'd',
+    why: 'Product fault: the Company page reads joiners through the viewer’s own scope (home/src/organisation.ts).',
+    fault: true,
+    branch: 'claude/company-joiners',
+  },
+  {
     screen: '/staff/attendance/overtime',
     text: 'No overtime in this period',
     sort: 'd',
-    why: 'Product fault: the screen does not say whether overtime was worked out, or that it needs a shift.',
+    why: 'Product fault: the screen opens on a past period that reading created empty, not on one with people.',
     fault: true,
     branch: 'claude/overtime-screen-says-why',
   },
@@ -571,7 +662,7 @@ export const ALLOWED: readonly Allowed[] = [
 /** The entry that allows an empty message on a screen for a sign-in, or null. */
 export function allowedFor(
   person: string,
-  row: { screen: string; view: string; text: string },
+  row: { screen: string; view: string; text: string; about?: string },
 ): Allowed | null {
   return (
     ALLOWED.find(
@@ -580,6 +671,7 @@ export function allowedFor(
         (typeof entry.text === 'string' ? entry.text === row.text : entry.text.test(row.text)) &&
         (!entry.who || entry.who.includes(person)) &&
         (!entry.view || entry.view.test(row.view)) &&
+        (!entry.record || entry.record.test(row.about ?? '')) &&
         (!entry.stale || STALE),
     ) ?? null
   );

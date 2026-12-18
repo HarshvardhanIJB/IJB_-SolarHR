@@ -44,4 +44,12 @@ if (process.env['E2E_STORY_AT_REAL_TIME'] === 'true') {
   delete env['E2E_PIN_REAL_MS'];
 }
 const result = spawnSync('pnpm', ['release'], { cwd: root, stdio: 'inherit', env });
-process.exit(result.status ?? 1);
+if (result.status !== 0) process.exit(result.status ?? 1);
+
+// The payslip and register PDFs a hosted site's worker draws: these tests run without a worker.
+const drawn = spawnSync(process.execPath, ['--import', 'tsx', 'src/draw-outputs.ts'], {
+  cwd: fileURLToPath(new URL('..', import.meta.url)),
+  stdio: 'inherit',
+  env,
+});
+process.exit(drawn.status ?? 1);

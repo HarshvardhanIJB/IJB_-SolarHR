@@ -5,6 +5,9 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq } from '@solarhr/db/orm';
 import {
   applications,
+  candidateNotes,
+  candidateReferences,
+  candidates,
   interviewScorecards,
   interviews,
   jobOpenings,
@@ -15,6 +18,8 @@ import {
   users,
 } from '@solarhr/db';
 import {
+  addNote,
+  addReference,
   APPLICATION_CONSENT,
   createOpening,
   createRequisition,
@@ -25,11 +30,13 @@ import {
   moveApplication,
   proposeDecision,
   publishOpening,
+  recordReferenceOutcome,
   RESUME_OWNER_TYPE,
   scheduleInterview,
   submitApplication,
   submitRequisition,
   submitScorecard,
+  updateCandidateProfile,
   updateOpening,
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
@@ -452,6 +459,89 @@ async function interviewedAndDecided(
   });
 }
 
+/** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
+async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
+  const [row] = await ctx.db
+    .select({ candidateId: applications.candidateId, confirmed: candidates.profileUpdatedAt })
+    .from(applications)
+    .innerJoin(candidates, eq(candidates.id, applications.candidateId))
+    .where(eq(applications.id, applicationId));
+  if (!row) return;
+  const { candidateId } = row;
+  if (!row.confirmed)
+    await ctx.as(HR, (s) =>
+      updateCandidateProfile(s, candidateId, {
+        totalYears: 4,
+        location: 'Pune',
+        skills: ['PVsyst', 'AutoCAD', 'String sizing', 'Earthing design'],
+        solarExperience: {
+          has: true,
+          years: 3,
+          projectKinds: ['Rooftop', 'Ground mount'],
+          evidence: 'Designed rooftop plants up to 2 MW. Invented for the demo.',
+        },
+        education: [
+          {
+            institution: 'Demo College of Engineering',
+            degree: 'B.E.',
+            fieldOfStudy: 'Electrical Engineering',
+            year: '2022',
+          },
+        ],
+        experience: [
+          {
+            employer: 'Demo Rooftop Designs (invented)',
+            title: 'Design Engineer',
+            from: '2022-07',
+            to: null,
+          },
+        ],
+      }),
+    );
+  const [note] = await ctx.db
+    .select({ id: candidateNotes.id })
+    .from(candidateNotes)
+    .where(eq(candidateNotes.candidateId, candidateId));
+  if (!note)
+    await ctx.as(HR, (s) =>
+      addNote(s, {
+        candidateId,
+        applicationId,
+        body: 'Can join in 30 days. Asked about site travel: about one week a month is fine.',
+      }),
+    );
+  const [reference] = await ctx.db
+    .select({ id: candidateReferences.id })
+    .from(candidateReferences)
+    .where(eq(candidateReferences.applicationId, applicationId));
+  if (reference) return;
+  for (const referee of [
+    {
+      name: 'Mohan Demo-Kelkar',
+      relationship: 'Reporting manager',
+      phone: '9000030021',
+      notes: 'Careful with drawings and meets his dates.',
+    },
+    {
+      name: 'Leena Demo-Sathe',
+      relationship: 'Project lead',
+      phone: '9000030022',
+      notes: 'Good on site questions; would work with him again.',
+    },
+  ]) {
+    const { notes, ...contact } = referee;
+    const { id } = await ctx.as(HR, (s) =>
+      addReference(s, {
+        applicationId,
+        organisation: 'Demo Rooftop Designs (invented)',
+        ...contact,
+      }),
+    );
+    await ctx.as(HR, (s) => recordReferenceOutcome(s, { id, outcome: 'positive', notes }));
+  }
+  tally.add('candidate files completed');
+}
+
 async function offerFor(
   ctx: StoryContext,
   tally: Tally,
@@ -619,6 +709,7 @@ export const hiringChapter: Chapter = {
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
       await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt', PUNE);
+      await part(tally, "Gaurav's file", () => candidateFile(ctx, tally, gaurav.id));
       await offerFor(ctx, tally, gaurav.id, {
         grade: 'L6',
         aboveBand: true,

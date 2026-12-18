@@ -43,7 +43,7 @@
   - Hema and Irfan;
   - the history leave of the payroll executive and the director (never added to a day already recorded).
 
-**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. The product faults name their fixing branch: `claude/policy-acknowledge` (staff asked to acknowledge a policy are sent to the joiner's welcome page) and `claude/overtime-screen-says-why` (the overtime screen cannot say whether overtime was worked out; the story works it out, yet the screen stayed empty in the sweep, cause not established). Take an entry off when its branch lands.
+**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. An entry about a record's page names the record. The product faults name their fixing branch: `claude/policy-acknowledge` (Acknowledge leads staff to the joiner's welcome page), `claude/overtime-screen-says-why` (overtime and verification open on an empty past period or the other company's) and `claude/company-joiners` (ordinary staff never see joiners on the Company page). Take an entry off when its branch lands.
 
 **How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
 - The next working day: "who is out" (today's sick leave).
@@ -53,5 +53,7 @@
 - About four weeks: new joiners on the celebrations page.
 
 Release at least weekly to keep the demo alive, and every two weeks at the most, with one release in the first days of each month. Birthdays and work anniversaries never go stale.
+
+**Run time.** A test holds the story's first run to three minutes. The story draws no payroll PDFs: the worker does, and for the browser tests `src/draw-outputs.ts` does after the release.
 
 **Left open.** The bonus run fills itself from April 2027. Joiners and new-joiner celebrations are monthly and go stale six weeks after a release.

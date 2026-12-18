@@ -1,5 +1,5 @@
 import { businessDate, createDelegation, isValidSensitive } from '@solarhr/core';
-import { and, desc, eq, gte, inArray, isNull, lte } from '@solarhr/db/orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
   approvalDelegations,
   assetHoldings,
@@ -177,7 +177,7 @@ async function storyPeople(ctx: StoryContext): Promise<Person[]> {
       stateCode: locations.stateCode,
     })
     .from(people)
-    .innerJoin(employments, and(eq(employments.personId, people.id), isNull(employments.endDate)))
+    .innerJoin(employments, and(eq(employments.personId, people.id), employedOn(ctx.today)))
     .innerJoin(
       positionVersions,
       and(
@@ -203,6 +203,9 @@ async function storyPeople(ctx: StoryContext): Promise<Person[]> {
 async function makerFor(ctx: StoryContext, person: Person): Promise<string> {
   return person.userId && person.userId === (await ctx.userId(HR)) ? HR_CHECKER : HR;
 }
+
+/** In service on a day: someone serving notice has an end date ahead and is still staff. */
+const employedOn = (day: string) => or(isNull(employments.endDate), gte(employments.endDate, day));
 
 /** Which list sections of a person already hold an active row. */
 async function listsHeld(ctx: StoryContext, personId: string) {
@@ -499,7 +502,7 @@ async function personOfLogin(ctx: StoryContext, key: string): Promise<string | n
   const [row] = await ctx.db
     .select({ id: people.id })
     .from(people)
-    .innerJoin(employments, and(eq(employments.personId, people.id), isNull(employments.endDate)))
+    .innerJoin(employments, and(eq(employments.personId, people.id), employedOn(ctx.today)))
     .where(and(eq(people.orgId, ctx.orgId), eq(people.userId, userId)));
   return row?.id ?? null;
 }

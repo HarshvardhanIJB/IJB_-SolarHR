@@ -1,4 +1,3 @@
-import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq, isNull, ne } from '@solarhr/db/orm';
 import {
   employments,
@@ -29,13 +28,12 @@ import {
 import {
   debitAccounts,
   generateBankFiles,
+  importPaymentResponse,
   listBankFiles,
   listLayouts,
   listPayments,
-  recordPaymentStatus,
   releaseBankFile,
   runOutputsSweep,
-  type OutputDeps,
 } from '@solarhr/module-payroll-outputs';
 import {
   approveSettlement,
@@ -440,7 +438,7 @@ async function advance(
     tally.add('runs locked');
     run = (await find())!;
     // Payslips, register and journal: what the worker's outputs job does (the PDFs wait for the worker).
-    await runOutputsSweep(ctx.db, { deps: outputDeps(), now: at });
+    await runOutputsSweep(ctx.db, { now: at });
     await part(tally, `settlement statement for ${month}`, async () => {
       const rows = (await leaverSettlements(ctx)).filter(
         (r) => r.legalEntityId === group.legalEntityId,
@@ -509,44 +507,41 @@ async function advance(
       }
     }
     const payments = await ctx.as(CHECKER, (s) => listPayments(s, { runId: run!.id }));
-    for (const payment of payments.filter((p) => p.status !== 'paid'))
+    // The bank's response file, read in once for the whole run. (Marking payments one by one lists
+    // and opens every payment of the run again after each.)
+    const unpaid = payments.filter((p) => p.status !== 'paid');
+    if (unpaid.length > 0) {
+      const day = payDate.split('-').reverse().join('/');
+      const text = [
+        'Reference,Status,Reason,Date,Bank reference',
+        ...unpaid.map((p) => `${p.reference},SUCCESS,,${day},`),
+      ].join('\n');
       await ctx.as(CHECKER, (s) =>
-        recordPaymentStatus(
+        importPaymentResponse(
           s,
-          { paymentId: payment.id, status: 'paid', date: payDate },
+          { runId: run!.id, layoutId: layout.id, text, commit: true },
           { now: paidAt },
         ),
       );
+    }
     tally.add('runs paid');
     // What the worker does once a run is paid: the payslips of salaries released in it are made.
-    await runOutputsSweep(ctx.db, { deps: outputDeps(), now: paidAt });
+    await runOutputsSweep(ctx.db, { now: paidAt });
   }
   return 'done';
 }
 
 /*
- * Payslip PDFs are drawn by the worker (it has a browser); with DEMO_STORY_RENDER=true (local runs,
- * the tests, the browser demo database) the story draws them itself, as it does offer letters.
+ * Payslip and register PDFs are drawn by the worker, never by the story: it has a browser and the
+ * release has none. The demo browser database has no worker, so `e2e-prepare` draws them after the
+ * release (`src/draw-outputs.ts`).
  */
-let renderer: ReturnType<typeof createChromiumPdfRenderer> | null = null;
-function outputDeps(): OutputDeps {
-  if (process.env['DEMO_STORY_RENDER'] !== 'true') return {};
-  renderer ??= createChromiumPdfRenderer();
-  return { renderer };
-}
 
 export const payChapter: Chapter = {
   key: 'pay',
   dependsOn: ['people', 'time'],
   order: ['runs paid', 'runs locked', 'runs made', 'runs kept'],
-  async run(ctx, tally) {
-    try {
-      await payMonths(ctx, tally);
-    } finally {
-      await renderer?.close();
-      renderer = null;
-    }
-  },
+  run: payMonths,
 };
 
 async function payMonths(ctx: StoryContext, tally: Tally) {
