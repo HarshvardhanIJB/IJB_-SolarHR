@@ -53,6 +53,11 @@ export function GoalRow({
                 <span data-testid="goal-locked">{t('locked')}</span>
               </Badge>
             )}
+            {goal.addedAfterLock && (
+              <Badge tone="accent">
+                <span data-testid="goal-added-late">{t('addedAfterLock')}</span>
+              </Badge>
+            )}
           </div>
           {goal.parentTitle && (
             <p className="mt-1.5 break-words text-callout text-text-2" data-testid="goal-aligned">

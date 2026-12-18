@@ -10,6 +10,8 @@
     "answersMissing": "Some required answers are still empty.",
     "changeDecided": "That change has already been decided.",
     "changeReason": "Say why the goal changes, in at least 5 characters.",
+    "additionReason": "Say why you add this goal after the lock date, in at least 5 characters.",
+    "notGoalWriter": "Only the person, their direct manager or HR can set or change this goal.",
     "checkinNote": "The note is too long (1,000 characters at most).",
     "confidence": "Choose how the goal is going.",
     "cycleClosed": "This review cycle is closed.",

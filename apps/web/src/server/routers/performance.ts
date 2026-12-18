@@ -176,6 +176,7 @@ const goals = router({
         targetValue: whole,
         weight: z.number().int().min(1).max(100),
         dueDate: date,
+        reason: text(500).nullish(),
       }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => createGoal(s, input))),

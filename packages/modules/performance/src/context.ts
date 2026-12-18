@@ -21,6 +21,20 @@ import { now as clockNow } from './clock';
 export const trustedSession = (s: ScopedSession): ScopedSession =>
   new ScopedSession(s.tx, systemActor(s.actor.orgId), getFieldCipher());
 
+/**
+ * The caller's session with only the grants held wider than their own team: what an HR desk or an
+ * administrator holds, and a line manager does not.
+ */
+export const deskSession = (s: ScopedSession): ScopedSession =>
+  new ScopedSession(
+    s.tx,
+    {
+      ...s.actor,
+      grants: s.actor.grants.filter((g) => g.scopeType !== 'self' && g.scopeType !== 'team'),
+    },
+    getFieldCipher(),
+  );
+
 /** The organisation's date now (never the browser's, never UTC). */
 export async function orgToday(s: ScopedSession, at?: Date): Promise<string> {
   const [org] = await s.tx

@@ -27,6 +27,7 @@
   },
   "row": {
     "locked": "Locked",
+    "addedAfterLock": "Added after the lock date",
     "alignedTo": "Aligned to {title}",
     "owner": "Owner: {name}",
     "measure": "{current} of {target}",
@@ -46,6 +47,7 @@
     "valueInvalid": "Type a whole number. For an amount, type rupees such as 250000 or 1200.50.",
     "nothingChanged": "Nothing has changed yet.",
     "lockedNote": "This goal is locked. Your change goes to your manager for agreement.",
+    "lockedNoteOther": "This goal is locked. Your change applies at once; the person is told and reads your reason.",
     "level": "Level",
     "levelFixed": "The level of a goal cannot be changed.",
     "title": "Title",
@@ -80,6 +82,8 @@
     "departmentSearch": "Search departments",
     "departmentEmpty": "No department found.",
     "reasonHint": "Say why the goal changes, in at least 5 characters. Your manager reads it.",
+    "reasonHintOther": "Say why the goal changes, in at least 5 characters. The person reads it.",
+    "addReasonHint": "The lock date has passed. Say why you add this goal, in at least 5 characters. The person reads it.",
     "create": "Add goal"
   },
   "owner": {
@@ -97,6 +101,7 @@
     "yours": "Your goal",
     "noOwner": "Not set for one person",
     "locked": "Locked",
+    "addedAfterLock": "Added after the lock date",
     "tabCheckins": "Check-ins",
     "tabAlignment": "Alignment",
     "tabChanges": "Changes",
@@ -110,7 +115,8 @@
     "lastCheckin": "Last check-in",
     "alignedTo": "Aligned to",
     "about": "About this goal",
-    "lockedExplain": "The lock date of this goal's cycle has passed. A change to the goal now needs your manager's agreement. Check-ins are still recorded."
+    "lockedExplain": "The lock date of this goal's cycle has passed. A change to the goal now needs your manager's agreement. Check-ins are still recorded.",
+    "lockedExplainOther": "The lock date of this goal's cycle has passed. A change by the person needs their manager's agreement; one by the manager or HR applies at once and the person is told. Check-ins are still recorded."
   },
   "checkin": {
     "title": "Check in",
@@ -156,8 +162,10 @@
     },
     "none": "No change has been made to this goal after its lock date.",
     "lockedHint": "The lock date has passed: a change you make now goes to your manager for agreement and appears here.",
-    "intro": "After the lock date a change to a goal waits for the manager's agreement. Each change keeps what the goal was, what it became and why.",
+    "lockedHintOther": "The lock date has passed: a change made now by the direct manager or HR applies at once and appears here.",
+    "intro": "After the lock date every change leaves a trail here: what the goal was, what it became and why. The person's own change waits for the manager's agreement; one by the manager or HR applies at once.",
     "requestedBy": "Asked by {name} on {when}",
+    "addedBy": "Added by {name} on {when}",
     "reason": "Why:",
     "decided": "Decided on {when}",
     "comment": "Comment: {comment}",
@@ -181,6 +189,7 @@
     "loading": "Loading the change",
     "backToGoal": "Back to the goal",
     "requestedBy": "Asked by {name} on {when}",
+    "addedBy": "Added by {name} on {when}",
     "openGoal": "Open the goal: {title}",
     "what": "What changes",
     "why": "Why",

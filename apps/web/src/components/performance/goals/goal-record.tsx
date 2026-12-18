@@ -115,6 +115,11 @@ export function GoalRecord({ goalId }: { goalId: string }) {
                 <span data-testid="goal-locked">{t('locked')}</span>
               </Badge>
             )}
+            {goal.addedAfterLock && (
+              <Badge tone="accent">
+                <span data-testid="goal-added-late">{t('addedAfterLock')}</span>
+              </Badge>
+            )}
           </span>
         ),
       }}
@@ -157,7 +162,14 @@ export function GoalRecord({ goalId }: { goalId: string }) {
               </p>
             </Card>
           )}
-          {goal.locked && <Banner tone="info" title={t('lockedExplain')} />}
+          {goal.locked && (
+            <Banner
+              tone="info"
+              title={t(
+                goal.level === 'individual' && !goal.mine ? 'lockedExplainOther' : 'lockedExplain',
+              )}
+            />
+          )}
         </>
       }
     >
@@ -421,7 +433,11 @@ function ChangesPanel({ goal, changes }: { goal: GoalView; changes: GoalDetail['
     return (
       <div className="flex flex-col gap-2" data-testid="goal-changes">
         <p className="text-callout text-text-2">{t('none')}</p>
-        {goal.locked && <p className="text-callout text-text-2">{t('lockedHint')}</p>}
+        {goal.locked && (
+          <p className="text-callout text-text-2">
+            {t(goal.level === 'individual' && !goal.mine ? 'lockedHintOther' : 'lockedHint')}
+          </p>
+        )}
       </div>
     );
   }
@@ -432,7 +448,7 @@ function ChangesPanel({ goal, changes }: { goal: GoalView; changes: GoalDetail['
         <Card key={change.id} padding="md" data-testid="goal-change" data-status={change.status}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="text-callout text-text-2">
-              {t('requestedBy', {
+              {t(change.added ? 'addedBy' : 'requestedBy', {
                 name: change.requestedByName ?? '—',
                 when: whenText(change.createdAt),
               })}

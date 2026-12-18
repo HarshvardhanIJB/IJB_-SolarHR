@@ -116,7 +116,10 @@ export function GoalChangePage({ changeId }: { changeId: string }) {
         <div className="flex flex-col gap-6">
           <Card padding="md">
             <p className="text-callout text-text-2" data-testid="change-requested-by">
-              {t('requestedBy', { name: c.requestedByName ?? '—', when: whenText(c.createdAt) })}
+              {t(c.added ? 'addedBy' : 'requestedBy', {
+                name: c.requestedByName ?? '—',
+                when: whenText(c.createdAt),
+              })}
             </p>
             <p className="mt-2 text-callout">
               <Link

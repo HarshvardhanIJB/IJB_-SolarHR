@@ -52,6 +52,7 @@ const FIELD_OF_ERROR: Record<string, FieldName> = {
   goalDepartment: 'department',
   goalParent: 'parent',
   changeReason: 'reason',
+  additionReason: 'reason',
 };
 
 interface EditPatch {
@@ -128,6 +129,10 @@ export function GoalForm({
   const [ownReason, setOwnReason] = useState('');
   const reason = reasonProp ?? ownReason;
   const setReason = onReasonChange ?? setOwnReason;
+  // The server says when a new goal comes after the lock date and needs a reason.
+  const [lateAddition, setLateAddition] = useState(false);
+  // Somebody else's locked goal: the manager or HR changes it on their own word, with a reason.
+  const forSomeoneElse = goal !== undefined && goal.level === 'individual' && !goal.mine;
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -175,6 +180,7 @@ export function GoalForm({
       error instanceof TRPCClientError
         ? String(error.message).replace(/^errors\.performance\./, '')
         : '';
+    if (code === 'additionReason') setLateAddition(true);
     const field = FIELD_OF_ERROR[code];
     if (field) {
       const next: Errors = {};
@@ -227,6 +233,7 @@ export function GoalForm({
     if (!goal && level === 'department' && !departmentId)
       problems.department = terr('goalDepartment');
     if (goal?.locked && reason.trim().length < 5) problems.reason = terr('changeReason');
+    if (!goal && lateAddition && reason.trim().length < 5) problems.reason = terr('additionReason');
     setErrors(problems);
     setFormError(null);
     if (Object.keys(problems).length > 0 || start === null || target === null || !dueDate) return;
@@ -244,6 +251,7 @@ export function GoalForm({
         targetValue: target,
         weight,
         dueDate,
+        ...(lateAddition && individual ? { reason: reason.trim() } : {}),
       });
       return;
     }
@@ -288,7 +296,7 @@ export function GoalForm({
       )}
       {goal?.locked && (
         <div data-testid="goal-locked-note">
-          <Banner tone="warning" title={t('lockedNote')} />
+          <Banner tone="warning" title={t(forSomeoneElse ? 'lockedNoteOther' : 'lockedNote')} />
         </div>
       )}
 
@@ -440,11 +448,22 @@ export function GoalForm({
       )}
 
       {!goal && individual && access.wideManage && (
-        <OwnerPicker value={owner} onChange={setOwner} />
+        <OwnerPicker
+          value={owner}
+          onChange={(next) => {
+            setOwner(next);
+            setLateAddition(false);
+          }}
+        />
       )}
 
-      {goal?.locked && (
-        <Field label={tc('reason')} required hint={t('reasonHint')} error={errors.reason}>
+      {(goal?.locked || (!goal && lateAddition && individual)) && (
+        <Field
+          label={tc('reason')}
+          required
+          hint={t(!goal ? 'addReasonHint' : forSomeoneElse ? 'reasonHintOther' : 'reasonHint')}
+          error={errors.reason}
+        >
           <Textarea
             value={reason}
             onChange={(event) => setReason(event.target.value)}

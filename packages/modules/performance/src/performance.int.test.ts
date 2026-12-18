@@ -44,6 +44,7 @@ import {
   excludePerson,
   includePerson,
   feedbackAbout,
+  getGoal,
   getReview,
   giveFeedback,
   listGoals,
@@ -372,11 +373,6 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       );
       expect(direct.applied).toBe(true);
       expect(direct.changeId).not.toBeNull();
-      // Someone further up the line is not that manager: their change waits for the manager too.
-      const skip = await as(head, (s) =>
-        updateGoal(s, balaGoal, { weight: 45 }, 'Asked from two levels up'),
-      );
-      expect(skip.applied).toBe(false);
       const bad = await rejection(
         as(bala, (s) =>
           createGoal(s, {
@@ -392,6 +388,87 @@ describe.skipIf(!gate.available)('performance (database)', () => {
         ),
       );
       expect(bad?.code).toBe('errors.performance.goalLocked');
+      pin('2026-11-15');
+    });
+
+    it('further up the line reads a goal and writes nothing, before the lock date or after', async () => {
+      const writes: ((s: ScopedSession) => Promise<unknown>)[] = [
+        (s) =>
+          createGoal(s, {
+            level: 'individual',
+            ownerPersonId: team.persons.bala,
+            title: 'Set from two levels up',
+            cycleId,
+            unit: 'count',
+            startValue: 0n,
+            targetValue: 1n,
+            weight: 1,
+            dueDate: '2027-03-31',
+            reason: 'Asked from two levels up',
+          }),
+        (s) => updateGoal(s, balaGoal, { title: 'Renamed from above' }, 'Asked from two levels up'),
+        (s) => checkIn(s, balaGoal, { value: 1n, confidence: 'on_track' }),
+      ];
+      for (const date of ['2026-11-20', '2027-01-12']) {
+        pin(date);
+        const seen = await as(head, (s) => listGoals(s, { view: 'team' }));
+        expect(seen.find((g) => g.id === balaGoal)).toMatchObject({ canManage: false });
+        for (const write of writes)
+          expect((await rejection(as(head, write)))?.code).toBe('errors.performance.notGoalWriter');
+      }
+      const direct = await as(lead, (s) => listGoals(s, { view: 'team' }));
+      expect(direct.find((g) => g.id === balaGoal)).toMatchObject({ canManage: true });
+      pin('2026-11-15');
+    });
+
+    it('a goal the manager or HR adds after the lock date needs a reason, is told to the person and marked', async () => {
+      pin('2027-01-15');
+      const late = {
+        level: 'individual' as const,
+        ownerPersonId: team.persons.bala,
+        cycleId,
+        unit: 'count' as const,
+        startValue: 0n,
+        targetValue: 2n,
+        weight: 5,
+        dueDate: '2027-03-31',
+      };
+      for (const writer of [lead, hr]) {
+        const bare = await rejection(
+          as(writer, (s) => createGoal(s, { ...late, title: 'No reason given' })),
+        );
+        expect(bare?.code).toBe('errors.performance.additionReason');
+      }
+      const reason = 'The new site was won after the lock date';
+      const added = await as(lead, (s) =>
+        createGoal(s, { ...late, title: 'Cover the new site', reason }),
+      );
+      expect(added.addedAfterLock).toBe(true);
+      const mine = await as(bala, (s) => listGoals(s, { view: 'mine' }));
+      expect(mine.find((g) => g.id === added.id)?.addedAfterLock).toBe(true);
+      expect(mine.find((g) => g.id === balaGoal)?.addedAfterLock).toBe(false);
+      const detail = await as(bala, (s) => getGoal(s, added.id));
+      expect(detail.changes).toMatchObject([{ added: true, status: 'approved', reason }]);
+
+      const told = (event: string) =>
+        db()
+          .select()
+          .from(notifications)
+          .where(and(eq(notifications.eventKey, event), eq(notifications.userId, bala.userId!)));
+      expect(await told('performance.goal.added_after_lock')).toHaveLength(1);
+      const [entry] = await db()
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityId, detail.changes[0]!.id));
+      expect(entry?.action).toBe('performance.goal.add_after_lock');
+      expect(JSON.stringify(entry)).toContain(reason);
+
+      // HR's change applies at once too, with its reason, and the person is told.
+      const fromHr = await as(hr, (s) =>
+        updateGoal(s, added.id, { targetValue: 3n }, 'Target corrected by HR'),
+      );
+      expect(fromHr.applied).toBe(true);
+      expect(await told('performance.goal.changed_after_lock')).not.toHaveLength(0);
       pin('2026-11-15');
     });
   });

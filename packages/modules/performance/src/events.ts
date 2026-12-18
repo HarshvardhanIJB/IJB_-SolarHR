@@ -12,7 +12,25 @@ const event = (key: string, variables: string[], title: string, body: string) =>
     english: { title, body },
   });
 
+const goalEvent = (key: string, title: string, body: string) =>
+  defineNotificationEvent({
+    key: `performance.goal.${key}`,
+    variables: ['cycle'],
+    defaultChannels: ['in_app'],
+    english: { title, body },
+  });
+
 export const performanceEvents = {
+  goalAddedAfterLock: goalEvent(
+    'added_after_lock',
+    'A goal was added for you',
+    'A goal was added for you after the lock date of {{cycle}}. Open it to read why.',
+  ),
+  goalChangedAfterLock: goalEvent(
+    'changed_after_lock',
+    'Your goal was changed',
+    'One of your goals was changed after the lock date of {{cycle}}. Open it to read why.',
+  ),
   cycleOpened: event(
     'cycle_opened',
     ['cycle'],

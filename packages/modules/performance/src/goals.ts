@@ -16,6 +16,7 @@ import {
   NotFoundError,
   ValidationError,
   hasPermission,
+  notify,
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
@@ -31,7 +32,17 @@ import {
   type GoalUnit,
 } from './constants';
 import { now as clockNow } from './clock';
-import { inScope, orgToday, ownPersonOrNull, personNames, seatBook } from './context';
+import {
+  deskSession,
+  inScope,
+  orgToday,
+  ownPersonOrNull,
+  personNames,
+  seatBook,
+  userOf,
+  type OwnPerson,
+} from './context';
+import { performanceEvents } from './events';
 import { performancePermissions as p } from './permissions';
 import { isGoalLocked, progressPercent, weightLeft } from './pure';
 
@@ -39,9 +50,11 @@ import { isGoalLocked, progressPercent, weightLeft } from './pure';
  * Goals. company → department → individual: a goal aligns to the one above it. A goal has a measure
  * (start, target, unit), a weight, a due date and an owner; progress comes from the latest check-in
  * (check-ins are never edited). Reading: company and department goals are visible to every staff
- * member; an individual goal to the people `performance.goal.read` reaches. After the lock date of
- * a goal's cycle a change needs the manager's agreement (an approval of the goal change) and leaves
- * its trail on the change row and in the audit log.
+ * member; an individual goal to the people `performance.goal.read` reaches. A person's goal is
+ * written by the person, their direct manager and HR; further up the line reads it. After the lock
+ * date of a goal's cycle every change leaves its trail on a change row and in the audit log: the
+ * person's own waits for the manager's agreement (an approval); the manager's or HR's, an addition
+ * included, needs a reason, applies at once and is told to the person.
  */
 
 export interface GoalView {
@@ -71,6 +84,8 @@ export interface GoalView {
   locked: boolean;
   /** The viewer may change it (through the manager's agreement when locked) or check in on it. */
   canManage: boolean;
+  /** Added by the manager or HR after the cycle's lock date. */
+  addedAfterLock: boolean;
   /** The goal is the viewer's own. */
   mine: boolean;
 }
@@ -121,10 +136,14 @@ async function cycleLock(
   s: ScopedSession,
   cycleId: string | null,
   today: string,
-): Promise<{ locked: boolean; lockDate: string | null; closed: boolean }> {
-  if (!cycleId) return { locked: false, lockDate: null, closed: false };
+): Promise<{ locked: boolean; lockDate: string | null; closed: boolean; name: string }> {
+  if (!cycleId) return { locked: false, lockDate: null, closed: false, name: '' };
   const [cycle] = await s.tx
-    .select({ lock: performanceCycles.goalLockDate, status: performanceCycles.status })
+    .select({
+      lock: performanceCycles.goalLockDate,
+      status: performanceCycles.status,
+      name: performanceCycles.name,
+    })
     .from(performanceCycles)
     .where(and(eq(performanceCycles.orgId, s.actor.orgId), eq(performanceCycles.id, cycleId)));
   if (!cycle) throw new NotFoundError('errors.performance.cycleNotFound');
@@ -132,6 +151,7 @@ async function cycleLock(
     locked: isGoalLocked(cycle.lock, today),
     lockDate: cycle.lock,
     closed: cycle.status === 'closed',
+    name: cycle.name,
   };
 }
 
@@ -151,11 +171,33 @@ async function canRead(s: ScopedSession, goal: PerformanceGoalRow): Promise<bool
   return goal.ownerPersonId ? inScope(s, goal.ownerPersonId, p['performance.goal.read']) : false;
 }
 
+/** Who writes a person's goal: the person, their direct manager, or HR. Nobody else. */
+type GoalWriter = 'person' | 'manager' | 'hr';
+
+async function goalWriter(
+  s: ScopedSession,
+  ownerPersonId: string,
+  own: OwnPerson | null,
+  today: string,
+): Promise<GoalWriter | null> {
+  if (!hasPermission(s.actor, p['performance.goal.manage'])) return null;
+  if (own?.personId === ownerPersonId) return 'person';
+  // The direct manager is the reporting line's own answer, not anyone who has the person in scope.
+  if (
+    own &&
+    (await seatBook(s, today)).byPerson.get(ownerPersonId)?.managerPersonId === own.personId &&
+    (await inScope(s, ownerPersonId, p['performance.goal.read']))
+  )
+    return 'manager';
+  return (await inScope(deskSession(s), ownerPersonId, p['performance.goal.manage'])) ? 'hr' : null;
+}
+
 /** Whether the viewer may set, change or check in on a goal. */
 async function canManage(s: ScopedSession, goal: PerformanceGoalRow): Promise<boolean> {
   if (goal.level !== 'individual') return hasPermission(s.actor, p['performance.goal.org.manage']);
-  if (!hasPermission(s.actor, p['performance.goal.manage']) || !goal.ownerPersonId) return false;
-  return inScope(s, goal.ownerPersonId, p['performance.goal.manage']);
+  if (!goal.ownerPersonId) return false;
+  const own = await ownPersonOrNull(s);
+  return (await goalWriter(s, goal.ownerPersonId, own, await orgToday(s))) !== null;
 }
 
 async function requireRead(s: ScopedSession, id: string): Promise<PerformanceGoalRow> {
@@ -170,7 +212,10 @@ async function requireManage(
   lock = false,
 ): Promise<PerformanceGoalRow> {
   const goal = await requireRead(s, id);
-  if (!(await canManage(s, goal))) throw new AccessDeniedError();
+  if (!(await canManage(s, goal)))
+    throw goal.level === 'individual'
+      ? new AccessDeniedError('errors.performance.notGoalWriter')
+      : new AccessDeniedError();
   return lock ? loadGoal(s, id, true) : goal;
 }
 
@@ -213,19 +258,44 @@ async function viewsOf(s: ScopedSession, rows: PerformanceGoalRow[]): Promise<Go
       );
     for (const row of found) locks.set(row.id, row.lock);
   }
-  // Which owners the viewer may manage goals of: one read of people under the permission's scope.
-  let managed = new Set<string>();
-  if (hasPermission(s.actor, p['performance.goal.manage'])) {
-    const condition = await personCondition(s, p['performance.goal.manage']);
-    const owners = [...new Set(rows.map((r) => r.ownerPersonId).filter((x): x is string => !!x))];
-    if (owners.length > 0) {
+  // Whose goals the viewer writes: their own, their direct reports', and all an HR desk reaches.
+  const managed = new Set<string>();
+  const owners = [...new Set(rows.map((r) => r.ownerPersonId).filter((x): x is string => !!x))];
+  if (hasPermission(s.actor, p['performance.goal.manage']) && owners.length > 0) {
+    const desk = deskSession(s);
+    if (hasPermission(desk.actor, p['performance.goal.manage'])) {
+      const condition = await personCondition(desk, p['performance.goal.manage']);
       const found = await s.tx
         .select({ id: people.id })
         .from(people)
         .where(and(condition, inArray(people.id, owners)));
-      managed = new Set(found.map((r) => r.id));
+      for (const row of found) managed.add(row.id);
+    }
+    if (own) {
+      managed.add(own.personId);
+      const rest = owners.filter((id) => !managed.has(id));
+      if (rest.length > 0) {
+        const book = await seatBook(s, today);
+        for (const id of rest)
+          if (book.byPerson.get(id)?.managerPersonId === own.personId) managed.add(id);
+      }
     }
   }
+  // An addition after the lock date is the change row with nothing before it.
+  const additions = await s.tx
+    .select({ goalId: performanceGoalChanges.goalId })
+    .from(performanceGoalChanges)
+    .where(
+      and(
+        eq(performanceGoalChanges.orgId, s.actor.orgId),
+        inArray(
+          performanceGoalChanges.goalId,
+          rows.map((r) => r.id),
+        ),
+        sql`${performanceGoalChanges.before} = '{}'::jsonb`,
+      ),
+    );
+  const added = new Set(additions.map((a) => a.goalId));
   const orgManage = hasPermission(s.actor, p['performance.goal.org.manage']);
   return rows.map((r) => ({
     id: r.id,
@@ -254,6 +324,7 @@ async function viewsOf(s: ScopedSession, rows: PerformanceGoalRow[]): Promise<Go
       r.level === 'individual'
         ? r.ownerPersonId !== null && managed.has(r.ownerPersonId)
         : orgManage,
+    addedAfterLock: added.has(r.id),
     mine: own !== null && r.ownerPersonId === own.personId,
   }));
 }
@@ -345,6 +416,8 @@ export interface GoalInput {
   targetValue: bigint;
   weight: number;
   dueDate: string;
+  /** Needed when the manager or HR adds a goal after the lock date. */
+  reason?: string | null | undefined;
 }
 
 const ABOVE: Record<GoalLevel, GoalLevel[]> = {
@@ -369,12 +442,18 @@ export async function createGoal(s: ScopedSession, input: GoalInput): Promise<Go
   let ownerPersonId: string | null;
   let departmentId: string | null = input.departmentId ?? null;
   let legalEntityId: string | null = null;
+  let writer: GoalWriter | null = null;
   if (input.level === 'individual') {
     ownerPersonId = input.ownerPersonId ?? own?.personId ?? null;
     if (!ownerPersonId) throw new NotFoundError('errors.performance.noPerson');
     if (!hasPermission(s.actor, p['performance.goal.manage'])) throw new AccessDeniedError();
-    if (!(await inScope(s, ownerPersonId, p['performance.goal.manage'])))
+    writer = await goalWriter(s, ownerPersonId, own, today);
+    if (!writer) {
+      // Someone who may read the person's goals learns these are not theirs to set; others nothing.
+      if (await inScope(s, ownerPersonId, p['performance.goal.read']))
+        throw new AccessDeniedError('errors.performance.notGoalWriter');
       throw new NotFoundError('errors.performance.personNotFound');
+    }
     const book = await seatBook(s, today);
     const seat = book.byPerson.get(ownerPersonId);
     departmentId = seat?.departmentId ?? null;
@@ -427,9 +506,13 @@ export async function createGoal(s: ScopedSession, input: GoalInput): Promise<Go
   }
   const lock = await cycleLock(s, cycleId, today);
   if (lock.closed) throw new ConflictError('errors.performance.cycleClosed');
-  // After the lock date a person does not add goals to their own cycle on their own say-so.
-  if (lock.locked && input.level === 'individual' && ownerPersonId === own?.personId)
-    throw new ConflictError('errors.performance.goalLocked');
+  // After the lock date a person does not add goals to their own cycle on their own say-so; their
+  // manager or HR does, and says why.
+  const lateAddition = lock.locked && input.level === 'individual';
+  if (lateAddition && writer === 'person') throw new ConflictError('errors.performance.goalLocked');
+  const why = (input.reason ?? '').trim();
+  if (lateAddition && (why.length < 5 || why.length > 500))
+    throw new ValidationError('errors.performance.additionReason');
 
   if (input.level === 'individual' && ownerPersonId) {
     const existing = await s.tx
@@ -483,7 +566,64 @@ export async function createGoal(s: ScopedSession, input: GoalInput): Promise<Go
       target: row!.targetValue.toString(),
     },
   });
+  if (lateAddition) await recordLateAddition(s, row!, why, lock.name);
   return (await viewsOf(s, [row!]))[0]!;
+}
+
+/** Tells the owner of a goal about a change somebody else made after the lock date. */
+async function tellOwner(
+  s: ScopedSession,
+  goal: PerformanceGoalRow,
+  event: typeof performanceEvents.goalAddedAfterLock,
+  cycle: string,
+): Promise<void> {
+  const login = goal.ownerPersonId ? await userOf(s, goal.ownerPersonId) : null;
+  if (!login || login === s.actor.userId) return;
+  await notify(s, {
+    event,
+    recipients: [login],
+    vars: { cycle },
+    link: { path: `/staff/performance/goals/${goal.id}` },
+  });
+}
+
+/** A goal added after the lock date: its trail row (nothing before it), the audit entry, a word to the person. */
+async function recordLateAddition(
+  s: ScopedSession,
+  goal: PerformanceGoalRow,
+  why: string,
+  cycle: string,
+): Promise<void> {
+  const added = patchToJson({
+    title: goal.title,
+    startValue: goal.startValue,
+    targetValue: goal.targetValue,
+    weight: goal.weight,
+    dueDate: goal.dueDate,
+  });
+  const [change] = await s.tx
+    .insert(performanceGoalChanges)
+    .values({
+      orgId: s.actor.orgId,
+      goalId: goal.id,
+      subjectPersonId: goal.ownerPersonId,
+      patch: added,
+      before: {},
+      reason: why,
+      status: 'approved',
+      requestedBy: s.actor.userId!,
+      decidedBy: s.actor.userId,
+      decidedAt: clockNow(),
+    })
+    .returning();
+  await s.audit({
+    action: 'performance.goal.add_after_lock',
+    entityType: AUDIT.goalChange,
+    entityId: change!.id,
+    after: added,
+    metadata: { goalId: goal.id, reason: why },
+  });
+  await tellOwner(s, goal, performanceEvents.goalAddedAfterLock, cycle);
 }
 
 function applyFields(
@@ -619,9 +759,9 @@ export interface ChangeOutcome {
 
 /**
  * Changes a goal. Before its cycle's lock date (or with no cycle) the change applies at once. After
- * it, a manager changing a goal of someone in their line is the agreement itself (recorded as an
- * approved change); anyone else files a change for the manager to agree. Either way the change row
- * keeps what it was and what it became, with the reason.
+ * it, a change by the direct manager or HR applies at once (recorded as an approved change, and the
+ * person is told); the person's own waits for the manager's agreement. Either way the change row keeps
+ * what it was and what it became, with the reason.
  */
 export async function updateGoal(
   s: ScopedSession,
@@ -658,12 +798,19 @@ export async function updateGoal(
   const why = (reason ?? '').trim();
   if (why.length < 5) throw new ValidationError('errors.performance.changeReason');
   const own = await ownPersonOrNull(s);
-  // The agreement is the direct manager's (the one the approval would go to): someone further up
-  // the line, or HR, asks for it like anyone else.
-  const isLineManager =
-    goal.ownerPersonId !== null &&
-    own !== null &&
-    (await seatBook(s, today)).byPerson.get(goal.ownerPersonId)?.managerPersonId === own.personId;
+  // Who makes the change on their own word: for a person's goal their direct manager or HR; for a
+  // company or department goal with an owner, the owner's direct manager.
+  let by: 'manager' | 'hr' | null = null;
+  if (goal.level === 'individual' && goal.ownerPersonId) {
+    const writer = await goalWriter(s, goal.ownerPersonId, own, today);
+    by = writer === 'manager' || writer === 'hr' ? writer : null;
+  } else if (
+    goal.ownerPersonId &&
+    own &&
+    (await seatBook(s, today)).byPerson.get(goal.ownerPersonId)?.managerPersonId === own.personId
+  ) {
+    by = 'manager';
+  }
   const [change] = await s.tx
     .insert(performanceGoalChanges)
     .values({
@@ -673,26 +820,27 @@ export async function updateGoal(
       patch: patchToJson(patch),
       before,
       reason: why,
-      status: isLineManager ? 'approved' : 'pending',
+      status: by ? 'approved' : 'pending',
       requestedBy: s.actor.userId!,
-      decidedBy: isLineManager ? s.actor.userId : null,
-      decidedAt: isLineManager ? clockNow() : null,
-      decisionComment: isLineManager ? 'Made by the manager' : null,
+      decidedBy: by ? s.actor.userId : null,
+      decidedAt: by ? clockNow() : null,
+      decisionComment: by ? (by === 'hr' ? 'Made by HR' : 'Made by the manager') : null,
     })
     .returning();
-  if (isLineManager) {
+  if (by) {
     await s.tx
       .update(performanceGoals)
       .set({ ...applyFields(goal, patch), updatedBy: s.actor.userId })
       .where(eq(performanceGoals.id, goal.id));
     await s.audit({
-      action: 'performance.goal.change_by_manager',
+      action: `performance.goal.change_by_${by}`,
       entityType: AUDIT.goalChange,
       entityId: change!.id,
       before,
       after: patchToJson(patch),
-      metadata: { goalId: goal.id },
+      metadata: { goalId: goal.id, reason: why },
     });
+    await tellOwner(s, goal, performanceEvents.goalChangedAfterLock, lock.name);
     return {
       applied: true,
       changeId: change!.id,
@@ -796,6 +944,8 @@ export interface GoalChangeView {
   createdAt: string;
   decidedAt: string | null;
   decisionComment: string | null;
+  /** The row records a goal added after the lock date, not a change to one. */
+  added: boolean;
   /** The approval request that decides it (for the approvals screen). */
   requestId: string | null;
 }
@@ -865,6 +1015,7 @@ async function changeViews(
     createdAt: change.createdAt.toISOString(),
     decidedAt: change.decidedAt ? change.decidedAt.toISOString() : null,
     decisionComment: change.decisionComment,
+    added: Object.keys(change.before).length === 0,
     requestId: requestOf.get(change.id) ?? null,
   }));
 }
