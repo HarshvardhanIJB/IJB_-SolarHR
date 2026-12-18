@@ -101,6 +101,18 @@ export function daysWithoutShift(
     .sort();
 }
 
+/** What a period with no overtime rows says: each case asks something different of the reader. */
+export function emptyOvertimeReason(period: {
+  computed: boolean;
+  closed: boolean;
+  canCompute: boolean;
+}): 'computedNothing' | 'closedNotComputed' | 'notComputed' | 'notComputedOthers' {
+  if (period.computed) return 'computedNothing';
+  // A closed period offers no button, so it must not tell the reader to press one.
+  if (period.closed) return 'closedNotComputed';
+  return period.canCompute ? 'notComputed' : 'notComputedOthers';
+}
+
 // ---------------------------------------------------------------------------------------------
 // The statutory limit (a flag only: it never changes what is counted)
 

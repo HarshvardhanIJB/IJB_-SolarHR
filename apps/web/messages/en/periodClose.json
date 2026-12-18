@@ -390,6 +390,8 @@
     "notComputedText": "Choose Work out overtime to count it from the daily records. Until then this page has nothing to show.",
     "notComputedOthersTitle": "Overtime has not been worked out yet",
     "notComputedOthersText": "It appears here once HR or a manager has worked it out for this period.",
+    "closedNotComputedTitle": "Overtime was not worked out before this period closed",
+    "closedNotComputedText": "A closed period is not changed. Overtime can be worked out for it only if HR reopens the period.",
     "noShiftTitle": "{count, plural, one {# person has working days without a shift} other {# people have working days without a shift}}",
     "noShiftText": "Nothing is expected on a day without a shift, so no overtime is counted for it. Give them a shift, or set a default roster in Attendance settings.",
     "noShiftLink": "Open the rosters",

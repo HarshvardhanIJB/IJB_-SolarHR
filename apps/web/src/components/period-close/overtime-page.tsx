@@ -1,5 +1,6 @@
 'use client';
 
+import { emptyOvertimeReason } from '@solarhr/module-period-close/client';
 import {
   Avatar,
   Badge,
@@ -31,6 +32,7 @@ import {
   usePeriodChoice,
   usePeriodLabel,
   type OvertimeRow,
+  type OvertimeStatus,
 } from './hooks';
 import { PeriodPicker, PeriodStatusBadge } from './period-picker';
 
@@ -60,7 +62,6 @@ export function OvertimePage() {
     { enabled: period !== null && access.overtime, retry: false },
   );
   const attendance = useAttendanceAccess();
-  const locale = useLocale();
   const compute = trpc.periodClose.overtime.compute.useMutation({
     onSuccess: (r) => {
       toast({ title: t('computedToast', { submitted: r.submitted }), tone: 'positive' });
@@ -130,25 +131,8 @@ export function OvertimePage() {
           </Banner>
         </div>
       )}
-      {rows.data && rows.data.length === 0 && status.data && !status.data.computed && (
-        <div data-testid="not-computed">
-          <EmptyState
-            illustration="chart"
-            title={status.data.canCompute ? t('notComputedTitle') : t('notComputedOthersTitle')}
-            description={status.data.canCompute ? t('notComputedText') : t('notComputedOthersText')}
-          />
-        </div>
-      )}
-      {rows.data && rows.data.length === 0 && status.data?.computed && (
-        <div data-testid="computed-nothing">
-          <EmptyState
-            illustration="chart"
-            title={t('emptyTitle')}
-            description={t('emptyText', {
-              date: status.data.ranOn ? formatDay(status.data.ranOn, locale) : '',
-            })}
-          />
-        </div>
+      {rows.data && rows.data.length === 0 && status.data && (
+        <NoOvertime status={status.data} closed={closed} />
       )}
       {rows.data && rows.data.length > 0 && (
         <>
@@ -162,6 +146,26 @@ export function OvertimePage() {
       )}
       {open && <OvertimeSheet row={open} onClose={() => setOpen(null)} />}
     </Page>
+  );
+}
+
+/** Why the list is empty: not worked out, closed without it, or worked out and nobody had any. */
+function NoOvertime({ status, closed }: { status: OvertimeStatus; closed: boolean }) {
+  const t = useTranslations('periodClose.overtime');
+  const locale = useLocale();
+  const reason = emptyOvertimeReason({ ...status, closed });
+  const ranOn = status.ranOn ? formatDay(status.ranOn, locale) : '';
+  const messages = {
+    computedNothing: { title: t('emptyTitle'), text: t('emptyText', { date: ranOn }) },
+    closedNotComputed: { title: t('closedNotComputedTitle'), text: t('closedNotComputedText') },
+    notComputed: { title: t('notComputedTitle'), text: t('notComputedText') },
+    notComputedOthers: { title: t('notComputedOthersTitle'), text: t('notComputedOthersText') },
+  };
+  const { title, text } = messages[reason];
+  return (
+    <div data-testid={status.computed ? 'computed-nothing' : 'not-computed'}>
+      <EmptyState illustration="chart" title={title} description={text} />
+    </div>
   );
 }
 

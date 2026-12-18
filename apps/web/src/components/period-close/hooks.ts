@@ -22,6 +22,7 @@ export type CheckRow = ChecksView['checks'][number];
 export type RegisterView = All['periodClose']['register']['get'];
 export type PayableRow = RegisterView['people'][number];
 export type OvertimeRow = All['periodClose']['overtime']['list'][number];
+export type OvertimeStatus = All['periodClose']['overtime']['status'];
 export type CloseRequest = All['periodClose']['close']['requests'][number];
 export type AdjustmentRow = All['periodClose']['adjustments']['list'][number];
 export type SettingsRow = All['periodClose']['settings']['list'][number];

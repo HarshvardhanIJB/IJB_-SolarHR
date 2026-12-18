@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chooseDefaultPeriod, daysWithoutShift, namesCompany, type ChoosablePeriod } from './index';
+import {
+  chooseDefaultPeriod,
+  daysWithoutShift,
+  emptyOvertimeReason,
+  namesCompany,
+  type ChoosablePeriod,
+} from './index';
 
 const p = (
   id: string,
@@ -75,6 +81,19 @@ describe('saying whose period is shown', () => {
     expect(namesCompany([other], other, ['A'])).toBe(true);
     expect(namesCompany([own], own, ['A'])).toBe(false);
     expect(namesCompany([own], own)).toBe(false);
+  });
+});
+
+describe('why a period shows no overtime', () => {
+  const of = (computed: boolean, closed: boolean, canCompute: boolean) =>
+    emptyOvertimeReason({ computed, closed, canCompute });
+
+  it('never tells the reader of a closed period to work it out', () => {
+    expect(of(false, true, true)).toBe('closedNotComputed');
+    expect(of(false, true, false)).toBe('closedNotComputed');
+    expect(of(false, false, true)).toBe('notComputed');
+    expect(of(false, false, false)).toBe('notComputedOthers');
+    expect(of(true, true, true)).toBe('computedNothing');
   });
 });
 
