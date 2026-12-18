@@ -173,7 +173,18 @@ export function LedgerPage() {
         </div>
       )}
       {access.cost && settings.data && (
-        <MinGroup value={settings.data.costMinGroup} canEdit={access.mapping} />
+        <>
+          <NumberSetting
+            name="minGroup"
+            value={settings.data.costMinGroup}
+            canEdit={access.mapping}
+          />
+          <NumberSetting
+            name="releaseAccess"
+            value={settings.data.releaseAccessDays}
+            canEdit={access.mapping}
+          />
+        </>
       )}
       {editing && (
         <MappingDialog
@@ -191,8 +202,19 @@ export function LedgerPage() {
   );
 }
 
-function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
-  const t = useTranslations('payrollOutputs.ledgers.minGroup');
+const MOST = { minGroup: 50, releaseAccess: 90 } as const;
+
+function NumberSetting({
+  name,
+  value,
+  canEdit,
+}: {
+  name: keyof typeof MOST;
+  value: number;
+  canEdit: boolean;
+}) {
+  const t = useTranslations(`payrollOutputs.ledgers.${name}`);
+  const max = MOST[name];
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [n, setN] = useState(String(value));
@@ -212,7 +234,7 @@ function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
           <Input
             type="number"
             min={1}
-            max={50}
+            max={max}
             value={n}
             disabled={!canEdit}
             onChange={(e) => setN(e.target.value)}
@@ -222,8 +244,14 @@ function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
         {canEdit && (
           <Button
             loading={save.isPending}
-            disabled={!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 50}
-            onClick={() => save.mutate({ costMinGroup: Number(n) })}
+            disabled={!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > max}
+            onClick={() =>
+              save.mutate(
+                name === 'minGroup'
+                  ? { costMinGroup: Number(n) }
+                  : { releaseAccessDays: Number(n) },
+              )
+            }
           >
             {t('save')}
           </Button>

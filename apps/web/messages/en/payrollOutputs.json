@@ -61,6 +61,7 @@
     "mappingKey": "This line cannot be mapped.",
     "mappingLater": "A mapping from a later date already exists for this line.",
     "minGroup": "Choose a number from 1 to 50.",
+    "releaseAccessDays": "Choose a number from 1 to 90.",
     "range": "Choose a range of up to 36 months.",
     "makerCannot": "The person who made this cannot decide it."
   },
@@ -472,6 +473,13 @@
       "title": "Smallest group in cost reports",
       "text": "A group with fewer people is shown together with others, so no report shows one person's pay.",
       "label": "People",
+      "save": "Save",
+      "saved": "Saved."
+    },
+    "releaseAccess": {
+      "title": "Payslips of people who have left",
+      "text": "When held pay is released to someone whose access has ended, their sign-in opens again for this many days from the pay date, only to read their own payslips and papers.",
+      "label": "Days",
       "save": "Save",
       "saved": "Saved."
     },

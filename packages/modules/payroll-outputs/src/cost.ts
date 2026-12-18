@@ -1,5 +1,10 @@
 import { and, asc, eq, gte, inArray, lte } from '@solarhr/db/orm';
-import { payrollOutputSettings, payrollRegisterRows, payrollRuns } from '@solarhr/db';
+import {
+  payrollOutputSettings,
+  payrollRegisterRows,
+  payrollRuns,
+  RELEASE_ACCESS_DAYS_DEFAULT,
+} from '@solarhr/db';
 import { NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { exportToBuffer, type ColumnDef, type ImportSpec } from '@solarhr/core/excel';
 import { runsResource } from '@solarhr/module-payroll-run';
@@ -56,35 +61,60 @@ export interface CostReport {
   totals: { headcount: number; gross: string; employerContributions: string; cost: string };
 }
 
-export async function getOutputSettings(s: ScopedSession): Promise<{ costMinGroup: number }> {
+export interface OutputSettings {
+  costMinGroup: number;
+  /** Days a leaver's sign-in opens again, from the pay date, to read released held pay's slip. */
+  releaseAccessDays: number;
+}
+
+export async function getOutputSettings(s: ScopedSession): Promise<OutputSettings> {
   const [row] = await s.tx
     .select()
     .from(payrollOutputSettings)
     .where(eq(payrollOutputSettings.orgId, s.actor.orgId));
-  return { costMinGroup: row?.costMinGroup ?? 1 };
+  return {
+    costMinGroup: row?.costMinGroup ?? 1,
+    releaseAccessDays: row?.releaseAccessDays ?? RELEASE_ACCESS_DAYS_DEFAULT,
+  };
 }
 
+/** Saves the settings given; the others stay as they are. Needs `payroll.mapping.manage`. */
 export async function saveOutputSettings(
   s: ScopedSession,
-  input: { costMinGroup: number },
-): Promise<{ costMinGroup: number }> {
+  input: { costMinGroup?: number | undefined; releaseAccessDays?: number | undefined },
+): Promise<OutputSettings> {
   require_(s, 'payroll.mapping.manage');
-  if (!Number.isInteger(input.costMinGroup) || input.costMinGroup < 1 || input.costMinGroup > 50)
-    throw new ValidationError('errors.payrollOutputs.minGroup');
+  const within = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
+  const before = await getOutputSettings(s);
+  const after: OutputSettings = {
+    costMinGroup: input.costMinGroup ?? before.costMinGroup,
+    releaseAccessDays: input.releaseAccessDays ?? before.releaseAccessDays,
+  };
+  if (!within(after.costMinGroup, 50)) throw new ValidationError('errors.payrollOutputs.minGroup');
+  if (!within(after.releaseAccessDays, 90))
+    throw new ValidationError('errors.payrollOutputs.releaseAccessDays');
+  // Only what was given is written, so two people saving different settings keep both.
+  const given = {
+    ...(input.costMinGroup === undefined ? {} : { costMinGroup: after.costMinGroup }),
+    ...(input.releaseAccessDays === undefined
+      ? {}
+      : { releaseAccessDays: after.releaseAccessDays }),
+  };
   await s.tx
     .insert(payrollOutputSettings)
-    .values({ orgId: s.actor.orgId, costMinGroup: input.costMinGroup, createdBy: s.actor.userId })
+    .values({ orgId: s.actor.orgId, ...after, createdBy: s.actor.userId })
     .onConflictDoUpdate({
       target: payrollOutputSettings.orgId,
-      set: { costMinGroup: input.costMinGroup, updatedBy: s.actor.userId },
+      set: { ...given, updatedBy: s.actor.userId },
     });
   await s.audit({
     action: 'payroll.settings.saved',
     entityType: AUDIT.settings,
     entityId: s.actor.orgId,
-    metadata: { costMinGroup: input.costMinGroup },
+    before: { ...before },
+    after: { ...after },
   });
-  return { costMinGroup: input.costMinGroup };
+  return after;
 }
 
 const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;

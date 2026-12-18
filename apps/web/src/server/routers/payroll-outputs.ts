@@ -234,7 +234,12 @@ const cost = router({
   ),
   settings: costRead.query(({ ctx }) => ctx.scope((s) => getOutputSettings(s))),
   saveSettings: mappingManage
-    .input(z.object({ costMinGroup: z.number().int().min(1).max(50) }))
+    .input(
+      z.object({
+        costMinGroup: z.number().int().min(1).max(50).optional(),
+        releaseAccessDays: z.number().int().min(1).max(90).optional(),
+      }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => saveOutputSettings(s, input))),
 });
 

@@ -4,6 +4,7 @@ import {
   payrollHolds,
   payrollRunPeople,
   people,
+  personDetails,
   rulePacks,
   users,
 } from '@solarhr/db';
@@ -23,6 +24,7 @@ import {
 } from './gather';
 import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
+import { paysRelease } from './release-check';
 import { runsResource } from './resources';
 import { staleFindings, type Fingerprint } from './pure';
 
@@ -51,7 +53,9 @@ export type CheckKey =
   // WP-39: people paid after they left.
   | 'after_exit'
   | 'after_exit_no_pan'
-  | 'after_exit_no_sign_in';
+  | 'after_exit_no_sign_in'
+  // Held pay released here to someone its payslip would not reach.
+  | 'release_reaches_no_one';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -166,6 +170,28 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       }
     }
   }
+
+  // Held pay released to someone with no open sign-in: it is opened again for them when the run is
+  // paid, and they are told at their own address. With no sign-in at all, or no personal email on
+  // record, the payslip reaches no one by itself.
+  const released = rows.filter(paysRelease).map((r) => r.personId);
+  const reach = released.length
+    ? await s.tx
+        .select({ personId: people.id, status: users.status, email: personDetails.personalEmail })
+        .from(people)
+        .leftJoin(users, eq(users.id, people.userId))
+        .leftJoin(personDetails, eq(personDetails.personId, people.id))
+        .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, released)))
+    : [];
+  out({
+    key: 'release_reaches_no_one',
+    severity: 'warning',
+    items: reach
+      .filter((r) => r.status !== 'active' && (r.status === null || !r.email?.trim()))
+      .map((r) => item(r.personId, names)),
+    count: 0,
+    link: { kind: 'person', section: 'record' },
+  });
 
   // People: completeness and pay set-up, for those still in the calculation.
   const members = await loadMembers(s, run);

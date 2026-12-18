@@ -325,18 +325,32 @@ export const payrollLedgerMappings = pgTable(
 );
 
 /** Organisation-level settings of the outputs: the smallest group a cost report may show. */
+/** Days a leaver's sign-in opens again for released held pay, until an organisation sets its own. */
+export const RELEASE_ACCESS_DAYS_DEFAULT = 14;
+
 export const payrollOutputSettings = pgTable(
   'payroll_output_settings',
   {
     id: id(),
     orgId: orgRef(),
     costMinGroup: integer('cost_min_group').notNull(),
+    /**
+     * Held pay released to someone whose access after leaving has ended: for how many days from the
+     * pay date their sign-in opens again, to read the payslip.
+     */
+    releaseAccessDays: integer('release_access_days')
+      .notNull()
+      .default(RELEASE_ACCESS_DAYS_DEFAULT),
     ...makers(),
     ...timestamps(),
   },
   (t) => [
     unique('payroll_output_settings_org_uq').on(t.orgId),
     check('payroll_output_settings_min_ck', sql`${t.costMinGroup} between 1 and 50`),
+    check(
+      'payroll_output_settings_release_access_ck',
+      sql`${t.releaseAccessDays} between 1 and 90`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

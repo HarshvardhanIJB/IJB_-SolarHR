@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, or, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, lt, or, sql } from '@solarhr/db/orm';
 import {
   employments,
   exitCases,
@@ -21,7 +21,7 @@ import { orgToday } from './context';
 import { caseRow, employmentRow, event, liveCaseOf, liveJob, personUser, updateCase } from './load';
 import { markReinstated } from './reinstate';
 import { employmentReopened } from './pure/stages';
-import { FORMER_ROLE } from './permissions';
+import { FORMER_ROLE, FORMER_ROLE_SPEC } from './permissions';
 import { policyOn } from './policy';
 import { ACCESS_RETRY, mergeAccessRecord } from './pure/access';
 import { addDays, birthdayAt, monthEnd } from './pure/dates';
@@ -31,7 +31,8 @@ import { addDays, birthdayAt, monthEnd } from './pure/dates';
  *  - the day after the last working day (the organisation's date), the person's staff roles end,
  *    their sessions end and a `former_employee` role lets them read their own documents for the
  *    pack's number of days; the case is "left";
- *  - when that access runs out, the login is disabled;
+ *  - when that access runs out, the login is disabled (held pay released later opens it again for a
+ *    while: `reopenForReleasedPay`, asked by payroll, closed here the same way);
  *  - contract ends and retirements within the pack's lead time are proposed to HR as cases, never
  *    approved by themselves.
  * Every account change goes through core's one audited function (`changeExitAccess`). What it could
@@ -248,6 +249,62 @@ async function disableOne(
     after: { accessState: after.accessState },
   });
   if (!stillStaff) result.disabled += 1;
+}
+
+/**
+ * Held pay released after a leaver's access ended (payroll's `registerReleaseAccess`): their sign-in
+ * opens again as the former employee they were, until `until`, so they can read its payslip. Only
+ * what that role shows, and only where this exit closed the sign-in: never after a death, nor for
+ * someone who works here again or holds any other role. The daily job closes it like the first time.
+ * One audited act, naming the run.
+ */
+export async function reopenForReleasedPay(
+  s: ScopedSession,
+  input: { personId: string; runId: string; until: string },
+): Promise<{ userId: string } | null> {
+  const [row] = await s.tx
+    .select()
+    .from(exitCases)
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.personId, input.personId),
+        eq(exitCases.stage, 'left'),
+      ),
+    )
+    .orderBy(desc(exitCases.approvedLastDay))
+    .limit(1)
+    .for('update');
+  if (!row || row.reason === 'death' || row.accessState !== 'disabled') return null;
+  const now = clockNow();
+  const today = await orgToday(s.tx, s.actor.orgId, now);
+  if (input.until < today) return null;
+  const userId = await personUser(s, row.personId);
+  if (!userId || (await hasOtherJob(s, row, today))) return null;
+  const out = await changeExitAccess(s.tx, s.actor, {
+    mode: 'reopen',
+    userId,
+    formerRole: FORMER_ROLE_SPEC,
+    from: today,
+    accessUntil: input.until,
+  });
+  if (!out.formerGranted) return null;
+  await updateCase(s, row, {
+    accessState: 'former',
+    accessUntil: input.until,
+    accessRecord: mergeAccessRecord(row.accessRecord, out.record),
+    accessChangedAt: now,
+  });
+  await event(s, row, 'access_reopened', { restricted: true });
+  await s.audit({
+    action: 'offboarding.exit.access_reopened',
+    entityType: AUDIT.case,
+    entityId: row.id,
+    before: { accessState: 'disabled', accessUntil: row.accessUntil },
+    after: { accessState: 'former', accessUntil: input.until },
+    metadata: { runId: input.runId, why: 'held_pay_released' },
+  });
+  return { userId };
 }
 
 /** Disables the logins whose former-employee access has run out. */

@@ -313,6 +313,19 @@ export type ExitAccessChange =
     }
   | {
       /**
+       * The former-employee access is given again for a while, to someone whose login the exit
+       * closed: the login is active and `formerRole` holds from `from` to `accessUntil`, nothing
+       * else. Refused (nothing changes, `formerGranted` false) when the login is not closed, or when
+       * any other role still runs: opening the login would give that back too.
+       */
+      mode: 'reopen';
+      userId: string;
+      formerRole: RoleSpec;
+      from: string;
+      accessUntil: string;
+    }
+  | {
+      /**
        * The exit was withdrawn (or the employment reopened): what the exit changed is put back,
        * and only that. An assignment changed by hand since is left as it is and reported.
        */
@@ -324,9 +337,9 @@ export type ExitAccessChange =
 export interface ExitAccessResult {
   /** What this call changed: add it to what is already kept, never write it over that. */
   record: ExitAccessRecord;
-  /** leave: false when the former access could not be given (everything else was done). */
+  /** leave, reopen: false when the former access was not given (leave: everything else was done). */
   formerGranted: boolean;
-  /** disable: true when the person holds roles again, so the login was left alone. */
+  /** disable, reopen: true when the person holds roles again, so the login was left alone. */
   stillStaff: boolean;
   /** restore: the assignments left alone because they were changed since the exit. */
   skipped: string[];
@@ -359,6 +372,13 @@ export async function changeExitAccess(
     )
       throw new ValidationError('errors.core.badDate');
   }
+  if (
+    change.mode === 'reopen' &&
+    (!ISO_DAY.test(change.from) ||
+      !ISO_DAY.test(change.accessUntil) ||
+      change.accessUntil < change.from)
+  )
+    throw new ValidationError('errors.core.badDate');
   const result: ExitAccessResult = {
     record: { ended: [], removed: [], former: null, disabled: false },
     formerGranted: false,
@@ -467,6 +487,31 @@ export async function changeExitAccess(
         }
         await tx.delete(sessions).where(eq(sessions.userId, user.id));
       }
+    } else if (change.mode === 'reopen') {
+      const formerId = await roleIdOf(change.formerRole.key);
+      result.stillStaff = held.some(
+        (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.from),
+      );
+      if (!result.stillStaff && status === 'disabled') {
+        const roleId = await ensureRole(tx, actor.orgId, change.formerRole);
+        const [given] = await tx
+          .insert(roleAssignments)
+          .values({
+            orgId: actor.orgId,
+            userId: user.id,
+            roleId,
+            scopeType: 'all',
+            effectiveFrom: change.from,
+            effectiveTo: change.accessUntil,
+            createdBy: actor.userId,
+            updatedBy: actor.userId,
+          })
+          .returning({ id: roleAssignments.id });
+        status = 'active';
+        await tx.update(users).set({ status: 'active' }).where(eq(users.id, user.id));
+        record.former = { id: given!.id, effectiveTo: change.accessUntil };
+        result.formerGranted = true;
+      }
     } else {
       const kept = change.record;
       for (const back of kept.ended) {
@@ -532,6 +577,14 @@ export async function changeExitAccess(
           : {}),
         ...(change.mode === 'disable'
           ? { stillStaff: result.stillStaff, evenWithRoles: change.evenWithRoles ?? false }
+          : {}),
+        ...(change.mode === 'reopen'
+          ? {
+              from: change.from,
+              accessUntil: change.accessUntil,
+              formerGranted: result.formerGranted,
+              stillStaff: result.stillStaff,
+            }
           : {}),
         ...(change.mode === 'restore' ? { skipped } : {}),
       },

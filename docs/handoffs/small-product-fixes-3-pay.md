@@ -1,6 +1,6 @@
 # Small product fixes 3: pay, access and records
 
-One commit and one integration test per item. No migration so far.
+One commit and one integration test per item. Migration `0036` (items 7 and 14): two columns, with contract ends copied from converted joinings.
 
 **Access.** (1) `listScreeningQuestions`: the knock-out rule is `null` without `recruitment.interview.settings`. (2) A seat-move letter has no subject until the person signs it (`signMovementLetter` sets it); with no sign-in it is theirs at once; team-scope readers also see it only once signed; letters made earlier keep their subject. (3) Period close: a confirmer needs an active login and `period.verify.team` today, else is passed over like a vacant seat.
 **Money.**
@@ -13,5 +13,7 @@ One commit and one integration test per item. No migration so far.
 - (11) A held run is read once per pass, however many of its people are released.
 **Records.** (13) `issueHandover` for someone who has left: only dated on or before their last day and with a reason (`assets.handover.record_after_exit`); no signature asked; refused when someone else held the equipment since (`heldSince`) or its value was already recovered from them (`alreadyRecovered`). The usual clearance and second person follow. Screen: "Record a missing item" on the person's exit clearance. Issue items and accesses carry no identity, so the two refusals cover equipment only. (12) `openClearance` with no date, after a rehire: the last day of the latest earlier employment whose things are still held. (15) `publicOpeningsOn(tx, orgId)`: the company page reads openings on its own transaction; `loadOrganisation` no longer takes `db`.
 
-**Waiting for a decision:** (7) reopening a leaver's sign-in for released held pay (decided; needs a setting column, a core mode and a seam in offboarding); (14) contract ends for people who did not come through joining: the end date is stored on `joining_conversions` only, so it needs a column and somewhere to enter it.
+**Item 7, held pay released after a leaver's access ended.** When the release slip is drawn (the run is paid), payroll-outputs asks whoever registered `registerReleaseAccess`; offboarding's `reopenForReleasedPay` opens the sign-in through core's `changeExitAccess` mode `reopen`: the `former_employee` role only, from today to pay date + `payroll_output_settings.release_access_days` (default 14, 1 to 90, on the ledgers page). Never after a death, for someone who works here again, or while any other role runs. The daily job closes it. The notice (`payroll.payslip.held_ready`) goes to the personal email (`notify({ emailTo })`), with the closing day and no figure. With no sign-in or no personal email nothing is opened and the run warns `release_reaches_no_one`. Not covered: access still open but ending before those days are over is not extended; a pay date entered so late that the days are already over opens nothing.
+**Item 14, contract ends.** `employment_details.contract_end_date`, only with `fixed_term`: a conversion fills it, HR enters it on the job form, the daily job reads it there. The import file has no column for it.
+
 **Seen, not fixed:** a run left `running` by a worker that died can be neither computed nor cancelled (`payroll-run/src/compute.ts`, `runComputeSweep` claims `queued` only).

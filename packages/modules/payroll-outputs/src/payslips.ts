@@ -44,6 +44,7 @@ import {
 } from './context';
 import { seatsOf, type GatheredRun } from './gather';
 import { unitNames } from './names';
+import { reopenForRelease } from './release-access';
 import {
   PAYSLIP_LAYOUT_VERSION,
   assemblePayslip,
@@ -484,12 +485,27 @@ async function renderOne(
     metadata: { runId: row.runId, layout: PAYSLIP_LAYOUT_VERSION },
   });
   if (firstTime && row.userId && row.notifiedAt === null) {
-    await notify(s, {
-      event: data.afterExit ? EVENTS.adviceReady : EVENTS.slipReady,
-      recipients: [row.userId],
-      vars: { month: monthLabel(data.period.from) },
-      link: { path: '/staff/me/payslips' },
-    });
+    // Released held pay of someone whose access has ended: their sign-in opens again for a while.
+    const opened =
+      row.releasedFromRunId === null
+        ? null
+        : await reopenForRelease(s, { personId: row.personId, runId: row.runId });
+    const link = { path: '/staff/me/payslips' };
+    if (opened)
+      await notify(s, {
+        event: EVENTS.heldReady,
+        recipients: [opened.userId],
+        vars: { until: dayLabel(opened.until) },
+        link,
+        emailTo: new Map([[opened.userId, opened.email]]),
+      });
+    else
+      await notify(s, {
+        event: data.afterExit ? EVENTS.adviceReady : EVENTS.slipReady,
+        recipients: [row.userId],
+        vars: { month: monthLabel(data.period.from) },
+        link,
+      });
     await s.tx
       .update(payrollPayslips)
       .set({ notifiedAt: new Date() })
@@ -864,5 +880,3 @@ export async function regeneratePayslip(
     metadata: { runId: row.runId },
   });
 }
-
-void dayLabel;

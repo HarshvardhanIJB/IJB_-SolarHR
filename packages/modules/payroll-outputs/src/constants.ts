@@ -53,6 +53,8 @@ export const EVENTS = {
   slipReady: 'payroll.payslip.ready',
   /** WP-39: the slip of a payment after exit is a payment advice, and the notice says so. */
   adviceReady: 'payroll.payslip.advice_ready',
+  /** Released held pay of someone whose sign-in was opened again to read it. */
+  heldReady: 'payroll.payslip.held_ready',
 } as const;
 
 /** Stable codes of why generation stopped. */
