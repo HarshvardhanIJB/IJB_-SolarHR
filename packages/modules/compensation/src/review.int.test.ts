@@ -25,6 +25,7 @@ import {
   listAssignmentRows,
   listRevisions,
   payOverview,
+  previewRevision,
   proposeIncrement,
   proposePayAssignment,
   proposeRevision,
@@ -70,7 +71,8 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
   async function ownPayLogin(): Promise<Actor> {
     await t.client.pool.query(
       `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
-       select $1, $2, r.id, 'all', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'hr_admin'`,
+       select $1, $2, r.id, 'all', '2024-04-01' from roles r where r.org_id = $1 and r.key = 'hr_admin'
+       on conflict do nothing`,
       [t.orgId, team.managers.lead.userId],
     );
     return loadActor(db(), { orgId: t.orgId, userId: team.managers.lead.userId! });
@@ -192,5 +194,17 @@ describe.skipIf(!gate.available)('review findings: revisions and increments (dat
     expect((await as(team.hr, (s) => payOverview(s, team.employments.lead))).pending?.id).toBe(
       made.assignmentId,
     );
+  });
+
+  it('13: will not preview a revision of one’s own pay', async () => {
+    const own = await ownPayLogin();
+    await expect(
+      as(own, (s) =>
+        previewRevision(s, team.employments.lead, {
+          annualPay: '200000000',
+          effectiveFrom: '2026-10-01',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.revisions.own' });
   });
 });

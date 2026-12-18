@@ -142,6 +142,9 @@ export async function previewRevision(
     effectiveFrom,
     p['compensation.revision.propose'],
   );
+  // Nobody tries figures on their own pay, as nobody proposes it.
+  if ((await ownPersonId(s)) === facts.personId)
+    throw new AccessDeniedError('errors.revisions.own');
   const band = salaryBand(await policyBook(s), facts.gradeCode, effectiveFrom);
   const start = await taxYearStartOn(s, today);
   return {
