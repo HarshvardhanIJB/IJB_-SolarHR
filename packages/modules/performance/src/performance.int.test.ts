@@ -1073,6 +1073,21 @@ describe.skipIf(!gate.available)('performance (database)', () => {
       expect(row.finalRating).toBe(3);
       expect((await as(hrExec, (s) => closeCycle(s, cycleId))).status).toBe('closed');
     });
+
+    it('HR cannot amend their own released review', async () => {
+      // The head of the team is also an HR administrator here; their review was released with the rest.
+      const hrWhoIsReviewed = await addEmployeeLogin(t, {
+        name: team.names.head,
+        personId: team.persons.head,
+        roleKey: 'hr_admin',
+      });
+      const own = await rejection(
+        as(hrWhoIsReviewed, (s) =>
+          amendReview(s, reviewOf('head'), 'rating', 5, 'Raising my own rating'),
+        ),
+      );
+      expect(own?.code).toBe('errors.performance.ownReview');
+    });
   });
 
   describe('feedback and 1:1 notes through the year', () => {

@@ -17,6 +17,7 @@ import {
 } from '@solarhr/core';
 import { AUDIT } from './constants';
 import { now as clockNow } from './clock';
+import { ownPersonOrNull } from './context';
 import { loadCycle } from './cycles';
 import { performanceEvents } from './events';
 import { performancePermissions as p } from './permissions';
@@ -120,6 +121,10 @@ export async function amendReview(
     .where(and(eq(performanceReviews.orgId, s.actor.orgId), eq(performanceReviews.id, reviewId)))
     .for('update');
   if (!review) throw new NotFoundError('errors.performance.reviewNotFound');
+  // Nobody amends their own review, whatever they hold.
+  const own = await ownPersonOrNull(s);
+  if (own && own.personId === review.personId)
+    throw new AccessDeniedError('errors.performance.ownReview');
   if (!review.releasedAt) throw new ConflictError('errors.performance.notReleased');
   const past = await s.tx
     .select()
