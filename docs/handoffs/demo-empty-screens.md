@@ -45,4 +45,13 @@
 
 **Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. The product faults name their fixing branch: `claude/links-without-access-2`, `claude/period-create-race` and `claude/leave-unknown-not-empty`. Take an entry off when its branch lands.
 
+**How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
+- The next working day: "who is out" (today's sick leave).
+- About a week: the coming interview has passed.
+- About two to three weeks: the director's delegation and the leave planned on the Team page.
+- The next month: this month's claim paid, loss of pay, the PF return, the registers and "joiners this month".
+- About four weeks: new joiners on the celebrations page.
+
+Release at least weekly to keep the demo alive, and every two weeks at the most, with one release in the first days of each month. Birthdays and work anniversaries never go stale.
+
 **Left open.** The bonus run fills itself from April 2027. Joiners and new-joiner celebrations are monthly and go stale six weeks after a release.
