@@ -192,6 +192,33 @@ export function registerTravelPayrollSource(): void {
 }
 
 /**
+ * What of a recovery that payroll carries is still owed through salary: the answer to "carry this line
+ * into the next run?". Nothing once it has been repaid, or once finance takes it as a repayment instead.
+ * `code` is the carried line's code. Not yet asked by payroll: the seam is being added in payroll-run, and
+ * until it is wired, `payrollHolds` keeps a carried amount with payroll whatever finance chooses.
+ */
+export async function carriedRecoveryOwed(
+  s: ScopedSession,
+  personId: string,
+  code: string,
+): Promise<bigint> {
+  const t = trustedSession(s);
+  const rows = await t.tx
+    .select({ trip: travelTrips, settlement: travelSettlements })
+    .from(travelSettlements)
+    .innerJoin(travelTrips, eq(travelTrips.id, travelSettlements.tripId))
+    .where(and(eq(travelSettlements.orgId, t.actor.orgId), eq(travelTrips.personId, personId)));
+  const row = rows.find((x) => carriedCode(x.trip.id) === code);
+  if (!row || row.settlement.recoveryRoute !== 'salary') return 0n;
+  const payments = await t.tx
+    .select()
+    .from(travelPayments)
+    .where(eq(travelPayments.tripId, row.trip.id));
+  const owed = -positionOf(row.settlement.balancePaise, payments).outstandingPaise;
+  return owed > 0n ? owed : 0n;
+}
+
+/**
  * Counts every deduction of this source in a run that was paid. Payroll carries what it could not take
  * into the person's next run by itself, in whichever legal entity pays them then, and knows nothing of
  * what finance decided since: so this looks at every trip its traveller owes money on, whatever way it

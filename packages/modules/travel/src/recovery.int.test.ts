@@ -36,6 +36,7 @@ import {
 import { addEmployeeLogin, seedTravelForTest } from './testing';
 import {
   cancelTrip,
+  carriedRecoveryOwed,
   chooseRecovery,
   confirmSettlement,
   itemCode,
@@ -220,8 +221,14 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     } finally {
       connection.release();
     }
+    const stillOwed = () =>
+      as(preparer, (s) =>
+        carriedRecoveryOwed(s, team.fx.persons.asha, `src.travel.${itemCode(tripId)}`),
+      );
+    expect(await stillOwed()).toBe(before);
     // Finance switches to repayment: what payroll carries is not to be repaid as well.
     await as(payer, (s) => chooseRecovery(s, tripId, 'repayment'));
+    expect(await stillOwed()).toBe(0n);
     await expect(
       as(payer, (s) =>
         recordSettlementPayment(s, tripId, {
