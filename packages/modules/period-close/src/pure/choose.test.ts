@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { chooseDefaultPeriod, daysWithoutShift, type ChoosablePeriod } from './index';
+
+const p = (
+  id: string,
+  entity: string,
+  from: string,
+  over: Partial<ChoosablePeriod> = {},
+): ChoosablePeriod => ({
+  id,
+  legalEntityId: entity,
+  from,
+  to: from,
+  status: 'open',
+  ended: true,
+  ...over,
+});
+
+describe('the period a screen opens on', () => {
+  const periods = [
+    p('a-new', 'A', '2026-10-26'),
+    p('b-new', 'B', '2026-10-26'),
+    p('a-old', 'A', '2026-09-26'),
+  ];
+
+  it('is the newest period that ended and is not closed', () => {
+    expect(chooseDefaultPeriod(periods, ['A'])!.id).toBe('a-new');
+    expect(
+      chooseDefaultPeriod([
+        p('x', 'A', '2026-10-26', { status: 'closed' }),
+        p('y', 'A', '2026-09-26'),
+      ])!.id,
+    ).toBe('y');
+  });
+
+  it('prefers the legal entity the viewer works in when two have a period of the same dates', () => {
+    expect(chooseDefaultPeriod(periods, ['B', 'A'])!.id).toBe('b-new');
+    expect(chooseDefaultPeriod(periods, ['A', 'B'])!.id).toBe('a-new');
+    // The order of the list, or of the ids, never decides.
+    expect(chooseDefaultPeriod([...periods].reverse(), ['B'])!.id).toBe('b-new');
+  });
+
+  it('falls back to other entities only when the viewer’s own have nothing to offer', () => {
+    const only = [p('a', 'A', '2026-10-26', { ended: false }), p('b', 'B', '2026-09-26')];
+    expect(chooseDefaultPeriod(only, ['A'])!.id).toBe('a');
+    expect(chooseDefaultPeriod([p('b', 'B', '2026-09-26')], ['A'])!.id).toBe('b');
+    expect(chooseDefaultPeriod([], ['A'])).toBeUndefined();
+  });
+});
+
+describe('days without a shift', () => {
+  it('lists working days that have none, in date order, and not weekly offs or days with a shift', () => {
+    expect(
+      daysWithoutShift([
+        { date: '2026-10-03', dayType: 'working', noShift: true },
+        { date: '2026-10-01', dayType: 'working', noShift: true },
+        { date: '2026-10-02', dayType: 'working', noShift: false },
+        { date: '2026-10-04', dayType: 'weekly_off', noShift: true },
+        { date: '2026-10-05', dayType: 'holiday', noShift: true },
+      ]),
+    ).toEqual(['2026-10-01', '2026-10-03']);
+  });
+});

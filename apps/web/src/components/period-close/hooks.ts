@@ -1,5 +1,6 @@
 'use client';
 
+import { chooseDefaultPeriod } from '@solarhr/module-period-close/client';
 import { dateLocale } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useLocale, useTranslations } from 'next-intl';
@@ -118,12 +119,6 @@ export function usePeriodLabel() {
   );
 }
 
-/** The period to open by default: the latest one that has ended and is not closed, else the latest that ended, else the first. */
-export function defaultPeriod(periods: readonly PeriodItem[]): PeriodItem | undefined {
-  const open = periods.filter((p) => p.ended && p.status !== 'closed');
-  return open[0] ?? periods.find((p) => p.ended) ?? periods[0];
-}
-
 /** `7.5` for thousandths of a day (never a float in the data: this is only for the screen). */
 export function dayText(milli: number): string {
   const whole = Math.trunc(milli / 1000);
@@ -146,7 +141,9 @@ export function usePeriodChoice() {
   const params = useSearchParams();
   const periods = useMemo(() => query.data?.periods ?? [], [query.data]);
   const wanted = params.get('period');
-  const chosen = periods.find((p) => p.id === wanted) ?? defaultPeriod(periods);
+  const chosen =
+    periods.find((p) => p.id === wanted) ??
+    chooseDefaultPeriod(periods, query.data?.preferredEntityIds ?? []);
   const choose = useCallback(
     (id: string) => router.replace(`${pathname}?period=${id}`, { scroll: false }),
     [router, pathname],

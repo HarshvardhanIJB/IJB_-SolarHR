@@ -16,9 +16,11 @@ import {
   toast,
 } from '@solarhr/ui';
 import { AlertTriangle, Clock, Gauge } from 'lucide-react';
+import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useAccess as useAttendanceAccess } from '../attendance/hooks';
 import { AttendanceSectionNav } from '../attendance/section-nav';
 import { ApprovalCard, ApprovalDecisionBar, type ApprovalTexts } from '../hiring/approval-card';
 import {
@@ -53,6 +55,12 @@ export function OvertimePage() {
     { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
     { enabled: period !== null && access.overtime, retry: false },
   );
+  const status = trpc.periodClose.overtime.status.useQuery(
+    { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
+    { enabled: period !== null && access.overtime, retry: false },
+  );
+  const attendance = useAttendanceAccess();
+  const locale = useLocale();
   const compute = trpc.periodClose.overtime.compute.useMutation({
     onSuccess: (r) => {
       toast({ title: t('computedToast', { submitted: r.submitted }), tone: 'positive' });
@@ -103,8 +111,40 @@ export function OvertimePage() {
       {(choice.loading || rows.isLoading) && !noAccess && (
         <Skeleton className="h-48" rounded="card" />
       )}
-      {rows.data && rows.data.length === 0 && (
-        <EmptyState illustration="chart" title={t('emptyTitle')} description={t('emptyText')} />
+      {status.data && status.data.noShiftPeople !== null && status.data.noShiftPeople > 0 && (
+        <div className="mb-4" data-testid="no-shift">
+          <Banner tone="warning" title={t('noShiftTitle', { count: status.data.noShiftPeople })}>
+            {t('noShiftText')}{' '}
+            {attendance.rosterRead && (
+              <Link
+                href="/staff/attendance/rosters"
+                className="text-accent-ink underline underline-offset-4"
+              >
+                {t('noShiftLink')}
+              </Link>
+            )}
+          </Banner>
+        </div>
+      )}
+      {rows.data && rows.data.length === 0 && status.data && !status.data.computed && (
+        <div data-testid="not-computed">
+          <EmptyState
+            illustration="chart"
+            title={status.data.canCompute ? t('notComputedTitle') : t('notComputedOthersTitle')}
+            description={status.data.canCompute ? t('notComputedText') : t('notComputedOthersText')}
+          />
+        </div>
+      )}
+      {rows.data && rows.data.length === 0 && status.data?.computed && (
+        <div data-testid="computed-nothing">
+          <EmptyState
+            illustration="chart"
+            title={t('emptyTitle')}
+            description={t('emptyText', {
+              date: status.data.ranOn ? formatDay(status.data.ranOn, locale) : '',
+            })}
+          />
+        </div>
       )}
       {rows.data && rows.data.length > 0 && (
         <>

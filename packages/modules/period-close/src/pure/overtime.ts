@@ -87,6 +87,20 @@ export function computeOvertime(
   return { days: out, rawMinutes: raw, countedMinutes: counted };
 }
 
+/**
+ * Working days that have no shift: nothing is expected on them, so nothing can be counted as extra.
+ * `noShift` is the attendance day's `no_roster` flag. A person with any such day is reported so the
+ * screen can say why their overtime is empty.
+ */
+export function daysWithoutShift(
+  days: readonly { date: string; dayType: string; noShift: boolean }[],
+): string[] {
+  return days
+    .filter((d) => d.dayType === 'working' && d.noShift)
+    .map((d) => d.date)
+    .sort();
+}
+
 // ---------------------------------------------------------------------------------------------
 // The statutory limit (a flag only: it never changes what is counted)
 

@@ -204,6 +204,38 @@ for (const theme of ['light', 'dark'] as const) {
   }
 }
 
+test.describe('overtime says whether it was worked out', () => {
+  test.describe('for HR', () => {
+    test.use({ storageState: HR_STATE });
+    test('a period nobody worked out says so beside the button, never "No overtime"', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.goto(`/staff/attendance/overtime?period=${ids().previousId}`);
+      const notYet = page.getByTestId('not-computed');
+      await expect(notYet).toContainText('Overtime for this period has not been worked out yet');
+      await expect(page.getByTestId('compute-overtime')).toBeVisible();
+      await expect(page.getByText('No overtime in this period')).toHaveCount(0);
+      await expectNoRawKeys(page, 'overtime not worked out (HR)');
+    });
+  });
+  test.describe('for an employee', () => {
+    test.use({ storageState: EMPLOYEE_STATE });
+    test('a period nobody worked out says "not worked out yet", never "No overtime"', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.goto(`/staff/attendance/overtime?period=${ids().previousId}`);
+      await expect(page.getByTestId('not-computed')).toContainText(
+        'Overtime has not been worked out yet',
+      );
+      await expect(page.getByText('No overtime in this period')).toHaveCount(0);
+      await expect(page.getByTestId('compute-overtime')).toHaveCount(0);
+      await expectNoRawKeys(page, 'overtime not worked out (employee)');
+    });
+  });
+});
+
 test.describe('the periods list', () => {
   test.use({ storageState: HR_STATE });
   test('is filtered by legal entity (kept in the address), shows the latest first and the rest on request, by keyboard too', async ({
