@@ -42,7 +42,12 @@ describe('the period a screen opens on', () => {
 
   it('falls back to other entities only when the viewer’s own have nothing to offer', () => {
     const only = [p('a', 'A', '2026-10-26', { ended: false }), p('b', 'B', '2026-09-26')];
-    expect(chooseDefaultPeriod(only, ['A'])!.id).toBe('a');
+    // Their own company has a period that has not ended: nothing to offer yet, so the other's ended one.
+    expect(chooseDefaultPeriod(only, ['A'])!.id).toBe('b');
+    // With an ended period of their own, that one wins even though the other company's is newer.
+    expect(
+      chooseDefaultPeriod([p('a', 'A', '2026-08-26'), p('b', 'B', '2026-09-26')], ['A'])!.id,
+    ).toBe('a');
     expect(chooseDefaultPeriod([p('b', 'B', '2026-09-26')], ['A'])!.id).toBe('b');
     expect(chooseDefaultPeriod([], ['A'])).toBeUndefined();
   });
