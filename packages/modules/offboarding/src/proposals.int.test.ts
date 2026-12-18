@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import { approvalRequests, employmentDetails, employments, exitCases, people } from '@solarhr/db';
@@ -164,6 +165,54 @@ describe.skipIf(!gate.available)('exit proposals (database)', { timeout: 120_000
     expect(await kept()).toBeNull();
     expect((await run()).proposed).toBe(0);
     expect(await casesOf('POS-0008')).toEqual([]);
+  });
+
+  it('migration 0036 copies the contract ends of people converted before it, once, over nothing', async () => {
+    const file = new URL(
+      '../../../db/migrations/0036_leaver_access_contract_end.sql',
+      import.meta.url,
+    );
+    const copy = readFileSync(file, 'utf8').split('--> statement-breakpoint').at(-1)!;
+    expect(copy).toContain('UPDATE "employment_details"');
+    const ends = async (code: string) =>
+      (
+        await t.client.db
+          .select({ end: employmentDetails.contractEndDate })
+          .from(employmentDetails)
+          .innerJoin(employments, eq(employments.id, employmentDetails.employmentId))
+          .where(eq(employments.personId, person(code)))
+      )[0]?.end ?? null;
+    const end = addDays(today, 200);
+    const kept = await ends('POS-0011');
+    expect(kept).not.toBeNull();
+    const c = await t.client.pool.connect();
+    try {
+      await c.query('begin');
+      await c.query(`set local session_replication_role = replica`);
+      // Converted before the column was there: POS-0008 has no end on the details yet.
+      await c.query(
+        `update employment_details set employment_type = 'fixed_term', contract_end_date = null
+          where employment_id = (select id from employments where person_id = $1)`,
+        [person('POS-0008')],
+      );
+      for (const code of ['POS-0008', 'POS-0011'])
+        await c.query(
+          `insert into joining_conversions
+             (org_id, joining_id, status, actual_joining_date, employment_type, contract_end_date,
+              work_email, employment_id)
+           select org_id, gen_random_uuid(), 'converted', start_date, 'fixed_term', $2, $3, id
+             from employments where person_id = $1`,
+          [person(code), end, `${code.toLowerCase()}@demo.solarhr.test`],
+        );
+      await c.query('commit');
+      expect((await c.query(copy)).rowCount).toBe(1);
+      expect((await c.query(copy)).rowCount).toBe(0);
+    } finally {
+      c.release();
+    }
+    expect(await ends('POS-0008')).toBe(end);
+    // An end HR has already recorded stays.
+    expect(await ends('POS-0011')).toBe(kept);
   });
 
   it('proposes a retirement at the pack’s age, at the end of that month, once', async () => {
