@@ -1,5 +1,5 @@
 {
-  "id": "fa33a218-0b40-4cb9-b89e-76596676b774",
+  "id": "e2bd1d79-345f-4ae8-84b8-2c0919a9f91d",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -49292,9 +49292,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "nights": {
-          "name": "nights",
-          "type": "integer",
+        "stay_from": {
+          "name": "stay_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stay_to": {
+          "name": "stay_to",
+          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -49431,7 +49437,7 @@
         },
         "travel_bill_facts_shape_ck": {
           "name": "travel_bill_facts_shape_ck",
-          "value": "(\"travel_bill_facts\".\"kind\" = 'fare' and \"travel_bill_facts\".\"mode\" is not null and \"travel_bill_facts\".\"travel_class\" is not null)\n        or (\"travel_bill_facts\".\"kind\" = 'stay' and \"travel_bill_facts\".\"city\" is not null and \"travel_bill_facts\".\"nights\" between 1 and 90)\n        or \"travel_bill_facts\".\"kind\" = 'other'"
+          "value": "(\"travel_bill_facts\".\"kind\" = 'fare' and \"travel_bill_facts\".\"mode\" is not null and \"travel_bill_facts\".\"travel_class\" is not null)\n        or (\"travel_bill_facts\".\"kind\" = 'stay' and \"travel_bill_facts\".\"city\" is not null and \"travel_bill_facts\".\"stay_from\" is not null and \"travel_bill_facts\".\"stay_to\" > \"travel_bill_facts\".\"stay_from\")\n        or \"travel_bill_facts\".\"kind\" = 'other'"
         }
       },
       "isRLSEnabled": false

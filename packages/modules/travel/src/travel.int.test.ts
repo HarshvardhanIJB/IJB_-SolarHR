@@ -523,7 +523,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
           date: '2026-10-08',
           amount: rupees(5400),
         },
-        { kind: 'stay', city: 'Jaipur', nights: 3 },
+        { kind: 'stay', city: 'Jaipur', checkIn: '2026-10-05', checkOut: '2026-10-08' },
       );
       await actual(
         tripA,
@@ -1011,7 +1011,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
           date: '2026-12-05',
           amount: rupees(5900),
         },
-        { kind: 'stay', city: 'Delhi', nights: 2 },
+        { kind: 'stay', city: 'Delhi', checkIn: '2026-12-03', checkOut: '2026-12-05' },
       );
       const detail = await as(asha, (s) => getTrip(s, tripE, clock));
       // Both air legs were approved at 5,500 each: the fare bill of 12,500 counts at 11,000.
@@ -1021,6 +1021,31 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         ['covered', '590000'],
       ]);
       expect(detail.settlement!.billsPaise).toBe('1690000');
+    });
+
+    it('takes a hotel bill only for nights the trip spent in that city, each night once', async () => {
+      const night = (facts: { city: string; checkIn: string; checkOut: string }) =>
+        rejection(
+          as(asha, (s) =>
+            addActualBill(
+              s,
+              tripE,
+              {
+                billDate: '2026-12-05',
+                categoryCode: 'LODGING',
+                vendor: 'Demo Hotel',
+                description: 'Another night',
+                amountPaise: rupees(40_000),
+              },
+              { kind: 'stay', ...facts },
+            ),
+          ),
+        ).then((e) => e?.message);
+      const delhi = { city: 'Delhi', checkIn: '2026-12-03', checkOut: '2026-12-05' };
+      expect(await night({ ...delhi, checkOut: '2026-12-17' })).toBe('errors.travel.stayOutside');
+      expect(await night(delhi)).toBe('errors.travel.stayOverlap');
+      expect(await night({ ...delhi, city: 'Mumbai' })).toBe('errors.travel.stayCity');
+      expect(await night({ ...delhi, checkOut: delhi.checkIn })).toBe('errors.travel.stayDates');
     });
   });
 

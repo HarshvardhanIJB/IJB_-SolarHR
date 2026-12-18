@@ -8,7 +8,8 @@ CREATE TABLE "travel_bill_facts" (
 	"mode" text,
 	"travel_class" text,
 	"city" text,
-	"nights" integer,
+	"stay_from" date,
+	"stay_to" date,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -16,7 +17,7 @@ CREATE TABLE "travel_bill_facts" (
 	CONSTRAINT "travel_bill_facts_bill_uq" UNIQUE("bill_id"),
 	CONSTRAINT "travel_bill_facts_kind_ck" CHECK ("travel_bill_facts"."kind" in ('fare', 'stay', 'other')),
 	CONSTRAINT "travel_bill_facts_shape_ck" CHECK (("travel_bill_facts"."kind" = 'fare' and "travel_bill_facts"."mode" is not null and "travel_bill_facts"."travel_class" is not null)
-        or ("travel_bill_facts"."kind" = 'stay' and "travel_bill_facts"."city" is not null and "travel_bill_facts"."nights" between 1 and 90)
+        or ("travel_bill_facts"."kind" = 'stay' and "travel_bill_facts"."city" is not null and "travel_bill_facts"."stay_from" is not null and "travel_bill_facts"."stay_to" > "travel_bill_facts"."stay_from")
         or "travel_bill_facts"."kind" = 'other')
 );
 --> statement-breakpoint

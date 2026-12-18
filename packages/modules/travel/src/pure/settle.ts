@@ -1,6 +1,8 @@
 import type { BillKind, LineResult } from '../constants';
 import {
   allowanceLines,
+  nightsBetween,
+  nightsIn,
   normCity,
   stays,
   sum,
@@ -23,7 +25,9 @@ export interface BillFacts {
   mode?: string | null | undefined;
   travelClass?: string | null | undefined;
   city?: string | null | undefined;
-  nights?: number | null | undefined;
+  /** A stay: the date it began and the date it ended. */
+  checkIn?: string | null | undefined;
+  checkOut?: string | null | undefined;
   /** Class of the city of a stay, by the pack (the service reads it). */
   cityClass?: string | null | undefined;
 }
@@ -106,6 +110,9 @@ export function settle(input: SettlementInput): Settlement {
 
   const lines: SettledLine[] = [];
   let lineNo = 0;
+  const route = stays(input.legs, input.actual);
+  // A night is paid for once, however many bills name it.
+  const paidNights = new Set<string>();
   for (const bill of [...input.bills].sort((a, b) => a.lineNo - b.lineNo)) {
     lineNo += 1;
     const base = {
@@ -181,8 +188,14 @@ export function settle(input: SettlementInput): Settlement {
       });
       continue;
     }
-    // A stay: the cap per night of the city's class times the nights, or the approved rate where an exception covers the city.
-    const nights = BigInt(f.nights ?? 0);
+    // A stay: the cap per night of the city's class, or the approved rate where an exception covers the
+    // city, times the nights of the bill that the route actually spent there and no earlier bill took.
+    const there = nightsIn(route, f.city ?? '');
+    const counted = nightsBetween(f.checkIn ?? '', f.checkOut ?? '').filter(
+      (night) => there.has(night) && !paidNights.has(night),
+    );
+    for (const night of counted) paidNights.add(night);
+    const nights = BigInt(counted.length);
     const cap = ent.hotelCapPaise(f.cityClass ?? 'C');
     const approved = hotelRate.get(normCity(f.city ?? '')) ?? 0n;
     const perNight = approved > cap ? approved : cap;
@@ -196,7 +209,7 @@ export function settle(input: SettlementInput): Settlement {
       detail: {
         bill: bill.lineNo,
         city: f.city ?? null,
-        nights: f.nights ?? null,
+        nights: counted.length,
         perNightLimit: perNight.toString(),
       },
     });

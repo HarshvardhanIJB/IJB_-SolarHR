@@ -486,7 +486,7 @@ async function jaipurBills(ids: StoryIds, tripId: string, out: string, back: str
       date: back,
       amount: rupees(4600),
     },
-    { kind: 'stay', city: 'Jaipur', nights: 2 },
+    { kind: 'stay', city: 'Jaipur', checkIn: out, checkOut: back },
     seed + 2,
   );
 }

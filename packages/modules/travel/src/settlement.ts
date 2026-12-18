@@ -23,6 +23,7 @@ import {
   addBill,
   createClaim,
   dimensionNames,
+  isDate,
   orgToday,
   removeBill,
   seatOn,
@@ -58,9 +59,12 @@ import {
   resolvePolicy,
 } from './policy';
 import {
+  nightsBetween,
+  nightsIn,
   positionOf,
   refusePayment,
   settle,
+  stays,
   type ActualBill,
   type BillFacts,
   type Leg,
@@ -87,7 +91,8 @@ export interface FactsInput {
   mode?: string | null | undefined;
   travelClass?: string | null | undefined;
   city?: string | null | undefined;
-  nights?: number | null | undefined;
+  checkIn?: string | null | undefined;
+  checkOut?: string | null | undefined;
 }
 
 /** A trip whose actuals may be entered and settled: travelled, or cancelled after an advance was paid. */
@@ -146,13 +151,50 @@ function checkFacts(kind: BillKind, facts: FactsInput): FactsInput {
   }
   if (kind === 'stay') {
     const city = (facts.city ?? '').trim();
-    const nights = facts.nights ?? 0;
+    const checkIn = facts.checkIn ?? '';
+    const checkOut = facts.checkOut ?? '';
     if (city.length < 2 || city.length > 60) throw new ValidationError('errors.travel.badCity');
-    if (!Number.isInteger(nights) || nights < 1 || nights > 90)
-      throw new ValidationError('errors.travel.badNights');
-    return { kind, city, nights };
+    if (!isDate(checkIn) || !isDate(checkOut) || checkOut <= checkIn)
+      throw new ValidationError('errors.travel.stayDates');
+    return { kind, city, checkIn, checkOut };
   }
   return { kind };
+}
+
+/**
+ * A hotel bill is for nights the trip spent in that city, and no night is claimed twice: the nights a
+ * bill counts for are never a number the traveller types.
+ */
+async function checkStay(
+  s: ScopedSession,
+  trip: TripRow,
+  billId: string | null,
+  facts: FactsInput,
+): Promise<void> {
+  if (facts.kind !== 'stay') return;
+  const legRows = await s.tx
+    .select()
+    .from(travelLegs)
+    .where(eq(travelLegs.tripId, trip.id))
+    .orderBy(asc(travelLegs.legNo));
+  const route = stays(legsOf(legRows), {
+    startOn: trip.actualStartOn,
+    returnOn: trip.actualReturnOn,
+  });
+  const there = nightsIn(route, facts.city!);
+  if (there.size === 0) throw new ValidationError('errors.travel.stayCity');
+  const nights = nightsBetween(facts.checkIn!, facts.checkOut!);
+  if (nights.length === 0 || !nights.every((night) => there.has(night)))
+    throw new ValidationError('errors.travel.stayOutside');
+  const others = await s.tx
+    .select()
+    .from(travelBillFacts)
+    .where(and(eq(travelBillFacts.tripId, trip.id), eq(travelBillFacts.kind, 'stay')));
+  const taken = new Set(
+    others.filter((o) => o.billId !== billId).flatMap((o) => nightsBetween(o.stayFrom!, o.stayTo!)),
+  );
+  if (nights.some((night) => taken.has(night)))
+    throw new ValidationError('errors.travel.stayOverlap');
 }
 
 async function saveFacts(
@@ -166,7 +208,8 @@ async function saveFacts(
     mode: facts.mode ?? null,
     travelClass: facts.travelClass ?? null,
     city: facts.city ?? null,
-    nights: facts.nights ?? null,
+    stayFrom: facts.checkIn ?? null,
+    stayTo: facts.checkOut ?? null,
     updatedBy: s.actor.userId,
   };
   await s.tx
@@ -198,6 +241,7 @@ export async function addActualBill(
   const trip = await ownTrip(s, tripId);
   if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
   const clean = checkFacts(await categoryKindOn(s, trip, bill.categoryCode), facts);
+  await checkStay(s, trip, null, clean);
   const claim = await startActuals(s, tripId);
   const view = await addBill(s, claim.id, bill);
   await saveFacts(s, trip, view.id, clean);
@@ -226,6 +270,7 @@ export async function updateActualBill(
   if (!settlementOpen(trip)) throw new ConflictError('errors.travel.settlementClosed');
   await billOfTrip(s, trip, billId);
   const clean = checkFacts(await categoryKindOn(s, trip, bill.categoryCode), facts);
+  await checkStay(s, trip, billId, clean);
   const view = await updateBill(s, billId, bill);
   await saveFacts(s, trip, billId, clean);
   return view;
@@ -313,6 +358,15 @@ export interface Gathered {
   versionIds: string[];
 }
 
+/** The stored route as the pure functions read it. */
+function legsOf(rows: (typeof travelLegs.$inferSelect)[]): Leg[] {
+  return legInputsOf(rows).map((l, i) => ({
+    legNo: i + 1,
+    ...l,
+    cityClass: rows.find((r) => r.legNo === i + 1)?.cityClass ?? 'C',
+  }));
+}
+
 const flagsOf = (trip: TripRow): TripFlag[] =>
   trip.hasException
     ? trip.flags.map((f) => ({
@@ -344,11 +398,7 @@ export async function gatherSettlement(s: ScopedSession, trip: TripRow): Promise
   const book = await policyBook(s);
   const resolution = resolvePolicy(book, trip.startsOn ?? (await orgToday(s, clockNow())));
   const ent = readEntitlement(resolution, trip.gradeCode);
-  const legs: Leg[] = legInputsOf(legRows).map((l, i) => ({
-    legNo: i + 1,
-    ...l,
-    cityClass: legRows.find((r) => r.legNo === i + 1)?.cityClass ?? 'C',
-  }));
+  const legs = legsOf(legRows);
   const counted = !claim || !['rejected', 'withdrawn'].includes(claim.status);
   const decided = !claim || ['approved', 'rejected', 'withdrawn'].includes(claim.status);
   const actualBills: ActualBill[] = counted
@@ -360,7 +410,8 @@ export async function gatherSettlement(s: ScopedSession, trip: TripRow): Promise
               mode: f.mode,
               travelClass: f.travelClass,
               city: f.city,
-              nights: f.nights,
+              checkIn: f.stayFrom,
+              checkOut: f.stayTo,
               cityClass: f.city ? readCityClass(resolution, f.city) : null,
             }
           : null;
@@ -669,6 +720,8 @@ export interface LineView {
     mode: string | null;
     travelClass: string | null;
     city: string | null;
+    checkIn: string | null;
+    checkOut: string | null;
     nights: number | null;
   } | null;
 }
@@ -760,7 +813,15 @@ export async function settlementView(
   const factView = (billId: string | null): LineView['facts'] => {
     const f = billId ? g.facts.get(billId) : undefined;
     return f
-      ? { kind: f.kind, mode: f.mode, travelClass: f.travelClass, city: f.city, nights: f.nights }
+      ? {
+          kind: f.kind,
+          mode: f.mode,
+          travelClass: f.travelClass,
+          city: f.city,
+          checkIn: f.stayFrom,
+          checkOut: f.stayTo,
+          nights: f.stayFrom && f.stayTo ? nightsBetween(f.stayFrom, f.stayTo).length : null,
+        }
       : null;
   };
   let lines: LineView[];

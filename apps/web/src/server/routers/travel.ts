@@ -120,7 +120,8 @@ const factsInput = z.object({
   mode: z.enum(MODES).nullish(),
   travelClass: z.string().max(30).nullish(),
   city: optionalText(60),
-  nights: z.number().int().min(1).max(90).nullish(),
+  checkIn: date.nullish(),
+  checkOut: date.nullish(),
 });
 
 const payInput = z.object({

@@ -264,9 +264,10 @@ export const travelBillFacts = pgTable(
     /** A fare: how the person actually travelled. */
     mode: text('mode'),
     travelClass: text('travel_class'),
-    /** A stay: where, and for how many nights. */
+    /** A stay: where, and from which night to which morning. The nights come from these dates. */
     city: text('city'),
-    nights: integer('nights'),
+    stayFrom: date('stay_from'),
+    stayTo: date('stay_to'),
     ...makers(),
     ...timestamps(),
   },
@@ -277,7 +278,7 @@ export const travelBillFacts = pgTable(
     check(
       'travel_bill_facts_shape_ck',
       sql`(${t.kind} = 'fare' and ${t.mode} is not null and ${t.travelClass} is not null)
-        or (${t.kind} = 'stay' and ${t.city} is not null and ${t.nights} between 1 and 90)
+        or (${t.kind} = 'stay' and ${t.city} is not null and ${t.stayFrom} is not null and ${t.stayTo} > ${t.stayFrom})
         or ${t.kind} = 'other'`,
     ),
     orgIsolation(t.orgId),

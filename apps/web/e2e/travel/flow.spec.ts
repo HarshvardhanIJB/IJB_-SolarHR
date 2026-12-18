@@ -243,7 +243,7 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
         date: '2026-10-08',
         amount: rupees(5400),
       },
-      { kind: 'stay', city: 'Jaipur', nights: 3 },
+      { kind: 'stay', city: 'Jaipur', checkIn: '2026-10-05', checkOut: '2026-10-08' },
       5,
     );
     await actualBill(

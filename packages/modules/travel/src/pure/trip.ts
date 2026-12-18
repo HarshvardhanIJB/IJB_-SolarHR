@@ -51,6 +51,19 @@ export interface ActualDates {
   returnOn?: string | null | undefined;
 }
 
+/** The day `days` after a date (YYYY-MM-DD text; no time zone can move it). */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+}
+
+/** The nights from one date to another: each named by the date it begins. */
+export function nightsBetween(from: string, to: string): string[] {
+  const count = Math.max(0, daysBetween(from, to));
+  return Array.from({ length: count }, (_, i) => addDays(from, i));
+}
+
 /** "Pune " and "pune" are the same city. */
 export const normCity = (city: string): string => city.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -120,6 +133,14 @@ export function stays(legs: readonly Leg[], actual: ActualDates = {}): Stay[] {
     });
   });
   return out;
+}
+
+/** The nights the route spends in a city: the only nights a hotel bill there can be for. */
+export function nightsIn(list: readonly Stay[], city: string): Set<string> {
+  const wanted = normCity(city);
+  return new Set(
+    list.filter((s) => normCity(s.city) === wanted).flatMap((s) => nightsBetween(s.from, s.until)),
+  );
 }
 
 export interface AllowanceLine {

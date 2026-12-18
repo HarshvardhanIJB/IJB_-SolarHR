@@ -185,7 +185,13 @@ describe('settlement: paid to the person', () => {
           categoryKind: 'stay',
           claimedPaise: rupees(5000),
           acceptedPaise: rupees(5000),
-          facts: { kind: 'stay', city: 'Jaipur', nights: 2, cityClass: 'B' },
+          facts: {
+            kind: 'stay',
+            city: 'Jaipur',
+            checkIn: '2026-10-10',
+            checkOut: '2026-10-12',
+            cityClass: 'B',
+          },
         }),
         bill(3, { claimedPaise: rupees(300), acceptedPaise: rupees(300) }),
       ],
@@ -229,14 +235,20 @@ describe('settlement: entitlement line by line', () => {
           categoryKind: 'stay',
           claimedPaise: rupees(9000),
           acceptedPaise: rupees(9000),
-          facts: { kind: 'stay', city: 'Delhi', nights: 2, cityClass: 'A' },
+          facts: {
+            kind: 'stay',
+            city: 'Jaipur',
+            checkIn: '2026-10-10',
+            checkOut: '2026-10-12',
+            cityClass: 'B',
+          },
         }),
       ],
     });
     expect(z.lines[0]).toMatchObject({
       result: 'capped',
-      limitPaise: rupees(8000),
-      payablePaise: rupees(8000),
+      limitPaise: rupees(6000),
+      payablePaise: rupees(6000),
     });
   });
 
@@ -250,7 +262,13 @@ describe('settlement: entitlement line by line', () => {
           categoryKind: 'stay',
           claimedPaise: rupees(5000),
           acceptedPaise: rupees(5000),
-          facts: { kind: 'stay', city: 'delhi', nights: 1, cityClass: 'A' },
+          facts: {
+            kind: 'stay',
+            city: 'delhi',
+            checkIn: '2026-10-12',
+            checkOut: '2026-10-13',
+            cityClass: 'A',
+          },
         }),
       ],
     });
@@ -293,6 +311,30 @@ describe('settlement: entitlement line by line', () => {
       ],
     });
     expect(z.lines[0]).toMatchObject({ result: 'facts_missing', payablePaise: 0n });
+  });
+
+  it('counts only nights the route spent in the city, and each night once, whatever the bill claims', () => {
+    const stay = (n: number, checkIn: string, checkOut: string) =>
+      bill(n, {
+        categoryKind: 'stay',
+        claimedPaise: rupees(40_000),
+        acceptedPaise: rupees(40_000),
+        facts: { kind: 'stay', city: 'Jaipur', checkIn, checkOut, cityClass: 'B' },
+      });
+    // Fourteen nights typed for a trip with two nights in Jaipur: two nights of cap, not fourteen.
+    const long = settle({
+      ...base,
+      advancePaise: 0n,
+      bills: [stay(1, '2026-10-10', '2026-10-24')],
+    });
+    expect(long.lines[0]).toMatchObject({ result: 'capped', payablePaise: rupees(6000) });
+    // The same nights in three bills: the first takes them, the others count for nothing.
+    const split = settle({
+      ...base,
+      advancePaise: 0n,
+      bills: [1, 2, 3].map((n) => stay(n, '2026-10-10', '2026-10-12')),
+    });
+    expect(split.billsPaise).toBe(rupees(6000));
   });
 
   it('counts a rejected bill as nothing', () => {

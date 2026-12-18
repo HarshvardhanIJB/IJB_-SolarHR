@@ -5,8 +5,8 @@ import {
   Banner,
   Button,
   Card,
+  DatePicker,
   Field,
-  Input,
   SegmentedControl,
   Select,
   toast,
@@ -28,7 +28,8 @@ interface FactsDraft {
   mode: string;
   travelClass: string;
   city: string;
-  nights: string;
+  checkIn: string;
+  checkOut: string;
 }
 
 const paiseText = (value: bigint | null): string | null =>
@@ -75,12 +76,20 @@ export function SettlementPanel({
   const today = data.today;
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [kind, setKind] = useState<Kind>('fare');
-  const [facts, setFacts] = useState<FactsDraft>({
+  // The nights of a hotel bill come from its dates, inside the days travelled, in a city of the route.
+  const travelled = {
+    from: data.trip.actualStartOn ?? data.trip.startsOn ?? today,
+    to: data.trip.actualReturnOn ?? data.trip.endsOn ?? today,
+  };
+  const destinations = [...new Set(data.legs.filter((l) => !l.isReturn).map((l) => l.toCity))];
+  const blankFacts = (): FactsDraft => ({
     mode: 'train',
     travelClass: '',
-    city: '',
-    nights: '1',
+    city: destinations[0] ?? '',
+    checkIn: travelled.from,
+    checkOut: travelled.to,
   });
+  const [facts, setFacts] = useState<FactsDraft>(blankFacts);
   const [uploading, setUploading] = useState(false);
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
@@ -156,14 +165,14 @@ export function SettlementPanel({
     kind === 'fare'
       ? facts.travelClass !== ''
       : kind === 'stay'
-        ? facts.city.trim().length >= 2 && Number(facts.nights) >= 1
+        ? facts.city !== '' && facts.checkOut > facts.checkIn
         : true;
 
   const factsPayload = () =>
     kind === 'fare'
       ? { kind, mode: facts.mode as (typeof MODES)[number], travelClass: facts.travelClass }
       : kind === 'stay'
-        ? { kind, city: facts.city.trim(), nights: Number(facts.nights) }
+        ? { kind, city: facts.city, checkIn: facts.checkIn, checkOut: facts.checkOut }
         : { kind };
 
   const saveBill = async (draft: BillDraft, file: File | null) => {
@@ -225,7 +234,7 @@ export function SettlementPanel({
       if (!claimId) await start.mutateAsync({ tripId });
       refresh();
       setKind('fare');
-      setFacts({ mode: 'train', travelClass: '', city: '', nights: '1' });
+      setFacts(blankFacts());
       setEditing('new');
     } catch {
       // The mutation's own handler already said what went wrong.
@@ -240,8 +249,9 @@ export function SettlementPanel({
       setFacts({
         mode: line.facts.mode ?? 'train',
         travelClass: line.facts.travelClass ?? '',
-        city: line.facts.city ?? '',
-        nights: String(line.facts.nights ?? 1),
+        city: line.facts.city ?? destinations[0] ?? '',
+        checkIn: line.facts.checkIn ?? travelled.from,
+        checkOut: line.facts.checkOut ?? travelled.to,
       });
     }
     setEditing(line.billId);
@@ -482,26 +492,31 @@ export function SettlementPanel({
               </div>
             )}
             {kind === 'stay' && (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <Field label={t('city')} required>
-                  <Input
-                    value={facts.city}
-                    maxLength={60}
-                    onChange={(e) => setFacts((f) => ({ ...f, city: e.target.value }))}
-                    data-testid="stay-city"
+                  <Select
+                    aria-label={t('city')}
+                    options={destinations.map((city) => ({ value: city, label: city }))}
+                    {...(facts.city ? { value: facts.city } : {})}
+                    onValueChange={(v) => setFacts((f) => ({ ...f, city: v }))}
                   />
                 </Field>
-                <Field label={t('nights')} required hint={t('nightsHint')}>
-                  <Input
-                    inputMode="numeric"
-                    value={facts.nights}
-                    onChange={(e) =>
-                      setFacts((f) => ({
-                        ...f,
-                        nights: e.target.value.replace(/\D/g, '').slice(0, 2),
-                      }))
-                    }
-                    data-testid="stay-nights"
+                <Field label={t('checkIn')} required>
+                  <DatePicker
+                    value={facts.checkIn}
+                    min={travelled.from}
+                    max={travelled.to}
+                    today={today}
+                    onValueChange={(d) => setFacts((f) => ({ ...f, checkIn: d ?? f.checkIn }))}
+                  />
+                </Field>
+                <Field label={t('checkOut')} required hint={t('nightsHint')}>
+                  <DatePicker
+                    value={facts.checkOut}
+                    min={travelled.from}
+                    max={travelled.to}
+                    today={today}
+                    onValueChange={(d) => setFacts((f) => ({ ...f, checkOut: d ?? f.checkOut }))}
                   />
                 </Field>
               </div>
