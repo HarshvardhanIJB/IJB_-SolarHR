@@ -52,11 +52,11 @@ describe.skipIf(!gate.available)('settlement references (database)', () => {
 
   it('two settlements of one month opened at once never print the same reference', async () => {
     let pid = 0;
-    let second: ReturnType<typeof open> | null = null;
+    const started: { second?: ReturnType<typeof open> } = {};
     // Asha's is open in its own transaction, held until Bala's, which drew the same digits, waits.
     const first = await as(st, st.preparer, async (s) => {
       const row = await open(s, 'asha', drawing('abcdef01-0000-4000-8000-000000000001'));
-      second = as(st, st.preparer, async (other) => {
+      started.second = as(st, st.preparer, async (other) => {
         await other.tx.execute(sql`set local lock_timeout = '20s'`);
         const { rows } = await other.tx.execute<{ pid: number }>(
           sql`select pg_backend_pid() as pid`,
@@ -69,7 +69,7 @@ describe.skipIf(!gate.available)('settlement references (database)', () => {
         );
       });
       // Its failure is read below; nothing is unhandled if the wait here fails first.
-      second.catch(() => undefined);
+      started.second.catch(() => undefined);
       await expect
         .poll(
           async () =>
@@ -85,7 +85,7 @@ describe.skipIf(!gate.available)('settlement references (database)', () => {
         .toBe(1);
       return row;
     });
-    const other = await second!;
+    const other = await started.second!;
     expect(referenceOf(first)).toBe('FNF-ABCDEF (Sep 2026)');
     expect(referenceOf(other)).toBe('FNF-123456 (Sep 2026)');
   }, 120_000);
