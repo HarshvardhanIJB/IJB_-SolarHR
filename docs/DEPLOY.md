@@ -221,7 +221,7 @@ Open each service's **Deployments** tab → the latest deployment → the logs, 
 2. **Pre-deploy log** (`web`, under **Deploy Logs**) shows `[release] database marked as a demo
    database`, `[release] migrating`, `[release] demo ready: ... staff second factor off`, then
    `[release] demo story (invented history)` followed by one `Demo story: <chapter>: ...` line per
-   chapter and `Demo story: 11 of 11 chapters done in ... s` (see "The demo story" below).
+   chapter and `Demo story: 12 of 12 chapters done in ... s` (see "The demo story" below).
 3. **Web log** has no `> @solarhr/web` line (that line means a `pnpm start` script ran instead of our
    image) and shows `Ready in ...` then `[web] demo mode: database is marked as a demo database`.
 4. **Worker log** shows `[worker] quiet mode: listening on :8080` and `[worker] ready`.
