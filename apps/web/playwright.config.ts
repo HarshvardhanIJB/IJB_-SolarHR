@@ -30,6 +30,7 @@ import {
   PAYER_STATE as EXP_PAYER_STATE,
   VERIFIER_STATE as EXP_VERIFIER_STATE,
 } from './e2e/expenses/env';
+import { TRAVEL_CLOCK_FILE } from './e2e/travel/env';
 import {
   MAKER_STATE as STAT_MAKER_STATE,
   DIRECTOR_STATE as STAT_DIRECTOR_STATE,
@@ -1280,6 +1281,46 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // Travel (WP-42). `trv-setup` makes its own legal entity and team, signs in two travellers, their manager, a
+    // verifier, a finance approver and a person who pays, and fixes the server's clocks on Monday 28 September
+    // 2026, 10:00 in India. The story is then told once on a desktop (`trv`) and once on a phone (`trv-phone`),
+    // one after the other: a trip asked for within the entitlement, approved, its advance paid, travelled and
+    // settled with the balance paid to the traveller, and a second trip settled with the balance recovered.
+    // `trv-cleanup` (teardown) removes the team, the trips and their claims. E2E_TRV_ONLY=true skips the other
+    // packages' projects before it (it uses none of their data).
+    {
+      name: 'trv-setup',
+      testMatch: /travel\/setup\.spec\.ts/,
+      teardown: 'trv-cleanup',
+      dependencies: process.env.E2E_TRV_ONLY ? [] : ['exp-keyboard'],
+    },
+    { name: 'trv-cleanup', testMatch: /travel\/cleanup\.spec\.ts/ },
+    {
+      name: 'trv',
+      testMatch: /travel\/flow\.spec\.ts/,
+      dependencies: ['trv-setup'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'trv-phone',
+      testMatch: /travel\/flow\.spec\.ts/,
+      dependencies: ['trv'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Statutory filings and calendar (WP-36): the compliance calendar, the filing wizard (members, the payroll
     // comparison, the return file, challan and confirmation), the registers and the settings. `stat-setup` makes
     // its own legal entity, team and locked August (with outputs), a person with no UAN and a person covered by
@@ -1291,7 +1332,7 @@ export default defineConfig({
       name: 'stat-setup',
       testMatch: /statutory\/setup\.spec\.ts/,
       teardown: 'stat-cleanup',
-      dependencies: process.env.E2E_STAT_ONLY ? [] : ['exp-keyboard'],
+      dependencies: process.env.E2E_STAT_ONLY ? [] : ['trv-phone'],
     },
     { name: 'stat-cleanup', testMatch: /statutory\/cleanup\.spec\.ts/ },
     {
@@ -1662,6 +1703,8 @@ export default defineConfig({
         PAYROLL_TEST_CLOCK_FILE: PAYROLL_CLOCK_FILE,
         // Expenses browser tests tell the server what time it is for claims (ignored in production).
         EXPENSES_TEST_CLOCK_FILE: EXPENSES_CLOCK_FILE,
+        // Travel browser tests tell the server what time it is for trips (ignored in production).
+        TRAVEL_TEST_CLOCK_FILE: TRAVEL_CLOCK_FILE,
         // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
         // extractor in the test process; the web server never calls the service.
         ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

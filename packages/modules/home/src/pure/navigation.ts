@@ -102,8 +102,16 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['expenses.claim.create'],
     needsPerson: true,
   },
+  {
+    id: 'my-trips',
+    group: 'my_space',
+    href: '/staff/me/trips',
+    anyOf: ['travel.trip.create'],
+    needsPerson: true,
+  },
   // Team
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
+  { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
   {
     id: 'team-attendance',
     group: 'team',

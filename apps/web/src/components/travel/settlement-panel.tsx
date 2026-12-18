@@ -1,0 +1,626 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Field,
+  Input,
+  SegmentedControl,
+  Select,
+  toast,
+} from '@solarhr/ui';
+import { MODES, TRAVEL_MODES } from '@solarhr/module-travel/client';
+import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { putToSignedUrl } from '../documents/upload';
+import { BillForm, blankDraft, draftFromBill, type BillDraft } from '../expenses/bill-form';
+import { useDay, useErrorText, useMoney } from './hooks';
+import type { LineView, TripDetail } from './hooks';
+import { PaymentForm } from './payment-form';
+
+type Kind = 'fare' | 'stay' | 'other';
+
+interface FactsDraft {
+  mode: string;
+  travelClass: string;
+  city: string;
+  nights: string;
+}
+
+const paiseText = (value: bigint | null): string | null =>
+  value === null ? null : value.toString();
+
+const RESULT_TONE = {
+  within: 'positive',
+  covered: 'positive',
+  capped: 'warning',
+  not_entitled: 'negative',
+  facts_missing: 'negative',
+  unchecked: 'neutral',
+  allowance: 'accent',
+} as const;
+
+/**
+ * The settlement (a Form): what was spent against the advance. Each bill is counted at no more than the
+ * entitlement allows, the daily allowance comes from the dates, and the balance is what is paid to the
+ * traveller or recovered from them. The traveller enters the bills and hands them in; finance confirms the
+ * figures and records what is paid or given back until nothing is left.
+ */
+export function SettlementPanel({
+  data,
+  tripId,
+  refresh,
+}: {
+  data: TripDetail;
+  tripId: string;
+  refresh: () => void;
+}) {
+  const t = useTranslations('travel.settle');
+  const resultWords = useTranslations('travel.result');
+  const kindWords = useTranslations('travel.kind');
+  const modeWords = useTranslations('travel.modes');
+  const classWords = useTranslations('travel.classes');
+  const payWords = useTranslations('travel.payKind');
+  const modePay = useTranslations('travel.payMode');
+  const errorText = useErrorText();
+  const money = useMoney();
+  const day = useDay();
+  const view = data.settlement!;
+  const can = data.can;
+  const today = data.today;
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [kind, setKind] = useState<Kind>('fare');
+  const [facts, setFacts] = useState<FactsDraft>({
+    mode: 'train',
+    travelClass: '',
+    city: '',
+    nights: '1',
+  });
+  const [uploading, setUploading] = useState(false);
+  const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+
+  const entitlement = trpc.travel.trips.entitlement.useQuery(undefined, {
+    enabled: can.enterActuals,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const ent = entitlement.data;
+  const claimId = view.claim?.id ?? null;
+  const claim = trpc.expenses.claims.get.useQuery(
+    { id: claimId! },
+    { enabled: Boolean(claimId) && can.enterActuals, retry: false },
+  );
+  const categories = trpc.expenses.settings.dimensions.list.useQuery(
+    { kind: 'category', on: today, activeOnly: true },
+    { enabled: can.enterActuals, retry: false },
+  );
+  const projects = trpc.expenses.settings.dimensions.list.useQuery(
+    { kind: 'project', on: today, activeOnly: true },
+    { enabled: can.enterActuals, retry: false },
+  );
+  const centres = trpc.expenses.settings.dimensions.list.useQuery(
+    { kind: 'cost_centre', on: today, activeOnly: true },
+    { enabled: can.enterActuals, retry: false },
+  );
+
+  const start = trpc.travel.settlement.start.useMutation({ onError: fail });
+  const addBill = trpc.travel.settlement.addBill.useMutation({ onError: fail });
+  const updateBill = trpc.travel.settlement.updateBill.useMutation({ onError: fail });
+  const removeBill = trpc.travel.settlement.removeBill.useMutation({
+    onSuccess: refresh,
+    onError: fail,
+  });
+  const requestUpload = trpc.expenses.bills.upload.request.useMutation();
+  const completeUpload = trpc.expenses.bills.upload.complete.useMutation();
+  const submit = trpc.travel.settlement.submit.useMutation({
+    onSuccess: () => {
+      toast({ title: t('handedIn'), tone: 'positive' });
+      refresh();
+    },
+    onError: fail,
+  });
+  const confirm = trpc.travel.settlement.confirm.useMutation({
+    onSuccess: () => {
+      toast({ title: t('confirmed'), tone: 'positive' });
+      refresh();
+    },
+    onError: fail,
+  });
+  const pay = trpc.travel.settlement.pay.useMutation({
+    onSuccess: () => {
+      toast({ title: t('paymentSaved'), tone: 'positive' });
+      refresh();
+    },
+    onError: fail,
+  });
+  const recovery = trpc.travel.settlement.recovery.useMutation({
+    onSuccess: refresh,
+    onError: fail,
+  });
+
+  const fareCodes = ent?.fareCategories ?? [];
+  const stayCodes = ent?.stayCategories ?? [];
+  const categoryRows = (categories.data ?? []).filter((c) =>
+    kind === 'fare'
+      ? fareCodes.includes(c.code)
+      : kind === 'stay'
+        ? stayCodes.includes(c.code)
+        : !fareCodes.includes(c.code) && !stayCodes.includes(c.code),
+  );
+  const factsReady =
+    kind === 'fare'
+      ? facts.travelClass !== ''
+      : kind === 'stay'
+        ? facts.city.trim().length >= 2 && Number(facts.nights) >= 1
+        : true;
+
+  const factsPayload = () =>
+    kind === 'fare'
+      ? { kind, mode: facts.mode as (typeof MODES)[number], travelClass: facts.travelClass }
+      : kind === 'stay'
+        ? { kind, city: facts.city.trim(), nights: Number(facts.nights) }
+        : { kind };
+
+  const saveBill = async (draft: BillDraft, file: File | null) => {
+    if (draft.amount === null || !factsReady) return;
+    const bill = {
+      billDate: draft.billDate,
+      categoryCode: draft.categoryCode,
+      vendor: draft.vendor,
+      billNumber: draft.billNumber || null,
+      description: draft.description,
+      amountPaise: draft.amount.toString(),
+      projectCode: draft.projectCode || null,
+      costCentreCode: draft.costCentreCode || null,
+      gstin: draft.gstin || null,
+      taxableValuePaise: paiseText(draft.taxableValue),
+      cgstPaise: paiseText(draft.cgst),
+      sgstPaise: paiseText(draft.sgst),
+      igstPaise: paiseText(draft.igst),
+      cessPaise: paiseText(draft.cess),
+    };
+    try {
+      setUploading(true);
+      const saved =
+        editing && editing !== 'new'
+          ? await updateBill.mutateAsync({
+              tripId,
+              billId: editing,
+              bill,
+              facts: factsPayload(),
+            })
+          : await addBill.mutateAsync({ tripId, bill, facts: factsPayload() });
+      if (file) {
+        const ticket = await requestUpload.mutateAsync({
+          billId: saved.id,
+          fileName: file.name,
+          mediaType: file.type,
+          sizeBytes: file.size,
+        });
+        await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
+        await completeUpload.mutateAsync({ billId: saved.id, intentId: ticket.intentId });
+      }
+      setEditing(null);
+      refresh();
+      void claim.refetch();
+    } catch (error) {
+      fail(error);
+      refresh();
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const openNew = async () => {
+    try {
+      if (!claimId) await start.mutateAsync({ tripId });
+      refresh();
+      setKind('fare');
+      setFacts({ mode: 'train', travelClass: '', city: '', nights: '1' });
+      setEditing('new');
+    } catch {
+      // The mutation's own handler already said what went wrong.
+    }
+  };
+
+  const openEdit = (line: LineView) => {
+    if (!line.billId || !line.facts) {
+      setKind('other');
+    } else {
+      setKind(line.facts.kind as Kind);
+      setFacts({
+        mode: line.facts.mode ?? 'train',
+        travelClass: line.facts.travelClass ?? '',
+        city: line.facts.city ?? '',
+        nights: String(line.facts.nights ?? 1),
+      });
+    }
+    setEditing(line.billId);
+  };
+
+  const editingBill =
+    editing && editing !== 'new' ? claim.data?.bills.find((b) => b.id === editing) : undefined;
+
+  const balance = BigInt(view.balancePaise);
+  const outstanding = BigInt(view.outstandingPaise);
+  const settled = view.state === 'confirmed' && outstanding === 0n;
+  const editable = can.enterActuals && view.state === 'preview';
+
+  const lineLabel = (line: LineView): string => {
+    if (line.kind === 'allowance') {
+      return t('allowanceLine', {
+        city: String(line.detail.city ?? ''),
+        days: Number(line.detail.days ?? 0),
+        rate: money(String(line.detail.rate ?? '0')),
+      });
+    }
+    return `${line.bill?.lineNo ?? ''}. ${line.bill?.categoryName ?? ''} · ${line.bill?.vendor ?? ''} · ${day(line.bill?.billDate)}`;
+  };
+
+  return (
+    <div className="flex flex-col gap-4" data-testid="settlement">
+      {view.state === 'preview' && view.waiting === 'actuals' && can.enterActuals && (
+        <Banner tone="info" title={t('enterTitle')}>
+          {t('enterText')}
+        </Banner>
+      )}
+      {view.state === 'preview' && view.waiting === 'claim' && (
+        <Banner tone="info" title={t('waitingClaimTitle')}>
+          {t('waitingClaimText', { status: view.claim?.status ?? '' })}
+        </Banner>
+      )}
+      {view.claim?.status === 'sent_back' && (
+        <Banner tone="warning" title={t('sentBackTitle')}>
+          {t('sentBackText')}
+        </Banner>
+      )}
+      {view.state === 'preview' && view.final && !can.confirm && !can.enterActuals && (
+        <Banner tone="info" title={t('readyTitle')}>
+          {t('readyText')}
+        </Banner>
+      )}
+
+      <Card padding="md" data-testid="settlement-figures">
+        <h2 className="text-headline">{t('figures')}</h2>
+        <dl className="mt-3 flex flex-col gap-2 text-callout">
+          <div className="flex justify-between gap-3">
+            <dt className="text-text-2">{t('bills')}</dt>
+            <dd className="num" data-testid="settle-bills">
+              {money(view.billsPaise)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-text-2">{t('allowance')}</dt>
+            <dd className="num" data-testid="settle-allowance">
+              {money(view.allowancePaise)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3 border-t border-border pt-2">
+            <dt>{t('actuals')}</dt>
+            <dd className="num" data-testid="settle-actuals">
+              {money(view.actualsPaise)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-text-2">{t('advance')}</dt>
+            <dd className="num" data-testid="settle-advance">
+              − {money(view.advancePaise)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3 border-t border-border pt-2">
+            <dt className="text-headline">{t('balance')}</dt>
+            <dd className="num text-headline" data-testid="settle-balance">
+              {money(view.balancePaise)}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-callout" data-testid="settle-meaning">
+          {balance > 0n
+            ? t('meansPay', { amount: money(view.balancePaise) })
+            : balance < 0n
+              ? t('meansRecover', { amount: money((-balance).toString()) })
+              : t('meansNothing')}
+        </p>
+        {view.state === 'confirmed' && (
+          <p className="mt-2 text-caption text-text-2" data-testid="settle-outstanding">
+            {settled
+              ? t('settledOn', { date: day(data.trip.settledOn) })
+              : outstanding > 0n
+                ? t('stillToPay', { amount: money(view.outstandingPaise) })
+                : t('stillToRecover', { amount: money((-outstanding).toString()) })}
+          </p>
+        )}
+      </Card>
+
+      <ul className="flex flex-col gap-3" aria-label={t('lines')}>
+        {view.lines.map((line) => (
+          <li key={line.lineNo}>
+            <Card padding="md" data-testid="settle-line" data-result={line.result}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-callout">{lineLabel(line)}</p>
+                  {line.bill && <p className="text-caption text-text-2">{line.bill.description}</p>}
+                  {line.facts && line.facts.kind === 'fare' && (
+                    <p className="text-caption text-text-2">
+                      {modeWords((line.facts.mode ?? 'train') as never)} ·{' '}
+                      {classWords((line.facts.travelClass ?? 'sleeper') as never)}
+                    </p>
+                  )}
+                  {line.facts && line.facts.kind === 'stay' && (
+                    <p className="text-caption text-text-2">
+                      {t('stay', { city: line.facts.city ?? '', nights: line.facts.nights ?? 0 })}
+                    </p>
+                  )}
+                </div>
+                <p className="num shrink-0 text-headline" data-testid="line-payable">
+                  {money(line.payablePaise)}
+                </p>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <Badge tone={RESULT_TONE[line.result]} icon={false}>
+                  <span data-testid="line-result">{resultWords(line.result as never)}</span>
+                </Badge>
+                {line.kind === 'bill' &&
+                  BigInt(line.acceptedPaise) !== BigInt(line.claimedPaise) && (
+                    <span className="text-caption text-text-2">
+                      {t('accepted', {
+                        accepted: money(line.acceptedPaise),
+                        claimed: money(line.claimedPaise),
+                      })}
+                    </span>
+                  )}
+                {line.limitPaise !== null && line.kind === 'bill' && (
+                  <span className="text-caption text-text-2">
+                    {t('limit', { amount: money(line.limitPaise) })}
+                  </span>
+                )}
+              </div>
+              {editable && line.kind === 'bill' && line.billId && (
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" leading={<Pencil />} onClick={() => openEdit(line)}>
+                    {t('edit')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    leading={<Trash2 />}
+                    loading={removeBill.isPending && removeBill.variables?.billId === line.billId}
+                    onClick={() => removeBill.mutate({ tripId, billId: line.billId! })}
+                  >
+                    {t('remove')}
+                  </Button>
+                </div>
+              )}
+            </Card>
+          </li>
+        ))}
+      </ul>
+
+      {editable && editing === null && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            leading={<Plus />}
+            loading={start.isPending}
+            onClick={() => void openNew()}
+            data-testid="add-actual"
+          >
+            {view.lines.some((l) => l.kind === 'bill') ? t('addAnother') : t('addFirst')}
+          </Button>
+          {can.submitActuals && (
+            <Button
+              variant="primary"
+              leading={<Check />}
+              loading={submit.isPending}
+              onClick={() => submit.mutate({ tripId })}
+              data-testid="hand-in"
+            >
+              {view.lines.some((l) => l.kind === 'bill') ? t('handIn') : t('handInNone')}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {editable && editing !== null && claimId && (
+        <Card padding="md" data-testid="actual-form">
+          <h2 className="mb-3 text-headline">{editing === 'new' ? t('newBill') : t('editBill')}</h2>
+          <div className="mb-4 flex flex-col gap-4">
+            <Field label={t('whatIsIt')}>
+              <SegmentedControl
+                aria-label={t('whatIsIt')}
+                value={kind}
+                onValueChange={(v) => {
+                  if (editing === 'new') setKind(v);
+                }}
+                options={[
+                  { value: 'fare', label: kindWords('fare') },
+                  { value: 'stay', label: kindWords('stay') },
+                  { value: 'other', label: kindWords('other') },
+                ]}
+              />
+            </Field>
+            {kind === 'fare' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={t('howTravelled')} required>
+                  <Select
+                    aria-label={t('howTravelled')}
+                    options={MODES.map((m) => ({ value: m, label: modeWords(m as never) }))}
+                    value={facts.mode}
+                    onValueChange={(v) => setFacts((f) => ({ ...f, mode: v, travelClass: '' }))}
+                  />
+                </Field>
+                <Field label={t('whichClass')} required>
+                  <Select
+                    aria-label={t('whichClass')}
+                    placeholder={t('classPlaceholder')}
+                    options={(TRAVEL_MODES[facts.mode as keyof typeof TRAVEL_MODES] ?? []).map(
+                      (cls) => {
+                        const allowed =
+                          ent?.modes
+                            .find((m) => m.mode === facts.mode)
+                            ?.classes.find((c) => c.travelClass === cls)?.allowed ?? true;
+                        return {
+                          value: cls,
+                          label: `${classWords(cls as never)} · ${allowed ? t('within') : t('above')}`,
+                        };
+                      },
+                    )}
+                    {...(facts.travelClass ? { value: facts.travelClass } : {})}
+                    onValueChange={(v) => setFacts((f) => ({ ...f, travelClass: v }))}
+                  />
+                </Field>
+              </div>
+            )}
+            {kind === 'stay' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={t('city')} required>
+                  <Input
+                    value={facts.city}
+                    maxLength={60}
+                    onChange={(e) => setFacts((f) => ({ ...f, city: e.target.value }))}
+                    data-testid="stay-city"
+                  />
+                </Field>
+                <Field label={t('nights')} required hint={t('nightsHint')}>
+                  <Input
+                    inputMode="numeric"
+                    value={facts.nights}
+                    onChange={(e) =>
+                      setFacts((f) => ({
+                        ...f,
+                        nights: e.target.value.replace(/\D/g, '').slice(0, 2),
+                      }))
+                    }
+                    data-testid="stay-nights"
+                  />
+                </Field>
+              </div>
+            )}
+          </div>
+          <BillForm
+            key={`${editing}-${kind}`}
+            claimId={claimId}
+            today={today}
+            categories={categoryRows}
+            projects={projects.data ?? []}
+            costCentres={centres.data ?? []}
+            initial={
+              editingBill
+                ? draftFromBill(editingBill)
+                : {
+                    ...blankDraft(today),
+                    categoryCode:
+                      kind === 'fare'
+                        ? (fareCodes[0] ?? '')
+                        : kind === 'stay'
+                          ? (stayCodes[0] ?? '')
+                          : '',
+                  }
+            }
+            hasFile={Boolean(editingBill?.hasFile)}
+            busy={uploading || !factsReady}
+            submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
+            onCancel={() => setEditing(null)}
+            onSubmit={(draft, file) => void saveBill(draft, file)}
+          />
+        </Card>
+      )}
+
+      {can.confirm && (
+        <Card padding="md" data-testid="confirm-card">
+          <h2 className="text-headline">{t('confirmTitle')}</h2>
+          <p className="mt-1 text-callout text-text-2">{t('confirmText')}</p>
+          <div className="mt-3">
+            <Button
+              variant="primary"
+              loading={confirm.isPending}
+              onClick={() => confirm.mutate({ tripId })}
+              data-testid="confirm-settlement"
+            >
+              {t('confirm')}
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {can.payBalance && (
+        <Card padding="md" data-testid="pay-card">
+          <h2 className="text-headline">{t('payTitle')}</h2>
+          <p className="mt-1 mb-3 text-callout text-text-2">{t('payText')}</p>
+          <PaymentForm
+            testId="pay-form"
+            today={today}
+            maxPaise={outstanding}
+            submitLabel={t('recordPayment')}
+            busy={pay.isPending}
+            onSubmit={(draft) => pay.mutate({ tripId, kind: 'balance', payment: draft })}
+          />
+        </Card>
+      )}
+
+      {can.chooseRecovery && (
+        <Card padding="md" data-testid="recovery-card">
+          <h2 className="text-headline">{t('recoveryTitle')}</h2>
+          <p className="mt-1 mb-3 text-callout text-text-2">{t('recoveryText')}</p>
+          <SegmentedControl
+            aria-label={t('recoveryTitle')}
+            value={view.recoveryRoute ?? 'repayment'}
+            onValueChange={(v) =>
+              recovery.mutate({ tripId, route: v === 'salary' ? 'salary' : 'repayment' })
+            }
+            options={[
+              { value: 'repayment', label: t('byRepayment') },
+              { value: 'salary', label: t('bySalary') },
+            ]}
+          />
+          {view.recoveryRoute === 'salary' && (
+            <p className="mt-3 text-callout text-text-2" data-testid="salary-note">
+              {t('salaryNote')}
+            </p>
+          )}
+        </Card>
+      )}
+
+      {can.repay && (
+        <Card padding="md" data-testid="repay-card">
+          <h2 className="text-headline">{t('repayTitle')}</h2>
+          <p className="mt-1 mb-3 text-callout text-text-2">{t('repayText')}</p>
+          <PaymentForm
+            testId="repay-form"
+            today={today}
+            maxPaise={-outstanding}
+            submitLabel={t('recordRepayment')}
+            busy={pay.isPending}
+            onSubmit={(draft) => pay.mutate({ tripId, kind: 'repayment', payment: draft })}
+          />
+        </Card>
+      )}
+
+      {data.payments.length > 0 && (
+        <Card padding="md" data-testid="payments-card">
+          <h2 className="mb-3 text-headline">{t('payments')}</h2>
+          <ul className="flex flex-col gap-2">
+            {data.payments.map((x) => (
+              <li
+                key={x.id}
+                className="flex flex-wrap items-center justify-between gap-2 text-callout"
+                data-testid="payment-row"
+                data-kind={x.kind}
+              >
+                <span>
+                  {payWords(x.kind as never)} · {day(x.paidOn)} · {modePay(x.mode as never)} ·{' '}
+                  {x.reference}
+                  {x.recordedByName ? ` · ${x.recordedByName}` : ''}
+                </span>
+                <span className="num">{money(x.amountPaise)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+    </div>
+  );
+}

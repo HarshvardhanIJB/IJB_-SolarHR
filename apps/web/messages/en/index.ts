@@ -22,6 +22,7 @@ import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
 import statutory from './statutory.json';
+import travel from './travel.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
@@ -53,6 +54,7 @@ const en = {
   people,
   payrollOutputs,
   statutory,
+  travel,
   payrollRun,
   periodClose,
   pipeline,

@@ -8,7 +8,17 @@ export * from './policy';
 export * from './resources';
 export * from './events';
 export { now as expensesNow, setExpensesClockOverride } from './clock';
-export { orgToday, ownPerson, trustedSession } from './person';
+export {
+  canSeePerson,
+  departmentNames,
+  orgToday,
+  ownPerson,
+  personLines,
+  seatOn,
+  trustedSession,
+  type PersonLine,
+  type Seat,
+} from './person';
 export * from './settings';
 export {
   addBill,

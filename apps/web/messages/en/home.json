@@ -56,6 +56,8 @@
       "cost-reports": "Cost reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
+      "my-trips": "Trips",
+      "team-trips": "Team trips",
       "expenses": "Expenses",
       "my-assets": "My assets",
       "my-exit": "Leaving",
@@ -641,6 +643,10 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "travel_trip": {
+        "name": "Trip",
+        "needs": "{count, plural, one {# trip} other {# trips}} to decide"
       },
       "people_profile_change": {
         "name": "Record change",

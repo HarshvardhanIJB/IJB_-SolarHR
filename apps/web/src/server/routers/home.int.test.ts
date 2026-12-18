@@ -72,6 +72,8 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   bonus: (c) => c.settlements.bonus.list(),
   gratuity: (c) => c.settlements.gratuity.accruals(),
   'my-claims': (c) => c.expenses.claims.mine(),
+  'my-trips': (c) => c.travel.trips.mine(),
+  'team-trips': (c) => c.travel.trips.list(),
   expenses: (c) => c.expenses.settings.overview(),
   'my-assets': (c) => c.assets.mine.get(),
   assets: (c) => c.assets.register.list(),
@@ -102,6 +104,10 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Own trips: a login with no person record is told so (nothing to show, so no entry).
+  'my-trips',
+  // Trips of the team: the read is shared with the person's own screens (it returns only their own rows).
+  'team-trips',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
   // Own exit: a login with no person record is told there is nothing to show (so no entry).

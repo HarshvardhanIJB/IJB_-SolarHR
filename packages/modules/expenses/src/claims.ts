@@ -166,6 +166,8 @@ export interface CreateClaimInput {
   emergencyNote?: string | null | undefined;
   /** On behalf of this person (emergency claims only); omit to claim for yourself. */
   personId?: string | undefined;
+  /** The trip this claim settles (WP-42 travel makes it): such a claim is never paid from here, see `expense_claims.trip_id`. */
+  tripId?: string | undefined;
 }
 
 export async function createClaim(s: ScopedSession, input: CreateClaimInput): Promise<ClaimRow> {
@@ -207,6 +209,7 @@ export async function createClaim(s: ScopedSession, input: CreateClaimInput): Pr
       emergencyNote: kind === 'emergency' ? note : null,
       raisedBy: s.actor.userId,
       onBehalf,
+      tripId: input.tripId ?? null,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })
@@ -890,6 +893,8 @@ export interface ClaimSummary {
   overLimit: number;
   /** Paid with salary, but the person's pay is on hold: waits for the run that releases it. */
   payHold: boolean;
+  /** The trip this claim settles, if any: its payment or recovery is the trip's settlement. */
+  tripId: string | null;
 }
 
 export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<ClaimSummary[]> {
@@ -950,6 +955,7 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     billCount: counts.get(r.id)?.n ?? 0,
     overLimit: counts.get(r.id)?.over ?? 0,
     payHold: held.has(r.id),
+    tripId: r.tripId,
   }));
 }
 

@@ -62,6 +62,19 @@ export const DEMO_CATEGORIES: readonly DemoCategory[] = [
     sortOrder: 30,
   },
   {
+    // Intercity fares of a trip (WP-42): the trip's own entitlement check limits them, so no per-bill limit here.
+    code: 'FARE',
+    name: 'Intercity fare',
+    perBill: 0,
+    perDay: 0,
+    perMonth: 0,
+    action: 'exception',
+    fileOver: 0,
+    originals: false,
+    taxable: false,
+    sortOrder: 35,
+  },
+  {
     code: 'FUEL',
     name: 'Fuel',
     perBill: 5000,

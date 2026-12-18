@@ -120,6 +120,7 @@ const ABOUT_A_PERSON: Record<string, 'person' | 'optional'> = {
   'payroll.hold': 'person',
   'expenses.claim': 'person',
   'expenses.emergency_claim': 'person',
+  'travel.trip': 'person',
   'joining.conversion': 'person',
   'joining.probation_decision': 'person',
   'people.identifier_change': 'person',

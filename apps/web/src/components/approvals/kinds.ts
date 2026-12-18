@@ -116,6 +116,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
   },
+  // Trips (WP-42) are decided on the trip's own screen: its route, entitlement and what is above it.
+  'travel.trip': {
+    key: 'travel_trip',
+    module: 'expenses',
+    screen: (id) => `/staff/travel/${id}`,
+  },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
     module: 'payroll',
