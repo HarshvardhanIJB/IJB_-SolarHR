@@ -331,7 +331,11 @@ export async function generateBankFiles(
     .where(eq(payrollBankFiles.runId, input.runId))
     .then((r) => r.map((x) => ({ batch: x.batch ?? 0 })));
   const batchNo = batch + 1;
-  const ordinal = await runOrdinal(s, input.runId);
+  const ordinal = await runOrdinal(s, {
+    runId: run.id,
+    kind: run.kind,
+    periodFrom: run.periodFrom,
+  });
   // A reference part that does not fit its width is refused here, never cut short or repeated.
   if (ordinal > REFERENCE_MAX) throw new ConflictError('errors.payrollOutputs.tooManyRuns');
   if (batchNo > REFERENCE_MAX) throw new ConflictError('errors.payrollOutputs.tooManyFiles');
@@ -488,25 +492,51 @@ export async function generateBankFiles(
  *
  * Once a run has made a file, its ordinal is read back from its own payments (void ones included,
  * since their references still hold the key), so it never changes afterwards, whatever is opened or
- * cancelled later. A clash that is still possible (two files of the same run made at the same moment)
- * meets a unique key and is refused in words by `guardReference`.
+ * cancelled later. That can leave a later run's place taken: a clock set back between two runs gives
+ * the second an earlier `created_at`, hence the place the first has already used. A run whose place
+ * is taken gets the lowest ordinal no payment of the kind and month has used. Choosing is one at a
+ * time per organisation, kind and month (the advisory lock, held until the file is committed), so two
+ * runs never choose the same one. A clash that is still possible (two files of the same run made at
+ * the same moment) meets a unique key and is refused in words by `guardReference`.
  */
-async function runOrdinal(s: ScopedSession, runId: string): Promise<number> {
+async function runOrdinal(
+  s: ScopedSession,
+  run: { runId: string; kind: string; periodFrom: string },
+): Promise<number> {
   const { start, length } = REFERENCE_ORDINAL_AT;
+  const orgId = s.actor.orgId;
+  // What every reference of this kind and month starts with, up to the ordinal.
+  const prefix = paymentReference({
+    periodFrom: run.periodFrom,
+    kind: run.kind as Parameters<typeof paymentReference>[0]['kind'],
+    ordinal: 1,
+    batch: 1,
+    sequence: 1,
+  }).slice(0, start - 1);
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`payroll.reference:${orgId}:${prefix}`}, 0))`,
+  );
   const result = await s.tx.execute<{ ordinal: number | null }>(
-    sql`select coalesce(
-          (select substring(p.reference from ${start}::int for ${length}::int)::int
-             from payroll_payments p
-            where p.org_id = ${s.actor.orgId}::uuid and p.run_id = ${runId}::uuid
-            order by p.created_at, p.id
-            limit 1),
-          (select ranked.n
-             from (select r.id, row_number() over (order by r.created_at, r.id)::int as n
-                     from payroll_runs r
-                     join payroll_runs me
-                       on me.org_id = r.org_id and me.kind = r.kind and me.period_from = r.period_from
-                    where me.org_id = ${s.actor.orgId}::uuid and me.id = ${runId}::uuid) ranked
-            where ranked.id = ${runId}::uuid)
+    sql`with used as (
+          select p.run_id, p.created_at, p.id,
+                 substring(p.reference from ${start}::int for ${length}::int)::int as n
+            from payroll_payments p
+           where p.org_id = ${orgId}::uuid and starts_with(p.reference, ${prefix})
+        ),
+        place as (
+          select ranked.n
+            from (select r.id, row_number() over (order by r.created_at, r.id)::int as n
+                    from payroll_runs r
+                    join payroll_runs me
+                      on me.org_id = r.org_id and me.kind = r.kind and me.period_from = r.period_from
+                   where me.org_id = ${orgId}::uuid and me.id = ${run.runId}::uuid) ranked
+           where ranked.id = ${run.runId}::uuid
+        )
+        select coalesce(
+          (select u.n from used u where u.run_id = ${run.runId}::uuid order by u.created_at, u.id limit 1),
+          (select place.n from place where place.n not in (select u.n from used u)),
+          (select min(free.n) from generate_series(1, ${REFERENCE_MAX + 1}::int) as free(n)
+            where exists (select 1 from place) and free.n not in (select u.n from used u))
         ) as ordinal`,
   );
   const ordinal = result.rows[0]?.ordinal;
