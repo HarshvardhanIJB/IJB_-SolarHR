@@ -369,8 +369,9 @@ export function SectionCard({
           {t('enteredByHrBody')}
         </Banner>
       )}
-      {/* What was saved did not load: say so, with a retry, rather than showing an empty form. */}
-      {query.isError && !view && <LoadError query={query} />}
+      {/* What was saved did not load, or a later refresh failed: say so, with a retry. With nothing
+          loaded the form below is disabled rather than shown empty. */}
+      {query.isError && <LoadError query={query} />}
       {locked ? (
         <Banner tone="positive" title={t('acceptedTitle')}>
           {t('acceptedBody')}

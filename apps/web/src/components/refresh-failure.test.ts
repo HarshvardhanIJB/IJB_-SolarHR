@@ -69,3 +69,24 @@ describe('a failed refresh keeps the screen', () => {
     for (const name of ALLOWED.keys()) expect(statSync(join(ROOT, name)).isFile()).toBe(true);
   });
 });
+
+describe('a failed refresh is said, not only survived', () => {
+  const read = (name: string) => readFileSync(join(ROOT, name), 'utf8');
+
+  it('in an onboarding section that already holds what was saved', () => {
+    expect(read('onboarding/fields.tsx')).toContain(
+      '{query.isError && <LoadError query={query} />}',
+    );
+  });
+
+  it('in the hiring settings lists, above the rows that stay', () => {
+    expect(read('hiring/pipeline-settings-page.tsx')).not.toContain('failure={list.isLoadingError');
+    for (const name of ['rounds', 'settings'])
+      expect(read('hiring/interview-settings-page.tsx')).toContain(
+        `{${name}.isError && !${name}.isLoadingError && <LoadError query={${name}} />}`,
+      );
+    expect(read('hiring/interview-settings-page.tsx')).toContain(
+      '{questions.isError && <LoadError query={questions} />}',
+    );
+  });
+});

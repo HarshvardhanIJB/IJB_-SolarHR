@@ -409,6 +409,7 @@ function ListEditor({
   rows,
   loading,
   failure,
+  unloaded,
   onSave,
   onActive,
   pending,
@@ -420,8 +421,10 @@ function ListEditor({
   placeholder: string;
   rows: { id: string; name: string; active: boolean }[];
   loading: boolean;
-  /** Set when the list could not be loaded: shown instead of the rows and the empty state. */
+  /** The error of a failed load or refresh, shown above the list. */
   failure: ReactNode;
+  /** The first load failed: there are no rows to show, and "none yet" would not be true. */
+  unloaded: boolean;
   onSave: (id: string | null, name: string) => Promise<unknown>;
   onActive: (id: string, active: boolean) => void;
   pending: boolean;
@@ -458,9 +461,8 @@ function ListEditor({
           {t('add')}
         </Button>
       </form>
-      {failure ? (
-        failure
-      ) : loading ? (
+      {failure}
+      {unloaded ? null : loading ? (
         <Skeleton className="h-24" />
       ) : rows.length === 0 ? (
         <EmptyState illustration="inbox" title={emptyText} />
@@ -544,7 +546,8 @@ function Reasons() {
       placeholder={t('placeholder')}
       rows={list.data ?? []}
       loading={list.isPending}
-      failure={list.isLoadingError && <LoadError query={list} />}
+      failure={list.isError && <LoadError query={list} />}
+      unloaded={list.isLoadingError}
       pending={save.isPending}
       emptyText={t('empty')}
       testId="reasons-list"
@@ -575,7 +578,8 @@ function TagList() {
       placeholder={t('placeholder')}
       rows={list.data ?? []}
       loading={list.isPending}
-      failure={list.isLoadingError && <LoadError query={list} />}
+      failure={list.isError && <LoadError query={list} />}
+      unloaded={list.isLoadingError}
       pending={save.isPending}
       emptyText={t('empty')}
       testId="tags-list"
