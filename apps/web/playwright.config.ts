@@ -1282,12 +1282,13 @@ export default defineConfig({
       },
     },
     // Travel (WP-42). `trv-setup` makes its own legal entity and team, signs in two travellers, their manager, a
-    // verifier, a finance approver and a person who pays, and fixes the server's clocks on Monday 28 September
-    // 2026, 10:00 in India. The story is then told once on a desktop (`trv`) and once on a phone (`trv-phone`),
-    // one after the other: a trip asked for within the entitlement, approved, its advance paid, travelled and
-    // settled with the balance paid to the traveller, and a second trip settled with the balance recovered.
-    // `trv-cleanup` (teardown) removes the team, the trips and their claims. E2E_TRV_ONLY=true skips the other
-    // packages' projects before it (it uses none of their data).
+    // verifier, a finance approver and a person who pays, and a trip at every stage; the server's clocks are
+    // fixed on Monday 28 September 2026, 10:00 in India. The screens come first (`trv` at 1440 px,
+    // `trv-phone` at 360 px, light and dark), then the story told once on a desktop (`trv-flow`) and once on
+    // a phone (`trv-flow-phone`), one after the other: a trip asked for within the entitlement, approved, its
+    // advance paid, travelled and settled with the balance paid to the traveller, and a second trip settled
+    // with the balance recovered. `trv-cleanup` (teardown) removes the team, the trips and their claims.
+    // E2E_TRV_ONLY=true skips the other packages' projects before it (it uses none of their data).
     {
       name: 'trv-setup',
       testMatch: /travel\/setup\.spec\.ts/,
@@ -1297,9 +1298,8 @@ export default defineConfig({
     { name: 'trv-cleanup', testMatch: /travel\/cleanup\.spec\.ts/ },
     {
       name: 'trv',
-      testMatch: /travel\/flow\.spec\.ts/,
+      testMatch: /travel\/screens\.spec\.ts/,
       dependencies: ['trv-setup'],
-      fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -1309,8 +1309,34 @@ export default defineConfig({
     },
     {
       name: 'trv-phone',
+      testMatch: /travel\/screens\.spec\.ts/,
+      dependencies: ['trv-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The flows change the data (each starts by clearing its traveller's trips), so they run after the screens.
+    {
+      name: 'trv-flow',
       testMatch: /travel\/flow\.spec\.ts/,
-      dependencies: ['trv'],
+      dependencies: ['trv', 'trv-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'trv-flow-phone',
+      testMatch: /travel\/flow\.spec\.ts/,
+      dependencies: ['trv-flow'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -1332,7 +1358,7 @@ export default defineConfig({
       name: 'stat-setup',
       testMatch: /statutory\/setup\.spec\.ts/,
       teardown: 'stat-cleanup',
-      dependencies: process.env.E2E_STAT_ONLY ? [] : ['trv-phone'],
+      dependencies: process.env.E2E_STAT_ONLY ? [] : ['trv-flow-phone'],
     },
     { name: 'stat-cleanup', testMatch: /statutory\/cleanup\.spec\.ts/ },
     {

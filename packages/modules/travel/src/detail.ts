@@ -431,7 +431,9 @@ export async function getTrip(
       travel:
         mine &&
         ['approved', 'advance_paid'].includes(trip.status) &&
-        !(trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null),
+        !(trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null) &&
+        // Offered from the day of departure: nobody is back from a trip that has not started.
+        (trip.startsOn === null || trip.startsOn <= today),
       recordAdvance:
         payerOk &&
         trip.status === 'approved' &&

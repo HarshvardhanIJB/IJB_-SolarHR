@@ -71,13 +71,7 @@ export function PaymentForm({
         />
       </Field>
       <Field label={t('paidOn')} required>
-        <DatePicker
-          aria-label={t('paidOn')}
-          value={paidOn}
-          max={today}
-          today={today}
-          onValueChange={setPaidOn}
-        />
+        <DatePicker value={paidOn} max={today} today={today} onValueChange={setPaidOn} />
       </Field>
       <Field label={t('mode')} required>
         <Select

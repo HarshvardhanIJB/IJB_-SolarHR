@@ -18,6 +18,7 @@ import {
   rupees,
   travelled,
 } from './support';
+import { expectNoRawKeys } from './helpers';
 import { NOW } from './env';
 
 /*
@@ -34,19 +35,6 @@ test.afterAll(async () => {
 
 const PHONE = { width: 360, height: 780 };
 const DESKTOP = { width: 1440, height: 900 };
-
-/** A raw translation key, a status code or a snake_case name on screen is a defect: everything a person reads is in words. */
-async function expectNoRawKeys(page: Page, name: string) {
-  const text = await page.evaluate(() => {
-    const clone = document.body.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll('script, style, noscript, textarea, input').forEach((n) => n.remove());
-    return clone.innerText ?? clone.textContent ?? '';
-  });
-  const keys = text.match(/\b(travel|errors|home|approvals|expenses)\.[A-Za-z_]+(\.[A-Za-z_]+)*/g);
-  expect(keys ?? [], `${name}: raw keys on screen`).toEqual([]);
-  const snake = text.match(/\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g);
-  expect(snake ?? [], `${name}: snake_case names on screen`).toEqual([]);
-}
 
 /**
  * A money box rewrites its value (without the grouping commas) as it takes focus, so one that already

@@ -120,7 +120,9 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
   });
   useEffect(() => {
     if (trip.data && startOn === null) {
-      setStartOn(trip.data.trip.startsOn ?? trip.data.today);
+      // The planned first day, unless that is still ahead (the days travelled are never in the future).
+      const planned = trip.data.trip.startsOn ?? trip.data.today;
+      setStartOn(planned <= trip.data.today ? planned : trip.data.today);
       setReturnOn(trip.data.today);
     }
   }, [trip.data, startOn]);
@@ -430,7 +432,6 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t('startedOn')} required>
                   <DatePicker
-                    aria-label={t('startedOn')}
                     value={startOn}
                     max={data.today}
                     today={data.today}
@@ -439,7 +440,6 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
                 </Field>
                 <Field label={t('returnedOn')} required>
                   <DatePicker
-                    aria-label={t('returnedOn')}
                     value={returnOn}
                     max={data.today}
                     today={data.today}

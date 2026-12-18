@@ -17,6 +17,7 @@ import {
 } from './env';
 import {
   closeTravelDb,
+  createTravelScreens,
   createTravelStory,
   moveClock,
   removeTravelData,
@@ -63,7 +64,8 @@ setup('remove earlier data, make the team and sign in', async ({ browser, baseUR
     finance: staff.finance!.id,
     payer: staff.payer!.id,
   });
-  writeFileSync(IDS_FILE, JSON.stringify(ids));
+  const screens = await createTravelScreens(ids);
+  writeFileSync(IDS_FILE, JSON.stringify({ ...ids, screens }));
   await closeTravelDb();
   await closeOrgDb();
 });

@@ -468,7 +468,6 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                       </Field>
                       <Field label={t('departOn')} required>
                         <DatePicker
-                          aria-label={t('departOn')}
                           value={leg.departOn || null}
                           min={today}
                           today={today}

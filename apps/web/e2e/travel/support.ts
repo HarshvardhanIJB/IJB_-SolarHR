@@ -24,6 +24,7 @@ import {
   confirmSettlement,
   markTravelled,
   recordAdvance,
+  recordSettlementPayment,
   saveTrip,
   setTravelClockOverride,
   submitActuals,
@@ -316,6 +317,7 @@ export async function approvedTripWithAdvance(
   traveller: 'asha' | 'bala',
   input: TripInput,
   advance: bigint,
+  reference = 'UTR-E2E-ADVANCE',
 ): Promise<string> {
   const who = await actorOf(ids.logins[traveller]);
   const trip = await as(who, (s) => saveTrip(s, null, input));
@@ -327,7 +329,7 @@ export async function approvedTripWithAdvance(
         amountPaise: advance,
         paidOn: businessDate('Asia/Kolkata', current),
         mode: 'bank_transfer',
-        reference: `UTR-E2E-${trip.id.slice(0, 4)}`,
+        reference,
       }),
     );
   }
@@ -413,4 +415,218 @@ export async function cancel(
 ): Promise<void> {
   const who = await actorOf(ids.logins[traveller]);
   await as(who, (s) => cancelTrip(s, tripId, { reason }, { now: current }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The trips the screens are shot on: one at every stage, made through the services.
+
+export interface ScreenTrips {
+  draft: string;
+  submitted: string;
+  exception: string;
+  toPay: string;
+  advanced: string;
+  entering: string;
+  toConfirm: string;
+  toPayBalance: string;
+  toRecover: string;
+  settled: string;
+}
+
+/** A trip to Jaipur and back on the days given, within the entitlement. */
+function between(out: string, back: string, purpose: string, advance: bigint): TripInput {
+  const base = jaipurTrip();
+  return {
+    ...base,
+    purpose,
+    advanceRequestedPaise: advance,
+    legs: base.legs.map((leg) => ({ ...leg, departOn: leg.isReturn ? back : out })),
+  };
+}
+
+async function request(
+  ids: StoryIds,
+  input: TripInput,
+  options: { submit: boolean },
+): Promise<string> {
+  const who = await actorOf(ids.logins.asha);
+  const trip = await as(who, (s) => saveTrip(s, null, input));
+  if (options.submit) await as(who, (s) => submitTrip(s, trip.id, { now: current }));
+  return trip.id;
+}
+
+/** The fares both ways and two hotel nights of a Jaipur trip that left on `out` and came back on `back`. */
+async function jaipurBills(ids: StoryIds, tripId: string, out: string, back: string, seed: number) {
+  const fare = { category: 'FARE', vendor: 'Demo Railways', amount: rupees(1700) };
+  const train = { kind: 'fare' as const, mode: 'train', travelClass: 'sleeper' };
+  await actualBill(
+    ids,
+    'asha',
+    tripId,
+    { ...fare, what: 'Pune to Jaipur, sleeper', date: out },
+    train,
+    seed,
+  );
+  await actualBill(
+    ids,
+    'asha',
+    tripId,
+    { ...fare, what: 'Jaipur to Pune, sleeper', date: back },
+    train,
+    seed + 1,
+  );
+  await actualBill(
+    ids,
+    'asha',
+    tripId,
+    {
+      category: 'LODGING',
+      vendor: 'Demo Lodge',
+      what: 'Two nights in Jaipur',
+      date: back,
+      amount: rupees(4600),
+    },
+    { kind: 'stay', city: 'Jaipur', nights: 2 },
+    seed + 2,
+  );
+}
+
+export async function createTravelScreens(ids: StoryIds): Promise<ScreenTrips> {
+  // Trips that have been made: asked for early in September, travelled, and settled to different stages.
+  moveClock(at('2026-09-01'));
+  const made = async (out: string, back: string, purpose: string, advance: number, n: number) =>
+    approvedTripWithAdvance(
+      ids,
+      'asha',
+      between(out, back, purpose, rupees(advance)),
+      rupees(advance),
+      `UTR-DEMO-ADV-${n}`,
+    );
+  const entering = await made('2026-09-03', '2026-09-05', 'Array inspection at Jaipur', 6000, 1);
+  const toConfirm = await made('2026-09-07', '2026-09-09', 'Client handover in Jaipur', 6000, 2);
+  const toPayBalance = await made('2026-09-10', '2026-09-12', 'Inverter fault at Jaipur', 4000, 3);
+  const toRecover = await made('2026-09-13', '2026-09-15', 'Site survey in Jaipur', 7000, 4);
+  const settled = await made('2026-09-16', '2026-09-18', 'Meter commissioning in Jaipur', 4000, 5);
+
+  moveClock(at('2026-09-20'));
+  for (const [tripId, out, back] of [
+    [entering, '2026-09-03', '2026-09-05'],
+    [toConfirm, '2026-09-07', '2026-09-09'],
+    [toPayBalance, '2026-09-10', '2026-09-12'],
+    [toRecover, '2026-09-13', '2026-09-15'],
+    [settled, '2026-09-16', '2026-09-18'],
+  ] as const)
+    await travelled(ids, 'asha', tripId, out, back);
+  await jaipurBills(ids, entering, '2026-09-03', '2026-09-05', 11);
+  await jaipurBills(ids, toConfirm, '2026-09-07', '2026-09-09', 21);
+  await jaipurBills(ids, toPayBalance, '2026-09-10', '2026-09-12', 31);
+  await actualBill(
+    ids,
+    'asha',
+    toRecover,
+    {
+      category: 'FARE',
+      vendor: 'Demo Railways',
+      what: 'Pune to Jaipur, sleeper',
+      date: '2026-09-13',
+      amount: rupees(1700),
+    },
+    { kind: 'fare', mode: 'train', travelClass: 'sleeper' },
+    41,
+  );
+  await jaipurBills(ids, settled, '2026-09-16', '2026-09-18', 51);
+  for (const [tripId, finance] of [
+    [toConfirm, true],
+    [toPayBalance, true],
+    [toRecover, false],
+    [settled, true],
+  ] as const) {
+    await handInActuals(ids, 'asha', tripId);
+    await approveActuals(ids, tripId, { finance });
+  }
+  for (const tripId of [toPayBalance, toRecover, settled]) await confirm(ids, tripId);
+  const payer = await actorOf(ids.logins.payer);
+  const [balance] = await sql<{ balance_paise: string }>(
+    `select balance_paise from travel_settlements where trip_id = $1`,
+    [settled],
+  );
+  await as(payer, (s) =>
+    recordSettlementPayment(
+      s,
+      settled,
+      {
+        kind: 'balance',
+        amountPaise: BigInt(balance!.balance_paise),
+        paidOn: '2026-09-20',
+        mode: 'upi',
+        reference: 'UPI-DEMO-BALANCE',
+      },
+      { now: current },
+    ),
+  );
+
+  // Today: trips still ahead.
+  moveClock(NOW);
+  const submitted = await request(
+    ids,
+    between(
+      '2026-10-05',
+      '2026-10-08',
+      'Commissioning visit to the Jaipur rooftop site',
+      rupees(9000),
+    ),
+    { submit: true },
+  );
+  const air = jaipurTrip();
+  const overEntitlement: TripInput = {
+    ...air,
+    purpose: 'Urgent client meeting in Delhi',
+    advanceRequestedPaise: rupees(5000),
+    exceptionReason: 'No train seat is free and the client moved the signing to Monday.',
+    legs: air.legs.map((leg) => ({
+      ...leg,
+      fromCity: leg.isReturn ? 'Delhi' : 'Pune',
+      toCity: leg.isReturn ? 'Pune' : 'Delhi',
+      departOn: leg.isReturn ? '2026-10-14' : '2026-10-12',
+      mode: 'air',
+      travelClass: 'economy',
+      fareEstimatePaise: rupees(5500),
+      hotelPerNightPaise: leg.isReturn ? 0n : rupees(3200),
+    })),
+  };
+  const exception = await request(ids, overEntitlement, { submit: true });
+  const draft = await request(
+    ids,
+    { ...overEntitlement, purpose: 'Panel supplier visit in Delhi' },
+    { submit: false },
+  );
+  const toPay = await request(
+    ids,
+    between('2026-10-19', '2026-10-21', 'Cable rework at the Jaipur site', rupees(5000)),
+    { submit: true },
+  );
+  await decide(await actorOf(ids.logins.lead), toPay, 'travel.trip');
+  const advanced = await approvedTripWithAdvance(
+    ids,
+    'asha',
+    between('2026-09-28', '2026-09-30', 'Monsoon damage check at Jaipur', rupees(5000)),
+    rupees(5000),
+    'UTR-DEMO-ADV-6',
+  );
+  return {
+    draft,
+    submitted,
+    exception,
+    toPay,
+    advanced,
+    entering,
+    toConfirm,
+    toPayBalance,
+    toRecover,
+    settled,
+  };
+}
+
+export function readScreenTrips(): ScreenTrips {
+  return (JSON.parse(readFileSync(IDS_FILE, 'utf8')) as { screens: ScreenTrips }).screens;
 }
