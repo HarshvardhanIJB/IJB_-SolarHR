@@ -1,5 +1,5 @@
 {
-  "id": "f83e5023-89ae-494f-972a-9815b1117511",
+  "id": "b3db5c17-b2fd-412d-85f5-c3bc27e38994",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -49876,6 +49876,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "0"
+        },
+        "carried_reason": {
+          "name": "carried_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

@@ -99,3 +99,46 @@ export function describeInstalments(lines: readonly { status: string }[]): {
   for (const l of lines) out[l.status as keyof typeof out] += 1;
   return out;
 }
+
+/** Whole months from one first-of-month to another. */
+export function monthsApart(from: string, to: string): number {
+  const [fy, fm] = from.split('-').map(Number) as [number, number];
+  const [ty, tm] = to.split('-').map(Number) as [number, number];
+  return (ty - fy) * 12 + (tm - fm);
+}
+
+export interface EndDates {
+  /** The month of the last instalment as scheduled (after any pause). */
+  planned: string | null;
+  /**
+   * The month the loan is expected to be repaid: the planned one, or later when a shortfall is
+   * carried. Null when it is later than planned but cannot be estimated (nothing was taken last
+   * time).
+   */
+  expected: string | null;
+}
+
+/**
+ * When the loan should end. With nothing carried that is the last scheduled month. With a shortfall
+ * carried, what is owed is taken at the pace of the latest month payroll took anything, from the
+ * month after it; never before the last scheduled month.
+ */
+export function endDates(input: {
+  dueMonths: readonly string[];
+  carriedPaise: bigint;
+  owedPaise: bigint;
+  recoveries: readonly { onDate: string; amountPaise: bigint }[];
+}): EndDates {
+  const planned = [...input.dueMonths].sort().at(-1) ?? null;
+  if (!planned || input.carriedPaise === 0n) return { planned, expected: planned };
+  const last = [...input.recoveries.map((r) => r.onDate)].sort().at(-1);
+  if (!last) return { planned, expected: null };
+  const month = monthStart(last);
+  const pace = input.recoveries
+    .filter((r) => monthStart(r.onDate) === month)
+    .reduce((sum, r) => sum + r.amountPaise, 0n);
+  if (pace <= 0n) return { planned, expected: null };
+  const months = Number((input.owedPaise + pace - 1n) / pace);
+  const byPace = addMonths(month, months);
+  return { planned, expected: byPace > planned ? byPace : addMonths(planned, 1) };
+}

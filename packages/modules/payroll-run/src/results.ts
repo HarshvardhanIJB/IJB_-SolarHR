@@ -8,6 +8,7 @@ import type { RowExtras } from './gather';
 import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere, paysRelease } from './release-check';
 import { runsResource } from './resources';
+import { carriedNames } from './sources';
 import {
   blockWords,
   formatExplainSteps,
@@ -271,6 +272,10 @@ const monthWords = (iso: string) => {
   return `${names[m - 1]} ${y}`;
 };
 
+/** A source's own name for what it carried, or the engine's neutral words. */
+const carriedLabel = (name: string | undefined, fallback: string): string =>
+  name ? `${name}, carried from an earlier month` : fallback;
+
 function sentenceFor(
   line: EmployeeResult['lines'][number],
   result: EmployeeResult,
@@ -339,6 +344,10 @@ export async function getPersonSheet(
     lateLop: (extras?.time.lateLop ?? []).map((l) => l.payPeriodFrom),
     reversals: (extras?.time.reversals ?? []).map((l) => l.payPeriodFrom),
   };
+  const carried = await carriedNames(
+    s,
+    result.lines.filter((l) => l.code.startsWith('carried.')).map((l) => l.code.slice(8)),
+  );
   for (const line of result.lines) {
     const cause: ArrearsCause =
       line.section === 'arrears'
@@ -350,7 +359,9 @@ export async function getPersonSheet(
       code: line.code,
       section,
       effect: line.effect,
-      label: lineWords(line, monthWords, cause),
+      label: line.code.startsWith('carried.')
+        ? carriedLabel(carried.get(line.code.slice(8)), lineWords(line, monthWords, cause))
+        : lineWords(line, monthWords, cause),
       amount: T(line.amount),
       requested: line.requested !== undefined ? T(line.requested) : null,
       taxable: line.taxable ?? null,

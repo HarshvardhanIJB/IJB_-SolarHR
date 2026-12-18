@@ -7,7 +7,9 @@ import {
   taxSummaryOf,
   ytdBefore,
   type PayslipSource,
+  carriedOf,
 } from './payslip';
+import type { StoredLine } from './register';
 import { payslipBody, slipFileName, slipTitle } from './payslip-html';
 
 const source = (before = ytdBefore([])): PayslipSource => ({
@@ -211,5 +213,35 @@ describe('a payment advice for someone paid after they left (WP-39)', () => {
     expect(slipTitle(advice)).toMatch(/^Payment advice [A-Z][a-z]+ \d{4}$/);
     expect(slipFileName(advice)).toBe(`payment-advice-${month}.pdf`);
     expect(slipFileName(assemblePayslip(source()))).toBe(`payslip-${month}.pdf`);
+  });
+});
+
+describe('a deduction only partly taken', () => {
+  const line = (code: string, label: string, amount: bigint): StoredLine => ({
+    code,
+    section: 'recoveries',
+    effect: 'deduction',
+    label,
+    amount,
+    forPeriod: null,
+  });
+
+  it('is named by the line it was cut from, with what was taken, what waits and why', () => {
+    const lines = [
+      line('recovery.src.loans.iab', 'Loan LN-1, instalment 2 of 3', 2_000_000n),
+      line('carried.src.loans.icd', 'Loan LN-1, instalment 1 of 3, carried', 63_800n),
+    ];
+    const carried = carriedOf(lines, [
+      { code: 'src.loans.icd', amount: '1245100', reason: 'DEDUCTION_CAP' },
+      { code: 'negative_net', amount: '1', reason: 'NEGATIVE_NET' },
+    ]);
+    expect(carried).toEqual([
+      {
+        label: 'Loan LN-1, instalment 1 of 3, carried',
+        taken: 63_800n,
+        carried: 1_245_100n,
+        reason: 'DEDUCTION_CAP',
+      },
+    ]);
   });
 });

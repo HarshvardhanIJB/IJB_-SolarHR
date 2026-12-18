@@ -9,6 +9,7 @@ import {
   monthStart,
   parseLoanLine,
   parseRupees,
+  endDates,
 } from './pure';
 
 describe('addMonths', () => {
@@ -171,5 +172,43 @@ describe('money words', () => {
         { status: 'cancelled' },
       ]),
     ).toEqual({ recovered: 2, short: 1, scheduled: 1, cancelled: 1 });
+  });
+});
+
+describe('when a loan should end', () => {
+  const due = ['2026-08-01', '2026-09-01', '2026-10-01'];
+  const taken = (onDate: string, amountPaise: bigint) => ({ onDate, amountPaise });
+
+  it('is the last scheduled month while nothing is carried', () => {
+    expect(endDates({ dueMonths: due, carriedPaise: 0n, owedPaise: 100n, recoveries: [] })).toEqual(
+      { planned: '2026-10-01', expected: '2026-10-01' },
+    );
+  });
+
+  it('moves later when a shortfall is carried, at the pace payroll is taking it', () => {
+    expect(
+      endDates({
+        dueMonths: due,
+        carriedPaise: 10_000n,
+        owedPaise: 60_000n,
+        recoveries: [taken('2026-08-31', 20_000n)],
+      }),
+    ).toEqual({ planned: '2026-10-01', expected: '2026-11-01' });
+    // Never the planned month itself once something is carried.
+    expect(
+      endDates({
+        dueMonths: due,
+        carriedPaise: 1n,
+        owedPaise: 1n,
+        recoveries: [taken('2026-08-31', 20_000n)],
+      }).expected,
+    ).toBe('2026-11-01');
+  });
+
+  it('says it cannot tell when nothing was taken', () => {
+    expect(endDates({ dueMonths: due, carriedPaise: 5n, owedPaise: 5n, recoveries: [] })).toEqual({
+      planned: '2026-10-01',
+      expected: null,
+    });
   });
 });

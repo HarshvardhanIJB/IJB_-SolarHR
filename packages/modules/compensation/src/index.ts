@@ -70,6 +70,7 @@ export {
   REVISION_REASONS,
   assertTaxYearOpen,
   getRevision,
+  hasApprovedPay,
   listRevisions,
   ownPersonId,
   previewRevision,

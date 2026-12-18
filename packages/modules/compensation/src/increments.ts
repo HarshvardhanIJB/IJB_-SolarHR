@@ -232,7 +232,11 @@ export async function cycleDetail(s: ScopedSession, cycleId: string): Promise<Cy
   if (!cycle) throw new NotFoundError();
   const today = await orgToday(s.tx, s.actor.orgId);
   const facts = await employmentFactsList(s, today, p['compensation.increment.read']);
-  const byEmployment = new Map(facts.map((f) => [f.employmentId, f]));
+  // A team scope includes oneself: one's own proposal is never listed, waiting or refused.
+  const me = await ownPersonId(s);
+  const byEmployment = new Map(
+    facts.filter((f) => f.personId !== me).map((f) => [f.employmentId, f]),
+  );
   const rows = byEmployment.size
     ? await s.tx
         .select()

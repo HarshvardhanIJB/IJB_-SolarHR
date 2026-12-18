@@ -292,6 +292,8 @@ export function registerCompensationApprovals(): void {
   defineApprovalEntity({
     entityType: INCREMENT_ITEM,
     subject: 'person',
+    // A proposed rise, or a refused one, is not shown to the person it is about.
+    hiddenFromSubject: true,
     readPermission: p['compensation.increment.read'],
     onApproved: onIncrementApproved,
     onRejected: onIncrementRejected,

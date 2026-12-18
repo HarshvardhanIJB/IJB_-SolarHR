@@ -43,7 +43,14 @@ import {
   visiblePeople,
 } from './context';
 import { loanPermissions as p } from './permissions';
-import { buildSchedule, isFirstOfMonth, monthStart } from './pure';
+import {
+  addMonths,
+  buildSchedule,
+  endDates,
+  isFirstOfMonth,
+  monthStart,
+  monthsApart,
+} from './pure';
 
 /*
  * Loans and salary advances (CMP-10). A person (or HR for them) asks; the approval engine decides
@@ -325,8 +332,12 @@ export interface LoanDetail extends LoanListRow {
     status: InstalmentStatus;
     recoveredPaise: string;
     carriedPaise: string;
+    carriedReason: string | null;
     runId: string | null;
   }[];
+  /** First day of the last scheduled month, and of the month it is now expected to end. */
+  plannedEndMonth: string | null;
+  expectedEndMonth: string | null;
   recoveries: {
     id: string;
     kind: string;
@@ -380,8 +391,16 @@ export async function getLoan(s: ScopedSession, loanId: string): Promise<LoanDet
   ]);
   const pendingChange = changes.some((c) => c.status === 'pending');
   const me = s.actor.userId;
+  const ends = endDates({
+    dueMonths: instalments.filter((i) => i.status !== 'cancelled').map((i) => i.dueMonth),
+    carriedPaise: instalments.reduce((sum, i) => sum + i.carriedPaise, 0n),
+    owedPaise: BigInt(head.outstandingPaise),
+    recoveries,
+  });
   return {
     ...head,
+    plannedEndMonth: ends.planned,
+    expectedEndMonth: row.status === 'closed' ? null : ends.expected,
     purpose: row.purpose,
     disbursedOn: row.disbursedOn,
     disbursementReference: row.disbursementReference,
@@ -397,6 +416,7 @@ export async function getLoan(s: ScopedSession, loanId: string): Promise<LoanDet
       status: i.status as InstalmentStatus,
       recoveredPaise: i.recoveredPaise.toString(),
       carriedPaise: i.carriedPaise.toString(),
+      carriedReason: i.carriedReason,
       runId: i.runId,
     })),
     recoveries: recoveries.map((r) => ({
@@ -422,7 +442,8 @@ export async function getLoan(s: ScopedSession, loanId: string): Promise<LoanDet
         hasPermission(s.actor, p['loans.loan.disburse']) &&
         row.status === 'approved' &&
         me !== row.createdBy &&
-        me !== row.approvedBy,
+        me !== row.approvedBy &&
+        !(await isBorrower(s, row.personId)),
       requestChange:
         hasPermission(s.actor, p['loans.change.request']) &&
         ['disbursed', 'repaying'].includes(row.status) &&
@@ -454,6 +475,22 @@ async function approvalIds(
   return out;
 }
 
+/** Whether the signed-in login is the person who owes the loan. */
+async function isBorrower(s: ScopedSession, personId: string): Promise<boolean> {
+  if (!s.actor.userId) return false;
+  const [own] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        eq(people.id, personId),
+        eq(people.userId, s.actor.userId),
+      ),
+    );
+  return Boolean(own);
+}
+
 /** Records that an approved loan was paid out. Not by the person who asked, nor the one who approved. */
 export async function disburseLoan(
   s: ScopedSession,
@@ -475,7 +512,11 @@ export async function disburseLoan(
   if (!row) throw new NotFoundError();
   await requireSeePerson(s, row.personId, p['loans.loan.read']);
   if (row.status !== 'approved') throw new ConflictError('errors.loans.notApproved');
-  if (s.actor.userId === row.createdBy || s.actor.userId === row.approvedBy)
+  if (
+    s.actor.userId === row.createdBy ||
+    s.actor.userId === row.approvedBy ||
+    (await isBorrower(s, row.personId))
+  )
     throw new AccessDeniedError('errors.loans.payerSeparate');
   await s.tx
     .update(loans)
@@ -487,6 +528,20 @@ export async function disburseLoan(
       updatedBy: s.actor.userId,
     })
     .where(eq(loans.id, loanId));
+  // Paid out after the month it was to start in: the whole schedule starts later, so that the months
+  // already gone are not all taken from one salary.
+  const late = monthsApart(row.startMonth, monthStart(input.paidOn));
+  if (late > 0) {
+    const parts = await s.tx
+      .select({ id: loanInstalments.id, dueMonth: loanInstalments.dueMonth })
+      .from(loanInstalments)
+      .where(eq(loanInstalments.loanId, loanId));
+    for (const part of parts)
+      await s.tx
+        .update(loanInstalments)
+        .set({ dueMonth: addMonths(part.dueMonth, late) })
+        .where(eq(loanInstalments.id, part.id));
+  }
   await s.audit({
     action: 'loans.loan.disburse',
     entityType: AUDIT.loan,
@@ -528,8 +583,14 @@ export async function requestChange(
     if (!parts.some((i) => i.status === 'scheduled'))
       throw new ConflictError('errors.loans.nothingToPause');
   } else {
-    // Payroll still carries a shortfall of this loan: closing now would take it twice.
-    if (parts.some((i) => i.status === 'short'))
+    // Nobody writes off or declares repaid what they owe themselves.
+    if (await isBorrower(s, loan.personId)) throw new AccessDeniedError('errors.loans.ownLoan');
+    // Payroll still carries a shortfall of this loan: closing now would take it twice. Once the
+    // person has left, payroll takes nothing more, and the balance can be settled.
+    if (
+      parts.some((i) => i.status === 'short') &&
+      (await seatOn(s, loan.personId, await orgToday(s.tx, s.actor.orgId)))
+    )
       throw new ConflictError('errors.loans.carriedPending');
     if (input.kind === 'early_closure' && (input.reference ?? '').length < 3)
       throw new ValidationError('errors.loans.referenceRequired');
@@ -605,6 +666,7 @@ export async function outstandingLoanBalance(
 ): Promise<OutstandingBalance> {
   requirePermission(s, p['loans.balance.read']);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ValidationError('errors.loans.badDate');
+  await requireSeePerson(s, personId, p['loans.balance.read']);
   const rows = await s.tx
     .select()
     .from(loans)
@@ -721,7 +783,8 @@ export async function onChangeApproved(context: ApprovalOutcomeContext): Promise
       .from(loanInstalments)
       .where(and(eq(loanInstalments.loanId, loan.id), eq(loanInstalments.status, 'short')))
       .limit(1);
-    if (short.length > 0) throw new ConflictError('errors.loans.carriedPending');
+    if (short.length > 0 && (await seatOn(trusted, loan.personId, today)))
+      throw new ConflictError('errors.loans.carriedPending');
     const owed =
       loan.principalPaise -
       ((await outstandingByLoan(trusted.tx, request.orgId, [loan.id])).get(loan.id) ?? 0n);
@@ -737,8 +800,13 @@ export async function onChangeApproved(context: ApprovalOutcomeContext): Promise
     });
     await trusted.tx
       .update(loanInstalments)
-      .set({ status: 'cancelled' })
-      .where(and(eq(loanInstalments.loanId, loan.id), eq(loanInstalments.status, 'scheduled')));
+      .set({ status: 'cancelled', carriedPaise: 0n, carriedReason: null })
+      .where(
+        and(
+          eq(loanInstalments.loanId, loan.id),
+          inArray(loanInstalments.status, ['scheduled', 'short']),
+        ),
+      );
     await trusted.tx
       .update(loans)
       .set({

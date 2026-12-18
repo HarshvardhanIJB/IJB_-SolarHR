@@ -76,6 +76,25 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
     },
     { label: t('instalments'), value: String(l.instalmentCount) },
     { label: t('start'), value: monthText(l.startMonth) },
+    ...(l.plannedEndMonth && l.status !== 'closed'
+      ? [
+          {
+            label: t('ends'),
+            value: (
+              <span data-testid="end-month">
+                {l.expectedEndMonth === null
+                  ? t('endsLater', { planned: monthText(l.plannedEndMonth) })
+                  : l.expectedEndMonth === l.plannedEndMonth
+                    ? monthText(l.plannedEndMonth)
+                    : t('endsMoved', {
+                        month: monthText(l.expectedEndMonth),
+                        planned: monthText(l.plannedEndMonth),
+                      })}
+              </span>
+            ),
+          },
+        ]
+      : []),
     ...(l.disbursedOn
       ? [
           {

@@ -106,6 +106,25 @@ export async function assignmentInForce(
   return row ?? null;
 }
 
+/**
+ * Whether this employment has approved pay already. Changing it is then a revision, with its band
+ * verdict, closed-year refusal and letter: the screens' first-pay route refuses it.
+ */
+export async function hasApprovedPay(s: ScopedSession, employmentId: string): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ id: payAssignments.id })
+    .from(payAssignments)
+    .where(
+      and(
+        eq(payAssignments.orgId, s.actor.orgId),
+        eq(payAssignments.employmentId, employmentId),
+        inArray(payAssignments.status, ['active', 'superseded']),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
 export interface RevisionPreview {
   bandState: BandVerdict;
   /** The grade's band on the effective date (policy, not personal). */
@@ -318,9 +337,12 @@ export async function listRevisions(
     rows.map((x) => x.a.id),
   );
   const book = await policyBook(s);
+  const me = await ownPersonId(s);
   const out: RevisionRow[] = [];
   for (const { r, a } of rows) {
     if (filter.status && a.status !== filter.status) continue;
+    // One's own revision appears once it is approved, never while it waits or after a refusal.
+    if (r.personId === me && a.status !== 'active' && a.status !== 'superseded') continue;
     const f = byEmployment.get(r.employmentId)!;
     const band = salaryBand(book, f.gradeCode, r.effectiveFrom);
     let place: BandPlace | null = null;

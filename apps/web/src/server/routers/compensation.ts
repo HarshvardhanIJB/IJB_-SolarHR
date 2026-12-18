@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ValidationError } from '@solarhr/core';
 import {
   checkBudgetAgainstBand,
   closeCycle,
@@ -8,6 +9,7 @@ import {
   decideIncrements,
   eligibleForCycle,
   getRevision,
+  hasApprovedPay,
   incrementInput,
   listCycles,
   listRevisions,
@@ -273,6 +275,9 @@ const pay = router({
     .input(z.object({ employmentId: id, assignment: assignmentInput }))
     .mutation(({ ctx, input }) =>
       ctx.scope(async (s) => {
+        // First pay only: a change of approved pay goes through `revisions.propose`.
+        if (await hasApprovedPay(s, input.employmentId))
+          throw new ValidationError('errors.revisions.useRevision');
         const outcome = await refusable(() =>
           proposePayAssignment(s, input.employmentId, input.assignment),
         );

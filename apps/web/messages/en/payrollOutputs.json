@@ -148,7 +148,14 @@
     "generated": "This is a computer-generated payslip.",
     "generatedAdvice": "This is a computer-generated payment advice.",
     "paymentAdvice": "Payment advice",
-    "afterExit": "You left on {date}. This advice pays what fell due after you left: it has no salary, days or attendance."
+    "afterExit": "You left on {date}. This advice pays what fell due after you left: it has no salary, days or attendance.",
+    "carriedTitle": "Carried to a later month",
+    "carriedTaken": "Taken this month {amount}.",
+    "carriedWhy": {
+      "cap": "The rest is carried because deductions from a month’s wages are limited to a share of them.",
+      "pay": "The rest is carried because this month’s pay was not enough.",
+      "negative": "The rest is carried because deductions were more than the pay."
+    }
   },
   "runSlips": {
     "title": "Payslips",

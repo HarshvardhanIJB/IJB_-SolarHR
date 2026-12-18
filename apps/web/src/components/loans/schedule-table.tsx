@@ -51,6 +51,16 @@ export function ScheduleTable({ rows }: { rows: InstalmentRow[] }) {
               </td>
               <td className="px-3 py-2">
                 <InstalmentBadge status={r.status} />
+                {r.carriedReason && (
+                  <span
+                    className="mt-1 block max-w-64 text-caption text-text-2"
+                    data-testid="carried-why"
+                  >
+                    {t(
+                      `why.${r.carriedReason === 'DEDUCTION_CAP' ? 'cap' : r.carriedReason === 'NEGATIVE_NET' ? 'negative' : 'pay'}`,
+                    )}
+                  </span>
+                )}
               </td>
             </tr>
           ))}

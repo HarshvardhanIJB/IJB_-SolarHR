@@ -173,6 +173,8 @@ export const loanInstalments = pgTable(
     carriedPaise: bigint('carried_paise', { mode: 'bigint' })
       .notNull()
       .default(sql`0`),
+    /** Why payroll carried it: DEDUCTION_CAP | NET_PAY_INSUFFICIENT | NEGATIVE_NET. */
+    carriedReason: text('carried_reason'),
     ...timestamps(),
   },
   (t) => [

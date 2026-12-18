@@ -66,7 +66,8 @@
       "correctionDate": "A correction has to start after the revision it corrects.",
       "needsException": "This pay is outside the band of the grade. Say why in the exception note.",
       "nothingToSign": "There is nothing to sign on this letter.",
-      "notPending": "This revision is no longer waiting for a decision."
+      "notPending": "This revision is no longer waiting for a decision.",
+      "useRevision": "This person already has approved pay. Change it with a pay revision."
     },
     "increments": {
       "invalid": "The details are not complete: check the name, the date, the amount or the percentage.",

@@ -72,6 +72,7 @@ CREATE TABLE "loan_instalments" (
 	"run_id" uuid,
 	"recovered_paise" bigint DEFAULT 0 NOT NULL,
 	"carried_paise" bigint DEFAULT 0 NOT NULL,
+	"carried_reason" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "loan_instalments_amount_ck" CHECK ("loan_instalments"."amount_paise" > 0),
@@ -253,7 +254,8 @@ BEGIN
       END IF;
     END IF;
     IF NEW.status = 'disbursed' AND (NEW.disbursed_by IS NULL OR NEW.disbursed_by = OLD.created_by
-         OR NEW.disbursed_by = OLD.approved_by OR NEW.disbursed_by = NEW.approved_by) THEN
+         OR NEW.disbursed_by = OLD.approved_by OR NEW.disbursed_by = NEW.approved_by
+         OR EXISTS (SELECT 1 FROM people p WHERE p.id = NEW.person_id AND p.user_id = NEW.disbursed_by)) THEN
       RAISE EXCEPTION 'The person who asked for a loan or approved it cannot pay it out' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.status = 'closed' AND NEW.close_reason IS NULL THEN

@@ -11,7 +11,7 @@
     "noEmployment": "This person has no current employment, so a loan cannot be made.",
     "noPerson": "Your login is not linked to a person record, so a loan cannot be asked for.",
     "notApproved": "This loan has not been approved, or has already been paid out.",
-    "payerSeparate": "The person who asked for a loan or approved it cannot pay it out. Someone else has to record the payout.",
+    "payerSeparate": "The borrower, the person who asked and the person who approved cannot pay a loan out. Someone else has to record the payout.",
     "referenceRequired": "Give a reference of at least 3 characters, such as the transfer or cheque number.",
     "paidOn": "The payout date cannot be in the future or before the loan was asked for.",
     "invalidChange": "The request is not complete: give a reason of at least 5 characters, and the months to pause or how the loan was repaid.",
@@ -22,7 +22,8 @@
     "nothingOwed": "Nothing is owed on this loan.",
     "notPending": "This request has already been decided.",
     "runMismatch": "The payroll run does not agree with the loan schedule, so it cannot be locked. Calculate the run again.",
-    "badDate": "That is not a valid date."
+    "badDate": "That is not a valid date.",
+    "ownLoan": "You cannot close early or write off a loan of your own. Ask a colleague."
   },
   "status": {
     "requested": "Waiting for approval",
@@ -53,7 +54,12 @@
     "state": "State",
     "total": "Total of the instalments",
     "preview": "Instalments",
-    "previewSum": "{count, plural, one {# instalment} other {# instalments}} add up to {total}. Principal: {principal}."
+    "previewSum": "{count, plural, one {# instalment} other {# instalments}} add up to {total}. Principal: {principal}.",
+    "why": {
+      "cap": "Deductions from a month’s wages are limited to a share of them.",
+      "pay": "The month’s pay was not enough.",
+      "negative": "Deductions were more than the pay."
+    }
   },
   "ask": {
     "title": "Ask for a loan or advance",
@@ -158,7 +164,10 @@
       "withdrawn": "Withdrawn"
     },
     "reference": "Repaid by: {text}",
-    "settled": "Balance settled: {amount}"
+    "settled": "Balance settled: {amount}",
+    "ends": "Last instalment",
+    "endsMoved": "{month}, moved from {planned} because part is carried forward",
+    "endsLater": "Later than {planned}: part is carried forward"
   },
   "payout": {
     "title": "Record payout",

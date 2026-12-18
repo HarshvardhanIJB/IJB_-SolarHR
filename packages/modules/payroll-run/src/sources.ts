@@ -87,3 +87,29 @@ export function listPayrollInputSources(): PayrollInputSource[] {
 export function resetPayrollInputSources(): void {
   sources.clear();
 }
+
+/**
+ * A shortfall carried from an earlier month is deducted by the engine without the words its source
+ * gave it. A source names its own codes here (the codes without the `carried.` prefix), so the sheet
+ * and the payslip say what is being recovered.
+ */
+export type CarriedNamer = (
+  s: ScopedSession,
+  codes: readonly string[],
+) => Promise<ReadonlyMap<string, string>>;
+
+const namers: CarriedNamer[] = [];
+
+export function registerCarriedNamer(namer: CarriedNamer): void {
+  namers.push(namer);
+}
+
+export async function carriedNames(
+  s: ScopedSession,
+  codes: readonly string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (codes.length === 0) return out;
+  for (const namer of namers) for (const [code, name] of await namer(s, codes)) out.set(code, name);
+  return out;
+}
