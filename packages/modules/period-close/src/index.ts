@@ -55,8 +55,10 @@ export {
 export {
   computePeriodOvertime,
   listOvertime,
+  overtimeStatus,
   type OvertimeRow,
   type OvertimeRunSummary,
+  type OvertimeStatus,
   type OvertimeView,
 } from './overtime';
 export {

@@ -10,6 +10,7 @@ import {
   listCycleSettings,
   listOvertime,
   myTeam,
+  overtimeStatus,
   payableDays,
   periodCloseToday,
   periodEntities,
@@ -187,6 +188,9 @@ const overtime = router({
         .default({}),
     )
     .query(({ ctx, input }) => ctx.scope((s) => listOvertime(s, input))),
+  status: overtimeRead
+    .input(z.object({ periodId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => overtimeStatus(s, input))),
   compute: permissionProcedure('period.overtime.compute')
     .input(z.object({ periodId: id }))
     .mutation(({ ctx, input }) =>

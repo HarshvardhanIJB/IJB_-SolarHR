@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from '@solarhr/db/orm';
 import {
+  legalEntities,
   people,
   periodCloseConfirmations,
   periodCloseSettings,
@@ -64,6 +65,8 @@ export interface PeriodListItem {
   cutOffDate: string;
   status: PeriodStatus;
   ended: boolean;
+  /** The legal entity's name, so a picker can tell periods of the same dates apart. */
+  legalEntityName?: string;
 }
 
 /**
@@ -74,7 +77,7 @@ export async function recentPeriods(
   s: ScopedSession,
   input: { monthsBack?: number } = {},
   options: Opts = {},
-): Promise<{ today: string; periods: PeriodListItem[] }> {
+): Promise<{ today: string; periods: PeriodListItem[]; preferredEntityIds: string[] }> {
   if (
     !can(s, p['period.verify.team']) &&
     !can(s, p['period.verify.line']) &&
@@ -93,17 +96,49 @@ export async function recentPeriods(
     // A fixed order: periods are created (and locked) entity by entity, so two requests never wait on each other.
     .orderBy(periodCloseSettings.legalEntityId);
   let entities = cycles;
+  // The legal entities the viewer's own people work in, the one with most people first: what a screen
+  // opens on. HR sees every entity, in the order of their codes.
+  let preferred: string[] = [];
   if (!can(s, p['period.period.read']) && !can(s, p['period.verify.line'])) {
-    // A manager or an employee sees the periods of the legal entities their own line works in.
+    // A manager sees the periods of the legal entities their team works in; an employee, their own.
+    const me = await actorPerson(s);
     const own = new Set<string>();
+    const team = new Map<string, Set<string>>();
     for (const permission of [p['period.overtime.read'], 'attendance.record.read']) {
       if (!can(s, permission)) continue;
       for (const x of await loadSummaries(t, await personCondition(s, permission))) {
-        if (x.legalEntityId) own.add(x.legalEntityId);
+        if (!x.legalEntityId) continue;
+        own.add(x.legalEntityId);
+        if (x.personId === me?.personId) continue;
+        const set = team.get(x.legalEntityId) ?? new Set<string>();
+        set.add(x.personId);
+        team.set(x.legalEntityId, set);
       }
     }
     entities = cycles.filter((c) => own.has(c.id));
+    // Entities of the viewer's team first (most people first, then by id for a fixed order); a viewer
+    // with nobody under them is left with their own entity.
+    preferred = [...team.entries()]
+      .sort((x, y) => y[1].size - x[1].size || x[0].localeCompare(y[0]))
+      .map(([id]) => id)
+      .filter((id) => entities.some((e) => e.id === id));
+    if (preferred.length === 0) preferred = entities.map((e) => e.id);
+  } else {
+    const codes = await t.tx
+      .select({ id: legalEntities.id, code: legalEntities.code })
+      .from(legalEntities)
+      .where(eq(legalEntities.orgId, s.actor.orgId))
+      .orderBy(legalEntities.code);
+    preferred = codes.filter((c) => cycles.some((e) => e.id === c.id)).map((c) => c.id);
   }
+  const nameOf = new Map(
+    (
+      await t.tx
+        .select({ id: legalEntities.id, name: legalEntities.legalName })
+        .from(legalEntities)
+        .where(eq(legalEntities.orgId, s.actor.orgId))
+    ).map((e) => [e.id, e.name]),
+  );
   const out: PeriodListItem[] = [];
   const startDate = new Date(`${today}T00:00:00Z`);
   startDate.setUTCMonth(startDate.getUTCMonth() - back);
@@ -119,13 +154,22 @@ export async function recentPeriods(
         cutOffDate: row.cutOffDate,
         status: row.status as PeriodStatus,
         ended: today > row.toDate,
+        legalEntityName: nameOf.get(row.legalEntityId) ?? '',
       });
     }
   }
+  // Newest first; periods of the same dates in the order of the viewer's entities (never by id alone).
+  const rank = (id: string) => {
+    const i = preferred.indexOf(id);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
   out.sort(
-    (a, b) => b.from.localeCompare(a.from) || a.legalEntityId.localeCompare(b.legalEntityId),
+    (a, b) =>
+      b.from.localeCompare(a.from) ||
+      rank(a.legalEntityId) - rank(b.legalEntityId) ||
+      a.legalEntityId.localeCompare(b.legalEntityId),
   );
-  return { today, periods: out };
+  return { today, periods: out, preferredEntityIds: preferred };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -185,7 +229,7 @@ export interface TeamView {
   /** The level below: groups whose managers report to the caller. */
   below: GroupView[];
   /** Who confirms the caller's own attendance. */
-  confirmer: { personId: string | null; name: string | null };
+  confirmer: { personId: string | null; name: string | null; hr: boolean };
   canSign: boolean;
   /** Why the caller cannot confirm yet, or null when they can. */
   blocked: 'not_ended' | 'closed' | 'waiting_for_below' | 'nothing_to_confirm' | 'no_team' | null;
@@ -358,6 +402,8 @@ export async function myTeam(
       name: confirmerGroup?.managerPersonId
         ? (state.names.get(confirmerGroup.managerPersonId) ?? null)
         : null,
+      // Nobody up the line can confirm them, so HR does. False for someone who is not in the period.
+      hr: state.line.groupOf[me.personId] === HR_GROUP,
     },
     canSign: blocked === null && isVerifyingOrStartable(status),
     blocked,
