@@ -469,7 +469,8 @@ export async function proposeIncrement(
     action: 'compensation.increment.propose',
     entityType: AUDIT.item,
     entityId: employmentId,
-    metadata: { recordId: row!.id, cycleId, basisPoints: parsed.data.basisPoints },
+    // The percentage is pay data: the record holds it, the audit trail does not.
+    metadata: { recordId: row!.id, cycleId },
   });
   const approval = await submitChange(s, {
     entityType: INCREMENT_ITEM,

@@ -519,6 +519,7 @@ export async function disburseLoan(
   if (!row) throw new NotFoundError();
   await requireSeePerson(s, row.personId, p['loans.loan.read']);
   if (row.status !== 'approved') throw new ConflictError('errors.loans.notApproved');
+  if (!(await seatOn(s, row.personId, today))) throw new ConflictError('errors.loans.noEmployment');
   if (
     s.actor.userId === row.createdBy ||
     s.actor.userId === row.approvedBy ||
@@ -588,6 +589,7 @@ export async function requestChange(
     .select({ status: loanInstalments.status })
     .from(loanInstalments)
     .where(eq(loanInstalments.loanId, loanId));
+  let asked: bigint | null = null;
   if (input.kind === 'pause') {
     if (!input.months) throw new ValidationError('errors.loans.invalidChange');
     if (!parts.some((i) => i.status === 'scheduled'))
@@ -606,6 +608,7 @@ export async function requestChange(
       loan.principalPaise -
       ((await outstandingByLoan(s.tx, s.actor.orgId, [loanId])).get(loanId) ?? 0n);
     if (owed <= 0n) throw new ConflictError('errors.loans.nothingOwed');
+    asked = owed;
   }
   const [row] = await s.tx
     .insert(loanChanges)
@@ -616,6 +619,7 @@ export async function requestChange(
       months: input.kind === 'pause' ? input.months! : null,
       reason: input.reason,
       reference: input.kind === 'early_closure' ? (input.reference ?? null) : null,
+      askedPaise: asked,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })
@@ -720,6 +724,8 @@ async function lockLoan(context: ApprovalOutcomeContext) {
 export async function onLoanApproved(context: ApprovalOutcomeContext): Promise<void> {
   const { session, trusted, request } = context;
   const loan = await lockLoan(context);
+  if (!(await seatOn(trusted, loan.personId, await orgToday(trusted.tx, request.orgId))))
+    throw new ConflictError('errors.loans.noEmployment');
   // A delegate who approves does so for someone: neither of them may pay the loan out.
   const actions = await trusted.tx
     .select({ actorId: approvalActions.actorId, onBehalfOfId: approvalActions.onBehalfOfId })
@@ -809,6 +815,8 @@ export async function onChangeApproved(context: ApprovalOutcomeContext): Promise
       loan.principalPaise -
       ((await outstandingByLoan(trusted.tx, request.orgId, [loan.id])).get(loan.id) ?? 0n);
     if (owed <= 0n) throw new ConflictError('errors.loans.nothingOwed');
+    // What was repaid or given up was judged on a figure: payroll may have taken some since.
+    if (change.askedPaise !== owed) throw new ConflictError('errors.loans.balanceChanged');
     settled = owed;
     await trusted.tx.insert(loanRecoveries).values({
       orgId: request.orgId,

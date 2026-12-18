@@ -23,7 +23,8 @@
     "notPending": "This request has already been decided.",
     "runMismatch": "The payroll run does not agree with the loan schedule, so it cannot be locked. Calculate the run again.",
     "badDate": "That is not a valid date.",
-    "ownLoan": "You cannot pause, close or write off a loan of your own. Ask a colleague."
+    "ownLoan": "You cannot pause, close or write off a loan of your own. Ask a colleague.",
+    "balanceChanged": "What is owed changed since this was asked. Reject it and ask again."
   },
   "status": {
     "requested": "Waiting for approval",

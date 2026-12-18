@@ -246,6 +246,8 @@ export const loanChanges = pgTable(
     reference: text('reference'),
     /** pending | approved | rejected | withdrawn */
     status: text('status').notNull().default('pending'),
+    /** What was owed when it was asked (early closure and write-off): approval refuses if it moved. */
+    askedPaise: bigint('asked_paise', { mode: 'bigint' }),
     /** The balance settled, set when approved (early closure and write-off). */
     settledPaise: bigint('settled_paise', { mode: 'bigint' }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),

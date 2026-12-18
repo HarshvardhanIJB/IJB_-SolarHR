@@ -1,5 +1,5 @@
 {
-  "id": "4cd73ab0-887e-4851-b311-c215bd00dbf4",
+  "id": "c99683ce-b510-4481-a59b-f09ca45614de",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -49697,6 +49697,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
+        },
+        "asked_paise": {
+          "name": "asked_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "settled_paise": {
           "name": "settled_paise",

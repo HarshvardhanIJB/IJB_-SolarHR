@@ -52,6 +52,7 @@ CREATE TABLE "loan_changes" (
 	"reason" text NOT NULL,
 	"reference" text,
 	"status" text DEFAULT 'pending' NOT NULL,
+	"asked_paise" bigint,
 	"settled_paise" bigint,
 	"decided_at" timestamp with time zone,
 	"created_by" uuid,
@@ -320,7 +321,7 @@ CREATE FUNCTION loan_changes_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF NEW.loan_id <> OLD.loan_id OR NEW.kind <> OLD.kind OR NEW.months IS DISTINCT FROM OLD.months
-     OR NEW.reason <> OLD.reason THEN
+     OR NEW.reason <> OLD.reason OR NEW.asked_paise IS DISTINCT FROM OLD.asked_paise THEN
     RAISE EXCEPTION 'A requested change to a loan cannot be edited' USING ERRCODE = 'check_violation';
   END IF;
   IF OLD.status <> 'pending' AND NEW.status <> OLD.status THEN

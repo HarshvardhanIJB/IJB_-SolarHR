@@ -300,4 +300,50 @@ describe.skipIf(!gate.available)('review findings: loans (database)', () => {
     }
     expect((await parts(loan!.id)).every((x) => x.status !== 'scheduled')).toBe(true);
   }, 900_000);
+
+  it('pattern: a closure asked on one balance is refused when the balance has moved', async () => {
+    loansNow = at('2026-11-02');
+    const asked = await raise('head', '300000', 3, '2026-11-01');
+    await decide(team.reviewer, asked.approvalRequestId);
+    await as(payer, (s) =>
+      disburseLoan(s, asked.id, { reference: 'NEFT-DEMO-P', paidOn: '2026-11-02' }),
+    );
+    const change = await as(team.hr, (s) =>
+      requestChange(s, asked.id, {
+        kind: 'early_closure',
+        reason: 'Repaid at the desk.',
+        reference: 'CASH-RECEIPT-9',
+      }),
+    );
+    const [loan] = await db().select().from(loans).where(eq(loans.id, asked.id));
+    await db().insert(loanRecoveries).values({
+      orgId: loan!.orgId,
+      loanId: asked.id,
+      kind: 'carried',
+      amountPaise: 1000n,
+      onDate: '2026-11-02',
+    });
+    await expect(decide(team.reviewer, change.approvalRequestId)).rejects.toMatchObject({
+      code: 'errors.loans.balanceChanged',
+    });
+  });
+
+  it('pattern: no loan is approved or paid out once the person has left', async () => {
+    loansNow = at('2026-11-02');
+    const approvedFirst = await raise('asha', '200000', 2, '2026-11-01');
+    await decide(team.reviewer, approvedFirst.approvalRequestId);
+    const waiting = await raise('asha', '100000', 1, '2026-11-01');
+    await db()
+      .update(employments)
+      .set({ endDate: '2026-11-01' })
+      .where(eq(employments.id, team.employments.asha));
+    await expect(decide(team.reviewer, waiting.approvalRequestId)).rejects.toMatchObject({
+      code: 'errors.loans.noEmployment',
+    });
+    await expect(
+      as(payer, (s) =>
+        disburseLoan(s, approvedFirst.id, { reference: 'NEFT-DEMO-Q', paidOn: '2026-11-02' }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.loans.noEmployment' });
+  });
 });
