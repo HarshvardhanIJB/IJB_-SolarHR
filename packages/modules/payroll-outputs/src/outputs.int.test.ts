@@ -303,6 +303,8 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const list = await as(st, st.preparer, (s) => listRunPayslips(s, { runId: runId() }));
       expect(list).toHaveLength(6);
       expect(Object.keys(list[0]!).sort()).toEqual([
+        // WP-39: whether the slip is a payment advice (a flag from the run's rows, no figure).
+        'afterExit',
         'heldPay',
         'id',
         'kind',

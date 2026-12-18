@@ -84,6 +84,7 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
       {data && (
         <div className="flex flex-col gap-6" data-testid="sheet" data-person={data.personId}>
           <Hero sheet={data} />
+          {data.afterExit && <AfterExitNote sheet={data} />}
           <Issues sheet={data} />
           {data.time && <Days sheet={data} />}
           <Tabs
@@ -110,6 +111,21 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
         </div>
       )}
     </Page>
+  );
+}
+
+/** WP-39: a payment after exit has no days: say when the person left and why there are none. */
+function AfterExitNote({ sheet }: { sheet: Sheet }) {
+  const t = useTranslations('payrollRun.sheet.afterExit');
+  const day = useDayLabel();
+  if (!sheet.afterExit) return null;
+  return (
+    <div data-testid="after-exit">
+      <Banner tone="info" title={t('title')}>
+        <p>{t('text', { date: day(sheet.afterExit.exitDate) })}</p>
+        {!sheet.afterExit.panOnRecord && <p>{t('noPan')}</p>}
+      </Banner>
+    </div>
   );
 }
 

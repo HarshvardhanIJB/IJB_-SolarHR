@@ -40,13 +40,13 @@ export const monthLabel = (iso: string) => {
 /**
  * The slip's document title and file name. A slip of released held pay says so in both, so it never
  * reads the same as the person's own slip for that month (a supplementary run for the held month has
- * both).
+ * both). A payment to someone after they left is a payment advice (WP-39).
  */
-export const slipTitle = (d: Pick<PayslipData, 'period' | 'releasedFrom'>) =>
-  `Payslip ${monthLabel(d.period.from)}${d.releasedFrom ? ' (held pay released)' : ''}`;
+export const slipTitle = (d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'>) =>
+  `${slipHeading(d)} ${monthLabel(d.period.from)}${d.releasedFrom ? ' (held pay released)' : ''}`;
 
-export const slipFileName = (d: Pick<PayslipData, 'period' | 'releasedFrom'>) =>
-  `payslip-${d.period.from.slice(0, 7)}${d.releasedFrom ? '-held-pay' : ''}.pdf`;
+export const slipFileName = (d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'>) =>
+  `${d.afterExit ? 'payment-advice' : 'payslip'}-${d.period.from.slice(0, 7)}${d.releasedFrom ? '-held-pay' : ''}.pdf`;
 
 export const dayLabel = (iso: string) => {
   const [y, m, d] = iso.split('-') as [string, string, string];
@@ -118,8 +118,13 @@ const CSS = `
 .slip .notes p { margin: 0 0 3px; }
 `;
 
+/** The heading on the slip itself: a payment advice for someone paid after they left (WP-39). */
+export function slipHeading(d: Pick<PayslipData, 'afterExit'>): string {
+  return d.afterExit ? 'Payment advice' : 'Payslip';
+}
+
 export function payslipBody(d: PayslipData): string {
-  const mark = KIND_WORDS[d.kind];
+  const mark = d.afterExit ? null : KIND_WORDS[d.kind];
   const e = d.employee;
   const facts: [string, string | null][] = [
     ['Employee', e.name],
@@ -129,6 +134,7 @@ export function payslipBody(d: PayslipData): string {
     ['Grade', e.grade],
     ['Location', e.location],
     ['Date of joining', e.joined ? dayLabel(e.joined) : null],
+    ['Left on', d.afterExit ? dayLabel(d.afterExit.exitDate) : null],
     ['PAN', e.pan],
     ['UAN', e.uan],
     ['ESI number', e.esic ?? null],
@@ -157,14 +163,17 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
     d.releasedFrom
       ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
       : '',
+    d.afterExit
+      ? `<p>You left on ${esc(dayLabel(d.afterExit.exitDate))}. This advice pays what fell due after you left; it has no salary, days or attendance.</p>`
+      : '',
     d.unverifiedRules.length
       ? `<p>A rule used in this calculation is not yet verified: ${esc(d.unverifiedRules.join(', '))}. Payroll will correct any difference in a later month.</p>`
       : '',
-    '<p>This is a computer-generated payslip.</p>',
+    `<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`,
   ].join('');
   return `<style>${CSS}</style>
 <div class="slip">
-<div class="top"><div><div class="title">Payslip</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
+<div class="top"><div><div class="title">${slipHeading(d)}</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
 <div class="period">${esc(monthLabel(d.period.from))}</div></div>
 <div class="hero"><div class="label">Net pay</div><div class="net">${rupee(d.totals.net)}</div>
 <div class="words">${esc(d.netInWords)}</div><div class="paid">${paidTo}</div></div>

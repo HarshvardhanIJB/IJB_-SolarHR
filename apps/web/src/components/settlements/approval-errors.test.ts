@@ -65,6 +65,7 @@ describe('approval refusals are worded for the approver', () => {
         'payrollRun.releaseChanged',
         'payrollRun.runChanged',
         'payrollRun.stage.approverActedBefore',
+        'payrollRun.stage.ownPayment',
         'settlements.ownBonusRun',
         'settlements.ownSettlement',
       ]),

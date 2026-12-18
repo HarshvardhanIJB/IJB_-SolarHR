@@ -53,11 +53,14 @@ interface FactsRow extends Record<string, unknown> {
 
 /**
  * Completeness of the given people, which must already be visible to the actor at the full level
- * (callers pass ids they got from a scoped listing). Exited people have nothing missing.
+ * (callers pass ids they got from a scoped listing). Exited people have nothing missing, unless
+ * `includeExited` (WP-39, additive: payroll paying a former employee after exit asks whether a PAN
+ * and a bank account are on record).
  */
 export async function computeCompleteness(
   s: ScopedSession,
   personIds: readonly string[],
+  options: { includeExited?: boolean } = {},
 ): Promise<Map<string, Completeness>> {
   const out = new Map<string, Completeness>();
   if (personIds.length === 0) return out;
@@ -113,7 +116,7 @@ export async function computeCompleteness(
       pfNominee: !row.has_pf_nominee,
       expiredDocument: row.has_expired_doc,
     };
-    const exited = row.ended === true || row.employment_id === null;
+    const exited = !options.includeExited && (row.ended === true || row.employment_id === null);
     const missing = exited
       ? []
       : completenessItems.filter((item) => absent[item.key]).map((item) => item.key);

@@ -112,8 +112,11 @@ export interface HomeData {
   } | null;
   /** The organisation's day, for people who may see positions: seats and who is on leave today. */
   organisation: { approved: number; filled: number; open: number; onLeaveToday: number } | null;
-  /** The latest payslip (month, pay date, link; never the amount), or null when the person has none. */
-  payslip: { month: string; payDate: string; link: string } | null;
+  /**
+   * The latest payslip (month, pay date, link; never the amount), or null when the person has none.
+   * `afterExit`: it is a payment advice (paid after they left), and the card says so.
+   */
+  payslip: { month: string; payDate: string; link: string; afterExit: boolean } | null;
   /** The nearest birthdays, anniversaries and new joiners the person may see (never a birth year). */
   celebrations: HomeCelebration[] | null;
 }
@@ -469,7 +472,12 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
-    ? { month: latest.month, payDate: latest.payDate, link: latest.link }
+    ? {
+        month: latest.month,
+        payDate: latest.payDate,
+        link: latest.link,
+        afterExit: latest.afterExit,
+      }
     : null;
   const rows = [
     ...(approvals ?? []),

@@ -258,6 +258,17 @@ function deductedThisMonth(
   return dueDate(calendar as Parameters<typeof dueDate>[0], DEDUCTION_ENTRY, date) !== null;
 }
 
+/**
+ * Which levies a payment after exit carries (WP-39, read from `after_exit_payments`). Absent for
+ * regular pay: every levy then follows its own pack as before.
+ */
+export interface AfterExitLevies {
+  readonly pf: boolean;
+  readonly esi: boolean;
+  readonly pt: boolean;
+  readonly lwf: boolean;
+}
+
 export function computeStatutory(
   ctx: RuleContext,
   input: PeriodInput,
@@ -265,6 +276,7 @@ export function computeStatutory(
   days: Days,
   earnings: Earnings,
   issues: Issue[],
+  afterExit?: AfterExitLevies,
 ): Statutory {
   const lines: DraftLine[] = [];
   const facts: { -readonly [K in keyof Facts]: Facts[K] } = {};
@@ -289,7 +301,7 @@ export function computeStatutory(
   });
 
   // Provident fund.
-  const pf = statutory.pf;
+  const pf = afterExit && !afterExit.pf ? null : statutory.pf;
   if (pf) {
     const result = attempt(issues, { pack: PF.pack }, () =>
       contribution(ctx, input, window, categories, PF, () => ({
@@ -338,24 +350,29 @@ export function computeStatutory(
 
   // Employees' State Insurance.
   const esi = statutory.esi;
-  const result = attempt(issues, { pack: ESI.pack }, () =>
-    contribution(ctx, input, window, categories, ESI, (part, multi, strategy, bases) => {
-      const wage = moneyOf(bases.values.get('esi_wage'));
-      const dayCount =
-        multi && strategy === 'apportion_wages' ? mul(days.payable, part.share) : days.payable;
-      const average =
-        dayCount.n === 0n
-          ? 0n
-          : policyMoney(ctx, input.policy, 'averageDailyWage', part.from, { wage, days: dayCount })
-              .amount;
-      return {
-        covered_earlier_in_period: esi.coveredEarlierInPeriod,
-        is_disabled: esi.isDisabled,
-        within_disability_waiver: esi.withinDisabilityWaiver,
-        average_daily_wage: average,
-      };
-    }),
-  );
+  const withEsi = !afterExit || afterExit.esi;
+  const result = withEsi
+    ? attempt(issues, { pack: ESI.pack }, () =>
+        contribution(ctx, input, window, categories, ESI, (part, multi, strategy, bases) => {
+          const wage = moneyOf(bases.values.get('esi_wage'));
+          const dayCount =
+            multi && strategy === 'apportion_wages' ? mul(days.payable, part.share) : days.payable;
+          const average =
+            dayCount.n === 0n
+              ? 0n
+              : policyMoney(ctx, input.policy, 'averageDailyWage', part.from, {
+                  wage,
+                  days: dayCount,
+                }).amount;
+          return {
+            covered_earlier_in_period: esi.coveredEarlierInPeriod,
+            is_disabled: esi.isDisabled,
+            within_disability_waiver: esi.withinDisabilityWaiver,
+            average_daily_wage: average,
+          };
+        }),
+      )
+    : undefined;
   if (result) {
     lines.push(...contributionLines(result, ESI, issues));
     const periodNumber = attempt(issues, { pack: ESI_PERIOD.pack, field: ESI_PERIOD.field }, () => {
@@ -374,6 +391,7 @@ export function computeStatutory(
 
   // Professional tax (state levy, deducted in the months its calendar names).
   attempt(issues, { pack: PT.pack, state: ctx.scope.state }, () => {
+    if (afterExit && !afterExit.pt) return;
     const r = ctx.resolve(PT.pack, period.to);
     if (!r.boolean('levied')) return;
     if (!deductedThisMonth(r.calendar('due'), period.to)) return;
@@ -426,6 +444,7 @@ export function computeStatutory(
 
   // Labour welfare fund.
   attempt(issues, { pack: LWF.pack, state: ctx.scope.state }, () => {
+    if (afterExit && !afterExit.lwf) return;
     const r = ctx.resolve(LWF.pack, period.to);
     if (!deductedThisMonth(r.calendar('due'), period.to)) return;
     const out = ctx.components(LWF.pack, LWF.field, period.to, {
@@ -455,7 +474,8 @@ export function computeStatutory(
   });
 
   // Minimum wage (full-month structure pay against the order for the employee's zone and skill).
-  const mw = statutory.minimumWage;
+  // A payment after exit pays no wages for a month of work: nothing to compare.
+  const mw = afterExit ? null : statutory.minimumWage;
   if (mw) {
     attempt(issues, { pack: MINIMUM_WAGE.pack, state: ctx.scope.state }, () => {
       const out = ctx.formula(MINIMUM_WAGE.pack, MINIMUM_WAGE.field, period.to, {

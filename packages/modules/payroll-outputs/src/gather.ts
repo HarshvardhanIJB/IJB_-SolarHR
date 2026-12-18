@@ -72,6 +72,13 @@ export async function gatherRun(s: ScopedSession, runId: string): Promise<Gather
   const rows = await listRunPeople(s, { runId });
   const byPerson = new Map(rows.map((r) => [r.personId, r]));
   const seats = await seatsOf(s, summary);
+  // WP-39: someone paid after they left holds no seat in the period: their seat on their last day.
+  for (const exitDate of new Set(
+    lockedList.filter((l) => l.exitDate && !seats.has(l.personId)).map((l) => l.exitDate!),
+  ))
+    for (const position of await positionsAsOf(s, { asOf: exitDate }))
+      if (position.holder && !seats.has(position.holder.personId))
+        seats.set(position.holder.personId, position);
   const sheets = new Map<string, PersonSheet>();
   const locked = new Map<string, LockedPerson>();
   const people: RegisterPerson[] = [];

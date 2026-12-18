@@ -10,6 +10,7 @@
  * resolves it; payroll must refuse to lock while a pack it used is unverified.
  */
 import { RuleBook } from '../book';
+import { afterExitPaymentsPack, afterExitPaymentsVersions } from './after-exit';
 import type { PackDefinition, RuleVersion } from '../model';
 import { serializeBundle } from '../serialize';
 import { bonusPack, bonusVersions, gratuityPack, gratuityVersions } from './bonus-gratuity';
@@ -61,7 +62,10 @@ export { TERMINAL_BENEFITS_CATEGORY, WAGE_CATEGORY_VARIABLES } from './wages-def
 export { CODE_TEXT_PACKS, REGIME_AWARE_PACKS, STATE_GOVERNED_PACKS } from './regimes';
 export { ENGINE_GAPS, OPEN_QUESTIONS, renderSignoff, payrollBlockers } from './signoff';
 
-/** The sixteen statutory packs, in catalogue order (WP-37 added `separation_tax`). */
+/**
+ * The seventeen statutory packs, in catalogue order (WP-37 added `separation_tax`, WP-39
+ * `after_exit_payments`).
+ */
 export const STATUTORY_PACKS: readonly PackDefinition[] = [
   wagesDefinitionPack,
   pfPack,
@@ -79,6 +83,7 @@ export const STATUTORY_PACKS: readonly PackDefinition[] = [
   statutoryCalendarPack,
   wagePaymentPack,
   separationTaxPack,
+  afterExitPaymentsPack,
 ];
 
 export const STATUTORY_SEEDS: readonly Seeded[] = [
@@ -98,6 +103,7 @@ export const STATUTORY_SEEDS: readonly Seeded[] = [
   ...statutoryCalendarVersions,
   ...wagePaymentVersions,
   ...separationTaxVersions,
+  ...afterExitPaymentsVersions,
   ...regimeSelectorVersions,
 ];
 

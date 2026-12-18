@@ -73,6 +73,11 @@ export interface StageActors {
   verifiedBy: string | null;
   approvedBy: string | null;
   lockedBy: string | null;
+  /**
+   * WP-39 (additive): the sign-ins of the people this run pays after they left. None of them may
+   * take the run through any stage: nobody approves their own payment.
+   */
+  paidAfterExit?: readonly string[];
 }
 
 export type StageRefusal =
@@ -80,17 +85,19 @@ export type StageRefusal =
   | 'errors.payrollRun.stage.verifierIsPreparer'
   | 'errors.payrollRun.stage.approverActedBefore'
   | 'errors.payrollRun.stage.lockerIsApprover'
-  | 'errors.payrollRun.stage.payerIsLocker';
+  | 'errors.payrollRun.stage.payerIsLocker'
+  | 'errors.payrollRun.stage.ownPayment';
 
 /**
  * Whether `actor` may take the run through `action` given who acted before. Returns null when
  * allowed, otherwise the translation key of the reason.
  */
 export function refuseActor(
-  action: 'verify' | 'approve' | 'lock' | 'pay',
+  action: 'send' | 'verify' | 'approve' | 'lock' | 'pay',
   actor: string,
   who: StageActors,
 ): StageRefusal | null {
+  if (who.paidAfterExit?.includes(actor)) return 'errors.payrollRun.stage.ownPayment';
   switch (action) {
     case 'verify':
       return actor === who.preparedBy ? 'errors.payrollRun.stage.verifierIsPreparer' : null;
@@ -102,6 +109,8 @@ export function refuseActor(
       return actor === who.approvedBy ? 'errors.payrollRun.stage.lockerIsApprover' : null;
     case 'pay':
       return actor === who.lockedBy ? 'errors.payrollRun.stage.payerIsLocker' : null;
+    case 'send':
+      return null;
   }
 }
 

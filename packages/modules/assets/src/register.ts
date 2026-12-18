@@ -25,7 +25,7 @@ import {
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
-import { refuseOwnDecision } from '@solarhr/module-people';
+import { accessTo, refuseOwnDecision } from '@solarhr/module-people';
 import { neutralizeCell } from '@solarhr/core/excel';
 import { AUDIT, WRITE_OFF_ENTITY } from './constants';
 import { assetsResource, myPersonId, orgToday, requireUser, trustedSession } from './context';
@@ -715,6 +715,11 @@ export async function getAsset(s: ScopedSession, assetId: string) {
     departmentId: asset!.departmentId,
     note: asset!.note,
     holding: holding ?? null,
+    // Whether the viewer may open the holder's record: the people module's own decision for that person
+    // (a person outside the viewer's access reads as plain text, and says nothing more than the name).
+    holderOpens: asset!.custodianPersonId
+      ? (await accessTo(s, asset!.custodianPersonId)).level !== null
+      : false,
     writeOff: writeOff
       ? {
           ...writeOff,

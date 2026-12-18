@@ -203,3 +203,51 @@ describe('the payroll comparison', () => {
     expect(checks.find((c) => c.key === 'epf_wages')).toMatchObject({ ok: true, skipped: true });
   });
 });
+
+describe('a member paid after they left (WP-39): no employment in the period', () => {
+  // A supplementary run pays Esha a bonus after she left: the engine stores no days for her.
+  const after = (lines: ReturnType<typeof line>[]) =>
+    person(
+      5,
+      'Esha Demo-Stat',
+      {
+        runKind: 'supplementary',
+        gross: 3000000n,
+        time: null,
+        wages: { pfWage: 1500000n, contributionWage: 1500000n, epsWage: 1500000n, esiWage: null },
+      },
+      lines,
+    );
+
+  it('is left out of every filing when the after-exit pack applied no levy (no lines)', () => {
+    const esha = after([line('oneoff.src.bonus.bonus', 3000000n, 'earning', 'earnings')]);
+    for (const kind of ['pf', 'esi', 'pt', 'lwf'] as const) {
+      const built = buildMembers(
+        input({ kind, stateCode: 'MH', people: [esha], hasUan: new Set([esha.personId]) }),
+      );
+      expect(built, kind).toEqual({ members: [], arrears: [], problems: [] });
+    }
+  });
+
+  it('is included with no days and no last working day when the pack applied provident fund', () => {
+    const esha = after([
+      line('oneoff.src.bonus.bonus', 3000000n, 'earning', 'earnings'),
+      line('pf.employee', 180000n),
+      line('pf.employer_epf', 55000n),
+      line('pf.eps', 125000n),
+      line('pf.edli', 7500n),
+    ]);
+    const { members, problems } = buildMembers(
+      input({ people: [esha], hasUan: new Set([esha.personId]) }),
+    );
+    expect(problems).toEqual([]);
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({
+      payableDays: '0',
+      lopDays: '0',
+      lastWorkingDay: null,
+      amounts: { pfEmployee: 180000n, pfEps: 125000n },
+      wages: { epf: 1500000n, eps: 1500000n, edli: 1500000n },
+    });
+  });
+});

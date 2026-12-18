@@ -81,7 +81,12 @@ export type IssueCode =
   | 'TAX_UNKNOWN_HEAD'
   | 'TAX_HISTORY_INCOMPLETE'
   | 'TAX_PROOFS_PENDING'
-  | 'TAX_EXCESS_DEDUCTED';
+  | 'TAX_EXCESS_DEDUCTED'
+  // WP-39: payments after exit.
+  | 'EMPLOYED_IN_PERIOD'
+  | 'AFTER_EXIT_NOTHING_TO_PAY'
+  | 'AFTER_EXIT_TAX_TAKES_ALL'
+  | 'TAX_NO_PAN';
 
 export interface Issue {
   readonly code: IssueCode;
@@ -132,6 +137,20 @@ export interface Facts {
     readonly strategy: string;
   };
   readonly tax?: Readonly<Record<string, string>>;
+  /**
+   * WP-39: a payment after exit (input `afterExit`). The last day of employment, and for each
+   * contribution and levy whether the `after_exit_payments` pack applied it to this payment.
+   */
+  readonly afterExit?: {
+    readonly exitDate: string;
+    readonly applied: {
+      readonly pf: boolean;
+      readonly esi: boolean;
+      readonly pt: boolean;
+      readonly lwf: boolean;
+    };
+    readonly panOnRecord: boolean;
+  };
 }
 
 export interface Pins {

@@ -1,7 +1,13 @@
 'use client';
 
 import { AppShell, type CommandItem, type NavSection } from '@solarhr/ui';
-import { navigationFromIds, phoneBarIds, type NavEntryDef } from '@solarhr/module-home/pure';
+import {
+  HIRING_LINKS,
+  PALETTE_LINKS,
+  navigationFromIds,
+  phoneBarIds,
+  type NavEntryDef,
+} from '@solarhr/module-home/pure';
 import {
   ArrowLeftRight,
   Briefcase,
@@ -101,170 +107,6 @@ const ICONS: Record<string, ReactNode> = {
   suggestions: <MessageSquareText />,
 };
 
-/** Extra palette commands, each shown only when the entry that opens it is in the person's navigation. */
-const DEEP_COMMANDS: {
-  entry: string;
-  id: string;
-  href: string;
-  group: string;
-  labelKey: string;
-}[] = [
-  {
-    entry: 'positions',
-    id: 'departments',
-    href: '/staff/organisation/departments',
-    group: 'org.nav.organisation',
-    labelKey: 'org.nav.departments',
-  },
-  {
-    entry: 'positions',
-    id: 'changes',
-    href: '/staff/organisation/changes',
-    group: 'org.nav.organisation',
-    labelKey: 'org.nav.changes',
-  },
-  {
-    entry: 'positions',
-    id: 'import',
-    href: '/staff/organisation/import',
-    group: 'org.nav.organisation',
-    labelKey: 'org.nav.import',
-  },
-  {
-    entry: 'grades',
-    id: 'designations',
-    href: '/staff/settings/designations',
-    group: 'org.nav.organisation',
-    labelKey: 'org.nav.designations',
-  },
-  {
-    entry: 'grades',
-    id: 'cost-centres',
-    href: '/staff/settings/cost-centres',
-    group: 'org.nav.organisation',
-    labelKey: 'org.nav.costCentres',
-  },
-  {
-    entry: 'requisitions',
-    id: 'new-requisition',
-    href: '/staff/hiring/requisitions/new',
-    group: 'hiring.nav.hiring',
-    labelKey: 'hiring.nav.newRequisition',
-  },
-  {
-    entry: 'requisitions',
-    id: 'jd',
-    href: '/staff/hiring/job-descriptions',
-    group: 'hiring.nav.hiring',
-    labelKey: 'hiring.nav.jd',
-  },
-  {
-    entry: 'requisitions',
-    id: 'sources',
-    href: '/staff/hiring/sources',
-    group: 'hiring.nav.hiring',
-    labelKey: 'hiring.nav.sources',
-  },
-  {
-    entry: 'candidates',
-    id: 'pool',
-    href: '/staff/hiring/talent-pool',
-    group: 'hiring.nav.hiring',
-    labelKey: 'pipeline.nav.pool',
-  },
-  {
-    entry: 'compensation',
-    id: 'structures',
-    href: '/staff/compensation/structures',
-    group: 'compensation.nav.compensation',
-    labelKey: 'compensation.nav.structures',
-  },
-  {
-    entry: 'compensation',
-    id: 'policy',
-    href: '/staff/compensation/policy',
-    group: 'compensation.nav.compensation',
-    labelKey: 'compensation.nav.policy',
-  },
-  {
-    entry: 'compensation',
-    id: 'assignments',
-    href: '/staff/compensation/assignments',
-    group: 'compensation.nav.compensation',
-    labelKey: 'compensation.nav.assignments',
-  },
-  {
-    entry: 'expenses',
-    id: 'expenses-verify',
-    href: '/staff/expenses/verify',
-    group: 'expenses.dashboard.title',
-    labelKey: 'expenses.dashboard.linkVerify',
-  },
-  {
-    entry: 'expenses',
-    id: 'expenses-payments',
-    href: '/staff/expenses/payments',
-    group: 'expenses.dashboard.title',
-    labelKey: 'expenses.dashboard.linkPayments',
-  },
-  {
-    entry: 'expenses',
-    id: 'expenses-claims',
-    href: '/staff/expenses/claims',
-    group: 'expenses.dashboard.title',
-    labelKey: 'expenses.dashboard.linkClaims',
-  },
-  {
-    entry: 'expenses',
-    id: 'expenses-settings',
-    href: '/staff/expenses/settings',
-    group: 'expenses.dashboard.title',
-    labelKey: 'expenses.dashboard.linkSettings',
-  },
-  {
-    entry: 'payroll',
-    id: 'bank-layouts',
-    href: '/staff/payroll/settings/bank-layouts',
-    group: 'payrollRun.nav.payroll',
-    labelKey: 'payrollOutputs.settingsNav.layouts',
-  },
-  {
-    entry: 'payroll',
-    id: 'ledgers',
-    href: '/staff/payroll/settings/ledgers',
-    group: 'payrollRun.nav.payroll',
-    labelKey: 'payrollOutputs.settingsNav.ledgers',
-  },
-  {
-    entry: 'compliance',
-    id: 'compliance-registers',
-    href: '/staff/compliance/registers',
-    group: 'statutory.nav.compliance',
-    labelKey: 'statutory.nav.registers',
-  },
-  {
-    entry: 'compliance',
-    id: 'compliance-settings',
-    href: '/staff/compliance/settings',
-    group: 'statutory.nav.compliance',
-    labelKey: 'statutory.nav.settings',
-  },
-  {
-    entry: 'payroll',
-    id: 'groups',
-    href: '/staff/payroll/groups',
-    group: 'payrollRun.nav.payroll',
-    labelKey: 'payrollRun.nav.groups',
-  },
-  {
-    entry: 'payroll',
-    id: 'settings',
-    href: '/staff/payroll/settings',
-    group: 'payrollRun.nav.payroll',
-    labelKey: 'payrollRun.nav.settings',
-  },
-];
-
 /**
  * The staff app frame: a grouped navigation built from what the signed-in person may open (the
  * server worked that out from their permissions and their place in the reporting line), the phone's
@@ -325,8 +167,16 @@ export function StaffShell({
   }));
   const shown = useMemo(() => groups.flatMap((g) => g.entries.map((e) => e.id)), [groups]);
 
-  const commands: CommandItem[] = DEEP_COMMANDS.filter((c) => shown.includes(c.entry)).map((c) => ({
-    id: `${c.entry}-${c.id}`,
+  // The extra screens in the palette are offered by the same rule as the tabs and the sidebar: the
+  // permission that screen's own read asks for (the server decides, from the registry), never the
+  // permission of the sidebar entry they used to hang under.
+  const offered = new Set(current.paletteLinks);
+  const deep = [
+    ...HIRING_LINKS.flatMap((l) => (l.palette ? [{ id: l.id, href: l.href, ...l.palette }] : [])),
+    ...PALETTE_LINKS,
+  ].filter((c) => offered.has(c.id));
+  const commands: CommandItem[] = deep.map((c) => ({
+    id: `deep-${c.id}`,
     label: tx(c.labelKey as never),
     group: tx(c.group as never),
     icon: <Briefcase />,

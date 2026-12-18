@@ -25,6 +25,7 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
       | 'grade'
       | 'location'
       | 'joined'
+      | 'left'
       | 'pan'
       | 'uan'
       | 'esic'
@@ -38,13 +39,17 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
     ['grade', e.grade],
     ['location', e.location],
     ['joined', e.joined ? day(e.joined) : null],
+    ['left', slip.afterExit ? day(slip.afterExit.exitDate) : null],
     ['pan', e.pan],
     ['uan', e.uan],
     ['esic', e.esic ?? null],
   ];
   return (
     <PdfFrame
-      title={t('docTitle', { name: e.name, period: month(slip.period.from, true) })}
+      title={t(slip.afterExit ? 'docTitleAdvice' : 'docTitle', {
+        name: e.name,
+        period: month(slip.period.from, true),
+      })}
       toolbar={false}
       fit="reflow"
     >
@@ -61,7 +66,11 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
           </div>
           <div className="@md:text-right">
             <p className="text-caption font-semibold uppercase tracking-wide text-text-2">
-              {slip.kind === 'regular' ? t('payslip') : t(`kind.${slip.kind}`)}
+              {slip.afterExit
+                ? t('paymentAdvice')
+                : slip.kind === 'regular'
+                  ? t('payslip')
+                  : t(`kind.${slip.kind}`)}
             </p>
             <p className="text-headline">{month(slip.period.from, true)}</p>
           </div>
@@ -171,12 +180,17 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
         )}
         <footer className="flex flex-col gap-1 border-t border-border pt-4 text-caption font-normal text-text-2">
           {slip.releasedFrom && <p>{t('released', { month: month(slip.releasedFrom, true) })}</p>}
+          {slip.afterExit && (
+            <p data-testid="slip-after-exit">
+              {t('afterExit', { date: day(slip.afterExit.exitDate) })}
+            </p>
+          )}
           {slip.unverifiedRules.length > 0 && (
             <p data-testid="slip-unverified">
               {t('unverified', { rules: slip.unverifiedRules.join(', ') })}
             </p>
           )}
-          <p>{t('generated')}</p>
+          <p>{t(slip.afterExit ? 'generatedAdvice' : 'generated')}</p>
         </footer>
       </article>
     </PdfFrame>

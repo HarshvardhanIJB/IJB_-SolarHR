@@ -104,6 +104,7 @@
     "payrollRun_stage_approverActedBefore": "You prepared or verified this run, so another person approves it.",
     "payrollRun_stage_lockerIsApprover": "You approved this run, so another person locks it.",
     "payrollRun_stage_payerIsLocker": "You locked this run, so another person records its payment.",
+    "payrollRun_stage_ownPayment": "This run pays you after you left, so another person takes it through every stage.",
     "settlements_gateMissing": "A check that stands in front of settlements is not running, so this cannot be approved. Ask whoever runs the system.",
     "settlements_blocked": "This final settlement is waiting: exit clearance is not complete. Once every item is cleared, or an override is recorded on the exit, approve again.",
     "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
@@ -185,6 +186,7 @@
     "payslip": {
       "title": "Your latest payslip",
       "ready": "{month} payslip is ready",
+      "readyAdvice": "{month} payment advice is ready",
       "paidOn": "Paid on {date}",
       "open": "Open"
     },

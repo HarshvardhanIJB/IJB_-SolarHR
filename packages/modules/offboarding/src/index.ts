@@ -3,6 +3,10 @@ import { registerOffboardingModule } from './register';
 export * from './constants';
 export * from './permissions';
 export {
+  exitCaseFindings,
+  FORMER_PAYMENT_CHECK as OFFBOARDING_PAYMENT_CHECK,
+} from './former-check';
+export {
   offboardingPolicyPack,
   demoOffboardingPolicy,
   readPolicy,

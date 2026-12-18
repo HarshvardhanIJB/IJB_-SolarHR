@@ -214,13 +214,23 @@ export const policySchema = z.strictObject({
 });
 export type PayrollPolicy = z.infer<typeof policySchema>;
 
+export const afterExitSchema = z.strictObject({
+  /** A PAN is on record for the payee (else the pack's rule for a missing PAN applies). */
+  panOnRecord: z.boolean(),
+});
+export type AfterExitInput = z.infer<typeof afterExitSchema>;
+
 const employeeFields = {
   employeeId: z.string().min(1).max(64),
   period: payPeriodSchema,
   /** Rule scope: country, state (PT, LWF, minimum wage), legal entity, grade. */
   scope: scopeSchema,
   employment: z.strictObject({ joiningDate: date, exitDate: date.optional() }),
-  salary: z.array(salaryVersionSchema).min(1).max(60),
+  /**
+   * Regular pay needs at least one salary version (the engine blocks NO_SALARY_FOR_PERIOD
+   * without one); a payment after exit carries none.
+   */
+  salary: z.array(salaryVersionSchema).max(60),
   statutory: statutorySettingsSchema,
   time: timeInputSchema,
   oneOffEarnings: z.array(oneOffEarningSchema).max(100),
@@ -229,6 +239,14 @@ const employeeFields = {
   tax: taxInputSchema,
   ytd: ytdSchema,
   policy: policySchema,
+  /**
+   * WP-39: a payment made after the employment ended (`employment.exitDate` before the period).
+   * An explicit mode, never a fallback: without it a person with no employment in the period is
+   * refused (NOT_EMPLOYED_IN_PERIOD). With it the period carries the one-off items only: no
+   * salary, no payable days, no attendance or leave; each contribution and levy applies only as
+   * the `after_exit_payments` pack says; tax is worked out as for a leaver (no months left).
+   */
+  afterExit: afterExitSchema.optional(),
 };
 
 /** Inputs of an already-paid period, as stored with its result (history for arrears). */
