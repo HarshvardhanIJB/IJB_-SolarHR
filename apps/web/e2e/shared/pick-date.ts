@@ -23,8 +23,7 @@ function monthIndex(label: string): number {
 
 /**
  * Picks a day in the design system's date picker, however far from the month it opens on: opens
- * it, walks to the month with the keyboard (Shift+PageUp / Shift+PageDown a year, PageUp /
- * PageDown a month: the picker's own shortcuts), then clicks the day.
+ * it, walks to the month (the arrows for a few months, the keyboard for years), then clicks the day.
  */
 export async function pickDateAnywhere(page: Page, trigger: Locator, iso: string) {
   await trigger.click();
@@ -34,13 +33,20 @@ export async function pickDateAnywhere(page: Page, trigger: Locator, iso: string
   const target = year * 12 + (month - 1);
   const shown = monthIndex((await grid.getAttribute('aria-label')) ?? '');
   let gap = target - shown;
-  while (Math.abs(gap) >= 12) {
-    await page.keyboard.press(gap < 0 ? 'Shift+PageUp' : 'Shift+PageDown');
-    gap += gap < 0 ? 12 : -12;
-  }
-  while (gap !== 0) {
-    await page.keyboard.press(gap < 0 ? 'PageUp' : 'PageDown');
-    gap += gap < 0 ? 1 : -1;
+  if (Math.abs(gap) <= 24) {
+    // A few months: the picker's own arrows.
+    for (; gap !== 0; gap += gap < 0 ? 1 : -1)
+      await page.getByRole('button', { name: gap < 0 ? 'Previous month' : 'Next month' }).click();
+  } else {
+    // Years away (a date of birth): the keyboard, from the day that has focus. Shift+PageUp /
+    // Shift+PageDown a year, PageUp / PageDown a month.
+    await grid.locator('button[tabindex="0"]').focus();
+    while (Math.abs(gap) >= 12) {
+      await page.keyboard.press(gap < 0 ? 'Shift+PageUp' : 'Shift+PageDown');
+      gap += gap < 0 ? 12 : -12;
+    }
+    for (; gap !== 0; gap += gap < 0 ? 1 : -1)
+      await page.keyboard.press(gap < 0 ? 'PageUp' : 'PageDown');
   }
   await expect(grid).toHaveAttribute('aria-label', new RegExp(`${MONTH_NAMES[month - 1]} ${year}`));
   await page.locator(`button[data-date="${iso}"]`).click();

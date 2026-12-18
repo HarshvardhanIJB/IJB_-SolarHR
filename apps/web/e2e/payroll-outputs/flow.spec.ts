@@ -63,8 +63,12 @@ test('the maker makes the August file, a second person releases it, the bank ans
   const makeDialog = maker.page.getByRole('dialog');
   await expect(makeDialog.getByText('This could not be loaded').first()).toBeVisible();
   for (const url of makeRequests) await maker.page.unroute(url);
-  while (await makeDialog.getByRole('button', { name: 'Try again' }).count())
-    await makeDialog.getByRole('button', { name: 'Try again' }).first().click();
+  // One banner for the layouts and one for the accounts, each with its own retry.
+  const retries = makeDialog.getByRole('button', { name: 'Try again' });
+  await expect(retries).toHaveCount(2);
+  await retries.first().click();
+  await expect(retries).toHaveCount(1);
+  await retries.first().click();
   await expect(makeDialog.getByText('This could not be loaded')).toHaveCount(0);
   await expect(makeDialog.getByTestId('make-file-confirm')).toBeEnabled();
   await maker.page.getByTestId('make-file-confirm').click();
