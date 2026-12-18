@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, ne } from '@solarhr/db/orm';
 import {
   expenseBills,
   approvalRequests,
+  employments,
   expenseClaims,
+  payrollRunPeople,
   payrollRuns,
   travelBillFacts,
   travelLegs,
@@ -583,7 +585,7 @@ async function settleIfZero(
   payments: readonly { kind: string; amountPaise: bigint }[],
   today: string,
 ): Promise<boolean> {
-  if (positionOf(balancePaise, payments).outstandingPaise !== 0n) return false;
+  if (trip.settledOn || positionOf(balancePaise, payments).outstandingPaise !== 0n) return false;
   await s.tx
     .update(travelTrips)
     .set({
@@ -712,6 +714,47 @@ export interface PaymentInput {
   reference: string;
 }
 
+/**
+ * How much of what a traveller owes payroll will still take by itself: what a paid run carried forward,
+ * as long as a run is still to pay them (one not yet paid, a job they still hold in any legal entity, or a
+ * last month not yet run). Nothing else may collect that part, or it is paid twice.
+ */
+export async function payrollHolds(
+  s: ScopedSession,
+  personId: string,
+  carriedPaise: bigint,
+  today: string,
+): Promise<bigint> {
+  if (carriedPaise <= 0n) return 0n;
+  const runs = await s.tx
+    .select({ status: payrollRuns.status, periodTo: payrollRuns.periodTo })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.personId, personId),
+        ne(payrollRunPeople.state, 'excluded'),
+      ),
+    );
+  if (runs.some((r) => !['paid', 'cancelled'].includes(r.status))) return carriedPaise;
+  if ((await seatOn(s, personId, today)) !== null) return carriedPaise;
+  const jobs = await s.tx
+    .select({ endDate: employments.endDate })
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.personId, personId)));
+  const lastDay = jobs
+    .map((j) => j.endDate ?? '9999-12-31')
+    .sort()
+    .at(-1);
+  const lastRun = runs
+    .filter((r) => r.status === 'paid')
+    .map((r) => r.periodTo)
+    .sort()
+    .at(-1);
+  return lastDay && lastRun && lastRun >= lastDay ? 0n : carriedPaise;
+}
+
 /** Records money moving after the settlement: the balance paid to the traveller, or a repayment received from them. */
 export async function recordSettlementPayment(
   s: ScopedSession,
@@ -727,7 +770,8 @@ export async function recordSettlementPayment(
     .from(travelSettlements)
     .where(eq(travelSettlements.tripId, trip.id))
     .for('update');
-  if (!settlement || trip.settledOn) throw new ConflictError('errors.travel.nothingToPay');
+  // A settled trip can still owe a refund (payroll took more than was owed).
+  if (!settlement) throw new ConflictError('errors.travel.nothingToPay');
   const refused = refusePayer(me, trip, await tripApprovers(s, trip));
   if (refused) throw new AccessDeniedError(refused);
   if (input.kind === 'repayment' && settlement.recoveryRoute === 'salary') {
@@ -740,7 +784,13 @@ export async function recordSettlementPayment(
     .from(travelPayments)
     .where(eq(travelPayments.tripId, trip.id));
   const position = positionOf(settlement.balancePaise, existing);
-  const why = refusePayment(input.kind, input.amountPaise, position.outstandingPaise);
+  let outstanding = position.outstandingPaise;
+  if (input.kind === 'repayment' && outstanding < 0n) {
+    // What payroll still holds is not to be repaid as well.
+    outstanding += await payrollHolds(s, trip.personId, settlement.payrollCarriedPaise, today);
+    if (outstanding >= 0n) throw new ConflictError('errors.travel.recoveryInRun');
+  }
+  const why = refusePayment(input.kind, input.amountPaise, outstanding);
   if (why) throw new ValidationError(`errors.travel.payment.${why}`);
   await s.tx.insert(travelPayments).values({
     orgId: s.actor.orgId,
@@ -784,7 +834,6 @@ export async function chooseRecovery(
   s: ScopedSession,
   tripId: string,
   route: RecoveryRoute,
-  options: { now?: Date } = {},
 ): Promise<void> {
   const me = assertFinance(s);
   const trip = await readableTrip(s, tripId, p['travel.payment.record'], true);
@@ -798,23 +847,20 @@ export async function chooseRecovery(
   if (!settlement || trip.settledOn || settlement.balancePaise >= 0n)
     throw new ConflictError('errors.travel.nothingToRecover');
   if (settlement.recoveryRoute === route) return;
-  // Someone who has left is paid by no further run, so nothing waits for them in payroll.
-  let left = false;
   if (route === 'repayment') {
-    const today = await orgToday(s, options.now ?? clockNow());
-    left = (await seatOn(s, trip.personId, today)) === null;
+    // A run already worked out with this recovery in it is paid first. What a paid run carried stays
+    // with payroll: repayments are limited to the rest (see `payrollHolds`).
     const links = await s.tx
       .select({ status: payrollRuns.status })
       .from(travelPayrollLinks)
       .innerJoin(payrollRuns, eq(payrollRuns.id, travelPayrollLinks.runId))
       .where(and(eq(travelPayrollLinks.tripId, trip.id), eq(travelPayrollLinks.done, false)));
-    const waiting = links.some((l) => l.status !== 'cancelled');
-    if (!left && (waiting || settlement.payrollCarriedPaise > 0n))
+    if (links.some((l) => l.status !== 'cancelled'))
       throw new ConflictError('errors.travel.recoveryInRun');
   }
   await s.tx
     .update(travelSettlements)
-    .set({ recoveryRoute: route, ...(left ? { payrollCarriedPaise: 0n } : {}) })
+    .set({ recoveryRoute: route })
     .where(eq(travelSettlements.id, settlement.id));
   await s.audit({
     action: 'travel.settlement.recovery',
@@ -888,6 +934,10 @@ export interface SettlementView {
   recoveryRoute: string | null;
   /** What payroll could not take in a paid run and carries to the next by itself. */
   payrollCarriedPaise: string;
+  /** What the traveller may still repay directly: what is owed less what payroll will take. */
+  repayablePaise: string;
+  /** Payroll took more than was owed: to be paid back to the traveller. */
+  refundDuePaise: string;
   confirmedOn: string | null;
   payments: PaymentView[];
 }
@@ -1011,6 +1061,15 @@ export async function settlementView(
     figures = g.settlement;
   }
   const position = positionOf(figures.balancePaise, paymentRows);
+  const owed = confirmed && position.outstandingPaise < 0n ? -position.outstandingPaise : 0n;
+  const holds = confirmed
+    ? await payrollHolds(
+        s,
+        trip.personId,
+        confirmed.payrollCarriedPaise,
+        await orgToday(s, clockNow()),
+      )
+    : 0n;
   return {
     state: confirmed ? 'confirmed' : 'preview',
     final: confirmed ? true : g.final && !g.approvalPending,
@@ -1028,6 +1087,11 @@ export async function settlementView(
     recoveredPaise: position.recoveredPaise.toString(),
     recoveryRoute: confirmed?.recoveryRoute ?? null,
     payrollCarriedPaise: (confirmed?.payrollCarriedPaise ?? 0n).toString(),
+    repayablePaise: (owed > holds ? owed - holds : 0n).toString(),
+    refundDuePaise: (figures.balancePaise < 0n && position.outstandingPaise > 0n
+      ? position.outstandingPaise
+      : 0n
+    ).toString(),
     confirmedOn: confirmed?.confirmedOn ?? null,
     payments,
   };

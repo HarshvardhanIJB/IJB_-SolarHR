@@ -40,6 +40,7 @@ import {
   confirmSettlement,
   itemCode,
   recordAdvance,
+  recordSettlementPayment,
   saveTrip,
   setTravelClockOverride,
   submitActuals,
@@ -198,11 +199,25 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
 
   it('does not offer the carried part again, and settles at exactly zero when September takes it', async () => {
     const before = (await settlement()).payrollCarriedPaise;
+    // Finance switches to repayment: what payroll carries is not to be repaid as well.
+    await as(payer, (s) => chooseRecovery(s, tripId, 'repayment'));
+    await expect(
+      as(payer, (s) =>
+        recordSettlementPayment(s, tripId, {
+          kind: 'repayment',
+          amountPaise: before,
+          paidOn: '2026-09-28',
+          mode: 'upi',
+          reference: 'UPI-TWICE',
+        }),
+      ),
+    ).rejects.toThrow('errors.travel.recoveryInRun');
     await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
     clock = at('2026-09-30');
     const september = await payMonth('2026-09', '2026-09-30');
     const code = `src.travel.${itemCode(tripId)}`;
-    // Only payroll's own carried line: travel offered nothing for the same money.
+    // Only payroll's own carried line (travel offered nothing for the same money), counted although the
+    // route is no longer "salary".
     const mine = september.lines.filter((l) => l.code.endsWith(code));
     expect(mine.map((l) => l.code)).toEqual([`carried.${code}`]);
     expect(BigInt(mine[0]!.amount)).toBe(before);

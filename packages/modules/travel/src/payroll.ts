@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, lt, ne } from '@solarhr/db/orm';
 import {
   payrollRuns,
   travelPayments,
@@ -128,6 +128,7 @@ export function registerTravelPayrollSource(): void {
             )
         : [];
       const blocked = new Set(held.filter((h) => h.status !== 'cancelled').map((h) => h.tripId));
+      const abandoned = held.filter((h) => h.status === 'cancelled').map((h) => h.tripId);
       const take = open
         .filter((x) => !blocked.has(x.trip.id))
         .map((x): Offer => {
@@ -145,84 +146,110 @@ export function registerTravelPayrollSource(): void {
         })
         .filter((x) => x.amount > 0n);
       // Only a compute commits to the trips it takes; a read answers what a compute would.
-      if (purpose === 'compute') {
+      if (purpose !== 'compute') {
+        items(take);
+        return out;
+      }
+      await t.tx
+        .delete(travelPayrollLinks)
+        .where(and(eq(travelPayrollLinks.orgId, orgId), eq(travelPayrollLinks.runId, run.id)));
+      // A cancelled run holds nothing.
+      if (abandoned.length)
         await t.tx
           .delete(travelPayrollLinks)
-          .where(and(eq(travelPayrollLinks.orgId, orgId), eq(travelPayrollLinks.runId, run.id)));
-        for (const row of take) {
-          await t.tx.insert(travelPayrollLinks).values({
+          .where(
+            and(
+              inArray(travelPayrollLinks.tripId, abandoned),
+              eq(travelPayrollLinks.done, false),
+              ne(travelPayrollLinks.runId, run.id),
+            ),
+          );
+      const mine: Offer[] = [];
+      for (const row of take) {
+        // One open link per trip (the database says so): of two runs computing at once, one offers it.
+        const taken = await t.tx
+          .insert(travelPayrollLinks)
+          .values({
             orgId,
             tripId: row.tripId,
             runId: run.id,
             personId: row.personId,
             amountPaise: row.amount,
-          });
-        }
+          })
+          .onConflictDoNothing()
+          .returning({ id: travelPayrollLinks.id });
+        if (taken.length > 0) mine.push(row);
       }
-      items(take);
+      items(mine);
       return out;
     },
   });
 
   registerRunPaidHook(async (s, event) => {
-    const t = trustedSession(s);
-    const orgId = t.actor.orgId;
-    const open = await t.tx
-      .select({ id: travelTrips.id, personId: travelTrips.personId })
-      .from(travelSettlements)
-      .innerJoin(travelTrips, eq(travelTrips.id, travelSettlements.tripId))
-      .where(
-        and(
-          eq(travelSettlements.orgId, orgId),
-          eq(travelSettlements.recoveryRoute, 'salary'),
-          eq(travelTrips.legalEntityId, event.legalEntityId),
-          isNull(travelTrips.settledOn),
-        ),
-      );
-    if (open.length === 0) return;
-    const cache = new Map<string, LockedPerson[]>();
-    const peopleOf = async (runId: string) => {
-      const known = cache.get(runId);
-      if (known) return known;
-      const rows = await runPeopleLocked(t, { runId });
-      cache.set(runId, rows);
-      return rows;
-    };
-    for (const person of await peopleOf(event.runId)) {
-      const mine = open.filter((x) => x.personId === person.personId);
-      if (mine.length === 0) continue;
-      // What this run paid the person: the held row it releases (older, so first), then their own.
-      const paid: { runId: string; row: LockedPerson }[] = [];
-      if (person.releasedFrom) {
-        const heldRunId = person.releasedFrom.runId;
-        const row = (await peopleOf(heldRunId)).find((x) => x.personId === person.personId);
-        if (row) paid.push({ runId: heldRunId, row });
-      }
-      if (person.state === 'included') paid.push({ runId: event.runId, row: person });
-      for (const { runId, row } of paid) {
-        for (const trip of mine) {
-          const code = carriedCode(trip.id);
-          const lines = row.lines.filter(
-            (l) => l.code === `recovery.${code}` || l.code === `carried.${code}`,
-          );
-          const carried = row.carryForwards.filter((c) => c.code === code);
-          // A payment after exit carries nothing forward, so nothing of it waits in payroll either.
-          if (lines.length === 0 && carried.length === 0 && !row.afterExit) continue;
-          await recoverWithRun(t, trip.id, {
-            takenPaise: lines.reduce((acc, l) => acc + BigInt(l.amount), 0n),
-            carriedPaise: row.afterExit ? 0n : carried.reduce((a, c) => a + BigInt(c.amount), 0n),
-            runId,
-            payDate: event.payDate,
-          });
-        }
-      }
-    }
+    await countPaidRun(trustedSession(s), event.runId, event.payDate);
   });
 }
 
 /**
+ * Counts every deduction of this source in a run that was paid. Payroll carries what it could not take
+ * into the person's next run by itself, in whichever legal entity pays them then, and knows nothing of
+ * what finance decided since: so this looks at every trip its traveller owes money on, whatever way it
+ * is being recovered now, whatever entity it belongs to, settled or not. What was taken is recorded even
+ * when it is more than was owed (it then shows as a refund due).
+ */
+export async function countPaidRun(
+  t: ScopedSession,
+  runId: string,
+  payDate: string,
+): Promise<void> {
+  const owing = await t.tx
+    .select({ id: travelTrips.id, personId: travelTrips.personId })
+    .from(travelSettlements)
+    .innerJoin(travelTrips, eq(travelTrips.id, travelSettlements.tripId))
+    .where(and(eq(travelSettlements.orgId, t.actor.orgId), lt(travelSettlements.balancePaise, 0n)));
+  if (owing.length === 0) return;
+  const cache = new Map<string, LockedPerson[]>();
+  const peopleOf = async (id: string) => {
+    const known = cache.get(id);
+    if (known) return known;
+    const rows = await runPeopleLocked(t, { runId: id });
+    cache.set(id, rows);
+    return rows;
+  };
+  for (const person of await peopleOf(runId)) {
+    const mine = owing.filter((x) => x.personId === person.personId);
+    if (mine.length === 0) continue;
+    // What this run paid the person: the held row it releases (older, so first), then their own.
+    const paid: { runId: string; row: LockedPerson }[] = [];
+    if (person.releasedFrom) {
+      const heldRunId = person.releasedFrom.runId;
+      const row = (await peopleOf(heldRunId)).find((x) => x.personId === person.personId);
+      if (row) paid.push({ runId: heldRunId, row });
+    }
+    if (person.state === 'included') paid.push({ runId, row: person });
+    for (const { runId: of, row } of paid) {
+      for (const trip of mine) {
+        const code = carriedCode(trip.id);
+        const lines = row.lines.filter(
+          (l) => l.code === `recovery.${code}` || l.code === `carried.${code}`,
+        );
+        const carried = row.carryForwards.filter((c) => c.code === code);
+        // A payment after exit carries nothing forward, so nothing of it waits in payroll either.
+        if (lines.length === 0 && carried.length === 0 && !row.afterExit) continue;
+        await recoverWithRun(t, trip.id, {
+          takenPaise: lines.reduce((acc, l) => acc + BigInt(l.amount), 0n),
+          carriedPaise: row.afterExit ? 0n : carried.reduce((a, c) => a + BigInt(c.amount), 0n),
+          runId: of,
+          payDate,
+        });
+      }
+    }
+  }
+}
+
+/**
  * Counts what one paid run took for a trip (one payment row per run), notes what payroll carries on,
- * and settles the trip when nothing is left.
+ * and settles the trip when nothing is left. More than was owed is recorded as it happened.
  */
 export async function recoverWithRun(
   t: ScopedSession,
@@ -239,17 +266,15 @@ export async function recoverWithRun(
     .from(travelSettlements)
     .where(eq(travelSettlements.tripId, tripId))
     .for('update');
-  if (!trip || !settlement || trip.settledOn) return;
+  if (!trip || !settlement) return;
   const existing = await t.tx
     .select()
     .from(travelPayments)
     .where(eq(travelPayments.tripId, tripId));
   if (existing.some((p) => p.kind === 'payroll' && p.payrollRunId === input.runId)) return;
-  const owed = -positionOf(settlement.balancePaise, existing).outstandingPaise;
-  // Never more than is still owed.
-  const take = input.takenPaise < owed ? input.takenPaise : owed;
-  const left = owed - (take > 0n ? take : 0n);
-  const carried = input.carriedPaise < left ? input.carriedPaise : left;
+  const take = input.takenPaise > 0n ? input.takenPaise : 0n;
+  const carried = input.carriedPaise > 0n ? input.carriedPaise : 0n;
+  const left = -positionOf(settlement.balancePaise, existing).outstandingPaise - take;
   if (take > 0n) {
     await t.tx.insert(travelPayments).values({
       orgId: t.actor.orgId,
@@ -278,11 +303,7 @@ export async function recoverWithRun(
     action: 'travel.settlement.payroll',
     entityType: AUDIT.payment,
     entityId: tripId,
-    after: {
-      amount: (take > 0n ? take : 0n).toString(),
-      carried: carried.toString(),
-      runId: input.runId,
-    },
+    after: { amount: take.toString(), carried: carried.toString(), runId: input.runId },
   });
   if (take > 0n || carried > 0n) {
     await recordEvent(t, trip, {
@@ -291,7 +312,16 @@ export async function recoverWithRun(
       detail: { amount: take > 0n ? take.toString() : carried.toString(), paidOn: input.payDate },
     });
   }
-  if (left === 0n) {
+  if (take > 0n && left < 0n) {
+    // Payroll took more than was owed: shown to everyone, and paid back like any balance.
+    await recordEvent(t, trip, {
+      action: 'refund_due',
+      actorLabel: 'Payroll run',
+      detail: { amount: (-left).toString() },
+    });
+    await tellTraveller(t, trip, 'refund_due');
+  }
+  if (left === 0n && !trip.settledOn) {
     const status = trip.status === 'cancelled' ? 'cancelled' : 'settled';
     await t.tx
       .update(travelTrips)

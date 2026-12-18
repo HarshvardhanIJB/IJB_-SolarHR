@@ -55,6 +55,11 @@ export const tripEvents = {
     'Your trip’s actuals were sent back',
     'The actuals of your trip {{serial}} were sent back. Open it to see why and hand them in again.',
   ),
+  refund_due: stage(
+    'refund_due',
+    'A refund is due on your trip',
+    'Payroll took more than was owed on your trip {{serial}}. The difference is paid back to you.',
+  ),
   settlement_ready: stage(
     'settlement_ready',
     'The settlement of your trip is ready',

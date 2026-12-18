@@ -81,6 +81,7 @@ describe('travel messages', () => {
       'actuals_none',
       'recovered_by_payroll',
       'recovery_carried',
+      'refund_due',
     ]);
     for (const file of serviceFiles()) {
       const source = readFileSync(join(moduleSrc, file), 'utf8');

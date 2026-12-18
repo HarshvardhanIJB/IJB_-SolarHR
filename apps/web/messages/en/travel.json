@@ -332,6 +332,7 @@
       "repayment_received": "Repayment of {amount} received ({reference})",
       "recovery_chosen": "Recovery chosen: {route}",
       "recovered_by_payroll": "{amount} recovered through payroll",
+      "refund_due": "Payroll took {amount} more than was owed: to be paid back",
       "recovery_carried": "Payroll could not take {amount} this run and carries it on",
       "settled": "Settled"
     }
@@ -400,6 +401,9 @@
     "confirm": "Confirm the settlement",
     "confirmed": "Settlement confirmed.",
     "payTitle": "Pay the balance",
+    "refundTitle": "Refund the traveller",
+    "refundDue": "Refund due to the traveller: {amount}. Payroll took more than was owed.",
+    "heldByPayroll": "Payroll still holds the rest and takes it from a coming salary. There is nothing to repay now.",
     "payText": "Record what was paid to the traveller. It has to be someone other than the traveller and the people who approved.",
     "recordPayment": "Record the payment",
     "paymentSaved": "Payment recorded.",

@@ -352,6 +352,11 @@ export function SettlementPanel({
             </dd>
           </div>
         </dl>
+        {BigInt(view.refundDuePaise) > 0n && (
+          <p className="mt-3 text-callout text-warning" data-testid="refund-due">
+            {t('refundDue', { amount: money(view.refundDuePaise) })}
+          </p>
+        )}
         <p className="mt-3 text-callout" data-testid="settle-meaning">
           {balance > 0n
             ? t('meansPay', { amount: money(view.balancePaise) })
@@ -600,7 +605,9 @@ export function SettlementPanel({
 
       {can.payBalance && (
         <Card padding="md" data-testid="pay-card">
-          <h2 className="text-headline">{t('payTitle')}</h2>
+          <h2 className="text-headline">
+            {t(BigInt(view.refundDuePaise) > 0n ? 'refundTitle' : 'payTitle')}
+          </h2>
           <p className="mt-1 mb-3 text-callout text-text-2">{t('payText')}</p>
           <PaymentForm
             testId="pay-form"
@@ -644,15 +651,19 @@ export function SettlementPanel({
       {can.repay && (
         <Card padding="md" data-testid="repay-card">
           <h2 className="text-headline">{t('repayTitle')}</h2>
-          <p className="mt-1 mb-3 text-callout text-text-2">{t('repayText')}</p>
-          <PaymentForm
-            testId="repay-form"
-            today={today}
-            maxPaise={-outstanding}
-            submitLabel={t('recordRepayment')}
-            busy={pay.isPending}
-            onSubmit={(draft) => pay.mutate({ tripId, kind: 'repayment', payment: draft })}
-          />
+          <p className="mt-1 mb-3 text-callout text-text-2">
+            {BigInt(view.repayablePaise) > 0n ? t('repayText') : t('heldByPayroll')}
+          </p>
+          {BigInt(view.repayablePaise) > 0n && (
+            <PaymentForm
+              testId="repay-form"
+              today={today}
+              maxPaise={BigInt(view.repayablePaise)}
+              submitLabel={t('recordRepayment')}
+              busy={pay.isPending}
+              onSubmit={(draft) => pay.mutate({ tripId, kind: 'repayment', payment: draft })}
+            />
+          )}
         </Card>
       )}
 

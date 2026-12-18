@@ -230,6 +230,7 @@ CREATE INDEX "travel_legs_trip_idx" ON "travel_legs" USING btree ("org_id","trip
 CREATE UNIQUE INDEX "travel_payments_run_uq" ON "travel_payments" USING btree ("trip_id","payroll_run_id") WHERE "travel_payments"."kind" = 'payroll';--> statement-breakpoint
 CREATE UNIQUE INDEX "travel_payments_advance_uq" ON "travel_payments" USING btree ("trip_id") WHERE "travel_payments"."kind" = 'advance';--> statement-breakpoint
 CREATE INDEX "travel_payments_trip_idx" ON "travel_payments" USING btree ("org_id","trip_id","paid_on");--> statement-breakpoint
+CREATE UNIQUE INDEX "travel_payroll_links_open_uq" ON "travel_payroll_links" USING btree ("trip_id") WHERE not "travel_payroll_links"."done";--> statement-breakpoint
 CREATE INDEX "travel_payroll_links_run_idx" ON "travel_payroll_links" USING btree ("org_id","run_id");--> statement-breakpoint
 CREATE INDEX "travel_trips_person_idx" ON "travel_trips" USING btree ("org_id","person_id","status");--> statement-breakpoint
 CREATE INDEX "travel_trips_status_idx" ON "travel_trips" USING btree ("org_id","status","submitted_on");--> statement-breakpoint
@@ -453,7 +454,9 @@ BEGIN
   IF NEW.kind = 'balance' AND (outstanding <= 0 OR NEW.amount_paise > outstanding) THEN
     RAISE EXCEPTION 'A balance payment is never more than is owed to the traveller' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.kind IN ('repayment', 'payroll') AND (outstanding >= 0 OR NEW.amount_paise > -outstanding) THEN
+  -- A payroll deduction has already happened: it is recorded as it was, even above what is owed (the
+  -- difference is then owed back). Only a repayment someone types is held to the amount owed.
+  IF NEW.kind = 'repayment' AND (outstanding >= 0 OR NEW.amount_paise > -outstanding) THEN
     RAISE EXCEPTION 'A recovery is never more than is owed by the traveller' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;

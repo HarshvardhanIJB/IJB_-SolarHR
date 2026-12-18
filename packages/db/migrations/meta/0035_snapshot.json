@@ -1,5 +1,5 @@
 {
-  "id": "106f64d8-aaeb-4431-baa0-22397e279d77",
+  "id": "613afbd8-072e-4754-8c15-1dbf2cdf5eac",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -50135,6 +50135,22 @@
         }
       },
       "indexes": {
+        "travel_payroll_links_open_uq": {
+          "name": "travel_payroll_links_open_uq",
+          "columns": [
+            {
+              "expression": "trip_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "not \"travel_payroll_links\".\"done\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "travel_payroll_links_run_idx": {
           "name": "travel_payroll_links_run_idx",
           "columns": [

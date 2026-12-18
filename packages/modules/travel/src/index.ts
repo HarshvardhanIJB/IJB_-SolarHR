@@ -48,7 +48,7 @@ export {
 export { unsettledAdvances, type UnsettledAdvance } from './unsettled';
 export { travelTallySource } from './tally';
 export { tripApprovers } from './approvers';
-export { itemCode, recoverWithRun, registerTravelPayrollSource } from './payroll';
+export { countPaidRun, itemCode, recoverWithRun, registerTravelPayrollSource } from './payroll';
 export { ensureTravelPacks } from './seed-packs';
 export { registerTravelModule };
 

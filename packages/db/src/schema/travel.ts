@@ -408,6 +408,10 @@ export const travelPayrollLinks = pgTable(
   },
   (t) => [
     unique('travel_payroll_links_run_uq').on(t.tripId, t.runId),
+    // One run at a time holds a trip's recovery, even when two runs compute at once.
+    uniqueIndex('travel_payroll_links_open_uq')
+      .on(t.tripId)
+      .where(sql`not ${t.done}`),
     index('travel_payroll_links_run_idx').on(t.orgId, t.runId),
     check('travel_payroll_links_amount_ck', sql`${t.amountPaise} > 0`),
     orgIsolation(t.orgId),

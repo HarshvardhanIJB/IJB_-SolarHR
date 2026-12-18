@@ -893,6 +893,11 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         .from(travelPayrollLinks)
         .where(eq(travelPayrollLinks.tripId, tripB));
       expect(link).toMatchObject({ runId, amountPaise: 285_000n });
+      // A second run computing while this one holds it is not offered it.
+      const second = await as(payer, (s) =>
+        source.load(s, { run: { ...run, id: randomUUID() }, people, purpose: 'compute' }),
+      );
+      expect(second.size).toBe(0);
       await as(payer, (s) =>
         recoverWithRun(s, tripB, {
           takenPaise: link!.amountPaise,
@@ -912,6 +917,43 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         'payroll:285000',
         'repayment:100000',
       ]);
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('a second deduction by payroll is never hidden', () => {
+    it('records it in full, shows the refund due and pays it back', async () => {
+      expect((await tripRow(tripB)).status).toBe('settled');
+      await as(payer, (s) =>
+        recoverWithRun(s, tripB, {
+          takenPaise: 1000n,
+          carriedPaise: 0n,
+          runId: randomUUID(),
+          payDate: '2026-11-30',
+        }),
+      );
+      const detail = await as(finance, (s) => getTrip(s, tripB, clock));
+      expect(detail.settlement).toMatchObject({ refundDuePaise: '1000', outstandingPaise: '1000' });
+      expect(detail.can.payBalance).toBe(true);
+      await as(payer, (s) =>
+        recordSettlementPayment(
+          s,
+          tripB,
+          {
+            kind: 'balance',
+            amountPaise: 1000n,
+            paidOn: '2026-11-20',
+            mode: 'upi',
+            reference: 'UPI-BACK',
+          },
+          { now: clock },
+        ),
+      );
+      expect((await as(finance, (s) => getTrip(s, tripB, clock))).settlement).toMatchObject({
+        refundDuePaise: '0',
+        outstandingPaise: '0',
+      });
+      expect((await tripRow(tripB)).status).toBe('settled');
     });
   });
 
