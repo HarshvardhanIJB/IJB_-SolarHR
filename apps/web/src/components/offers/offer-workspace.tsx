@@ -4,6 +4,7 @@ import { Avatar, Badge, Banner, DecisionBar, Page, PageHeader, Skeleton } from '
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
 import { LoadError } from '../load-error';
@@ -57,6 +58,13 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
       </Page>
     );
   }
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(workspace))
+    return (
+      <Page>
+        <LoadError query={workspace} />
+      </Page>
+    );
   if (workspace.isLoadingError || !workspace.data) return <NoAccess />;
   // Without the offer the page cannot tell "no offer yet" from a failed read: say so, never offer a blank builder.
   if (offer.isLoadingError)

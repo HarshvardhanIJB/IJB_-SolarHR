@@ -18,6 +18,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { FlowProvider, useCandidateFlow } from './flow';
 import { itemTone, ONBOARDING_PATHS, useT, type CandidateCase, type StepKey } from './hooks';
 import { StepSections } from './steps';
@@ -53,6 +54,8 @@ export function CandidateOnboardingPage() {
       </div>
     );
   }
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query)) return <LoadError query={query} />;
   if (query.isLoadingError || !query.data) {
     return (
       <Card>

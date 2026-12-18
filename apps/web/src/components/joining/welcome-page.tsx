@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { Dated, DATE_TOKEN } from './dated';
 import { SignBox, type Signature } from './sign-box';
 import { clock, useJoiningError, useT, type Welcome } from './hooks';
@@ -50,6 +51,8 @@ export function WelcomePage({ side }: { side: 'candidate' | 'staff' }) {
         <Skeleton className="h-56 w-full" rounded="card" />
       </div>
     );
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query)) return <LoadError query={query} />;
   if (query.isLoadingError || !query.data)
     return (
       <Card>

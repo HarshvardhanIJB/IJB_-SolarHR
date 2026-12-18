@@ -24,6 +24,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { FieldEditor, type FieldSpec, type Value } from './editors';
 import { LoadError } from '../load-error';
 import { useRulesError, todayISO, type FieldIssue } from './hooks';
@@ -91,6 +92,13 @@ export function EditVersionPage({ id }: { id: string }) {
 
   if (detail.isLoading || pack.isLoading)
     return <PageSkeleton kind="record" label={t('loading')} />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(detail))
+    return (
+      <Page>
+        <LoadError query={detail} />
+      </Page>
+    );
   if (detail.isLoadingError || !detail.data || detail.error?.data?.code === 'FORBIDDEN') {
     return detail.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />

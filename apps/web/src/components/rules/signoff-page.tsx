@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { useCan } from '../org/hooks';
 import { ProvenanceBlock } from './field-card';
 import { LoadError } from '../load-error';
@@ -122,6 +123,13 @@ export function SignoffPage({ versionId }: { versionId: string }) {
   }, [submit, skip, move]);
 
   if (queue.isLoading || !ready) return <PageSkeleton kind="record" label={t('loading')} />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(queue))
+    return (
+      <Page>
+        <LoadError query={queue} />
+      </Page>
+    );
   if (queue.isLoadingError || !data || queue.error?.data?.code === 'FORBIDDEN') {
     return queue.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />

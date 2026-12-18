@@ -25,6 +25,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 import { OnboardingEntry } from '../onboarding/candidate-entry';
 import { BreakdownTable } from './breakdown-table';
@@ -93,6 +94,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       </div>
     );
   }
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query)) return <LoadError query={query} />;
   if (query.isLoadingError || !query.data) {
     return (
       <Card>

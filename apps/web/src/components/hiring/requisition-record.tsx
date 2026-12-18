@@ -29,6 +29,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 import { ApprovalCard, ApprovalDecisionBar } from './approval-card';
 import {
@@ -94,6 +95,13 @@ export function RequisitionRecord({ id }: { id: string }) {
   });
 
   if (query.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query))
+    return (
+      <Page>
+        <LoadError query={query} />
+      </Page>
+    );
   if (query.isLoadingError || !query.data) {
     const forbidden = query.error?.data?.code === 'FORBIDDEN';
     return (

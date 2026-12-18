@@ -24,6 +24,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import { ChangeList } from './change-diff';
@@ -112,6 +113,13 @@ export function PackPage({
   );
 
   if (view.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(view))
+    return (
+      <Page>
+        <LoadError query={view} />
+      </Page>
+    );
   if (view.isLoadingError || !view.data) {
     return view.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />

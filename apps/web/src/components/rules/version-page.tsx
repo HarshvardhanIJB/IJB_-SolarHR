@@ -23,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useCan } from '../org/hooks';
@@ -76,6 +77,13 @@ export function VersionPage({ id }: { id: string }) {
   });
 
   if (summary.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(summary))
+    return (
+      <Page>
+        <LoadError query={summary} />
+      </Page>
+    );
   if (summary.isLoadingError || !summary.data) {
     return summary.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />

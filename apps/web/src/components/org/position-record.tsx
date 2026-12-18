@@ -31,6 +31,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalPanel } from './approval-panel';
 import { todayISO, useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
@@ -79,6 +80,13 @@ export function PositionRecord({ id }: { id: string }) {
   });
 
   if (position.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(position))
+    return (
+      <Page>
+        <LoadError query={position} />
+      </Page>
+    );
   if (position.isLoadingError || !position.data) {
     const forbidden = position.error?.data?.code === 'FORBIDDEN';
     return (

@@ -23,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalPanel } from '../org/approval-panel';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
@@ -79,6 +80,13 @@ export function StructurePage({ structureId }: { structureId: string }) {
   });
 
   if (detail.isError && detail.error.data?.code === 'FORBIDDEN') return <NoAccess />;
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(detail))
+    return (
+      <Page>
+        <LoadError query={detail} />
+      </Page>
+    );
   if (detail.isLoadingError)
     return (
       <Page>

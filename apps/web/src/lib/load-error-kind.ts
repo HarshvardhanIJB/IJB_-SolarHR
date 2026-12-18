@@ -12,3 +12,13 @@ export function loadErrorKind(error: unknown): LoadErrorKind {
   if (code === 'UNAUTHORIZED') return 'signedOut';
   return 'failed';
 }
+
+/**
+ * A first load that failed for a reason that may pass: the page says so with a retry instead of
+ * "not found" or "no access". Not so for FORBIDDEN and NOT_FOUND, nor for BAD_REQUEST, which is
+ * an address that names nothing.
+ */
+export function failedToLoad(query: { isLoadingError: boolean; error?: unknown }): boolean {
+  if (!query.isLoadingError || loadErrorKind(query.error) === 'noAccess') return false;
+  return (query.error as { data?: { code?: unknown } } | null)?.data?.code !== 'BAD_REQUEST';
+}
