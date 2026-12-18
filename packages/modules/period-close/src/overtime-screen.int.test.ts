@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { attendanceDailyRecords, positionVersions } from '@solarhr/db';
+import { attendanceDailyRecords, periodClosePeriods, positionVersions } from '@solarhr/db';
 import { withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -199,6 +199,23 @@ describe.skipIf(!gate.available)('the overtime screen says why (database)', () =
       );
       const byCode = [one, two].sort((x, y) => codes.indexOf(x.prefix) - codes.indexOf(y.prefix));
       expect(mineFirst).toEqual(byCode.map((f) => f.entityId));
+    });
+
+    it('opens on the closed period, not on an older one that nobody ever started', async () => {
+      const setStatus = (status: 'open' | 'closed') =>
+        t.client.db
+          .update(periodClosePeriods)
+          .set({ status })
+          .where(eq(periodClosePeriods.id, periodOne));
+      await setStatus('closed');
+      try {
+        // Reading the periods creates the earlier months, all still open and empty.
+        const listed = await as(head, (s) => recentPeriods(s, { monthsBack: 6 }, { now: NOW }));
+        expect(listed.periods.some((p) => p.ended && p.status === 'open')).toBe(true);
+        expect(chooseDefaultPeriod(listed.periods, listed.preferredEntityIds)!.id).toBe(periodOne);
+      } finally {
+        await setStatus('open');
+      }
     });
   });
 });

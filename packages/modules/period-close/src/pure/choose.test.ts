@@ -28,9 +28,22 @@ describe('the period a screen opens on', () => {
     expect(
       chooseDefaultPeriod([
         p('x', 'A', '2026-10-26', { status: 'closed' }),
-        p('y', 'A', '2026-09-26'),
+        p('y', 'A', '2026-09-26', { status: 'verification' }),
       ])!.id,
     ).toBe('y');
+  });
+
+  it('is not a period nobody started that is older than one already closed', () => {
+    const closed = p('closed', 'A', '2026-09-26', { status: 'closed' });
+    const older = p('older', 'A', '2026-07-26');
+    expect(chooseDefaultPeriod([closed, older], ['A'])!.id).toBe('closed');
+    // Work somebody started, or reopened, still waits however old it is.
+    for (const status of ['verification', 'ready', 'reopened'])
+      expect(chooseDefaultPeriod([closed, { ...older, status }], ['A'])!.id).toBe('older');
+    // Another company's close says nothing about this one.
+    expect(chooseDefaultPeriod([{ ...closed, legalEntityId: 'B' }, older], ['A'])!.id).toBe(
+      'older',
+    );
   });
 
   it('prefers the legal entity the viewer works in when two have a period of the same dates', () => {
