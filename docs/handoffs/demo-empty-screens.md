@@ -43,7 +43,7 @@
   - Hema and Irfan;
   - the history leave of the payroll executive and the director (never added to a day already recorded).
 
-**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. The product faults name their fixing branch: `claude/links-without-access-2`, `claude/period-create-race` and `claude/leave-unknown-not-empty`. Take an entry off when its branch lands.
+**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. The product faults name their fixing branch: `claude/links-without-access-2`, `claude/period-create-race`, `claude/leave-unknown-not-empty` and `claude/policy-acknowledge` (staff asked to acknowledge a policy are sent to the joiner’s welcome page; the story asks them anyway, so the row stays a fault until it lands). Take an entry off when its branch lands.
 
 **How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
 - The next working day: "who is out" (today's sick leave).
