@@ -91,6 +91,11 @@ describe.skipIf(!gate.available)('the asset clearance of an exit (database)', ()
       raised!.employmentId,
       left,
     ]);
+    // An approved exit writes its last day on the employment's details too.
+    await rewrite(`update employment_details set exit_date = $2 where employment_id = $1`, [
+      raised!.employmentId,
+      left,
+    ]);
     await rewrite(
       `insert into employments (org_id, person_id, position_id, start_date, source)
        select org_id, person_id, position_id, $2, 'test-rehire' from employments where id = $1`,
