@@ -19,7 +19,15 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { PersonPicker, sendFile, useErrorText, useFail, useNs } from '../records/shared';
+import {
+  DateField,
+  PersonPicker,
+  day,
+  sendFile,
+  useErrorText,
+  useFail,
+  useNs,
+} from '../records/shared';
 
 interface Line {
   key: number;
@@ -48,6 +56,7 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
   const [kitId, setKitId] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [note, setNote] = useState('');
+  const [hadSince, setHadSince] = useState('');
   const people = trpc.assets.handover.people.useQuery(
     { q: search },
     { enabled: !personId, retry: false },
@@ -88,12 +97,18 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
     if (type.family === 'access') return Boolean(line.accessLevel.trim());
     return type.sizes.length === 0 || Boolean(line.size);
   };
-  const ready = lines.length > 0 && lines.every(complete);
+  // Someone who has left: what they already had is recorded, with its date and a reason.
+  const leftOn = prepared.data?.leftOn ?? null;
+  const ready =
+    lines.length > 0 &&
+    lines.every(complete) &&
+    (!leftOn || (hadSince !== '' && hadSince <= leftOn && note.trim().length >= 5));
 
   const send = () =>
     issue.mutate(
       {
         personId,
+        ...(leftOn ? { issuedOn: hadSince } : {}),
         note: note || null,
         kitId: kitId ?? prepared.data?.kits.find((k) => k.suggested)?.id ?? null,
         items: lines.map((l) => ({
@@ -124,11 +139,16 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
             ).catch(fail);
           }
           toast({
-            title: result.acknowledgement === 'requested' ? t('issued') : t('issuedNoLogin'),
+            title:
+              result.acknowledgement === 'requested'
+                ? t('issued')
+                : result.acknowledgement === 'not_asked'
+                  ? t('recorded')
+                  : t('issuedNoLogin'),
             tone: 'positive',
           });
           void utils.assets.invalidate();
-          router.push('/staff/assets/handovers');
+          router.push(leftOn ? `/staff/assets/clearance/${personId}` : '/staff/assets/handovers');
         },
         onError: fail,
       },
@@ -180,19 +200,38 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
           <Card>
             <CardHeader title={t('items')} />
             <div className="flex flex-col gap-4">
-              <Field label={t('kit')}>
-                <Select
-                  value={kitId ?? prepared.data.kits.find((k) => k.suggested)?.id ?? NONE}
-                  onValueChange={(v) => setKitId(v === NONE ? null : v)}
-                  options={[
-                    { value: NONE, label: t('noKit') },
-                    ...prepared.data.kits.map((k) => ({
-                      value: k.id,
-                      label: k.suggested ? t('suggested', { name: k.name }) : k.name,
-                    })),
-                  ]}
-                />
-              </Field>
+              {leftOn ? (
+                <>
+                  <Banner
+                    tone="info"
+                    title={t('leftTitle', { name: prepared.data.person.name, date: day(leftOn) })}
+                  >
+                    {t('leftBody')}
+                  </Banner>
+                  <Field label={t('hadSince')}>
+                    <DateField
+                      value={hadSince}
+                      onChange={setHadSince}
+                      max={leftOn}
+                      testId="had-since"
+                    />
+                  </Field>
+                </>
+              ) : (
+                <Field label={t('kit')}>
+                  <Select
+                    value={kitId ?? prepared.data.kits.find((k) => k.suggested)?.id ?? NONE}
+                    onValueChange={(v) => setKitId(v === NONE ? null : v)}
+                    options={[
+                      { value: NONE, label: t('noKit') },
+                      ...prepared.data.kits.map((k) => ({
+                        value: k.id,
+                        label: k.suggested ? t('suggested', { name: k.name }) : k.name,
+                      })),
+                    ]}
+                  />
+                </Field>
+              )}
               <ul className="flex flex-col gap-4">
                 {lines.map((line) => {
                   const type = typeOf(line.typeId);
@@ -318,7 +357,7 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
                   {t('addItem')}
                 </Button>
               </div>
-              <Field label={t('note')}>
+              <Field label={leftOn ? t('missingReason') : t('note')}>
                 <Input value={note} onChange={(e) => setNote(e.target.value)} />
               </Field>
               <Button
@@ -329,7 +368,7 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
                 onClick={send}
                 data-testid="issue"
               >
-                {t('issue')}
+                {leftOn ? t('record') : t('issue')}
               </Button>
             </div>
           </Card>

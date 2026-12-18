@@ -704,7 +704,12 @@ export interface ClearanceView {
     returnedReason: string | null;
     lines: ClearanceLineView[];
   } | null;
-  can: { prepare: boolean; approve: boolean };
+  can: {
+    prepare: boolean;
+    approve: boolean;
+    /** Record something they had and nobody recorded: after they left, with no clearance in progress. */
+    recordMissing: boolean;
+  };
 }
 
 /** The per-person exit clearance view of assets. */
@@ -802,6 +807,13 @@ export async function clearanceView(s: ScopedSession, personId: string): Promise
         seat.userId !== s.actor.userId,
       approve:
         hasPermission(s.actor, p['assets.recovery.approve']) && seat.userId !== s.actor.userId,
+      recordMissing:
+        seat.exitDate !== null &&
+        seat.exitDate < today &&
+        (current === null || current.status === 'approved') &&
+        hasPermission(s.actor, p['assets.register.manage']) &&
+        (await coversPerson(s, p['assets.register.manage'], seat)) &&
+        seat.userId !== s.actor.userId,
     },
   };
 }
