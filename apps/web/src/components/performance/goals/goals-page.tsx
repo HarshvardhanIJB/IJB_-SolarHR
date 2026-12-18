@@ -20,6 +20,7 @@ import {
   Select,
   Sheet,
   SheetContent,
+  SheetTrigger,
   Skeleton,
   TabPanel,
   Tabs,
@@ -92,50 +93,48 @@ export function GoalsPage() {
     { value: 'company', label: t('tabCompany') },
   ];
 
+  // The header button is the sheet's trigger, so closing the sheet gives the focus back to it.
   const newGoal = (
-    <Button
-      variant="primary"
-      leading={<Plus />}
-      onClick={() => setCreating(true)}
-      data-testid="new-goal"
-    >
-      {t('newGoal')}
-    </Button>
+    <SheetTrigger asChild>
+      <Button variant="primary" leading={<Plus />} data-testid="new-goal">
+        {t('newGoal')}
+      </Button>
+    </SheetTrigger>
   );
 
   return (
-    <CollectionPage
-      header={{
-        title: t('title'),
-        subtitle: t('subtitle'),
-        ...(canCreate ? { actions: newGoal } : {}),
-      }}
-      table={
-        <div data-testid="goals-page">
-          <div data-testid="goals-tabs">
-            <Tabs items={items} value={tab} onValueChange={setTab} aria-label={t('tabsLabel')}>
-              <TabPanel value="mine" data-testid="goals-tab-mine">
-                <MineTab
-                  query={mine}
-                  today={todayText}
-                  onNew={canCreate ? () => setCreating(true) : null}
-                />
-              </TabPanel>
-              {showTeam && (
-                <TabPanel value="team" data-testid="goals-tab-team">
-                  <TeamTab
-                    query={team}
+    <Sheet open={creating} onOpenChange={setCreating}>
+      <CollectionPage
+        header={{
+          title: t('title'),
+          subtitle: t('subtitle'),
+          ...(canCreate ? { actions: newGoal } : {}),
+        }}
+        table={
+          <div data-testid="goals-page">
+            <div data-testid="goals-tabs">
+              <Tabs items={items} value={tab} onValueChange={setTab} aria-label={t('tabsLabel')}>
+                <TabPanel value="mine" data-testid="goals-tab-mine">
+                  <MineTab
+                    query={mine}
                     today={todayText}
-                    onNew={access.wideManage ? () => setCreating(true) : null}
+                    onNew={canCreate ? () => setCreating(true) : null}
                   />
                 </TabPanel>
-              )}
-              <TabPanel value="company" data-testid="goals-tab-company">
-                <CompanyTab />
-              </TabPanel>
-            </Tabs>
-          </div>
-          <Sheet open={creating} onOpenChange={setCreating}>
+                {showTeam && (
+                  <TabPanel value="team" data-testid="goals-tab-team">
+                    <TeamTab
+                      query={team}
+                      today={todayText}
+                      onNew={access.wideManage ? () => setCreating(true) : null}
+                    />
+                  </TabPanel>
+                )}
+                <TabPanel value="company" data-testid="goals-tab-company">
+                  <CompanyTab />
+                </TabPanel>
+              </Tabs>
+            </div>
             <SheetContent title={t('newTitle')} description={t('newText')} width="lg">
               <GoalForm
                 today={todayText}
@@ -143,10 +142,10 @@ export function GoalsPage() {
                 onCancel={() => setCreating(false)}
               />
             </SheetContent>
-          </Sheet>
-        </div>
-      }
-    />
+          </div>
+        }
+      />
+    </Sheet>
   );
 }
 
