@@ -314,7 +314,7 @@ export async function createRequisition(
     costCentreId: string | null;
   };
   let reason: 'new_seat' | 'replacement';
-  let replaces: { personId: string; leftOn: string } | null = null;
+  let replaces: { personId: string; leftOn: string | null } | null = null;
   if (input.positionId) {
     const draft = await hireableDraft(s, input.positionId);
     await assertSeatFree(s, input.positionId);
