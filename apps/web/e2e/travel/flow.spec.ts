@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { pickDate } from '../rules/helpers';
 import { billPng } from '../expenses/support';
 import { open, session } from '../payroll-outputs/helpers';
@@ -45,6 +45,16 @@ async function expectNoRawKeys(page: Page, name: string) {
   expect(keys ?? [], `${name}: raw keys on screen`).toEqual([]);
   const snake = text.match(/\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g);
   expect(snake ?? [], `${name}: snake_case names on screen`).toEqual([]);
+}
+
+/**
+ * A money box rewrites its value (without the grouping commas) as it takes focus, so one that already
+ * holds a figure is focused first: typing at the same moment would add to the old figure.
+ */
+async function fillMoney(input: Locator, value: string) {
+  await input.focus();
+  await input.fill(value);
+  await expect(input).toHaveValue(value);
 }
 
 /** On a phone nothing may push the page wider than the screen. */
@@ -291,7 +301,7 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
     );
 
     const form = payer.page.getByTestId('pay-form');
-    await form.getByLabel('Amount').fill('1000');
+    await fillMoney(form.getByLabel('Amount'), '1000');
     await form.getByTestId('payment-reference').fill('UTR-E2E-BAL-1');
     await form.getByRole('button', { name: 'Record the payment' }).click();
     await expect(payer.page.getByTestId('settle-outstanding')).toHaveText(
@@ -299,9 +309,9 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
     );
     await expect(payer.page.getByTestId('trip-status')).toHaveText('Travelled');
     // More than is left is refused in words.
-    await form.getByLabel('Amount').fill('1100.01');
+    await fillMoney(form.getByLabel('Amount'), '1100.01');
     await expect(form.getByText('More than the ₹1,100.00 allowed here.')).toBeVisible();
-    await form.getByLabel('Amount').fill('1100');
+    await fillMoney(form.getByLabel('Amount'), '1100');
     await form.getByTestId('payment-reference').fill('UTR-E2E-BAL-2');
     await form.getByRole('button', { name: 'Record the payment' }).click();
     await expect(payer.page.getByTestId('trip-status')).toHaveText('Settled');
