@@ -339,6 +339,7 @@ function AdjustmentDialog({ onClose }: { onClose: () => void }) {
 
 function PolicyTab() {
   const t = useTranslations('leave.balances.policy');
+  const access = useAccess();
   const locale = useLocale();
   const errorText = useErrorText();
   const policy = trpc.leave.policy.get.useQuery(undefined, { retry: false });
@@ -349,8 +350,9 @@ function PolicyTab() {
   const chosen = matrix?.fields.find((f) => f.name === field) ?? matrix?.fields[0];
   return (
     <div className="mt-6 flex flex-col gap-4">
-      {policy.isError && <Banner tone="negative" title={errorText(policy.error)} />}
-      {!matrix ? (
+      {policy.isError && <LoadError query={policy} title={errorText(policy.error)} />}
+      {/* Hidden only when there is nothing to show; a policy already on screen stays when a refresh fails. */}
+      {policy.isLoadingError ? null : !matrix ? (
         <FirstRun illustration="documents" title={t('noneTitle')} description={t('noneText')} />
       ) : (
         <>
@@ -361,10 +363,14 @@ function PolicyTab() {
             })}
             {' · '}
             {matrix.verified ? t('verified') : t('unverified')}
-            {' · '}
-            <Link className="text-accent underline" href="/staff/settings/rules/leave_policy">
-              {t('edit')}
-            </Link>
+            {access.rules && (
+              <>
+                {' · '}
+                <Link className="text-accent underline" href="/staff/settings/rules/leave_policy">
+                  {t('edit')}
+                </Link>
+              </>
+            )}
           </p>
           {(data?.shortfalls ?? []).length > 0 && (
             <div className="flex flex-col gap-2" data-testid="shortfalls">

@@ -89,7 +89,9 @@ export async function recentPeriods(
   const cycles = await t.tx
     .selectDistinct({ id: periodCloseSettings.legalEntityId })
     .from(periodCloseSettings)
-    .where(eq(periodCloseSettings.orgId, s.actor.orgId));
+    .where(eq(periodCloseSettings.orgId, s.actor.orgId))
+    // A fixed order: periods are created (and locked) entity by entity, so two requests never wait on each other.
+    .orderBy(periodCloseSettings.legalEntityId);
   let entities = cycles;
   if (!can(s, p['period.period.read']) && !can(s, p['period.verify.line'])) {
     // A manager or an employee sees the periods of the legal entities their own line works in.

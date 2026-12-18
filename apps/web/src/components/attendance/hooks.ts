@@ -70,6 +70,8 @@ export function useAccess() {
       rosterManage: has('attendance.roster.manage'),
       locationManage: has('attendance.location.manage'),
       policy: has('attendance.policy.read'),
+      // The rules studio the policy is edited in opens only to a grant that reads rule packs.
+      rules: has('rules.pack.read'),
       recompute: has('attendance.record.recompute'),
       // Verification and period close (WP-21) add their own tabs to the section.
       verifyTeam: has('period.verify.team'),
