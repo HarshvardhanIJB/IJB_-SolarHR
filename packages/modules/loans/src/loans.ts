@@ -395,8 +395,8 @@ export async function getLoan(s: ScopedSession, loanId: string): Promise<LoanDet
   const ends = endDates({
     dueMonths: instalments.filter((i) => i.status !== 'cancelled').map((i) => i.dueMonth),
     carriedPaise: instalments.reduce((sum, i) => sum + i.carriedPaise, 0n),
-    owedPaise: BigInt(head.outstandingPaise),
-    recoveries,
+    instalmentPaise: row.principalPaise / BigInt(row.instalmentCount),
+    lastRunOn: recoveries.at(-1)?.onDate ?? null,
   });
   return {
     ...head,

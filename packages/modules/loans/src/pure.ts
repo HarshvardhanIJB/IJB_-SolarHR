@@ -112,33 +112,32 @@ export interface EndDates {
   planned: string | null;
   /**
    * The month the loan is expected to be repaid: the planned one, or later when a shortfall is
-   * carried. Null when it is later than planned but cannot be estimated (nothing was taken last
-   * time).
+   * carried. Null when it cannot be estimated yet (further off than `MAX_ESTIMATE_MONTHS`).
    */
   expected: string | null;
 }
 
+/** Beyond this many months after the schedule an estimate says nothing worth showing. */
+export const MAX_ESTIMATE_MONTHS = 24;
+
 /**
  * When the loan should end. With nothing carried that is the last scheduled month. With a shortfall
- * carried, what is owed is taken at the pace of the latest month payroll took anything, from the
- * month after it; never before the last scheduled month.
+ * carried, it takes one more month for each instalment's worth carried, counted from the later of
+ * the last scheduled month and the last month payroll ran it. The scheduled instalment sets the
+ * pace, never the last amount taken, which can be a paisa.
  */
 export function endDates(input: {
   dueMonths: readonly string[];
   carriedPaise: bigint;
-  owedPaise: bigint;
-  recoveries: readonly { onDate: string; amountPaise: bigint }[];
+  instalmentPaise: bigint;
+  /** A date in the latest month payroll asked for this loan, or null. */
+  lastRunOn: string | null;
 }): EndDates {
   const planned = [...input.dueMonths].sort().at(-1) ?? null;
   if (!planned || input.carriedPaise === 0n) return { planned, expected: planned };
-  const last = [...input.recoveries.map((r) => r.onDate)].sort().at(-1);
-  if (!last) return { planned, expected: null };
-  const month = monthStart(last);
-  const pace = input.recoveries
-    .filter((r) => monthStart(r.onDate) === month)
-    .reduce((sum, r) => sum + r.amountPaise, 0n);
-  if (pace <= 0n) return { planned, expected: null };
-  const months = Number((input.owedPaise + pace - 1n) / pace);
-  const byPace = addMonths(month, months);
-  return { planned, expected: byPace > planned ? byPace : addMonths(planned, 1) };
+  if (input.instalmentPaise <= 0n) return { planned, expected: null };
+  const months = (input.carriedPaise + input.instalmentPaise - 1n) / input.instalmentPaise;
+  if (months > BigInt(MAX_ESTIMATE_MONTHS)) return { planned, expected: null };
+  const run = input.lastRunOn ? monthStart(input.lastRunOn) : planned;
+  return { planned, expected: addMonths(run > planned ? run : planned, Number(months)) };
 }

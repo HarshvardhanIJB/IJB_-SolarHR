@@ -177,38 +177,24 @@ describe('money words', () => {
 
 describe('when a loan should end', () => {
   const due = ['2026-08-01', '2026-09-01', '2026-10-01'];
-  const taken = (onDate: string, amountPaise: bigint) => ({ onDate, amountPaise });
+  const at = (carriedPaise: bigint, lastRunOn: string | null, instalmentPaise = 20_000n) =>
+    endDates({ dueMonths: due, carriedPaise, instalmentPaise, lastRunOn });
 
   it('is the last scheduled month while nothing is carried', () => {
-    expect(endDates({ dueMonths: due, carriedPaise: 0n, owedPaise: 100n, recoveries: [] })).toEqual(
-      { planned: '2026-10-01', expected: '2026-10-01' },
-    );
+    expect(at(0n, null)).toEqual({ planned: '2026-10-01', expected: '2026-10-01' });
   });
 
-  it('moves later when a shortfall is carried, at the pace payroll is taking it', () => {
-    expect(
-      endDates({
-        dueMonths: due,
-        carriedPaise: 10_000n,
-        owedPaise: 60_000n,
-        recoveries: [taken('2026-08-31', 20_000n)],
-      }),
-    ).toEqual({ planned: '2026-10-01', expected: '2026-11-01' });
-    // Never the planned month itself once something is carried.
-    expect(
-      endDates({
-        dueMonths: due,
-        carriedPaise: 1n,
-        owedPaise: 1n,
-        recoveries: [taken('2026-08-31', 20_000n)],
-      }).expected,
-    ).toBe('2026-11-01');
+  it('moves a month for each instalment’s worth carried, after the schedule or the last run', () => {
+    expect(at(10_000n, '2026-08-31').expected).toBe('2026-11-01');
+    expect(at(20_001n, '2026-08-31').expected).toBe('2026-12-01');
+    expect(at(1n, '2026-12-31').expected).toBe('2027-01-01');
   });
 
-  it('says it cannot tell when nothing was taken', () => {
-    expect(endDates({ dueMonths: due, carriedPaise: 5n, owedPaise: 5n, recoveries: [] })).toEqual({
-      planned: '2026-10-01',
-      expected: null,
-    });
+  it('never invents a far-off date: a paisa taken or a huge shortfall', () => {
+    // The pace is the instalment, so a one-paisa recovery changes nothing.
+    expect(at(20_000n, '2026-08-31').expected).toBe('2026-11-01');
+    expect(at(20_000n * 24n, '2026-08-31').expected).toBe('2028-10-01');
+    expect(at(20_000n * 24n + 1n, '2026-08-31').expected).toBeNull();
+    expect(at(10_000_000_000n, '2026-08-31', 1n).expected).toBeNull();
   });
 });

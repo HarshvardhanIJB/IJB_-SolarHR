@@ -167,7 +167,7 @@
     "settled": "Balance settled: {amount}",
     "ends": "Last instalment",
     "endsMoved": "{month}, moved from {planned} because part is carried forward",
-    "endsLater": "Later than {planned}: part is carried forward"
+    "endsLater": "Cannot be estimated yet: part is carried forward (planned {planned})"
   },
   "payout": {
     "title": "Record payout",
