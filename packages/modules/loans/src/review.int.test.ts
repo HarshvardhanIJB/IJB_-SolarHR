@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { asc, eq } from '@solarhr/db/orm';
+import { and, asc, eq } from '@solarhr/db/orm';
 import { employments, loanInstalments, loanRecoveries, loans } from '@solarhr/db';
 import { approveRequest, createDelegation, loadActor, withScope, type Actor } from '@solarhr/core';
 import {
@@ -42,7 +42,7 @@ import { seedLoansForTest } from './testing';
 const gate = await databaseTestGate();
 const TZ = 'Asia/Kolkata';
 const at = (date: string) => new Date(zonedMs(date, '10:00', TZ));
-const clock = at('2026-09-28');
+let clock = at('2026-09-28');
 let loansNow = at('2026-08-03');
 const pin = (on: boolean) => {
   const fn = on ? () => clock : null;
@@ -264,4 +264,40 @@ describe.skipIf(!gate.available)('review findings: loans (database)', () => {
       );
     expect(refused).toContain('loan_recoveries_run_uq');
   });
+
+  it('12: the run lock takes the loan before its instalments, as a change approval does', async () => {
+    const [loan] = await db()
+      .select()
+      .from(loans)
+      .where(and(eq(loans.personId, team.fx.persons.lead), eq(loans.status, 'disbursed')));
+    clock = at('2026-10-28');
+    await closeAttendancePeriod(t, team, {
+      from: '2026-09-26',
+      to: '2026-10-25',
+      holidays: ['2026-10-02'],
+      now: clock,
+    });
+    const runId = await openRun('2026-10');
+    const holder = await t.client.pool.connect();
+    const probe = await t.client.pool.connect();
+    try {
+      // Someone deciding a change holds the loan.
+      await holder.query('begin');
+      await holder.query('select id from loans where id = $1 for update', [loan!.id]);
+      const locking = lock(runId);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      // Waiting for the loan, the run holds none of its instalments: no deadlock is possible.
+      await probe.query('begin');
+      await probe.query('select id from loan_instalments where loan_id = $1 for update nowait', [
+        loan!.id,
+      ]);
+      await probe.query('rollback');
+      await holder.query('commit');
+      await locking;
+    } finally {
+      holder.release();
+      probe.release();
+    }
+    expect((await parts(loan!.id)).every((x) => x.status !== 'scheduled')).toBe(true);
+  }, 900_000);
 });

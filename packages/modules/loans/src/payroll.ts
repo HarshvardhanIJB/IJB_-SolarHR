@@ -76,6 +76,22 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
     runId: event.runId,
   });
   const touched = new Set<string>();
+  // One order everywhere: the loan, then its instalments, as the approval of a change takes them.
+  if (people.length > 0)
+    await t.tx
+      .select({ id: loans.id })
+      .from(loans)
+      .where(
+        and(
+          eq(loans.orgId, t.actor.orgId),
+          inArray(
+            loans.personId,
+            people.map((x) => x.personId),
+          ),
+        ),
+      )
+      .orderBy(asc(loans.id))
+      .for('update');
 
   // 1. The instalments this run asked for (regular runs only): taken in full, or short.
   if (event.kind === 'regular') {
