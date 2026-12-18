@@ -11,6 +11,7 @@ import {
 import { loadDirectory } from '@solarhr/module-attendance';
 import { personCondition } from '@solarhr/module-people';
 import { AUDIT, OVERTIME_ENTITY } from './constants';
+import { lockFor } from './locks';
 import { now as clockNow } from './clock';
 import { namesOf, require_, today as orgDate, trustedSession } from './context';
 import { periodClosePermissions as p } from './permissions';
@@ -79,6 +80,8 @@ export async function computePeriodOvertime(
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
+  // Two people working out overtime for the same period at once must not both create its rows.
+  await lockFor(t, `period_close:overtime:${period.id}`);
   if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
   const today = await orgDate(s, at);
   const { people: periodPeople } = await loadPeriodPeople(t, period, today);

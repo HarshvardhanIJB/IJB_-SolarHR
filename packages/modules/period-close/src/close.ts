@@ -9,6 +9,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { AUDIT, CLOSE_ENTITY, REOPEN_ENTITY } from './constants';
+import { lockFor } from './locks';
 import { now as clockNow } from './clock';
 import { require_, trustedSession } from './context';
 import { runChecks } from './checks';
@@ -34,6 +35,8 @@ const REASON_MIN = 5;
 const REASON_MAX = 500;
 
 async function assertNoOpenRequest(t: ScopedSession, periodId: string): Promise<void> {
+  // Two requests at once for the same period: the second waits, then finds the first and is refused.
+  await lockFor(t, `period_close:requests:${periodId}`);
   const open = await t.tx
     .select({ id: periodCloseRequests.id })
     .from(periodCloseRequests)

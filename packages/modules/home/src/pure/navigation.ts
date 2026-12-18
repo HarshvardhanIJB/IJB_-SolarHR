@@ -347,6 +347,8 @@ export interface HiringLinkDef {
   anyOf: readonly string[];
   /** Shown as a tab in the section strip (the rest are only palette commands). */
   tab: boolean;
+  /** Also a command in the search palette: the group it is listed under and its label (message keys). */
+  palette?: { group: string; labelKey: string };
 }
 
 export const HIRING_LINKS: readonly HiringLinkDef[] = [
@@ -380,12 +382,19 @@ export const HIRING_LINKS: readonly HiringLinkDef[] = [
     anyOf: ['recruitment.interview.participate'],
     tab: true,
   },
-  { id: 'pool', href: '/staff/hiring/talent-pool', anyOf: ['recruitment.pool.read'], tab: true },
+  {
+    id: 'pool',
+    href: '/staff/hiring/talent-pool',
+    anyOf: ['recruitment.pool.read'],
+    tab: true,
+    palette: { group: 'hiring.nav.hiring', labelKey: 'pipeline.nav.pool' },
+  },
   {
     id: 'jd',
     href: '/staff/hiring/job-descriptions',
     anyOf: ['recruitment.jd.read'],
     tab: true,
+    palette: { group: 'hiring.nav.hiring', labelKey: 'hiring.nav.jd' },
   },
   { id: 'offers', href: '/staff/hiring/offers', anyOf: ['offers.offer.read'], tab: true },
   {
@@ -394,7 +403,13 @@ export const HIRING_LINKS: readonly HiringLinkDef[] = [
     anyOf: ['onboarding.case.read'],
     tab: true,
   },
-  { id: 'sources', href: '/staff/hiring/sources', anyOf: ['recruitment.source.read'], tab: true },
+  {
+    id: 'sources',
+    href: '/staff/hiring/sources',
+    anyOf: ['recruitment.source.read'],
+    tab: true,
+    palette: { group: 'hiring.nav.hiring', labelKey: 'hiring.nav.sources' },
+  },
   {
     id: 'settings',
     href: '/staff/hiring/pipeline-settings',
@@ -412,8 +427,176 @@ export const HIRING_LINKS: readonly HiringLinkDef[] = [
     href: '/staff/hiring/requisitions/new',
     anyOf: ['recruitment.requisition.create'],
     tab: false,
+    palette: { group: 'hiring.nav.hiring', labelKey: 'hiring.nav.newRequisition' },
   },
 ];
+
+/**
+ * The other screens the search palette offers beyond the sidebar's own entries. Each is offered only
+ * to a person who holds what that screen's own read needs (the permission the procedure behind its
+ * first query asks for), not what the sidebar entry it hangs under asks: a person with the entry may
+ * lack the permission of a screen below it. `wide`: held at a scope wider than the person's own.
+ */
+export interface PaletteLinkDef {
+  id: string;
+  href: string;
+  anyOf: readonly string[];
+  wide?: boolean;
+  /** Held org-wide (scope "all"): the screen's read refuses a grant limited to an entity or a team. */
+  orgWide?: boolean;
+  /** Message keys: the group the command is listed under and its label. */
+  group: string;
+  labelKey: string;
+}
+
+export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
+  {
+    id: 'departments',
+    href: '/staff/organisation/departments',
+    anyOf: ['core.department.read'],
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.departments',
+  },
+  {
+    id: 'changes',
+    href: '/staff/organisation/changes',
+    anyOf: ['org.position.read'],
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.changes',
+  },
+  {
+    id: 'import',
+    href: '/staff/organisation/import',
+    anyOf: ['org.import.read'],
+    orgWide: true,
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.import',
+  },
+  {
+    id: 'designations',
+    href: '/staff/settings/designations',
+    anyOf: ['org.designation.read'],
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.designations',
+  },
+  {
+    id: 'cost-centres',
+    href: '/staff/settings/cost-centres',
+    anyOf: ['org.cost_centre.read'],
+    group: 'org.nav.organisation',
+    labelKey: 'org.nav.costCentres',
+  },
+  {
+    id: 'structures',
+    href: '/staff/compensation/structures',
+    anyOf: ['compensation.structure.read'],
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.structures',
+  },
+  {
+    id: 'policy',
+    href: '/staff/compensation/policy',
+    anyOf: ['compensation.policy.read'],
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.policy',
+  },
+  {
+    id: 'assignments',
+    href: '/staff/compensation/assignments',
+    anyOf: ['compensation.pay.read'],
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.assignments',
+  },
+  {
+    id: 'expenses-verify',
+    href: '/staff/expenses/verify',
+    anyOf: ['expenses.claim.verify'],
+    group: 'expenses.dashboard.title',
+    labelKey: 'expenses.dashboard.linkVerify',
+  },
+  {
+    id: 'expenses-payments',
+    href: '/staff/expenses/payments',
+    anyOf: ['expenses.claim.pay'],
+    group: 'expenses.dashboard.title',
+    labelKey: 'expenses.dashboard.linkPayments',
+  },
+  {
+    id: 'expenses-claims',
+    href: '/staff/expenses/claims',
+    anyOf: ['expenses.claim.read'],
+    wide: true,
+    group: 'expenses.dashboard.title',
+    labelKey: 'expenses.dashboard.linkClaims',
+  },
+  {
+    id: 'expenses-settings',
+    href: '/staff/expenses/settings',
+    anyOf: ['expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read'],
+    group: 'expenses.dashboard.title',
+    labelKey: 'expenses.dashboard.linkSettings',
+  },
+  {
+    id: 'bank-layouts',
+    href: '/staff/payroll/settings/bank-layouts',
+    anyOf: ['payroll.bankfile.read'],
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollOutputs.settingsNav.layouts',
+  },
+  {
+    id: 'ledgers',
+    href: '/staff/payroll/settings/ledgers',
+    anyOf: ['payroll.journal.read'],
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollOutputs.settingsNav.ledgers',
+  },
+  {
+    id: 'compliance-registers',
+    href: '/staff/compliance/registers',
+    anyOf: ['statutory.register.read'],
+    group: 'statutory.nav.compliance',
+    labelKey: 'statutory.nav.registers',
+  },
+  {
+    id: 'compliance-settings',
+    href: '/staff/compliance/settings',
+    anyOf: ['statutory.calendar.read'],
+    group: 'statutory.nav.compliance',
+    labelKey: 'statutory.nav.settings',
+  },
+  {
+    id: 'groups',
+    href: '/staff/payroll/groups',
+    anyOf: ['payroll.group.read'],
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollRun.nav.groups',
+  },
+  {
+    id: 'payroll-settings',
+    href: '/staff/payroll/settings',
+    anyOf: ['payroll.adjustment.read'],
+    group: 'payrollRun.nav.payroll',
+    labelKey: 'payrollRun.nav.settings',
+  },
+];
+
+/** Ids of the palette commands this person may use: the hiring screens that are commands, then the rest. */
+export function visiblePaletteLinks(access: Pick<NavAccess, 'grants'>): string[] {
+  const hiring = new Set(visibleHiringLinks(access));
+  return [
+    ...HIRING_LINKS.filter((l) => l.palette && hiring.has(l.id)).map((l) => l.id),
+    ...PALETTE_LINKS.filter((link) =>
+      link.anyOf.some((permission) =>
+        access.grants.some(
+          (grant) =>
+            covers(grant.permission, permission) &&
+            (!link.wide || grant.scopeType !== 'self') &&
+            (!link.orgWide || grant.scopeType === 'all'),
+        ),
+      ),
+    ).map((l) => l.id),
+  ];
+}
 
 /** Ids of the hiring screens this person may open, in the section's order. */
 export function visibleHiringLinks(access: Pick<NavAccess, 'grants'>): string[] {

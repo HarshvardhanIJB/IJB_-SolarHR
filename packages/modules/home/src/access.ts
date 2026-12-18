@@ -3,7 +3,7 @@ import { people } from '@solarhr/db';
 import { inboxCounts, type ScopedSession } from '@solarhr/core';
 import { pageNow, settle } from './context';
 import { hasReports } from './team';
-import { visibleEntryIds, visibleHiringLinks, type NavGrant } from './pure';
+import { visibleEntryIds, visibleHiringLinks, visiblePaletteLinks, type NavGrant } from './pure';
 
 /** What the navigation is built from, for the signed-in person (grants plus two live facts). */
 export async function navAccess(
@@ -39,18 +39,24 @@ export async function navAccess(
 
 /**
  * What the page needs of the navigation: the entries this person may open (decided here, so no
- * permission key reaches the browser), the screens of the hiring section they may open, and the
- * number of approvals waiting.
+ * permission key reaches the browser), the screens of the hiring section and the extra palette
+ * commands they may open, and the number of approvals waiting.
  */
 export async function navigationFor(
   s: ScopedSession,
   options: { now?: Date } = {},
-): Promise<{ entries: string[]; approvals: number; hiringLinks: string[] }> {
+): Promise<{
+  entries: string[];
+  approvals: number;
+  hiringLinks: string[];
+  paletteLinks: string[];
+}> {
   const access = await navAccess(s, options);
   return {
     entries: visibleEntryIds(access),
     approvals: access.approvals,
     hiringLinks: visibleHiringLinks(access),
+    paletteLinks: visiblePaletteLinks(access),
   };
 }
 
